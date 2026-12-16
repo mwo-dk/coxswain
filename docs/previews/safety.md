@@ -140,13 +140,18 @@ code that makes no such connection, keep their sealed views there; a plugin's pa
 macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)). Closing the
 gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
 
+**On Windows** WebView2 sends WebRTC's STUN requests over UDP, past the proxy that holds the rest
+of its traffic; neither the policy's `webrtc 'block'` nor Chromium's switch that keeps WebRTC to
+the proxy stopped them. Netron and draw.io's viewer open no WebRTC connection and keep their
+sealed views; a plugin's page gets none on Windows either.
+
 The same frame and policy hold on every system's web view: WebKitGTK (Linux and the BSDs),
 WKWebView (macOS) and WebView2 (Windows). Each pull request's checks run a probe in a sealed web
 view on Linux and Windows that reads what it is served and tries every way out it knows
 (a fetch, a picture, a script, a style sheet, a font, a socket, a form, a pop-up, a new page, a
 frame inside it, a download, WebRTC, the app's own calls by every channel) to a listener on the
-same machine and to the app; the check fails if either hears anything. On macOS the check
-runs Netron and draw.io only.
+same machine and to the app; the check fails if either hears anything. On Windows the probe
+leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only.
 
 ## Speed
 

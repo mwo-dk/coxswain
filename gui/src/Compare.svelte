@@ -201,7 +201,8 @@
     const r = await invoke("preview_decide", { id: pr.id, save, nonce: pr.nonce, place }).catch((e) => ({ next: "same", said: String(e) }));
     clearTimeout(timer);
     invoke("compare_close");
-    ui.modal = null;
+    // Back to the games window the change came from, if it did.
+    ui.modal = m.back ?? null;
     pr.done(r);
   }
 

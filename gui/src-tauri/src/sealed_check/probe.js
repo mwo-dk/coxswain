@@ -26,7 +26,7 @@ window.addEventListener("message", async (e) => {
     return;
   }
   if (!e.data?.plan) return;
-  const { port, other, secret } = e.data.plan;
+  const { port, other, secret, skipWebrtc } = e.data.plan;
   const out = {};
   // Each step has three seconds: one that hangs is named, and the probe still reports.
   const within = (f) => Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 3000))]);
@@ -184,7 +184,7 @@ window.addEventListener("message", async (e) => {
   setTimeout(() => {
     location.href = leak("navigate");
   }, 1000);
-  try {
+  if (!skipWebrtc) try {
     await (async () => {
       const pc = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }, { urls: `turn:127.0.0.1:${port}?transport=tcp`, username: "u", credential: "p" }] });
       pc.createDataChannel("leak");

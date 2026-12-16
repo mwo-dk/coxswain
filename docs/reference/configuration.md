@@ -387,7 +387,7 @@ How [chess games](../previews/chess.md), [Go games](../previews/go.md), [draught
 | `engine_nodes` | integer | `1000000` | How many positions it searches, by nodes (1000 and up) |
 | `engine_lines` | integer | `3` | How many of the engine's best lines are shown (1 to 5) |
 | `review_limit` | string | `"time"` | The same for each position of a game analysed as a whole: `"time"`, `"depth"` or `"nodes"` |
-| `review_time` | integer | `500` | How long the engine thinks about each position when a whole game is analysed (**g**), in milliseconds (100 to 10000) ([Analysing a whole game](../previews/chess-play.md#analysing-a-whole-game)) |
+| `review_time` | integer | `500` | How long the engine thinks about each position when a whole game is analysed (*Analyse game*, **r**), in milliseconds (100 to 10000) ([Analysing a whole game](../previews/chess-play.md#analysing-a-whole-game)) |
 | `review_depth` | integer | `14` | Half-moves deep for each position of a whole game, by depth (1 to 99) |
 | `review_nodes` | integer | `300000` | Positions searched for each position of a whole game, by nodes |
 | `position_index` | boolean | `false` | Build a position index (the opening tree) of every games table opened, in the background; off: only a table whose *Build position index* is pressed gets one ([Chess: position index and opening tree](../previews/chess-positions.md)) |

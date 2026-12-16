@@ -434,7 +434,7 @@ impl Preview for Media {
                 let number = out.make(format_args!("#"));
                 let name = out.make(format_args!("{}", t!("facts.sample_names")));
                 let columns = out.texts([number, name]);
-                parts.push((out.block(SAMPLES, 0, Block::Table { columns, rows: Count::Exact(names.len() as u64), sorted: None, query: false }), 75));
+                parts.push((out.block(SAMPLES, 0, Block::Table { columns, rows: Count::Exact(names.len() as u64), sorted: None, query: None }), 75));
             }
         }
         // The shares add up to 100; one part takes it all.

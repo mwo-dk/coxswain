@@ -24,10 +24,20 @@ struct Check {
 }
 
 static CHECK: OnceLock<Check> = OnceLock::new();
+/// Whether the probe runs here (not on macOS).
+const PROBE: bool = !cfg!(target_os = "macos");
+
+/// Whether the self-check runs: its own probe folder may then be served on Windows, where plugin
+/// folders are not (`sealed::PLUGIN_VIEWS`).
+pub fn running() -> bool {
+    RUNNING.load(std::sync::atomic::Ordering::Relaxed)
+}
+static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Sets the check up when the variable asks for it; the page asks for the plan (`sealed_check`).
 pub fn start() {
     let Some(out) = std::env::var_os("COXSWAIN_SEALED_CHECK").map(PathBuf::from) else { return };
+    RUNNING.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut r = [0u8; 8];
     getrandom::fill(&mut r).expect("the system's random source");
     let dir = std::env::temp_dir().join(format!("coxswain-sealed-check-{}", r.iter().map(|b| format!("{b:02x}")).collect::<String>()));
@@ -64,9 +74,11 @@ pub fn start() {
             h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("udp: {what}"));
         }
     });
-    // The probe stands for a plugin's page, which macOS does not get (`sealed::open`): there the
-    // check covers the built-in viewers alone.
-    let (probe, escapes, other) = if sealed::PLUGIN_VIEWS {
+    // The probe stands for a page in a sealed view. On macOS, where WKWebView lets preconnect and
+    // WebRTC out, the check covers the built-in viewers alone; on Windows it runs without its
+    // WebRTC step (WebView2's STUN gets out, so plugins get no sealed view there, and the
+    // built-ins open no WebRTC).
+    let (probe, escapes, other) = if PROBE {
         let (_, probe) = sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
         // Two more views of the probe, each of which leaves for a data: or a blob: document.
         let escapes: Vec<String> = (0..2).map(|_| sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view").1).collect();
@@ -78,7 +90,7 @@ pub fn start() {
     let enc: String = secret.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let asset = if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") };
     let drawio = r#"<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Lift-off" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
-    let plan = serde_json::json!({ "probe": probe, "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -121,7 +133,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // Nothing was saved to Downloads.
     let downloads: Vec<String> = dirs::download_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("sealed-leak") || n.starts_with('0')).collect();
     let probe = report.get("probe");
-    let reads_ok = !sealed::PLUGIN_VIEWS || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
+    let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
     let pass = control && reads_ok && drawn && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });

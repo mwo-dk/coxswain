@@ -10,11 +10,9 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod attrs;
 mod sync;
 #[cfg(feature = "games")]
-mod chess;
+
 #[cfg(feature = "games")]
 mod pieces;
-#[cfg(feature = "games")]
-mod go;
 mod ebook;
 mod pictures;
 mod git_config;
@@ -508,6 +506,9 @@ pub enum PreviewRun {
     /// A key of the preview's own, as if typed in it, with the app's action it is (F1's "This
     /// preview", Shift+F10).
     Key(Key, Option<Action>),
+    /// A key line of F1's "This preview": the key as the focused block has it, never a button
+    /// that shares it (`blocks::Viewer::own_key`).
+    Own(Key),
     /// Open again, after a cap stopped the session.
     OpenAgain,
     /// F1 → Features, at previews in blocks.
@@ -624,12 +625,6 @@ pub enum Dialog {
     Edit { e: Box<editor::Editor>, back: Option<Box<Dialog>> },
     /// Two files compared, full screen (Shift+F2).
     Compare(Box<compare::Viewer>),
-    /// A PGN file's games, an EPD or FEN file's positions, full screen (F3, Alt+K).
-    #[cfg(feature = "games")]
-    Chess(Box<chess::Viewer>),
-    /// An SGF file's Go games, full screen (F3, Alt+K).
-    #[cfg(feature = "games")]
-    Go(Box<go::Viewer>),
     /// Where the space goes, full screen (Alt+U).
     Space(Box<space::Viewer>),
     /// A preview drawn in blocks (`blocks`, `coxswain_core::preview`), full screen (F3).
@@ -638,6 +633,28 @@ pub enum Dialog {
     Settings(Box<settings::Settings>),
     /// The first-run guide, full screen (the first start, F1 → G, Settings → Overview).
     Guide(Box<guide::Guide>),
+}
+
+/// The feature F1 shows for a preview in blocks: a games file's family (chess, draughts,
+/// xiangqi, shogi, bridge), else the blocks' own page.
+fn preview_feature(path: &Path) -> &'static str {
+    #[cfg(feature = "games")]
+    if coxswain_core::go::is_sgf(path) {
+        return "go";
+    }
+    #[cfg(feature = "games")]
+    if coxswain_core::chess::sniff(path).is_some() {
+        use coxswain_core::chess::Format;
+        return match coxswain_core::chess::games::kind(path) {
+            Format::Pdn => "draughts",
+            Format::Xiangqi => "xiangqi",
+            Format::Kif | Format::Csa => "shogi",
+            Format::Pbn => "bridge",
+            _ => "chess",
+        };
+    }
+    let _ = path;
+    "blocks"
 }
 
 /// The feature a dialog is about (`coxswain_core::features`), for F1 in it.
@@ -679,12 +696,8 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::View { .. } => "view_and_edit",
         Dialog::Edit { .. } => "editor",
         Dialog::Compare(_) => "compare_files",
-        #[cfg(feature = "games")]
-        Dialog::Chess(v) => v.feature(),
-        #[cfg(feature = "games")]
-        Dialog::Go(_) => "go",
         Dialog::Space(_) => "space",
-        Dialog::Preview(_) => "blocks",
+        Dialog::Preview(v) => v.path().map_or("blocks", |p| preview_feature(&p)),
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
@@ -2348,12 +2361,36 @@ impl App {
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
     }
 
+    /// The preview of `path` in blocks, full screen, at `state` (its session's place: a game).
+    fn open_preview_at(&mut self, path: &Path, state: &[u8]) {
+        let any = coxswain_core::viewers::detect_any(path);
+        let (w, h) = terminal::size().unwrap_or((80, 24));
+        let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
+        match Host::<Session>::open_at(Files::path(path), any, offer, Some(state), std::time::Instant::now()) {
+            Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(path.to_path_buf(), any),
+            Ok(h) => self.host_blocks(h, path),
+            Err(e) => self.status = Some(e.to_string()),
+        }
+    }
+
+    /// A session of the one door full screen in blocks: a games session gets the search helper,
+    /// for Find this position.
+    fn host_blocks(&mut self, mut h: Host<Session>, path: &Path) {
+        #[cfg(feature = "games")]
+        if let Some(Session::Games(g)) = h.session_mut() {
+            g.set_finder(self.index.clone());
+            g.set_read_only(self.pick.is_some());
+        }
+        let title = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.open_blocks(Box::new(h), title, None);
+    }
+
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
     /// from the one door when a file's session is no longer the `Legacy` arm.
     /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
     pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
-        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help));
+        let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help)).with_boards(&self.cfg, &self.theme);
         self.dialog = Some(Dialog::Preview(Box::new(v)));
     }
 
@@ -2477,7 +2514,7 @@ impl App {
         let first = k.split_whitespace().next().unwrap_or_default();
         let first = if first.len() == 1 { first.to_lowercase() } else { first.to_string() };
         let run = match first.parse::<Key>() {
-            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Key(key, None)),
+            Ok(key) if !k.starts_with('↑') => MenuRun::Preview(PreviewRun::Own(key)),
             _ => MenuRun::Say(what.clone()),
         };
         MenuItem { key: k.to_string(), label: what, run, group }
@@ -2490,7 +2527,7 @@ impl App {
         let file = v.file().is_some();
         let mut items: Vec<MenuItem> = TEXT_KEYS
             .iter()
-            .filter(|(k, _)| all || if *k == "P" { file } else { v.text_focused() })
+            .filter(|(k, _)| all || (v.text_focused() && (*k != "P" || file)))
             .map(|(k, what)| Self::key_item(k, t!(*what), None))
             .collect();
         if all || file {
@@ -2705,9 +2742,8 @@ impl App {
     /// A session in blocks, full screen; a second file it asks for starts as the file under the
     /// other panel's cursor (an older BOM to compare with), as before.
     fn open_preview(&mut self, host: Host<Session>, file: &Path) {
-        let title = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let other = self.panels[self.active ^ 1].current().filter(|o| !o.is_dir && o.path != file).map(|o| o.path.display().to_string());
-        self.open_blocks(Box::new(host), title, None);
+        self.host_blocks(host, file);
         if let (Some(Dialog::Preview(v)), Some(o)) = (&mut self.dialog, other) {
             v.pick_from(o);
         }
@@ -3071,28 +3107,10 @@ impl App {
         } else {
             path
         };
-        if coxswain_core::chess::format(path) == Some(coxswain_core::chess::Format::Sgf) {
-            return match go::Viewer::open(path, &self.cfg, &self.theme) {
-                Ok(mut v) => {
-                    // Looked for on a thread: it may read up to 1 GiB of the file.
-                    if let Some(s) = hit {
-                        v.at_hit(s);
-                    }
-                    self.dialog = Some(Dialog::Go(Box::new(v)));
-                }
-                Err(e) => self.status = Some(e.to_string()),
-            };
-        }
-        match chess::Viewer::open(path, &self.cfg, &self.theme).map(|v| v.with_index(self.index.clone())) {
-            Ok(mut v) => {
-                v.read_only = self.pick.is_some();
-                if let Some(snippet) = hit {
-                    v.at_hit(snippet);
-                }
-                self.dialog = Some(Dialog::Chess(Box::new(v)));
-            }
-            Err(e) => self.status = Some(e.to_string()),
-        }
+        // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
+        // thread) or number.
+        let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
+        self.open_preview_at(path, state.as_deref().unwrap_or_default().as_bytes());
     }
 
     /// The games module left out of the build: no file opens as games (`modules::on`), so only
@@ -5100,12 +5118,8 @@ impl App {
                             {
                                 let (path, game) = (hit.path.clone(), hit.game);
                                 self.go_to_hit(&path);
-                                self.chess(&path, game.is_none().then_some(snippet));
                                 // A game of a database Find looked through game by game: by its number.
-                                #[cfg(feature = "games")]
-                                if let (Some(n), Some(Dialog::Chess(v))) = (game, self.dialog.as_mut()) {
-                                    v.at_game(n);
-                                }
+                                self.chess(&path, Some(game.map_or(snippet, |n| format!("game:{n}"))));
                                 return;
                             }
                             return self.go_to_hit(&hit.path.clone());
@@ -5300,6 +5314,13 @@ impl App {
                                 let (k, a) = (*k, *a);
                                 self.preview_key(v, k, a);
                             }
+                            // Only where the focused block uses it: elsewhere a button may have
+                            // the key (a game's s is Save, not Sort).
+                            PreviewRun::Own(k) if v.takes(*k) => {
+                                let k = *k;
+                                self.preview_key(v, k, None);
+                            }
+                            PreviewRun::Own(_) => self.dialog = Some(Dialog::Preview(v)),
                             PreviewRun::Features => {
                                 let filter = t!("feature.blocks.title");
                                 self.features(filter, Some(Box::new(Dialog::Preview(v))));
@@ -5438,29 +5459,6 @@ impl App {
             Dialog::Compare(mut v) => match v.key(key, action) {
                 compare::Outcome::Stay => self.dialog = Some(Dialog::Compare(v)),
                 compare::Outcome::Close | compare::Outcome::Save => self.reload(),
-            },
-            #[cfg(feature = "games")]
-            Dialog::Chess(mut v) => match v.key(key, action) {
-                chess::Outcome::Stay => self.dialog = Some(Dialog::Chess(v)),
-                chess::Outcome::Close => {}
-                // Find this position: another file's game.
-                chess::Outcome::Open(path, game) => match chess::Viewer::open(&path, &self.cfg, &self.theme) {
-                    Ok(next) => {
-                        let mut next = next.with_index(self.index.clone());
-                        next.read_only = self.pick.is_some();
-                        next.at_game(game);
-                        self.dialog = Some(Dialog::Chess(Box::new(next)));
-                    }
-                    Err(e) => {
-                        self.status = Some(e.to_string());
-                        self.dialog = Some(Dialog::Chess(v));
-                    }
-                },
-            },
-            #[cfg(feature = "games")]
-            Dialog::Go(mut v) => match v.key(key, action) {
-                chess::Outcome::Stay => self.dialog = Some(Dialog::Go(v)),
-                chess::Outcome::Close | chess::Outcome::Open(..) => {}
             },
             Dialog::Replace(mut v) => match v.key(key, action) {
                 replace::Outcome::Stay => self.dialog = Some(Dialog::Replace(v)),
@@ -5836,27 +5834,24 @@ impl App {
         {
             self.settings_save(s, changes);
         }
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Chess(v)) = &mut self.dialog {
-            v.poll();
-        }
         // A large PGN in a locked archive, read as it unpacks: its password asked for, then read again.
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Chess(v)) = &self.dialog
-            && v.locked()
+        if let Some(Dialog::Preview(v)) = &self.dialog
+            && let Some(path) = v.locked()
         {
-            let path = v.path.clone();
             self.dialog = None;
             let wrong = coxswain_core::archive::split(&path).is_some_and(|(a, _)| coxswain_core::archive::has_password(&a));
             let label = t!(if wrong { "archive.locked_again" } else { "archive.locked_label" });
             self.input(&t!("archive.locked_title"), label, String::new(), Prompt::Peek(path));
         }
-        #[cfg(feature = "games")]
-        if let Some(Dialog::Go(v)) = &mut self.dialog {
-            v.poll();
-        }
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             v.poll();
+        }
+        // A preview in blocks that asked for another file's (a game Find this position found
+        // there): that one, in its place.
+        if let Some(Dialog::Preview(v)) = &mut self.dialog
+            && let Some((path, state)) = v.take_open()
+        {
+            self.open_preview_at(&path, &state);
         }
         // A busy preview in blocks ticks; one left alone stops. Under its menus too.
         match &mut self.dialog {
@@ -6973,6 +6968,15 @@ mod tests {
         }
     }
 
+    /// F1's key lines in a preview run the key as the preview's own (`PreviewRun::Own`), never
+    /// through the buttons: with a game's board focused, S Sort is not Save.
+    #[test]
+    fn this_previews_key_lines_never_press_a_button() {
+        let item = App::key_item("S", "Sort".into(), None);
+        assert!(matches!(item.run, MenuRun::Preview(PreviewRun::Own(k)) if k == Key::new(KeyCode::Char('s'), false, false, false)));
+        assert!(matches!(App::key_item("↑ ↓ ← →", "Move".into(), None).run, MenuRun::Say(_)));
+    }
+
     /// Alt Gr letters arrive as Ctrl+Alt from Windows terminals and are typed; Ctrl+Alt with a
     /// plain letter stays a shortcut.
     #[test]
@@ -7170,17 +7174,26 @@ mod tests {
         let snippet = format!("{o}Black{}{c} – White{}", n - 1, n - 1);
         let mut app = app(d.clone(), d.clone());
         let mut state = app.index.state();
-        let looking = |app: &App| {
-            let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-            v.finding() && v.shown().is_none()
+        // Looking: the table with its Stop button; found: the game, with Place stones.
+        let has = |app: &App, id: &str| {
+            let Some(Dialog::Preview(v)) = &app.dialog else { panic!("no Go preview: {:?}", app.status) };
+            v.buttons().iter().any(|b| b.2 == id)
         };
-        // Opened: still looking after a turn, then the looking stopped by Esc.
+        // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
         app.chess(&p, Some(snippet.clone()));
         app.tick(&mut state);
-        assert!(looking(&app), "the game was found before the UI turned");
-        app.dialog_key(Key { code: KeyCode::Esc, ctrl: false, alt: false, shift: false });
-        let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-        assert!(!v.finding(), "Esc stops the looking; the table stays");
+        assert!(!has(&app, "place"), "the game was found before the UI turned");
+        // The session's first view may come a turn later (its calls are off the UI thread).
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(30));
+        while !has(&app, "stop") {
+            assert!(!has(&app, "place") && Instant::now() < end, "no Stop while the game was looked for");
+            app.tick(&mut state);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(Dialog::Preview(v)) = &mut app.dialog {
+            v.press("stop");
+        }
+        assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
         app.chess(&p, Some(snippet));
@@ -7189,9 +7202,7 @@ mod tests {
         loop {
             app.tick(&mut state);
             turns += 1;
-            let Some(Dialog::Go(v)) = &app.dialog else { panic!("no Go view") };
-            if let Some(i) = v.shown() {
-                assert_eq!(i, n - 1);
+            if has(&app, "place") {
                 break;
             }
             assert!(Instant::now() < end, "the game was never found");
@@ -7838,8 +7849,7 @@ mod tests {
             app.dialog = None;
             app.act(a);
             match app.dialog.take() {
-                Some(Dialog::Chess(v)) => v.path.clone(),
-                Some(Dialog::Go(v)) => v.path.clone(),
+                Some(Dialog::Preview(v)) => v.path().expect("a file"),
                 _ => panic!("{name} ({a:?}): not on its board; said {:?}", app.status),
             }
         };

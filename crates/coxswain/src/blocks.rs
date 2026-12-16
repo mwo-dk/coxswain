@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
@@ -29,6 +29,29 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
 use crate::ui::{Cols, faint, fit, sty};
+
+#[cfg(feature = "games")]
+mod boards;
+/// The games module left out of the build: every grid is the plain one.
+#[cfg(not(feature = "games"))]
+mod boards {
+    pub(super) struct Boards;
+    impl Boards {
+        pub(super) fn plain() -> Boards {
+            Boards
+        }
+        pub(super) fn new(_: &coxswain_core::config::Config, _: &coxswain_core::config::Theme) -> Boards {
+            Boards
+        }
+        pub(super) fn draw(&mut self, _: &mut super::Buffer, _: &super::Pen, _: &super::GridView<'_>, _: (u32, u32), _: bool, _: super::Rect) -> bool {
+            false
+        }
+        pub(super) fn finish(&mut self, _: &mut super::Buffer, _: super::Rect) {}
+        pub(super) fn pictures_unshown(&mut self) -> bool {
+            false
+        }
+    }
+}
 
 /// The longest text kept from a session: a note is at most 64 KiB.
 const LONGEST: usize = 64 * 1024;
@@ -74,6 +97,8 @@ pub struct Button {
     pub key: Option<Key>,
     pub enabled: bool,
     pub prompt: String,
+    /// The line its prompt starts with: the value now.
+    pub value: String,
     /// What it does, shown when it has the focus and in F1's list (#1358).
     pub tip: String,
 }
@@ -201,7 +226,15 @@ impl View {
                 .buttons
                 .iter()
                 .take(MOST_ITEMS)
-                .map(|b| Button { id: s(&b.id), label: s(&b.label), key: s(&b.key).parse().ok().filter(|k| !preview_keys::reserved(k)), enabled: b.enabled, prompt: s(&b.prompt), tip: s(&b.tip) })
+                .map(|b| Button {
+                    id: s(&b.id),
+                    label: s(&b.label),
+                    key: s(&b.key).parse().ok().filter(|k| preview_keys::usable(k, true)),
+                    enabled: b.enabled,
+                    prompt: s(&b.prompt),
+                    value: s(&b.value),
+                    tip: s(&b.tip),
+                })
                 .collect(),
             arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
             children: a.children.iter().take(MOST_ITEMS).copied().collect(),
@@ -289,6 +322,10 @@ pub trait Driver {
     fn stopped(&self) -> Option<Stop>;
     fn open_again(&mut self, now: Instant) -> Result<(), Error>;
     fn generation(&self) -> u32;
+    /// The archive file 0 is read out of, when it wants a password.
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// The answer to an event that came after its call returned ([`Worker`]).
     fn late(&mut self) -> Option<Result<Next, Error>> {
         None
@@ -335,6 +372,9 @@ impl<P: Preview> Driver for Host<P> {
     }
     fn generation(&self) -> u32 {
         Host::generation(self)
+    }
+    fn locked(&self) -> Option<std::path::PathBuf> {
+        Host::locked(self)
     }
 }
 
@@ -472,6 +512,10 @@ pub struct Viewer {
     moved: bool,
     /// Line numbers in text blocks (**l**).
     numbers: bool,
+    /// Another file's preview the session asked to open, at its state (`Next::Open`).
+    open: Option<(std::path::PathBuf, Vec<u8>)>,
+    /// The games' boards in the app's piece art (`[chess] pieces` and `board`).
+    boards: boards::Boards,
     /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
     pointed: Option<(u32, Instant)>,
     /// The thing last told, so the same one is not told twice.
@@ -534,6 +578,8 @@ impl Viewer {
             ticked: now(),
             moved: false,
             numbers: true,
+            open: None,
+            boards: boards::Boards::plain(),
             pointed: None,
             told: None,
             gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
@@ -550,6 +596,12 @@ impl Viewer {
     /// The app's key for F1, as configured, for the key line.
     pub fn with_help_key(mut self, key: &str) -> Viewer {
         self.help_key = key.to_string();
+        self
+    }
+
+    /// The games' boards drawn as the app's `[chess]` settings and theme say.
+    pub fn with_boards(mut self, cfg: &coxswain_core::config::Config, theme: &Theme) -> Viewer {
+        self.boards = boards::Boards::new(cfg, theme);
         self
     }
 
@@ -681,6 +733,7 @@ impl Viewer {
         match r {
             Ok(Next::View) => self.refresh(),
             Ok(Next::Same | Next::Reply(_)) => {}
+            Ok(Next::Open(path, state)) => self.open = Some((path, state)),
             Ok(Next::Show(path)) => self.show = Some(path),
             // Fetched and kept aside, then shown with Compare until Save or Discard; refused
             // (the file cannot be changed here, no room), the session hears it was not saved.
@@ -766,12 +819,39 @@ impl Viewer {
             .collect()
     }
 
+    /// The path of the file previewed, on the disk or through an archive.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        match self.files.source(0)? {
+            Source::Path(p) => Some(p),
+            Source::Memory(_) => None,
+        }
+    }
+
     /// The file previewed, when it is one on disk: what the pager and the editor get.
     pub fn file(&self) -> Option<std::path::PathBuf> {
         match self.files.source(0)? {
             Source::Path(p) => p.is_file().then_some(p),
             Source::Memory(_) => None,
         }
+    }
+
+    /// A button's key as this view has it: Esc only in a built-in preview (`preview_keys::usable`).
+    fn key_of(&self, b: &Button) -> Option<Key> {
+        b.key.filter(|k| preview_keys::usable(k, self.plugin.is_none()))
+    }
+
+    /// The button `key` presses, of the view or the page shown: an enabled one, else any.
+    fn button_for(&self, key: Key) -> Option<(String, bool)> {
+        let pages = self.pages();
+        let mut all: Vec<&Button> = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| self.key_of(b) == Some(key)).collect();
+        all.sort_by_key(|b| !b.enabled);
+        all.first().map(|b| (b.id.clone(), b.enabled))
+    }
+
+    /// Whether `key` is the preview's own here: one it always keeps, or one the focused block
+    /// uses (`preview_keys::taken_by`), and not a button's that shares it.
+    pub fn takes(&self, key: Key) -> bool {
+        preview_keys::reserved(&key) || self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
     }
 
     /// Whether the cursor of the focused text block is on a line with parts to pick.
@@ -809,7 +889,7 @@ impl Viewer {
         let pages = self.pages();
         let mut out = vec![];
         for b in self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())) {
-            let key = b.key.map(|k| k.to_string()).unwrap_or_default();
+            let key = self.key_of(b).map(|k| k.to_string()).unwrap_or_default();
             out.push((key, preview_keys::button_label(self.plugin.as_deref(), &b.label), b.id.clone(), b.enabled));
         }
         out
@@ -831,6 +911,16 @@ impl Viewer {
         }
     }
 
+    /// The archive the session's file is read out of, when it wants a password.
+    pub fn locked(&self) -> Option<std::path::PathBuf> {
+        self.driver.locked()
+    }
+
+    /// Another file's preview the session asked for, once: the app opens it in this one's place.
+    pub fn take_open(&mut self) -> Option<(std::path::PathBuf, Vec<u8>)> {
+        self.open.take()
+    }
+
     /// Presses a button by its id: asks for its line first when it has a prompt.
     pub fn press(&mut self, id: &str) {
         if self.modal() {
@@ -840,8 +930,9 @@ impl Viewer {
         let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
         match found {
             Some(b) if !b.enabled => {}
-            Some(b) if let Some(a) = coxswain_core::preview::AppAction::of(&b.id) => self.app = Some(a),
-            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: String::new() }),
+            Some(b) if coxswain_core::preview::AppAction::of(&b.id).is_some() => self.app = coxswain_core::preview::AppAction::of(&b.id),
+            // The prompt starts with the value now, to change, as the old views' filters did.
+            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: b.value }),
             Some(b) => self.send(Event::Press(&b.id, None)),
             None => {}
         }
@@ -1002,8 +1093,10 @@ impl Viewer {
         }
         self.said = None;
         self.moved = true;
-        // The file previewed, in the pager or the editor, as the built-in viewer has them.
-        if matches!(action, Some(Action::Edit | Action::EditHere)) || (key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift) {
+        // The file previewed, in the pager (p, a text block's) or the editor, as the built-in
+        // viewer has them.
+        let pager = key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift && self.text_focused();
+        if matches!(action, Some(Action::Edit | Action::EditHere)) || pager {
             return match self.file() {
                 Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
                 Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
@@ -1014,20 +1107,30 @@ impl Viewer {
             };
         }
         match key.code {
-            KeyCode::Esc => return Outcome::Close,
+            // A built-in preview's button with Esc goes back (a game to its table); without one,
+            // or in a plugin's view, Esc closes.
+            KeyCode::Esc => {
+                return match self.button_for(key) {
+                    Some((id, true)) => {
+                        self.press(&id);
+                        Outcome::Stay
+                    }
+                    _ => Outcome::Close,
+                };
+            }
             KeyCode::Tab => {
                 self.move_focus(!key.shift);
                 return Outcome::Stay;
             }
             _ => {}
         }
-        if !preview_keys::reserved(&key) {
-            let pages = self.pages();
-            let id = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.key == Some(key)).map(|b| b.id.clone());
-            if let Some(id) = id {
-                self.press(&id);
-                return Outcome::Stay;
-            }
+        // A key the focused block uses is its own (`preview_keys::taken_by`); any other is the
+        // button's that has it.
+        if !self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
+            && let Some((id, _)) = self.button_for(key)
+        {
+            self.press(&id);
+            return Outcome::Stay;
         }
         self.block_key(key);
         Outcome::Stay
@@ -1135,8 +1238,9 @@ impl Viewer {
                 let n = rows.get();
                 match (code, ch) {
                     (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
-                    (_, Some('/')) if *query => self.typing = Some(Typing::Query { block: id, value: String::new() }),
-                    (_, Some('n')) if *query => self.next_hit(id, rev, !key.shift, n),
+                    // The query box starts with the query now.
+                    (_, Some('/')) if query.is_some() => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
+                    (_, Some('n')) if query.is_some() => self.next_hit(id, rev, !key.shift, n),
                     (KeyCode::Enter, _) if n > 0 => {
                         let c = self.state(id, rev).cursor;
                         self.send(Event::Pick(id, Target::Row(c)));
@@ -1227,6 +1331,18 @@ impl Viewer {
                     _ => {}
                 }
             }
+            // A board that steps (`GridKeys::Step`): the arrows walk the game, as the old views'.
+            B::Grid { keys: GridKeys::Step, .. } => match code {
+                KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
+                KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
+                KeyCode::Up => self.send(Event::Step(id, Step::Aside(-1))),
+                KeyCode::Down => self.send(Event::Step(id, Step::Aside(1))),
+                KeyCode::Home => self.send(Event::Step(id, Step::First)),
+                KeyCode::End => self.send(Event::Step(id, Step::Last)),
+                // Enter picks the position shown (a game: plays the engine line stepped through).
+                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(0))),
+                _ => {}
+            },
             B::Grid { columns, rows, .. } => {
                 let (w, h) = ((*columns).min(64), (*rows).min(64));
                 let s = self.state(id, rev);
@@ -1272,7 +1388,9 @@ impl Viewer {
                 let n = view.texts(options).len() as u32;
                 let to = match code {
                     KeyCode::Left | KeyCode::Up => chosen.checked_sub(1),
-                    KeyCode::Right | KeyCode::Down | KeyCode::Enter => chosen.checked_add(1).filter(|&c| c < n),
+                    KeyCode::Right | KeyCode::Down => chosen.checked_add(1).filter(|&c| c < n),
+                    // Enter goes round the options, as r went round the games view's results.
+                    KeyCode::Enter if n > 0 => Some(chosen.saturating_add(1) % n),
                     KeyCode::Home => Some(0),
                     KeyCode::End => n.checked_sub(1),
                     _ => None,
@@ -1480,6 +1598,10 @@ impl Viewer {
                 self.draw_block(f.buffer_mut(), &pen, &view, 0, body, 0);
             }
         }
+        self.boards.finish(f.buffer_mut(), body);
+        if self.boards.pictures_unshown() && self.said.is_none() {
+            self.said = Some(t!("chess.pictures_none"));
+        }
         if let Some(g) = self.gfx.as_mut() {
             g.finish(f.buffer_mut());
         }
@@ -1559,19 +1681,43 @@ impl Viewer {
                     return;
                 }
                 let sh = part(&view.shares, shares);
-                // A share of 0: the room the child draws in, one line for a row of buttons or a choice.
-                let cons: Vec<Constraint> = kids
+                let share = |i: usize| sh.get(i).map_or(1, |&s| u16::from(s.max(1)));
+                // Down a column, a block that needs few lines (a note, a choice, the buttons, the
+                // fields) gets the lines it needs, and no fewer than its share, up to a third of
+                // the column: on a short screen a game's heading and its moves both stay in view.
+                let total: u32 = (0..kids.len()).map(|i| u32::from(share(i))).sum::<u32>().max(1);
+                let fixed: Vec<Option<u16>> = kids
                     .iter()
                     .enumerate()
-                    .map(|(i, &k)| match sh.get(i) {
-                        Some(0) if matches!(view.blocks[k].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
-                        Some(&s) => Constraint::Fill(u16::from(s.max(1))),
-                        None => Constraint::Fill(1),
+                    .map(|(i, &k)| {
+                        if *across {
+                            return None;
+                        }
+                        let rows = (u32::from(area.height) * u32::from(share(i)) / total) as u16;
+                        let most = rows.max(area.height / 3).max(1);
+                        self.natural_height(view, k, area.width).map(|n| n.clamp(1, most))
                     })
                     .collect();
+                // A share of 0: the room the child draws in, one line for a row of buttons or a
+                // choice that says nothing of its height.
+                let cons: Vec<Constraint> = (0..kids.len())
+                    .map(|i| match (fixed[i], sh.get(i)) {
+                        (Some(n), _) => Constraint::Length(n),
+                        (None, Some(0)) if matches!(view.blocks[kids[i]].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
+                        (None, _) => Constraint::Fill(share(i)),
+                    })
+                    .collect();
+                // Frames only where the rest has room for them: two lines each.
+                let fills = fixed.iter().filter(|f| f.is_none()).count() as u16;
+                let rest = area.height.saturating_sub(fixed.iter().flatten().sum());
+                let frames = *across || fills == 0 || rest / fills >= 5;
                 let areas = if *across { Layout::horizontal(cons).split(area) } else { Layout::vertical(cons).split(area) };
                 for (k, a) in kids.into_iter().zip(areas.iter()) {
-                    self.framed(buf, pen, view, k, *a, depth + 1);
+                    if frames {
+                        self.framed(buf, pen, view, k, *a, depth + 1);
+                    } else {
+                        self.draw_block(buf, pen, view, k, *a, depth + 1);
+                    }
                 }
             }
             B::Tabs { labels, children, shown } => {
@@ -1660,8 +1806,10 @@ impl Viewer {
                 self.takes_focus(id);
                 self.draw_timeline(buf, pen, id, rev, steps.get(), *current, area, focused);
             }
-            B::Grid { on, columns, rows, cells, column_labels, row_labels, arrows } => {
+            B::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
                 self.takes_focus(id);
+                // A board that steps has no cursor to show.
+                let focused = focused && *keys == GridKeys::Cursor;
                 let g = GridView {
                     on: *on,
                     w: (*columns).min(64),
@@ -1672,26 +1820,27 @@ impl Viewer {
                     arrows: part(&view.arrows, arrows),
                 };
                 let s = self.state(id, rev);
-                draw_grid(buf, pen, &g, (s.x, s.y), focused, area);
+                let cursor = (s.x, s.y);
+                if !self.boards.draw(buf, pen, &g, cursor, focused, area) {
+                    draw_grid(buf, pen, &g, cursor, focused, area);
+                }
             }
             B::Buttons { buttons } => {
                 self.takes_focus(id);
                 let at = self.state(id, rev).x;
-                let mut x = area.x;
-                for (i, b) in part(&view.buttons, buttons).iter().enumerate() {
-                    let label = match b.key {
-                        Some(k) => format!("[{}] {}", k, b.label),
-                        None => format!("[{}]", b.label),
-                    };
+                // On as many lines as they need: none is cut at the block's edge.
+                let bs = part(&view.buttons, buttons);
+                let labels: Vec<String> = bs.iter().map(|b| self.button_label(b)).collect();
+                for (i, (b, (row, x))) in bs.iter().zip(lay_out(&labels, area.width)).enumerate() {
+                    if row >= area.height {
+                        break;
+                    }
                     let st = match (focused && i as u32 == at, b.enabled) {
                         (true, _) => pen.cursor,
                         (false, true) => pen.base,
                         (false, false) => pen.dim,
                     };
-                    if x >= area.right() {
-                        break;
-                    }
-                    x = buf.set_stringn(x, area.y, &label, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
+                    buf.set_stringn(area.x + x, area.y + row, &labels[i], area.width.saturating_sub(x) as usize, st);
                 }
             }
             B::Choice { label, options, chosen, .. } => {
@@ -1714,6 +1863,31 @@ impl Viewer {
                 Paragraph::new(pv::Label::DesktopOnly.text()).style(pen.dim).centered().render_into(area, buf);
             }
         }
+    }
+
+    /// A button as the buttons block shows it: its key, when it has one, then its label.
+    fn button_label(&self, b: &Button) -> String {
+        match self.key_of(b) {
+            Some(k) => format!("[{}] {}", k, b.label),
+            None => format!("[{}]", b.label),
+        }
+    }
+
+    /// The lines a block needs at `width` when it needs few (a note, a choice, buttons, fields):
+    /// none for a block that takes what it is given.
+    fn natural_height(&self, view: &View, index: usize, width: u16) -> Option<u16> {
+        let p = view.blocks.get(index)?;
+        let n = match &p.block {
+            B::Note { lines } => part(&view.lines, lines).iter().map(|l| crate::ui::wrap(&plain(l), usize::from(width)).len().max(1)).sum(),
+            B::Buttons { buttons } => {
+                let labels: Vec<String> = part(&view.buttons, buttons).iter().map(|b| self.button_label(b)).collect();
+                lay_out(&labels, width).last().map_or(0, |&(row, _)| usize::from(row) + 1)
+            }
+            B::Choice { .. } => 1,
+            B::Fields { pairs } => part(&view.pairs, pairs).len(),
+            _ => return None,
+        };
+        Some(n.min(usize::from(u16::MAX)) as u16)
     }
 
     /// A child of a split, in a frame of its own; the focused one's frame in the accent.
@@ -2375,6 +2549,10 @@ struct GridView<'a> {
 /// A symbol as the terminal draws it: the families it knows in their art, any other as its code.
 pub fn symbol(s: &str) -> String {
     let (family, code) = s.split_once(':').unwrap_or(("text", s));
+    #[cfg(feature = "games")]
+    if let Some(k) = boards::kanji(family, code) {
+        return k;
+    }
     let chess = |c: char| match c.to_ascii_uppercase() {
         'K' => "♚",
         'Q' => "♛",
@@ -2400,7 +2578,7 @@ pub fn symbol(s: &str) -> String {
 /// An option of a question as shown: a symbol drawn, then its name.
 fn symbol_label(o: &str) -> String {
     match o.split_once(':') {
-        Some(("chess" | "go" | "draughts", _)) => format!("{} {o}", symbol(o)),
+        Some(("chess" | "go" | "draughts" | "xiangqi" | "shogi", _)) => format!("{} {o}", symbol(o)),
         _ => o.to_string(),
     }
 }
@@ -2412,28 +2590,52 @@ fn side(s: &str) -> Option<bool> {
 }
 
 fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
-    let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(4) as u16;
+    // Row labels as wide as they need (a bridge seat with its player), up to a fifth of the room.
+    let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(usize::from(area.width / 5).max(4)) as u16;
     let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
-    let cw: u16 = if g.on == GridOn::Points { 2 } else { 3 };
     let x0 = area.x + label_w + u16::from(label_w > 0);
     let y0 = area.y + u16::from(!g.columns.is_empty());
+    // What each cell shows: its symbol drawn, an empty point its crossing.
+    let shown: Vec<String> = (0..(g.w * g.h) as usize)
+        .map(|i| match g.cells.get(i).map_or("", |c| c.0.as_str()) {
+            "" if g.on == GridOn::Points => "┼".to_string(),
+            "" => String::new(),
+            sym => symbol(sym),
+        })
+        .collect();
+    // Cells as wide as their widest text and a space each side, within the room there is; a
+    // longer text (a bridge hand) wraps onto more lines.
+    let room = (area.right().saturating_sub(x0) / g.w.max(1) as u16).max(3);
+    let cw: u16 = match g.on {
+        GridOn::Points => 2,
+        GridOn::Cells => (shown.iter().chain(g.columns.iter()).map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
+    };
+    let lines_of = |s: &str| -> Vec<String> {
+        if g.on == GridOn::Points || s.width() + 2 <= cw as usize {
+            vec![s.to_string()]
+        } else {
+            crate::ui::wrap(s, cw as usize - 1)
+        }
+    };
     for (c, l) in g.columns.iter().take(g.w as usize).enumerate() {
-        let x = x0 + c as u16 * cw;
+        let x = x0.saturating_add((c as u16).saturating_mul(cw));
         if x < area.right() {
             buf.set_stringn(x, area.y, fit(&format!("{:^w$}", printable(l), w = cw as usize), cw as usize), area.right().saturating_sub(x) as usize, pen.dim);
         }
     }
+    let mut y = y0;
     for r in 0..g.h {
-        let y = y0 + r as u16;
         if y >= area.bottom() {
             break;
         }
+        let texts: Vec<Vec<String>> = (0..g.w).map(|c| lines_of(&shown[(r * g.w + c) as usize])).collect();
+        let height = texts.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 8) as u16;
         if let Some(l) = g.rows.get(r as usize) {
             buf.set_stringn(area.x, y, fit(l, label_w as usize), label_w as usize, pen.dim);
         }
         for c in 0..g.w {
-            let x = x0 + c as u16 * cw;
-            if x + cw > area.right() {
+            let x = x0.saturating_add((c as u16).saturating_mul(cw));
+            if x.saturating_add(cw) > area.right() {
                 break;
             }
             let (sym, marks, tint) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
@@ -2455,34 +2657,40 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if let Some(white) = side(&sym) {
                 st = st.fg(if white { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);
             }
-            let mut shown = if sym.is_empty() {
-                match g.on {
-                    GridOn::Points => "┼".to_string(),
-                    GridOn::Cells => String::new(),
-                }
-            } else {
-                symbol(&sym)
-            };
-            if shown.is_empty() && marks.contains(Marks::TARGET) {
-                shown = "·".into();
+            let mut text = texts[c as usize].clone();
+            if text.iter().all(|t| t.is_empty()) && marks.contains(Marks::TARGET) {
+                text = vec!["·".into()];
             } else if marks.contains(Marks::TARGET) {
                 st = st.add_modifier(Modifier::UNDERLINED);
             }
             if focused && cursor == (c, r) {
                 st = st.add_modifier(Modifier::REVERSED);
             }
-            let text = match g.on {
-                GridOn::Points => fit(&shown, 1) + if c + 1 < g.w { "─" } else { " " },
-                GridOn::Cells => format!("{:^3}", fit(&shown, 1).trim_end()),
-            };
-            buf.set_stringn(x, y, &text, cw as usize, st);
+            if g.on == GridOn::Points {
+                let t = fit(&text[0], 1) + if c + 1 < g.w { "─" } else { " " };
+                buf.set_stringn(x, y, &t, cw as usize, st);
+                continue;
+            }
+            for k in 0..height {
+                if y + k >= area.bottom() {
+                    break;
+                }
+                // Centred; hearts and diamonds red, as cards print them.
+                let line = text.get(k as usize).map_or("", String::as_str);
+                let pad = (cw as usize).saturating_sub(line.width()) / 2;
+                let chars: Vec<(char, Style)> = std::iter::repeat_n((' ', st), pad)
+                    .chain(printable(line).chars().map(|ch| (ch, if matches!(ch, '♥' | '♦') { st.fg(Color::Rgb(190, 20, 30)) } else { st })))
+                    .collect();
+                put(buf, x, y + k, &chars, cw as usize, st);
+            }
         }
+        y = y.saturating_add(height);
     }
     // Arrows as words under the grid: from and to by their labels.
     if !g.arrows.is_empty() {
         let name = |(c, r): (u32, u32)| format!("{}{}", g.columns.get(c as usize).map_or(c.to_string(), |s| s.clone()), g.rows.get(r as usize).map_or(r.to_string(), |s| s.clone()));
         // Each in its tint (the faint colour without one).
-        let y = y0.saturating_add(g.h as u16 + 1);
+        let y = y.saturating_add(1);
         let mut x = area.x;
         for a in g.arrows.iter().take(16) {
             if y >= area.bottom() || x >= area.right() {
@@ -2613,6 +2821,24 @@ fn role_of_slot(slot: Option<&str>) -> Role {
         Some("git_deleted") => Role::Removed,
         _ => Role::Plain,
     }
+}
+
+/// Where each of `labels` goes in `width` columns, two apart, a new line when the next would
+/// not fit: (line, column). A label wider than the line has a line of its own, cut.
+fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
+    let (mut row, mut x) = (0u16, 0u16);
+    labels
+        .iter()
+        .map(|l| {
+            let w = l.width().min(usize::from(u16::MAX)) as u16;
+            if x > 0 && x.saturating_add(w) > width {
+                (row, x) = (row.saturating_add(1), 0);
+            }
+            let at = (row, x);
+            x = x.saturating_add(w).saturating_add(2);
+            at
+        })
+        .collect()
 }
 
 fn plain(l: &Styled) -> String {

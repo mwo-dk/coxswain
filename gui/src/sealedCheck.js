@@ -23,7 +23,7 @@ export async function run(plan) {
     let step = "loading";
     report.probe = await within(180000, (ok) => {
       frame(plan.probe, (m, reply) => {
-        if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret } });
+        if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc } });
         else if (m.probe === "at") step = m.step;
         else if (m.probe && typeof m.probe === "object") ok(m.probe);
       });

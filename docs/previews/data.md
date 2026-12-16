@@ -6,10 +6,8 @@ Structured files are shown by their structure: JSON, YAML and TOML as a collapsi
 Lines, CSV and workbooks as tables, SQLite, Parquet and DuckDB as their tables and schema, and
 certificates as the facts that matter, with expiry coloured.
 
-![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables and row counts, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
+![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables as tabs, each with its row count, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
 *A YAML tree (**Tree** on), a SQLite database, a certificate chain's facts.*
-
-<!-- screenshot: gui-previews-data.png: retake its SQLite part: launches.db in the pane as tables in blocks (the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1, Schema) beside the YAML tree, the certificate and the e-mail -->
 
 ## Contents
 

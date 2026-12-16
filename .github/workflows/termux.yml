@@ -53,7 +53,7 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' coxswain/Cargo.toml | head -1)
           git -C coxswain archive --prefix=coxswain/ -o "$PWD/termux-packages/coxswain-src.tar.gz" HEAD
-          cp -r coxswain/packaging/termux/coxswain termux-packages/packages/coxswain
+          cp -R coxswain/packaging/termux/coxswain termux-packages/packages/coxswain
           sed -i -e "s|^TERMUX_PKG_VERSION=.*|TERMUX_PKG_VERSION=\"$version\"|" \
             -e "s|^TERMUX_PKG_SRCURL=.*|TERMUX_PKG_SRCURL=file:///home/builder/termux-packages/coxswain-src.tar.gz|" \
             -e "s|^TERMUX_PKG_SHA256=.*|TERMUX_PKG_SHA256=$(sha256sum termux-packages/coxswain-src.tar.gz | cut -d' ' -f1)|" \
@@ -124,6 +124,9 @@ jobs:
             echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > $PREFIX/etc/apt/sources.list
             rm -rf $PREFIX/etc/termux/chosen_mirrors
             apt-get update -q
+            # Termux supports no partial upgrades: a new rust needs the libraries it was built
+            # against (cargo 1.100 wants libssl.so.4), which the older ones in the image are not.
+            sh /src/packaging/pkg-retry.sh apt-get -y -o Dpkg::Options::=--force-confnew full-upgrade
             sh /src/packaging/pkg-retry.sh apt-get install -y rust clang binutils jq
             mkdir ~/src && tar -C /src --exclude=./target -cf - . | tar -C ~/src -xf - && cd ~/src
             # A stale mirror can serve an old rustc: packaging/termux-rust.sh upgrades it.

@@ -144,7 +144,7 @@ The PDFs for scans have `[preview.images] ocrmypdf` ([Make PDF searchable](../fi
 when it opens, and its pages listed; each page is then read or drawn only when it is shown, so
 the last page of a 2,000-page PDF comes as quickly as the first.
 
-<!-- screenshot: tui-pdf.png: the terminal app with a PDF open full screen: the tabs Pictures, Text and Bytes, the Pictures tab showing page 1 in half blocks, "‹ Page 1 of 12 ›" above it and the Go to page button below -->
+![The terminal app with launch-report.pdf full screen: the tabs Pictures, Text and Bytes, Page 1 of 1 above the first page drawn in half blocks, and the Go to page button below](../screenshots/tui-pdf.png)
 
 - **Pictures** (the first tab) draws the page, fitted to the screen, in half blocks: two pixels
   a character cell. It shows what the page looks like, not its small print.

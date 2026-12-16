@@ -5,7 +5,7 @@
 #![allow(clippy::reversed_empty_ranges)]
 
 use super::*;
-use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
+use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridKeys, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
 
 thread_local! {
@@ -86,15 +86,16 @@ impl Preview for Demo {
                 out.pairs.push(("Event".into(), "Rocket Open".into()));
                 out.block(101, 0, B::Fields { pairs: p..p + 1 });
                 let b = out.buttons.len() as u32;
-                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into(), tip: "".into() });
-                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into(), tip: "".into() });
-                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into(), tip: "".into() });
+                out.buttons.push(PB { id: "flip".into(), label: "Flip".into(), key: "f".into(), enabled: true, prompt: "".into(), ..PB::default() });
+                out.buttons.push(PB { id: "goto".into(), label: "Go to".into(), key: "n".into(), enabled: true, prompt: "Move:".into(), value: "e2".into(), ..PB::default() });
+                out.buttons.push(PB { id: "cap".into(), label: "Burn".into(), key: "".into(), enabled: true, prompt: "".into(), ..PB::default() });
                 out.block(102, 0, B::Buttons { buttons: b..b + 3 });
                 let kids = out.children.len() as u32;
                 out.children.extend([4, 5]);
                 out.block(103, 0, B::Split { across: true, children: kids..kids + 2, shares: 0..0 });
                 let cols = out.texts(["Name", "Fuel"]);
-                out.block(104, self.revision, B::Table { columns: cols, rows: Count::Exact(1_000_000), sorted: self.sorted, query: true });
+                let q = out.text("Ben");
+                out.block(104, self.revision, B::Table { columns: cols, rows: Count::Exact(1_000_000), sorted: self.sorted, query: Some(q) });
                 let c = out.cells.len() as u32;
                 for r in 0..3u32 {
                     for col in 0..3u32 {
@@ -114,7 +115,7 @@ impl Preview for Demo {
                 let cl = out.texts(["a", "b", "c"]);
                 let rl = out.texts(["3", "2", "1"]);
                 out.arrows.push(Arrow { from: (0, 0), to: (1, 2), tint: Tint::Green });
-                out.block(105, 0, B::Grid { on: GridOn::Cells, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..1 });
+                out.block(105, 0, B::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 3, rows: 3, cells: c..c + 9, column_labels: cl, row_labels: rl, arrows: 0..1 });
                 if self.asking {
                     let o = out.texts(["chess:wQ", "chess:wN"]);
                     out.head.ask = Some(Ask { question: "Promote to?".into(), options: o });
@@ -161,7 +162,7 @@ impl Preview for Demo {
                 out.children.extend(std::iter::repeat_n(1, 100_000));
                 out.block(1, 0, B::Split { across: false, children: 0..100_000, shares: 0..0 });
                 let cols = out.texts(["Name"]);
-                out.block(2, 0, B::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: false });
+                out.block(2, 0, B::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: None });
             }
             // Lines whose ranges all name the same many spans: a small arena, copied out large.
             "alias" => {
@@ -188,6 +189,20 @@ impl Preview for Demo {
                 let l = out.line([Span { text: "Go".into(), role: Role::Heading, link: None }, sp(" "), Span { text: "docs".into(), role: Role::Link, link: Some("https://example.org/a".into()) }]);
                 out.block(4, 0, B::Note { lines: l..l + 1 });
             }
+            // A game as the built-in games preview has it: a board, its moves, and buttons with
+            // keys a table or a text block would take, and Esc to go back.
+            "back" => {
+                let kids = out.children.len() as u32;
+                out.children.extend([2, 3, 4]);
+                out.block(1, 0, B::Split { across: false, children: kids..kids + 3, shares: 0..0 });
+                out.block(2, 0, B::Grid { on: GridOn::Cells, keys: GridKeys::Step, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
+                out.block(3, 0, B::Timeline { steps: Count::Exact(10), current: self.step });
+                let b = out.buttons.len() as u32;
+                for (id, key) in [("back", "esc"), ("save", "s"), ("next", "pagedown")] {
+                    out.buttons.push(PB { id: id.into(), label: id.into(), key: key.into(), enabled: true, prompt: "".into(), ..PB::default() });
+                }
+                out.block(4, 0, B::Buttons { buttons: b..b + 3 });
+            }
             "text" => {
                 let lang = out.text("rust");
                 out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false, header: None });
@@ -198,8 +213,8 @@ impl Preview for Demo {
                 out.children.extend([0, 0, 7, 1]);
                 out.block(1, 0, B::Split { across: false, children: 0..4, shares: 3..999 });
                 out.block(2, 0, B::Tabs { labels: 50..2, children: 0..4, shown: u32::MAX });
-                out.block(3, 0, B::Table { columns: 0..u32::MAX, rows: Count::Exact(u64::MAX), sorted: Some((u32::MAX, true)), query: true });
-                out.block(4, 0, B::Grid { on: GridOn::Points, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
+                out.block(3, 0, B::Table { columns: 0..u32::MAX, rows: Count::Exact(u64::MAX), sorted: Some((u32::MAX, true)), query: Some(u32::MAX) });
+                out.block(4, 0, B::Grid { on: GridOn::Points, keys: GridKeys::Cursor, columns: u32::MAX, rows: u32::MAX, cells: 9..1, column_labels: 0..99, row_labels: 5..6, arrows: 0..9 });
                 out.block(5, 0, B::Tree { columns: 0..0, roots: Count::Exact(u64::MAX), sorted: None });
                 out.block(6, 0, B::Note { lines: 0..u32::MAX });
                 out.block(7, 0, B::Text { lines: Count::Exact(u64::MAX), language: 9999, wrap: true, header: Some(9999) });
@@ -287,11 +302,16 @@ impl Preview for Demo {
 const PROPOSED: &[u8] = b"HELLO\n";
 
 fn viewer(kind: &str, files: Files) -> Viewer {
+    viewer_by(kind, files, Some("Rocket"))
+}
+
+/// A viewer of a plugin's preview (`plugin`), or of a built-in one.
+fn viewer_by(kind: &str, files: Files, plugin: Option<&str>) -> Viewer {
     // Proposed changes kept in the temporary folder, never in the user's cache.
     coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
     heard();
     let host: Host<Demo> = Host::open(files.clone(), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
-    Viewer::new(Box::new(host), "rocket.demo".into(), Some("Rocket".into()))
+    Viewer::new(Box::new(host), "rocket.demo".into(), plugin.map(str::to_string))
 }
 
 fn screen(v: &mut Viewer, w: u16, h: u16) -> String {
@@ -316,10 +336,12 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(s.contains("rocket.demo · demo"), "{s}");
     assert!(s.contains("Event") && s.contains("Rocket Open"), "fields: {s}");
     assert!(s.contains("[f] Flip") && s.contains("[Burn]"), "buttons, a free key shown: {s}");
-    assert!(!s.contains("[n] Go to"), "n is the preview's own key, not the button's: {s}");
+    assert!(s.contains("[n] Go to"), "n is the table's only while it has the focus: {s}");
     assert!(s.contains("Name") && s.contains("Tern 0"), "table: {s}");
     assert!(s.contains("♞") && s.contains("♚") && s.contains(" a "), "grid with labels: {s}");
-    assert!(s.contains("a3→b1"), "the arrow by its labels: {s}");
+    // The games' art writes it as the games view did, the plain grid as from→to.
+    let arrow = if cfg!(feature = "games") { "→ a3–b1" } else { "a3→b1" };
+    assert!(s.contains(arrow), "the arrow by its labels: {s}");
     // The table, the grid and the buttons can have the focus; fields cannot.
     assert_eq!(v.order, vec![102, 104, 105]);
     assert_eq!(v.focus, Some(102));
@@ -407,6 +429,10 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     v.focus = Some(102);
     v.key(key(KeyCode::Right), None);
     v.key(key(KeyCode::Enter), None);
+    // The line starts with the button's value now, to change.
+    assert!(screen(&mut v, 100, 30).contains("Move: e2"));
+    v.key(key(KeyCode::Backspace), None);
+    v.key(key(KeyCode::Backspace), None);
     for c in "e4".chars() {
         v.key(ch(c), None);
     }
@@ -420,9 +446,65 @@ fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     let b = v.buttons();
     assert_eq!(b.len(), 3);
     assert!(b[0].1.contains("Rocket") && b[0].1.contains("Flip") && b[0].0 == "f", "{b:?}");
-    assert_eq!(b[1].0, "", "a reserved key is not shown");
+    assert_eq!(b[1].0, "n", "a key a block takes is shown all the same");
     v.press("flip");
     assert_eq!(events(), vec!["Press(\"flip\", None)"]);
+}
+
+#[test]
+fn a_key_a_block_takes_is_the_blocks_only_while_it_has_the_focus() {
+    let mut v = viewer("mixed", Files::default());
+    screen(&mut v, 100, 30);
+    // The table searches: n is its next hit, not the button's.
+    v.focus = Some(104);
+    v.key(ch('n'), None);
+    assert!(heard().iter().any(|l| l.starts_with("fetch 104 Hits")));
+    assert!(!screen(&mut v, 100, 30).contains("Move:"));
+    // Its query box starts with the query the session has now.
+    v.key(ch('/'), None);
+    assert!(screen(&mut v, 100, 30).contains("Ben"));
+    v.key(key(KeyCode::Enter), None);
+    assert!(heard().contains(&"Query(Some(104), \"Ben\")".to_string()), "{:?}", heard());
+    // The grid has no n: the button's, which asks for its line.
+    v.focus = Some(105);
+    v.key(ch('n'), None);
+    assert!(screen(&mut v, 100, 30).contains("Move:"));
+}
+
+#[test]
+fn esc_presses_a_built_in_previews_back_button_and_a_plugins_never() {
+    let mut v = viewer_by("back", Files::default(), None);
+    screen(&mut v, 100, 30);
+    v.focus = Some(2);
+    // F1's key lines run a key only where the block uses it (`takes`): S Sort on the board is
+    // not Save.
+    assert!(!v.takes(ch('s')) && !v.takes(key(KeyCode::PageDown)) && v.takes(key(KeyCode::Left)));
+    // A board that steps: the arrows walk the game, ↑ ↓ to another variation.
+    for (k, e) in [(KeyCode::Left, "Step(2, By(-1))"), (KeyCode::Down, "Step(2, Aside(1))"), (KeyCode::End, "Step(2, Last)")] {
+        v.key(key(k), None);
+        assert_eq!(events(), vec![e.to_string()]);
+    }
+    // The board leaves s and Page Down to the buttons.
+    v.key(ch('s'), None);
+    v.key(key(KeyCode::PageDown), None);
+    assert_eq!(events(), vec!["Press(\"save\", None)", "Press(\"next\", None)"]);
+    // The moves step a page with Page Down.
+    v.focus = Some(3);
+    assert!(v.takes(key(KeyCode::PageDown)));
+    v.key(key(KeyCode::PageDown), None);
+    let e = events();
+    assert!(!e.is_empty() && e.iter().all(|e| e.starts_with("Step(3")), "{e:?}");
+    // Esc is the back button's, shown with it.
+    assert_eq!(v.buttons()[0].0, "Esc");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert_eq!(events(), vec!["Press(\"back\", None)"]);
+    // A plugin's view: Esc closes, and its button shows no key.
+    let mut v = viewer_by("back", Files::default(), Some("Rocket"));
+    screen(&mut v, 100, 30);
+    assert_eq!(v.buttons()[0].0, "");
+    assert!(!screen(&mut v, 100, 30).contains("[Esc]"));
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Close);
+    assert!(events().is_empty());
 }
 
 #[test]
@@ -643,20 +725,18 @@ fn row_of_counts_the_open_nodes_above() {
     assert_eq!(flatten(&s, 10, row_of(&s, Some(70), 1), 1), vec![(Some(70), 1, 2)]);
 }
 
+#[cfg(feature = "games")]
 #[test]
 fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
     let mut v = viewer("mixed", Files::default());
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
     term.draw(|f| v.draw(f, &Theme::default())).unwrap();
     let b = term.backend().buffer();
-    let green = sty(&Theme::default().git_added).fg.unwrap();
-    let arrow = b.content.iter().find(|c| c.symbol() == "→").expect("an arrow");
-    assert_eq!(arrow.fg, green);
-    // The red square b2: its background is neither square colour of the board.
-    let a = (0..30).flat_map(|y| (0..100).map(move |x| (x, y))).find(|&(x, y)| b[(x, y)].symbol() == "♞").unwrap();
-    let (x, y) = (a.0 + 3, a.1 + 1);
-    let bg = b[(x, y)].bg;
-    assert!(bg != Color::Rgb(0xf0, 0xd9, 0xb5) && bg != Color::Rgb(0xb5, 0x88, 0x63) && bg != Color::Reset, "{bg:?}");
+    // The arrow under the board in the games view's green, the red square b2 halfway to red.
+    let arrow = b.content.iter().find(|c| c.symbol() == "–").expect("an arrow");
+    assert_eq!(arrow.fg, Color::Rgb(21, 160, 27));
+    let red = mix(Color::Rgb(220, 30, 30), boards::light_square(&boards::Boards::plain()));
+    assert!(b.content.iter().any(|c| c.bg == red), "no red square");
 }
 
 #[test]
@@ -731,7 +811,12 @@ fn symbols_of_known_families_are_drawn_and_others_as_their_code() {
     assert_eq!(symbol("go:b"), "●");
     assert_eq!(symbol("draughts:bK"), "⛃");
     assert_eq!(symbol("text:17"), "17");
-    assert_eq!(symbol("shogi:+R"), "+R");
+    #[cfg(feature = "games")]
+    {
+        assert_eq!(symbol("shogi:+R"), "龍");
+        assert_eq!(symbol("xiangqi:rK"), "帥");
+    }
+    assert_eq!(symbol("tafl:x"), "x");
     assert_eq!(symbol("plain\u{1b}[2J"), "plain?[2J");
 }
 
@@ -766,6 +851,201 @@ fn text_has_the_viewers_keys_go_to_line_numbers_wrap_pager_and_edit() {
     assert_eq!(v.key(ch('p'), None), Outcome::Pager(p.clone()));
     assert_eq!(v.key(key(KeyCode::F(4)), Some(Action::Edit)), Outcome::Edit(p.clone(), Action::Edit));
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// A grid drawn by the games' art alone into a terminal of `w` × `h`, with `pieces`: the
+/// screen's text and its buffer.
+#[cfg(feature = "games")]
+fn board(cells: &[(String, Marks, Tint)], (cols, rows): (u32, u32), on: GridOn, labels: (&[&str], &[&str]), arrows: &[Arrow], pieces: coxswain_core::mosaic::Pieces, (w, h): (u16, u16)) -> (String, Buffer) {
+    let mut b = boards::Boards::of(["#f0d9b5".into(), "#b58863".into()], pieces, None);
+    let (columns, ranks): (Vec<String>, Vec<String>) = (labels.0.iter().map(|s| s.to_string()).collect(), labels.1.iter().map(|s| s.to_string()).collect());
+    let g = GridView { on, w: cols, h: rows, cells, columns: &columns, rows: &ranks, arrows };
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+    term.draw(|f| {
+        let area = f.area();
+        assert!(b.draw(f.buffer_mut(), &Pen::new(&Theme::default()), &g, (0, 0), false, area));
+    })
+    .unwrap();
+    let buf = term.backend().buffer().clone();
+    // As the terminal shows it: the cell under a wide character's second half left out.
+    let row = |y: u16| {
+        let mut x = 0;
+        let mut line = String::new();
+        while x < w {
+            let sym = buf[(x, y)].symbol();
+            line.push_str(sym);
+            x += (sym.width() as u16).max(1);
+        }
+        line
+    };
+    let s = (0..h).map(row).collect::<Vec<_>>().join("\n");
+    (s, buf)
+}
+
+/// `n` empty cells with the pieces `at` (index, symbol) on them.
+#[cfg(feature = "games")]
+fn cells_with(n: usize, at: &[(usize, &str)]) -> Vec<(String, Marks, Tint)> {
+    let mut c = vec![(String::new(), Marks::NONE, Tint::None); n];
+    for &(i, s) in at {
+        c[i].0 = s.to_string();
+    }
+    c
+}
+
+#[cfg(feature = "games")]
+fn find(b: &Buffer, sym: &str) -> ratatui::buffer::Cell {
+    b.content.iter().find(|c| c.symbol() == sym).unwrap_or_else(|| panic!("no {sym}")).clone()
+}
+
+#[cfg(feature = "games")]
+const FILES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+#[cfg(feature = "games")]
+const RANKS: [&str; 8] = ["8", "7", "6", "5", "4", "3", "2", "1"];
+
+#[cfg(feature = "games")]
+#[test]
+fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    // Black's queen on d8, White's king on e1 after e2-e4, a red square on a1, an arrow d2-d4.
+    let mut cells = cells_with(64, &[(3, "chess:bQ"), (60, "chess:wK"), (36, "chess:wP")]);
+    cells[52].1 = Marks::LAST;
+    cells[36].1 = Marks::LAST;
+    cells[56].2 = Tint::Red;
+    let arrows = [Arrow { from: (3, 6), to: (3, 4), tint: Tint::Green }];
+    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Figurines, (40, 12));
+    assert!(s.contains("♛") && s.contains("♚") && s.contains("♟"), "{s}");
+    assert!(s.starts_with("8 ") && s.contains("1 "), "ranks beside: {s}");
+    assert!(s.contains(" a  b  c "), "files below, one a square: {s}");
+    assert!(s.contains("→ d2–d4"), "the arrow below: {s}");
+    assert_eq!(find(&b, "–").fg, Color::Rgb(21, 160, 27));
+    assert_eq!(find(&b, "♚").fg, Color::Rgb(255, 255, 255));
+    assert_eq!(find(&b, "♛").fg, Color::Rgb(0, 0, 0));
+    // Figurines on the light squares mixed towards the dark; the last move's halfway to yellow.
+    let light = boards::light_square(&boards::Boards::plain());
+    assert_eq!(light, Color::Rgb(216, 184, 148));
+    assert_eq!(find(&b, "♟").bg, mix(Color::Rgb(0xf6, 0xe0, 0x5a), light));
+    assert!(b.content.iter().any(|c| c.bg == mix(Color::Rgb(220, 30, 30), Color::Rgb(0xb5, 0x88, 0x63))), "a1 red: {s}");
+    // With room, drawn pieces on the board's own colours, and no figurine.
+    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Mosaic(Glyphs::Halves), (120, 50));
+    assert!(!s.contains("♚") && s.contains("▀"), "{s}");
+    assert!(b.content.iter().any(|c| c.bg == Color::Rgb(0xf0, 0xd9, 0xb5)), "{s}");
+}
+
+#[cfg(feature = "games")]
+#[test]
+fn a_xiangqi_grid_has_its_river_palaces_and_characters() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let ranks = ["9", "8", "7", "6", "5", "4", "3", "2", "1", "0"];
+    let cells = cells_with(90, &[(4, "xiangqi:bK"), (85, "xiangqi:rK"), (19, "xiangqi:bC")]);
+    let (s, b) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (30, 16));
+    assert!(s.contains("將") && s.contains("帥") && s.contains("砲"), "{s}");
+    assert!(s.contains("楚 河  漢 界"), "the river: {s}");
+    assert!(s.contains("╳") && s.contains("┌─┬"), "palaces and lines: {s}");
+    assert!(s.starts_with("1 2 3") && s.contains("九八七"), "Black's numbers above, Red's below: {s}");
+    assert_eq!(find(&b, "帥").fg, Color::Rgb(200, 20, 30));
+    assert_eq!(find(&b, "將").fg, Color::Rgb(0, 0, 0));
+    // With room, discs with the characters on them, the river the gap in the lines.
+    let (s, _) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    assert!(s.contains("帥") && s.contains("╳") && !s.contains("楚"), "{s}");
+}
+
+#[cfg(feature = "games")]
+#[test]
+fn a_shogi_grid_shows_kanji_gotes_marked_v_and_tiles_with_room() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["9", "8", "7", "6", "5", "4", "3", "2", "1"];
+    let ranks = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    let cells = cells_with(81, &[(4, "shogi:k"), (76, "shogi:K"), (10, "shogi:+r")]);
+    let (s, b) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Figurines, (40, 12));
+    assert!(s.contains(" ９ ８") && s.contains(" 一"), "files above, ranks beside: {s}");
+    assert!(s.contains("v王") && s.contains(" 玉") && s.contains("v龍") && s.contains(" ・"), "{s}");
+    assert_eq!(find(&b, "v").fg, Color::Rgb(160, 20, 30));
+    // Flipped, Sente's pieces are the ones at the top.
+    let flipped: Vec<&str> = files.iter().rev().copied().collect();
+    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&flipped, &ranks), &[], Pieces::Figurines, (40, 12));
+    assert!(s.contains("v玉") && s.contains(" 王"), "{s}");
+    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    assert!(s.contains("王") && !s.contains("・") && !s.contains("v王"), "tiles: {s}");
+}
+
+#[cfg(feature = "games")]
+#[test]
+fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
+    use coxswain_core::mosaic::{Glyphs, Pieces};
+    let files = ["A", "B", "C", "D", "E", "F", "G", "H", "J"];
+    let ranks = ["9", "8", "7", "6", "5", "4", "3", "2", "1"];
+    // E5 black, E7 white (the last stone), C7 a star point, G7 the move B that goes on.
+    let mut cells = cells_with(81, &[(40, "go:b"), (22, "go:w"), (20, "go:+"), (24, "text:B"), (60, "go:+")]);
+    cells[22].1 = Marks::LAST;
+    cells[24].2 = Tint::Red;
+    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (40, 14));
+    assert!(s.contains("A B C D E F G H J"), "the columns: {s}");
+    assert!(s.contains("  9 ┌─┬") && s.contains("┘  1"), "rows at both sides, the corners: {s}");
+    assert!(s.contains("╋") && s.contains("●") && s.contains("◉") && s.contains('B'), "{s}");
+    assert_eq!(find(&b, "◉").fg, Color::Rgb(255, 255, 255));
+    assert_eq!(find(&b, "●").fg, Color::Rgb(0, 0, 0));
+    assert!(b.content.iter().any(|c| c.symbol() == "B" && c.fg == Color::Rgb(180, 0, 0)), "the letter in red: {s}");
+    // An empty board on points, with no stone yet, is a Go board too.
+    let (s, _) = board(&cells_with(25, &[]), (5, 5), GridOn::Points, (&files[..5], &ranks[4..]), &[], Pieces::Figurines, (30, 9));
+    assert!(s.contains("┌─┬") && s.contains("┼"), "{s}");
+    // With room: discs of block characters on the lines, the last with a red dot.
+    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Sextants), (160, 40));
+    assert!(s.contains("╋") && s.contains("─┼─") && s.chars().any(|c| ('\u{1FB00}'..='\u{1FB3B}').contains(&c)), "{s}");
+    assert_eq!(find(&b, "●").fg, Color::Rgb(200, 30, 30));
+}
+
+#[test]
+fn text_cells_are_as_wide_as_they_need_and_hearts_are_red() {
+    let cells = vec![("text:♠AKQ ♥T98 ♦765 ♣432".to_string(), Marks::NONE, Tint::None), ("1NT".to_string(), Marks::NONE, Tint::None)];
+    let g = GridView { on: GridOn::Cells, w: 2, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 4)).unwrap();
+    term.draw(|f| {
+        let area = f.area();
+        draw_grid(f.buffer_mut(), &Pen::new(&Theme::default()), &g, (0, 0), false, area);
+    })
+    .unwrap();
+    let b = term.backend().buffer();
+    let s: String = (0..60).map(|x| b[(x, 0)].symbol()).collect();
+    assert!(s.contains("♠AKQ ♥T98 ♦765 ♣432") && s.contains("1NT"), "{s}");
+    assert_eq!(b.content.iter().find(|c| c.symbol() == "♥").unwrap().fg, Color::Rgb(190, 20, 30));
+    assert_ne!(b.content.iter().find(|c| c.symbol() == "♠").unwrap().fg, Color::Rgb(190, 20, 30));
+}
+
+#[test]
+fn buttons_go_on_as_many_lines_as_they_need() {
+    let labels: Vec<String> = ["[f] Flip", "[n] Notation", "[m] Play a move", "[s] Save"].map(String::from).to_vec();
+    // 8 + 2 + 12 = 22 fit in 25; the third (15) starts the next line; the fourth follows it.
+    assert_eq!(lay_out(&labels, 25), vec![(0, 0), (0, 10), (1, 0), (1, 17)]);
+    // A label wider than the line has a line of its own.
+    assert_eq!(lay_out(&labels, 5), vec![(0, 0), (1, 0), (2, 0), (3, 0)]);
+    assert!(lay_out(&[], 10).is_empty());
+}
+
+/// A real games session in an 80 x 24 terminal: the game's heading (who is to move), its moves
+/// and every button stay on screen, the buttons on as many lines as they need.
+#[cfg(feature = "games")]
+#[test]
+fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
+    use coxswain_core::preview::{Host, Session};
+    let d = scratch("game80");
+    let p = d.join("one.pgn");
+    let moves = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 1-0";
+    std::fs::write(&p, format!("[Event \"Club\"]\n[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n{moves}\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "one.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 24);
+    // A file of one game opens on its board once it is read.
+    while !s.contains("to move") && Instant::now() < limit {
+        v.send(Event::Tick);
+        s = screen(&mut v, 80, 24);
+    }
+    assert!(s.contains("White to move"), "{s}");
+    assert!(s.contains("Nf3") || s.contains("e4"), "the moves: {s}");
+    // Every button with its key, none cut at the edge: Flip and the last one, Save.
+    assert!(s.contains("[f] ") && s.contains("[s] "), "{s}");
+    std::fs::remove_dir_all(&d).ok();
 }
 
 #[test]
@@ -1006,5 +1286,103 @@ fn a_proposal_comes_through_the_sessions_thread() {
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
     settle(&mut v);
     assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// The games preview end to end in the terminal app (#1350 with G's #1378): Save as new PGN and
+/// Save as annotated PGN propose a new file, the difference is shown, F2 writes it beside the
+/// games file, Esc writes nothing; through the session's thread, as the app runs it.
+#[cfg(feature = "games")]
+#[test]
+fn a_games_line_and_its_review_are_saved_as_new_files() {
+    use coxswain_core::preview::Session;
+    use coxswain_core::chess::review::{Ply, Review};
+    let d = scratch("games-save");
+    let p = d.join("one.pgn");
+    std::fs::write(&p, "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 *\n").unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let kind = coxswain_core::viewers::detect_any(&p);
+    let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 120, 40), Instant::now()).unwrap();
+    // A file of one game opens on its board once it is read.
+    let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+    while host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, B::Grid { .. }))).unwrap_or(true) {
+        assert!(Instant::now() < limit, "the game never showed");
+        host.event(Event::Tick, Instant::now()).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // Two moves on, then a review of the first, as the reviewer hands it in.
+    host.event(Event::Step(2, coxswain_core::preview::Step::By(2)), Instant::now()).unwrap();
+    let Some(Session::Games(g)) = host.session_mut() else { panic!("a games session") };
+    let node = g.review_game().unwrap().main_line()[0];
+    g.set_review(Some(Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: Some(6), best: vec![] }], total: 3, done: true, ..Default::default() }));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "one.pgn".into(), None);
+    settle(&mut v);
+    screen(&mut v, 120, 40);
+    // Save as new PGN (s): the new file shown, Esc writes nothing.
+    v.press("save");
+    settle(&mut v);
+    assert!(v.modal(), "the new file is shown");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    settle(&mut v);
+    assert!(!d.join("one line.pgn").exists());
+    // Again, and F2: written beside the games file, the games file as it was.
+    v.press("save");
+    settle(&mut v);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    settle(&mut v);
+    let line = std::fs::read_to_string(d.join("one line.pgn")).unwrap();
+    assert!(line.contains("1. e4 e5") && !line.contains("Nf3"), "{line}");
+    // Saved again: a free name, never over the first.
+    v.press("save");
+    settle(&mut v);
+    v.key(key(KeyCode::F(2)), None);
+    settle(&mut v);
+    assert!(d.join("one line (2).pgn").exists());
+    // Save as annotated PGN (w): the game with the review's evaluation.
+    v.press("annotated");
+    settle(&mut v);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    settle(&mut v);
+    let annotated = std::fs::read_to_string(d.join("one annotated.pgn")).unwrap();
+    assert!(annotated.contains("[%eval 0.3") && annotated.contains("Fish"), "{annotated}");
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 *\n");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// A game read out of a zip: its line goes where the user says, beside the archive here.
+#[cfg(feature = "games")]
+#[test]
+fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
+    use coxswain_core::preview::Session;
+    let d = scratch("games-zip");
+    let p = d.join("one.pgn");
+    std::fs::write(&p, "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *\n").unwrap();
+    let zip = d.join("games.zip");
+    coxswain_core::archive::create(&zip, std::slice::from_ref(&p)).unwrap();
+    std::fs::remove_file(&p).unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let copy = coxswain_core::archive::peek(&zip.join("one.pgn")).unwrap();
+    let kind = coxswain_core::viewers::detect_any(&copy);
+    let host: Host<Session> = Host::open(Files::path(&copy), kind, Offer::terminal("en-GB", 120, 40), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "one.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+    loop {
+        settle(&mut v);
+        screen(&mut v, 120, 40);
+        if v.view.blocks.iter().any(|b| matches!(b.block, B::Grid { .. })) && !v.view.busy {
+            break;
+        }
+        assert!(Instant::now() < limit, "the game never showed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    v.send(Event::Step(2, coxswain_core::preview::Step::By(1)));
+    settle(&mut v);
+    v.press("save");
+    settle(&mut v);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert!(screen(&mut v, 130, 30).contains("Save where?"));
+    assert_eq!(v.key(ch('b'), None), Outcome::Saved);
+    settle(&mut v);
+    assert!(std::fs::read_to_string(d.join("one line.pgn")).unwrap().contains("e4"));
     let _ = std::fs::remove_dir_all(d);
 }

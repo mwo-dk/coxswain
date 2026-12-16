@@ -3,7 +3,7 @@
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { pageUrl, renderPptx, drawioPages, renderMarkdown, renderMermaid, highlight, highlightOff, renderDocx, renderNotebook, loadFont, clean, parseData, calendar, contacts, renderGraphviz, renderAsciidoc, readParquet } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, CONVERTER, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
-  import { ChessView, NetronView, GoView } from "./views.js";
+  import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginView from "./PluginView.svelte";
   import CopyLine from "./CopyLine.svelte";
@@ -179,7 +179,12 @@
     const beside = k === "provenance" && ui.dual ? (otherTab()?.dir ?? null) : null;
     // The cursor running over files opens nothing: only where it stops (150 ms), as a plugin's
     // preview waits.
-    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, beside }).then(
+    // A Find hit's game: the session opens at it (`ui.chessAt`), once; also when the hit comes
+    // after the file is shown.
+    const at = ui.chessAt;
+    const state = at?.path === path ? (at.hit != null ? `hit:${at.hit}` : `${at.index} 0`) : null;
+    if (state) ui.chessAt = null;
+    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
@@ -192,8 +197,15 @@
         }
         opened = { path, kind: k, ...o };
       },
-      // No session: drawn here (`legacy`), now that the door has answered.
-      () => !paneGone && e?.path === path && kindAny === k && (opened = { path, kind: k, arm: "legacy" }),
+      // No session: drawn here (`legacy`), now that the door has answered. Games in an archive
+      // that wants a password: asked for as for any file in it; games that cannot be read as
+      // they unpack (ChessBase, SCID): read from a copy.
+      (err) => {
+        if (paneGone || e?.path !== path || kindAny !== k) return;
+        if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
+        if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
+        opened = { path, kind: k, arm: "legacy" };
+      },
     ), 150);
     return () => clearTimeout(wait);
   });
@@ -334,7 +346,7 @@
           if (e?.path === cur.path) h == null ? (text = d) : (html = h);
           return;
         }
-        // A Polyglot opening book: its moves on a board (ChessView), unless the source is asked for.
+        // A Polyglot opening book: its moves on a board (the games preview), unless the source is asked for.
         if (k === "text" && !src && !moduleOff("chess") && /\.bin$/i.test(cur.name) && (await invoke("chess_is_book", { path: cur.path }))) {
           if (e?.path !== cur.path) return;
           ui.book = cur.path;
@@ -879,6 +891,8 @@
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
       {/if}
+      <!-- A games file in a window of its own, as Open games (Alt+K) opens it. -->
+      {#if arm === "blocks" && (kind === "chess" || kind === "go")}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: kind, feature: kind })}>{"\u{f065}"}</button>{/if}
       {@render closer()}
     </header>
 
@@ -889,7 +903,9 @@
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
-        {#key opened.id}<Blocks {opened} title={e.name} />{/key}
+        {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} />{/key}
+        <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
+        {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {:else}
       {#if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
@@ -937,14 +953,10 @@
         {/each}
       {:else if diffing}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{/if}
-      {:else if kind === "chess" && ChessView}
-        <ChessView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
       {:else if kind === "netron" && NetronView}
         <!-- The model's facts first, then its graph. -->
         {#if facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#key e.path}<NetronView path={e.path} dir={e.is_dir} />{/key}
-      {:else if kind === "go" && GoView}
-        <GoView path={e.path} onfail={() => inside && needsCopy(raw.path)} />
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
@@ -1391,6 +1403,12 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+  }
+  /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
+  .body.logs > .facts.extra {
+    flex: 0 0 auto;
+    max-height: 50%;
+    overflow: auto;
   }
   .body.flush {
     display: flex;

@@ -1268,7 +1268,7 @@ impl Preview for ProvenancePreview {
                 key: key.into(),
                 enabled,
                 prompt: "".into(),
-                tip: "".into(),
+                ..Default::default()
             });
         };
         if many {
@@ -1400,7 +1400,7 @@ impl Preview for ProvenancePreview {
                     columns,
                     rows: Count::Exact(rows),
                     sorted: None,
-                    query: false,
+                    query: None,
                 },
             ));
         }
