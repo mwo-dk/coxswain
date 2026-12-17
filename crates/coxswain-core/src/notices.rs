@@ -584,6 +584,8 @@ pub fn unread(state: &AppState) -> Vec<Change> {
 
 /// The changes have been read, up to this version.
 pub fn read(state: &mut AppState) {
+    // Read before any start (`coxswain --whats-new` first): this install begins here.
+    started(state);
     state.seen_version = crate::update::VERSION.to_string();
 }
 
@@ -642,6 +644,10 @@ mod tests {
         assert!(nord(&old));
         // A theme chosen, or the notice dismissed: nothing.
         assert!(!all(&Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap(), &Status::default(), &old, false).iter().any(|n| n.id == "default-theme-nord"));
+        // What is new read first, before either app started: a new install still.
+        let mut read_first = AppState::default();
+        read(&mut read_first);
+        assert!(!nord(&read_first));
         let mut gone = old.clone();
         dismiss(&mut gone, "default-theme-nord");
         assert!(!nord(&gone));
