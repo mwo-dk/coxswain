@@ -843,10 +843,19 @@ impl ProvenancePreview {
         }
     }
 
-    /// A table's rows, each its cells as runs.
-    fn rows(&self, col: Col) -> Vec<Vec<Vec<(String, Role)>>> {
-        let rows = self.rows_of(col);
-        if !rows.is_empty() || col == Col::Build {
+    /// How many rows a table has, without making them.
+    fn row_count(&self, col: Col) -> usize {
+        match col {
+            Col::In => self.inputs().len().max(1),
+            Col::Out => self.outputs().len().max(1),
+            Col::Build => self.build_rows().len(),
+        }
+    }
+
+    /// A table's rows in `range`, each its cells as runs: only those are made.
+    fn rows(&self, col: Col, range: std::ops::Range<usize>) -> Vec<Vec<Vec<(String, Role)>>> {
+        let rows = self.rows_of(col, range.clone());
+        if !rows.is_empty() || col == Col::Build || range.start > 0 || range.is_empty() {
             return rows;
         }
         let none = if col == Col::In {
@@ -857,11 +866,14 @@ impl ProvenancePreview {
         vec![vec![vec![], vec![(none, Role::Dim)]]]
     }
 
-    fn rows_of(&self, col: Col) -> Vec<Vec<Vec<(String, Role)>>> {
+    fn rows_of(&self, col: Col, range: std::ops::Range<usize>) -> Vec<Vec<Vec<(String, Role)>>> {
+        let (skip, take) = (range.start, range.len());
         match col {
             Col::In => self
                 .inputs()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|d| {
                     let p = self.prov().expect("inputs are provenance's");
                     let r = &p.dependencies[d];
@@ -893,11 +905,15 @@ impl ProvenancePreview {
             Col::Build => self
                 .build_rows()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|(k, v, r)| vec![vec![(k, Role::Dim)], vec![(v, r)]])
                 .collect(),
             Col::Out => self
                 .outputs()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|(by, i)| {
                     if by {
                         let r = &self.prov().expect("byproducts are provenance's").byproducts[i];
@@ -1392,7 +1408,7 @@ impl Preview for ProvenancePreview {
                 .map(|h| out.make(format_args!("{h}")))
                 .collect();
             let columns = out.texts(made);
-            let rows = self.rows(c).len() as u64;
+            let rows = self.row_count(c) as u64;
             tables.push(out.block(
                 id,
                 rev,
@@ -1501,7 +1517,7 @@ impl Preview for ProvenancePreview {
                 if revision != self.revision {
                     return Err(Error::Stale);
                 }
-                let n = self.rows(col).len();
+                let n = self.row_count(col);
                 let a = (range.start as usize).min(n);
                 let b =
                     (range.end.min(range.start.saturating_add(super::MAX_ROWS)) as usize).min(n);
@@ -1552,8 +1568,7 @@ impl Preview for ProvenancePreview {
             Got::None => {}
             Got::Rows(col, r) => {
                 out.got = super::Got::Rows;
-                let rows = self.rows(*col);
-                for row in &rows[r.clone()] {
+                for row in &self.rows(*col, r.clone()) {
                     let start = out.lines.len() as u32;
                     for cell in row {
                         line(out, cell);

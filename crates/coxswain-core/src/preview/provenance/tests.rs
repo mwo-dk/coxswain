@@ -332,3 +332,20 @@ fn no_button_takes_a_key_of_the_previews_own() {
         assert!(!crate::preview_keys::reserved(&key), "{k}");
     }
 }
+
+/// A table's rows are counted without being made, and a fetch makes only the rows it asks for
+/// (#1444), the same rows as before.
+#[test]
+fn rows_are_counted_and_made_by_range() {
+    for f in ["made/statement-v1.json", "slsa-verifier/bundle-v0.3-github-v1.intoto.jsonl", "made/vsa.intoto.json"] {
+        let p = ProvenancePreview::open(Files::path(&fixture(f)), &Offer::terminal("en-GB", 140, 40)).unwrap();
+        for col in [Col::In, Col::Build, Col::Out] {
+            let all = p.rows(col, 0..usize::MAX);
+            assert_eq!(p.row_count(col), all.len(), "{f}");
+            for k in 0..all.len() {
+                assert_eq!(p.rows(col, k..k + 1), all[k..k + 1], "{f}");
+            }
+            assert!(p.rows(col, 0..0).is_empty());
+        }
+    }
+}
