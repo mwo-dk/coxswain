@@ -106,6 +106,8 @@ pub struct TextFile {
     /// A line to bring back into view once the new rows reach it (after a filter, a level, a
     /// fold), so the place in the file is kept (#1452).
     keep: Option<usize>,
+    /// The last row following brought into view: a cursor told above it was moved by the user.
+    end: u64,
     /// The count when a tick last gave a new view: a tick that finds it the same gives none.
     shown: Count,
     got: Fetched,
@@ -330,6 +332,7 @@ impl TextFile {
             focus: None,
             at_line: None,
             keep: None,
+            end: 0,
             shown: Count::Exact(0),
             got: Fetched::None,
         }
@@ -383,7 +386,8 @@ impl TextFile {
 
     /// The line kept over a change of the rows brought into view, once the rows reach it.
     fn place(&mut self) {
-        let Some(line) = self.keep else { return };
+        // Following shows the end instead.
+        let Some(line) = self.keep.filter(|_| !self.follow) else { return };
         if let Some(row) = self.lines().and_then(|v| v.row_of(line)) {
             self.focus = Some(row as u64);
             self.keep = None;
@@ -391,11 +395,11 @@ impl TextFile {
     }
 
     /// What the status line says first: the format and how many lines ("JSON Lines · 312 of
-    /// 48,210 lines"); the count as the terminal app's viewer says it (`logs::counted`).
+    /// 48,210 lines"); the count as the terminal app's viewer says it (`logs::View::counted`).
     fn told(&self) -> Option<String> {
         let v = self.lines()?;
         let format = if v.log { t!(&format!("logs.format.{}", v.format.id())) } else { t!("viewer.plain") };
-        Some(format!("{format} · {}", logs::counted(v)))
+        Some(format!("{format} · {}", v.counted()))
     }
 
     /// Follow on or off: on, the lines written since are looked for and the end shown.
@@ -410,7 +414,8 @@ impl TextFile {
                 v.grow();
             }
             self.followed_to = self.lines().map_or(0, |v| v.reader().count().0);
-            self.focus = Some(self.count().get().saturating_sub(1));
+            self.end = self.count().get().saturating_sub(1);
+            self.focus = Some(self.end);
             self.said = t!("viewer.following");
         } else {
             self.said = t!("viewer.not_following");
@@ -433,7 +438,8 @@ impl TextFile {
         }
         // The end shown again only when lines came; a search's hits are found again over them.
         if known > self.followed_to {
-            self.focus = Some(self.count().get().saturating_sub(1));
+            self.end = self.count().get().saturating_sub(1);
+            self.focus = Some(self.end);
             if !self.query.is_empty() {
                 self.bumps = self.bumps.wrapping_add(1);
             }
@@ -600,7 +606,7 @@ impl Preview for TextFile {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         // A tick is no user's: what was said stays.
-        if !matches!(event, Event::Tick) {
+        if !matches!(event, Event::Tick | Event::Point(..)) {
             self.said.clear();
         }
         // A row is brought into view once, by the view after the event that moved it.
@@ -645,8 +651,12 @@ impl Preview for TextFile {
             // The user's cursor rested on a row: its line is the place kept over a filter; moved
             // above the end while following, following stops (Up, PgUp, Home, the wheel; #1457).
             Event::Point(TEXT, Target::Row(row)) if lines => {
-                self.at_line = self.lines().and_then(|v| v.rows(row as usize, row as usize + 1).first().map(|r| r.0));
-                if !(self.follow && row + 1 < self.count().get()) {
+                // A row past the rows (an old view's) leaves the place as it was.
+                if let Some(line) = self.lines().and_then(|v| v.rows(row as usize, row as usize + 1).first().map(|r| r.0)) {
+                    self.at_line = Some(line);
+                }
+                // Above the end the app was last shown: the user's move, not a view behind.
+                if !(self.follow && row < self.end) {
                     return Ok(Next::Same);
                 }
                 self.set_follow(false);
@@ -940,6 +950,7 @@ mod tests {
         assert_eq!(value.as_deref(), Some("line"), "& opens with the filter now");
         // Following, the cursor moved above the end stops it; on the end, it goes on.
         h.event(Event::Press("filter", Some("")), Instant::now()).unwrap();
+        settled(&mut h);
         h.event(Event::Press("follow", None), Instant::now()).unwrap();
         let following = |h: &Host<Session>| matches!(h.session(), Some(Session::Text(t)) if t.following());
         assert!(following(&h));

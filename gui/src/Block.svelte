@@ -43,8 +43,10 @@
     if (f?.block !== index || !f.target) return;
     if (f.target.cell) cell = f.target.cell;
     if (f.target.row !== undefined) cursor = f.target.row;
-    // The view moved the cursor, not the user: the session is not told of it.
+    // The view moved the cursor, not the user: the session is not told of it, and the user's
+    // next move is told even to a row told before.
     moved = false;
+    pointed = "";
   });
   // A tab the user chose stays until the view shows another one.
   let lastShown;

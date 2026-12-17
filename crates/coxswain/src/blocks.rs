@@ -668,6 +668,8 @@ impl Viewer {
             && let Some(p) = view.blocks.get(i as usize)
         {
             self.focus = Some(p.id);
+            // The view moved the cursor: the user's next move is told even to the same place.
+            self.told = None;
             let s = self.state(p.id, p.revision);
             match target {
                 Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
