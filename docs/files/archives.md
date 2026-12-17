@@ -257,9 +257,10 @@ through an installed 7-Zip instead, read-only, like a disk image
   - too large to hold in memory: an old picture, a PDF, song, video or font
     over 64 MB (the preview holds the file whole, a player's seeking included), and a document,
     workbook, notebook or deck over 25 MB (whose reader refuses it there too);
-  - read by the tables, which open a file on the disk: a Parquet file (every row, sorted and
-    filtered as outside, in both apps; [Data files](../previews/data.md#tables-every-row)) is
-    unpacked to a copy first;
+  - read by the tables, which open a file on the disk: in the desktop app a Parquet file
+    (every row, sorted and filtered as outside; [Data files](../previews/data.md#tables-every-row))
+    is unpacked to a copy first; in the terminal app **F3** on one inside an archive shows its
+    bytes in hex, and **F5** copies it out to open as tables;
   - drawn by GDAL, which reads a file: a GeoTIFF of heights or measurements that the picture
     reader cannot draw ([Geodata](../previews/geodata.md));
   - read in pieces from several files: a SCID or ChessBase database and a `.cbv`, and read by
