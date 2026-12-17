@@ -602,7 +602,6 @@
  "chess.game_of": "Partie {n} sur {total}",
  "chess.games": "Parties : {shown} sur {total}",
  "chess.letters": "R D T F C",
- "chess.line_from": "Votre ligne, jouée à partir de {move} :",
  "chess.line_not_saved": "Impossible d’enregistrer la ligne : {error}",
  "chess.line_save": "Enregistrer comme nouveau PGN",
  "chess.line_saved": "Enregistrée sous {name}, à côté de ce fichier",

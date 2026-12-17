@@ -554,7 +554,6 @@
  "chess.game_of": "Game {n} of {total}",
  "chess.games": "Games: {shown} of {total}",
  "chess.letters": "K Q R B N",
- "chess.line_from": "Your line, played on from {move}:",
  "chess.line_not_saved": "Could not save the line: {error}",
  "chess.line_save": "Save as new PGN",
  "chess.line_saved": "Saved as {name}, next to this file",

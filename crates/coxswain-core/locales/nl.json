@@ -584,7 +584,6 @@
  "chess.game_of": "Partij {n} van {total}",
  "chess.games": "Partijen: {shown} van {total}",
  "chess.letters": "K D T L P",
- "chess.line_from": "Jouw lijn, verder gespeeld vanaf {move}:",
  "chess.line_not_saved": "De lijn kon niet worden opgeslagen: {error}",
  "chess.line_save": "Opslaan als nieuwe PGN",
  "chess.line_saved": "Opgeslagen als {name}, naast dit bestand",

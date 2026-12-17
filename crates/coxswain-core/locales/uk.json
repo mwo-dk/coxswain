@@ -620,7 +620,6 @@
  "chess.game_of": "Партія {n} з {total}",
  "chess.games": "Партії: {shown} з {total}",
  "chess.letters": "Кр Ф Т С К",
- "chess.line_from": "Ваш варіант, зіграний далі від {move}:",
  "chess.line_not_saved": "Не вдалося зберегти варіант: {error}",
  "chess.line_save": "Зберегти як новий PGN",
  "chess.line_saved": "Збережено як {name}, поруч із цим файлом",

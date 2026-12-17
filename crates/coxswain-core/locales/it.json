@@ -602,7 +602,6 @@
  "chess.game_of": "Partita {n} di {total}",
  "chess.games": "Partite: {shown} di {total}",
  "chess.letters": "R D T A C",
- "chess.line_from": "La tua linea, proseguita da {move}:",
  "chess.line_not_saved": "Impossibile salvare la linea: {error}",
  "chess.line_save": "Salva come nuovo PGN",
  "chess.line_saved": "Salvata come {name}, accanto a questo file",

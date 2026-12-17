@@ -537,7 +537,6 @@
  "chess.game_of": "第 {n}/{total} 局",
  "chess.games": "对局：{shown}/{total}",
  "chess.letters": "K Q R B N",
- "chess.line_from": "你的变化，从 {move} 开始：",
  "chess.line_not_saved": "无法保存变化：{error}",
  "chess.line_save": "另存为新 PGN",
  "chess.line_saved": "已保存为 {name}，在此文件旁边",

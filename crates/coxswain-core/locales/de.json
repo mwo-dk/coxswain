@@ -584,7 +584,6 @@
  "chess.game_of": "Partie {n} von {total}",
  "chess.games": "Partien: {shown} von {total}",
  "chess.letters": "K D T L S",
- "chess.line_from": "Ihre Variante, ab {move} weitergespielt:",
  "chess.line_not_saved": "Die Variante konnte nicht gespeichert werden: {error}",
  "chess.line_save": "Als neue PGN speichern",
  "chess.line_saved": "Als {name} gespeichert, neben dieser Datei",

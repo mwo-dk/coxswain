@@ -602,7 +602,6 @@
  "chess.game_of": "Partida {n} de {total}",
  "chess.games": "Partides: {shown} de {total}",
  "chess.letters": "R D T A C",
- "chess.line_from": "La vostra línia, jugada des de {move}:",
  "chess.line_not_saved": "No s'ha pogut desar la línia: {error}",
  "chess.line_save": "Desa com a PGN nou",
  "chess.line_saved": "Desada com a {name}, al costat d'aquest fitxer",

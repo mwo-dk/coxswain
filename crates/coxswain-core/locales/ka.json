@@ -584,7 +584,6 @@
  "chess.game_of": "პარტია {n} {total}-დან",
  "chess.games": "პარტიები: {shown} {total}-დან",
  "chess.letters": "მფ ლ ე კ მ",
- "chess.line_from": "თქვენი ხაზი, გაგრძელებული {move}-დან:",
  "chess.line_not_saved": "ხაზის შენახვა ვერ მოხერხდა: {error}",
  "chess.line_save": "შენახვა ახალ PGN-ად",
  "chess.line_saved": "შენახულია როგორც {name}, ამ ფაილის გვერდით",

@@ -584,7 +584,6 @@
  "chess.game_of": "بازی {n} از {total}",
  "chess.games": "بازی‌ها: {shown} از {total}",
  "chess.letters": "ش و ق ف ا",
- "chess.line_from": "خط شما، ادامه‌یافته از {move}:",
  "chess.line_not_saved": "خط ذخیره نشد: {error}",
  "chess.line_save": "ذخیره به‌عنوان PGN تازه",
  "chess.line_saved": "با نام {name} در کنار این فایل ذخیره شد",

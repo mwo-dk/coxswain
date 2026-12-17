@@ -566,7 +566,6 @@
  "chess.game_of": "대국 {n} / {total}",
  "chess.games": "대국: {shown} / {total}",
  "chess.letters": "K Q R B N",
- "chess.line_from": "내 변화, {move}부터 이어서 둠:",
  "chess.line_not_saved": "변화를 저장하지 못했습니다: {error}",
  "chess.line_save": "새 PGN으로 저장",
  "chess.line_saved": "{name}(으)로 이 파일 옆에 저장했습니다",

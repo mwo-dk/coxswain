@@ -620,7 +620,6 @@
  "chess.game_of": "Partia {n} z {total}",
  "chess.games": "Partie: {shown} z {total}",
  "chess.letters": "K H W G S",
- "chess.line_from": "Twój wariant, grany dalej od {move}:",
  "chess.line_not_saved": "Nie udało się zapisać wariantu: {error}",
  "chess.line_save": "Zapisz jako nowy PGN",
  "chess.line_saved": "Zapisano jako {name}, obok tego pliku",

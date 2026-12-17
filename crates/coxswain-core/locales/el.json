@@ -584,7 +584,6 @@
  "chess.game_of": "Παρτίδα {n} από {total}",
  "chess.games": "Παρτίδες: {shown} από {total}",
  "chess.letters": "Ρ Β Π Α Ι",
- "chess.line_from": "Η γραμμή σας, που συνεχίστηκε από το {move}:",
  "chess.line_not_saved": "Δεν ήταν δυνατή η αποθήκευση της γραμμής: {error}",
  "chess.line_save": "Αποθήκευση ως νέο PGN",
  "chess.line_saved": "Αποθηκεύτηκε ως {name}, δίπλα σε αυτό το αρχείο",

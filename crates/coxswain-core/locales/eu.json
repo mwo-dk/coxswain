@@ -584,7 +584,6 @@
  "chess.game_of": "{n}. partida, guztira {total}",
  "chess.games": "Partidak: {shown} / {total}",
  "chess.letters": "E D G A Z",
- "chess.line_from": "Zure lerroa, {move} jokaldiatik aurrera jokatua:",
  "chess.line_not_saved": "Ezin izan da lerroa gorde: {error}",
  "chess.line_save": "Gorde PGN berri gisa",
  "chess.line_saved": "{name} gisa gordeta, fitxategi honen ondoan",

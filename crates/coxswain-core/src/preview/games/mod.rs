@@ -794,7 +794,7 @@ impl Games {
     /// The played line as a new file: the game up to the position shown, through the variation
     /// it is in; a draughts game as PDN.
     fn propose_line(&mut self) -> Next {
-        let Some(s) = &self.shown else { return Next::Same };
+        let Some(s) = self.shown.as_ref().filter(|s| s.game.family() != bragd_boards::Family::Shogi) else { return Next::Same };
         let v = s.game.view();
         if v.step == 0 {
             self.said = Some(crate::t!("chess.line_none"));

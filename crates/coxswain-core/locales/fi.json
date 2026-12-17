@@ -584,7 +584,6 @@
  "chess.game_of": "Peli {n} / {total}",
  "chess.games": "Pelit: {shown} / {total}",
  "chess.letters": "K D T L R",
- "chess.line_from": "Oma linjasi, jatkettu siirrosta {move}:",
  "chess.line_not_saved": "Linjaa ei voitu tallentaa: {error}",
  "chess.line_save": "Tallenna uutena PGN:nä",
  "chess.line_saved": "Tallennettu nimellä {name} tämän tiedoston viereen",

@@ -584,7 +584,6 @@
  "chess.game_of": "Partii {n} / {total}",
  "chess.games": "Partiisid: {shown} / {total}",
  "chess.letters": "K L V O R",
- "chess.line_from": "Sinu variant, jätkatud käigust {move}:",
  "chess.line_not_saved": "Varianti ei saanud salvestada: {error}",
  "chess.line_save": "Salvesta uue PGN-ina",
  "chess.line_saved": "Salvestatud nimega {name}, selle faili kõrvale",

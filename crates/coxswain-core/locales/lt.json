@@ -602,7 +602,6 @@
  "chess.game_of": "Partija {n} iš {total}",
  "chess.games": "Partijos: {shown} iš {total}",
  "chess.letters": "K V B R Ž",
- "chess.line_from": "Jūsų variantas, tęsiamas nuo {move}:",
  "chess.line_not_saved": "Nepavyko įrašyti varianto: {error}",
  "chess.line_save": "Įrašyti kaip naują PGN",
  "chess.line_saved": "Įrašyta kaip {name}, šalia šio failo",

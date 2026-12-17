@@ -584,7 +584,6 @@
  "chess.game_of": "Parti {n} av {total}",
  "chess.games": "Partier: {shown} av {total}",
  "chess.letters": "K D T L S",
- "chess.line_from": "Din variant, spelad vidare från {move}:",
  "chess.line_not_saved": "Varianten kunde inte sparas: {error}",
  "chess.line_save": "Spara som ny PGN",
  "chess.line_saved": "Sparad som {name}, bredvid den här filen",

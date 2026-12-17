@@ -566,7 +566,6 @@
  "chess.game_of": "対局 {n} / {total}",
  "chess.games": "対局：{shown} / {total}",
  "chess.letters": "K Q R B N",
- "chess.line_from": "あなたの手順（{move} から続行）：",
  "chess.line_not_saved": "手順を保存できませんでした：{error}",
  "chess.line_save": "新しい PGN として保存",
  "chess.line_saved": "{name} として、このファイルの隣に保存しました",

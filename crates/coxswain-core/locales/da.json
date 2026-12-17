@@ -584,7 +584,6 @@
  "chess.game_of": "Parti {n} af {total}",
  "chess.games": "Partier: {shown} af {total}",
  "chess.letters": "K D T L S",
- "chess.line_from": "Din linje, spillet videre fra {move}:",
  "chess.line_not_saved": "Linjen kunne ikke gemmes: {error}",
  "chess.line_save": "Gem som ny PGN",
  "chess.line_saved": "Gemt som {name}, ved siden af denne fil",

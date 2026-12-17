@@ -584,7 +584,6 @@
  "chess.game_of": "Խաղ {n}՝ {total}-ից",
  "chess.games": "Խաղեր՝ {shown}՝ {total}-ից",
  "chess.letters": "Ա Թ Ն Փ Ձ",
- "chess.line_from": "Ձեր գիծը, շարունակված {move}-ից․",
  "chess.line_not_saved": "Գիծը չհաջողվեց պահել՝ {error}",
  "chess.line_save": "Պահել որպես նոր PGN",
  "chess.line_saved": "Պահվեց որպես {name}, այս ֆայլի կողքին",

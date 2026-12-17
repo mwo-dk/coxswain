@@ -584,7 +584,6 @@
  "chess.game_of": "Parti {n} av {total}",
  "chess.games": "Parti: {shown} av {total}",
  "chess.letters": "K D T L S",
- "chess.line_from": "Linja di, spelt vidare frå {move}:",
  "chess.line_not_saved": "Linja kunne ikkje lagrast: {error}",
  "chess.line_save": "Lagre som ny PGN",
  "chess.line_saved": "Lagra som {name}, ved sida av denne fila",
