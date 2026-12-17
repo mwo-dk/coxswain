@@ -108,6 +108,8 @@ colour, links underlined (**Enter** on one asks before it opens in your browser)
 to the *Source* tab, the Markdown highlighted. Mermaid blocks and math stay as their text
 there.
 
+![the terminal app (Classic blue) with architecture.md full screen after F3: the heading Launch sequence in bold, the tabs Rendered and Source, the mermaid block as code, the key line at the bottom (scene tui-markdown.png in scenes.py)](../screenshots/tui-markdown.png)
+
 ### The git diff
 
 **Diff** shows `git diff HEAD` for the file: staged and unstaged changes together, added lines
@@ -125,7 +127,7 @@ or conflicted, not for untracked or ignored ones. A file whose changes cancel ou
   (**Shift+F10**) and **F9** while the preview has the focus. **/** searches, **n** goes to the
   next line found.
 
-![The desktop app in the Cyber theme previewing a COBOL program: the buttons Follow, Stop at errors and Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
+![The desktop app in the Nord theme previewing a COBOL program: the buttons Follow, Stop at errors and Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
 - A hex dump in place of text for binary files: the whole file, read 16 bytes a row where you
   scroll (**End** goes to its last bytes). A local model's file shows its facts, not hex ([Your local models](../files/local-models.md)).
 

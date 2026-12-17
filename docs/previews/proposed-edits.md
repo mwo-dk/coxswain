@@ -36,6 +36,10 @@ says *May propose changes to files* for such a plugin).
 
 When a preview proposes a change, **Compare** opens over the preview, read only:
 
+![the terminal app (Classic blue): Compare over a games preview, a.pgn on the left and the saved line on the right marked (new file), the line Rocket: Save the line played. Save this change? and the key line F2 save · Esc discard](../screenshots/tui-proposed-edit.png)
+
+![the desktop app (Nord): Compare over the preview pane with a proposed change, the Save and Discard buttons in the header and the question bar at the bottom](../screenshots/proposed-edit.png)
+
 - The left side is the file as it is; the right side is the file as it would be, its name
   marked **✎**. A new file is compared with nothing: every line is added, its name marked
   *(new file)*.

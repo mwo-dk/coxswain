@@ -163,6 +163,8 @@ opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.x
 columns and count, and its rows say *Its rows are compressed with zstd, which only the desktop
 app's preview reads.*
 
+![the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py)](../screenshots/tui-data-tree.png)
+
 ## Questions
 
 #### My JSON file shows as text, not as a tree.
