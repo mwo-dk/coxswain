@@ -868,7 +868,7 @@ impl Preview for Live {
         if matches!(event, Event::Tick | Event::Message(_) | Event::Heard(_)) {
             self.instance.floor();
         }
-        // A web view's user acts only through its frame's messages: those fill the store, at
+        // A web view's user acts only through its frame's messages (`Message`, while the pointer or focus is in it): those fill the store, at
         // most once a minute, so its own script cannot keep it running for nothing.
         let fill = user || (matches!(event, Event::Message(_)) && self.message_fill.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)));
         if fill && matches!(event, Event::Message(_)) {

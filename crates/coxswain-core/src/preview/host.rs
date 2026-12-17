@@ -518,7 +518,6 @@ mod tests {
         // Nor does a message heard from a frame the user is not in (#1426).
         assert_eq!(h.event(Event::Heard("x"), t0 + IDLE * 2).unwrap(), Next::Same);
         assert!(h.session().is_none());
-        assert!(h.session().is_none());
 
         let mut h = host(t0);
         h.event(
