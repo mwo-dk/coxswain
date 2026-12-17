@@ -30,6 +30,22 @@ class Helpers(unittest.TestCase):
         self.assertEqual(c.clip("aéb", 3), "aé")
         self.assertEqual(len(c.clip("é" * 1000, 1001).encode()), 1000)
 
+    def test_a_note_splits_lines_as_in_every_sdk(self):
+        lines = lambda t: [l[0].text for l in c.note(t).value]
+        self.assertEqual(lines(""), [])
+        self.assertEqual(lines("a\r\nb\n"), ["a", "b"])
+        self.assertEqual(lines("a\n\n"), ["a", ""])
+        self.assertEqual(lines("\n"), [""])
+        self.assertEqual(lines("a\rb"), ["a\rb"])
+
+    def test_containers_nest_at_most_max_depth_deep(self):
+        v = c.ViewBuilder("t")
+        at = v.block(1, 0, c.split(True))
+        for i in range(limits.MAX_DEPTH):
+            at = v.child(at, "", 10 + i, 0, c.split(True))
+            self.assertIsNotNone(at)
+        self.assertIsNone(v.child(at, "", 99, 0, c.note("x")))
+
     def test_a_note_keeps_within_64_kib(self):
         self.assertEqual(len(c.note("x\n" * 100_000).value), limits.MAX_LIST)
         self.assertEqual(len(c.note("y" * 100_000).value[0][0].text), limits.MAX_SPAN)

@@ -255,11 +255,12 @@ export class File {
   }
 
   /**
-   * All its bytes, read 1 MiB at a time, or the first `max` of them.
+   * All its bytes, read 1 MiB at a time, or the first `max` of them (64 MiB by default: the
+   * whole file is allocated at once, so a larger file asks for a larger `max` knowingly).
    * @param {number} [max]
    * @returns {Uint8Array}
    */
-  bytes(max = Number.MAX_SAFE_INTEGER) {
+  bytes(max = 64 * 1024 * 1024) {
     const want = Math.min(Number(this.size), max);
     const out = new Uint8Array(want);
     let at = 0;
@@ -273,7 +274,7 @@ export class File {
   }
 
   /**
-   * Its bytes as UTF-8 text (a bad sequence becomes U+FFFD), or the first `max` bytes' worth.
+   * Its bytes as UTF-8 text (a bad sequence becomes U+FFFD), or the first `max` bytes' worth (64 MiB by default).
    * @param {number} [max]
    * @returns {string}
    */

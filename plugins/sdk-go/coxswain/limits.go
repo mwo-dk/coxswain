@@ -39,6 +39,8 @@ const (
 	MaxSymbol = 32
 	// A grid's arrows.
 	MaxArrows = 64
+	// The deepest containers (tabs and splits) nest, as the apps draw them.
+	MaxDepth = 16
 	// A split's children.
 	MaxSplit = 8
 	// File ranges a web view is served.
