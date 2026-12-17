@@ -35,10 +35,28 @@ const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "noscript", "
 
 /// The lines of `html`.
 pub fn lines(html: &str) -> Vec<Line> {
+    lines_counted(html, &mut 0)
+}
+
+/// `lines`, with the bytes the look for end tags went through added to `scanned`.
+fn lines_counted(html: &str, scanned: &mut u64) -> Vec<Line> {
     let mut w = Writer::default();
     let mut rest = html;
-    // Elements left out whose end tag is not in the rest of the page: looked for once (#1441).
-    let mut unended: Vec<String> = vec![];
+    // Where each end looked for is next, from where it was looked for (none: nowhere after it):
+    // looked for again only once the page has gone past it, so the page is gone through once
+    // for each kind of end, however many elements never end (#1441).
+    let mut ends: std::collections::HashMap<String, Option<usize>> = std::collections::HashMap::new();
+    let mut next = |needle: String, from: usize, scanned: &mut u64| -> Option<usize> {
+        match ends.get(&needle) {
+            Some(None) => return None,
+            Some(Some(at)) if *at >= from => return Some(*at),
+            _ => {}
+        }
+        let at = find_ci(&html[from..], &needle).map(|a| a + from);
+        *scanned += (at.map_or(html.len(), |a| a + needle.len()) - from) as u64;
+        ends.insert(needle, at);
+        at
+    };
     while !rest.is_empty() && !w.full() {
         let Some(lt) = rest.find('<') else {
             w.text(rest);
@@ -58,20 +76,21 @@ pub fn lines(html: &str) -> Vec<Line> {
         if name.is_empty() {
             continue;
         }
-        if !closing && LEFT_OUT.contains(&name.as_str()) && !tag.ends_with('/') && !unended.contains(&name) {
+        if !closing && LEFT_OUT.contains(&name.as_str()) && !tag.ends_with('/') {
             // Its inside, to its own end tag; a head's also to the body, whose start ends it
-            // when `</head>` is left out, as it may be.
-            let close = find_ci(rest, &format!("</{name}"));
-            let body = if name == "head" { find_ci(rest, "<body") } else { None };
+            // when `</head>` is left out, as it may be. No end at all: only the tag is left
+            // out, never the rest of the page.
+            let from = html.len() - rest.len();
+            let close = next(format!("</{name}"), from, scanned);
+            let body = if name == "head" { next("<body".into(), from, scanned) } else { None };
             match (close, body) {
-                (Some(c), Some(b)) if b < c => rest = &rest[b..],
+                (Some(c), Some(b)) if b < c => rest = &html[b..],
                 (Some(c), _) => {
-                    let after = &rest[c..];
+                    let after = &html[c..];
                     rest = &after[after.find('>').map_or(after.len(), |e| e + 1)..];
                 }
-                (None, Some(b)) => rest = &rest[b..],
-                // No end at all: only the tag is left out, never the rest of the page.
-                (None, None) => unended.push(name),
+                (None, Some(b)) => rest = &html[b..],
+                (None, None) => {}
             }
             continue;
         }
@@ -529,9 +548,18 @@ mod tests {
         assert_eq!(text("<HEAD><style>p{}</style></head><body><p>Launch</p>"), ["Launch"]);
         assert_eq!(text("<head><meta charset=utf-8><p>Launch</p>"), ["Launch"]);
         assert_eq!(text("<svg><p>Launch</p>"), ["Launch"]);
-        // Many elements that never end: each end looked for once, not once each.
-        let many = format!("{}<p>Launch</p>", "<svg>".repeat(50_000));
-        assert_eq!(text(&many), ["Launch"]);
+        // Many elements that never end, or end only far away: the page is gone through once for
+        // each kind of end, so 8 times the openers cost 8 times the scan (not 64 times).
+        for opener in ["<svg>", "<script>", "<head>", "<head><body>"] {
+            let page = |n: usize| format!("{}<p>Launch</p></head>", opener.repeat(n));
+            let scanned = |n: usize| {
+                let mut s = 0;
+                lines_counted(&page(n), &mut s);
+                s
+            };
+            let (one, eight) = (scanned(2_000), scanned(16_000));
+            assert!(eight <= 9 * one, "{opener}: {one} bytes for n, {eight} for 8n");
+        }
     }
 
     #[test]
