@@ -1193,6 +1193,27 @@ impl View {
         self.era += 1;
     }
 
+    /// What the count says in both apps: the lines ("48,210 lines", "so far" while they are
+    /// counted, "the first …" at the cap), and under a filter or folding the rows of them
+    /// ("312 of 48,210 lines").
+    pub fn counted(&self) -> String {
+        let (lines, lines_done) = self.reader().count();
+        let said = if self.reader().capped() {
+            crate::tn!("viewer.first_lines", lines)
+        } else if lines_done {
+            crate::tn!("viewer.lines", lines)
+        } else {
+            crate::tn!("viewer.lines_so_far", lines)
+        };
+        let (rows, done) = self.count();
+        // Rows that are the lines (nothing left out or folded yet) are said as lines.
+        match (self.filtered() && !(done && rows == lines), done) {
+            (true, true) => crate::t!("viewer.rows_of", "n" => rows, "lines" => said),
+            (true, false) => crate::t!("viewer.rows_so_far", "n" => rows, "lines" => said),
+            _ => said,
+        }
+    }
+
     /// Whether some lines are left out or folded, so rows are not lines.
     pub fn filtered(&self) -> bool {
         self.rows.is_some()

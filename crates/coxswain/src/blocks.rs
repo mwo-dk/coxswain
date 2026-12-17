@@ -72,7 +72,7 @@ const KEEP: u32 = 1024;
 const MOST_TILES: u32 = 64;
 /// The most tree nodes one view opens.
 const MOST_OPENS: usize = 5000;
-/// How long a tree's or table's cursor rests before the session is told (`Event::Point`).
+/// How long a tree's, table's or text's cursor rests before the session is told (`Event::Point`).
 const POINT_PAUSE: Duration = Duration::from_millis(150);
 /// How often a busy view is ticked.
 const TICK: Duration = Duration::from_millis(250);
@@ -142,7 +142,7 @@ pub struct View {
     opens: Vec<pv::Open>,
     reveal: u32,
     cursor: Option<(u32, Option<u64>, u64)>,
-    /// The session wants `Event::Point` when a tree's or table's cursor moves.
+    /// The session wants `Event::Point` when a tree's, table's or text's cursor moves.
     follow: bool,
 }
 
@@ -534,7 +534,7 @@ pub struct Viewer {
     open: Option<(std::path::PathBuf, Vec<u8>)>,
     /// The games' boards in the app's piece art (`[chess] pieces` and `board`).
     boards: boards::Boards,
-    /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
+    /// A tree's, table's or text's cursor moved (its block id, when): told to the session after a pause.
     pointed: Option<(u32, Instant)>,
     /// The thing last told, so the same one is not told twice.
     told: Option<(u32, Target)>,
@@ -668,6 +668,8 @@ impl Viewer {
             && let Some(p) = view.blocks.get(i as usize)
         {
             self.focus = Some(p.id);
+            // The view moved the cursor: the user's next move is told even to the same place.
+            self.told = None;
             let s = self.state(p.id, p.revision);
             match target {
                 Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
@@ -720,12 +722,12 @@ impl Viewer {
         self.view = Rc::new(view);
     }
 
-    /// What a tree's or table's cursor is on, as a target of `Event::Point`; none while its
+    /// What a tree's, table's or text's cursor is on, as a target of `Event::Point`; none while its
     /// node is not fetched.
     fn cursor_target(&mut self, id: u32) -> Option<Target> {
         let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
         match p.block {
-            B::Table { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
+            B::Table { .. } | B::Text { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
             B::Tree { roots, .. } => {
                 let s = self.states.get(&id)?;
                 let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
@@ -1248,8 +1250,9 @@ impl Viewer {
 
     fn block_key(&mut self, key: Key) {
         let Some((view, p)) = self.focused() else { return };
-        // A tree's or table's cursor that moves is told to the session after a pause (#1358).
-        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. }) {
+        // A tree's, table's or text's cursor that moves is told to the session after a pause
+        // (#1358, #1452).
+        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. } | B::Text { .. }) {
             self.pointed = Some((p.id, now()));
         }
         let (id, rev) = (p.id, p.revision);
