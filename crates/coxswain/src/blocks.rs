@@ -1740,7 +1740,7 @@ impl Viewer {
             let text = t!("preview.open_link", "url" => url, "by" => self.plugin.clone().unwrap_or_else(|| self.title.clone()));
             let w = area.width.saturating_sub(4).min(100);
             let inner = w.saturating_sub(2) as usize;
-            let mut lines = vec![self.link_host.clone()];
+            let mut lines = crate::ui::wrap(&self.link_host, inner.max(1));
             lines.extend(crate::ui::wrap(&text, inner.max(1)));
             // Enter opens it only when every line of it was on screen, whole.
             self.link_fits = inner >= 20 && lines.len() + 2 <= usize::from(area.height) && lines.iter().all(|l| l.width() <= inner);

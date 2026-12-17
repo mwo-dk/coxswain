@@ -248,6 +248,9 @@ impl Worker {
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
     fn gone(&mut self) {
         self.out = 0;
+        if std::mem::take(&mut self.awaiting) {
+            self.bytes = Some(Err(Error::Stopped));
+        }
         self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
             let name = match self.files.source(0) {
@@ -338,8 +341,19 @@ impl Driver for Worker {
             self.gone();
             return Err(Error::Stopped);
         }
+        let alone = self.out == 0;
         self.out += 1;
         self.awaiting = true;
+        // A session that answers at once (a built-in one) is not made to wait a frame a chunk.
+        if alone && let Some(a) = self.settle(true) {
+            match a {
+                Answer::Bytes(r) => {
+                    self.awaiting = false;
+                    return r.map(Some);
+                }
+                a => self.keep(a),
+            }
+        }
         Ok(None)
     }
     fn proposed_late(&mut self) -> Option<Result<Vec<u8>, Error>> {
