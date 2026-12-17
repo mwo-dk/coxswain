@@ -338,7 +338,7 @@ Before 2.1.1 the guide did not show the download's end, and hid its error, when 
 model was chosen: meaning was turned on, but the page went on showing *off*. Now the percentage
 shows while it downloads, *Search by meaning is on, with the built-in model…* when it is done,
 and the error in red when it fails. The download comes from huggingface.co: a network that
-blocks it fails with that address in the error.
+blocks it fails with that address in the error, and the error says a [model mirror](models.md#where-models-come-from) can be set.
 
 #### Why does the address field show `http://192.168.1.20:11434`?
 

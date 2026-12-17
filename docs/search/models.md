@@ -27,6 +27,7 @@ them itself (`ollama list`, `ollama rm`).
 - [Unload, delete, delete all not in use](#unload-delete-delete-all-not-in-use)
 - [Deleting the model in use](#deleting-the-model-in-use)
 - [On the command line](#on-the-command-line)
+- [Where models come from](#where-models-come-from)
 - [The terminal app and the desktop app](#the-terminal-app-and-the-desktop-app)
 - [Questions](#questions)
 
@@ -91,13 +92,38 @@ comes instead. A name that matches nothing: *No built-in model is called …: co
 lists them.*, with exit status 1. It works in the desktop app's package too, as `coxswain` is the
 terminal app.
 
+## Where models come from
+
+The built-in models come from Hugging Face, at a pinned revision, and every file is checked
+against its SHA-256 before it is used, so any server that serves the same bytes is as safe as
+Hugging Face itself. Where a network blocks `huggingface.co`, name another one:
+
+| Way | Where | Does |
+|---|---|---|
+| *Model mirror* | Desktop app: **Ctrl+,** → *Privacy and updates* → *Model mirror*. Terminal app: **F12** → *Privacy and updates* → *Model mirror*. Or `coxswain --settings=model_mirror` | The address of your organisation's Hugging Face mirror or proxy, for example Artifactory or Nexus (`[search] model_mirror`). Saved at once; the next download uses it |
+| `HF_ENDPOINT` | The environment variable that Hugging Face's own tools read, set where Coxswain starts | Used when *Model mirror* is empty. Neither set: `https://huggingface.co` |
+| By hand | The model's folder (*Show in panel* above) | Put the files there yourself, for a machine with no network: each file by its name and size, from any source |
+
+*What can leave this machine* (Settings → *Privacy and updates*) names the mirror instead of
+`huggingface.co` while it is set. A file that is already in the folder with the right size is read
+and checked against its SHA-256 when a download runs, and kept only when it matches: one that
+does not match is left where it is, and the download stops saying *… is not the file expected
+(SHA-256 …). Delete it to download it again.* The check runs when a download runs, that is when
+at least one file of the model is missing; a folder that holds every file at its right size is
+taken as it is.
+
+A download that fails names the host: *Could not download from huggingface.co: … If this network
+blocks huggingface.co, set a mirror in Settings → Privacy and updates → Model mirror (or the
+HF_ENDPOINT variable).* A mirror that fails says *Could not download from the mirror …*. A
+mirror's address must start with `https://` or `http://`.
+
 ## The terminal app and the desktop app
 
 Both list the same models from `coxswain_core::models` and ask the same helper what is loaded.
 The desktop app shows the folder with a **Show in panel** link and asks for a second click on
 the model in use; the terminal app uses keys on the row and asks on its bottom line. Only the
-terminal app has `coxswain --models`. There are no `config.toml` keys: the list is what is on the
-disk, and deleting the model in use changes `ask_model`, `meaning_engine`, `meaning_url`,
+terminal app has `coxswain --models`. The list is what is on the disk, so its only `config.toml` key is
+`model_mirror` ([above](#where-models-come-from)); and deleting the model in use changes `ask_model`, `meaning_engine`, `meaning_url`,
 `meaning_model` or `search_meaning` as the table above says.
 
 ## Questions
@@ -141,9 +167,17 @@ takes them.
 Ollama, Lemonade and LM Studio keep their own models; Coxswain does not download or delete
 them. Use the server's own list (`ollama list`, `ollama rm qwen3:8b`).
 
+#### huggingface.co is blocked on my network. Can I still get the models?
+
+Yes. Enter a Hugging Face mirror's address in *Settings → Privacy and updates → Model mirror*
+(`[search] model_mirror`), or set `HF_ENDPOINT` where Coxswain starts. Every file is still
+checked against its SHA-256. Or put the files in the model's folder yourself
+([Where models come from](#where-models-come-from)). The failed download's message names the host
+and says so.
+
 #### Does deleting a model send anything anywhere?
 
-No. Only choosing a built-in model again downloads it, from huggingface.co.
+No. Only choosing a built-in model again downloads it, from huggingface.co or your model mirror.
 
 ---
 [← Previous: Ask without a server](ask-builtin.md) · [Next: The search helper →](helper.md)

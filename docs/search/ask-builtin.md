@@ -52,7 +52,7 @@ is checked against its SHA-256 before it is used; a file that does not match is 
 
 - [Search by meaning](meaning.md) on, with the built-in model or a server. Ask finds its
   passages by meaning, as with any chat model.
-- The download, once, from `huggingface.co`.
+- The download, once, from `huggingface.co` or your [model mirror](models.md#where-models-come-from).
 - The memory in the table, while it answers and for five minutes after.
 
 ## Turning it on
