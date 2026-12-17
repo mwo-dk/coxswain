@@ -1,8 +1,3 @@
-/// DRAFT for #1325: not bound, not served. It records the design in
-/// `docs/plugins/interactive.md` for the owner to read before any code is written; until that
-/// design is agreed, `plugin.wit` (`coxswain:plugin@0.1.0`) is the contract the apps run. A build
-/// with `--features plugins` parses this file (it sits in the same folder), and nothing more.
-///
 /// The interactive preview: one contract for any file type, spoken by Coxswain's own previews
 /// (as the Rust trait `coxswain_core::preview::Preview`, in process), by bragd's boards crate
 /// (through one adapter implementing the same trait, compiled in) and by sealed plugins (this
@@ -21,9 +16,13 @@
 /// handed in, and a range is clamped to its size; the kind answered is in both the offer and the
 /// manifest; a `web` block appears only in a view of kind `web`, alone, as the root.
 ///
+/// A plugin imports `host`, and WASI 0.2 if its toolchain needs it, which Coxswain gives sealed:
+/// no folders, no sockets, no environment, no real time. Coxswain refuses a component that
+/// imports anything more. A button's id may not start with `app:` (the app's own actions).
+///
 /// The manifest's `contract` names this package's `major.minor`; before 1.0 the minor must match.
-/// 0.2 replaces 0.1 whole: no release ships 0.1, so nothing is kept for it.
-package coxswain:preview@0.2.0 {
+/// 0.2 replaces 0.1 whole: a plugin built for 0.1 is refused, and is built again against this.
+package coxswain:preview@0.2.0;
 
 interface types {
   /// A file Coxswain opened for the plugin, read-only: 0 is the file handed in, 1 and up its
@@ -595,9 +594,9 @@ interface preview {
   /// every block counts as a new revision, and the apps drop what they fetched.
   ///
   /// Caps per call: fuel, a deadline, the answer's size. Per session: memory, at most 256 MiB;
-  /// fuel, a store of 100 calls' worth that each call made for the user's input (an event or a
+  /// fuel, a store of 100 calls' worth that each event the user makes (not a tick, not a
   /// fetch) fills up again, so normal use never empties it and a plugin busy for ever on ticks
-  /// does. At most 4 preview sessions of one plugin at once; text sessions for Find and Ask
+  /// or fetches does. At most 4 preview sessions of one plugin at once; text sessions for Find and Ask
   /// (`open-text`) are counted apart, at most one a search thread. A cap passed ends the session
   /// with a message, and the preview says why.
   resource session {
@@ -633,6 +632,4 @@ interface preview {
 world previewer {
   import host;
   export preview;
-}
-
 }

@@ -12,7 +12,7 @@ root="$(tinygo env TINYGOROOT)"
 # TinyGo's own WASI 0.2.0, which its runtime is built against, and Coxswain's contract.
 cp "$root"/lib/wasi-cli/wit/*.wit wit/deps/cli/
 cp -r "$root"/lib/wasi-cli/wit/deps/* wit/deps/
-cp ../../../crates/coxswain-core/wit/plugin.wit wit/deps/coxswain/
+cp ../../../crates/coxswain-core/wit/preview.wit wit/deps/coxswain/
 go tool wit-bindgen-go generate -o internal ./wit >&2
 mkdir -p "$target/tinygo-sample"
 tinygo build -target=wasip2 --wit-package ./wit --wit-world sample -o "$target/tinygo-sample/tinygo-sample.wasm" . >&2

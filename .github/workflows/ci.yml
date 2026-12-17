@@ -428,7 +428,7 @@ jobs:
           RUSTDOCFLAGS=-Dwarnings cargo doc --locked -p coxswain-plugin --no-deps --target wasm32-unknown-unknown
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
           # The published crate holds copies of the contract and the limits: still the host's own.
-          cmp sdk/wit/plugin.wit ../crates/coxswain-core/wit/plugin.wit
+          cmp sdk/wit/preview.wit ../crates/coxswain-core/wit/preview.wit
           cmp sdk/src/limits.rs ../crates/coxswain-core/src/plugins/limits.rs
           # Packed and built as crates.io would (the release publishes it).
           cargo package --locked -p coxswain-plugin
@@ -443,7 +443,7 @@ jobs:
           mkdir -p "$HOME"
           c=target/debug/coxswain pkg=plugins/target/sample-plugin
           printf 'SAMPLE1 table\na\tb\n1\t2\n' > "$RUNNER_TEMP/a.sample"
-          printf 'SAMPLE1 rows\n' > "$RUNNER_TEMP/b.sample"
+          printf 'SAMPLE1 app-button\n' > "$RUNNER_TEMP/b.sample"
           # Whole outputs first: grep -q stopping early would close the pipe under coxswain.
           out=$("$c" --help); grep -q -- '--plugin test' <<<"$out"
           # Compiled plugins kept (#1201): none for a package tested or declined, one while installed.
@@ -457,7 +457,7 @@ jobs:
           # Installing compiles it in a child process (coxswain --plugin-compile) and keeps it.
           echo y | "$c" --plugin install "$pkg"
           [ "$(kept)" -eq 1 ]
-          out=$("$c" --plugin list); grep -q '^sample 0.1.0' <<<"$out"
+          out=$("$c" --plugin list); grep -q '^sample 0.2.0' <<<"$out"
           "$c" --plugin test sample "$RUNNER_TEMP/a.sample" >/dev/null
           "$c" --plugin remove sample
           [ "$(kept)" -eq 0 ]
@@ -476,7 +476,7 @@ jobs:
           c="$PWD/target/debug/coxswain"
           w="$RUNNER_TEMP/zips"
           mkdir -p "$w/sample"
-          cp plugins/target/sample-plugin/* "$w/sample/"
+          cp -R plugins/target/sample-plugin/. "$w/sample/"
           printf 'SAMPLE1 table\na\tb\n1\t2\n' > "$w/a.sample"
           cd "$w"
           case "$RUNNER_OS" in
