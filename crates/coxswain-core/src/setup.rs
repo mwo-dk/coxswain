@@ -1381,7 +1381,10 @@ pub fn poor(cfg: &crate::config::SearchConfig, wait: bool) -> Vec<Poor> {
     if out.iter().any(|p| p.id.is_some()) {
         let off = crate::state::AppState::load().notices_dismissed;
         for p in &mut out {
-            p.silenced = p.id.as_ref().is_some_and(|id| off.contains(id));
+            // "gpu-ollama" was this tip's id before tips had ids of their own.
+            p.silenced = p.id.as_ref().is_some_and(|id| {
+                off.contains(id) || (id.starts_with("tip:ollama:") && off.iter().any(|d| d == "gpu-ollama"))
+            });
         }
     }
     out

@@ -180,7 +180,8 @@ built-in models run on the processor and a card could do much better, it says so
 Find window under the Ask row (desktop app and terminal app), and in *Settings → Finding files*
 on the line of the model, with the install line to copy. Coxswain installs nothing. **Desktop
 app:** the × beside the tip in Find, or *Don't show again* in Settings. **Terminal app:** `Del`
-on the tip's row in Find, or `Enter` on its line in Settings. Settings keeps the tip listed
+on the tip's row in Find, or `Enter` on the Ollama tip's line in Settings (a tip with a
+*Use* button there is silenced with `Del` in Find). Settings keeps the tip listed
 while it holds, with *Show again*. Silenced tips are kept in `state.json`, not in `config.toml`.
 A different tip (a new card, a new server) is shown even after you silenced the last. A server
 that answers is used as it is; a tip is never one that would be slower than what is in use.
