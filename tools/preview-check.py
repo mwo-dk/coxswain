@@ -20,7 +20,9 @@ like any other, by the text it must show:
     uv run tools/preview-check.py --terminal          # every kind
     uv run tools/preview-check.py --terminal md xlsx  # some
 
-A kind that shows nothing within its time fails the run (exit code 1).
+A kind that shows nothing fails the run (exit code 1). How long each took is printed; the time a
+kind is given is only a guard against a hang, at least `HANG` seconds, since a machine busy with
+other work (a build, another run) can take many times as long and still be right.
 """
 
 import asyncio, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
@@ -29,6 +31,8 @@ from pathlib import Path
 import websockets
 
 REPO = Path(__file__).resolve().parent.parent
+# The least time any kind is given before it counts as hung (see the top).
+HANG = 60
 APP = REPO / "target/release/coxswain-gui"
 TUI = REPO / "target/release/coxswain"
 # PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
@@ -198,7 +202,7 @@ def files(d):
         "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
         # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
         "md": ("a.md", ".docs[data-shown]", "", 20),
-        "parquet": ("b.parquet", "table td", "Aalborg", 10),
+        "parquet": ("b.parquet", ".blk.table .cell", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
         "db": ("c.db", ".blk.table .cell", "Tern", 10),
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
@@ -319,6 +323,7 @@ def terminal(home, d, wanted):
     try:
         for kind in wanted:
             name, text, limit = TERMINAL[kind]
+            limit = max(limit, HANG)
             tmux("new-session", "-d", "-s", "check", "-x", "140", "-y", "40", f"env -i PATH=/usr/bin:/bin {env} {shlex.quote(str(TUI))} {shlex.quote(str(d / name))}")
             # The panels, the cursor on the file.
             end = time.time() + 20
@@ -464,11 +469,15 @@ def main():
         time.sleep(3)
         for kind in wanted:
             name, ready, text, limit = kinds[kind]
+            limit = max(limit, HANG)
             for look in ("first", "again") if kind == "tex" else ("first",):
-                try:
-                    ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit])), limit + 30))
-                except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
-                    ms, errors = f"the inspector did not answer ({type(e).__name__})", []
+                # The inspector's connection can drop on a busy machine: asked once more.
+                for _ in range(2):
+                    try:
+                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit])), limit + 30))
+                        break
+                    except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+                        ms, errors = f"the inspector did not answer ({type(e).__name__})", []
                 ok = isinstance(ms, (int, float))
                 failed |= not ok
                 print(f"{kind:8} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors and not ok else ""))

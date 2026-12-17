@@ -450,7 +450,7 @@ pub enum Session {
     /// Pictures, old pictures, fonts, tracker music and GPX maps (`media`).
     Media(Media),
     /// Video, audio and the pictures a program makes (`converted`).
-    Converted(Converted),
+    Converted(Box<Converted>),
     /// Rendered documents: Markdown, diagrams, AsciiDoc, HTML pages, Word, notebooks
     /// (`document`).
     Document(Document),
@@ -562,7 +562,7 @@ impl Preview for Session {
             && converted::takes(kind, &p)
             && let Ok((s, k)) = Converted::open(files.clone(), kind, offer, state)
         {
-            return Ok((Session::Converted(s), k));
+            return Ok((Session::Converted(Box::new(s)), k));
         }
         if let Some(Source::Path(p)) = files.source(0)
             && document::takes(kind, &p)
@@ -581,10 +581,10 @@ impl Preview for Session {
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         #[cfg(feature = "data")]
-        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p)) {
-            if let Ok(s) = tables::Tables::open_text(files.clone(), kind) {
-                return Ok(Session::Tables(Box::new(s)));
-            }
+        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p))
+            && let Ok(s) = tables::Tables::open_text(files.clone(), kind)
+        {
+            return Ok(Session::Tables(Box::new(s)));
         }
         if text::takes(&files, kind)
             && let Some(t) = text::TextFile::open_files(files.clone())?
