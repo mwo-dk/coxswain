@@ -2770,7 +2770,7 @@ impl App {
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return false };
         let ends = |xs: &[&str]| xs.iter().any(|x| name.ends_with(x));
         #[allow(unused_mut)]
-        let mut kind = None;
+        let mut kind: Option<&str> = None;
         #[cfg(feature = "provenance")]
         if coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head)) {
             kind = Some("provenance");
