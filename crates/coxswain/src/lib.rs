@@ -589,6 +589,9 @@ pub enum Dialog {
     /// Mistakes in config.toml, shown at start (`coxswain_core::notices::refused`): Enter opens
     /// the file at `line`, the first one's.
     Refused { text: String, line: usize },
+    /// A feature tip (`coxswain_core::tips`): Enter shows the feature in F1 → Features, D
+    /// silences this tip, N all of them.
+    Tip(coxswain_core::tips::Tip),
     /// Make `pdfs` searchable? `text` says what it writes, which program runs and what a first
     /// run pulls.
     Searchable { title: String, text: String, pdfs: Vec<PathBuf> },
@@ -701,6 +704,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
+        Dialog::Tip(_) => "tips",
         Dialog::Keys { .. } => "change_keys",
         Dialog::Manual { .. } => "full_guide",
         Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Message { .. } => return None,
@@ -860,6 +864,8 @@ pub struct App {
     slow: (Option<Instant>, Option<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
+    /// The last key or mouse event: a feature tip waits for the user to be idle.
+    idle: Instant,
     /// The stop flag of each panel's measuring.
     measuring: [Arc<std::sync::atomic::AtomicBool>; 2],
     run: Option<Run>,
@@ -1255,6 +1261,7 @@ impl App {
             find_dismissed: vec![],
             slow: (None, None),
             told: Instant::now(),
+            idle: Instant::now(),
             measuring: Default::default(),
             run: None,
             job: None,
@@ -1568,6 +1575,7 @@ impl App {
     // ------------------------------------------------------------ input
 
     fn on_key(&mut self, ev: KeyEvent) {
+        self.idle = Instant::now();
         if matches!(self.dialog, Some(Dialog::Keys { .. })) {
             return self.key_seen(ev);
         }
@@ -4748,6 +4756,12 @@ impl App {
             self.status = Some(n.text);
             coxswain_core::notices::dismiss(&mut st, &n.id);
             changed = true;
+        } else if self.idle.elapsed() >= Duration::from_secs(20)
+            && let Some(tip) = coxswain_core::tips::next(&self.cfg, &st, false, coxswain_core::tips::now())
+        {
+            coxswain_core::tips::shown(&mut st, &tip, coxswain_core::tips::now());
+            self.dialog = Some(Dialog::Tip(tip));
+            changed = true;
         }
         if changed {
             let _ = st.save();
@@ -5410,6 +5424,19 @@ impl App {
                 None => self.status = Some(t!("err.no_config_folder")),
             },
             Dialog::Refused { .. } => {}
+            Dialog::Tip(tip) => match key.code {
+                KeyCode::Enter => self.features(tip.title.clone(), None),
+                KeyCode::Char('d' | 'D') => {
+                    let mut st = coxswain_core::state::AppState::load();
+                    coxswain_core::notices::dismiss(&mut st, &tip.id);
+                    let _ = st.save();
+                }
+                KeyCode::Char('n' | 'N') => {
+                    let _ = Config::save_value(&["tips"], false.into());
+                    self.cfg.tips = false;
+                }
+                _ => {}
+            },
             Dialog::Settings(s) => self.settings_key(s, key, action),
             Dialog::Guide(g) => self.guide_key(g, key, esc),
             Dialog::View { mut v, back } => match v.key(key, action) {
@@ -5571,6 +5598,7 @@ impl App {
     }
 
     fn on_mouse(&mut self, m: MouseEvent) {
+        self.idle = Instant::now();
         self.hint_stale = true;
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             match m.kind {

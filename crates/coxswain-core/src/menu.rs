@@ -576,17 +576,25 @@ pub fn ran_in(a: Action, via_menu: bool, can_show: bool, cfg: &Config, shown: &m
 
 /// `ran_in`, with the counts kept in state.json, written only when one changed.
 pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<String> {
-    if !cfg.hints {
-        return None;
-    }
-    counted(|shown| ran_in(a, via_menu, can_show, cfg, shown))
+    // Usage is counted for the feature tips (`tips`) whether the hints are on or not.
+    counted(|shown| {
+        let used = crate::tips::mark_used(a, shown);
+        let (text, changed) = if cfg.hints { ran_in(a, via_menu, can_show, cfg, shown) } else { (None, false) };
+        (text, changed || used)
+    })
+}
+
+/// Every hint count cleared but what was used: a reset of the hints shows them again, and the
+/// feature tips still know what this user has used.
+pub fn clear_counts(shown: &mut BTreeMap<String, u32>) {
+    shown.retain(|k, _| crate::tips::is_usage(k));
 }
 
 /// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour). An app that keeps
 /// the state in memory clears its `hints_shown` instead and saves that.
 pub fn reset() -> std::io::Result<()> {
     let mut st = crate::state::AppState::load();
-    st.hints_shown.clear();
+    clear_counts(&mut st.hints_shown);
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     st.save()
 }

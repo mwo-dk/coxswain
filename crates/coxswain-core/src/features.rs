@@ -99,6 +99,7 @@ pub const FEATURES: &[Feature] = &[
     f("features", "panels/features.md", &[Help, Features]),
     f("full_guide", "panels/full-guide.md", &[FullGuide, Help]),
     f("action_menu", "panels/action-menu.md", &[ActionMenu]),
+    f("tips", "panels/tips.md", &[]),
     f("session", "panels/session.md", &[]),
     f("default_keys", "panels/keys.md", &[Help, Menu]),
     // organise

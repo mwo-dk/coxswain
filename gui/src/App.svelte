@@ -22,6 +22,7 @@
   import Guide from "./Guide.svelte";
   import Manual from "./Manual.svelte";
   import PickBar from "./PickBar.svelte";
+  import TipCard from "./TipCard.svelte";
 
   let dialogs = $state();
   let panes = $state([]);
@@ -1138,6 +1139,7 @@
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}
 {#if ui.modal?.kind === "manual"}<Manual />{/if}
+<TipCard />
 
 <style>
   :global(html, body) {

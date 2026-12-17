@@ -602,9 +602,51 @@ fn manual_translate_stop() {
     TRANSLATING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// A feature tip if one is due (`coxswain_core::tips`): counted as shown, so the day starts.
+#[tauri::command(async)]
+fn tip_next(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
+    let cfg = ctx.cfg().clone();
+    ctx.edit_if(|st| {
+        let now = coxswain_core::tips::now();
+        let tip = coxswain_core::tips::next(&cfg, st, true, now);
+        if let Some(t) = &tip {
+            coxswain_core::tips::shown(st, t, now);
+        }
+        let shown = tip.is_some();
+        (tip, shown)
+    })
+}
+
+/// "Don't show this again" (`silenced`: true) or show it again, for the tip `id`.
+#[tauri::command(async)]
+fn tip_silence(id: String, silenced: bool, ctx: tauri::State<Ctx>) -> Res<Vec<(String, String)>> {
+    ctx.edit(|st| {
+        if silenced {
+            coxswain_core::notices::dismiss(st, &id);
+        } else {
+            coxswain_core::notices::unsilence(st, &id);
+        }
+        coxswain_core::tips::silenced(st)
+    })
+}
+
+/// The silenced tips: id and the feature's title.
+#[tauri::command(async)]
+fn tips_silenced(ctx: tauri::State<Ctx>) -> Res<Vec<(String, String)>> {
+    Ok(coxswain_core::tips::silenced(&ctx.fresh()?))
+}
+
+/// "No more tips": `tips = false` in config.toml (Settings → Behaviour turns it on again).
+#[tauri::command(async)]
+fn tips_off(ctx: tauri::State<Ctx>) -> Res<()> {
+    let cfg = Config::save_value(&["tips"], false.into())?;
+    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn hints_reset(ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| st.hints_shown.clear())
+    ctx.edit(|st| coxswain_core::menu::clear_counts(&mut st.hints_shown))
 }
 
 // ---------------------------------------------------------------- listing
@@ -3285,7 +3327,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, tip_next, tip_silence, tips_silenced, tips_off, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,

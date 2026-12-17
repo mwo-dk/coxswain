@@ -599,6 +599,11 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     }
 }
 
+/// The reverse of `dismiss`: `id` (a silenced tip, model advice, a notice) is shown again.
+pub fn unsilence(state: &mut AppState, id: &str) {
+    state.notices_dismissed.retain(|d| d != id);
+}
+
 /// The first start of this version: remembered, so the next update is told of.
 pub fn started(state: &mut AppState) -> bool {
     if state.seen_version.is_empty() {

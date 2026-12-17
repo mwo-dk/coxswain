@@ -74,6 +74,8 @@ pub enum Row {
     ClearAll(u64),
     /// A Subversion or CVS server said yes to: Delete forgets it.
     Server(String),
+    /// A tip said "Don't show this again" to (its id, its feature's title): Delete shows it again.
+    Silenced(String, String),
     /// Preview tools: a kind of file, what is installed, its image, the choice. Enter takes
     /// the next choice, C copies the install line, P pulls the image, Delete removes it.
     PreviewTool(coxswain_core::preview_tools::Row),
@@ -129,6 +131,7 @@ impl Row {
             Row::DeleteUnused(_) => "unused".into(),
             Row::Disk(i) => format!("disk:{}", i.id),
             Row::Server(server) => format!("server:{server}"),
+            Row::Silenced(id, _) => format!("silenced:{id}"),
             Row::Tick(outside, _) => format!("tick:{outside}"),
             Row::ClearAll(_) => "clear_all".into(),
             Row::PreviewTool(r) => format!("ptool:{}", r.kind),
@@ -248,6 +251,8 @@ pub struct Settings {
     newer: std::collections::BTreeMap<String, String>,
     /// The servers a Subversion or CVS history may be read from (`AppState::history_servers`).
     servers: Vec<String>,
+    /// The silenced tips (`coxswain_core::tips::silenced`).
+    silenced: Vec<(String, String)>,
     /// Chess: the known engines, looked for when Previews opens; what *Test engine* read from
     /// the chosen one (on a thread), or why it could not.
     engines: Vec<play::Listed>,
@@ -298,6 +303,7 @@ impl Settings {
             tools_rx: None,
             newer: Default::default(),
             servers: st.history_servers.clone(),
+            silenced: coxswain_core::tips::silenced(&st),
             engines: vec![],
             engine: None,
             engine_rx: None,
@@ -653,6 +659,13 @@ fn groups(v: &mut Vec<Row>, s: &Settings, area: Area, poor: &[coxswain_core::set
         }
         for n in g.options {
             v.extend(cs::find(n).map(Row::Opt));
+            // The tips said "Don't show this again" to, each to be shown again with Delete.
+            if *n == "tips" {
+                if s.silenced.is_empty() {
+                    v.push(Row::Info(t!("settings.tips_silenced"), t!("settings.tips_silenced_none"), t!("settings.tips_hint")));
+                }
+                v.extend(s.silenced.iter().cloned().map(|(id, title)| Row::Silenced(id, title)));
+            }
             if *n == "chess_engine" {
                 engine_rows(v, s);
             }
@@ -955,6 +968,15 @@ impl App {
                     Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
                     Some(Row::Status(l)) if l.also == Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                     Some(Row::Status(l)) if l.also == Some(Step::Details) => s.said = l.details.as_ref().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true)),
+                    Some(Row::Silenced(id, _)) => {
+                        let mut st = coxswain_core::state::AppState::load();
+                        coxswain_core::notices::unsilence(&mut st, id);
+                        s.said = Some(match st.save() {
+                            Ok(()) => (t!("settings.tips_shown_again"), false),
+                            Err(e) => (e.to_string(), true),
+                        });
+                        s.silenced = coxswain_core::tips::silenced(&st);
+                    }
                     Some(Row::Server(server)) => {
                         let mut st = coxswain_core::state::AppState::load();
                         st.history_servers.retain(|x| x != server);
@@ -1776,6 +1798,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             }
             Some(Row::DeleteUnused(_)) => text.push(Span::raw(t!("models.hint"))),
             Some(Row::Server(_)) => text.push(Span::raw(t!("settings.history_servers_hint"))),
+            Some(Row::Silenced(..)) => text.push(Span::raw(t!("settings.tips_hint"))),
             Some(Row::Disk(i)) => {
                 let at = i.paths.first().map(|p| format!(" · {}", p.display())).unwrap_or_default();
                 text.push(Span::raw(format!("{} {}: {}", i.what, t!("disk.cost_label"), i.cost)));
@@ -2006,6 +2029,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     lines.push(Line::from(vec![Span::styled(fit(&format!(" {mark} {}", p.text), w.saturating_sub(button.width())), colour), Span::styled(button, st)]));
                 }
                 Row::Model(e) => lines.extend(pair(&format!(" {}", e.name), &e.line(), st)),
+                Row::Silenced(_, title) => lines.extend(pair(&format!(" {title}"), &format!("[{}]", t!("tip.show_again")), st)),
                 Row::Server(server) => lines.extend(pair(&format!(" {server}"), &format!("[{}]", t!("settings.history_server_forget")), st)),
                 Row::DeleteUnused(n) => lines.push(Line::from(Span::styled(fit(&format!(" [ {} ]", t!("models.delete_unused", "size" => cs::human(*n))), w), st))),
                 // The name, its size, what clearing costs: the cost is what tells the rows apart.
@@ -2206,6 +2230,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if !i.clear) => (t!("disk.keys_tui_show"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if i.kind == coxswain_core::disk::Kind::Yours || i.id.starts_with("positions:")) => (t!("disk.keys_tui_remove"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(_))) => (t!("disk.keys_tui"), dim),
+        (None, _) if matches!(rows.get(s.cursor), Some(Row::Silenced(..))) => (t!("settings.tips_keys_tui"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Server(_))) => (t!("settings.history_server_keys_tui"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::PreviewTool(r)) if !r.container) => (t!("ptools.keys_tui_no_image"), dim),
         (None, _) if !pulling_here.is_empty() => (t!("ptools.keys_tui_pulling", "image" => pulling_here.iter().map(|i| coxswain_core::images::short(i)).collect::<Vec<_>>().join(", ")), dim),

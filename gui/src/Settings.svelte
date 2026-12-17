@@ -205,6 +205,7 @@
     if (area === "games") untrack(loadEngines);
     if (area === "plugins") untrack(loadPlugins);
     if (area === "privacy") untrack(() => (loadDisk(), loadServers()));
+    if (area === "behaviour") untrack(loadTips);
     if (area === "behaviour") invoke("git_tools").then((v) => (gitTools = v), () => {});
     if (area === "behaviour") invoke("terminals").then((v) => (terms = v), () => {});
   });
@@ -531,6 +532,13 @@
   let servers = $state([]);
   const loadServers = () => invoke("get_state").then((st) => (servers = st.history_servers ?? []), () => {});
   const forgetServer = (server) => invoke("history_forget", { server }).then(loadServers, (e) => (ui.status = String(e)));
+
+  // ------------------------------------------------------------ behaviour: silenced tips
+
+  /** The feature tips said "Don't show this again" to: [id, title]. */
+  let tipsSilenced = $state([]);
+  const loadTips = () => invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
+  const showTipAgain = (id) => invoke("tip_silence", { id, silenced: false }).then((l) => (tipsSilenced = l), (e) => (error = String(e)));
 
   // ------------------------------------------------------------ privacy: disk use
 
@@ -1418,6 +1426,19 @@
           {@render choice("right_click", [["mark", t("settings.right_click_mark")], ["menu", t("settings.right_click_menu")]])}
           {@render choice("typing", [["find", t("settings.typing_find")], ["command", t("settings.typing_command")]])}
           {@render check("hints")}
+          {@render check("tips")}
+          <div class="opt" id="opt-tips_silenced">
+            <span class="lab">{t("settings.tips_silenced")}</span>
+            <div class="keys">
+              {#each tipsSilenced as [id, title] (id)}
+                <span>{title}</span>
+                <span><button class="link" onclick={() => showTipAgain(id)}>{t("tip.show_again")}</button></span>
+              {:else}
+                <span class="hint">{t("settings.tips_silenced_none")}</span>
+              {/each}
+            </div>
+            <small class="hint">{t("settings.tips_hint")}</small>
+          </div>
           <div class="buttons sub"><button onclick={() => invoke("hints_reset").then(() => (hintsReset = true), (e) => (error = String(e)))}>{t("settings.hints_reset")}</button>{#if hintsReset} <span class="hint">{t("settings.hints_reset_done")}</span>{/if}</div>
           {@render check("folder_sizes")}
           {@render check("disk_images")}

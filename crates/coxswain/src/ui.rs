@@ -851,6 +851,14 @@ fn dialog(f: &mut Frame, app: &mut App) {
             let verb = t!("config.open_at", "line" => line);
             f.render_widget(Paragraph::new(t!("dialog.keys", "verb" => verb, "cancel" => t!("common.close"))).centered(), key);
         }
+        Dialog::Tip(tip) => {
+            let p = Paragraph::new(tip.text()).wrap(Wrap { trim: false });
+            let inner = frame(f, app, text_box(full, 76, &p, 4), &t!("tip.heading"));
+            let [body, key] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(inner);
+            f.render_widget(p, body);
+            let line = format!("Enter {} · D {} · N {} · Esc {}", t!("features.read_more"), t!("tip.silence"), t!("tip.none"), t!("common.close"));
+            f.render_widget(Paragraph::new(line).centered(), key);
+        }
         Dialog::Help { scroll } => {
             let area = centered(full, 120, full.height.saturating_sub(4));
             let inner = frame(f, app, area, &t!("help.title")).inner(ratatui::layout::Margin::new(1, 0));

@@ -1829,6 +1829,8 @@ pub struct Config {
     pub typing: String,
     /// A short hint on the status line that fits what is under the cursor, each a few times.
     pub hints: bool,
+    /// Now and then, at most once a day, a tip about a feature not used yet (`tips`).
+    pub tips: bool,
     /// Look for a newer release on GitHub at startup (at most once a day).
     pub check_updates: bool,
     /// Action -> keys. Listing an action replaces its default keys; `[]` unbinds it. An action
@@ -1993,6 +1995,7 @@ impl Default for Config {
             right_click: String::new(),
             typing: String::new(),
             hints: true,
+            tips: true,
             check_updates: true,
             keys: BTreeMap::new(),
             themes: BTreeMap::new(),
