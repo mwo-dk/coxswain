@@ -330,6 +330,9 @@ scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120
       keys=START + ["M-e", "type:architecture", "Escape", "F3", "wait:3"])
 scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["M-e", "type:mission", "Escape", "F3", "wait:3", "Right", "wait:1"])
+# An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
+scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
+      keys=START + ["Down", "F3", "wait:20"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
