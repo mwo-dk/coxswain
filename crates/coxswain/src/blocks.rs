@@ -68,6 +68,12 @@ const PICTURE_PIXELS: u64 = 64 * 1024 * 1024;
 const CANVAS: u32 = 2048;
 /// The most pixels a side of a picture kept once decoded.
 const KEEP: u32 = 1024;
+/// A test's gate, taken by each picture's thread before it decodes: held, no picture is done.
+#[cfg(test)]
+static DECODE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// How long a draw waits for a picture it starts to decode: about a frame, so a small one is
+/// drawn at once; a larger one comes with a later draw.
+const DECODE_WAIT: Duration = Duration::from_millis(40);
 /// The most tiles of one picture fetched at once.
 const MOST_TILES: u32 = 64;
 /// The most tree nodes one view opens.
@@ -447,6 +453,8 @@ struct State {
     hits: Option<Vec<u64>>,
     marks: HashMap<Target, Marks>,
     picture: Option<Picture>,
+    /// The picture being read and decoded on its thread: its pixels come here.
+    decoding: Option<std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
     /// A grid's cursor, a picture's region, a tab, a button.
     x: u32,
     y: u32,
@@ -458,6 +466,20 @@ struct State {
 }
 
 impl State {
+    /// The picture its thread decoded, when it is done within `wait`: whether it came. A thread
+    /// that is gone (a panic) gives no picture.
+    fn decoded(&mut self, wait: Duration) -> bool {
+        let Some(rx) = &self.decoding else { return false };
+        let image = match rx.recv_timeout(wait) {
+            Ok(image) => image,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+        };
+        self.decoding = None;
+        self.picture = Some(Picture { image, drawn: None });
+        true
+    }
+
     /// Where the user is, without what was fetched: for a new revision.
     fn place(&self, revision: u32) -> State {
         State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
@@ -555,6 +577,25 @@ pub struct Viewer {
     /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
     /// typed.
     asking_where: Option<Option<String>>,
+    /// N or Shift+N whose hits are still on their way (block, revision, forward): gone to when
+    /// they come (#1466).
+    hit_wanted: Option<(u32, u32, bool)>,
+    /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
+    /// the session answers that it does nothing with it.
+    toggle_wanted: Option<Toggle>,
+}
+
+/// A tree node Enter opens or closes: block, revision, node, its parent, index and children, and
+/// the tree's roots.
+#[derive(Debug, Clone, Copy)]
+struct Toggle {
+    id: u32,
+    rev: u32,
+    node: u64,
+    parent: Option<u64>,
+    index: u64,
+    children: u64,
+    roots: u64,
 }
 
 impl Drop for Viewer {
@@ -610,6 +651,8 @@ impl Viewer {
             staging: None,
             saved: None,
             asking_where: None,
+            hit_wanted: None,
+            toggle_wanted: None,
         };
         v.refresh();
         v
@@ -844,7 +887,21 @@ impl Viewer {
     /// session left alone too long.
     pub fn poll(&mut self) {
         while let Some(r) = self.driver.late() {
-            self.answered(r);
+            // The first answer after Enter on a tree node is that Enter's (nothing else was out).
+            match self.toggle_wanted.take() {
+                Some(t) if matches!(r, Ok(Next::Same)) => self.toggle(t),
+                _ => self.answered(r),
+            }
+        }
+        // Pictures decoded since the last draw: the next draw shows them.
+        for s in self.states.values_mut() {
+            s.decoded(Duration::ZERO);
+        }
+        if let Some((id, rev, forward)) = self.hit_wanted
+            && !self.driver.waiting()
+        {
+            self.hit_wanted = None;
+            self.next_hit(id, rev, forward, 0);
         }
         if self.staging.is_some()
             && let Some(r) = self.driver.proposed_late()
@@ -879,7 +936,7 @@ impl Viewer {
 
     /// The view works by itself, or a call to its session is still out: the app polls it often.
     pub fn busy(&self) -> bool {
-        self.view.busy || self.driver.waiting()
+        self.view.busy || self.driver.waiting() || self.states.values().any(|s| s.decoding.is_some())
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
@@ -1348,19 +1405,23 @@ impl Viewer {
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
                         // A node the session does nothing with opens or closes (#1358).
                         if code == KeyCode::Enter {
+                            let alone = !self.driver.waiting();
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
-                            // An answer still on its way (the worker's) is no `same`.
+                            let toggle = Toggle { id, rev, node, parent, index, children, roots };
+                            // An answer still on its way (the worker's) is no `same` yet: when it
+                            // comes as one, the node opens or closes then (#1466). Only when
+                            // nothing else was out, so the first late answer is this one's.
+                            if matches!(r, Ok(Next::Same)) && children > 0 && self.driver.waiting() && alone {
+                                self.toggle_wanted = Some(toggle);
+                                return;
+                            }
                             if !matches!(r, Ok(Next::Same)) || children == 0 || self.driver.waiting() {
                                 return self.answered(r);
                             }
+                            return self.toggle(toggle);
                         }
                         let s = self.state(id, rev);
                         match code {
-                            KeyCode::Enter => {
-                                if s.open.remove(&node).is_none() {
-                                    s.open.insert(node, (parent, index, children));
-                                }
-                            }
                             // A node already open (the same id twice, or under itself) is not
                             // opened again: open nodes form a tree, never a cycle.
                             KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
@@ -1517,6 +1578,16 @@ impl Viewer {
         self.send(Event::Sort(id, c, desc));
     }
 
+    /// Opens or closes a tree's node Enter was on, and keeps the cursor in sight.
+    fn toggle(&mut self, t: Toggle) {
+        let Some(s) = self.states.get_mut(&t.id).filter(|s| s.revision == t.rev) else { return };
+        if s.open.remove(&t.node).is_none() {
+            s.open.insert(t.node, (t.parent, t.index, t.children));
+        }
+        let n = tree_rows(s, t.roots);
+        keep_in_sight(s, n);
+    }
+
     /// N and Shift+N: the next or the last row or line that matches the block's query.
     fn next_hit(&mut self, id: u32, rev: u32, forward: bool, _count: u64) {
         if self.state(id, rev).hits.is_none() {
@@ -1524,6 +1595,8 @@ impl Viewer {
             let hits = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
                 Ok(c) => c.hits,
                 Err(Error::Stale) => return self.refresh(),
+                // Still on its way: gone to when it comes, not dropped.
+                Err(Error::Stopped) if self.driver.waiting() => return self.hit_wanted = Some((id, rev, forward)),
                 Err(e) => return self.failed(e),
             };
             self.state(id, rev).hits = Some(hits);
@@ -2314,12 +2387,29 @@ impl Viewer {
         let tip_row = u16::from(!regions.is_empty());
         let pic_area = Rect { height: area.height.saturating_sub(tip_row), ..area };
         if self.state(id, rev).picture.is_none() {
-            // A fetch that failed is tried again on the next draw; only what does not decode
-            // is kept as no picture.
-            let Ok(image) = self.decode(id, rev, size, source) else { return };
-            // Kept no larger than a terminal shows.
-            let image = image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i });
-            self.state(id, rev).picture = Some(Picture { image, drawn: None });
+            // Read and decoded on a thread of its own, never while the app draws (#1466): one
+            // done within a frame is drawn at once, a slower one when a later draw finds it done
+            // (the view is busy meanwhile, so the app draws again).
+            let fresh = self.state(id, rev).decoding.is_none();
+            if fresh {
+                // A fetch that failed is tried again on the next draw; only what does not decode
+                // is kept as no picture.
+                let Ok(job) = self.decode(id, rev, size, source) else { return };
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                std::thread::spawn(move || {
+                    #[cfg(test)]
+                    drop(DECODE_GATE.lock());
+                    // The crates' decoders are other people's code, and the bytes a user's file:
+                    // a panic is no picture.
+                    let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok().flatten();
+                    // Kept no larger than a terminal shows.
+                    let _ = tx.send(image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i }));
+                });
+                self.state(id, rev).decoding = Some(rx);
+            }
+            if !self.state(id, rev).decoded(if fresh { DECODE_WAIT } else { Duration::ZERO }) {
+                return;
+            }
         }
         // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
         // or the picture has parts to pick (marked on the half blocks).
@@ -2384,21 +2474,28 @@ impl Viewer {
         }
     }
 
-    /// A picture's pixels: a range of a file decoded here, or the session's PNG tiles. None
-    /// for what does not decode; an error when a fetch failed (try again later).
-    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<Option<image::RgbaImage>, ()> {
+    /// What makes a picture's pixels, on a thread: a range of a file read and decoded, or the
+    /// session's PNG tiles (fetched here) decoded and put together. Its answer is none for what
+    /// does not decode; an error here when a fetch failed (try again later).
+    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<Box<dyn FnOnce() -> Option<image::RgbaImage> + Send>, ()> {
         match source {
             PictureSource::File { file, range, .. } => {
-                let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
-                let mut bytes = vec![];
-                let read = self.files.open(*file).and_then(|mut r| {
-                    r.seek(SeekFrom::Start(range.start))?;
-                    r.take(len).read_to_end(&mut bytes)
-                });
-                // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
-                Ok(read.ok().and_then(|_| decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))))
+                let (files, file, range) = (self.files.clone(), *file, range.clone());
+                Ok(Box::new(move || {
+                    let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
+                    let mut bytes = vec![];
+                    files.open(file).and_then(|mut r| {
+                        r.seek(SeekFrom::Start(range.start))?;
+                        r.take(len).read_to_end(&mut bytes)
+                    }).ok()?;
+                    // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
+                    decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))
+                }))
             }
-            PictureSource::Tiles(None) => Ok(decode(&self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile, PICTURE_SIDE)),
+            PictureSource::Tiles(None) => {
+                let tile = self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile;
+                Ok(Box::new(move || decode(&tile, PICTURE_SIDE)))
+            }
             PictureSource::Tiles(Some(n)) => {
                 let n = (*n).clamp(16, PICTURE_SIDE);
                 let (w, h) = (size.0.clamp(1, PICTURE_SIDE), size.1.clamp(1, PICTURE_SIDE));
@@ -2410,20 +2507,25 @@ impl Viewer {
                 }
                 let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
                 if lw > CANVAS || lh > CANVAS {
-                    return Ok(None);
+                    return Ok(Box::new(|| None));
                 }
-                let mut canvas = image::RgbaImage::new(lw, lh);
+                let mut tiles = vec![];
                 for row in 0..lh.div_ceil(n) {
                     for col in 0..lw.div_ceil(n) {
+                        tiles.push((col, row, self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile));
+                    }
+                }
+                Ok(Box::new(move || {
+                    let mut canvas = image::RgbaImage::new(lw, lh);
+                    for (col, row, tile) in tiles {
                         // A tile is n × n at most (and no larger than the canvas): a larger one is
                         // refused while it is decoded.
-                        let tile = decode(&self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile, n.min(CANVAS));
-                        if let Some(t) = tile {
+                        if let Some(t) = decode(&tile, n.min(CANVAS)) {
                             image::imageops::overlay(&mut canvas, &t, i64::from(col * n), i64::from(row * n));
                         }
                     }
-                }
-                Ok(Some(canvas))
+                    Some(canvas)
+                }))
             }
         }
     }

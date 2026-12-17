@@ -593,6 +593,8 @@ fn a_picture_is_drawn_in_half_blocks_and_its_region_picked() {
     let p = d.join("red.png");
     image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).save(&p).unwrap();
     let mut v = viewer("picture", Files::path(&p));
+    screen(&mut v, 20, 10);
+    settle(&mut v);
     let s = screen(&mut v, 20, 10);
     assert!(s.contains('▀'), "{s}");
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).unwrap();
@@ -605,6 +607,8 @@ fn a_picture_is_drawn_in_half_blocks_and_its_region_picked() {
     // A file that is no picture: its alt text.
     std::fs::write(&p, b"no picture").unwrap();
     let mut v = viewer("picture", Files::path(&p));
+    screen(&mut v, 60, 10);
+    settle(&mut v);
     let s = screen(&mut v, 60, 10);
     assert!(s.contains("a red square"), "{s}");
     std::fs::remove_dir_all(&d).unwrap();
@@ -700,6 +704,7 @@ fn a_narrow_terminal_draws_questions_and_links_without_a_panic() {
 fn a_picture_of_tiles_is_put_together_no_larger_than_a_terminal_shows() {
     let mut v = viewer("huge", Files::default());
     screen(&mut v, 80, 24);
+    settle(&mut v);
     // Every tile asked for is at a level that keeps the canvas within its bounds.
     let tiles: Vec<String> = heard().into_iter().filter(|l| l.starts_with("fetch 1 Tile")).collect();
     assert!(!tiles.is_empty() && tiles.len() as u32 <= MOST_TILES, "{tiles:?}");
@@ -1100,6 +1105,8 @@ fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
 struct Slow {
     host: Host<Demo>,
     gate: std::sync::mpsc::Receiver<()>,
+    /// Its fetches of hits wait for the word too.
+    slow_hits: bool,
 }
 
 impl Driver for Slow {
@@ -1111,6 +1118,9 @@ impl Driver for Slow {
         Driver::event(&mut self.host, e, now)
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        if self.slow_hits && matches!(want, Want::Hits(_)) {
+            let _ = self.gate.recv();
+        }
         Driver::fetch(&mut self.host, block, revision, want, now)
     }
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
@@ -1161,7 +1171,7 @@ fn settle(v: &mut Viewer) {
 fn a_slow_session_never_holds_the_keys() {
     let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate }))), "rocket.demo".into(), Some("Rocket".into()));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false }))), "rocket.demo".into(), Some("Rocket".into()));
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1412,4 +1422,61 @@ fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
     settle(&mut v);
     assert!(std::fs::read_to_string(d.join("one line.pgn")).unwrap().contains("e4"));
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// A picture is read and decoded on a thread of its own: a draw while it decodes returns with
+/// the view busy, and a later draw shows it (#1466).
+#[test]
+fn a_picture_is_decoded_off_the_draw() {
+    let d = scratch("picture-thread");
+    let p = d.join("red.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).save(&p).unwrap();
+    let mut v = viewer("picture", Files::path(&p));
+    let gate = DECODE_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = screen(&mut v, 20, 10);
+    assert!(!s.contains('▀') && v.busy(), "drawn without the picture, still decoding: {s}");
+    v.poll();
+    assert!(v.busy(), "still decoding after a turn of the loop");
+    drop(gate);
+    settle(&mut v);
+    assert!(screen(&mut v, 20, 10).contains('▀'));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.
+#[test]
+fn n_goes_to_a_hit_that_comes_late() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    v.key(ch('n'), None);
+    assert!(v.busy(), "the hits are still on their way");
+    assert_eq!(v.states[&1].cursor, 0);
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
+/// Enter on a tree's node whose answer comes after the frame still opens it, once the session
+/// says it does nothing with it.
+#[test]
+fn enter_on_a_tree_node_answered_late_opens_it() {
+    let host: Host<Demo> = Host::open(Files::default(), "tree", Offer::terminal("en-GB", 60, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 60, 12);
+    settle(&mut v);
+    assert!(screen(&mut v, 60, 12).contains("▸ node 0"));
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.busy() && screen(&mut v, 60, 12).contains("▸ node 0"), "not open yet");
+    go.send(()).unwrap();
+    settle(&mut v);
+    screen(&mut v, 60, 12);
+    settle(&mut v);
+    assert!(screen(&mut v, 60, 12).contains("▾ node 0"), "opened when the answer came");
 }
