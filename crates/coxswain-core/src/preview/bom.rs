@@ -78,6 +78,9 @@ const DETAIL_SPLIT: u32 = 14;
 const CRUMBS: u32 = 15;
 const SUN_SPLIT: u32 = 16;
 
+/// Lines of runs, each in its role.
+type DetailLines = Vec<Vec<(String, Role)>>;
+
 struct Compared {
     name: String,
     /// The session's file number of the older version.
@@ -143,7 +146,7 @@ pub struct BomPreview {
     got: Got,
     /// The details' lines, made once per revision of the details' block (they look on the
     /// disk for each place a node is found in).
-    detail_cache: std::cell::RefCell<Option<((u32, u32), Vec<Vec<(String, Role)>>)>>,
+    detail_cache: std::cell::RefCell<Option<((u32, u32), DetailLines)>>,
     /// How many times the details were made.
     #[cfg(test)]
     details_made: std::cell::Cell<u32>,
