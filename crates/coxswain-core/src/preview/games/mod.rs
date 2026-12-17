@@ -1691,11 +1691,17 @@ impl Games {
                 // The evaluation bar turns with the board, and an engine line shown with them.
                 self.side.rev = self.side.rev.wrapping_add(1);
                 self.flip_browse();
-                self.flipped = !self.flipped;
-                if let Some(l) = &mut self.xline {
+                let next = self.board(BoardEvent::Flip);
+                // Kept as the board now is, and your xiangqi line's board turned to match.
+                if let Some(s) = &self.shown {
+                    self.flipped = s.game.view().flipped;
+                }
+                if let Some(l) = &mut self.xline
+                    && l.board.view().flipped != self.flipped
+                {
                     l.board.apply(BoardEvent::Flip);
                 }
-                self.board(BoardEvent::Flip)
+                next
             }
             Event::Press("save", _) => self.propose_line(),
             Event::Press("clear_line", _) => self.clear_line(),
@@ -1707,7 +1713,7 @@ impl Games {
             }
             Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
                 // The cursor back on the game's row, as the table is now ordered.
-                self.cursor = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)).unwrap_or(0);
+                self.cursor = self.loading.as_ref().map(|l| l.row).or(self.shown.as_ref().map(|s| s.row)).or(self.deal.as_ref().map(|d| d.row)).unwrap_or(0);
                 self.leave_game(false);
                 self.shown = None;
                 self.deal = None;

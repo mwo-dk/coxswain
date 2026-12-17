@@ -273,9 +273,12 @@
   }
 
   // A button or a move clicked with the mouse gives the keys back to the block the view focuses
-  // (the board): the button kept them, and ← → no longer stepped the game (#1455).
+  // (the board): the button kept them, and ← → no longer stepped the game (#1455). A session's
+  // own buttons, a move's link and an answer only: tabs, sorting and folds keep their keys.
   const refocus = (ev) => {
-    if (keysToBoard(ev.target, ev.detail) && view?.focus) tick().then(() => root?.querySelector(`[data-index="${view.focus.block}"]`)?.focus());
+    const to = view?.focus?.block;
+    if (to === undefined || !keysToBoard(ev.target, ev.detail) || !ev.target.closest("[data-button], button.link, .ask button")) return;
+    tick().then(() => root?.querySelector(`[data-index="${to}"]`)?.focus());
   };
 
   $effect(() => {
