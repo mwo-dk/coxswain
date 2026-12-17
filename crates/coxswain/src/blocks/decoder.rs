@@ -62,7 +62,11 @@ pub fn decode(job: Job) -> Decoding {
     });
     let (done, rx) = std::sync::mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
-    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push(Queued { job, stop: stop.clone(), done });
+    let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    // Jobs no longer wanted go now, with what they hold, not when a decoder is free.
+    queue.retain(|q| !q.stop.load(Ordering::Relaxed));
+    queue.push(Queued { job, stop: stop.clone(), done });
+    drop(queue);
     READY.notify_one();
     Decoding { done: rx, stop }
 }
@@ -88,12 +92,19 @@ fn run() {
         let Queued { job, stop, done } = q;
         // The crates' decoders are other people's code, and the bytes a user's file: a panic is
         // no picture.
-        let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&stop))).ok().flatten();
+        let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let image = job(&stop);
+            if stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            // Kept no larger than a terminal shows.
+            image.map(|i| if i.width() > super::KEEP || i.height() > super::KEEP { super::fit_pixels(&i, super::KEEP, super::KEEP) } else { i })
+        }))
+        .ok()
+        .flatten();
         if stop.load(Ordering::Relaxed) {
             continue;
         }
-        // Kept no larger than a terminal shows.
-        let image = image.map(|i| if i.width() > super::KEEP || i.height() > super::KEEP { super::fit_pixels(&i, super::KEEP, super::KEEP) } else { i });
         let _ = done.send(image);
     }
 }

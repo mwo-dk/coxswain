@@ -567,6 +567,8 @@ pub struct Viewer {
     /// A dialog is drawn over the view this frame: its pictures in half blocks, which a dialog
     /// covers.
     covered: bool,
+    /// A draw has waited for a picture: the others it starts do not wait.
+    waited: bool,
     /// File 0 as the session read it: what a proposed change is checked against at Save.
     seen: Option<propose::Seen>,
     /// A proposed change kept aside, shown with Compare until Save or Discard.
@@ -649,6 +651,7 @@ impl Viewer {
             told: None,
             gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
             covered: false,
+            waited: false,
             seen,
             proposal: None,
             staging: None,
@@ -891,6 +894,10 @@ impl Viewer {
     pub fn poll(&mut self) {
         while let Some(r) = self.driver.late() {
             // The first answer after Enter on a tree node is that Enter's (nothing else was out).
+            // A late error (the hits' fetch among them): N is not asked again by itself.
+            if r.is_err() {
+                self.hit_wanted = None;
+            }
             match self.toggle_wanted.take() {
                 Some(t) if matches!(r, Ok(Next::Same)) => self.toggle(t),
                 _ => self.answered(r),
@@ -1737,6 +1744,7 @@ impl Viewer {
     }
 
     pub fn draw(&mut self, f: &mut Frame, theme: &Theme) {
+        self.waited = false;
         if let Some((_, cmp)) = &mut self.proposal {
             return cmp.draw(f, theme);
         }
@@ -2405,7 +2413,9 @@ impl Viewer {
                 // Its state replaced (a new revision) or dropped: the job is no longer wanted.
                 self.state(id, rev).decoding = Some(decoder::decode(job));
             }
-            if !self.state(id, rev).decoded(if fresh { DECODE_WAIT } else { Duration::ZERO }) {
+            // One picture a draw is waited for, about a frame; the rest come with later draws.
+            let wait = if fresh && !std::mem::replace(&mut self.waited, true) { DECODE_WAIT } else { Duration::ZERO };
+            if !self.state(id, rev).decoded(wait) {
                 return;
             }
         }
@@ -2493,7 +2503,13 @@ impl Viewer {
                         return None;
                     }
                     // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
-                    decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))
+                    // `pictures::svg` draws one at a time and refuses a second: the decoders take
+                    // turns, so neither is refused.
+                    decode(&bytes, PICTURE_SIDE).or_else(|| {
+                        static SVG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                        let _one = SVG.lock().unwrap_or_else(|e| e.into_inner());
+                        crate::pictures::svg(&bytes, KEEP)
+                    })
                 }))
             }
             PictureSource::Tiles(None) => {
