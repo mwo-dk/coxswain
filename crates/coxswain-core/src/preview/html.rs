@@ -37,6 +37,8 @@ const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "noscript", "
 pub fn lines(html: &str) -> Vec<Line> {
     let mut w = Writer::default();
     let mut rest = html;
+    // Elements left out whose end tag is not in the rest of the page: looked for once (#1441).
+    let mut unended: Vec<String> = vec![];
     while !rest.is_empty() && !w.full() {
         let Some(lt) = rest.find('<') else {
             w.text(rest);
@@ -56,13 +58,21 @@ pub fn lines(html: &str) -> Vec<Line> {
         if name.is_empty() {
             continue;
         }
-        if !closing && LEFT_OUT.contains(&name.as_str()) && !tag.ends_with('/') {
-            // Its inside, to its own end tag.
-            let close = format!("</{name}");
-            rest = find_ci(rest, &close).map_or("", |at| {
-                let after = &rest[at..];
-                &after[after.find('>').map_or(after.len(), |e| e + 1)..]
-            });
+        if !closing && LEFT_OUT.contains(&name.as_str()) && !tag.ends_with('/') && !unended.contains(&name) {
+            // Its inside, to its own end tag; a head's also to the body, whose start ends it
+            // when `</head>` is left out, as it may be.
+            let close = find_ci(rest, &format!("</{name}"));
+            let body = if name == "head" { find_ci(rest, "<body") } else { None };
+            match (close, body) {
+                (Some(c), Some(b)) if b < c => rest = &rest[b..],
+                (Some(c), _) => {
+                    let after = &rest[c..];
+                    rest = &after[after.find('>').map_or(after.len(), |e| e + 1)..];
+                }
+                (None, Some(b)) => rest = &rest[b..],
+                // No end at all: only the tag is left out, never the rest of the page.
+                (None, None) => unended.push(name),
+            }
             continue;
         }
         w.tag(closing, &name, attrs);
@@ -511,10 +521,24 @@ mod tests {
         assert_eq!(text.last().unwrap(), "[A rocket]");
     }
 
+    /// A head without `</head>` ends at the body, as it may (#1441); one with neither shows its page.
+    #[test]
+    fn a_head_left_open_ends_at_the_body() {
+        let text = |h: &str| lines(h).iter().map(plain).collect::<Vec<_>>();
+        assert_eq!(text("<html><head><title>T</title><body><p>Launch</p></body></html>"), ["Launch"]);
+        assert_eq!(text("<HEAD><style>p{}</style></head><body><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<head><meta charset=utf-8><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<svg><p>Launch</p>"), ["Launch"]);
+        // Many elements that never end: each end looked for once, not once each.
+        let many = format!("{}<p>Launch</p>", "<svg>".repeat(50_000));
+        assert_eq!(text(&many), ["Launch"]);
+    }
+
     #[test]
     fn broken_pages_end() {
         assert!(lines("<p>open <b>bold <i>and <a href='x").iter().all(|l| !l.is_empty()));
-        assert_eq!(lines("<script>never closed").len(), 0);
+        // An element left out that never ends leaves out its tag, not the rest of the page.
+        assert_eq!(lines("<script>never closed").iter().map(plain).collect::<Vec<_>>(), ["never closed"]);
         assert_eq!(entities("&#x263A; &#9731; &bogus; & &lt;"), "☺ ☃ &bogus; & <");
         // A reference before letters of several bytes, and a tag cut off in one.
         assert!(lines("<p>R&amp;日本語のテキスト R&日本語のテキスト</p>")[0].iter().any(|r| r.text.contains("R&日本")));

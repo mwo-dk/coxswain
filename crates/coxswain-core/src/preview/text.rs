@@ -100,8 +100,28 @@ pub struct TextFile {
     focus: Option<u64>,
     /// The count when a tick last gave a new view: a tick that finds it the same gives none.
     shown: Count,
+    /// The bumps that only said rows came while following: the search's hits found before them
+    /// still hold.
+    grown: u32,
+    scan: Scan,
     got: Fetched,
 }
+
+/// The search's hits found so far (#1448), for the query and the rows' shape they were found
+/// in: the rows looked through, and the hits among them. Rows that come only add rows to look
+/// through; a later fetch goes on where the last one stopped.
+#[derive(Default)]
+struct Scan {
+    key: (String, u32),
+    at: usize,
+    hits: Vec<u64>,
+    /// Lines came: the last row looked through may have taken them in (a folded trace).
+    again: bool,
+}
+
+/// The most time one fetch of hits looks for them: a rare word in a log of gigabytes says so
+/// then, and the next fetch goes on from there.
+const SCAN_TIME: std::time::Duration = std::time::Duration::from_secs(20);
 
 impl std::fmt::Debug for TextFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -321,6 +341,8 @@ impl TextFile {
             said: String::new(),
             focus: None,
             shown: Count::Exact(0),
+            grown: 0,
+            scan: Scan::default(),
             got: Fetched::None,
         }
     }
@@ -369,6 +391,18 @@ impl TextFile {
         out.join(" · ")
     }
 
+    /// The lines written since, looked for; the lines known now. Lines that only came keep the
+    /// search's hits (`grown`).
+    fn grow_lines(&mut self) -> Option<usize> {
+        let v = self.lines_mut()?;
+        let more = matches!(v.grow(), logs::Grew::More);
+        let known = v.reader().count().0;
+        if more {
+            self.grown = self.grown.wrapping_add(1);
+        }
+        Some(known)
+    }
+
     /// Follow on or off: on, the lines written since are looked for and the end shown.
     fn set_follow(&mut self, on: bool) {
         if on && self.still() {
@@ -377,9 +411,7 @@ impl TextFile {
         }
         self.follow = on;
         if on {
-            if let Some(v) = self.lines_mut() {
-                v.grow();
-            }
+            self.grow_lines();
             self.followed_to = self.lines().map_or(0, |v| v.reader().count().0);
             self.focus = Some(self.count().get().saturating_sub(1));
             self.said = t!("viewer.following");
@@ -391,9 +423,7 @@ impl TextFile {
     /// A tick while following: the new lines, the end shown, unless an error came while the
     /// pause on errors is on, which stops there.
     fn grow(&mut self) {
-        let Some(v) = self.lines_mut() else { return };
-        v.grow();
-        let known = v.reader().count().0;
+        let Some(known) = self.grow_lines() else { return };
         let hit = if self.pause && known > self.followed_to { self.lines().and_then(|v| v.first_error(self.followed_to)) } else { None };
         if let Some(row) = hit {
             let line = self.lines().and_then(|v| v.rows(row, row + 1).first().map(|r| r.0)).unwrap_or(row);
@@ -407,6 +437,8 @@ impl TextFile {
             self.focus = Some(self.count().get().saturating_sub(1));
             if !self.query.is_empty() {
                 self.bumps = self.bumps.wrapping_add(1);
+                self.grown = self.grown.wrapping_add(1);
+                self.scan.again = true;
             }
         }
         self.followed_to = known;
@@ -491,33 +523,46 @@ impl TextFile {
         }
     }
 
-    /// The rows that have the query in them, case aside: hits `want` of them, read a batch at a
-    /// time from the start.
-    fn hits(&self, want: Range<u64>) -> Vec<u64> {
+    /// The rows that have the query in them, case aside: hits `want` of them. Rows are looked
+    /// through once a query and shape, a batch at a time, only as far as `want` needs (`Scan`);
+    /// each row looked through is counted as an item made.
+    fn hits(&mut self, want: Range<u64>) -> Result<Vec<u64>, Error> {
         let q = self.query.to_lowercase();
-        let mut out = vec![];
         if q.is_empty() {
-            return out;
+            return Ok(vec![]);
         }
         let n = self.count().get() as usize;
-        let (mut at, mut seen) = (0usize, 0u64);
-        while at < n && seen < want.end {
+        let key = (q, self.revision().wrapping_sub(self.grown));
+        if self.scan.key != key || self.scan.at > n {
+            self.scan = Scan { key, ..Scan::default() };
+        }
+        if std::mem::take(&mut self.scan.again) {
+            self.scan.at = self.scan.at.saturating_sub(1);
+            let at = self.scan.at as u64;
+            self.scan.hits.retain(|&h| h < at);
+        }
+        let until = std::time::Instant::now() + SCAN_TIME;
+        while self.scan.at < n && (self.scan.hits.len() as u64) < want.end {
+            if std::time::Instant::now() > until {
+                return Err(Error::Failed(t!("oserr.timed_out")));
+            }
+            let at = self.scan.at;
             let to = match &self.body {
                 Body::Lines(v) => v.batch(at, true, n),
                 _ => (at + logs::BATCH_LINES).min(n),
             }
             .max(at + 1);
-            for (i, row) in self.rows(at, to).into_iter().enumerate() {
-                if row.text().to_lowercase().contains(&q) {
-                    if seen >= want.start && seen < want.end {
-                        out.push((at + i) as u64);
-                    }
-                    seen += 1;
+            let rows = self.rows(at, to);
+            self.files.work().made((to - at) as u64);
+            for (i, row) in rows.into_iter().enumerate() {
+                if row.text().to_lowercase().contains(&self.scan.key.0) {
+                    self.scan.hits.push((at + i) as u64);
                 }
             }
-            at = to;
+            self.scan.at = to;
         }
-        out
+        let h = &self.scan.hits;
+        Ok(h[(want.start as usize).min(h.len())..(want.end as usize).min(h.len())].to_vec())
     }
 }
 
@@ -705,7 +750,7 @@ impl Preview for TextFile {
                 let numbered = self.lines().is_some_and(logs::View::filtered);
                 Fetched::Lines(r.start, rows, numbered)
             }
-            Want::Hits(r) => Fetched::Hits(self.hits(r.start..r.end.min(r.start.saturating_add(super::MAX_HITS)))),
+            Want::Hits(r) => Fetched::Hits(self.hits(r.start..r.end.min(r.start.saturating_add(super::MAX_HITS)))?),
             _ => return Err(Error::Failed("no such part".into())),
         };
         Ok(())
@@ -869,6 +914,54 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(lines(&mut h, 0..3).into_iter().map(|l| l.0).collect::<Vec<_>>(), ["one", "two", "three"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Hits are looked for once a query: a second fetch reads no row again, and while following,
+    /// only the rows that came are looked through (#1448).
+    #[test]
+    fn hits_are_found_once_and_following_looks_only_at_new_rows() {
+        let d = dir("hits");
+        let log = d.join("grow.txt");
+        let mut body: String = (0..5000).map(|i| format!("line {i}\n")).collect();
+        body.push_str("BOOM\n");
+        std::fs::write(&log, &body).unwrap();
+        let mut h = Host::<Session>::open(Files::path(&log), "text", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        settled(&mut h);
+        h.event(Event::Query(Some(TEXT), "boom"), Instant::now()).unwrap();
+        let rev = |h: &mut Host<Session>| h.view(|a| a.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
+        let work = h.files().work().clone();
+        let hits = |h: &mut Host<Session>| {
+            let r = rev(h);
+            h.fetch(TEXT, r, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap()
+        };
+        let before = work.items();
+        assert_eq!(hits(&mut h), [5000]);
+        assert_eq!(work.items() - before, 5001, "every row looked through once");
+        let before = work.items();
+        assert_eq!(hits(&mut h), [5000]);
+        assert_eq!(work.items(), before, "the second time, no row again");
+        // Following: rows come, the revision is new, and only they are looked through.
+        h.event(Event::Press("follow", None), Instant::now()).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(b"boom again\nquiet\n").unwrap();
+        let limit = Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while h.view(|a| match a.blocks.iter().find(|b| b.id == TEXT).map(|b| &b.block) {
+            Some(Block::Text { lines, .. }) => lines.get() == 5003,
+            _ => false,
+        }) != Some(true)
+        {
+            let _ = h.event(Event::Tick, Instant::now());
+            assert!(Instant::now() < limit, "the new lines never came");
+            std::thread::yield_now();
+        }
+        let before = work.items();
+        assert_eq!(hits(&mut h), [5000, 5001]);
+        assert_eq!(work.items() - before, 3, "only the two new rows, and the last one again");
+        // A new query looks through all of them again.
+        h.event(Event::Query(Some(TEXT), "quiet"), Instant::now()).unwrap();
+        let before = work.items();
+        assert_eq!(hits(&mut h), [5002]);
+        assert_eq!(work.items() - before, 5003);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
