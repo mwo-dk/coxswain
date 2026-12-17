@@ -458,8 +458,8 @@
   // tick before a typed filter is sent still has the old one, and must not empty the box.
   let lastTyped;
   $effect(() => {
-    const now = b.typed ?? "";
-    if (b.type !== "table" || now === lastTyped) return;
+    const now = b?.typed ?? "";
+    if (b?.type !== "table" || now === lastTyped) return;
     lastTyped = now;
     if (document.activeElement !== el?.querySelector(".filter")) filter = now;
   });

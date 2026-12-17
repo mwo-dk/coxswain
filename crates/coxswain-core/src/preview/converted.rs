@@ -481,6 +481,8 @@ impl Converted {
             Outcome::Text(t) => Shown::Text(t),
         };
         self.revision += 1;
+        // A new result starts on its first page: the last one may have had more.
+        self.page = 0;
         State::Done(shown)
     }
 

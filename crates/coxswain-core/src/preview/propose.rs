@@ -108,6 +108,8 @@ fn plain_name(name: &str) -> bool {
         // Control characters, and the invisible ones that turn or hide text.
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
         && !name.ends_with(['.', ' '])
+        // And what a file the user places may not be (a hidden name, CONIN$, COM¹).
+        && super::place::sane(name)
 }
 
 /// File 0's folder, where an edit's passing name is written: refused before fetching when the
@@ -517,6 +519,11 @@ impl Staged {
         let (mut f, opened) = place.open(now.id).map_err(|_| no("propose.changed"))?;
         if opened.size != seen.size || opened.modified != seen.modified {
             return Err(no("propose.changed"));
+        }
+        // An ACL or extended attributes a file written anew would lose: refused, as Replace does.
+        #[cfg(unix)]
+        if pinned::extra_permissions(&f) {
+            return Err(crate::t!("pinned.extra"));
         }
         let kept = (|| {
             let mut out = Out(std::io::BufWriter::new(private_file(&was)?));

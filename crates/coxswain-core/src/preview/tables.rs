@@ -871,7 +871,8 @@ impl Tables {
         match &self.tables[t].order {
             // Sorted or filtered from rows counted so far: as many as there were.
             Some(o) if x.done && !x.cut => (Count::Exact(o.len() as u64), false),
-            Some(o) => (Count::AtLeast(o.len() as u64), false),
+            // Still counted: busy, so the apps tick and the sort or filter is done again.
+            Some(o) => (Count::AtLeast(o.len() as u64), !x.done),
             None if x.done && !x.cut => (Count::Exact(rows), false),
             None => (Count::AtLeast(rows), !x.done),
         }

@@ -166,6 +166,9 @@
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
    *  for the same file keeps its session. */
   const doorPath = $derived(e && (!e.is_dir || kindAny === "netron") ? e.path : "");
+  /** A Find hit's game, taken from `ui.chessAt` until its session is asked for: not reactive, so
+   *  the run of the effect that clearing `ui.chessAt` starts still opens at it. */
+  let pendingAt = null;
   $effect(() => {
     const path = doorPath;
     const k = kindAny;
@@ -177,9 +180,9 @@
     // closed it), and a new one after.
     if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
-    // A GPX file's, a calendar's, an address book's, a data file's or a document's Source is
-    // drawn here, from the file: no session while it shows.
-    if ((["gpx", "calendar", "contacts", "data"].includes(k) || SOURCED.includes(k)) && source) return void (opened = { path: "", kind: "", arm: "" });
+    // A GPX file's, a calendar's, an address book's, a data file's, a BOM's, provenance's or a
+    // document's Source is drawn here, from the file: no session while it shows.
+    if ((["gpx", "calendar", "contacts", "data", "bom", "provenance"].includes(k) || SOURCED.includes(k)) && source) return void (opened = { path: "", kind: "", arm: "" });
     // A data file inside a locked archive: opened again once its password is given.
     tries;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
@@ -190,14 +193,21 @@
     // preview waits.
     // A Find hit's game: the session opens at it (`ui.chessAt`), once; also when the hit comes
     // after the file is shown.
-    const at = ui.chessAt;
-    const state = at?.path === path ? (at.hit != null ? `hit:${at.hit}` : `${at.index} 0`) : null;
-    if (state) ui.chessAt = null;
-    const wait = setTimeout(() => invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
+    if (ui.chessAt?.path === path) {
+      pendingAt = ui.chessAt;
+      ui.chessAt = null;
+    }
+    const at = pendingAt?.path === path ? pendingAt : null;
+    const state = at ? (at.hit != null ? `hit:${at.hit}` : `${at.index} 0`) : null;
+    // A later run of this effect (Diff, Source, another file) makes this answer stale.
+    let stale = false;
+    const wait = setTimeout(() => {
+      if (at) pendingAt = null;
+      return invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
-        if (paneGone || e?.path !== path || kindAny !== k || ui.toolsChanged !== tools) return void (o.id && invoke("preview_close", { id: o.id }));
+        if (stale || paneGone || e?.path !== path || kindAny !== k || ui.toolsChanged !== tools) return void (o.id && invoke("preview_close", { id: o.id }));
         // Follow log (the action): the text preview follows the file from the start.
         if (o.id && ui.followLog === path) {
           ui.followLog = "";
@@ -210,13 +220,17 @@
       // that wants a password: asked for as for any file in it; games that cannot be read as
       // they unpack (ChessBase, SCID): read from a copy.
       (err) => {
-        if (paneGone || e?.path !== path || kindAny !== k) return;
+        if (stale || paneGone || e?.path !== path || kindAny !== k) return;
         if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
         if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
         opened = { path, kind: k, arm: "here" };
       },
-    ), 150);
-    return () => clearTimeout(wait);
+    );
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(wait);
+    };
   });
   /** A command's output, as a text preview (`preview_output`). */
   let outputOpened = $state(null);

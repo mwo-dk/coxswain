@@ -330,7 +330,14 @@ impl Preview for Media {
             }
             "picture" => {
                 let page = state.and_then(|s| s.try_into().ok()).map(u64::from_le_bytes).unwrap_or(0);
-                let (pages, image) = old_page(&path, page, files.work());
+                let (mut pages, mut image) = old_page(&path, page, files.work());
+                // A page kept from a file that has fewer now: its first page.
+                let page = if image.is_err() && page > 0 {
+                    (pages, image) = old_page(&path, 0, files.work());
+                    0
+                } else {
+                    page
+                };
                 // A GeoTIFF of heights the picture reader cannot draw: GDAL's map, the old preview.
                 #[cfg(feature = "geodata")]
                 if image.is_err() && crate::geo::is_geotiff(&path) {
