@@ -186,6 +186,9 @@ while it holds, with *Show again*. Silenced tips are kept in `state.json`, not i
 A different tip (a new card, a new server) is shown even after you silenced the last. A server
 that answers is used as it is; a tip is never one that would be slower than what is in use.
 
+<!-- screenshot: model-advice-find.png: the desktop app's Find window (Nord) under the Ask row on a machine with a graphics card and no model server: the tip that a local Ollama would use the card, with its install line, and the × to silence it -->
+<!-- screenshot: model-advice-settings.png: Settings, Finding files (Nord): the same tip on the meaning line with its Copy button and Don't show again, and the silenced state with Show again -->
+
 #### Which servers does Coxswain find by itself?
 
 Ollama (port 11434), Lemonade (13305, or 8000), LM Studio (1234), Jan (1337), llama.cpp or
