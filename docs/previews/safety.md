@@ -66,7 +66,7 @@ open it outside the pane:
   `latexmkrc` a project may carry (it is Perl); only your own `~/.latexmkrc` is read. pandoc
   runs with `--sandbox`, PlantUML may include files from the diagram's folder only (an
   installed `plantuml` is not run in a folder whose name holds a `"`: it says *plantuml is not
-  available*, and the container engine button draws it; in a folder whose name holds a `:`
+  available*, and the container draws it; in a folder whose name holds a `:`
   (`;` on Windows) it draws the diagram but includes nothing), an installed
   `d2` runs with `--bundle=false`, so it fetches none of the icons and pictures a diagram names
   from the web, and containers have no network. LibreOffice converts a document in a profile of
@@ -99,7 +99,7 @@ open it outside the pane:
   stays an empty box, and no preview can report that it was opened. A web link you click in a
   rendered file opens in your browser.
 - **Download a tool by itself.** Pulling a container image, the one big download, waits for a
-  click, and the engine button says what will be pulled, and how big it is, beforehand. Only
+  click, and the preview says what will be pulled, and how big it is, beforehand. Only
   *Keep images up to date* in *Settings → Previews*, when you turn it on, looks for newer builds
   of the images you already pulled whose registry is in their name and asks (both apps), or pulls them again by itself (the desktop app) ([Keeping images up to date](containers.md#keeping-images-up-to-date)).
 
@@ -116,22 +116,29 @@ the app, and previews of every kind are blocked from the web.
 
 ## Sealed web views
 
-Netron's model graphs ([Neural networks](neural-networks.md)) and draw.io's diagrams
-([Diagrams](diagrams.md#what-you-see)) are drawn by their own programs, written for a web page, in the
-desktop app's web view. Each preview of one runs in a **sealed web view**: a frame of its own
-that can read only what that preview serves it and can send nothing anywhere. The terminal app
-has no web view; it shows these files as it did before.
+Netron's model graphs ([Neural networks](neural-networks.md)), draw.io's diagrams
+([Diagrams](diagrams.md#what-you-see)) and the rendered documents (Markdown, Mermaid, Graphviz,
+AsciiDoc, HTML pages, Word, notebooks, slide decks and pandoc's pages:
+[Documents](documents.md#what-you-see), [HTML pages](html.md)) are drawn by programs written for
+a web page, in the desktop app's web view. Each preview of one runs in a **sealed web view**: a
+frame of its own that can read only what that preview serves it and can send nothing anywhere.
+The terminal app has no web view; it shows documents as [blocks](blocks.md), and models and
+draw.io diagrams as it did before.
 
 | What the frame gets | How |
 |---|---|
 | Its viewer's own page, scripts and styles | Served by the app from inside itself, at addresses of this one preview only |
 | The file previewed | Served read-only at an address of this preview, whole or a range at a time; Netron reads a model up to 512 MB |
-| Files beside it (a model's weights, external data) | Only when the viewer asks, only from inside the file's folder and at most three folders down, never a hidden file or folder (no `.ssh`, no `.git`), no link out of it, at most 64, each added by the app |
+| Files beside it (a model's weights, external data; a page's or a Markdown file's pictures, style sheets, video and sound) | Only when the viewer asks, only from inside the file's folder and at most three folders down (eleven for documents), never a hidden file or folder (no `.ssh`, no `.git`), no link out of it, at most 64 (1,024 for documents), each added by the app. A style sheet's `@import` is not followed |
 | The diagram (draw.io) | Sent by the app as a message |
+| An AsciiDoc document's diagrams drawn by a program (PlantUML, D2 …) | Asked of the preview by message, by their number in the document; the app draws them, never a diagram the frame makes up |
+| A web address the user clicked (documents) | Sent to the app, which shows the whole address and asks *Open this address in your browser?* before anything opens |
 
 | What the frame cannot do | Why |
 |---|---|
 | Fetch, load or send anything on the network, or from another preview's addresses | Its content security policy allows scripts, styles, pictures, fonts and fetches from this preview's addresses alone, and no frames, workers, forms or base address |
+| Run text as code | No `eval`. Only the documents' viewer may compile WebAssembly (`'wasm-unsafe-eval'`), for Graphviz; Netron, draw.io and a plugin's view never may |
+| Run the document's own scripts | The documents' viewer cleans every document with DOMPurify before it is shown: a page's `<script>` and `onclick=` are removed |
 | Reach the app's page, its calls or its files | The frame is sandboxed to scripts alone: it has no origin, so no storage and no access to the page around it. The app's calls are set up in the app's own page only, never in a frame inside it, on WebView2 too (which runs the app's start-up scripts in every frame) |
 | Go to another page | The sandbox lets it open no window and move no page but its own, and the app's own policy lets a frame show only the app's files and sealed views, never a web page or the app itself. No frame may go to a page it makes itself (`data:`, `blob:`), which could start without the view's policy, nor to a sealed view that is closed (WebKit asks the app for each page a frame goes to; on WebView2 the app's policy holds) |
 | Connect past its policy | A page can ask the engine to open a connection early (`preconnect`), which no engine checks against the policy. The web view's own network goes to a proxy inside the app that answers nothing, so such a connection reaches no server and looks up no name (FreeBSD, the other BSDs, illumos, Linux and Windows; see macOS below) |
@@ -223,9 +230,10 @@ Netron's side panel does nothing.
 
 #### Why are pictures from the web missing in a Markdown preview?
 
-Because files use web pictures to report that they were opened. The app's content security
-policy lets the webview load only the app itself and files on your disk, so an `https://`
-picture in a Markdown file, notebook or book stays an empty box. Press **Enter** to open the
+Because files use web pictures to report that they were opened. The documents' viewer runs in a
+[sealed web view](#sealed-web-views), which loads nothing from the web, so an `https://` picture
+in a Markdown file, notebook or page is left out. A picture beside the file (`img/plot.png`) is
+shown. Press **Enter** to open the
 file in a program that fetches it.
 
 #### Can an office document report that it was opened?

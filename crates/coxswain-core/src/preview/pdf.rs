@@ -249,6 +249,7 @@ impl Preview for Pdf {
                     range: 0..self.size,
                     mime,
                     alt,
+                    poster: None,
                 },
             );
             return;

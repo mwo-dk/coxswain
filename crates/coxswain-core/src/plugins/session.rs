@@ -438,6 +438,9 @@ impl Live {
             w::Next::PickFile(prompt) => Next::PickFile(crate::preview_keys::button_label(Some(&self.name), &super::content::line(&prompt))),
             w::Next::Reply(r) if r.len() > MAX_MESSAGE || self.kind != Kind::Web => return Err(broken(vec!["a reply longer than 1 MiB, or for no web view".into()])),
             w::Next::Reply(r) => Next::Reply(r),
+            // The contract has no call that hands over the new kind's view: a plugin keeps the
+            // kind it opened with (#1325 follow-up).
+            w::Next::Switch(_) => return Err(broken(vec!["a plugin cannot switch its kind of view yet".into()])),
         })
     }
 }
@@ -467,7 +470,7 @@ fn target_of(t: &w::Target) -> Target {
 fn event_to(e: Event<'_>) -> w::Event {
     match e {
         Event::Pick(b, t) => w::Event::Pick((b, target_to(t))),
-        Event::Point(..) => unreachable!("answered by `event` without the plugin"),
+        Event::Point(..) | Event::Unplayable(_) => unreachable!("answered by `event` without the plugin"),
         Event::Press(id, text) => w::Event::Press((id.to_string(), text.map(String::from))),
         Event::Choose(id, n) => w::Event::Choose((id.to_string(), n)),
         Event::Answer(a) => w::Event::Answer(a),
@@ -575,7 +578,13 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
             w::Block::Fields(fs) => {
                 let start = out.pairs.len() as u32;
                 out.pairs.extend(fs.iter().map(|f| (Text::Borrowed(f.name.as_str()), Text::Borrowed(f.value.as_str()))));
-                Block::Fields { pairs: start..out.pairs.len() as u32 }
+                let pairs = start..out.pairs.len() as u32;
+                // One role a value, or none when every value is plain.
+                let r0 = out.roles.len() as u32;
+                if fs.iter().any(|f| f.role != w::Role::Plain) {
+                    out.roles.extend(fs.iter().map(|f| role(f.role)));
+                }
+                Block::Fields { pairs, roles: r0..out.roles.len() as u32 }
             }
             w::Block::Text(t) => Block::Text { lines: count(&t.lines), language: out.text(t.language.as_str()), wrap: t.wrap, header: t.header.as_deref().map(|h| out.text(h)) },
             w::Block::Bytes(b) => Block::Bytes { file: b.file, range: b.range.start..b.range.end },
@@ -635,7 +644,7 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
             w::Block::Media(m) => {
                 let mime = out.text(m.mime.as_str());
                 let alt = out.text(m.alt.as_str());
-                Block::Media { file: m.file, range: m.range.start..m.range.end, mime, alt }
+                Block::Media { file: m.file, range: m.range.start..m.range.end, mime, alt, poster: None }
             }
             w::Block::Tabs(t) => {
                 let labels = texts(out, &t.labels);
@@ -847,7 +856,9 @@ impl Preview for Live {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         // Sent only to a view that asks for it (`Head::follow`), which a plugin's never does.
-        if let Event::Point(..) = event {
+        // Not in the contract: a point at a thing, and a media block the app could not play (the
+        // plugin's view stays as it is).
+        if let Event::Point(..) | Event::Unplayable(_) = event {
             return Ok(Next::Same);
         }
         // Only the user's own acts fill the fuel store and may ask the user anything; a tick, and
@@ -1062,7 +1073,7 @@ pub fn try_session(plugin: &super::Plugin, c: &Claim, files: impl Fn() -> Files,
         for b in &a.blocks {
             let (what, want) = match &b.block {
                 Block::Note { lines } => (format!("note, {} lines", lines.len()), None),
-                Block::Fields { pairs } => (format!("fields, {}", pairs.len()), None),
+                Block::Fields { pairs, .. } => (format!("fields, {}", pairs.len()), None),
                 Block::Text { lines, .. } => (format!("text, {} lines", lines.label()), (lines.get() > 0).then(|| Want::Lines(0..lines.get().min(5)))),
                 Block::Bytes { range, .. } => (format!("bytes {}..{}", range.start, range.end), None),
                 Block::Table { columns, rows, .. } => (format!("table, {} columns, {} rows", columns.len(), rows.label()), (rows.get() > 0).then(|| Want::Rows(0..rows.get().min(5)))),

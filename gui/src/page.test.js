@@ -1,30 +1,29 @@
-// An HTML file shown as a page: its frame loads it from the app's file protocol (`?page`), its
-// folder written one segment at a time, so its own stylesheets and pictures resolve beside it.
-// The protocol's policy (asset.rs) names the same folder and nothing more.
+// The documents' viewer (gui/sealed/docs): a file a document names beside it is asked for by its
+// path in the document's folder, and nothing outside that folder or on the web is asked for. The
+// app checks the same again (sealed.rs, `beside`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// renderers.js pulls in the app's libraries; pageUrl needs none of them.
 // A Windows checkout may have CRLF line ends.
-const src = readFileSync(new URL("./renderers.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const body = src.slice(src.indexOf("export function pageUrl"), src.indexOf("\n}\n", src.indexOf("export function pageUrl")) + 2);
-const { pageUrl } = await import("data:text/javascript," + encodeURIComponent(body));
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+const fn = (src, name) => src.slice(src.indexOf(`function ${name}`), src.indexOf("\n}\n", src.indexOf(`function ${name}`)) + 2);
+const { local } = await import("data:text/javascript," + encodeURIComponent(`${fn(read("../sealed/docs/docs.js"), "local")}\nexport { local };`));
 
-test("an HTML page is asked for as a page, its links resolving in its own folder", () => {
-  const url = pageUrl("http://asset.localhost/%2Fhome%2Fme%2Fsite%20v2%2Findex.html", "/home/me/site v2/index.html");
-  assert.equal(url, "http://asset.localhost/%2Fhome/me/site%20v2/index.html?page");
-  // A stylesheet beside it, or in a folder below, is asked for by its absolute path (the protocol drops the first `/`).
-  assert.equal(decodeURIComponent(new URL("assets/style.css", url).pathname.slice(1)), "/home/me/site v2/assets/style.css");
-  // `..` leaves the folder: the protocol's policy refuses it.
-  assert.equal(decodeURIComponent(new URL("../x.css", url).pathname.slice(1)), "/home/me/x.css");
-  // Windows: the drive is a segment of its own.
-  assert.equal(pageUrl("http://asset.localhost/C%3A%5Cdocs%5Ca.html", "C:\\docs\\a.html"), "http://asset.localhost/C%3A/docs/a.html?page");
+test("a file beside the document is named by its path in the document's folder", () => {
+  assert.equal(local("pictures/a%20b.png?x=1#y", ""), "pictures/a b.png");
+  assert.equal(local("./a/../b.png", ""), "b.png");
+  assert.equal(local("50%off.png", ""), "50%off.png", "a stray % is part of the name");
+  assert.equal(local("../fonts/x.woff", "css/"), "fonts/x.woff", "relative to the style sheet that names it");
+  for (const away of ["../secret.png", "css/../../x", "/etc/passwd", "https://example.org/a.png", "//example.org/a.png", "data:image/png;base64,AA", "#top", "mailto:a@b", "C:/x.png", ""]) {
+    assert.equal(local(away, ""), null, away);
+  }
 });
 
 // A file's <style> would restyle the whole window: clean() forbids it unless asked to keep it.
 // No DOM here, so DOMPurify is a stand-in that tells what clean() asks of it.
 test("sanitized HTML keeps no style sheet", async () => {
+  const src = read("./docs-render.js");
   const at = src.indexOf("export const clean");
   const decl = src.slice(at, src.indexOf(";\n", at) + 2).replace(/^export /, "");
   const { clean } = await import("data:text/javascript," + encodeURIComponent(`const DOMPurify = { sanitize: (_, o) => o };\n${decl}\nexport { clean };`));

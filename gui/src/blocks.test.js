@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -40,9 +40,65 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.ok(!leftToButtons({ type: "grid", free: scoped }, "f", scoped));
 });
 
+test("a web link shows its ASCII host and opens just what is shown", () => {
+  assert.deepEqual(webLink("https://example.org/a?b#c"), { href: "https://example.org/a?b#c", host: "example.org" });
+  // Cyrillic a in the host: shown as punycode.
+  assert.deepEqual(webLink("https://аpple.com/"), { href: "https://xn--pple-43d.com/", host: "xn--pple-43d.com" });
+  // A right-to-left override, a zero-width space and a space after the host: percent-encoded.
+  const bidi = webLink("https://example.org/‮gnp.exe​ x");
+  assert.equal(bidi.href, "https://example.org/%E2%80%AEgnp.exe%E2%80%8B%20x");
+  assert.equal(bidi.host, "example.org");
+  assert.equal(webLink("https://example.org/?q=‮#‮").href, "https://example.org/?q=%E2%80%AE#%E2%80%AE");
+  assert.ok([...webLink("https://example.org/é\t\u0000").href].every((c) => c > " " && c < "\x7f"));
+  // A bidi mark in the host is no host at all.
+  assert.equal(webLink("https://exa‮mple.org/"), null);
+  // A user name before the host hides where it goes.
+  assert.equal(webLink("https://bank.example@evil.example/"), null);
+  assert.equal(webLink("https://bank.example:pw@evil.example/"), null);
+  for (const l of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd", "ftp://example.org/", "#chapter-2", "https://a b", "https://", "not a url", "mailto:"])
+    assert.equal(webLink(l), null, l);
+  assert.equal(webLink("https://accounts.example." + "a".repeat(60) + "." + "b".repeat(60) + "." + "c".repeat(60) + "." + "d".repeat(60) + ".evil.example/"), null, "a host over 253");
+  assert.equal(webLink("https://accounts.example." + "a".repeat(64) + ".evil.example/"), null, "a label over 63");
+  assert.equal(webLink("https://" + "a".repeat(60) + "." + "b".repeat(3000) + ".example/"), null, "a very long host");
+  assert.equal(webLink("https://example.org/" + "x".repeat(3000)), null, "a very long address");
+  assert.ok(webLink("https://example.org/" + "x".repeat(2000)));
+  // A mail address: its recipients stand for the host, a bidi mark encoded.
+  assert.deepEqual(webLink("mailto:crew@example.org?subject=Hi"), { href: "mailto:crew@example.org?subject=Hi", host: "crew@example.org" });
+  assert.deepEqual(webLink("mailto:a@example.org,b@example.org?Subject=x&body=y%0D%0Az").host, "a@example.org,b@example.org");
+  for (const l of [
+    "mailto:gro.elpmaxe@‮bank",
+    "mailto:good@bank.example?to=evil@x.org",
+    "mailto:good@bank.example?cc=c@x.org",
+    "mailto:good@bank.example?bcc=d@x.org",
+    "mailto:good@bank.example?attach=/etc/passwd",
+    "mailto:good@bank.example%2Cevil@x.org",
+    "mailto:a@b.org#frag",
+    "mailto:a@b.org?subject=x?cc=evil@c.org",
+    "mailto:a@b.org?subject=x?&bcc=evil@c.org",
+    "mailto:a@b.org?subject=x&bcc=evil@c.org",
+    "mailto:a@b.org??bcc=evil@c.org",
+    "mailto:a@b.org?subject=x%0D%0ABcc:%20evil@c.org",
+    "mailto:a@b.org?subject=x;cc=evil@c.org",
+    "mailto:a@b.org?subject=x%26cc=evil@c.org",
+    "mailto:a@b.org?body=x%26attach=/etc/passwd",
+    "mailto:a@b.org?subject=x%2526cc=evil@c.org",
+    "mailto:a@b.org?subject=x%250Abcc:evil@c.org",
+    "mailto:a@b.org?body=x%00y",
+    "mailto:a@b.org?subject=x%0B%0CBcc:e@c.org",
+    "mailto:a@b.org?subject=x%C2%85Bcc:e@c.org",
+    "mailto:a@b.org?subject=x%E2%80%A8Bcc:e@c.org",
+    "mailto:a@b.org?subject=x%C0%8ABcc:e@c.org",
+    "mailto:a@b.org?subject=x#",
+    "mailto:--help",
+    "mailto:\\\\host\\share",
+    "mailto:a@b.org," + "x".repeat(300) + "@evil.org",
+  ])
+    assert.equal(webLink(l), null, l);
+});
+
 test("only web addresses open in the browser; symbols and marks", () => {
-  assert.ok(isWeb("https://example.org/a?b"));
-  assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2") && !isWeb("https://a b"));
+  assert.ok(isWeb("https://example.org/a?b") && isWeb("mailto:crew@example.org"));
+  assert.ok(!isWeb("javascript:alert(1)") && !isWeb("file:///etc/passwd") && !isWeb("#chapter-2"));
   assert.deepEqual(symbol("chess:wN"), { text: "♘", cls: "piece", src: "vendor/chess-pieces/wN.svg" });
   assert.deepEqual(symbol("go:b").text, "●");
   assert.deepEqual(symbol("text:17"), { text: "17", cls: "code" });

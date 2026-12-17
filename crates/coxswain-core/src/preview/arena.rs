@@ -229,8 +229,10 @@ pub enum PictureSource {
 pub enum Block {
     /// Short text, sent whole: a range of [`Arena::lines`].
     Note { lines: Range<u32> },
-    /// Name and value pairs: a range of [`Arena::pairs`].
-    Fields { pairs: Range<u32> },
+    /// Name and value pairs: a range of [`Arena::pairs`]; `roles` a range of [`Arena::roles`],
+    /// empty when every value is plain, else one role per pair (its value's: an expired
+    /// certificate's date in `error`).
+    Fields { pairs: Range<u32>, roles: Range<u32> },
     /// Lines fetched by range; `language` (a text, empty for none) asks the app to highlight.
     /// `header` (a text) is a line drawn above the lines that scrolls sideways with them: a log's
     /// column names.
@@ -291,11 +293,14 @@ pub enum Block {
         chosen: u32,
     },
     /// A range of a file the app's own viewer or player shows; `mime` and `alt` texts.
+    /// `poster`: a picture file handed in (PNG) the player shows before it plays (a video's
+    /// frame); an app that cannot play the media shows it in its place.
     Media {
         file: u32,
         range: Range<u64>,
         mime: u32,
         alt: u32,
+        poster: Option<u32>,
     },
     /// `labels` a range of texts; `children` a range of [`Arena::children`]; `shown` an index.
     Tabs {
@@ -380,6 +385,8 @@ pub struct Arena<'s> {
     pub texts: Vec<Text<'s>>,
     /// Fields: name and value.
     pub pairs: Vec<(Text<'s>, Text<'s>)>,
+    /// Fields: the role a value is drawn in.
+    pub roles: Vec<Role>,
     /// Styled text; a line is a range of spans.
     pub spans: Vec<Span<'s>>,
     /// Lines, as ranges of `spans`.
@@ -433,6 +440,7 @@ impl<'s> Arena<'s> {
             mut blocks,
             texts,
             pairs,
+            mut roles,
             spans,
             mut lines,
             mut numbers,
@@ -454,6 +462,7 @@ impl<'s> Arena<'s> {
             mut state,
         } = self;
         blocks.clear();
+        roles.clear();
         lines.clear();
         numbers.clear();
         rows.clear();
@@ -471,6 +480,7 @@ impl<'s> Arena<'s> {
             blocks,
             texts: reuse(texts),
             pairs: reuse(pairs),
+            roles,
             spans: reuse(spans),
             lines,
             numbers,
@@ -564,6 +574,7 @@ mod tests {
                 assert_eq!(b.str(&made), "12345");
             }
             b.block(0, 0, Block::Note { lines: 0..1 });
+            b.roles.push(Role::Warning);
             let caps = [
                 b.texts.capacity(),
                 b.pairs.capacity(),
@@ -577,7 +588,7 @@ mod tests {
             a = b.recycle();
             caps
         };
-        assert!(a.texts.is_empty() && a.blocks.is_empty() && a.made.is_empty());
+        assert!(a.texts.is_empty() && a.blocks.is_empty() && a.made.is_empty() && a.roles.is_empty());
         assert_eq!(
             caps,
             [

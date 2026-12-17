@@ -329,14 +329,15 @@ jobs:
           cache-dependency-path: gui/package-lock.json
       - name: Every module left out
         run: |
-          (cd gui && npm ci --no-audit --no-fund && npx vite build)
+          (cd gui && npm ci --no-audit --no-fund && npm run build)
           # With every module the views are chunks of their own, so the check below can see them gone.
           compgen -G "gui/dist/assets/NetronView-*.js"
           out=$(sed -n 's/^modules = \[\(.*\)\]$/\1/p' crates/coxswain-core/Cargo.toml | tr -d '" ')
-          (cd gui && COXSWAIN_MODULES_OUT="$out" npx vite build)
-          # The libraries' own chunks and the modules' views (named after them) are not in it.
-          for c in mermaid viz xlsx jszip elk cytoscape NetronView; do
-            if compgen -G "gui/dist/assets/${c}[.-]*"; then exit 1; fi
+          (cd gui && COXSWAIN_MODULES_OUT="$out" npm run build)
+          # The libraries' own chunks and the modules' views (named after them) are not in it,
+          # nor in the documents' viewer (`dist/vendor/docs`).
+          for c in mermaid viz xlsx jszip elk cytoscape mammoth NetronView; do
+            if compgen -G "gui/dist/assets/${c}[.-]*" || compgen -G "gui/dist/vendor/docs/assets/${c}[.-]*"; then exit 1; fi
           done
           test ! -e gui/dist/vendor/netron
           cargo check --workspace --all-targets --no-default-features --features coxswain-gui/custom-protocol --locked

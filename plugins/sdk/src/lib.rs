@@ -372,7 +372,7 @@ pub fn note(text: &str) -> Block {
 
 /// Name and value pairs, each cut to its limit, at most 256.
 pub fn fields<N: Into<String>, V: Into<String>>(pairs: impl IntoIterator<Item = (N, V)>) -> Block {
-    Block::Fields(pairs.into_iter().take(MAX_LIST).map(|(n, v)| Field { name: clip(n.into(), MAX_NAME), value: clip(v.into(), MAX_SPAN) }).collect())
+    Block::Fields(pairs.into_iter().take(MAX_LIST).map(|(n, v)| Field { name: clip(n.into(), MAX_NAME), value: clip(v.into(), MAX_SPAN), role: Role::Plain }).collect())
 }
 
 /// A text block of `lines` lines, fetched as [`Want::Lines`]; `language` ("rust", "json") asks

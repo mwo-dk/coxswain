@@ -694,6 +694,8 @@ Mapping the previews found these gaps; the draft `.wit` closes each one it can:
 | Pictures that are files (JPEG, animated GIF), decoded without a round trip | Images | `picture` from a file range; an app that cannot decode a type (the terminal app and AVIF) shows the alt text |
 | Work that changes a view with no user event | Games table filling, converters, checks, follow mode | `busy` and `tick` |
 | Links | Markdown, AsciiDoc | `link` spans and `follow` |
+| A video's frame before it plays, and a player that cannot play the file | Video and audio | `media`'s `poster` (a picture file handed in) and the event `unplayable`, after which the session shows ffmpeg's frame or waveform (#1382) |
+| Settings, the app's own actions on the file, a line copied | Converted previews (*Settings* when a tool is off, *Convert e-book*, the install line's *Copy*) | A button whose id is one of `AppAction`'s (`app:settings:…`, `app:copy:…`, `app:convert_ebook`), given only by built-in previews; the plugin host refuses ids that start with `app:` (#1382) |
 | Typed input other than a query (go to a page, a value) | Text, PDF | A button's `prompt` |
 | Next and previous hit beyond what is fetched | Every query | `want::hits` |
 | A line's own number when rows leave lines out | Logs under a filter or folded | `numbers` in a chunk of lines |

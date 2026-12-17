@@ -266,10 +266,14 @@ impl Out<'_, '_> {
         let id = pl.id;
         let mut o = match &pl.block {
             Block::Note { lines } => json!({ "type": "note", "lines": self.lines(lines) }),
-            Block::Fields { pairs } => json!({
-                "type": "fields",
-                "pairs": part(&a.pairs, pairs).iter().take(MAX_WHOLE).map(|(k, v)| [self.text(k), self.text(v)]).collect::<Vec<_>>(),
-            }),
+            Block::Fields { pairs, roles } => {
+                let roles = part(&a.roles, roles);
+                json!({
+                    "type": "fields",
+                    // A value's role, when the block gives one a pair: plain otherwise.
+                    "pairs": part(&a.pairs, pairs).iter().take(MAX_WHOLE).enumerate().map(|(i, (k, v))| json!([self.text(k), self.text(v), role(roles.get(i).copied().unwrap_or_default())])).collect::<Vec<_>>(),
+                })
+            }
             Block::Text { lines, language, wrap, header } => json!({
                 "type": "text", "count": count(*lines), "language": self.texted(*language), "wrap": wrap,
                 "header": header.map(|h| self.texted(h)),
@@ -322,7 +326,9 @@ impl Out<'_, '_> {
             }
             Block::Buttons { buttons } => json!({
                 "type": "buttons",
-                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).map(|b| json!({
+                // Only Coxswain's own previews ask the app to act (`AppAction`, ids `app:…`): a
+                // plugin's such button is not drawn.
+                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).filter(|b| self.built_in || !self.text(&b.id).starts_with("app:")).map(|b| json!({
                     "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
                     "value": self.text(&b.value), "tip": self.text(&b.tip),
                 })).collect::<Vec<_>>(),
@@ -330,7 +336,7 @@ impl Out<'_, '_> {
             Block::Choice { id: cid, label, options, chosen } => json!({
                 "type": "choice", "choice": self.texted(*cid), "label": self.texted(*label), "options": self.texts(options), "chosen": chosen,
             }),
-            Block::Media { file, range, mime, alt } => {
+            Block::Media { file, range, mime, alt, poster } => {
                 let mime = self.texted(*mime);
                 match self.range(id, *file, range) {
                     Some((start, end)) if media_type(&mime) => {
@@ -343,6 +349,10 @@ impl Out<'_, '_> {
                             && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
                         {
                             o["path"] = name.into();
+                        }
+                        // A poster is a PNG file of the session's own (a video's frame): by path.
+                        if let Some(p::Source::Path(path)) = poster.and_then(|n| self.files.source(n)) {
+                            o["poster"] = path.to_string_lossy().into();
                         }
                         o
                     }
@@ -507,6 +517,8 @@ pub enum Ev {
     Picked(Option<PathBuf>),
     Tick,
     Message(String),
+    /// The page's player could not play the media block with this id.
+    Unplayable(u32),
     View,
     OpenAgain,
 }
@@ -550,6 +562,8 @@ impl<P: Preview> Open<P> {
         if let Some(locked) = host.locked() {
             v["locked"] = json!(locked);
         }
+        // The kind of view: a session may switch it (`Next::Switch`), and the page follows.
+        v["kind"] = if host.view_kind() == Kind::Web { "web" } else { "blocks" }.into();
         v
     }
 
@@ -576,7 +590,8 @@ impl<P: Preview> Open<P> {
             self.picking = true;
         }
         Ok(match r {
-            Ok(Next::View) => json!({ "next": "view", "view": self.view() }),
+            // The host took the switch of kind: the view says its kind.
+            Ok(Next::View | Next::Switch(_)) => json!({ "next": "view", "view": self.view() }),
             Ok(Next::Same) => json!({ "next": "same" }),
             Ok(Next::Propose(pr)) => self.propose(&pr, now),
             Ok(Next::PickFile(prompt)) => json!({ "next": "pick_file", "prompt": shown(&prompt) }),
@@ -715,6 +730,7 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
         Ev::Message(m) => Event::Message(m),
+        Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
 }
@@ -842,6 +858,36 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
     .await
 }
 
+/// The sealed web view of a `web` block of the session's view (#1357): its viewer opened over the
+/// file ranges the block serves, and files beside file 0 may be added from its folder
+/// (`sealed_beside`: a page's pictures and style sheets). A built-in names its viewer as the
+/// entry's first part (`docs/index.html#markdown`); a plugin's web folder comes with its host.
+#[tauri::command]
+pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
+    let o = get(id)?;
+    crate::blocking(move || {
+        let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
+        if !o.host.session().is_some_and(Preview::built_in) {
+            return Err("a plugin's web view is not drawn yet".into());
+        }
+        let found = o.host.view(|a| {
+            a.blocks.iter().find(|p| p.id == block).and_then(|p| match &p.block {
+                Block::Web { entry, serves } => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string()).unwrap_or_default(), part(&a.serves, serves).to_vec())),
+                _ => None,
+            })
+        });
+        let (entry, serves) = found.flatten().ok_or("no such web view")?;
+        let (viewer, page) = entry.split_once('/').ok_or("no such viewer")?;
+        let root = crate::sealed::Root::Bundled(crate::sealed::viewer(viewer).ok_or("no such viewer")?);
+        let beside = match o.files.source(0) {
+            Some(p::Source::Path(path)) => path.parent().map(std::path::Path::to_path_buf),
+            _ => None,
+        };
+        crate::sealed::open(root, page, &o.files, serves, beside).map(|(token, url)| crate::sealed::Opened { token, url })
+    })
+    .await
+}
+
 /// An event: `{ next: "view", view }`, `{ next: "same" }`, `{ next: "propose", summary }`,
 /// `{ next: "pick_file", prompt }` or `{ next: "reply", text }`. A view of a session a cap stopped
 /// is `{ stopped: why }`.
@@ -931,6 +977,7 @@ mod tests {
                 Event::Step(_, Step::By(n)) => self.at = self.at.saturating_add_signed(n),
                 Event::Press("cap", _) => return Err(Error::Capped("fuel".into())),
                 Event::Press("edit", _) => return Ok(Next::Propose(p::Proposal { summary: "Up\u{202E}".into(), change: p::Change::Splice(0..3, 3) })),
+                Event::Press("web", _) => return Ok(Next::Switch(Kind::Web)),
                 _ => return Ok(Next::Same),
             }
             Ok(Next::View)
@@ -1108,7 +1155,11 @@ mod tests {
         let e: Ev = serde_json::from_value(json!({ "step": [2, { "by": 3 }] })).unwrap();
         let r = o.event(e, now).unwrap();
         assert_eq!(r["view"]["blocks"][2]["current"], 3);
+        assert_eq!(r["view"]["kind"], "blocks");
         assert_eq!(o.event(Ev::Tick, now).unwrap()["next"], "same");
+        // A switch to the web view: a view, of that kind.
+        let r = o.event(Ev::Press("web".into(), None), now).unwrap();
+        assert_eq!((&r["next"], &r["view"]["kind"]), (&json!("view"), &json!("web")));
 
         let w: Wants = serde_json::from_value(json!({ "lines": [0, 50] })).unwrap();
         let c = o.fetch(7, 0, w.clone(), false, now).unwrap();
@@ -1171,6 +1222,20 @@ mod tests {
         assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
         assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
         assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
+    }
+
+    #[test]
+    fn fields_roles() {
+        let files = Files::default();
+        let mut ranges = HashMap::new();
+        // A field's value in its role; a block without roles is plain, and a short roles range
+        // leaves the rest plain.
+        let mut a: Arena<'static> = Arena::default();
+        a.pairs.extend([("Expires".into(), "expired 3 days ago".into()), ("Serial".into(), "01".into())]);
+        a.roles.push(p::Role::Error);
+        a.block(1, 0, Block::Fields { pairs: 0..2, roles: 0..1 });
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        assert_eq!(v["blocks"][0]["pairs"], json!([["Expires", "expired 3 days ago", "error"], ["Serial", "01", "plain"]]));
     }
 
     #[test]

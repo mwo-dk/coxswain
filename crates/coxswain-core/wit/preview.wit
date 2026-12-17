@@ -116,6 +116,8 @@ interface types {
   record field {
     name: string,
     value: string,
+    /// The role the value is drawn in: `plain` for most; an expired date in `error`.
+    role: role,
   }
 
   /// A thing the user can pick in a view, named by the block it is in. Picking is the general
@@ -559,6 +561,10 @@ interface types {
     pick-file(string),
     /// For the sealed web view: a message to its frame, at most 1 MiB.
     reply(string),
+    /// A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
+    /// asks for `view` and draws the new kind. A kind not in the offer is refused and the view
+    /// kept.
+    switch(kind),
   }
 
   /// A short message for the user, at most 1 KiB.

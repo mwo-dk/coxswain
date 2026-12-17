@@ -41,6 +41,7 @@ enum Owned {
     Point(u32, Target),
     Tick,
     Message(String),
+    Unplayable(u32),
 }
 
 impl Owned {
@@ -58,6 +59,7 @@ impl Owned {
             Event::Picked(n) => Owned::Picked(n),
             Event::Tick => Owned::Tick,
             Event::Message(m) => Owned::Message(m.into()),
+            Event::Unplayable(b) => Owned::Unplayable(b),
         }
     }
 
@@ -75,6 +77,7 @@ impl Owned {
             Owned::Picked(n) => Event::Picked(*n),
             Owned::Tick => Event::Tick,
             Owned::Message(m) => Event::Message(m),
+            Owned::Unplayable(b) => Event::Unplayable(*b),
         }
     }
 }

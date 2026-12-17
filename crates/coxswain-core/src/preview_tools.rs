@@ -257,7 +257,17 @@ pub fn kind_of(tool: &str) -> Option<&'static Kind> {
 /// searchable is asked for.
 pub fn for_path(path: &Path) -> Option<&'static Kind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    KINDS.iter().filter(|k| !matches!(k.id, "ocr" | "other" | "transcripts" | "chess_engine" | "asciidoc" | "drawio" | "viruses")).find(|k| k.exts.iter().any(|e| e.contains(&ext.as_str())))
+    previewed().find(|k| k.exts.iter().any(|e| e.contains(&ext.as_str())))
+}
+
+/// The kinds a file's preview is made by: *Preview with…* is offered on their files.
+fn previewed() -> impl Iterator<Item = &'static Kind> {
+    KINDS.iter().filter(|k| !matches!(k.id, "ocr" | "other" | "transcripts" | "chess_engine" | "asciidoc" | "drawio" | "viruses"))
+}
+
+/// Every file ending `for_path` knows, for the desktop app's menus.
+pub fn endings() -> Vec<&'static str> {
+    previewed().flat_map(|k| k.exts.iter().flat_map(|e| e.iter().copied())).collect()
 }
 
 /// The image of `tool` under `[preview.images]`: Kroki's diagram kinds share `kroki`, a
@@ -307,6 +317,7 @@ pub fn set_choice(path: &Path, kind: &str, value: &str) -> Result<crate::config:
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         Ok((Some(new), cfg))
     })
+    .inspect(|_| crate::preview::forget_engines(kind))
 }
 
 /// Whether `[preview.tools]` has a choice for the kind: not Tika's, which `[search] tika` turns on,

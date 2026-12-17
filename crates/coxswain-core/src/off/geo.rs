@@ -15,6 +15,10 @@ pub fn is_geo(_: &Path) -> bool {
     false
 }
 
+pub fn is_geotiff(_: &Path) -> bool {
+    false
+}
+
 pub(crate) fn geotiff_tags(_: &[u8]) -> bool {
     false
 }

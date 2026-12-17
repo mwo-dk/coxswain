@@ -1,0 +1,460 @@
+//! Rendered documents on the preview blocks (#1357; `docs/plugins/interactive.md`, rows 5, 6
+//! and 8): Markdown, Mermaid, Graphviz, AsciiDoc, HTML pages, Word documents and Jupyter
+//! notebooks.
+//!
+//! - The desktop app draws them as before, in the sealed web view (owner's answer 6): a `web`
+//!   block whose entry is the documents' viewer (`docs/index.html#<kind>`, built from
+//!   `gui/sealed/docs`), served the file and nothing else. What the viewer cannot do in its
+//!   frame comes by message: the page answers the theme, links and the files beside the
+//!   document (pictures, style sheets); this session answers AsciiDoc's diagram blocks
+//!   ([`Event::Message`]: `{"adoc":true}`, then `{"diagram":n}`, each answered by
+//!   [`Next::Reply`]), drawn by their programs as the preview drew them before.
+//! - The terminal app gets blocks: the document as lines of styled text (headings, lists,
+//!   tables, code, links: `preview::html`), and a *Source* tab with its text (a Word file's
+//!   bytes). Mermaid and Graphviz show their source.
+//!
+//! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`).
+
+use std::io::Read as _;
+use std::path::Path;
+
+use super::html::{self, Line};
+use super::{
+    App, Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span,
+    Want,
+};
+use crate::config::{Action, PreviewConfig};
+use crate::t;
+
+/// The kinds this session shows (`viewers::detect_any`).
+pub const KINDS: &[&str] = &["markdown", "mermaid", "graphviz", "asciidoc", "html", "docx", "notebook"];
+
+/// The most of a text document the desktop app's viewer is served (its text was read so far).
+const MOST_TEXT_WEB: u64 = 512 * 1024;
+/// The most of a Word file or notebook the viewer reads (as `renderers.js` `bytes` did).
+const MOST_WHOLE: u64 = 25 * 1024 * 1024;
+/// The most of an HTML page the viewer reads whole.
+const MOST_PAGE: u64 = 64 * 1024 * 1024;
+/// The most of a document the terminal app reads.
+const MOST_TERMINAL: u64 = 16 * 1024 * 1024;
+
+/// Block ids.
+const ROOT: u32 = 1;
+const WEB: u32 = 2;
+const BUTTONS: u32 = 3;
+const RENDERED: u32 = 4;
+const SOURCE: u32 = 5;
+const TABS: u32 = 6;
+const NOTE: u32 = 7;
+
+/// Whether `kind` of the file at `path` opens this session: a file on the disk, here (one inside
+/// an archive is previewed from its copy, which is on the disk).
+pub fn takes(kind: &str, path: &Path) -> bool {
+    KINDS.contains(&kind) && crate::modules::off_for(kind).is_none() && path.is_file() && !crate::cloud::unasked(path)
+}
+
+/// The file's start, up to `most` bytes.
+fn head(files: &Files, most: u64) -> std::io::Result<Vec<u8>> {
+    let mut b = vec![];
+    files.open(0)?.take(most).read_to_end(&mut b)?;
+    Ok(b)
+}
+
+/// The text the terminal app shows a document as.
+fn rendered(kind: &str, path: &Path, text: &str) -> Vec<Line> {
+    let plain = |s: &str| s.lines().map(|l| vec![html::Run { text: l.to_string(), ..Default::default() }]).collect();
+    // A scanner that trips is left out, never the app.
+    let safe = |f: &dyn Fn() -> Vec<Line>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_default();
+    match kind {
+        "markdown" => safe(&|| {
+            let mut page = String::new();
+            let opts = pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_STRIKETHROUGH | pulldown_cmark::Options::ENABLE_TASKLISTS;
+            pulldown_cmark::html::push_html(&mut page, pulldown_cmark::Parser::new_ext(text, opts));
+            html::lines(&page)
+        }),
+        "html" => safe(&|| html::lines(text)),
+        "asciidoc" => plain(&crate::export::adoc_text(text)),
+        "docx" => plain(&crate::extract::word::text(path, MOST_WHOLE).map(|t| crate::extract::tidy(&t)).unwrap_or_default()),
+        "notebook" => plain(&crate::extract::notebook::text(path, MOST_TERMINAL).unwrap_or_default()),
+        _ => vec![],
+    }
+}
+
+/// The source the terminal app shows beside the rendered text: its lines, at their starts.
+struct Text {
+    text: String,
+    starts: Vec<usize>,
+}
+
+impl Text {
+    fn new(text: String) -> Text {
+        let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).filter(|&i| i < text.len() || i == 0).collect();
+        Text { text, starts }
+    }
+    fn line(&self, i: usize) -> &str {
+        let end = self.starts.get(i + 1).copied().unwrap_or(self.text.len());
+        self.text[self.starts[i]..end].trim_end_matches(['\n', '\r'])
+    }
+}
+
+/// What `fetch` got ready: lines of a block.
+enum Ready {
+    Nothing,
+    Lines(u32, std::ops::Range<u64>),
+}
+
+/// One document open for its preview.
+pub struct Document {
+    files: Files,
+    name: String,
+    kind: &'static str,
+    terminal: bool,
+    /// Desktop: the viewer's entry and how much of the file it is served; none when the file is
+    /// too large for it.
+    entry: String,
+    served: Option<u64>,
+    /// Terminal: the document drawn, and its source (none for a Word file: its bytes).
+    lines: Vec<Line>,
+    source: Option<Text>,
+    /// AsciiDoc on the desktop: its diagram blocks, as the viewer asked for them, and the
+    /// settings their programs run with.
+    diagrams: Vec<crate::export::Block>,
+    cfg: Option<PreviewConfig>,
+    /// AsciiDoc: the key of Build PDF, when it has one.
+    pdf_key: String,
+    got: Ready,
+}
+
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Document").field("name", &self.name).field("kind", &self.kind).finish_non_exhaustive()
+    }
+}
+
+impl Document {
+    fn source_language(&self) -> &'static str {
+        match self.kind {
+            "markdown" => "markdown",
+            "asciidoc" => "asciidoc",
+            "html" => "html",
+            "notebook" => "json",
+            "graphviz" => "dot",
+            _ => "",
+        }
+    }
+
+    /// A message from the documents' viewer: what an AsciiDoc document's diagrams need.
+    fn message(&mut self, m: &str) -> Result<Next, Error> {
+        let Ok(m) = serde_json::from_str::<serde_json::Value>(m) else { return Ok(Next::Same) };
+        if self.kind != "asciidoc" || self.terminal {
+            return Ok(Next::Same);
+        }
+        let reply = if m.get("adoc").is_some() {
+            let text = crate::view::decode(&head(&self.files, MOST_TEXT_WEB)?).unwrap_or_default();
+            let (source, blocks) = crate::export::with_placeholders(&text);
+            let kinds: Vec<_> = blocks.iter().map(|b| serde_json::json!({ "kind": b.kind, "text": b.text })).collect();
+            self.diagrams = blocks;
+            serde_json::json!({ "source": source, "blocks": kinds })
+        } else if let Some(n) = m.get("diagram").and_then(serde_json::Value::as_u64) {
+            // Only the document's own diagrams, as it was read: the frame names one by number.
+            let Some(b) = self.diagrams.get(n as usize) else { return Ok(Next::Same) };
+            let cfg = self.cfg.get_or_insert_with(|| crate::config::Config::load().unwrap_or_default().preview);
+            match crate::convert::adoc_diagram(cfg, &b.kind, &b.text) {
+                Ok(svg) => serde_json::json!({ "svg": svg }),
+                Err(e) => serde_json::json!({ "error": e }),
+            }
+        } else {
+            return Ok(Next::Same);
+        };
+        Ok(Next::Reply(reply.to_string()))
+    }
+
+    fn buttons<'s>(&'s self, out: &mut Arena<'s>) -> Option<u32> {
+        (self.kind == "asciidoc").then(|| {
+            let label = out.make(format_args!("{}", t!("export.go_adoc")));
+            let start = out.buttons.len() as u32;
+            // Its key, when the user gave the action one: shown, and pressed in the preview.
+            out.buttons.push(Button { id: super::AppAction::AdocPdf.id_str().into(), label, key: self.pdf_key.as_str().into(), enabled: true, ..Button::default() });
+            out.block(BUTTONS, 0, Block::Buttons { buttons: start..start + 1 })
+        })
+    }
+
+    /// `first` above `second`, in a split of `shares`.
+    fn split<'s>(out: &mut Arena<'s>, at: usize, first: u32, second: u32) {
+        let c = out.children.len() as u32;
+        out.children.extend([first, second]);
+        let s = out.shares.len() as u32;
+        out.shares.extend([5, 95]);
+        out.blocks[at].block = Block::Split { across: false, children: c..c + 2, shares: s..s + 2 };
+    }
+
+    fn desktop<'s>(&'s self, out: &mut Arena<'s>) {
+        let root = (self.kind == "asciidoc").then(|| out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }) as usize);
+        let body = match self.served {
+            Some(len) => {
+                let entry = out.text(self.entry.as_str());
+                let at = out.serves.len() as u32;
+                out.serves.push((0, 0..len));
+                out.block(WEB, 0, Block::Web { entry, serves: at..at + 1 })
+            }
+            None => {
+                let text = out.make(format_args!("{}", t!("render.too_large")));
+                out.line([Span { text, role: Role::Dim, link: None }]);
+                let l = out.lines.len() as u32;
+                out.block(NOTE, 0, Block::Note { lines: l - 1..l })
+            }
+        };
+        if let Some(root) = root
+            && let Some(b) = self.buttons(out)
+        {
+            Self::split(out, root, b, body);
+        }
+    }
+
+    fn terminal<'s>(&'s self, out: &mut Arena<'s>) {
+        // A container comes before its children (the apps draw only later blocks as children).
+        let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }) as usize;
+        let buttons = self.buttons(out);
+        // Mermaid and Graphviz: their source is what the terminal shows of them.
+        let tabs = (!matches!(self.kind, "mermaid" | "graphviz")).then(|| out.block(TABS, 0, Block::Tabs { labels: 0..0, children: 0..0, shown: 0 }) as usize);
+        let language = out.text(self.source_language());
+        let drawn = tabs.map(|_| {
+            let plain = out.text("");
+            out.block(RENDERED, 0, Block::Text { lines: Count::Exact(self.lines.len() as u64), language: plain, wrap: true, header: None })
+        });
+        let source = match &self.source {
+            Some(s) => out.block(SOURCE, 0, Block::Text { lines: Count::Exact(s.starts.len() as u64), language, wrap: false, header: None }),
+            None => {
+                let size = self.files.size(0).unwrap_or(0);
+                out.block(SOURCE, 0, Block::Bytes { file: 0, range: 0..size })
+            }
+        };
+        let body = match (tabs, drawn) {
+            (Some(at), Some(drawn)) => {
+                let (a, b) = (out.make(format_args!("{}", t!("preview.rendered"))), out.make(format_args!("{}", t!(if self.source.is_some() { "preview.source" } else { "preview.bytes" }))));
+                let labels = out.texts([a, b]);
+                let c = out.children.len() as u32;
+                out.children.extend([drawn, source]);
+                out.blocks[at].block = Block::Tabs { labels, children: c..c + 2, shown: 0 };
+                at as u32
+            }
+            _ => source,
+        };
+        match buttons {
+            Some(b) => Self::split(out, root, b, body),
+            None => {
+                let c = out.children.len() as u32;
+                out.children.push(body);
+                let s = out.shares.len() as u32;
+                out.shares.push(100);
+                out.blocks[root].block = Block::Split { across: false, children: c..c + 1, shares: s..s + 1 };
+            }
+        }
+    }
+}
+
+impl Preview for Document {
+    fn open(files: Files, kind: &str, offer: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+        let Some(Source::Path(path)) = files.source(0) else { return Err(Error::Failed("not on the disk".into())) };
+        let kind: &'static str = KINDS.iter().find(|k| **k == kind).ok_or_else(|| Error::Failed("not of this kind".into()))?;
+        let terminal = offer.app == App::Terminal;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = files.size(0)?;
+        let binary_kind = matches!(kind, "docx");
+        // A `.dot` that is no text is a Word template: the Office preview's (`viewers::detect`).
+        // Text in UTF-8, UTF-16 by its mark or Windows-1252, as the viewers read it; a zero byte
+        // elsewhere is no text (a `.dot` that is a Word template: the Office preview's).
+        if !binary_kind && crate::view::decode(&head(&files, 8192)?).is_none() {
+            return Err(Error::Failed("not text".into()));
+        }
+        files.work().made(1);
+        let pdf_key = if kind == "asciidoc" {
+            let c = crate::config::Config::load().unwrap_or_default();
+            let k = if terminal { c.tty_key(Action::AdocPdf) } else { c.keys.get(&Action::AdocPdf).and_then(|k| k.first()).map(String::as_str) };
+            k.unwrap_or_default().to_string()
+        } else {
+            String::new()
+        };
+        let (mut lines, mut source) = (vec![], None);
+        if terminal {
+            let text = if binary_kind { String::new() } else { crate::view::decode(&head(&files, MOST_TERMINAL)?).unwrap_or_default() };
+            lines = rendered(kind, &path, &text);
+            source = (!binary_kind).then(|| Text::new(text));
+        }
+        let served = match kind {
+            "docx" | "notebook" => (size <= MOST_WHOLE).then_some(size),
+            // A page is read whole by the viewer: up to what a page is.
+            "html" => (size <= MOST_PAGE).then_some(size),
+            _ => Some(size.min(MOST_TEXT_WEB)),
+        };
+        let s = Document {
+            files,
+            name,
+            kind,
+            terminal,
+            entry: format!("docs/index.html#{kind}"),
+            served,
+            lines,
+            source,
+            diagrams: vec![],
+            cfg: None,
+            pdf_key,
+            got: Ready::Nothing,
+        };
+        let gives: &[Kind] = if terminal { &[Kind::Blocks] } else { &[Kind::Web] };
+        let k = offer.choose(gives).ok_or_else(|| Error::Failed(super::Label::DesktopOnly.text()))?;
+        Ok((s, k))
+    }
+
+    fn open_text(_: Files, _: &str) -> Result<Self, Error> {
+        // Search keeps its own readers (owner's answer 9).
+        Err(Error::Failed("not of this kind".into()))
+    }
+
+    fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
+        match event {
+            Event::Message(m) => self.message(m),
+            _ => Ok(Next::Same),
+        }
+    }
+
+    fn view<'s>(&'s self, out: &mut Arena<'s>) {
+        out.head.title = self.name.as_str().into();
+        if self.terminal { self.terminal(out) } else { self.desktop(out) }
+    }
+
+    fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
+        let Want::Lines(r) = want else { return Err(Error::Failed("nothing to fetch".into())) };
+        if revision != 0 {
+            return Err(Error::Stale);
+        }
+        let n = match (block, &self.source) {
+            (RENDERED, _) => self.lines.len(),
+            (SOURCE, Some(s)) => s.starts.len(),
+            _ => return Err(Error::Failed("nothing to fetch".into())),
+        } as u64;
+        self.got = Ready::Lines(block, r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_LINES)));
+        Ok(())
+    }
+
+    fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
+        let Ready::Lines(block, r) = &self.got else { return };
+        out.got = Got::Lines;
+        for i in r.clone() {
+            let i = i as usize;
+            match (*block, &self.source) {
+                (RENDERED, _) => {
+                    out.line(self.lines[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
+                }
+                (SOURCE, Some(s)) => {
+                    out.line([Span { text: s.line(i).into(), ..Default::default() }]);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview::{Host, Session};
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-document-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn lines(h: &mut Host<Session>, block: u32, n: u64) -> Vec<Vec<(String, Role, Option<String>)>> {
+        h.fetch(block, 0, Want::Lines(0..n), Instant::now(), |a| {
+            a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| (a.str(&s.text).to_string(), s.role, s.link.as_ref().map(|l| a.str(l).to_string()))).collect()).collect()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_desktop_gets_the_sealed_viewer_and_the_terminal_styled_lines() {
+        let d = folder("md");
+        let md = d.join("launch.md");
+        std::fs::write(&md, "# Launch\n\nGo to [the pad](https://example.org).\n\n| a | b |\n|---|---|\n| 1 | 2 |\n").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert!(matches!(h.session(), Some(Session::Document(_))));
+        assert_eq!(h.view_kind(), Kind::Web);
+        let (entry, serves) = h.view(|a| match &a.blocks[0].block {
+            Block::Web { entry, serves } => (a.str(&a.texts[*entry as usize]).to_string(), a.serves[serves.start as usize..serves.end as usize].to_vec()),
+            b => panic!("{b:?}"),
+        }).unwrap();
+        assert_eq!(entry, "docs/index.html#markdown");
+        assert_eq!(serves, vec![(0, 0..std::fs::metadata(&md).unwrap().len())]);
+
+        let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert_eq!(h.view_kind(), Kind::Blocks);
+        let got = lines(&mut h, RENDERED, 50);
+        assert_eq!(got[0], vec![("Launch".into(), Role::Heading, None)]);
+        let link: String = got.iter().flatten().filter(|(_, r, l)| *r == Role::Link && l.as_deref() == Some("https://example.org")).map(|(t, ..)| t.as_str()).collect();
+        assert_eq!(link, "thepad", "{got:?}");
+        assert_eq!(lines(&mut h, SOURCE, 1)[0][0].0, "# Launch");
+        // Every child comes after its container, as the apps draw them.
+        h.view(|a| {
+            for (i, b) in a.blocks.iter().enumerate() {
+                if let Block::Tabs { children, .. } | Block::Split { children, .. } = &b.block {
+                    assert!(a.children[children.start as usize..children.end as usize].iter().all(|&c| c as usize > i), "{:?}", a.blocks);
+                }
+            }
+        });
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn asciidoc_asks_for_its_own_diagrams_only_and_builds_a_pdf() {
+        let d = folder("adoc");
+        let a = d.join("guide.adoc");
+        std::fs::write(&a, "= Guide\n\n[d2]\n----\na -> b\n----\n").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&a), "asciidoc", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        let now = Instant::now();
+        let Next::Reply(r) = h.event(Event::Message(r#"{"adoc":true}"#), now).unwrap() else { panic!() };
+        let r: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert!(r["source"].as_str().unwrap().contains("cx-diagram"));
+        assert_eq!(r["blocks"][0]["kind"], "d2");
+        // A diagram the document does not have: nothing runs.
+        assert_eq!(h.event(Event::Message(r#"{"diagram":7}"#), now).unwrap(), Next::Same);
+        assert_eq!(h.event(Event::Message("not json"), now).unwrap(), Next::Same);
+        // Build PDF is the app's to do: its button's id says so.
+        let ids: Vec<String> = h.view(|a| a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect()).unwrap();
+        assert!(ids.contains(&"app:adoc_pdf".to_string()), "{ids:?}");
+        // The terminal app: Build PDF too, above the text.
+        let mut t = Host::<Session>::open(Files::path(&a), "asciidoc", Offer::terminal("en-GB", 80, 24), now).unwrap();
+        assert!(t.view(|a| a.blocks.iter().any(|b| matches!(b.block, Block::Buttons { .. }))).unwrap());
+        assert!(lines(&mut t, RENDERED, 50).iter().flatten().any(|(t, ..)| t.contains("Guide")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_binary_dot_is_no_graph_and_a_big_word_file_says_so() {
+        let d = folder("dot");
+        let dot = d.join("letter.dot");
+        std::fs::write(&dot, b"\xd0\xcf\x11\xe0\0\0\0\0").unwrap();
+        assert!(matches!(Host::<Session>::open(Files::path(&dot), "graphviz", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap().session(), Some(Session::Legacy(_))));
+        // A Markdown file in UTF-16 (PowerShell's `>`) and one in Windows-1252 are text all the same.
+        let md = d.join("liesmich.md");
+        std::fs::write(&md, b"\xff\xfe#\0 \0\xfc\0").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert_eq!(lines(&mut h, RENDERED, 1)[0][0].0, "\u{fc}");
+        std::fs::write(&md, b"Gr\xfc\xdfe").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert_eq!(lines(&mut h, RENDERED, 1)[0][0].0, "Gr\u{fc}\u{df}e");
+        let docx = d.join("big.docx");
+        std::fs::File::create(&docx).unwrap().set_len(MOST_WHOLE + 1).unwrap();
+        let mut h = Host::<Session>::open(Files::path(&docx), "docx", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert!(h.view(|a| matches!(a.blocks[0].block, Block::Note { .. })).unwrap());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}

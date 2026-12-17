@@ -100,6 +100,7 @@ impl Preview for Board {
             0,
             Block::Fields {
                 pairs: start..out.pairs.len() as u32,
+                roles: 0..0,
             },
         );
         let cells = out.cells.len() as u32;

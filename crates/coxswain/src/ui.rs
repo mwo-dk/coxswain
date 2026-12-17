@@ -817,7 +817,6 @@ fn dialog(f: &mut Frame, app: &mut App) {
             f.render_widget(p, a);
             let verb = match d {
                 Dialog::Media { .. } => t!("media.go"),
-                Dialog::Ebook { to: None, .. } => t!("ebook.go_view"),
                 Dialog::Ebook { .. } => t!("ebook.go"),
                 Dialog::Export { op: coxswain_core::export::Op::AdocPdf, .. } => t!("export.go_adoc"),
                 Dialog::Export { .. } => t!("export.go_drawio"),

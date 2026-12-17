@@ -198,7 +198,7 @@ impl Plugin for Sample {
                 v.block(1, 0, Block::Web(WebBlock { entry: "index.html".into(), serves: vec![(0, Range { start: 0, end: u64::MAX })] }));
             }
             "wide" => {
-                return by_hand(vec![place(1, Block::Fields((0..1000).map(|i| Field { name: i.to_string(), value: "x".repeat(70 * 1024) }).collect()))]);
+                return by_hand(vec![place(1, Block::Fields((0..1000).map(|i| Field { name: i.to_string(), value: "x".repeat(70 * 1024), role: Role::Plain }).collect()))]);
             }
             "strings" => {
                 return by_hand(vec![place(1, Block::Note(vec![vec![Span { text: String::new(), role: Role::Plain, link: None }; 4096]; 256]))]);

@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -525,11 +525,11 @@
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
      button that picks it. -->
 {#snippet textSpans(line, row)}
-  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#snippet spans(line)}
-  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#if b}
@@ -538,7 +538,7 @@
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
-      <dl>{#each b.pairs as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+      <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
       <div class="lines wrapped" bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
@@ -598,7 +598,11 @@
       {@const natural = !!b.source?.path}
       <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <img src={src} alt={b.alt} class:natural style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onerror={() => ((st.broken = true), version++)} />
+          <!-- An SVG (a diagram a program drew) on white, as drawn for paper, and hidden until loaded:
+               WebKit paints an SVG <img> still loading its @font-face fonts (D2's) without its text
+               and does not paint it again when they arrive (#882). -->
+          {@const svg = b.source?.mime === "image/svg+xml"}
+          <img src={src} alt={b.alt} class:natural class:svg class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -721,8 +725,13 @@
       {@const url = (version, st.url)}
       {#if !url}<p class="more">{b.alt || t("preview.reading")}</p>
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
-      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt}></audio>
-      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls aria-label={b.alt}></video>
+      <!-- Without GStreamer's plugins a player would take the whole page down: said instead, with
+           the file's own app a click away (`media_missing`). -->
+      {:else if /^(audio|video)\//.test(b.mime) && ui.cfg?.media_missing}
+        <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
+      <!-- A codec the player lacks: the session is told, and shows the frame or waveform instead. -->
+      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></audio>
+      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls preload="metadata" poster={b.poster ? convertFileSrc(b.poster) : undefined} aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></video>
       {:else if b.mime.startsWith("font/") && family}
         <div class="font" style:font-family="'{family}'">
           <p style:font-size="2.6em">{t("preview.font_sample1")}</p>
@@ -748,7 +757,7 @@
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
-      {#if ctx.web}{@render ctx.web(b)}{:else}<div class="web-hook" data-entry={b.entry}></div>{/if}
+      {#if ctx.web}{@render ctx.web(b, ctx)}{:else}<div class="web-hook" data-entry={b.entry}></div>{/if}
     {/if}
   </div>
 {/if}
@@ -869,6 +878,8 @@
   .font p { margin: 0.3em 0; overflow-wrap: anywhere; }
   /* Transparent parts of a picture on a checker, as the panels' previews show them. */
   img.natural { display: block; max-width: 100%; max-height: 60vh; }
+  img.svg { background: #fff; border-radius: var(--r); padding: 8px; box-sizing: border-box; }
+  img.loading { visibility: hidden; }
   .checker { background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
   .link { all: unset; cursor: pointer; text-decoration: underline; }
   .pick { all: unset; cursor: pointer; white-space: pre; }

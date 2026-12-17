@@ -8,10 +8,12 @@
   import { onMount } from "svelte";
   import { invoke } from "./lib.js";
 
-  /** `viewer`: a built-in viewer opened here by name ("drawio", `sealed_open`); or `opened`, the
-   *  `{ token, url }` of a preview session's `web` view, which closes with its session.
-   *  `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view did not open. */
-  let { viewer = null, opened = null, title, onmessage, failed, token = $bindable(null) } = $props();
+  /** `viewer`: a built-in viewer opened here by name ("drawio", `sealed_open`); `open`: instead,
+   *  how a preview session's `web` block opens it (the documents' viewer, `preview_web`); or
+   *  `opened`, the `{ token, url }` of a session's `web` view opened with it (Netron), which closes
+   *  with its session. `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view
+   *  did not open. */
+  let { viewer = null, open = null, opened = null, title, onmessage, failed, token = $bindable(null) } = $props();
 
   let frame = $state();
   let url = $state("");
@@ -26,7 +28,7 @@
       return;
     }
     let closed = false;
-    invoke("sealed_open", { viewer }).then(
+    (open ? open() : invoke("sealed_open", { viewer })).then(
       (o) => {
         if (closed) return void invoke("sealed_close", { token: o.token });
         token = o.token;
