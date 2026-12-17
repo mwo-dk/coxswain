@@ -1044,26 +1044,9 @@ impl Viewer {
             Encoding::Utf16 => "UTF-16",
             Encoding::Binary => "hex",
         };
-        let (lines_known, lines_done, capped) = match self.file() {
-            Some(v) => {
-                let (n, d) = v.reader().count();
-                (n, d, v.reader().capped())
-            }
-            None => (self.count().0, true, false),
-        };
-        let lines_said = if capped {
-            tn!("viewer.first_lines", lines_known)
-        } else if lines_done {
-            tn!("viewer.lines", lines_known)
-        } else {
-            tn!("viewer.lines_so_far", lines_known)
-        };
-        // Rows that are the lines (nothing left out or folded yet) are said as lines.
-        let filtered = self.file().is_some_and(logs::View::filtered) && !(done && count == lines_known);
-        let lines_said = match (filtered, done) {
-            (true, true) => t!("viewer.rows_of", "n" => count, "lines" => lines_said),
-            (true, false) => t!("viewer.rows_so_far", "n" => count, "lines" => lines_said),
-            _ => lines_said,
+        let lines_said = match self.file() {
+            Some(v) => v.counted(),
+            None => tn!("viewer.lines", self.count().0),
         };
         let title = format!(" {} · {grammar} · {encoding} · {lines_said} ", self.title);
         let block = Block::default()
