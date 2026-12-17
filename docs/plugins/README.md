@@ -9,20 +9,22 @@
 > `--features plugins` installs and tests plugins, and both apps built that way have Settings →
 > Plugins and preview files through the plugins installed.
 
-A plugin teaches Coxswain a file format it does not know: it reads the file and shows it, in both
-apps, and hands Coxswain the text for Find and Ask. A plugin is sealed by default: it sees only the
+A plugin teaches Coxswain a file format it does not know: it opens a session on the file and
+shows it in both apps, in the same building blocks as Coxswain's own previews (or its own web page
+in the desktop app), answers what you do in it, and hands Coxswain the text for Find and Ask. It
+speaks contract 0.2 (`preview.wit`); plugins built for 0.1 must be built again. A plugin is sealed by default: it sees only the
 file it was handed, never a path, a folder or the network.
 
 | Page | What it covers |
 |---|---|
-| [The plugin design](design.md) | What a plugin is (a sealed WebAssembly component, or a separate program, with one contract), what it may read, its UI in each app, theming, threads, trusted programs and services, installing, file types, search and caches, games moving to bragd's plugin, SDKs and tools, the list of plugins, open points, worked examples for users and a minimal plugin in every planned language |
-| [A first plugin in Rust](first-plugin-rust.md) | For authors, a preview: a CSV reader in fifteen minutes with the Rust SDK (`coxswain-plugin`): the crate, the reader, building the component for `wasm32-unknown-unknown`, the manifest, `--plugin test`, install; what the SDK gives |
-| [The manifest, plugin.toml](manifest.md) | Every field of `[plugin]` and `[[reads]]`, what each refusal means, the texts that are refused anywhere, how a file finds its plugin |
-| [The contract, plugin.wit](contract.md) | The interfaces and worlds, files by number, the preview's kinds, every limit, versions, split/work/merge (a draft), the whole `.wit` word for word |
-| [Interactive previews, one contract](interactive.md) | A design for 2.41.0 (#1325), not built: today's 33 previews, the draft `preview.wit` and its Rust trait, two kinds of view (blocks and a sealed web view), building blocks fetched on demand, events and pick and ask, sessions and caps, proposed edits, games on the grid with bragd's rules, engines outside, the speed gate, the migration's issues and order |
-| [The security model](security.md) | What a plugin can reach and cannot, the limits on every call, how results are checked, installing as a boundary, what is not covered yet |
-| [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, a package as a folder or one `.zip`, the folder, a plugin run on files with every result and the fuel and memory it used |
-| [Plugins in the apps](using.md) | Settings → Plugins in both apps, a preview: the installed plugins and their parts, Install from file (a folder or a .zip), Remove, which plugin shows which type of file, `[plugins]` in config.toml |
+| [The plugin design](design.md) | What a plugin is (a sealed WebAssembly component, or later a separate program, with one contract), what it may read, what it shows (blocks in both apps, or a sealed web view in the desktop app) and the short history, theming, large files, trusted programs and services, installing, file types, search and caches, games moving to bragd, SDKs and tools, the list of plugins, open points, examples for users, what authors have today |
+| [A first plugin in Rust](first-plugin-rust.md) | For authors, a preview: a CSV preview in fifteen minutes with the Rust SDK (`coxswain-plugin`): the crate, a session with a table fetched as it scrolls and its text for Find and Ask, building the component for `wasm32-unknown-unknown`, the manifest, `--plugin test`, install; what the SDK gives |
+| [The manifest, plugin.toml](manifest.md) | Every field of `[plugin]` and `[[reads]]`, `contract = "0.2"`, the views a plugin gives (`kinds`) and whether it may propose changes (`edits`), the `web/` folder, what each refusal means, the texts that are refused anywhere, how a file finds its plugin |
+| [The contract, preview.wit](contract.md) | Contract 0.2: files by number, a session and its calls, views and their blocks, fetching what is on screen, events and answers, proposed changes, text for Find and Ask, every limit and cap, what Coxswain checks, versions (0.1 is refused), the whole `.wit` word for word |
+| [Interactive previews, one contract](interactive.md) | The design of #1325, being built: today's 33 previews, `preview.wit` and its Rust trait, two kinds of view (blocks and a sealed web view), building blocks fetched on demand, events and pick and ask, sessions and caps, proposed edits, games on the grid with bragd's rules, engines outside, the speed gate, the migration's issues and order |
+| [The security model](security.md) | What a plugin can reach and cannot, the sealed WASI, the caps on every call and session, how answers are checked, what a web view can reach, installing as a boundary, compiled once and kept, what is not covered yet |
+| [Installing and testing a plugin](install-and-test.md) | A build with `--features plugins`; `coxswain --plugin install`, `list`, `remove` and `test`: what is checked before installing, a package as a folder (with its `web/` folder) or one `.zip`, the folder, a plugin run on files with a session in each app, its first view, the first fetches, the text for Find and Ask, and the fuel and memory it used |
+| [Plugins in the apps](using.md) | A file shown through a plugin in both apps (blocks in the preview pane, full screen on F3 in the terminal app, a web view in the desktop app), when a preview stops, Find and Ask, Settings → Plugins: the installed plugins with their views and changes to files, Install from file (a folder or a .zip), Remove, which plugin shows which type of file, `[plugins]` in config.toml |
 
 Related issues: the spike [#1024](https://github.com/mwo-dk/coxswain/issues/1024), game readers
 shared with bragd [#862](https://github.com/mwo-dk/coxswain/issues/862) (replaced by the game

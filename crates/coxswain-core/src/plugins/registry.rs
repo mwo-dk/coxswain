@@ -498,7 +498,7 @@ mod tests {
     use super::*;
 
     fn plugin(id: &str, reads: &str) -> (Manifest, PathBuf) {
-        let toml = format!("[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.1\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}");
+        let toml = format!("[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}");
         (manifest::parse(toml.as_bytes()).unwrap(), PathBuf::from(id))
     }
 

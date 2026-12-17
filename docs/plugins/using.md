@@ -7,9 +7,9 @@
 > the desktop app takes the same flag: `cargo build --release -p coxswain-gui --features plugins`).
 > No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
 
-A plugin shows a type of file Coxswain does not read itself: in the desktop app's preview pane
-and in the terminal app's viewer (**F3**), and Find and Ask read the text it gives
-([Find and Ask](#find-and-ask)). **Settings → Plugins**, in
+A plugin shows a type of file Coxswain does not read itself, in both apps, as a
+[preview in blocks](../previews/blocks.md): in the desktop app's preview pane, and full screen on
+**F3** in the terminal app. Find and Ask read the text it gives ([Find and Ask](#find-and-ask)). **Settings → Plugins**, in
 both apps, lists the plugins installed, installs one from its folder after showing what it is,
 removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
 a plugin is installed only by hand, from a folder on the disk.
@@ -31,38 +31,52 @@ a plugin is installed only by hand, from a folder on the disk.
 When the cursor comes to a file an installed plugin reads (by its extension, its first bytes,
 or both, as the plugin's manifest says), Coxswain has no viewer of its own for it and the file is
 no text, or when the type is given to that plugin under [File types](#file-types), the plugin
-shows it:
+shows it. It opens a *session* on the file and answers with a view made of the parts every
+[preview in blocks](../previews/blocks.md) has: notes, fields, text, a table, a tree, a picture,
+pages, steps, a board or grid, buttons and choices. Coxswain draws them in its own theme and
+takes the keys; the plugin answers each thing you do (a pick, a step, a button, a sort) with the
+next view. Of a large table, text or tree only what is on screen is asked for.
 
-- **Desktop app:** the preview pane says *Shown by the plugin* with its name and version, then
-  the file's title and its content, drawn by Coxswain: text as text, a table as a table (the
-  first 200 rows of the first page, with how many there are in all), a tree indented (its first
-  2,000 nodes), a picture as a picture, a board game as a board with the piece names on its
-  squares and its first 2,000 moves listed. Long text is cut at 1 MiB, saying how much more there
-  is. A picture is a PNG (its header is read first; the web view draws it), drawn up to
-  16 megapixels and 8 MiB and not animated; a larger or animated one is named with its size and
-  its description instead. An SVG from a plugin is refused for now: the pane says *SVG
-  pictures from plugins are not supported yet; send a PNG*, until SVGs can be drawn in a process
-  of their own with limits ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)). For a game, click the board, then **←** and **→**
-  step through the moves, **Home** and **End** go to the start and the end; the buttons under
-  the board and the list of moves do the same.
-- **Terminal app:** **F3** reads the file with the plugin (the status line says *Reading with …*
-  meanwhile) and opens the result in the viewer, its title saying *through* the plugin's name:
-  a table with its columns lined up, a tree indented, a game's fields and then the board before
-  the first move and after each move, one under the other (the viewer's **/** finds a move), up
-  to 4 MiB of lines in all, then a line saying how much more there is. A picture is named with
-  its size and its description: the terminal app does not draw it. While a plugin reads, **F3**
-  on another such file says so and starts nothing; when the cursor has moved on (or a dialog is
-  open) by the time it is done, the status line says it is ready instead of opening it.
+- **Desktop app:** when the cursor stops on the file, the preview pane says *Reading it with its
+  plugin…*, then shows the view. Click into the preview to give it the keys; the keys, the clicks,
+  the questions and F1's *This preview* are those of
+  [Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app). A plugin that gives a
+  web view (`kinds` with `web` in its manifest) shows its own page there instead: from its
+  package's `web/` folder, in a sealed frame that reaches no network, no file but the ranges of the
+  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)).
+- **Terminal app:** **F3** on the file opens the plugin's session (the status line says *Reading
+  with …* meanwhile) and shows its view full screen, with the keys of
+  [Previews in blocks](../previews/blocks.md#keys); **Esc** goes back to the panels. While a
+  plugin opens a file, **F3** on another such file says *A plugin is still reading a file: wait
+  for it.* and starts nothing; when the cursor has moved on (or a dialog is open) by the time it
+  is ready, the status line says *… has read …: F3 on it shows it.* instead of opening it. A
+  plugin made for the desktop app only (`kinds = ["web"]`) opens nothing: the status line says
+  its name and *Desktop app only*.
 
-Everything a plugin returns is shown as text: control characters and direction overrides are
-replaced (joiners and the direction marks Persian and Hebrew need are kept), and nothing it sends
-is run or followed. When the plugin fails (it says it cannot read the file, runs
-out of fuel or memory, takes longer than 10 seconds, or breaks the contract), the preview pane
-or the status line says so with the plugin's name, and nothing else happens. The plugin gets the
-file read-only and the companion files its manifest names, which Coxswain opens for it beside the
-file (a link is not followed, on Windows a reparse point neither); a file only in the cloud is
-never read by a plugin, nor a companion that is only in the cloud (it counts as missing). In the
-desktop app a plugin runs once the cursor rests on a file for a moment, one run at a time.
+The plugin's buttons are in the preview, in **Shift+F10** and in F9, each with the plugin's name
+first (*Sample reader: Reverse*), so none can pass for one of Coxswain's own commands. A link to a
+web address is shown whole, with the plugin's name, and opens in your browser only when you agree.
+A plugin whose manifest says `edits = true` may propose a change to the file (a new file beside
+it, an added row): Coxswain shows it in Compare and writes nothing until you choose Save
+([Proposed changes](../previews/proposed-edits.md)). Settings → Plugins says *May propose changes
+to files* for such a plugin.
+
+Everything a plugin returns is checked against [the contract](contract.md#what-coxswain-checks)
+and shown as text: control characters and direction overrides are replaced (joiners and the
+direction marks Persian and Hebrew need are kept), and nothing it sends is run. When the plugin
+says it cannot read the file, or an answer breaks the contract, the preview's status line (or,
+when it fails to open, the preview pane or the terminal app's status line) says so with the
+plugin's name, and the view stays as it was. When it runs out of fuel or memory, takes longer than
+its time (10 seconds to open, 2 for each call after), or stops, the preview stops: *This preview stopped:* and why, with **Open again**
+(in the terminal app **Enter**, or from **Shift+F10**). A preview left alone for 5 minutes is
+stopped quietly; your next key, click or scroll opens it again where you were. A plugin shows at
+most 4 previews at once: a fifth says *A plugin shows at most 4 previews at once: close one
+first*.
+
+The plugin gets the file read-only and the companion files its manifest names, which Coxswain
+opens for it beside the file (a link is not followed, on Windows a reparse point neither); a file
+only in the cloud is never read by a plugin, nor a companion that is only in the cloud (it counts
+as missing).
 
 A plugin is compiled once, when it is installed, and its machine code kept in Coxswain's cache
 folder, so its first preview starts at once. When that code is gone (the cache emptied, Coxswain
@@ -70,20 +84,21 @@ updated), the next file it shows, or the next file Find and Ask read through it,
 again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
 [Compiled once, and kept](security.md#compiled-once-and-kept).
 
-![The desktop app's preview pane on table.smp, a sample file whose type is given to the sample plugin: Shown by the plugin Sample reader 0.1.0, the title, and a table of three columns and two rows drawn by Coxswain](../screenshots/plugin-preview.png)
+<!-- screenshot: plugin-preview.png: the desktop app (Cyber) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row -->
 
-![The desktop app's preview pane on game.smp: Shown by the plugin Sample reader 0.1.0, the game's field White A, a board of two squares with the piece wK, the buttons to step through the moves, the key line, and the move list](../screenshots/plugin-preview-game.png)
+<!-- screenshot: plugin-preview-web.png: the desktop app (Cyber) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame -->
 
-![The desktop app's preview pane on loop.smp, a file the sample plugin loops on: one red line, Sample reader: the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
+<!-- screenshot: plugin-preview-error.png: the desktop app (Cyber) with the preview pane on loop.smp, a file the sample plugin loops on: This preview stopped: the plugin ran out of fuel, with Open again -->
 
-![The terminal app's viewer on launches.smp through the sample plugin: its title says through Sample reader, and the table's columns mission, date and crew are lined up with a rule under them](../screenshots/plugin-preview-tui.png)
+![The terminal app full screen on launches.smp through the sample plugin, in Classic blue: a field Rows 3, a table of the columns mission, date and crew with three rows, the first picked, the buttons Reverse and Add a row, and the key line Tab Next block, Enter Pick, F1 This preview, Esc Close](../screenshots/plugin-preview-tui.png)
 
 ## Find and Ask
 
-The text a plugin gives with each preview is what Find (words and meaning) and Ask read of a file
-the plugin shows, as of any other reader. The search helper calls the plugin with less than a
-preview gets: 2 seconds, 64 MiB and fuel to match, and never for a file larger than *Largest file
-read* (`text_max_size`). A companion is handed in only as the file would be read itself: one that
+The text a plugin gives for Find and Ask (its `text`, apart from any view) is what Find (words
+and meaning) and Ask read of a file the plugin shows, as of any other reader. The search helper
+opens a text session with less than a preview gets: 2 seconds, 64 MiB and 1,000,000,000 fuel a
+call, at most 256 calls and 8 seconds for a file's whole text, 16 MiB of it at most, and never for
+a file larger than *Largest file read* (`text_max_size`). A companion is handed in only as the file would be read itself: one that
 *Left out everywhere* (`text_exclude`) names, or one larger than *Largest file read*, counts as missing, so
 `server.key` beside `server.crt` is never read for Find and Ask when `*.key` is left out. A plugin
 that runs out of time, fuel or memory, or stops, five times in one scan gets no more files in that
@@ -137,6 +152,8 @@ Each installed plugin is shown with what its manifest (`plugin.toml`) says:
 | Id | Its folder's name under the plugins folder. |
 | Publisher | What the plugin says. **Not checked**: anyone can write any name there. |
 | Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* would run with your rights and is marked in red with that warning (not installable yet). |
+| Views | What it shows: *Blocks Coxswain draws, in both apps*; *Its own web page in the desktop app, blocks in the terminal app*; or *Desktop app only* (a web page only, which the terminal app cannot show). |
+| Changes to files | *Never proposes any*, or *May propose changes to files*: it may propose a change, which you see in Compare and save or discard ([Proposed changes](../previews/proposed-edits.md)). |
 | Systems | The systems it is made for; a plugin for another system is listed with why it does not run here. |
 | Permissions | What it may ask for beyond reading its files; usually none. |
 | Reads | Each type of file it reads, with a tick: untick a part to turn it off, and its files are shown as if the plugin were not there. Under each part that is on, **also for text files**, off at first: tick it for a part that reads a text format told by its first bytes (a game record, a log of its own), so files that are text and start with its bytes go to the plugin too. Off, Coxswain shows text itself. |
@@ -245,15 +262,35 @@ which Coxswain opens for it. It never sees a path, a folder or the network.
 #### A plugin's preview says it failed. What now?
 
 The line names the plugin and why: the plugin's own message, *ran out of fuel* or *of memory*,
-*took too long*, or *broke the contract*. The file is not changed; Coxswain stopped the call.
+*took too long*, or *broke the contract*. A message of the plugin's own or a broken rule fails
+only what you just did, and the view stays; fuel, memory or time stops the preview, and **Open
+again** starts it anew where you were. The file is not changed.
 Tell the plugin's publisher, or turn its part off under its name in Settings → Plugins so
 Coxswain shows the file as text again.
 
 #### Do Find and Ask find what a plugin shows?
 
-Yes: the text a plugin gives with its preview is what Find and Ask read of that file. Installing a
+Yes: the text a plugin gives for Find and Ask is what they read of that file. Installing a
 plugin reads only the files of its types that had no text; choosing it for a type reads that type
 again. See [Find and Ask](#find-and-ask).
+
+#### Why does the terminal app say "Desktop app only" for a plugin?
+
+Its manifest gives only a web view (`kinds = ["web"]`), its own web page, which only the desktop
+app can show. Settings → Plugins says so on its *Views* line, and **F3** on one of its files says
+so on the status line and opens nothing. Open the file in the desktop app.
+
+#### Where are a plugin's buttons?
+
+In its preview, and in **Shift+F10** and F9 while the preview has the focus, each with the
+plugin's name first. **F1** in the preview lists them with their keys under *This preview*. A key
+a plugin suggests is used only when it is free in the preview.
+
+#### My plugin stopped working after an update. Why?
+
+Plugins are built against a contract version. Contract 0.1 is gone: a plugin built for it is
+refused (*not a contract this Coxswain speaks (0.2)*) and shows no files. Ask its publisher for a
+version built for 0.2, and install it over the old one.
 
 #### Is the publisher checked?
 

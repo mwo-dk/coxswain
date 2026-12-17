@@ -41,6 +41,10 @@ open it outside the pane:
   pages](html.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
   its own), and what it draws stays inside the preview: nothing it places "fixed" can cover the
   window.
+- **Follow a link to a second file.** A file a preview reads besides the one shown (a file picked
+  to compare a BOM with, a plugin's companion file) is opened without following a link and only
+  when it is a plain file, so one swapped for a link after it was handed in is not read. Pick the
+  file the link points to instead.
 - **Serve a file as a web page.** PDFs, pictures, video and fonts reach the page through the
   app's own file protocol. It answers as HTML only for the preview of an `.html`, `.htm` or
   `.xhtml` file, asked for as a page: under a sandbox that runs no script and a policy that

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -238,4 +238,11 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
   assert.equal(placeFor(rw, "inside", ""), "inside");
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});
+
+test("a redraw wakes an idle session only after the user did something", () => {
+  assert.equal(wakes(true, "stopped", false), false, "a view redrawing by itself stays asleep");
+  assert.equal(wakes(true, "stopped", true), true);
+  assert.equal(wakes(false, "stopped", true), false, "the user's own fetch needs no waking");
+  assert.equal(wakes(true, "stale", true), false);
 });

@@ -9,7 +9,7 @@
   import { invoke, keyString } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -42,6 +42,10 @@
   let shownSeq = 0;
   /** A session stopped while idle answers ticks with `asleep`: no more ticks until the user acts. */
   let asleep = $state(false);
+  /** The user did something in the preview (a pointer pressed, a key) since a redraw last woke
+   *  the session: only then may a redraw that found it stopped wake it, so a view that redraws by
+   *  itself never undoes the idle stop. */
+  let gesture = false;
   /** Fetched parts of large blocks, by id, for one revision at a time (`blocks.js` `store`). */
   const stores = new Map();
   let storesGen = 0;
@@ -95,7 +99,10 @@
             .then(done, (e) => {
               // A redraw a session stopped while idle refused (a tab shown, a pane resized: the
               // user's doing, with no event): asked again as the user's, which wakes it.
-              if (redraw && String(e) === "stopped") return ctx.fetch(block, revision, want, false).then(done);
+              if (wakes(redraw, e, gesture)) {
+                gesture = false;
+                return ctx.fetch(block, revision, want, false).then(done);
+              }
               // A stale block or a stopped session: take the view again (it says why).
               if (String(e) === "stale" || String(e) === "stopped") send("view");
               else said = String(e);
@@ -297,7 +304,8 @@
       help: opened.help,
       buttons: buttonsOf(view)
         .filter((b) => b.enabled)
-        .map((b) => ({ label: b.label, key: b.key ?? "", run: () => press(b) })),
+        // A plugin's name before its labels, so none passes for one of Coxswain's own commands.
+        .map((b) => ({ label: opened.plugin ? t("preview.by", { name: opened.plugin, label: b.label }) : b.label, key: b.key ?? "", run: () => press(b) })),
     };
   }
   function leave(e) {
@@ -369,7 +377,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
@@ -398,7 +406,7 @@
     {/if}
     {#if link}
       <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
-        <p>{t("preview.open_in_browser")}</p>
+        <p>{opened.plugin ? t("preview.by", { name: opened.plugin, label: t("preview.open_in_browser") }) : t("preview.open_in_browser")}</p>
         <p class="host"><bdi>{link.host}</bdi></p>
         <p class="address"><bdi>{link.href}</bdi></p>
         <button class="primary" onclick={() => (invoke("open_path", { path: link.href }), (link = null))}>{t("action.open")}</button>

@@ -366,10 +366,11 @@ def mk_plugin():
     """The sample plugin installed in the demo home, removed again after."""
     def run():
         src = SAMPLE
-        d = demo(".local", "share", "coxswain", "plugins", "sample", "0.1.0")
+        d = demo(".local", "share", "coxswain", "plugins", "sample", "0.2.0")
         d.mkdir(parents=True, exist_ok=True)
         for f in ("plugin.toml", "sample.wasm"):
             shutil.copy(src / f, d / f)
+        shutil.copytree(src / "web", d / "web", dirs_exist_ok=True)
         return lambda: shutil.rmtree(demo(".local", "share", "coxswain", "plugins"), ignore_errors=True)
     return run
 
