@@ -62,6 +62,10 @@ impl<R> Counted<R> {
     pub fn into_inner(self) -> R {
         self.inner
     }
+    /// What it reads from, to ask it something that reads nothing (a file's metadata).
+    pub fn get_ref(&self) -> &R {
+        &self.inner
+    }
 }
 
 impl<R: Read> Read for Counted<R> {
