@@ -3274,8 +3274,11 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize, work: &Wor
             if k == Kind::Tar(Pack::Bz2) {
                 let _ = io::copy(&mut tar.into_inner().take(TAR_TRAIL), &mut io::sink());
             }
-            crate::tar_index::save(archive, &all);
-            crate::tar_index::save_points(archive, &points.borrow());
+            // A Stop in the trail leaves the points unchecked: nothing kept.
+            if !crate::stop::asked() {
+                crate::tar_index::save(archive, &all);
+                crate::tar_index::save_points(archive, &points.borrow());
+            }
         }
     }
     Ok(out)
@@ -4761,7 +4764,8 @@ fn copy_entries(
         // One file, not locked: through the list read as it is unpacked, its block unpacked
         // up to it (`seven_list`), however long the list; else by the crate.
         if !inner.is_empty() && how.only.is_none() {
-            let mut file = BufReader::new(Joined::open(archive)?);
+            // Through Stop: the block is unpacked up to the file, which a Stop ends (#1449).
+            let mut file = BufReader::new(crate::stop::Reader(Joined::open(archive)?));
             match crate::seven_list::find(&mut file, inner) {
                 Ok(Some((l, i))) if !l.locked() => {
                     let e = &l.entries[i];

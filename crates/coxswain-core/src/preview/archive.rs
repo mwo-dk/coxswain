@@ -1200,6 +1200,34 @@ mod tests {
         let inner = src.strip_prefix(&d).unwrap().join("z.txt");
         let e = crate::stop::during(&stopped, || archive::head_in(&tar.join(inner), ENTRY_MAX, &crate::work::Work::new())).unwrap_err();
         assert!(crate::stop::is(&e), "{e}");
+        // A solid 7z: the block before the file is unpacked through Stop's looks, so a Stop ends
+        // it there, not after (counted: the looks while a pick of its last file unpacks).
+        let mut noise = vec![0u8; 2 << 20];
+        let mut x = 1u32;
+        for b in &mut noise {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            *b = x as u8;
+        }
+        let seven = d.join("s.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&seven).unwrap();
+        let entries = [("a.bin", noise.len()), ("z.txt", 4)].map(|(n, size)| {
+            let mut e = sevenz_rust2::ArchiveEntry::new_file(n);
+            e.size = size as u64;
+            e
+        });
+        let readers = vec![sevenz_rust2::SourceReader::new(std::io::Cursor::new(noise)), sevenz_rust2::SourceReader::new(std::io::Cursor::new(b"last".to_vec()))];
+        w.push_archive_entries(entries.to_vec(), readers).unwrap();
+        w.finish().unwrap();
+        let looks = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let l = looks.clone();
+        crate::stop::LOOK.with(|f| *f.borrow_mut() = Some(Box::new(move || l.set(l.get() + 1))));
+        let open = Arc::new(AtomicBool::new(false));
+        let got = crate::stop::during(&open, || archive::head_in(&seven.join("z.txt"), ENTRY_MAX, &crate::work::Work::new()));
+        crate::stop::LOOK.with(|f| *f.borrow_mut() = None);
+        assert_eq!(got.unwrap().0, b"last");
+        assert!(looks.get() > 32, "the block's reads look at Stop: {} looks", looks.get());
         // A folder picked and the session's end stop the pick too.
         a.event(Event::Pick(TREE, Target::Node(z))).unwrap();
         let s = a.stop.clone();
