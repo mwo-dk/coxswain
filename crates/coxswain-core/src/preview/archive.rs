@@ -562,6 +562,8 @@ impl Preview for Archive {
             Event::Press(UNLOCK, Some(password)) if self.locked && !password.is_empty() => {
                 archive::remember(&self.path, password);
                 self.entry = None;
+                // A pick under way read the locked archive: its answer is not shown.
+                self.picking = None;
                 self.list();
                 self.revision = self.revision.wrapping_add(1);
                 Ok(Next::View)

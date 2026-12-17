@@ -277,7 +277,7 @@ def check_unreleased(v: str, base: str | None) -> int:
 
 
 OWN_VERSION = re.compile(r"\b[Cc]oxswain[\w-]*[ /-]v?(\d+)\.(\d+)\.\d+\b")
-HISTORY = {"docs/changelog.md", "docs/whats-new-2.md"}
+HISTORY = {"docs/changelog.md", "docs/whats-new-2.md", "docs/whats-new-3.md"}
 
 
 def check_stale_versions(v: str) -> None:

@@ -110,8 +110,9 @@ miniz_oxide = { version = "0.9.1", features = ["block-boundary"] }
 # Windows cabinets (.cab), read only: our own reader (MSZIP, LZX from this crate, Quantum).
 lzxd = "0.2.7"
 sevenz-rust2 = { version = "0.25", features = ["aes256"] }
-# F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
-# (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
+# A Parquet file's preview in both apps: its columns and rows. Pure Rust codecs only (snappy,
+# gzip, lz4, brotli, and zstd by ruzstd in the workspace's patched copy); built from crates.io, a
+# zstd file shows its columns and row count.
 parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.

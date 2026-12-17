@@ -556,7 +556,10 @@ impl Preview for TextFile {
     }
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
-        self.said.clear();
+        // A tick is no user's: what was said stays.
+        if !matches!(event, Event::Tick) {
+            self.said.clear();
+        }
         // A row is brought into view once, by the view after the event that moved it.
         self.focus = None;
         let lines = self.lines().is_some();

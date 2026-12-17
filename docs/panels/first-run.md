@@ -26,7 +26,8 @@ as in Settings, so closing the guide halfway keeps what you chose.
 On the very first start of either app, when no version of Coxswain has been started before on
 this account. An update from 1.x does not show it: you get the notice of what is new instead (and,
 if your `config.toml` had keys that 2.0 renamed, a notice that lists them; see
-[What's new in 2.0](../whats-new-2.md)).
+[What's new in 2.0](../whats-new-2.md)). An update from 2.x gets the same notice; see
+[What's new in 3.0](../whats-new-3.md).
 
 It does not open when that first start is `--settings` or, in the desktop app, `--duplicates`:
 what you asked for comes first. **F1** opens it then ([Opening it again](#opening-it-again)).
@@ -116,7 +117,8 @@ again*.
 
 It is for a first start. After an update you
 get what is new instead: *What's new* under Settings → *Overview* in both apps (or
-`coxswain --whats-new`), and [What's new in 2.0](../whats-new-2.md).
+`coxswain --whats-new`), [What's new in 3.0](../whats-new-3.md) and
+[What's new in 2.0](../whats-new-2.md).
 
 #### Why does the guide have a container images step on one machine and not on another?
 
