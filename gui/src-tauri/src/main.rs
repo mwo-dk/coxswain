@@ -135,9 +135,11 @@ impl Ctx {
     }
 
     /// `edit`, saved only when `f` says it changed something. What others wrote since (the
-    /// terminal app, a reset of the hints) is read first, so it is not saved over.
+    /// terminal app, a reset of the hints) is read first, and they wait while this one writes
+    /// (`state::write_lock`), so it is not saved over.
     fn edit_if<T>(&self, f: impl FnOnce(&mut AppState) -> (T, bool)) -> Res<T> {
         let mut st = self.state.lock().map_err(|e| e.to_string())?;
+        let _held = coxswain_core::state::write_lock();
         st.reload();
         let (out, changed) = f(&mut st);
         if changed {
@@ -3216,10 +3218,10 @@ fn main() {
         guide: AppState::load().guide_due(),
         state: Mutex::new({
             // A first start of this version is remembered, so the next update is told of.
-            let mut st = AppState::load();
-            if coxswain_core::notices::started(&mut st) {
-                let _ = st.save();
-            }
+            let (st, _) = AppState::edit_if(|st| {
+                let changed = coxswain_core::notices::started(st);
+                (st.clone(), changed)
+            });
             // The servers a Subversion or CVS history may be read from.
             coxswain_core::wc::allow(&st.history_servers);
             st
@@ -3269,12 +3271,6 @@ fn main() {
             *app.state::<Ctx>().watcher.lock().expect("fresh lock") = start_watcher(app.handle());
             let _ = app.state::<Ctx>().app.set(app.handle().clone());
             convert::keep(app.handle().clone());
-            // The images previews ran in, written into the state under its lock.
-            let used_by = app.handle().clone();
-            coxswain_core::convert::on_used(Box::new(move |images| {
-                let now = coxswain_core::fs::now();
-                let _ = used_by.state::<Ctx>().edit(|st| images.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
-            }));
             // The window from the config, made here so that it gets its navigation guard.
             let window = app.config().app.windows.first().cloned().ok_or("no window in the config")?;
             // No download is ever started from a page: a frame (a sealed view above all) cannot

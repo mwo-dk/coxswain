@@ -117,6 +117,32 @@ fn picked_state() -> Option<AppState> {
     crate::pick::choosing().then(|| PICKED_STATE.lock().unwrap_or_else(|e| e.into_inner()).clone()).flatten()
 }
 
+/// Held by `write_lock` within this program.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What `write_lock` holds: this program's lock, and the file's that the other programs (the
+/// other app, the search helper) take.
+pub struct Writing {
+    _file: Option<std::fs::File>,
+    _here: std::sync::MutexGuard<'static, ()>,
+}
+
+/// Taken around every read, change and write of the state file (`AppState::edit_if`, the
+/// desktop app's copy in memory), by every thread of every Coxswain program: a lock within the
+/// program, and one on `state.lock` beside the file. Without that file (no data folder, a
+/// system that cannot lock) only this program's own writes wait for each other.
+pub fn write_lock() -> Writing {
+    let here = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    // A picker keeps its state in memory and makes nothing of Coxswain's own.
+    let file = (!crate::pick::choosing()).then(AppState::path).flatten().and_then(|p| {
+        crate::fs::private_dir(p.parent()?).ok()?;
+        let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_extension("lock")).ok()?;
+        f.lock().ok()?;
+        Some(f)
+    });
+    Writing { _file: file, _here: here }
+}
+
 impl AppState {
     pub fn path() -> Option<PathBuf> {
         Some(crate::dirs::data_dir()?.join("coxswain").join("state.json"))
@@ -236,6 +262,22 @@ impl AppState {
         if let Some(p) = AppState::path() {
             self.reload_from(&p);
         }
+    }
+
+    /// The state file read, changed by `f` and written, all under `write_lock`: a change another
+    /// thread or program makes meanwhile is never saved over. Written only when `f` says it
+    /// changed something. What `f` gave comes back even when the write failed.
+    pub fn edit_if<T>(f: impl FnOnce(&mut AppState) -> (T, bool)) -> (T, io::Result<()>) {
+        let _held = write_lock();
+        let mut st = AppState::load();
+        let (out, changed) = f(&mut st);
+        let saved = if changed { st.save() } else { Ok(()) };
+        (out, saved)
+    }
+
+    /// `edit_if`, always written.
+    pub fn edit<T>(f: impl FnOnce(&mut AppState) -> T) -> (T, io::Result<()>) {
+        AppState::edit_if(|st| (f(st), true))
     }
 
     pub fn load() -> AppState {
@@ -360,6 +402,28 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changes_made_at_once_on_many_threads_are_all_kept() {
+        // Each thread reads, changes and writes the file over and over; none saves over another.
+        // The test home outlives a run: an earlier run's keys go first.
+        AppState::edit(|st| st.hints_shown.retain(|k, _| !k.starts_with("at-once-"))).1.unwrap();
+        let start = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let start = start.clone();
+                std::thread::spawn(move || {
+                    start.wait();
+                    for i in 0..25 {
+                        AppState::edit(|st| st.hints_shown.insert(format!("at-once-{t}-{i}"), 1)).1.unwrap();
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let kept = AppState::load().hints_shown.keys().filter(|k| k.starts_with("at-once-")).count();
+        assert_eq!(kept, 8 * 25);
+    }
 
     #[test]
     fn repos_pin_remove_and_order() {

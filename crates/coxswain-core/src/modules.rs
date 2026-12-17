@@ -262,10 +262,12 @@ pub fn off_text(m: &Module, settings_key: &str) -> String {
 
 /// `notice`, with state.json read and written: for the apps.
 pub fn notice_once(m: &Module, settings_key: &str) -> Option<String> {
-    let mut st = crate::state::AppState::load();
-    let text = notice(&mut st, m, settings_key)?;
-    let _ = st.save();
-    Some(text)
+    crate::state::AppState::edit_if(|st| {
+        let text = notice(st, m, settings_key);
+        let changed = text.is_some();
+        (text, changed)
+    })
+    .0
 }
 
 #[cfg(test)]

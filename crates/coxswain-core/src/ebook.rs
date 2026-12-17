@@ -584,9 +584,7 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
 
 /// The image was used: what *Remove images not used for 90 days* goes by.
 fn used(image: &str) {
-    let mut st = crate::state::AppState::load();
-    crate::images::used(&mut st, image, crate::fs::now());
-    let _ = st.save();
+    let _ = crate::state::AppState::edit(|st| crate::images::used(st, image, crate::fs::now()));
 }
 
 /// `used`, once a day at most.
