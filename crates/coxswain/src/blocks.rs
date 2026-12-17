@@ -844,6 +844,12 @@ impl Viewer {
                     Err(why) => self.stage_refused(why),
                 }
             }
+            // A built-in preview takes the file under the other panel's cursor at once, as the
+            // views did (a BOM's or provenance's compare); a plugin is always asked for it.
+            Ok(Next::PickFile(_)) if self.typing.is_none() && self.plugin.is_none() && std::path::Path::new(&self.pick_from).is_file() => {
+                let r = self.driver.picked(Some(Source::Path(self.pick_from.clone().into())), now());
+                self.answered(r);
+            }
             Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: self.pick_from.clone() }),
             Ok(Next::PickFile(_)) => {
                 let r = self.driver.picked(None, now());

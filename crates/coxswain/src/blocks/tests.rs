@@ -1517,3 +1517,21 @@ fn enter_on_a_tree_node_answered_late_opens_it() {
     settle(&mut v);
     assert!(screen(&mut v, 60, 12).contains("▾ node 0"), "opened when the answer came");
 }
+
+/// A second file a built-in preview asks for is the one under the other panel's cursor, taken at
+/// once (a BOM's compare, as the views had it); a plugin is always asked (#1445).
+#[test]
+fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
+    let other = scratch("pick-other").join("older.cdx.json");
+    std::fs::write(&other, "{}").unwrap();
+    let mut v = viewer_by("mixed", Files::default(), None);
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(v.typing.is_none());
+    assert_eq!(events(), vec!["Picked(Some(0))"]);
+    let mut v = viewer("mixed", Files::default());
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
+    assert!(events().is_empty());
+}

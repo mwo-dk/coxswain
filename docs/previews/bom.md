@@ -122,9 +122,9 @@ Coxswain rates with the **NIST profile for the current year**.
 
 ## Comparing two scans
 
-Press **Compare** (**c**): a box asks for the older scan of the same application, filled in
-with the file under the cursor in the other pane (panel) when there is one; **Enter** compares,
-**Esc** does not. A line then shows **new risks** (assets that came in not green, or got worse),
+Put the older scan of the same application under the cursor in the other pane (panel) and
+press **Compare** (**c**): it compares at once. With no file there (the desktop app in one
+pane), a box asks for the older scan; **Enter** compares, **Esc** does not. A line then shows **new risks** (assets that came in not green, or got worse),
 **fixed** (risks that went away), and how many were added, rated worse, rated better and
 removed. Below it, buttons keep only the new risks (**x**), the added, the worse or the better
 ones; rows get a mark (＋ added, ▲ worse, ▼ better). **Removed** (**r**) lists the removed

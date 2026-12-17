@@ -157,9 +157,15 @@
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
-      // Any session's second file: the line starts as the file under the other pane's cursor.
-      picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
-      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+      // Any session's second file: the file under the other pane's cursor, at once for a
+      // built-in preview (a BOM's or provenance's compare, as the views did); else the line
+      // starts as it, and a plugin is always asked.
+      const start = pickStart(ui.dual ? item(otherTab()) : null, opened.path);
+      if (start && !opened.plugin) send({ picked: start });
+      else {
+        picking = { prompt: r.prompt, value: start };
+        tick().then(() => root?.querySelector(".pick-file input")?.focus());
+      }
     }
     // Another file's preview at a place in it (a game Find this position found there): in a
     // window of its own.

@@ -135,9 +135,9 @@ by the builder. v0.2's *complete* and *reproducible* flags show in the build's d
 
 ## Comparing two builds
 
-Press **Compare** (**c**): a box asks for the earlier build's provenance, filled in with the
-file under the cursor in the other pane (panel) when there is one; **Enter** compares, **Esc**
-does not. Statements are paired by a shared output name; a file of one statement each always
+Put the earlier build's provenance under the cursor in the other pane (panel) and press
+**Compare** (**c**): it compares at once. With no file there (the desktop app in one pane), a
+box asks for it; **Enter** compares, **Esc** does not. Statements are paired by a shared output name; a file of one statement each always
 pairs. The top shows how many **builder** changes, **parameters**, **inputs**, **outputs** and
 **signer claims** differ; a button for each keeps only those in the list, and **Changes**
 (**x**) switches the details between the list and the row under the cursor. The list says what changed
