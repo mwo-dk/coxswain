@@ -301,7 +301,7 @@ cask on Linux is the AppImage, and its formula is the terminal app only) or pres
 What the desktop app's web view draws itself (a picture such as PNG, JPEG, GIF or WebP, a PDF,
 a song, a video, a font) is read straight out of the archive into memory, up to 64 MB, with no
 copy on the disk; a player's seeking is answered from that one unpacking. So is a Word
-document, a workbook, a Jupyter notebook, a PowerPoint deck or a Parquet file, and in both apps
+document, a workbook, a Jupyter notebook, or a PowerPoint deck, and in both apps
 a provenance file or a bill of materials in its viewer. A text, a log or a JSON Lines file too, every line, read a screen at a time as the
 archive unpacks it ([Logs](logs.md#logs-inside-an-archive)); a PGN family file's games likewise
 ([Chess](chess.md)). An old picture (TIFF, PCX, JPEG XL …) up to 64 MB is decoded from memory

@@ -230,10 +230,10 @@ through an installed 7-Zip instead, read-only, like a disk image
   starts its block in a 7z. One further into a solid 7z's block, or in a tar, a package
   (`.deb`, `.rpm`, `.cpio`), a cabinet, a mailbox or a container image, keeps its icon: reaching it unpacks every file before it, again for each tile, and a grid
   of them would hold up the preview. Selected, it shows in the preview as before.
-- **Documents, workbooks, notebooks, slide decks and Parquet files are read into memory too**:
+- **Documents, workbooks, notebooks and slide decks are read into memory too**:
   the desktop app's preview pane shows a Word document (`.docx`), a workbook (`.xlsx`, `.ods`,
   `.csv` …), a Jupyter notebook and a PowerPoint deck (`.pptx`) up to 25 MB, the most their
-  readers take, and a Parquet file up to 64 MB, straight from the archive, unpacked whole into
+  readers take, straight from the archive, unpacked whole into
   memory, as it shows them outside. Nothing is written to the disk.
 - **Provenance and bills of materials open in their viewers from memory**: a provenance file
   (in-toto, Sigstore, SLSA) or a CycloneDX BOM up to 64 MB is read as it is unpacked, in the
@@ -254,9 +254,12 @@ through an installed 7-Zip instead, read-only, like a disk image
     every file when you set a `viewer` of your own in the terminal app (in the terminal app a
     PDF, song, video or font has no reader of its own: **F3** shows its bytes in hex from
     memory, and **F5** copies it out for a program);
-  - too large to hold in memory: an old picture, a Parquet file, a PDF, song, video or font
+  - too large to hold in memory: an old picture, a PDF, song, video or font
     over 64 MB (the preview holds the file whole, a player's seeking included), and a document,
     workbook, notebook or deck over 25 MB (whose reader refuses it there too);
+  - read by the tables, which open a file on the disk: a Parquet file (every row, sorted and
+    filtered as outside, in both apps; [Data files](../previews/data.md#tables-every-row)) is
+    unpacked to a copy first;
   - drawn by GDAL, which reads a file: a GeoTIFF of heights or measurements that the picture
     reader cannot draw ([Geodata](../previews/geodata.md));
   - read in pieces from several files: a SCID or ChessBase database and a `.cbv`, and read by
@@ -433,8 +436,8 @@ panel title says `[archive]` instead of a tint and a badge, and there is no prev
 
 Yes. Put the cursor on it with the preview pane open (**Space** in the desktop app), or press
 **F3** in the terminal app. A text file or a picture is read straight out of the archive, into
-memory: the preview pane shows a text's lines (a picture, PDF, song, video, font or Parquet
-file up to 64 MB, a Word document, workbook, notebook or PowerPoint deck up to 25 MB,
+memory: the preview pane shows a text's lines (a picture, PDF, song, video or font
+up to 64 MB, a Word document, workbook, notebook or PowerPoint deck up to 25 MB,
 whole), the terminal
 app's viewer its first 16 MB, and nothing is written to the disk. A provenance file or a BOM
 opens in its viewer the same way, in both apps. A log, JSON Lines file or longer text
