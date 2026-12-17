@@ -733,7 +733,7 @@ impl Preview for TextFile {
             let label = out.make(format_args!("{label}"));
             let tip = out.make(format_args!("{}", t!(tip)));
             let (prompt, value) = prompt.map_or_else(Default::default, |(p, v)| (out.make(format_args!("{p}")), out.make(format_args!("{v}"))));
-            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip, ..Default::default() });
+            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip });
         };
         if !v.is_entry() {
             button(out, "follow", on(self.follow, t!("logs.follow")), "F", "logs.follow_tip", None);
@@ -924,7 +924,7 @@ mod tests {
         let mut h = Host::<Session>::open(Files::path(&p), "log", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
         settled(&mut h);
         let status = h.view(|a| a.str(&a.head.status).to_string()).unwrap();
-        assert!(status.ends_with(" · 10 lines"), "the format, then the count: {status}");
+        assert!(status.starts_with("log · 10 lines"), "the format, then the count: {status}");
         assert!(h.view(|a| a.head.follow).unwrap(), "the app tells the cursor");
         // The cursor rests on line 5, an error: after the level keeps only errors, it is row 2.
         assert!(matches!(h.event(Event::Point(TEXT, Target::Row(5)), Instant::now()), Ok(Next::Same)));

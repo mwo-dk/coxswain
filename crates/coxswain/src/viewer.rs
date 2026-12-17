@@ -1033,7 +1033,7 @@ impl Viewer {
         let base = sty(&theme.panel);
         let bg = base.bg.unwrap_or(Color::Reset);
         let dim = faint(theme).bg(bg);
-        let (count, done) = self.count();
+        let (count, _) = self.count();
         let grammar = self.kind.clone().unwrap_or_else(|| match self.log() {
             Some(log) => t!(&format!("logs.format.{}", log.format.id())),
             None => self.syntax.map_or_else(|| t!("viewer.plain"), |s| s.name.clone()),
@@ -1065,7 +1065,7 @@ impl Viewer {
             Layout::vertical([Constraint::Length(header_h), Constraint::Min(1), Constraint::Length(1), Constraint::Length(foot_h)]).areas(inner);
         let h = body.height as usize;
         self.page = h;
-        let gutter = if self.numbers { lines_known.max(1).to_string().len() + 1 } else { 0 };
+        let gutter = if self.numbers { self.lines_known().max(1).to_string().len() + 1 } else { 0 };
         let blamed = self.git.as_ref().is_some_and(|g| g.blame.is_some());
         let margin = if blamed { crate::blame::WIDTH } else { 0 };
         let w = (body.width as usize).saturating_sub(gutter + margin).max(1);
