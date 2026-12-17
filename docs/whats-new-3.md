@@ -80,6 +80,11 @@ changes the same way. Plugins are built with `coxswain-plugin` 3, the Rust SDK, 
 still behind the cargo feature `plugins`, which no release turns on yet. See
 [Plugins](plugins/README.md) and [A first plugin in Rust](plugins/first-plugin-rust.md).
 
+Plugins can also be written in Python, JavaScript and Go, with SDKs made from the same
+`preview.wit`. They are not on PyPI or the npm registry yet: each is built from a clone of the
+repository, as its page shows: [Python](plugins/first-plugin-python.md),
+[JavaScript](plugins/first-plugin-javascript.md) and [Go](plugins/first-plugin-go.md).
+
 ## Nord and one pane in the desktop app
 
 A new install of the desktop app starts in the Nord theme with one pane; the button at the right of
