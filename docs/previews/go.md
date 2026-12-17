@@ -9,12 +9,6 @@ the stones each move takes are taken off, as the rules say. Both apps have it, o
 blocks ([The preview blocks](blocks.md)). You can place stones of your own to try a line: each is
 checked by the rules, and nothing is written to the file. Coxswain does not score.
 
-<!-- screenshot: gui-go.png: Honinbo Shusaku against Gennan Inseki, 1846, in the desktop app's window (Alt+K), on the preview blocks: the 19×19 board in the Cyber theme's colours at move 117, the last stone ringed, beside it the heading (players, komi, the move, the stones taken), the moves and the buttons -->
-
-<!-- screenshot: tui-go.png: the terminal app's Go preview in Classic blue: the same game at move 127, the board drawn with box lines and ● stones, the last one ◉, coordinates around it, the heading, moves and comment beside it -->
-
-<!-- screenshot: tui-go-stones.png: the terminal app's Go preview on a taller window: a 9×9 game with its stones as round discs drawn from block characters on the lines, the last one with a red dot -->
-
 - [Using it](#using-it)
 - [The list of games](#the-list-of-games)
 - [A game on the board](#a-game-on-the-board)
@@ -112,8 +106,6 @@ on their points, and *Variations:* lists them as a choice, *A 38 ○ R3*, *B 38 
 shows it. **→** follows the first, the main line. On a move that has others instead of it, a
 second choice says *Variation 2 of 3* and lists them; **↓** and **↑** on the board go from one
 to the next, and picking one there shows it.
-
-<!-- screenshot: gui-go-variations.png: a life-and-death problem in the desktop app on the preview blocks: set-up stones in the top-left corner, the three first moves marked A, B and C in red on their points, and the Variations: choice with A 1 ● C19, B 1 ● D19 and C 1 ● B17 beside the board, under the comment Elementary -->
 
 A node's comment (`C`) is shown under the facts, in italics, with its line breaks; its name
 (`N`), such as *Correct* or *Joseki A*, in bold above it.

@@ -108,8 +108,6 @@ colour, links underlined (**Enter** on one asks before it opens in your browser)
 to the *Source* tab, the Markdown highlighted. Mermaid blocks and math stay as their text
 there.
 
-<!-- screenshot: tui-markdown.png: the terminal app (Classic blue) with architecture.md full screen after F3: the heading Launch sequence in bold, the tabs Rendered and Source, the mermaid block as code, the key line at the bottom (scene tui-markdown.png in scenes.py) -->
-
 ### The git diff
 
 **Diff** shows `git diff HEAD` for the file: staged and unstaged changes together, added lines

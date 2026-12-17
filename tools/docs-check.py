@@ -337,8 +337,10 @@ NEEDS_HARDWARE = {
     "macos-setup-builtin.png": "a Mac",
     "images-update-notice.png": "podman or docker with a pulled image that has a newer build (the sandbox has neither)",
     "images-update-notice-tui.png": "podman or docker with a pulled image that has a newer build (the sandbox has neither)",
-    "guide-images.png": "podman or docker found by the first-run guide (the sandbox has neither)",
-    "guide-images-tui.png": "podman or docker found by the first-run guide (the sandbox has neither)",
+    "tui-chess-pictures.png": "a terminal that draws sixel pictures (foot): the screenshot sandbox draws text only",
+    "previews-container-pull.png": "a first pull of the LaTeX image in progress (podman-relay.py never pulls)",
+    "ebook-preview.png": "an e-book preview that shows its cover and first chapter: calibre's pulled image converts the book, but the preview stays empty (see the issue)",
+    "ebook-terminal.png": "an e-book preview that shows its cover and first chapter: calibre's pulled image converts the book, but the preview stays empty (see the issue)",
 }
 
 
