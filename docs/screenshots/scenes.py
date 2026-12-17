@@ -314,7 +314,7 @@ scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40)
 KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
 RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
 # The scan, compared with last month's (the other panel's cursor on it), the tree's cursor on a row.
-scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "Enter", "wait:3", "Down*12", "wait:2"])
+scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "wait:3", "Down*12", "wait:2"])
 # The sunburst tab, an arc of the first ring picked.
 scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3", "BTab", "Right", "Tab", "Tab", "Right*2", "wait:2"])
 # The release's provenance: the outputs, the changed archive under the cursor, its digests below.
