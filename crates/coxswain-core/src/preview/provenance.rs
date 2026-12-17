@@ -533,6 +533,11 @@ impl ProvenancePreview {
     fn details(&self) -> Vec<Detail> {
         let kv = |k: String, v: String| (k, vec![(v, Role::Plain)]);
         let note = |v: String| (String::new(), vec![(v, Role::Dim)]);
+        // A list's first item under its name, the next ones dim with none.
+        let next = |k: String, v: String| {
+            let r = if k.is_empty() { Role::Dim } else { Role::Plain };
+            (k, vec![(v, r)])
+        };
         let digests = |r: &Resource| {
             r.digest
                 .iter()
@@ -560,6 +565,11 @@ impl ProvenancePreview {
                 .filter(|c| self.areas.is_empty() || self.areas.contains(area_key(c.area)))
                 .take(MOST_CHANGES)
                 .map(|c| {
+                    let name = format!(
+                        "{} {}",
+                        t!(&format!("provenance.area.{}", area_key(c.area))),
+                        c.key
+                    );
                     let what = match c.kind {
                         ChangeKind::Added => (
                             format!("＋ {}", c.after.clone().unwrap_or_default()),
@@ -569,23 +579,19 @@ impl ProvenancePreview {
                             format!("− {}", c.before.clone().unwrap_or_default()),
                             Role::Error,
                         ),
-                        ChangeKind::Changed => (
-                            format!(
-                                "{} → {}",
-                                c.before.clone().unwrap_or_default(),
-                                c.after.clone().unwrap_or_default()
-                            ),
-                            Role::Plain,
-                        ),
+                        // Each side a run of its own, so an address on either is a link alone.
+                        ChangeKind::Changed => {
+                            return (
+                                name,
+                                vec![
+                                    (c.before.clone().unwrap_or_default(), Role::Plain),
+                                    (" → ".into(), Role::Plain),
+                                    (c.after.clone().unwrap_or_default(), Role::Plain),
+                                ],
+                            );
+                        }
                     };
-                    (
-                        format!(
-                            "{} {}",
-                            t!(&format!("provenance.area.{}", area_key(c.area))),
-                            c.key
-                        ),
-                        vec![what],
-                    )
+                    (name, vec![what])
                 })
                 .collect();
         }
@@ -658,7 +664,7 @@ impl ProvenancePreview {
                     } else {
                         String::new()
                     };
-                    out.push(kv(name, d.label().to_string()));
+                    out.push(next(name, d.label().to_string()));
                 }
                 let mut tags: Vec<String> = [
                     (
@@ -695,7 +701,7 @@ impl ProvenancePreview {
                             } else {
                                 String::new()
                             };
-                            out.push(kv(name, l.to_string()));
+                            out.push(next(name, l.to_string()));
                         }
                     }
                 }
@@ -777,20 +783,22 @@ impl ProvenancePreview {
         out
     }
 
-    /// The details as lines in roles: a name dim before its value's runs. A value that is a
-    /// web address is a link, its own run alone (the app shows it whole and asks before opening).
+    /// The details as lines in roles: a name dim before its value's runs. A run that is a web
+    /// address and nothing else is a link (the app shows it whole and asks before opening).
     fn detail_lines(&self) -> Vec<Vec<(String, Role)>> {
         self.details()
             .into_iter()
             .map(|(n, mut runs)| {
-                if let Some((v, r @ Role::Plain)) = runs.first_mut()
-                    && (v.starts_with("https://") || v.starts_with("http://"))
-                {
-                    *r = Role::Link;
+                for (v, r) in &mut runs {
+                    if *r == Role::Plain
+                        && (v.starts_with("https://") || v.starts_with("http://"))
+                        && !v.contains(char::is_whitespace)
+                    {
+                        *r = Role::Link;
+                    }
                 }
                 if n.is_empty() {
-                    // A line with no name of its own (a note, a list's next item) is dim.
-                    runs.into_iter().map(|(v, r)| (v, if r == Role::Plain { Role::Dim } else { r })).collect()
+                    runs
                 } else {
                     std::iter::once((format!("{n}: "), Role::Dim)).chain(runs).collect()
                 }

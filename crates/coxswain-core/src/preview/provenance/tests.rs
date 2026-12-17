@@ -376,5 +376,36 @@ fn a_details_colour_is_not_read_from_the_file() {
     assert!(runs.iter().any(|(t, r)| t == "✓ verified" && *r == Role::Plain), "{lines:?}");
     assert!(!runs.iter().any(|(_, r)| *r == Role::Added), "{lines:?}");
     assert!(runs.iter().any(|(t, r)| t.starts_with('✗') && *r == Role::Error), "the verdict in red: {lines:?}");
+    assert!(runs.iter().any(|(t, r)| t.contains("＋ SLSA_BUILD_LEVEL_3") && *r == Role::Plain), "the levels plain: {lines:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A compare's changed value: each side its own run, so an address on either is a link of that
+/// address alone (#1438).
+#[test]
+fn a_changed_address_is_a_link_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("coxswain-provenance-changed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = fixture("made/statement-v1.json");
+    let new = dir.join("new.json");
+    let text = std::fs::read_to_string(&old).unwrap();
+    std::fs::write(&new, text.replace("runner/github-hosted", "runner/self-hosted")).unwrap();
+    let mut h = open(&new, 140);
+    h.event(Event::Press("compare", None), Instant::now()).unwrap();
+    h.picked(Some(Source::Path(old)), Instant::now()).unwrap();
+    let rev = h
+        .view(|a| a.blocks.iter().find(|p| p.id == FIELDS).unwrap().revision)
+        .unwrap();
+    let links: Vec<String> = h
+        .fetch(FIELDS, rev, Want::Lines(0..1000), Instant::now(), |a| {
+            a.spans
+                .iter()
+                .filter_map(|sp| sp.link.as_ref().map(|l| a.str(l).to_string()))
+                .collect()
+        })
+        .unwrap();
+    assert!(links.contains(&"https://github.com/actions/runner/self-hosted".to_string()), "{links:?} {:?}", details(&mut h));
+    assert!(links.contains(&"https://github.com/actions/runner/github-hosted".to_string()), "{links:?}");
+    assert!(links.iter().all(|l| !l.contains(' ')), "{links:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
