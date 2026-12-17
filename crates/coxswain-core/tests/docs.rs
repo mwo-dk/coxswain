@@ -284,26 +284,43 @@ fn the_preview_tools_tables_are_the_cores() {
 
 /// A pull the docs give for a default image names its whole pin (`name:tag@sha256:…`), as
 /// Coxswain pulls and looks for it: the tag alone may bring a newer build, which Coxswain does
-/// not run and keeps asking to pull (#1500). And every pin in the docs is a current default, so
-/// `tools/images-pin.py` moving one leaves none behind.
+/// not run and keeps asking to pull (#1500). And every pin in the docs, whole or cut short
+/// (`@sha256:2b93…`), is a current default's, so moving a pin leaves none behind. The pages are
+/// read as running text, so a pull wrapped onto the next line counts too.
 #[test]
 fn the_docs_pull_default_images_by_their_pin() {
     let defaults: Vec<&str> = coxswain_core::preview_tools::IMAGES.iter().map(|i| i.default).filter(|d| !d.is_empty()).collect();
+    // As a pull reads a name: `apache/tika` is `docker.io/apache/tika`, `alpine` `docker.io/library/alpine`.
+    let full = |name: &str| {
+        let name = match name.split_once('/') {
+            Some((host, _)) if host.contains('.') || host.contains(':') => name.to_string(),
+            Some(_) => format!("docker.io/{name}"),
+            None => format!("docker.io/library/{name}"),
+        };
+        name.replacen("index.docker.io/", "docker.io/", 1)
+    };
     let repo = |i: &str| {
         let i = i.split('@').next().unwrap_or(i);
         let slash = i.rfind('/').map_or(0, |s| s + 1);
-        i[..i[slash..].find(':').map_or(i.len(), |c| slash + c)].to_string()
+        full(&i[..i[slash..].find(':').map_or(i.len(), |c| slash + c)])
     };
-    let pin = regex::Regex::new(r"[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}").unwrap();
-    let pull = regex::Regex::new(r"\b(?:podman|docker) pull (\S+)").unwrap();
-    for line in code().lines() {
-        for m in pin.find_iter(line) {
-            assert!(defaults.contains(&m.as_str()), "docs pin {} which is no default in preview_tools::IMAGES: run tools/images-pin.py", m.as_str());
+    let pin = regex::Regex::new(r"([a-z0-9._/-]+:[\w.-]+)@sha256:([0-9a-f]{4,64})").unwrap();
+    let pull = regex::Regex::new(r"\b(?:podman|docker)(?:\s+image)?\s+pull\s+(?:-\S+\s+)*([^\s`)]+)").unwrap();
+    let mut pages = vec![root().join("README.md")];
+    markdown(&root().join("docs"), &mut pages);
+    // The changelog keeps what older versions said.
+    pages.retain(|p| !p.ends_with("docs/changelog.md"));
+    for page in pages {
+        let text = read(&page).replace('`', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+        let at = page.strip_prefix(root()).unwrap().display().to_string();
+        for c in pin.captures_iter(&text) {
+            let named = format!("{}@sha256:{}", full(&c[1]), &c[2]);
+            assert!(defaults.iter().any(|d| d.starts_with(&named)), "{at} pins {} which is no default in preview_tools::IMAGES: run tools/images-pin.py", &c[0]);
         }
-        for c in pull.captures_iter(line) {
+        for c in pull.captures_iter(&text) {
             let image = &c[1];
             if let Some(d) = defaults.iter().find(|d| repo(d) == repo(image)) {
-                assert!(image == *d, "docs say `{}`: pull the whole pin, `{} pull {d}`", &c[0], &c[0][..c[0].find(' ').unwrap()]);
+                assert!(full(image) == *d, "{at} says `{}`: pull the whole pin, {d}", &c[0]);
             }
         }
     }

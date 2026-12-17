@@ -155,7 +155,7 @@ kinds again (the store keeps Tika's own reader version, `readers.tika`).
 | Settings → Finding files → Details → What is read | config.toml | Default |
 |---|---|---|
 | *Read other formats with Apache Tika (container)* | `[search] tika` | `false` |
-| *Preview tools* → *Other formats (Tika, for search)* (Pull, Remove) | `[preview.images] tika` | `"docker.io/apache/tika:4.1.0@sha256:06bc…"`, pinned |
+| *Preview tools* → *Other formats (Tika, for search)* (Pull, Remove) | `[preview.images] tika` | `"docker.io/apache/tika:4.1.0@sha256:fe2c…"`, pinned |
 | *Container runtime* (Settings → Previews) | `[preview] container` | `"auto"`; `"off"` turns Tika off too |
 
 `coxswain-gui --settings=search_tika` (or `coxswain --settings=search_tika`) opens Settings at the
