@@ -5543,7 +5543,7 @@
  "preview.key.move": "Im Block bewegen: Zeilen, Felder, Schritte, Seiten",
  "preview.key.page": "Eine Seite hoch oder runter",
  "preview.key.ends": "Zum ersten oder letzten",
- "preview.key.pick": "Auswählen oder die Schaltfläche drücken",
+ "preview.key.pick": "Auswählen, den Link der Zeile öffnen oder die Schaltfläche drücken",
  "preview.key.span": "Einen Teil der Zeile wählen; ← → wechseln, Enter wählt ihn",
  "preview.key.sort": "Nach der nächsten Spalte sortieren",
  "preview.key.filter": "Zeilen filtern",

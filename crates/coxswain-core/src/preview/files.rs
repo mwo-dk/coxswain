@@ -64,6 +64,21 @@ impl Files {
         list.len() as u32 - 1
     }
 
+    /// A file the user typed for the session to pick, as both apps read it: `~` is the home
+    /// folder, a relative path is beside file 0; none when that is no file (a folder, nothing).
+    pub fn typed(&self, value: &str) -> Option<PathBuf> {
+        let home = crate::dirs::home_dir();
+        let path = match (value, value.strip_prefix("~/").or_else(|| value.strip_prefix("~\\")), home) {
+            ("~", _, Some(h)) => h,
+            (_, Some(rest), Some(h)) => h.join(rest),
+            _ => match self.source(0) {
+                Some(Source::Path(p)) => p.parent().map_or_else(|| value.into(), |b| b.join(value)),
+                _ => value.into(),
+            },
+        };
+        path.is_file().then_some(path)
+    }
+
     /// The counts of the work done on these files; clones of `Files` share them.
     pub fn work(&self) -> &Work {
         &self.work
@@ -192,6 +207,28 @@ mod tests {
         let n = files.add(Source::Path(f.clone()));
         assert_eq!((n, clone.len()), (1, 2), "a picked file is seen by every clone");
         assert!(files.open(2).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A typed file is read as both apps read it (#1464): `~`, beside file 0, absolute; a
+    /// folder or nothing is none.
+    #[test]
+    fn a_typed_file_is_found_from_home_and_beside_the_file() {
+        let dir = std::env::temp_dir().join(format!("coxswain-files-typed-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let (shown, other) = (dir.join("a.txt"), dir.join("sub").join("b.txt"));
+        std::fs::write(&shown, b"a").unwrap();
+        std::fs::write(&other, b"b").unwrap();
+        let files = Files::path(&shown);
+        assert_eq!(files.typed("sub/b.txt"), Some(dir.join("sub/b.txt")), "beside file 0");
+        assert_eq!(files.typed(other.to_str().unwrap()), Some(other.clone()), "absolute");
+        assert_eq!(files.typed("sub"), None, "a folder");
+        assert_eq!(files.typed("nothing.txt"), None);
+        let home = crate::dirs::home_dir().unwrap();
+        std::fs::write(home.join("typed-1464.txt"), b"h").unwrap();
+        assert_eq!(files.typed("~/typed-1464.txt"), Some(home.join("typed-1464.txt")), "the home folder");
+        assert_eq!(files.typed("~"), None, "home is a folder");
+        std::fs::remove_file(home.join("typed-1464.txt")).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -5634,7 +5634,7 @@
  "preview.key.move": "תנועה בבלוק: שורות, משבצות, צעדים, עמודים",
  "preview.key.page": "מסך אחד למעלה או למטה",
  "preview.key.ends": "לראשון או לאחרון",
- "preview.key.pick": "בחירה, או לחיצה על הכפתור",
+ "preview.key.pick": "בחירה, פתיחת הקישור שבשורה, או לחיצה על הכפתור",
  "preview.key.span": "בחרו חלק מהשורה; ← → מחליפים, Enter בוחר אותו",
  "preview.key.sort": "מיון לפי העמודה הבאה",
  "preview.key.filter": "סינון השורות",

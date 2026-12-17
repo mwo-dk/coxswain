@@ -5637,7 +5637,7 @@
  "preview.key.move": "Pohyb v bloku: řádky, pole, kroky, stránky",
  "preview.key.page": "O obrazovku nahoru nebo dolů",
  "preview.key.ends": "Na první nebo poslední",
- "preview.key.pick": "Vybrat, nebo stisknout tlačítko",
+ "preview.key.pick": "Vybrat, otevřít odkaz na řádku, nebo stisknout tlačítko",
  "preview.key.span": "Vyberte část řádku; ← → přepínají, Enter ji zvolí",
  "preview.key.sort": "Seřadit podle dalšího sloupce",
  "preview.key.filter": "Filtrovat řádky",

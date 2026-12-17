@@ -5554,7 +5554,7 @@
  "preview.key.move": "Move in the block: rows, cells, steps, pages",
  "preview.key.page": "A screen up or down",
  "preview.key.ends": "To the first or the last",
- "preview.key.pick": "Pick, or press the button",
+ "preview.key.pick": "Pick, open the line's link, or press the button",
  "preview.key.span": "Choose a part of the line to pick; ← → move, Enter again picks it",
  "preview.key.sort": "Sort by the next column",
  "preview.key.filter": "Filter the rows",

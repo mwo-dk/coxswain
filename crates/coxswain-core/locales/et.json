@@ -5543,7 +5543,7 @@
  "preview.key.move": "Liikumine plokis: read, ruudud, sammud, leheküljed",
  "preview.key.page": "Ekraanitäis üles või alla",
  "preview.key.ends": "Esimesele või viimasele",
- "preview.key.pick": "Vali või vajuta nuppu",
+ "preview.key.pick": "Vali, ava rea link või vajuta nuppu",
  "preview.key.span": "Vali rea osa; ← → liiguvad, Enter valib selle",
  "preview.key.sort": "Sordi järgmise veeru järgi",
  "preview.key.filter": "Filtreeri ridu",

@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -419,12 +419,18 @@
       filtering = true;
       tick().then(() => el.querySelector(".filter")?.focus());
     } else if (act.hit) hit(act.hit);
+    // Enter on a line with a link follows it (a web address asks first), as in the terminal app.
+    else if (act === "pick" && b.type === "text" && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
     else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
     else if (act === "pick" && (b.type === "timeline" || b.type === "pager")) ctx.pick(b.id, { item: b.current }, el);
     else return;
     e.preventDefault();
     e.stopPropagation();
   }
+
+  /** A link's tooltip: where it goes, and the key that follows it (Enter on its line, or on the
+   *  link itself where Tab reaches it). */
+  const linkTip = (l) => `${isWeb(l) ? (webLink(l)?.href ?? "") : l} · Enter`;
 
   /** N and Shift+N: the next or the previous row or line that matches the query. */
   function hit(by) {
@@ -525,11 +531,11 @@
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
      button that picks it. -->
 {#snippet textSpans(line, row)}
-  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={linkTip(s.l)} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#snippet spans(line)}
-  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={linkTip(s.l)} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#if b}

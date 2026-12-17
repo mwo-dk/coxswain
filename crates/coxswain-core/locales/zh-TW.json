@@ -5463,7 +5463,7 @@
  "preview.key.move": "在區塊中移動：列、格、步驟、頁面",
  "preview.key.page": "向上或向下一個畫面",
  "preview.key.ends": "到第一個或最後一個",
- "preview.key.pick": "選取，或按下按鈕",
+ "preview.key.pick": "選取、開啟該行的連結，或按下按鈕",
  "preview.key.span": "選擇行中的一部分；← → 切換，再按 Enter 選取",
  "preview.key.sort": "依下一欄排序",
  "preview.key.filter": "篩選各列",
