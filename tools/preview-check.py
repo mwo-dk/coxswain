@@ -198,7 +198,7 @@ def files(d):
         "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
         # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
         "md": ("a.md", ".docs[data-shown]", "", 20),
-        "parquet": ("b.parquet", "table td", "Aalborg", 10),
+        "parquet": ("b.parquet", ".blk.table .cell", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
         "db": ("c.db", ".blk.table .cell", "Tern", 10),
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
