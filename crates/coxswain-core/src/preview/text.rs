@@ -115,8 +115,6 @@ struct Scan {
     key: (String, u32),
     at: usize,
     hits: Vec<u64>,
-    /// Lines came: the last row looked through may have taken them in (a folded trace).
-    again: bool,
 }
 
 /// The most time one fetch of hits looks for them: a rare word in a log of gigabytes says so
@@ -438,7 +436,6 @@ impl TextFile {
             if !self.query.is_empty() {
                 self.bumps = self.bumps.wrapping_add(1);
                 self.grown = self.grown.wrapping_add(1);
-                self.scan.again = true;
             }
         }
         self.followed_to = known;
@@ -533,14 +530,15 @@ impl TextFile {
         }
         let n = self.count().get() as usize;
         let key = (q, self.revision().wrapping_sub(self.grown));
-        if self.scan.key != key || self.scan.at > n {
+        if self.scan.key != key {
             self.scan = Scan { key, ..Scan::default() };
         }
-        if std::mem::take(&mut self.scan.again) {
-            self.scan.at = self.scan.at.saturating_sub(1);
-            let at = self.scan.at as u64;
-            self.scan.hits.retain(|&h| h < at);
-        }
+        // The last row looked through is looked through again: it may have been a line still
+        // being written, or taken new lines in (a folded trace). Rows of the same shape are only
+        // added, so a count that dipped (a last line not ended yet) keeps what is before it.
+        self.scan.at = self.scan.at.saturating_sub(1).min(n);
+        let at = self.scan.at as u64;
+        self.scan.hits.retain(|&h| h < at);
         let until = std::time::Instant::now() + SCAN_TIME;
         while self.scan.at < n && (self.scan.hits.len() as u64) < want.end {
             if std::time::Instant::now() > until {
@@ -562,7 +560,8 @@ impl TextFile {
             self.scan.at = to;
         }
         let h = &self.scan.hits;
-        Ok(h[(want.start as usize).min(h.len())..(want.end as usize).min(h.len())].to_vec())
+        let a = (want.start as usize).min(h.len());
+        Ok(h[a..(want.end as usize).min(h.len()).max(a)].to_vec())
     }
 }
 
@@ -940,7 +939,7 @@ mod tests {
         assert_eq!(work.items() - before, 5001, "every row looked through once");
         let before = work.items();
         assert_eq!(hits(&mut h), [5000]);
-        assert_eq!(work.items(), before, "the second time, no row again");
+        assert_eq!(work.items() - before, 1, "the second time, only the last row again");
         // Following: rows come, the revision is new, and only they are looked through.
         h.event(Event::Press("follow", None), Instant::now()).unwrap();
         std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(b"boom again\nquiet\n").unwrap();

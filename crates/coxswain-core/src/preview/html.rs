@@ -31,7 +31,7 @@ const BLOCKS: &[&str] = &[
     "caption", "thead", "tbody", "tfoot", "form", "fieldset", "legend", "center",
 ];
 /// Elements whose inside is no text of the page.
-const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "noscript", "svg", "math", "iframe", "object"];
+const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "title", "noscript", "svg", "math", "iframe", "object"];
 
 /// The lines of `html`.
 pub fn lines(html: &str) -> Vec<Line> {
@@ -547,6 +547,7 @@ mod tests {
         assert_eq!(text("<html><head><title>T</title><body><p>Launch</p></body></html>"), ["Launch"]);
         assert_eq!(text("<HEAD><style>p{}</style></head><body><p>Launch</p>"), ["Launch"]);
         assert_eq!(text("<head><meta charset=utf-8><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<head><title>T</title><p>Launch</p>"), ["Launch"]);
         assert_eq!(text("<svg><p>Launch</p>"), ["Launch"]);
         // Many elements that never end, or end only far away: the page is gone through once for
         // each kind of end, so 8 times the openers cost 8 times the scan (not 64 times).
