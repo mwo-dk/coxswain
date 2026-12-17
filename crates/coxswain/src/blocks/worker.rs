@@ -20,6 +20,9 @@ const WAIT: Duration = Duration::from_millis(40);
 const SWEEP: Duration = Duration::from_secs(5);
 /// The most chunks kept for the draw that asks again: a picture's tiles twice.
 const KEPT: usize = 2 * super::MOST_TILES as usize;
+/// The most bytes they hold together: a session's tiles cannot fill the app's memory, however
+/// many revisions a busy view goes through.
+const KEPT_BYTES: usize = 64 * 1024 * 1024;
 /// The most calls out at once: keys beyond them, while the session is this far behind, are
 /// dropped rather than replayed for minutes.
 const MOST_OUT: usize = 8;
@@ -212,6 +215,10 @@ impl Worker {
         self.stopped = r.stopped;
         self.locked = r.locked;
         self.generation = r.generation;
+        if let Some(v) = &r.view {
+            // What the view no longer shows at its revision is kept no more.
+            self.chunks.retain(|(b, rev, _, _)| v.blocks.iter().any(|p| p.id == *b && p.revision == *rev));
+        }
         if r.view.is_some() {
             self.fresh = r.view;
         }
@@ -239,10 +246,7 @@ impl Worker {
     }
 
     fn cache(&mut self, block: u32, revision: u32, want: Want, c: Chunk) {
-        if self.chunks.len() >= KEPT {
-            self.chunks.pop_front();
-        }
-        self.chunks.push_back((block, revision, want, c));
+        push_capped(&mut self.chunks, (block, revision, want, c));
     }
 
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
@@ -436,4 +440,33 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             return;
         }
     }
+}
+
+/// About what a kept chunk holds, in bytes.
+fn size(c: &Chunk) -> usize {
+    c.tile.len() + 64 * (c.lines.len() + c.rows.len() + c.nodes.len() + c.hits.len() + c.marks.len())
+}
+
+/// `k` kept, the oldest dropped first while there are more than `KEPT` or they hold more than
+/// `KEPT_BYTES` (the newest is kept, whatever its size).
+fn push_capped(chunks: &mut VecDeque<(u32, u32, Want, Chunk)>, k: (u32, u32, Want, Chunk)) {
+    let mut bytes: usize = chunks.iter().map(|k| size(&k.3)).sum::<usize>() + size(&k.3);
+    while !chunks.is_empty() && (chunks.len() >= KEPT || bytes > KEPT_BYTES) {
+        if let Some(old) = chunks.pop_front() {
+            bytes -= size(&old.3);
+        }
+    }
+    chunks.push_back(k);
+}
+
+#[cfg(test)]
+#[test]
+fn tiles_kept_for_redraws_never_pass_their_bytes() {
+    let mut chunks = VecDeque::new();
+    let tile = std::sync::Arc::<[u8]>::from(vec![0u8; 20 << 20]);
+    for i in 0..50 {
+        push_capped(&mut chunks, (1, i, Want::Tile(0, i, 0), Chunk { tile: tile.clone(), ..Chunk::default() }));
+    }
+    let bytes: usize = chunks.iter().map(|k| size(&k.3)).sum();
+    assert!(bytes <= KEPT_BYTES && chunks.len() == 3, "{} chunks, {bytes} bytes", chunks.len());
 }

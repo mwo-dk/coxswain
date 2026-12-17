@@ -1,11 +1,7 @@
-//! The builders against the limits, natively (the host's own check runs in coxswain-core's
+//! The helpers against the limits, natively (the host's own check runs in coxswain-core's
 //! tests, on the sample plugin built with them).
 
 use super::*;
-
-fn cols(n: usize) -> Vec<String> {
-    (0..n).map(|i| format!("c{i}")).collect()
-}
 
 #[test]
 fn clip_cuts_at_a_character() {
@@ -15,100 +11,54 @@ fn clip_cuts_at_a_character() {
 }
 
 #[test]
-fn a_table_keeps_1000_rows_and_counts_the_rest() {
-    let mut t = TableBuilder::new(cols(2));
-    for i in 0..1500 {
-        t.push(vec![i.to_string()]);
+fn a_note_keeps_within_64_kib() {
+    let Block::Note(lines) = note(&"x\n".repeat(100_000)) else { panic!() };
+    assert_eq!(lines.len(), MAX_LIST);
+    let Block::Note(lines) = note(&"y".repeat(100_000)) else { panic!() };
+    assert_eq!(lines[0][0].text.len(), MAX_SPAN);
+}
+
+#[test]
+fn children_are_later_and_shares_add_up() {
+    let mut v = ViewBuilder::new("t");
+    let root = v.block(1, 0, split(true));
+    for id in 2..5 {
+        v.child(root, "", id, 0, note("a"));
     }
-    assert!(t.is_full());
-    let Content::Table(t) = t.finish() else {
-        panic!()
-    };
-    assert_eq!(t.rows.len(), MAX_ROWS);
-    assert_eq!(t.total, Some(1500));
-    assert!(t.rows.iter().all(|r| r.len() == 2));
+    let tabs_at = v.child(root, "", 5, 0, tabs()).unwrap();
+    v.child(tabs_at, "First", 6, 0, note("b")).unwrap();
+    assert_eq!(v.child(6, "", 7, 0, note("c")), None, "a note is no container");
+    let v = v.finish();
+    let Block::Split(s) = &v.blocks[0].block else { panic!() };
+    assert_eq!(s.children, vec![1, 2, 3, 4]);
+    assert_eq!(s.shares.iter().map(|&x| u32::from(x)).sum::<u32>(), 100);
+    let Block::Tabs(t) = &v.blocks[4].block else { panic!() };
+    assert_eq!((t.children.clone(), t.labels.clone()), (vec![5], vec!["First".to_string()]));
 }
 
 #[test]
-fn a_table_stops_at_its_size() {
-    let mut t = TableBuilder::new(cols(300));
-    let row = vec!["x".repeat(MAX_CELL + 10); 300];
-    while t.push(row.clone()) {}
-    let Content::Table(t) = t.finish_with_total(None) else {
-        panic!()
-    };
-    assert_eq!(t.columns.len(), MAX_COLUMNS);
-    let bytes: usize = t.rows.iter().flatten().map(String::len).sum::<usize>()
-        + t.columns.iter().map(String::len).sum::<usize>();
-    assert!(bytes <= MAX_TABLE);
-    assert!(t.rows.iter().flatten().all(|c| c.len() == MAX_CELL));
-    assert_eq!(t.total, None);
+fn a_row_has_one_cell_a_column() {
+    assert_eq!(row_of(&["a".into()], 3).len(), 3);
+    assert_eq!(row_of(&["a".into(), "b".into(), "c".into()], 2).len(), 2);
 }
 
 #[test]
-fn a_total_is_never_below_the_rows_kept() {
-    let mut t = TableBuilder::new(cols(1));
-    t.push(vec![]);
-    t.push(vec![]);
-    let Content::Table(t) = t.finish_with_total(Some(1)) else {
-        panic!()
-    };
-    assert_eq!(t.total, Some(2));
+fn texts_are_cut_to_their_limits() {
+    let b = button(&"i".repeat(5000), "label");
+    assert_eq!(b.id.len(), MAX_NAME);
+    let l = link("x", "y".repeat(5000));
+    assert_eq!(l.link.unwrap().len(), MAX_LINK);
+    let Block::Fields(f) = fields((0..300).map(|i| (i.to_string(), "v"))) else { panic!() };
+    assert_eq!(f.len(), MAX_LIST);
 }
 
 #[test]
-fn a_tree_keeps_its_depths_and_size() {
-    let mut t = TreeBuilder::new();
-    assert!(t.push(3, "root", ""));
-    assert!(t.push(9, "child", "x".repeat(MAX_LABEL * 2)));
-    let Content::Tree(n) = t.clone().finish() else {
-        panic!()
-    };
-    assert_eq!((n[0].depth, n[1].depth), (0, 1));
-    assert_eq!(n[1].detail.len(), MAX_LABEL);
-    let big = "x".repeat(MAX_LABEL);
-    while t.push(1, big.clone(), big.clone()) {}
-    let Content::Tree(n) = t.finish() else {
-        panic!()
-    };
-    let bytes: usize = n.iter().map(|n| n.label.len() + n.detail.len()).sum();
-    assert!(bytes <= MAX_TREE_BYTES && n.len() <= MAX_TREE_NODES);
-}
-
-#[test]
-fn a_game_checks_its_boards() {
-    let b = |s: Vec<u8>| Board {
-        files: 2,
-        ranks: 1,
-        squares: s,
-    };
-    assert!(GameBuilder::new(vec![String::new()], b(vec![0, 0])).is_err());
-    assert!(GameBuilder::new(vec!["wK".into()], b(vec![2, 0])).is_err());
-    let mut g = GameBuilder::new(vec!["wK".into()], b(vec![1, 0])).unwrap();
-    assert!(g.push("a-b", b(vec![0, 1, 0])).is_err());
-    assert!(g.push("a-b", b(vec![0, 1])).unwrap());
-    assert!(g.field("White", "A"));
-    let Content::Game(g) = g.finish() else {
-        panic!()
-    };
-    assert_eq!(g.positions.len(), g.moves.len() + 1);
-}
-
-#[test]
-fn pictures_are_checked() {
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-    png.extend_from_slice(&2u32.to_be_bytes());
-    png.extend_from_slice(&3u32.to_be_bytes());
-    assert!(picture(PictureFormat::Png, png.clone(), "a").is_ok());
-    png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
-    assert!(picture(PictureFormat::Png, png, "a").is_err());
-    assert!(picture(PictureFormat::Png, b"nope".to_vec(), "a").is_err());
-    assert!(picture(PictureFormat::Svg, vec![0xff], "a").is_err());
-    assert!(picture(PictureFormat::Svg, b"<svg/>".to_vec(), "a").is_ok());
-}
-
-#[test]
-fn a_preview_is_cut_to_its_limits() {
-    let p = preview("t".repeat(MAX_TITLE + 1), "", text("x"));
-    assert_eq!(p.title.len(), MAX_TITLE);
+fn a_split_takes_at_most_eight_and_nothing_is_left_unattached() {
+    let mut v = ViewBuilder::new("t");
+    let root = v.block(1, 0, split(true));
+    for id in 0..8 {
+        assert!(v.child(root, "", 10 + id, 0, note("a")).is_some());
+    }
+    assert_eq!(v.child(root, "", 99, 0, note("a")), None);
+    assert_eq!(v.finish().blocks.len(), 9);
 }
