@@ -14,6 +14,11 @@
 //!   bytes). Mermaid and Graphviz show their source.
 //!
 //! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`).
+//!
+//! A draw.io diagram (a `.drawio`, or one kept in a `.drawio.svg` or `.drawio.png`) is drawn by
+//! draw.io's own viewer in the desktop app (a `web` block whose entry is `drawio/`, served
+//! nothing: the app sends it the diagram, `export::drawio_xml`); the terminal app shows the
+//! diagram's XML.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -27,7 +32,7 @@ use crate::config::{Action, PreviewConfig};
 use crate::t;
 
 /// The kinds this session shows (`viewers::detect_any`).
-pub const KINDS: &[&str] = &["markdown", "mermaid", "graphviz", "asciidoc", "html", "docx", "notebook"];
+pub const KINDS: &[&str] = &["markdown", "mermaid", "graphviz", "asciidoc", "html", "docx", "notebook", "drawio"];
 
 /// The most of a text document the desktop app's viewer is served (its text was read so far).
 const MOST_TEXT_WEB: u64 = 512 * 1024;
@@ -139,6 +144,7 @@ impl Document {
             "html" => "html",
             "notebook" => "json",
             "graphviz" => "dot",
+            "drawio" => "xml",
             _ => "",
         }
     }
@@ -194,8 +200,10 @@ impl Document {
             Some(len) => {
                 let entry = out.text(self.entry.as_str());
                 let at = out.serves.len() as u32;
-                out.serves.push((0, 0..len));
-                out.block(WEB, 0, Block::Web { entry, serves: at..at + 1 })
+                if len > 0 {
+                    out.serves.push((0, 0..len));
+                }
+                out.block(WEB, 0, Block::Web { entry, serves: at..out.serves.len() as u32 })
             }
             None => {
                 let text = out.make(format_args!("{}", t!("render.too_large")));
@@ -215,8 +223,8 @@ impl Document {
         // A container comes before its children (the apps draw only later blocks as children).
         let root = out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }) as usize;
         let buttons = self.buttons(out);
-        // Mermaid and Graphviz: their source is what the terminal shows of them.
-        let tabs = (!matches!(self.kind, "mermaid" | "graphviz")).then(|| out.block(TABS, 0, Block::Tabs { labels: 0..0, children: 0..0, shown: 0 }) as usize);
+        // Mermaid, Graphviz and draw.io: their source is what the terminal shows of them.
+        let tabs = (!matches!(self.kind, "mermaid" | "graphviz" | "drawio")).then(|| out.block(TABS, 0, Block::Tabs { labels: 0..0, children: 0..0, shown: 0 }) as usize);
         let language = out.text(self.source_language());
         let drawn = tabs.map(|_| {
             let plain = out.text("");
@@ -261,10 +269,12 @@ impl Preview for Document {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let size = files.size(0)?;
         let binary_kind = matches!(kind, "docx");
+        // A draw.io diagram: the one in the file, or none (a picture of no diagram: its bytes).
+        let diagram = if kind == "drawio" { Some(crate::export::drawio_xml(&path).ok_or_else(|| Error::Failed(t!("preview.drawio_none")))?) } else { None };
         // A `.dot` that is no text is a Word template: the Office preview's (`viewers::detect`).
         // Text in UTF-8, UTF-16 by its mark or Windows-1252, as the viewers read it; a zero byte
         // elsewhere is no text (a `.dot` that is a Word template: the Office preview's).
-        if !binary_kind && crate::view::decode(&head(&files, 8192)?).is_none() {
+        if !binary_kind && diagram.is_none() && crate::view::decode(&head(&files, 8192)?).is_none() {
             return Err(Error::Failed("not text".into()));
         }
         files.work().made(1);
@@ -276,7 +286,9 @@ impl Preview for Document {
             String::new()
         };
         let (mut lines, mut source) = (vec![], None);
-        if terminal {
+        if let Some(xml) = &diagram {
+            source = terminal.then(|| Text::new(xml.clone()));
+        } else if terminal {
             let text = if binary_kind { String::new() } else { crate::view::decode(&head(&files, MOST_TERMINAL)?).unwrap_or_default() };
             lines = rendered(kind, &path, &text);
             source = (!binary_kind).then(|| Text::new(text));
@@ -292,8 +304,9 @@ impl Preview for Document {
             name,
             kind,
             terminal,
-            entry: format!("docs/index.html#{kind}"),
-            served,
+            entry: if diagram.is_some() { "drawio/index.html".into() } else { format!("docs/index.html#{kind}") },
+            // draw.io's viewer is sent the diagram by the app, and served nothing.
+            served: if diagram.is_some() { Some(0) } else { served },
             lines,
             source,
             diagrams: vec![],
@@ -442,7 +455,7 @@ mod tests {
         let d = folder("dot");
         let dot = d.join("letter.dot");
         std::fs::write(&dot, b"\xd0\xcf\x11\xe0\0\0\0\0").unwrap();
-        assert!(matches!(Host::<Session>::open(Files::path(&dot), "graphviz", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap().session(), Some(Session::Legacy(_))));
+        assert!(matches!(Host::<Session>::open(Files::path(&dot), "graphviz", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap().session(), Some(Session::Text(_))));
         // A Markdown file in UTF-16 (PowerShell's `>`) and one in Windows-1252 are text all the same.
         let md = d.join("liesmich.md");
         std::fs::write(&md, b"\xff\xfe#\0 \0\xfc\0").unwrap();

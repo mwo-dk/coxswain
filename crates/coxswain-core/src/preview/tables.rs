@@ -337,11 +337,8 @@ fn separator(path: &Path, head: &[u8]) -> u8 {
 impl Tables {
     /// Whether this session shows a file of `kind` in `app`: the formats read here, their module
     /// on.
-    pub fn reads(kind: &str, path: &Path, app: super::App) -> bool {
-        // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
-        // the `parquet` crate here does; then Parquet moves to this session there too.
-        let desktop_parquet = app == super::App::Desktop && kind == "parquet";
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
+    pub fn reads(kind: &str, path: &Path) -> bool {
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none()
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {
@@ -1388,16 +1385,16 @@ mod tests {
         assert_eq!(rows(&mut s, 1, 0..1), [["-9223372036854775808", "least"]], "the least rowid counted and read");
         assert_eq!(s.status, crate::t!("preview.sqlite_wal"), "said while the log is not checked in");
         drop(db);
-        // A file named .db that is no database is shown as before.
+        // A file named .db that is no database: its bytes.
         let p = temp("Thumbs.db");
         std::fs::write(&p, b"not a database at all").unwrap();
         let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
-        assert!(matches!(s, Session::Legacy(_)));
+        assert!(matches!(s, Session::Text(_)));
         // Coxswain's own search store keeps its own preview.
         let p = temp("search.db");
         rusqlite::Connection::open(&p).unwrap().execute_batch("CREATE TABLE files(a); CREATE TABLE text(a); CREATE TABLE chunks(a); CREATE TABLE meta(a); CREATE TABLE hashes(a); CREATE TABLE skipped(a); CREATE TABLE roots(a);").unwrap();
         let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
-        assert!(matches!(s, Session::Legacy(_)), "the store");
+        assert!(matches!(s, Session::Text(_)), "the store");
         for p in ["inch.csv", "rowid.db", "Thumbs.db", "search.db"] {
             let _ = std::fs::remove_dir_all(temp(p).parent().unwrap());
         }

@@ -634,11 +634,11 @@ mod tests {
         let mut h = open(&png, "image", terminal());
         assert!(matches!(blocks(&mut h).last().unwrap().1, Block::Bytes { file: 0, .. }));
 
-        // Not what its name says: the old preview.
+        // Not what its name says: its text.
         let not = d.join("not.mod");
         std::fs::write(&not, "MODULE Hello;\nEND Hello.\n").unwrap();
         let h = Host::<Session>::open(Files::path(&not), "tracker", desktop(), Instant::now()).unwrap();
-        assert!(matches!(h.session(), Some(Session::Legacy(_))));
+        assert!(matches!(h.session(), Some(Session::Text(_))));
         std::fs::remove_dir_all(d).unwrap();
     }
 

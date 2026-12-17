@@ -1,7 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { drawioPages, highlight, highlightOff, loadFont, readParquet } from "./renderers.js";
+  import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
@@ -157,9 +157,10 @@
   // Read so that a change of `[modules] off` shows at once (`setModulesOff` follows it).
   const kind = $derived((ui.cfg?.settings?.modules_off, moduleOff(kindAny) ? "text" : kindAny));
   /** The one door (#1325): core opens the preview session of the file shown and names its arm
-   *  (`preview_open`). `legacy` is what this file draws below, by `kind`; each part of #1325
-   *  adds the renderer of its arm. Until core answers, `legacy`. */
-  let opened = $state({ path: "", kind: "", arm: "legacy" });
+   *  (`preview_open`): `blocks` or `web`, drawn by `Blocks`; `here` when it had none for the
+   *  file (one inside an archive, read from memory, or one that cannot be read), which is drawn
+   *  below by its kind. Until core answers, none. */
+  let opened = $state({ path: "", kind: "", arm: "" });
   let bodyW = $state(0);
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
@@ -171,14 +172,14 @@
     // A preview tool's choice changed (Preview with…, Settings): the session is opened anew.
     const tools = ui.toolsChanged;
     // The session of the file shown before closed with its blocks: never draw it again.
-    if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k || untrack(() => opened.tools) !== tools) opened = { path: "", kind: "", arm: "legacy" };
+    if (untrack(() => opened.path) !== path || untrack(() => opened.kind) !== k || untrack(() => opened.tools) !== tools) opened = { path: "", kind: "", arm: "" };
     // Diff and blame are drawn here, from the file: no session while they show (its blocks
     // closed it), and a new one after.
-    if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "legacy" });
+    if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     // A GPX file's, a calendar's, an address book's, a data file's or a document's Source is
     // drawn here, from the file: no session while it shows.
-    if ((["gpx", "calendar", "contacts", "data"].includes(k) || SOURCED.includes(k)) && source) return void (opened = { path: "", kind: "", arm: "legacy" });
+    if ((["gpx", "calendar", "contacts", "data"].includes(k) || SOURCED.includes(k)) && source) return void (opened = { path: "", kind: "", arm: "" });
     // A data file inside a locked archive: opened again once its password is given.
     tries;
     const size = untrack(() => ({ width: Math.round(bodyW), height: Math.round(bodyH) }));
@@ -205,14 +206,14 @@
         }
         opened = { path, kind: k, tools, ...o };
       },
-      // No session: drawn here (`legacy`), now that the door has answered. Games in an archive
+      // No session: drawn here, now that the door has answered. Games in an archive
       // that wants a password: asked for as for any file in it; games that cannot be read as
       // they unpack (ChessBase, SCID): read from a copy.
       (err) => {
         if (paneGone || e?.path !== path || kindAny !== k) return;
         if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
         if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
-        opened = { path, kind: k, arm: "legacy" };
+        opened = { path, kind: k, arm: "here" };
       },
     ), 150);
     return () => clearTimeout(wait);
@@ -229,11 +230,16 @@
   });
   let paneGone = false;
   onDestroy(() => (paneGone = true));
-  const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "legacy");
+  const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "");
+  /** Whether the file shown has a session, drawn by `Blocks`. */
+  const session = $derived(arm === "blocks" || arm === "web");
+  /** Whether the file shown is drawn below by its kind: inside an archive, or the door had no
+   *  session for it. */
+  const here = $derived(inside || arm === "here");
   /** Whether `f`, a picture, font, tracker module or GPX file (`preview::media`), is drawn here,
    *  not in blocks: inside an archive, or once the door has said it is no session's. Read only
    *  then, so a file on the blocks is not read twice. */
-  const drawnHere = (f) => inside || (opened.path === f?.path && opened.arm === "legacy");
+  const drawnHere = (f) => inside || (opened.path === f?.path && opened.arm === "here");
   // The first time a file of a module that is off is shown as text: which module would show it
   // (asked once a module while the page is open; the core remembers it for good).
   const noticed = new Set();
@@ -336,7 +342,7 @@
     const blockSource = (k === "bom" || k === "provenance") && src;
     // A text, a log or JSON Lines on the blocks (`preview::text`) reads itself; its diff is read
     // here. Until the door has answered for it, nothing is read (it may need nothing).
-    if (!diff && !blockSource && (arm !== "legacy" || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
+    if (!diff && !blockSource && (session || (["text", "log", "jsonl"].includes(k) && opened.path !== cur.path))) return;
     // A calendar, an address book and a data file are drawn by their session (`preview::structured`):
     // their text only for Source, or read from memory inside an archive (a locked one asks here).
     if (["calendar", "contacts", "data"].includes(k) && !src && !diff && !direct) return;
@@ -420,13 +426,12 @@
       if (unpacked) failed(cur.path);
       throw err;
     });
-    if (!["font", "parquet", "drawio"].includes(k)) return;
+    if (!["font", "drawio"].includes(k)) return;
     if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
       try {
         if (k === "font") r = await read(loadFont);
-        else if (k === "parquet") r = { parquet: await read(readParquet) };
         else if (k === "drawio") {
           // The file, or the diagram inside a .drawio.svg or .drawio.png (export::drawio_xml).
           const xml = await invoke("drawio_xml", { path: cur.path });
@@ -517,7 +522,7 @@
     const cur = e;
     facts = [];
     // A local model's facts are its session's first tab: not read twice.
-    if (!cur || (cur.is_dir && kind !== "netron") || online || (kind === "model" && arm !== "legacy")) return;
+    if (!cur || (cur.is_dir && kind !== "netron") || online || (kind === "model" && session)) return;
     const timer = setTimeout(async () => {
       const f = await invoke("file_facts", { path: cur.path }).catch(() => []);
       if (e?.path === cur.path) facts = f;
@@ -584,8 +589,9 @@
 
   $effect(() => {
     if (kind !== "disk_image" || !e || opened.path !== e.path || opened.kind !== kindAny) return;
-    if (opened.arm === "legacy") sniffed = { path: e.path, kind: "text" };
-    else diskSeen.add(e.path);
+    // Not read as a disk image (its session is the text one): shown as text, as before.
+    if (opened.arm === "here" || opened.text) sniffed = { path: e.path, kind: "text" };
+    else if (opened.arm) diskSeen.add(e.path);
   });
 
   // Folder: summary and notes.
@@ -664,18 +670,6 @@
   }
 </script>
 
-{#snippet grid(rows)}
-  <div class="table-wrap">
-    <table class="sheet">
-      <tbody>
-        {#each rows.slice(0, 201) as row, i (i)}
-          <tr>{#each row as c, j (j)}{#if i === 0}<th>{c}</th>{:else}<td>{c}</td>{/if}{/each}</tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{/snippet}
-
 <!-- Page n of count, with the buttons before and after: a TIFF's pages, a comic's. -->
 {#snippet pager(n, count, go)}
   <div class="pager" role="group" aria-label={t("facts.pages")}>
@@ -713,9 +707,32 @@
       {/if}
 {/snippet}
 
-<!-- A session's sealed web view: the documents' viewer (#1357). -->
+<!-- A session's sealed web view: the documents' viewer (#1357), or draw.io's, which is sent the
+     diagram here (`drawio_xml`). -->
 {#snippet web(b, ctx)}
-  <DocsFrame id={opened.id} block={b} {ctx} title={e?.name ?? ""} />
+  {#if kind === "drawio"}
+    {#if rich?.error}<p class="more">{rich.error}</p>{:else if rich?.drawio !== undefined}
+        <!-- Export: draw.io itself makes a PNG or SVG of each page, or one PDF, next to the file. -->
+        <p class="more">
+          {t("export.export_as")}
+          {#each ["png", "svg", "pdf"] as f (f)}<button class="render" title={t(`export.op.drawio_${f}`)} onclick={() => makeExport(false, `drawio_${f}`, [e.path])}>{f.toUpperCase()}</button> {/each}
+          <kbd>{ui.cfg.actions.drawio_export?.[1] ?? ""}</kbd>
+        </p>
+        {#if rich.pages.length > 1}
+          <div class="tabs drawio-tabs" role="tablist">
+            {#each rich.pages as name, i (i)}
+              <button role="tab" aria-selected={drawioPage === i} class:on={drawioPage === i} onclick={() => showPage(i)}>{name || t("export.page", { n: i + 1 })}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if drawioError}<p class="more">{drawioError}</p>{/if}
+        <div class="drawio" data-shown={drawioShown || undefined}>
+          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
+        </div>
+    {/if}
+  {:else}
+    <DocsFrame id={opened.id} block={b} {ctx} title={e?.name ?? ""} />
+  {/if}
 {/snippet}
 
 <!-- Closes the preview, as Esc does. -->
@@ -765,13 +782,13 @@
           <button class:on={!source} onclick={() => (ui.previewSource = false)}>{t("preview.tree")}</button>
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
-        {#if arm !== "legacy"}<button class="icon-btn" title={t("bom.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
+        {#if session}<button class="icon-btn" title={t("bom.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
       {:else if !diffing && kind === "provenance"}
         <div class="modes" role="group" aria-label={t("preview.show")}>
           <button class:on={!source} onclick={() => (ui.previewSource = false)}>{t("provenance.flow")}</button>
           <button class:on={source} onclick={() => (ui.previewSource = true)}>{t("preview.source")}</button>
         </div>
-        {#if arm !== "legacy"}<button class="icon-btn" title={t("provenance.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
+        {#if session}<button class="icon-btn" title={t("provenance.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, file: kindAny })}>{"\u{f065}"}</button>{/if}
       {:else if !diffing && (geoSource || ((kind === "geo" || kind === "gpx") && isGeoText(e.name)) || kind === "scad")}
         <!-- GeoJSON, KML, GPX: the map of their shapes, or their text; a model, or its code. -->
         <div class="modes" role="group" aria-label={t("preview.show")}>
@@ -790,8 +807,9 @@
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
-      {#if arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+      <!-- Coxswain's own index or store: what it holds, not its bytes. -->
+      {#if session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
@@ -853,31 +871,6 @@
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
-      {:else if rich?.parquet}
-        <p class="more">{t("preview.parquet_summary", { rows: tn("preview.rows", rich.parquet.rows), columns: tn("preview.columns", rich.parquet.schema.length) })}</p>
-        {@render grid(rich.parquet.table)}
-        <details class="schema">
-          <summary>{t("preview.schema")}</summary>
-          {@render grid([[t("preview.column"), t("preview.type"), t("preview.repetition")], ...rich.parquet.schema])}
-        </details>
-      {:else if rich?.drawio !== undefined}
-        <!-- Export: draw.io itself makes a PNG or SVG of each page, or one PDF, next to the file. -->
-        <p class="more">
-          {t("export.export_as")}
-          {#each ["png", "svg", "pdf"] as f (f)}<button class="render" title={t(`export.op.drawio_${f}`)} onclick={() => makeExport(false, `drawio_${f}`, [e.path])}>{f.toUpperCase()}</button> {/each}
-          <kbd>{ui.cfg.actions.drawio_export?.[1] ?? ""}</kbd>
-        </p>
-        {#if rich.pages.length > 1}
-          <div class="tabs drawio-tabs" role="tablist">
-            {#each rich.pages as name, i (i)}
-              <button role="tab" aria-selected={drawioPage === i} class:on={drawioPage === i} onclick={() => showPage(i)}>{name || t("export.page", { n: i + 1 })}</button>
-            {/each}
-          </div>
-        {/if}
-        {#if drawioError}<p class="more">{drawioError}</p>{/if}
-        <div class="drawio" data-shown={drawioShown || undefined}>
-          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
-        </div>
       {:else if kind === "image"}
         <div class="media checker"><img src={src(e.path)} alt={e.name} onerror={() => direct && failed(e.path)} /></div>
       {:else if kind === "picture"}
@@ -1211,28 +1204,6 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .table-wrap {
-    overflow: auto;
-  }
-  .sheet {
-    border-collapse: collapse;
-    font-size: 0.9em;
-    font-variant-numeric: tabular-nums;
-  }
-  .sheet th,
-  .sheet td {
-    border: 1px solid var(--border-fg);
-    padding: 2px 8px;
-    white-space: nowrap;
-    max-width: 22em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-align: start;
-  }
-  .sheet th {
-    background: var(--dialog-input-bg);
-    font-weight: 600;
-  }
   .book {
     margin: 0 0 8px;
     font-size: 1.1em;
@@ -1280,9 +1251,6 @@
     background: #fff;
     border-radius: var(--r);
     padding: 8px;
-  }
-  .schema {
-    margin-top: 10px;
   }
   .checker {
     background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px;

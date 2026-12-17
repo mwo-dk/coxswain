@@ -127,6 +127,8 @@ PlantUML and Kroki's kinds have them, as tools of [Previews made by tools](tools
   with kitty's or sixel pictures where the terminal shows them), with the source a **Tab** away.
 - **Mermaid and Graphviz:** their source, highlighted; drawing them needs the desktop app's
   web view.
+- **draw.io:** the diagram's XML (for a `.drawio.svg` or `.drawio.png`, the diagram kept inside
+  it), highlighted; drawing it needs the desktop app's web view.
 
 To draw one from the command line: `dot -Tpng graph.dot -o graph.png`,
 `plantuml seq.puml`, `mmdc -i chart.mmd` (Mermaid's CLI), `d2 launch.d2 launch.svg`.
