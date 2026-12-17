@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key}: karpeta bat bezala irekitzen du; kopiatu bere orriak beste panelera.",
  "provenance.changes": "Aldaketak",
- "bom.all_kinds": "Mota guztiak",
  "bom.zoom_out": "Urrundu",
  "bom.rating": "Balorazioa",
  "bom.details": "Xehetasunak",
  "bom.pick_older": "BOM honen bertsio zaharragoa, alderatzeko",
  "provenance.back": "Itzuli jatorrira",
  "provenance.pick_earlier": "Aurreko eraikuntzaren jatorria, alderatzeko",
- "bom.all_families": "Familia guztiak",
  "bom.zoomed": "Zooma hemen",
  "provenance.open_checkout": "Ireki lan-kopia",
  "preview.picture": "Irudia",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Plugin honek web-ikuspegi bat ematen du, baina bere paketeak ez du web/ karpetarik",
  "plugin.web_too_many": "Plugin baten web/ karpetak gehienez {files} fitxategi ditu, guztira {size}, lau karpeta sakon",
  "plugins.no_pick_here": "Pluginak beste fitxategi bat eskatzen du, eta oraingoz terminal-aplikazioak bakarrik eman diezaioke",
- "plugins.web_not_here": "Plugin honek bere web-orria bakarrik erakusten du, eta Coxswainek oraindik ez die pluginei ematen sistema honetan"
+ "plugins.web_not_here": "Plugin honek bere web-orria bakarrik erakusten du, eta Coxswainek oraindik ez die pluginei ematen sistema honetan",
+ "bom.more": {
+  "one": "{n} gehiago",
+  "other": "{n} gehiago"
+ }
 }

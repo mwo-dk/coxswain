@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} l’ouvre comme un dossier : copiez-en les pages vers l’autre panneau.",
  "provenance.changes": "Changements",
- "bom.all_kinds": "Tous les types",
  "bom.zoom_out": "Dézoomer",
  "bom.rating": "Évaluation",
  "bom.details": "Détails",
  "bom.pick_older": "L'ancienne version de ce BOM à comparer",
  "provenance.back": "Retour à la provenance",
  "provenance.pick_earlier": "La provenance de la compilation précédente à comparer",
- "bom.all_families": "Toutes les familles",
  "bom.zoomed": "Zoom sur",
  "provenance.open_checkout": "Ouvrir la copie de travail",
  "preview.picture": "Image",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Ce module donne une vue web, mais son paquet n’a pas de dossier web/",
  "plugin.web_too_many": "Le dossier web/ d’un module contient au plus {files} fichiers, {size} en tout, sur quatre niveaux",
  "plugins.no_pick_here": "Le module demande un autre fichier, que seule l’application de terminal peut lui donner pour l’instant",
- "plugins.web_not_here": "Ce module ne montre que sa propre page web, que Coxswain ne donne pas encore aux modules sur ce système"
+ "plugins.web_not_here": "Ce module ne montre que sa propre page web, que Coxswain ne donne pas encore aux modules sur ce système",
+ "bom.more": {
+  "many": "{n} de plus",
+  "one": "{n} de plus",
+  "other": "{n} de plus"
+ }
 }

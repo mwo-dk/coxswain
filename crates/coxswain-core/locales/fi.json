@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} avaa sen kuin kansion: kopioi sen sivut toiseen paneeliin.",
  "provenance.changes": "Muutokset",
- "bom.all_kinds": "Kaikki lajit",
  "bom.zoom_out": "Loitonna",
  "bom.rating": "Arvio",
  "bom.details": "Tiedot",
  "bom.pick_older": "Tämän BOMin vanhempi versio vertailtavaksi",
  "provenance.back": "Takaisin alkuperätietoon",
  "provenance.pick_earlier": "Aiemman koonnin alkuperätieto vertailtavaksi",
- "bom.all_families": "Kaikki perheet",
  "bom.zoomed": "Lähennetty kohteeseen",
  "provenance.open_checkout": "Avaa työkopio",
  "preview.picture": "Kuva",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Tämä laajennus antaa verkkonäkymän, mutta sen paketissa ei ole web/-kansiota",
  "plugin.web_too_many": "Laajennuksen web/-kansiossa on enintään {files} tiedostoa, yhteensä {size}, neljä kansiota syvä",
  "plugins.no_pick_here": "Laajennus pyytää toista tiedostoa, jonka toistaiseksi vain päätesovellus voi antaa",
- "plugins.web_not_here": "Tämä laajennus näyttää vain oman verkkosivunsa, jota Coxswain ei vielä anna laajennuksille tässä järjestelmässä"
+ "plugins.web_not_here": "Tämä laajennus näyttää vain oman verkkosivunsa, jota Coxswain ei vielä anna laajennuksille tässä järjestelmässä",
+ "bom.more": {
+  "one": "{n} lisää",
+  "other": "{n} lisää"
+ }
 }

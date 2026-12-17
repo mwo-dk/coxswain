@@ -5538,14 +5538,12 @@
  },
  "preview.comic_open": "{key} 可像文件夹一样打开它：把页面复制到另一个面板。",
  "provenance.changes": "更改",
- "bom.all_kinds": "所有类型",
  "bom.zoom_out": "缩小",
  "bom.rating": "评级",
  "bom.details": "详细信息",
  "bom.pick_older": "要比较的此 BOM 的旧版本",
  "provenance.back": "返回来源证明",
  "provenance.pick_earlier": "要比较的先前构建的来源证明",
- "bom.all_families": "所有系列",
  "bom.zoomed": "已放大到",
  "provenance.open_checkout": "打开工作副本",
  "preview.picture": "图片",
@@ -5605,5 +5603,8 @@
  "plugin.web_missing": "此插件提供网页视图，但其软件包没有 web/ 文件夹",
  "plugin.web_too_many": "插件的 web/ 文件夹最多包含 {files} 个文件，共 {size}，深四层文件夹",
  "plugins.no_pick_here": "插件要求另一个文件，目前只有终端应用能提供",
- "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页"
+ "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
+ "bom.more": {
+  "other": "还有 {n} 个"
+ }
 }

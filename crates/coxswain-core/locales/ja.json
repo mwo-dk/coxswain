@@ -5527,14 +5527,12 @@
  },
  "preview.comic_open": "{key} でフォルダーのように開きます。ページをコピーして反対パネルに取り出せます。",
  "provenance.changes": "変更",
- "bom.all_kinds": "すべての種類",
  "bom.zoom_out": "縮小",
  "bom.rating": "評価",
  "bom.details": "詳細",
  "bom.pick_older": "比較するこの BOM の古いバージョン",
  "provenance.back": "来歴に戻る",
  "provenance.pick_earlier": "比較する以前のビルドの来歴",
- "bom.all_families": "すべてのファミリー",
  "bom.zoomed": "拡大先",
  "provenance.open_checkout": "作業コピーを開く",
  "preview.picture": "画像",
@@ -5594,5 +5592,8 @@
  "plugin.web_missing": "このプラグインは Web ビューを提供しますが、パッケージに web/ フォルダーがありません",
  "plugin.web_too_many": "プラグインの web/ フォルダーに入れられるのは {files} ファイル、合計 {size}、深さ 4 フォルダーまでです",
  "plugins.no_pick_here": "プラグインが別のファイルを求めていますが、今のところ渡せるのは端末アプリだけです",
- "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません"
+ "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません",
+ "bom.more": {
+  "other": "他 {n} 件"
+ }
 }

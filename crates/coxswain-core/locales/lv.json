@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} atver to kā mapi: kopējiet tā lappuses uz otru paneli.",
  "provenance.changes": "Izmaiņas",
- "bom.all_kinds": "Visi veidi",
  "bom.zoom_out": "Tālināt",
  "bom.rating": "Vērtējums",
  "bom.details": "Sīkāka informācija",
  "bom.pick_older": "Šī BOM vecākā versija salīdzināšanai",
  "provenance.back": "Atpakaļ uz izcelsmi",
  "provenance.pick_earlier": "Iepriekšējā būvējuma izcelsme salīdzināšanai",
- "bom.all_families": "Visas saimes",
  "bom.zoomed": "Pietuvināts",
  "provenance.open_checkout": "Atvērt darba kopiju",
  "preview.picture": "Attēls",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Šis spraudnis dod tīmekļa skatu, bet tā pakotnē nav mapes web/",
  "plugin.web_too_many": "Spraudņa mapē web/ ir ne vairāk kā {files} faili, kopā {size}, četras mapes dziļumā",
  "plugins.no_pick_here": "Spraudnis prasa vēl vienu failu, ko pagaidām var dot tikai termināļa lietotne",
- "plugins.web_not_here": "Šis spraudnis rāda tikai savu tīmekļa lapu, ko Coxswain šajā sistēmā spraudņiem vēl nedod"
+ "plugins.web_not_here": "Šis spraudnis rāda tikai savu tīmekļa lapu, ko Coxswain šajā sistēmā spraudņiem vēl nedod",
+ "bom.more": {
+  "one": "vēl {n}",
+  "other": "vēl {n}",
+  "zero": "vēl {n}"
+ }
 }

@@ -5716,14 +5716,12 @@
  },
  "preview.comic_open": "{key} ho otevře jako složku: zkopírujte jeho stránky do druhého panelu.",
  "provenance.changes": "Změny",
- "bom.all_kinds": "Všechny druhy",
  "bom.zoom_out": "Oddálit",
  "bom.rating": "Hodnocení",
  "bom.details": "Podrobnosti",
  "bom.pick_older": "Starší verze tohoto BOM k porovnání",
  "provenance.back": "Zpět na původ",
  "provenance.pick_earlier": "Původ dřívějšího sestavení k porovnání",
- "bom.all_families": "Všechny rodiny",
  "bom.zoomed": "Přiblíženo na",
  "provenance.open_checkout": "Otevřít pracovní kopii",
  "preview.picture": "Obrázek",
@@ -5783,5 +5781,10 @@
  "plugin.web_missing": "Tento modul dává webové zobrazení, ale jeho balíček nemá složku web/",
  "plugin.web_too_many": "Složka web/ modulu obsahuje nejvýš {files} souborů, celkem {size}, do hloubky čtyř složek",
  "plugins.no_pick_here": "Modul žádá o další soubor, který mu zatím umí dát jen aplikace pro terminál",
- "plugins.web_not_here": "Tento modul ukazuje jen vlastní webovou stránku, kterou Coxswain modulům v tomto systému zatím nedává"
+ "plugins.web_not_here": "Tento modul ukazuje jen vlastní webovou stránku, kterou Coxswain modulům v tomto systému zatím nedává",
+ "bom.more": {
+  "few": "{n} další",
+  "one": "{n} další",
+  "other": "{n} dalších"
+ }
 }

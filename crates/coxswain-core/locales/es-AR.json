@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} la abre como una carpeta: copiá sus páginas al otro panel.",
  "provenance.changes": "Cambios",
- "bom.all_kinds": "Todos los tipos",
  "bom.zoom_out": "Alejar",
  "bom.rating": "Calificación",
  "bom.details": "Detalles",
  "bom.pick_older": "La versión anterior de este BOM con la que comparar",
  "provenance.back": "Volver a la procedencia",
  "provenance.pick_earlier": "La procedencia de la compilación anterior con la que comparar",
- "bom.all_families": "Todas las familias",
  "bom.zoomed": "Ampliado en",
  "provenance.open_checkout": "Abrir la copia de trabajo",
  "preview.picture": "Imagen",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Este complemento da una vista web, pero su paquete no tiene carpeta web/",
  "plugin.web_too_many": "La carpeta web/ de un complemento tiene como mucho {files} archivos, {size} en total, cuatro carpetas de profundidad",
  "plugins.no_pick_here": "El complemento pide otro archivo, que por ahora solo la aplicación de terminal puede darle",
- "plugins.web_not_here": "Este complemento solo muestra su propia página web, que Coxswain todavía no da a los complementos en este sistema"
+ "plugins.web_not_here": "Este complemento solo muestra su propia página web, que Coxswain todavía no da a los complementos en este sistema",
+ "bom.more": {
+  "many": "{n} más",
+  "one": "{n} más",
+  "other": "{n} más"
+ }
 }

@@ -5613,14 +5613,12 @@
  },
  "preview.comic_open": "{key} آن را مثل پوشه باز می‌کند: صفحه‌هایش را به پنل دیگر کپی کنید.",
  "provenance.changes": "تغییرات",
- "bom.all_kinds": "همه‌ی انواع",
  "bom.zoom_out": "کوچک‌نمایی",
  "bom.rating": "رتبه",
  "bom.details": "جزئیات",
  "bom.pick_older": "نسخه‌ی قدیمی‌تر این BOM برای مقایسه",
  "provenance.back": "بازگشت به منشأ",
  "provenance.pick_earlier": "منشأ ساخت قبلی برای مقایسه",
- "bom.all_families": "همه‌ی خانواده‌ها",
  "bom.zoomed": "بزرگ‌نمایی روی",
  "provenance.open_checkout": "باز کردن نسخه‌ی کاری",
  "preview.picture": "تصویر",
@@ -5680,5 +5678,9 @@
  "plugin.web_missing": "این افزونه نمای وب می‌دهد، اما بستهٔ آن پوشهٔ web/ ندارد",
  "plugin.web_too_many": "پوشهٔ web/ یک افزونه حداکثر {files} پرونده دارد، روی هم {size}، تا چهار پوشه عمق",
  "plugins.no_pick_here": "افزونه پروندهٔ دیگری می‌خواهد که فعلاً فقط برنامهٔ پایانه می‌تواند به آن بدهد",
- "plugins.web_not_here": "این افزونه فقط صفحهٔ وب خودش را نشان می‌دهد که Coxswain هنوز در این سامانه به افزونه‌ها نمی‌دهد"
+ "plugins.web_not_here": "این افزونه فقط صفحهٔ وب خودش را نشان می‌دهد که Coxswain هنوز در این سامانه به افزونه‌ها نمی‌دهد",
+ "bom.more": {
+  "one": "{n} مورد دیگر",
+  "other": "{n} مورد دیگر"
+ }
 }

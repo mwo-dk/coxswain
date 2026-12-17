@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} atveria jį kaip aplanką: nukopijuokite jo puslapius į kitą sritį.",
  "provenance.changes": "Pakeitimai",
- "bom.all_kinds": "Visos rūšys",
  "bom.zoom_out": "Tolinti",
  "bom.rating": "Įvertinimas",
  "bom.details": "Išsami informacija",
  "bom.pick_older": "Senesnė šio BOM versija palyginimui",
  "provenance.back": "Atgal į kilmę",
  "provenance.pick_earlier": "Ankstesnio surinkimo kilmė palyginimui",
- "bom.all_families": "Visos šeimos",
  "bom.zoomed": "Priartinta prie",
  "provenance.open_checkout": "Atverti darbinę kopiją",
  "preview.picture": "Paveikslas",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Šis papildinys pateikia žiniatinklio rodinį, bet jo pakete nėra aplanko web/",
  "plugin.web_too_many": "Papildinio aplanke web/ yra ne daugiau kaip {files} failų, iš viso {size}, keturių aplankų gylio",
  "plugins.no_pick_here": "Papildinys prašo dar vieno failo, kurį kol kas gali duoti tik terminalo programa",
- "plugins.web_not_here": "Šis papildinys rodo tik savo tinklalapį, kurio Coxswain šioje sistemoje papildiniams dar neduoda"
+ "plugins.web_not_here": "Šis papildinys rodo tik savo tinklalapį, kurio Coxswain šioje sistemoje papildiniams dar neduoda",
+ "bom.more": {
+  "few": "dar {n}",
+  "one": "dar {n}",
+  "other": "dar {n}"
+ }
 }

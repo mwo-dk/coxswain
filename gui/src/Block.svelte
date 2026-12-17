@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -405,7 +405,7 @@
     }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act.step) step(act.step);
-    else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
+    else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
     // A board that steps has no cursor: Enter picks the position shown (`item` 0).
     else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
@@ -498,7 +498,19 @@
     el.focus();
   }
   const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b?.type) || (b?.type === "picture" && b?.regions.length > 0));
-  const shownTab = $derived(tab >= 0 && tab < (b?.children?.length ?? 0) ? tab : (b?.shown ?? 0));
+  // Tabs with the same labels open where the user last chose, in any file, unless the view shows
+  // another than its first (Tree or Sunburst sticks, as the views had it).
+  const tabsKey = $derived(b?.type === "tabs" ? b.labels.join("\u0001") : "");
+  const shownTab = $derived.by(() => {
+    const n = b?.children?.length ?? 0;
+    if (tab >= 0 && tab < n) return tab;
+    const was = (b?.shown ?? 0) === 0 ? chosenTabs.get(tabsKey) : undefined;
+    return was !== undefined && was < n ? was : (b?.shown ?? 0);
+  });
+  function chooseTab(i) {
+    tab = i;
+    chosenTabs.set(tabsKey, i);
+  }
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);
   const gy = $derived(b?.column_labels?.length ? 1 : 0);
@@ -760,7 +772,7 @@
       {:else}<p class="more">{b.alt}</p>{/if}
     {:else if b.type === "tabs"}
       <div class="tabs" role="tablist">
-        {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => (tab = i)}>{l}</button>{/each}
+        {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => chooseTab(i)}>{l}</button>{/each}
       </div>
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}

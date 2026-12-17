@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} opent hem als een map: kopieer de pagina's eruit naar het andere paneel.",
  "provenance.changes": "Wijzigingen",
- "bom.all_kinds": "Alle soorten",
  "bom.zoom_out": "Uitzoomen",
  "bom.rating": "Beoordeling",
  "bom.details": "Details",
  "bom.pick_older": "De oudere versie van deze BOM om mee te vergelijken",
  "provenance.back": "Terug naar de herkomst",
  "provenance.pick_earlier": "De herkomst van de eerdere build om mee te vergelijken",
- "bom.all_families": "Alle families",
  "bom.zoomed": "Ingezoomd op",
  "provenance.open_checkout": "De werkkopie openen",
  "preview.picture": "Afbeelding",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Deze plug-in geeft een webweergave, maar het pakket heeft geen map web/",
  "plugin.web_too_many": "De map web/ van een plug-in bevat hoogstens {files} bestanden, {size} in totaal, vier mappen diep",
  "plugins.no_pick_here": "De plug-in vraagt om nog een bestand, dat voorlopig alleen de terminal-app kan geven",
- "plugins.web_not_here": "Deze plug-in toont alleen zijn eigen webpagina, die Coxswain plug-ins op dit systeem nog niet geeft"
+ "plugins.web_not_here": "Deze plug-in toont alleen zijn eigen webpagina, die Coxswain plug-ins op dit systeem nog niet geeft",
+ "bom.more": {
+  "one": "nog {n}",
+  "other": "nog {n}"
+ }
 }

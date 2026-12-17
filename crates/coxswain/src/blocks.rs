@@ -14,6 +14,23 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+thread_local! {
+    /// The tab last chosen in tabs with these labels, for this run: the next file's tabs open
+    /// there (Tree or Sunburst sticks, as the views had it).
+    static CHOSEN_TABS: std::cell::RefCell<HashMap<String, u32>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// What tabs with `labels` are known by in [`CHOSEN_TABS`].
+fn tabs_key(view: &View, labels: &Range<u32>) -> String {
+    view.texts(labels).join("\u{1}")
+}
+
+/// The tab shown: the one chosen in this view, else the one last chosen in tabs like these
+/// when the view shows its first, else the view's.
+fn tab_shown(chosen: Option<u32>, shown: u32, key: &str) -> u32 {
+    chosen.or_else(|| if shown == 0 { CHOSEN_TABS.with_borrow(|c| c.get(key).copied()) } else { None }).unwrap_or(shown)
+}
+
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
     self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
@@ -1566,13 +1583,16 @@ impl Viewer {
             }
             B::Tabs { labels, children, shown } => {
                 let n = view.texts(labels).len().min(part(&view.children, children).len()) as u32;
+                let key = tabs_key(&view, labels);
                 let s = self.state(id, rev);
-                let at = s.tab.unwrap_or(*shown).min(n.saturating_sub(1));
-                match code {
-                    KeyCode::Left if n > 0 => s.tab = Some((at + n - 1) % n),
-                    KeyCode::Right if n > 0 => s.tab = Some((at + 1) % n),
-                    _ => {}
-                }
+                let at = tab_shown(s.tab, *shown, &key).min(n.saturating_sub(1));
+                let to = match code {
+                    KeyCode::Left if n > 0 => (at + n - 1) % n,
+                    KeyCode::Right if n > 0 => (at + 1) % n,
+                    _ => return,
+                };
+                s.tab = Some(to);
+                CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
             }
             _ => {}
         }
@@ -1908,7 +1928,7 @@ impl Viewer {
                 let names = view.texts(labels);
                 let kids = part(&view.children, children);
                 let n = names.len().min(kids.len()) as u32;
-                let at = self.state(id, rev).tab.unwrap_or(*shown).min(n.saturating_sub(1));
+                let at = tab_shown(self.state(id, rev).tab, *shown, &tabs_key(view, labels)).min(n.saturating_sub(1));
                 let mut x = area.x;
                 for (i, name) in names.iter().take(n as usize).enumerate() {
                     let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };

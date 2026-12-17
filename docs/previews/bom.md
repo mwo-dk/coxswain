@@ -31,9 +31,12 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
 - **The rating buttons**, one per rating the BOM has, each with its count (*Disallowed 3*), keep
   only what has the ratings that are on (a ✓ before the label). Their keys are **1** to **7**:
   broken, disallowed, deprecated, unknown, acceptable, quantum-safe, not rated.
-- **The filter buttons:** **k** steps through the kinds (algorithms, certificates, protocols,
-  keys, components), **y** through the families (signature, asymmetric, key exchange,
-  symmetric, hash, MAC), **f** asks for a search over names, OIDs and source paths, **h**
+- **The kind and family buttons**, one per kind (algorithms, certificates, protocols, keys,
+  components) and per family (signature, asymmetric, key exchange, symmetric, hash, MAC) the
+  BOM has, each with its count (*Certificates 4*), keep only what is of the kinds and families
+  that are on (a ✓ before the label); turn on as many as you like. **Tab** to their row, then
+  the arrows and **Enter**, or a click.
+- **The filter buttons:** **f** asks for a search over names, OIDs and source paths, **h**
   switches between **Dim** (grey out what does not match and keep the tree) and **Hide** (only
   the matches and what they sit in), **0** clears them all. **c** compares with an older version
   ([Comparing two scans](#comparing-two-scans)); **z** zooms the sunburst out.
@@ -41,7 +44,8 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
   **dependencies** (components and what they contain, depend on and provide), by **source
   files** (the best view of scanner output, which has no components) or by **kind**. ← and →
   (or a click) change it.
-- **Tree** and **Sunburst** are two tabs; ← and → on the tabs (or a click) switch them.
+- **Tree** and **Sunburst** are two tabs; ← and → on the tabs (or a click) switch them, and the
+  next BOM you open shows the one you chose.
   - **The tree** opens at its first two levels (only the first when that would make a long
     list). → opens a row, ← closes it or goes to its parent; each row has its rating's dot and
     word and the file it is first found in. Chains of folders with a single child are folded
@@ -53,12 +57,14 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
     an arc's width in proportion to the assets under it. The arrows step through the arcs, ring
     by ring (the desktop app shows each one's name, rating and number of assets as you point at
     it); **Enter** or a click picks one, shows its details, zooms into it and opens the tree to
-    it. **z** (*Zoom out*)
+    it. Arcs too thin to see are merged into one, *12 more*; picking it zooms into what they sit
+    in. **z** (*Zoom out*)
     goes back out one ring, and *Zoomed into* above the picture goes back to any ring between it
     and the root. Filters apply here too: what does not match is faint.
 - **Details** says why the row under the cursor has its rating (*RSA (2048-bit key): Acceptable*, with
   the rule's source), what the catalogue advises for anything that is not green, and every place
-  the asset is found (with the API call, when the scanner recorded it). The application's
+  the asset is found (with the API call, when the scanner recorded it); each place next to the
+  BOM is a link (**Enter** on its line, or a click) that shows that file in the panel. The application's
   details also say which profile rates it and list the file's problems. Above them, **Show the
   file** (**v**) shows the file the asset is found in, in the panel, and a button for each asset a
   reason names (*→ DSA*) picks that asset and opens the tree to it. **As in the file** shows the
@@ -189,7 +195,9 @@ folder (`../`) are never followed.
 
 Put the cursor on the row and press **Enter**, or **Show the file** (**v**): the panel (in the
 desktop app the other pane, so the BOM stays) shows the file with the cursor on it, and the
-terminal app's view closes. The button is there only when the file is next to the BOM.
+terminal app's view closes. The button is there only when the file is next to the BOM. An
+asset found in several files lists each under *Found in* in the details: **Enter** on that line
+(a click in the desktop app) shows that file instead.
 
 #### The compare lists an asset as removed and added again. Why not as changed?
 

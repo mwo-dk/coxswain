@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} åpner den som en mappe: kopier sidene ut til det andre panelet.",
  "provenance.changes": "Endringer",
- "bom.all_kinds": "Alle typer",
  "bom.zoom_out": "Zoom ut",
  "bom.rating": "Vurdering",
  "bom.details": "Detaljer",
  "bom.pick_older": "Den eldre versjonen av denne BOM-en å sammenligne med",
  "provenance.back": "Tilbake til opphavet",
  "provenance.pick_earlier": "Opphavet til det tidligere bygget å sammenligne med",
- "bom.all_families": "Alle familier",
  "bom.zoomed": "Zoomet inn på",
  "provenance.open_checkout": "Åpne arbeidskopien",
  "preview.picture": "Bilde",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Dette programtillegget gir en nettvisning, men pakken har ingen web/-mappe",
  "plugin.web_too_many": "Et programtilleggs web/-mappe har høyst {files} filer, {size} i alt, fire mapper dypt",
  "plugins.no_pick_here": "Programtillegget ber om enda en fil, som foreløpig bare terminalappen kan gi det",
- "plugins.web_not_here": "Dette programtillegget viser bare sin egen nettside, som Coxswain ennå ikke gir programtillegg på dette systemet"
+ "plugins.web_not_here": "Dette programtillegget viser bare sin egen nettside, som Coxswain ennå ikke gir programtillegg på dette systemet",
+ "bom.more": {
+  "one": "{n} til",
+  "other": "{n} til"
+ }
 }

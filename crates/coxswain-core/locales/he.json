@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} פותח אותו כמו תיקייה: העתיקו את העמודים שלו ללוח השני.",
  "provenance.changes": "שינויים",
- "bom.all_kinds": "כל הסוגים",
  "bom.zoom_out": "התרחקות",
  "bom.rating": "דירוג",
  "bom.details": "פרטים",
  "bom.pick_older": "הגרסה הקודמת של BOM זה להשוואה",
  "provenance.back": "חזרה למוצא",
  "provenance.pick_earlier": "המוצא של הבנייה הקודמת להשוואה",
- "bom.all_families": "כל המשפחות",
  "bom.zoomed": "מוגדל אל",
  "provenance.open_checkout": "פתיחת עותק העבודה",
  "preview.picture": "תמונה",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "תוסף זה נותן תצוגת אינטרנט, אך בחבילה שלו אין תיקייה web/",
  "plugin.web_too_many": "תיקיית web/ של תוסף מכילה לכל היותר {files} קבצים, {size} בסך הכול, בעומק ארבע תיקיות",
  "plugins.no_pick_here": "התוסף מבקש קובץ נוסף, שבינתיים רק אפליקציית המסוף יכולה לתת לו",
- "plugins.web_not_here": "תוסף זה מציג רק את דף האינטרנט שלו, ש־Coxswain עדיין אינו נותן לתוספים במערכת זו"
+ "plugins.web_not_here": "תוסף זה מציג רק את דף האינטרנט שלו, ש־Coxswain עדיין אינו נותן לתוספים במערכת זו",
+ "bom.more": {
+  "one": "עוד אחד",
+  "other": "עוד {n}",
+  "two": "עוד {n}"
+ }
 }

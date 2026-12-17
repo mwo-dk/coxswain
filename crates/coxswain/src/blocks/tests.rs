@@ -646,6 +646,10 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
+    // The next file's tabs with the same labels open where the user left them (#1445).
+    let mut v = viewer("mime", Files::default());
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Go docs") && !s.contains("Launch countdown"), "{s}");
 }
 
 #[test]

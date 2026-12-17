@@ -51,7 +51,7 @@ with `--features plugins`.
 | Board | Squares or points with their labels; chess pieces as figurines, draughts as `⛀` `⛂`; a board of points that is no xiangqi board as a Go board (lines, star points `╋`, stones `●`); any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
 | Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
 | Choice | Its label and every option, the chosen one marked |
-| Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch |
+| Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch (a click in the desktop app). The next file's tabs with the same names open on the one you chose last (a BOM's *Tree* or *Sunburst*), until you close the app |
 | Sound, video, PDF, font | What it is, its kind and size: the desktop app plays or shows it |
 | Web view | *Desktop app only* |
 
