@@ -121,7 +121,7 @@
         {#if s.glyphs === "ascii"}
           <p>{t("guide.icons_plain_now")} <button onclick={() => save({ glyphs: "nerd" })}>{t("guide.icons_nerd")}</button></p>
         {:else}
-          <p><span class="glyph">{"\u{f07b} \u{f15b}"}</span> {nerd ? t("guide.icons_found") : t("guide.icons_embedded")} <button onclick={() => save({ glyphs: "ascii" })}>{t("guide.icons_plain")}</button></p>
+          <p><span class="glyph">{"\u{f07b} \u{f15b}"}</span> {nerd ? t("guide.icons_found") : nerd === false ? t("guide.icons_embedded") : ""} <button onclick={() => save({ glyphs: "ascii" })}>{t("guide.icons_plain")}</button></p>
         {/if}
       </div>
     {:else if kind === 5}

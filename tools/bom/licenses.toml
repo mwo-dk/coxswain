@@ -67,10 +67,10 @@ file = "tools/bom/licenses/CC0-1.0.txt"
 
 [[bundled]]
 name = "Symbols Nerd Font Mono"
-what = "gui/public/vendor/nerd-font/SymbolsNerdFontMono-Regular.ttf: the desktop app's icon font fallback, so file and git icons show with no Nerd Font installed. Nerd Fonts v3.5.1, NerdFontsSymbolsOnly.zip (SHA-256 fdca3682534f6f65e1ccb2345b0362ccf67d9b8eca7c8025330946e93e2473bc, as in the release's SHA-256.txt), the file unmodified (SHA-256 fe471e538392f51910faab985fa8e192a39dd3426125edd15b71b3680df0e749, checked by gui/src/nerd-font.test.js). The patcher and the font are MIT; the icon sets in it keep their licences: Codicons and Font Awesome (CC-BY-4.0), Material Design icons (Apache-2.0), Pomicons and Weather Icons (OFL-1.1), and Devicons, Octicons, Seti, Powerline and others (MIT); the list is in gui/public/vendor/nerd-font/README.md."
-license = "MIT AND CC-BY-4.0 AND Apache-2.0 AND OFL-1.1"
+what = "gui/public/vendor/nerd-font/SymbolsNerdFontMono-Regular.ttf: the desktop app's icon font fallback, so file and git icons show with no Nerd Font installed. Nerd Fonts v3.5.1, NerdFontsSymbolsOnly.zip (SHA-256 fdca3682534f6f65e1ccb2345b0362ccf67d9b8eca7c8025330946e93e2473bc, as in the release's SHA-256.txt), the file unmodified (SHA-256 fe471e538392f51910faab985fa8e192a39dd3426125edd15b71b3680df0e749, checked by gui/src/nerd-font.test.js). Nerd Fonts' patched fonts are OFL-1.1 and its code MIT; the icon sets in it keep their licences: Codicons and Font Awesome (CC-BY-4.0), Material Design icons (Apache-2.0), Pomicons and Weather Icons (OFL-1.1), Font Logos (Unlicense), and Devicons, Octicons, Seti, Powerline and others (MIT); tools/bom/licenses/nerd-font.md has them, the list is also in gui/public/vendor/nerd-font/README.md."
+license = "OFL-1.1 AND MIT AND CC-BY-4.0 AND Apache-2.0 AND Unlicense"
 source = "https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1"
-file = "gui/public/vendor/nerd-font/LICENSE"
+file = "tools/bom/licenses/nerd-font.md"
 
 [[bundled]]
 name = "Graphviz"

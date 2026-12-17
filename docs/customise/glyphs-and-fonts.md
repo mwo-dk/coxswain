@@ -3,8 +3,8 @@
 # Glyphs and fonts
 
 Coxswain marks files, folders and git states with small symbols, *glyphs*, from a Nerd Font: a
-folder icon, a pencil for a modified file, a branch symbol before the branch name. Without a Nerd Font they show as
-empty boxes, so you can switch to plain characters or set your own. In the desktop app you also
+folder icon, a pencil for a modified file, a branch symbol before the branch name. In a terminal without a Nerd Font they show as
+empty boxes, so you can switch to plain characters or set your own; the desktop app brings its own symbol font. In the desktop app you also
 choose the interface font, the monospaced font, the icon font and the text size.
 
 ![The terminal app in Classic blue (NC) with glyphs = "ascii" in ~/projects/rocket: no file icons, folders marked with /, git marks ~ ? and . in the left column, and the git line reading git: master ^1 +1 ~1 ?2 $1](../screenshots/customise-glyphs.png)
@@ -28,8 +28,10 @@ choose the interface font, the monospaced font, the icon font and the text size.
 | On the first start | The [first-run guide](../panels/first-run.md)'s *Looks* step looks for a Nerd Font. Found: *A Nerd Font is installed: files and folders show their icons.* Not found: *No Nerd Font is installed: the icons are drawn with the symbol font that comes with Coxswain.* A **Use plain characters** button sits beside either line | The same step shows a folder and a file glyph: *A folder and a file? If you see boxes or question marks, use plain characters.* **Space** switches; the install line, where there is one, is a row of its own that **Space** copies |
 | Needs for Nerd Font | Nothing: a Nerd Font installed and named in *Icon font* comes first, and the symbol font that comes with the app ([below](#the-symbol-font-that-comes-with-the-desktop-app)) draws what it lacks | A Nerd Font as the terminal's own font |
 
-**The first start in the terminal app.** The terminal draws in its own font, which Coxswain cannot
-see. When `config.toml` has no `glyphs` line, the status line asks once, when the guide is closed:
+**The terminal app asks once.** The terminal draws in its own font, which Coxswain cannot
+see. On a start where `config.toml` has no `glyphs` line (a new install, and once after an update
+to the version that brings this, for everyone who never chose), the status line asks, once the
+guide is closed or when there is none:
 *Icons: do you see a folder and a file (   )? If boxes show, choose plain characters in Settings
 (F12) → Looks → Icons and git glyphs, or install a Nerd Font and set it as the terminal's font.*
 Where Coxswain knows a package for a Nerd Font, the install line follows, for you to copy and run
@@ -40,9 +42,10 @@ Where Coxswain knows a package for a Nerd Font, the install line follows, for yo
 The desktop app carries *Symbols Nerd Font Mono* (Nerd Fonts v3.5.1, 2.6 MB, unmodified) and
 draws file icons and git glyphs with it when no font in *Icon font* has them, so a machine with no
 Nerd Font shows icons, not boxes. A font you list in *Icon font* still comes first. Its licence is
-the Nerd Fonts project's MIT licence; the icon sets inside it keep their own (Font Awesome and
-Codicons CC BY 4.0, Material Design icons Apache-2.0, Weather Icons and Pomicons OFL 1.1, the rest
-MIT), all in the [notices](../reference/bills-of-materials.md).
+the Nerd Fonts project's (OFL 1.1 for the patched fonts, MIT for its code); the icon sets inside it
+keep their own (Font Awesome and Codicons CC BY 4.0, Material Design icons Apache-2.0, Weather
+Icons and Pomicons OFL 1.1, Font Logos the Unlicense, the rest MIT), all in the
+[notices](../reference/bills-of-materials.md).
 
 **Fonts and size (desktop app):**
 
@@ -158,9 +161,9 @@ replaces the file icons with `/` for folders and `@` for links (both apps). `gly
 
 The terminal's font is not a Nerd Font (terminal app): install one, for example *Symbols Nerd Font
 Mono*, and set it as the terminal's font, or choose *Plain characters (ASCII)*. The terminal app
-asks about this once on its first start. The desktop app does not need one: it draws the icons with
-the symbol font that comes with it, so boxes there mean a font in *Icon font* that has the
-letters but not the symbols (remove it from the list).
+asks about this once (see above). The desktop app does not need one: it draws the icons with
+the symbol font that comes with it, after every font in *Icon font*, so boxes there are not
+expected: report them as a bug.
 
 The lines that install a Nerd Font, as the first-run guide offers them: `pkg install nerd-fonts`
 (FreeBSD), `pkgin install nerd-fonts-Symbols` (NetBSD), `pkg_add symbolsonly-nerd-fonts` (OpenBSD), `sudo pacman -S ttf-nerd-fonts-symbols` (Arch), `brew install --cask
@@ -170,7 +173,7 @@ is enough).
 #### I chose Plain characters (ASCII) and the desktop app still shows file icons.
 
 In the desktop app that choice changes the git glyphs and the git line; file icons always come
-from the *Icon font*. They come from the *Icon font*, then the symbol font that comes with the app. The terminal app drops file icons with `glyphs = "ascii"`.
+from the *Icon font*, then the symbol font that comes with the app. The terminal app drops file icons with `glyphs = "ascii"`.
 
 #### Why is the font I picked not used?
 

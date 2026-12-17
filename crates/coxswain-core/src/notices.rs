@@ -638,6 +638,16 @@ mod tests {
     }
 
     #[test]
+    fn the_icon_question_is_asked_of_the_terminal_app_that_never_chose_icons() {
+        let ids = |cfg: &Config, terminal| all(cfg, &Status::default(), &AppState::default(), terminal).into_iter().map(|n| n.id).collect::<Vec<_>>();
+        let unset = Config { glyphs_unset: true, ..Config::default() };
+        assert!(ids(&unset, true).contains(&"icons-check".to_string()));
+        assert!(!ids(&unset, false).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config::default(), true).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config { glyphs: "ascii".into(), ..unset }, true).contains(&"icons-check".to_string()));
+    }
+
+    #[test]
     fn notices_come_one_at_a_time_and_stay_away_once_dismissed() {
         let cfg = Config::default();
         let mut status = Status {

@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Drücken Sie {history_all}: Die Commits aller Branches werden gelistet; drücken Sie es noch einmal, um zu denen dieses Branches zurückzukehren.",
  "feature.git_history.try3": "Drücken Sie Enter auf einem Commit: der Ordner, wie er damals war, nur lesbar. Drücken Sie {view} auf einer Datei, um sie so zu sehen, wie sie war; in der Desktop-App hat die Vorschau oben Diff für das, was der Commit geändert hat.",
  "feature.git_history.try4": "Drücken Sie {copy} auf einer alten Datei, um diese Version ins andere Fenster zu kopieren, dann {parent}, bis Sie wieder im Ordner auf der Platte sind, mit dem Cursor auf der Datei, bei der Sie angefangen haben.",
- "feature.glyphs_and_fonts.a1": "Die Schrift des Terminals ist keine Nerd Font: Installieren Sie eine, etwa Symbols Nerd Font Mono, und stellen Sie sie als Terminalschrift ein, oder wählen Sie Einfache Zeichen (ASCII). Das Desktop-Programm zeichnet die Symbole mit einer eigenen Symbolschrift.",
+ "feature.glyphs_and_fonts.a1": "Die Schrift des Terminals ist keine Nerd Font: Installieren Sie eine, etwa Symbols Nerd Font Mono, und stellen Sie sie als Terminalschrift ein, oder wählen Sie Einfache Zeichen (ASCII). Die Desktop-App zeichnet die Symbole mit einer eigenen Symbolschrift.",
  "feature.glyphs_and_fonts.a2": "Das Design bringt seine eigene mit: die Windows- und Mac-Designs die Schriften ihrer Zeit, Cyber und NC die nichtproportionale Schrift. Schrift gilt für Dunkel, Hell, Nord und Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Textgröße unter Einstellungen → Aussehen, bis 28. Zeilen, Listen und Dialoge wachsen mit. Die Terminal-App nutzt Schrift und Größe des Terminals.",
  "feature.glyphs_and_fonts.q1": "Die Symbole sind leere Kästchen.",

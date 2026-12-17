@@ -2205,7 +2205,7 @@ impl Config {
         match Config::path().map(std::fs::read_to_string) {
             Some(Ok(text)) => Ok(Config::lenient(&text)),
             Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("config: {e}")),
-            _ => Ok(Config::default()),
+            _ => Ok(Config { glyphs_unset: true, ..Config::default() }),
         }
     }
 
@@ -2705,6 +2705,7 @@ mod tests {
         assert!(Config::parse("[keys]\nquit = [\"Hyper+Q\"]").is_err());
         // The desktop app's default theme is Nord; a theme named in `[gui]` (Cyber too) is kept.
         let c = Config::parse("theme = \"nc\"\n").unwrap();
+        assert!(Config::parse("").unwrap().glyphs_unset && !Config::parse("glyphs = \"nerd\"").unwrap().glyphs_unset);
         assert!(c.gui_theme_unset && c.gui.theme == "nord" && !Config::default().gui_theme_unset);
         let c = Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap();
         assert!(!c.gui_theme_unset && c.gui.theme == "cyber");

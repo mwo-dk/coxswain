@@ -134,8 +134,8 @@ Downloads are on the [releases page](https://github.com/mwo-dk/coxswain/releases
 *More info* and *Run anyway*. Why macOS may ask about your folders again after an update: [macOS](docs/systems/macos.md#why-a-new-version-may-ask-again).
 Both apps check for a newer release when they start, then once a day while open, and give the exact update command
 ([Update checks](docs/reference/updates.md)). Every way to install and update, and building
-from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
-[Nerd Font](https://www.nerdfonts.com/); without one set `glyphs = "ascii"`
+from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs want a
+[Nerd Font](https://www.nerdfonts.com/) as the terminal's font; without one set `glyphs = "ascii"`
 ([Glyphs and fonts](docs/customise/glyphs-and-fonts.md)).
 
 ## First steps
