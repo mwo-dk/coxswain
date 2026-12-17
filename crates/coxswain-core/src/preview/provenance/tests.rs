@@ -332,3 +332,49 @@ fn no_button_takes_a_key_of_the_previews_own() {
         assert!(!crate::preview_keys::reserved(&key), "{k}");
     }
 }
+
+/// The details of a file's first row, as lines of (text, role) runs.
+fn detail_runs(p: &Path) -> Vec<Vec<(String, Role)>> {
+    ProvenancePreview::open(Files::path(p), &Offer::terminal("en-GB", 140, 40))
+        .unwrap()
+        .detail_lines()
+}
+
+/// A signed statement's facts: the link is the address alone, where the fact came from a dim
+/// run after it (#1438).
+#[test]
+fn a_signed_facts_link_is_its_address_alone() {
+    let lines = detail_runs(&fixture("slsa-verifier/bundle-v0.3-github-v1.intoto.jsonl"));
+    let from = format!("  ({})", t!("provenance.from.certificate"));
+    let line = lines
+        .iter()
+        .find(|l| l.iter().any(|(t, _)| *t == from))
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    let links: Vec<_> = lines.iter().flatten().filter(|(_, r)| *r == Role::Link).collect();
+    assert!(!links.is_empty(), "{lines:?}");
+    assert!(links.iter().all(|(t, _)| !t.contains(' ')), "{links:?}");
+    assert!(line.iter().any(|(t, r)| *t == from && *r == Role::Dim), "{line:?}");
+}
+
+/// A value's colour is never told from the file's own text: a verifier named "✓ verified" is
+/// not drawn as passed (#1439).
+#[test]
+fn a_details_colour_is_not_read_from_the_file() {
+    let dir = std::env::temp_dir().join(format!("coxswain-provenance-roles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("vsa.json");
+    std::fs::write(
+        &p,
+        r#"{"_type": "https://in-toto.io/Statement/v1",
+  "subject": [{"name": "rocket.tar.gz", "digest": {"sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"}}],
+  "predicateType": "https://slsa.dev/verification_summary/v1",
+  "predicate": {"verifier": {"id": "✓ verified"}, "verificationResult": "FAILED", "verifiedLevels": ["＋ SLSA_BUILD_LEVEL_3"]}}"#,
+    )
+    .unwrap();
+    let lines = detail_runs(&p);
+    let runs: Vec<_> = lines.iter().flatten().collect();
+    assert!(runs.iter().any(|(t, r)| t == "✓ verified" && *r == Role::Plain), "{lines:?}");
+    assert!(!runs.iter().any(|(_, r)| *r == Role::Added), "{lines:?}");
+    assert!(runs.iter().any(|(t, r)| t.starts_with('✗') && *r == Role::Error), "the verdict in red: {lines:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

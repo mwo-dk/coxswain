@@ -20,6 +20,9 @@ use crate::provenance::view::{self, Fact};
 use crate::provenance::{self, Attestations, Entry, Predicate, Provenance, Resource};
 use crate::{t, tn};
 
+/// A detail: its name (empty for none) and its value's runs, each in its role.
+type Detail = (String, Vec<(String, Role)>);
+
 /// The most lines of a build's parameters shown, each set.
 const MOST_PARAMETER_LINES: usize = 400;
 /// The most problems of the file listed, as the desktop app listed them.
@@ -525,13 +528,15 @@ impl ProvenancePreview {
         out
     }
 
-    /// The details of the row picked, or the compare's changes.
-    fn details(&self) -> Vec<(String, String)> {
-        let kv = |k: String, v: String| (k, v);
+    /// The details of the row picked, or the compare's changes: each a name and its value's
+    /// runs, every run in the role its meaning gives it, never one read from the file's text.
+    fn details(&self) -> Vec<Detail> {
+        let kv = |k: String, v: String| (k, vec![(v, Role::Plain)]);
+        let note = |v: String| (String::new(), vec![(v, Role::Dim)]);
         let digests = |r: &Resource| {
             r.digest
                 .iter()
-                .map(|(a, d)| (a.clone(), d.clone()))
+                .map(|(a, d)| kv(a.clone(), d.clone()))
                 .collect::<Vec<_>>()
         };
         if self.problems {
@@ -540,7 +545,7 @@ impl ProvenancePreview {
                 .issues
                 .iter()
                 .take(MOST_ISSUES)
-                .map(|i| (String::new(), format!("⚠ {}", i.message)))
+                .map(|i| (String::new(), vec![(format!("⚠ {}", i.message), Role::Error)]))
                 .collect();
         }
         if self.changes
@@ -556,14 +561,21 @@ impl ProvenancePreview {
                 .take(MOST_CHANGES)
                 .map(|c| {
                     let what = match c.kind {
-                        ChangeKind::Added => format!("＋ {}", c.after.clone().unwrap_or_default()),
-                        ChangeKind::Removed => {
-                            format!("− {}", c.before.clone().unwrap_or_default())
-                        }
-                        ChangeKind::Changed => format!(
-                            "{} → {}",
-                            c.before.clone().unwrap_or_default(),
-                            c.after.clone().unwrap_or_default()
+                        ChangeKind::Added => (
+                            format!("＋ {}", c.after.clone().unwrap_or_default()),
+                            Role::Added,
+                        ),
+                        ChangeKind::Removed => (
+                            format!("− {}", c.before.clone().unwrap_or_default()),
+                            Role::Error,
+                        ),
+                        ChangeKind::Changed => (
+                            format!(
+                                "{} → {}",
+                                c.before.clone().unwrap_or_default(),
+                                c.after.clone().unwrap_or_default()
+                            ),
+                            Role::Plain,
                         ),
                     };
                     (
@@ -572,7 +584,7 @@ impl ProvenancePreview {
                             t!(&format!("provenance.area.{}", area_key(c.area))),
                             c.key
                         ),
-                        what,
+                        vec![what],
                     )
                 })
                 .collect();
@@ -580,12 +592,19 @@ impl ProvenancePreview {
         let e = self.entry();
         let mut out = vec![];
         if let Predicate::Vsa(v) = &e.statement.predicate {
-            let (mark, word) = match v.result.as_deref() {
-                Some("PASSED") => ("✓", t!("provenance.vsa.passed")),
-                Some("FAILED") => ("✗", t!("provenance.vsa.failed")),
-                other => ("?", other.unwrap_or("?").to_string()),
+            let (mark, word, role) = match v.result.as_deref() {
+                Some("PASSED") => ("✓", t!("provenance.vsa.passed"), Role::Added),
+                Some("FAILED") => ("✗", t!("provenance.vsa.failed"), Role::Error),
+                other => ("?", other.unwrap_or("?").to_string(), Role::Plain),
             };
-            out.push((format!("{mark} {word}"), v.levels.join(" ")));
+            // The verdict in its colour, the levels after it.
+            out.push((
+                String::new(),
+                vec![
+                    (format!("{mark} {word}"), role),
+                    (format!(": {}", v.levels.join(" ")), Role::Plain),
+                ],
+            ));
             out.push(kv(t!("provenance.vsa.verifier"), v.verifier.clone()));
             for (k, val) in [
                 ("resource", &v.resource),
@@ -596,12 +615,12 @@ impl ProvenancePreview {
                     out.push(kv(t!(&format!("provenance.vsa.{k}")), val.clone()));
                 }
             }
-            out.push((String::new(), t!("provenance.vsa.note")));
+            out.push(note(t!("provenance.vsa.note")));
             if self.col != Col::Out {
                 return out;
             }
         } else if matches!(e.statement.predicate, Predicate::Other { .. }) && self.col != Col::Out {
-            return vec![(String::new(), t!("provenance.other_note"))];
+            return vec![note(t!("provenance.other_note"))];
         }
         match self.col {
             Col::Build => {
@@ -612,18 +631,21 @@ impl ProvenancePreview {
                     } else {
                         f.value.clone()
                     };
-                    let mut value = value;
+                    let mut runs = vec![(value, Role::Plain)];
                     // Where a fact came from matters only when a certificate could have said it.
                     if e.signer.is_some() {
-                        value.push_str(&format!(
-                            "  ({})",
-                            t!(&format!("provenance.from.{}", from_key(f)))
+                        runs.push((
+                            format!("  ({})", t!(&format!("provenance.from.{}", from_key(f)))),
+                            Role::Dim,
                         ));
                     }
                     if let Some(c) = &f.conflict {
-                        value.push_str(&format!("  ⚠ {}", t!("provenance.conflict", "value" => c)));
+                        runs.push((
+                            format!("  ⚠ {}", t!("provenance.conflict", "value" => c)),
+                            Role::Error,
+                        ));
                     }
-                    out.push((t!(&format!("provenance.fact.{}", fact_key(f))), value));
+                    out.push((t!(&format!("provenance.fact.{}", fact_key(f))), runs));
                 }
                 out.push(kv(t!("provenance.builder_id"), p.builder.id.clone()));
                 out.push(kv(t!("provenance.build_type"), p.build_type.clone()));
@@ -636,7 +658,7 @@ impl ProvenancePreview {
                     } else {
                         String::new()
                     };
-                    out.push((name, d.label().to_string()));
+                    out.push(kv(name, d.label().to_string()));
                 }
                 let mut tags: Vec<String> = [
                     (
@@ -660,7 +682,7 @@ impl ProvenancePreview {
                     tags.push(t!("provenance.reproducible"));
                 }
                 if !tags.is_empty() {
-                    out.push(("v0.2".into(), tags.join(" · ")));
+                    out.push(kv("v0.2".into(), tags.join(" · ")));
                 }
                 for (k, v) in [("external", &p.external), ("internal", &p.internal)] {
                     if v.as_object().is_some_and(|o| !o.is_empty())
@@ -673,7 +695,7 @@ impl ProvenancePreview {
                             } else {
                                 String::new()
                             };
-                            out.push((name, l.to_string()));
+                            out.push(kv(name, l.to_string()));
                         }
                     }
                 }
@@ -732,17 +754,17 @@ impl ProvenancePreview {
                             t!("provenance.named"),
                             format!("{algorithm}:{expected}"),
                         ));
-                        out.push(kv(
+                        out.push((
                             t!("provenance.on_disk"),
-                            format!("{algorithm}:{actual}"),
+                            vec![(format!("{algorithm}:{actual}"), Role::Error)],
                         ));
-                        out.push((String::new(), t!("provenance.differs_note")));
+                        out.push((String::new(), vec![(t!("provenance.differs_note"), Role::Error)]));
                         out.push(kv(t!("provenance.file"), path.display().to_string()));
                     }
                     Some(Subject::Matches { path, .. }) => {
                         out.extend(digests(r));
                         out.push(kv(t!("provenance.file"), path.display().to_string()));
-                        out.push((String::new(), t!("provenance.matches_note")));
+                        out.push(note(t!("provenance.matches_note")));
                     }
                     Some(Subject::Large { path, .. } | Subject::Unreadable { path, .. }) => {
                         out.extend(digests(r));
@@ -755,35 +777,22 @@ impl ProvenancePreview {
         out
     }
 
-    /// The details as lines in roles: a name dim before its value; what differs from the disk,
-    /// conflicts and removed values red, added ones green.
+    /// The details as lines in roles: a name dim before its value's runs. A value that is a
+    /// web address is a link, its own run alone (the app shows it whole and asks before opening).
     fn detail_lines(&self) -> Vec<Vec<(String, Role)>> {
-        let (on_disk, differs) = (t!("provenance.on_disk"), t!("provenance.differs_note"));
         self.details()
             .into_iter()
-            .map(|(n, v)| {
-                let role = if n == on_disk
-                    || v == differs
-                    || v.contains('⚠')
-                    || v.starts_with('−')
-                    || v.starts_with('✗')
+            .map(|(n, mut runs)| {
+                if let Some((v, r @ Role::Plain)) = runs.first_mut()
+                    && (v.starts_with("https://") || v.starts_with("http://"))
                 {
-                    Role::Error
-                } else if v.starts_with('＋') || v.starts_with('✓') {
-                    Role::Added
+                    *r = Role::Link;
+                }
+                if n.is_empty() {
+                    // A line with no name of its own (a note, a list's next item) is dim.
+                    runs.into_iter().map(|(v, r)| (v, if r == Role::Plain { Role::Dim } else { r })).collect()
                 } else {
-                    Role::Plain
-                };
-                // A web address is a link: the app shows it whole and asks before opening it.
-                let role = if v.starts_with("https://") || v.starts_with("http://") {
-                    Role::Link
-                } else {
-                    role
-                };
-                match (n.is_empty(), role) {
-                    (true, Role::Plain) => vec![(v, Role::Dim)],
-                    (true, r) => vec![(v, r)],
-                    (false, r) => vec![(format!("{n}: "), Role::Dim), (v, r)],
+                    std::iter::once((format!("{n}: "), Role::Dim)).chain(runs).collect()
                 }
             })
             .collect()
