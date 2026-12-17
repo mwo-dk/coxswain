@@ -1706,6 +1706,7 @@ impl Viewer {
             (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
             (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
             (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
+            (None, _) if self.staging.is_some() => t!("preview.staging", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, Some(s)) => s.clone(),
             (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),
