@@ -336,9 +336,12 @@ impl Turn {
     /// The asker waits no longer: the reader counts as stuck until it is done. False when it was
     /// done meanwhile.
     fn give_up(&self) -> bool {
+        // Counted first, so the reader's count down, which may come between, never goes below
+        // nothing.
+        STUCK.fetch_add(1, Ordering::Relaxed);
         let gave = self.0.compare_exchange(PENDING, GIVEN_UP, Ordering::AcqRel, Ordering::Acquire).is_ok();
-        if gave {
-            STUCK.fetch_add(1, Ordering::Relaxed);
+        if !gave {
+            STUCK.fetch_sub(1, Ordering::Relaxed);
         }
         gave
     }
@@ -4289,8 +4292,13 @@ mod tests {
         assert_eq!(whole(Instant::now()), None);
     }
 
+    /// The tests that leave a reader stuck for a while, one at a time: together they would pass
+    /// `MOST_STUCK` and refuse the others' documents.
+    static STUCK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn pages_are_read_one_at_a_time_and_a_reader_that_does_not_answer_is_given_up_on() {
+        let _one = STUCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let pages: Vec<Vec<u8>> = (1..=3)
             .map(|n| stream("", format!("BT /F1 12 Tf 72 720 Td (Page {n}) Tj ET").as_bytes()))
             .collect();
@@ -4314,12 +4322,19 @@ mod tests {
         drop(held);
         assert_eq!(paged.page(1), None, "a stuck reader is asked for no more pages");
         assert!(Paged::open(b"no PDF at all".to_vec()).is_none());
+        // Its reader counted out before the next test that leaves one stuck.
+        drop(paged);
+        let limit = Instant::now() + crate::test_limit(Duration::from_secs(30));
+        while STUCK.load(Ordering::Relaxed) > 0 && Instant::now() < limit {
+            std::thread::yield_now();
+        }
     }
 
     /// A reader given up on while it loads the document counts as stuck until it ends, so a file
     /// that hangs the reader, opened again and again, holds at most `MOST_STUCK` of them (#1451).
     #[test]
     fn a_reader_given_up_on_while_loading_counts_as_stuck_until_it_ends() {
+        let _one = STUCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let pages = [stream("", b"BT /F1 12 Tf 72 720 Td (Page 1) Tj ET")];
         // Loaded, the reader holds no copy of the file: the caller's is the only one.
         let bytes = std::sync::Arc::new(document(FONT, &[], &pages));
