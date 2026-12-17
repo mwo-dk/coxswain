@@ -159,6 +159,9 @@
   /** The one door (#1325): core opens the preview session of the file shown and names its arm
    *  (`preview_open`). `legacy` is what this file draws below, by `kind`; each part of #1325
    *  adds the renderer of its arm. Until core answers, `legacy`. */
+  /** The plugin web frame: its box, and whether the pointer is over it. A message from its own script counts as input only while the user is in it (focus or pointer), else as `heard` (#1426). */
+  let frameBox = $state(null);
+  let overFrame = $state(false);
   let opened = $state({ path: "", kind: "", arm: "legacy" });
   let bodyW = $state(0);
   let bodyH = $state(0);
@@ -796,7 +799,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => (overFrame = true)} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [overFrame || frameBox?.contains(document.activeElement) ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
@@ -1316,6 +1319,7 @@
     max-height: 24em;
     overflow: auto;
   }
+  .inframe { display: contents; }
   .more {
     color: var(--hidden-fg);
     font-size: 0.85em;

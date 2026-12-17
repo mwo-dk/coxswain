@@ -488,7 +488,7 @@ fn event_to(e: Event<'_>) -> w::Event {
         Event::Follow(l) => w::Event::Follow(l.to_string()),
         Event::Picked(f) => w::Event::Picked(f),
         Event::Tick => w::Event::Tick,
-        Event::Message(m) => w::Event::Message(m.to_string()),
+        Event::Message(m) | Event::Heard(m) => w::Event::Message(m.to_string()),
     }
 }
 
@@ -865,7 +865,7 @@ impl Preview for Live {
         // a message the web frame's own script sends, are not. A tick costs at least a twentieth
         // of a call's fuel, so a busy view that answers cheaply still empties the store.
         let user = matches!(event, Event::Pick(..) | Event::Press(..) | Event::Choose(..) | Event::Answer(_) | Event::Step(..) | Event::Sort(..) | Event::Query(..) | Event::Follow(_) | Event::Picked(_));
-        if matches!(event, Event::Tick | Event::Message(_)) {
+        if matches!(event, Event::Tick | Event::Message(_) | Event::Heard(_)) {
             self.instance.floor();
         }
         // A web view's user acts only through its frame's messages: those fill the store, at

@@ -313,7 +313,7 @@ impl Preview for Document {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match event {
-            Event::Message(m) => self.message(m),
+            Event::Message(m) | Event::Heard(m) => self.message(m),
             _ => Ok(Next::Same),
         }
     }

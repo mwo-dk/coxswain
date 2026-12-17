@@ -1,0 +1,1 @@
+| **A plugin's web page cannot keep its session alive by itself.** Its own script's messages count as your input only while the pointer or the focus is in the page; otherwise the session still idles away and its fuel is not refilled. | [Plugin limits](plugins/security.md#limits-on-every-call-and-session) |

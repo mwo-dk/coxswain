@@ -247,7 +247,7 @@ fails the call without costing Coxswain the memory.
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | A store of 100 calls' worth. Each user event and each `open` fills it up again; the web page's messages at most once a minute; ticks, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel. Normal use never empties it; a plugin busy for ever does |
+| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | A store of 100 calls' worth. Each user event and each `open` fills it up again; the web page's messages at most once a minute, and only while the pointer or the focus is in the page (otherwise a message counts as a tick); ticks, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel. Normal use never empties it; a plugin busy for ever does |
 | Time | 10 seconds for `open`, 2 seconds for every call after | Stopped after 5 minutes with no user input (a key, a click, a scroll, a message from the web page; ticks do not count) |
 | Memory | | 256 MiB, all the instance's memories together |
 | Sessions | | At most 4 preview sessions of one plugin at once; *A plugin shows at most 4 previews at once: close one first*. Text sessions for Find and Ask are counted apart |

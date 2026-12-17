@@ -233,17 +233,21 @@ pub enum Event<'e> {
     Tick,
     /// The sealed web view sent its session a message.
     Message(&'e str),
+    /// A message the web frame's own script sent while the user is not in the frame (no focus,
+    /// no pointer): delivered like [`Message`](Event::Message), but not input, so it keeps
+    /// nothing alive and fills no fuel.
+    Heard(&'e str),
     /// The app's own player could not play the media block with this id (a codec it lacks).
     /// Sent by the desktop app; a session may answer with what it can show instead.
     Unplayable(u32),
 }
 
 impl Event<'_> {
-    /// Whether the event is the user's (everything but a tick): it keeps the session alive. A
+    /// Whether the event is the user's (everything but a tick and a message heard while the user is not in the frame): it keeps the session alive. A
     /// web view's messages count, since the user acts in it only through them; a plugin's
     /// session bounds what they cost on its own (`plugins::Live`).
     pub fn is_input(&self) -> bool {
-        !matches!(self, Event::Tick)
+        !matches!(self, Event::Tick | Event::Heard(_))
     }
 }
 

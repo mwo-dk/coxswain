@@ -517,6 +517,8 @@ pub enum Ev {
     Picked(Option<PathBuf>),
     Tick,
     Message(String),
+    /// A message from the web frame while the user is not in it (`Event::Heard`).
+    Heard(String),
     /// The page's player could not play the media block with this id.
     Unplayable(u32),
     View,
@@ -730,6 +732,7 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
         Ev::Message(m) => Event::Message(m),
+        Ev::Heard(m) => Event::Heard(m),
         Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
