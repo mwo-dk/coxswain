@@ -5570,6 +5570,8 @@
  "preview.filter": "Suodatin:",
  "preview.no_more_hits": "Muita osuvia rivejä ei ole",
  "preview.open_link": "Avataanko tämä osoite selaimessa? {url} (antaja {by}) Enter: avaa · Esc: ei",
+ "preview.link_refused": "Linkkiä ei avattu: sen osoite ei ole tavallinen verkko- tai sähköpostiosoite, jonka Coxswain voi näyttää turvallisesti.",
+ "preview.staging": "Noudetaan muutosta kohteelta {what}… Esc: pysäytä",
  "preview.no_picture": "Tätä kuvaa ei voi näyttää tässä: {alt}",
  "preview.media": "{alt} ({kind}, {size}): työpöytäsovellus toistaa tai näyttää sen.",
  "preview.no_file": "Tiedostoa ei ole: {path}",

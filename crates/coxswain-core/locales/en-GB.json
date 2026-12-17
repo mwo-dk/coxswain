@@ -5581,6 +5581,8 @@
  "preview.filter": "Filter:",
  "preview.no_more_hits": "No more rows match",
  "preview.open_link": "Open this address in your browser? {url} (given by {by}) Enter: open · Esc: no",
+ "preview.link_refused": "The link was not opened: its address is not a plain web or mail address Coxswain can show safely.",
+ "preview.staging": "Fetching {what}’s change… Esc: stop",
  "preview.no_picture": "This picture cannot be shown here: {alt}",
  "preview.media": "{alt} ({kind}, {size}): the desktop app plays or shows it.",
  "preview.no_file": "No such file: {path}",

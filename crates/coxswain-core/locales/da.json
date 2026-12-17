@@ -5570,6 +5570,8 @@
  "preview.filter": "Filter:",
  "preview.no_more_hits": "Ikke flere rækker passer",
  "preview.open_link": "Åbn denne adresse i din browser? {url} (givet af {by}) Enter: åbn · Esc: nej",
+ "preview.link_refused": "Linket blev ikke åbnet: adressen er ikke en almindelig web- eller mailadresse, som Coxswain kan vise sikkert.",
+ "preview.staging": "Henter ændringen fra {what} … Esc: stop",
  "preview.no_picture": "Billedet kan ikke vises her: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivebordsappen afspiller eller viser det.",
  "preview.no_file": "Filen findes ikke: {path}",

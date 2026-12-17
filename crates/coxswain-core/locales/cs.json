@@ -5666,6 +5666,8 @@
  "preview.filter": "Filtr:",
  "preview.no_more_hits": "Žádné další řádky neodpovídají",
  "preview.open_link": "Otevřít tuto adresu v prohlížeči? {url} (od {by}) Enter: otevřít · Esc: ne",
+ "preview.link_refused": "Odkaz nebyl otevřen: jeho adresa není obyčejná webová ani e-mailová adresa, kterou Coxswain umí bezpečně zobrazit.",
+ "preview.staging": "Načítá se změna od {what}… Esc: zastavit",
  "preview.no_picture": "Tento obrázek zde nelze zobrazit: {alt}",
  "preview.media": "{alt} ({kind}, {size}): desktopová aplikace jej přehraje nebo zobrazí.",
  "preview.no_file": "Soubor neexistuje: {path}",

@@ -53,6 +53,8 @@ When a preview proposes a change, **Compare** opens over the preview, read only:
 | Save | **F2** or **Ctrl+S** | **F2**, **Ctrl+S**, or the **Save** button |
 | Discard | **Esc** | **Esc**, or the **Discard** button |
 
+In the terminal app, while a plugin's proposed change is still being fetched, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it without writing anything.
+
 Copying a change from one side to the other, its undo and Compare's own saving are off here: the
 change is the preview's, whole or not at all. After Save the status line says *Saved a.pgn* or
 *Made line.pgn*, with the key that undoes it; after Discard it says *Discarded: nothing

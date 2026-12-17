@@ -5477,6 +5477,8 @@
  "preview.filter": "絞り込み：",
  "preview.no_more_hits": "一致する行はもうありません",
  "preview.open_link": "このアドレスをブラウザーで開きますか？ {url}（{by} から） Enter: 開く · Esc: いいえ",
+ "preview.link_refused": "リンクを開きませんでした。アドレスが、Coxswain が安全に表示できる通常のウェブまたはメールのアドレスではありません。",
+ "preview.staging": "{what} の変更を取得中… Esc: 中止",
  "preview.no_picture": "この画像はここでは表示できません：{alt}",
  "preview.media": "{alt}（{kind}、{size}）: デスクトップアプリが再生または表示します。",
  "preview.no_file": "そのファイルはありません：{path}",

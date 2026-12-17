@@ -1211,6 +1211,7 @@ dependencies = [
  "trash",
  "unicode-normalization",
  "ureq",
+ "url",
  "wasmparser",
  "wasmtime",
  "windows 0.62.2",

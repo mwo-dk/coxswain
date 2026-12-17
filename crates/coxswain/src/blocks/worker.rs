@@ -135,6 +135,10 @@ pub struct Worker {
     shown: bool,
     /// The thread is gone.
     dead: bool,
+    /// A proposal's chunk is asked for and its bytes are wanted.
+    awaiting: bool,
+    /// The chunk that came, for `proposed_late`.
+    bytes: Option<Result<Vec<u8>, Error>>,
 }
 
 impl Worker {
@@ -145,7 +149,7 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false, awaiting: false, bytes: None }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
@@ -231,8 +235,13 @@ impl Worker {
             Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
             Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
             Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
-            // A proposal's bytes are only ever waited for (`proposed`).
-            Answer::Bytes(_) | Answer::Swept => {}
+            // A proposal's bytes, unless Esc left it.
+            Answer::Bytes(r) => {
+                if std::mem::take(&mut self.awaiting) {
+                    self.bytes = Some(r);
+                }
+            }
+            Answer::Swept => {}
         }
     }
 
@@ -243,6 +252,9 @@ impl Worker {
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
     fn gone(&mut self) {
         self.out = 0;
+        if std::mem::take(&mut self.awaiting) {
+            self.bytes = Some(Err(Error::Stopped));
+        }
         self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
             let name = match self.files.source(0) {
@@ -323,25 +335,39 @@ impl Driver for Worker {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.next(Call::Decided(saved, now))
     }
-    /// Waited for, however long it takes: the user asked to see the change (the session's own
-    /// deadline holds a plugin), and nothing else is sent to a session while it proposes.
-    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+    /// A [`Worker`] is asked without waiting: [`proposed_start`](Driver::proposed_start).
+    fn proposed(&mut self, _: u64, _: &mut Vec<u8>) -> Result<(), Error> {
+        Err(Error::Stopped)
+    }
+    /// Sent, not waited for: the app keeps drawing, and the bytes come to `proposed_late`.
+    fn proposed_start(&mut self, offset: u64) -> Result<Option<Vec<u8>>, Error> {
         if self.calls.send(Call::Proposed(offset)).is_err() {
             self.gone();
             return Err(Error::Stopped);
         }
+        let alone = self.out == 0;
         self.out += 1;
-        loop {
-            let Ok(r) = self.replies.recv() else {
-                self.gone();
-                return Err(Error::Stopped);
-            };
-            match self.take(r) {
-                Some(Answer::Bytes(r)) => return r.map(|b| out.extend_from_slice(&b)),
-                Some(a) => self.keep(a),
-                None => {}
+        self.awaiting = true;
+        // A session that answers at once (a built-in one) is not made to wait a frame a chunk.
+        if alone && let Some(a) = self.settle(true) {
+            match a {
+                Answer::Bytes(r) => {
+                    self.awaiting = false;
+                    return r.map(Some);
+                }
+                a => self.keep(a),
             }
         }
+        Ok(None)
+    }
+    fn proposed_late(&mut self) -> Option<Result<Vec<u8>, Error>> {
+        self.drain();
+        self.bytes.take()
+    }
+    /// Esc: the bytes, when they come, are dropped.
+    fn proposed_stop(&mut self) {
+        self.awaiting = false;
+        self.bytes = None;
     }
     fn files(&self) -> Files {
         self.files.clone()

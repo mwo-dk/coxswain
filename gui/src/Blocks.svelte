@@ -127,8 +127,8 @@
       return send({ pick: [block, target] });
     },
     follow(l) {
-      // A link that cannot be shown safely (a user name before the host, too long) does nothing.
-      if (isWeb(l)) link = webLink(l);
+      // A link that cannot be shown safely (a user name before the host, too long) is refused, and says so.
+      if (isWeb(l)) (link = webLink(l)) || (said = t("preview.link_refused"));
       else send({ follow: l });
     },
   };

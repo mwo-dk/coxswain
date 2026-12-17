@@ -31,6 +31,7 @@ pub mod html;
 mod media;
 pub mod place;
 pub mod propose;
+pub mod weblink;
 mod structured;
 
 pub use arena::{

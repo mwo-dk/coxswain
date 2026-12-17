@@ -5663,6 +5663,8 @@
  "preview.filter": "מסנן:",
  "preview.no_more_hits": "אין עוד שורות תואמות",
  "preview.open_link": "לפתוח את הכתובת הזו בדפדפן? {url} (מאת {by}) Enter: לפתוח · Esc: לא",
+ "preview.link_refused": "הקישור לא נפתח: הכתובת שלו אינה כתובת אינטרנט או דוא״ל פשוטה ש-Coxswain יכול להציג בבטחה.",
+ "preview.staging": "מביא את השינוי מ-{what}… Esc: עצור",
  "preview.no_picture": "אי אפשר להציג כאן את התמונה הזו: {alt}",
  "preview.media": "{alt} ({kind}, {size}): היישום לשולחן העבודה מנגן או מציג אותו.",
  "preview.no_file": "אין קובץ כזה: {path}",
