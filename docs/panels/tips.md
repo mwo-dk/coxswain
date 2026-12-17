@@ -4,7 +4,7 @@
 
 Now and then, Coxswain tells you about a feature you have not used yet, with its keys and a way
 to read more. A tip comes at most once a day, only when you have been idle for a while and
-never over a dialog or in the middle of work. Both apps do it, from the same texts as
+never over a dialog, a running copy or command, or a window that is not in front. Both apps do it, from the same texts as
 [F1 → Features](features.md).
 
 ## Contents
@@ -78,13 +78,13 @@ is sent anywhere.
 #### Why did no tip come?
 
 A tip waits for 20 seconds without a key or mouse move, comes at most once a day, and not on the
-first start. It also stays away while a dialog is open, when `tips = false`, and when every
+first start. It also stays away while a dialog is open, a copy or command runs, you are typing a command or a quick search, the desktop window is not in front, when `tips = false`, and when every
 feature with a key is used or silenced.
 
 #### Does *Show the hints again* bring the tips back?
 
 No. That button and `coxswain --hints reset` reset the [hints](action-menu.md#hints-on-the-status-line)
-and the count of tips shown, not what you used or silenced.
+only, not what you used, which tips came or what you silenced.
 
 ---
 [← Previous: What can I do with this?](action-menu.md) · [Next: What the apps remember →](session.md)

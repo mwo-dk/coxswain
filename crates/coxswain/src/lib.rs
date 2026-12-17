@@ -704,7 +704,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
-        Dialog::Tip(_) => "tips",
+        Dialog::Tip(t) => t.feature,
         Dialog::Keys { .. } => "change_keys",
         Dialog::Manual { .. } => "full_guide",
         Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Message { .. } => return None,
@@ -4757,6 +4757,11 @@ impl App {
             coxswain_core::notices::dismiss(&mut st, &n.id);
             changed = true;
         } else if self.idle.elapsed() >= Duration::from_secs(20)
+            && self.run.is_none()
+            && self.job.is_none()
+            && self.quick.is_none()
+            && !self.cmd_open
+            && self.cmdline.is_empty()
             && let Some(tip) = coxswain_core::tips::next(&self.cfg, &st, false, coxswain_core::tips::now())
         {
             coxswain_core::tips::shown(&mut st, &tip, coxswain_core::tips::now());
@@ -5426,12 +5431,12 @@ impl App {
             Dialog::Refused { .. } => {}
             Dialog::Tip(tip) => match key.code {
                 KeyCode::Enter => self.features(tip.title.clone(), None),
-                KeyCode::Char('d' | 'D') => {
+                KeyCode::Char('d' | 'D') if !(key.ctrl || key.alt) => {
                     let mut st = coxswain_core::state::AppState::load();
                     coxswain_core::notices::dismiss(&mut st, &tip.id);
                     let _ = st.save();
                 }
-                KeyCode::Char('n' | 'N') => {
+                KeyCode::Char('n' | 'N') if !(key.ctrl || key.alt) => {
                     let _ = Config::save_value(&["tips"], false.into());
                     self.cfg.tips = false;
                 }

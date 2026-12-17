@@ -6,7 +6,7 @@
 //! A tip's texts are the feature's own in F1 → Features (`feature.<id>.title` and `.what`), so
 //! they follow the keymap and cost no translation of their own.
 //!
-//! *Don't show again* is `notices::dismiss` with the tip's id (`tip:<feature>`); *No more
+//! *Don't show again* is `notices::dismiss` with the tip's id (`tip:feature:<feature>`); *No more
 //! tips* is `tips = false` in config.toml. Settings lists the silenced ones (`silenced`) and
 //! brings one back with `notices::unsilence`. Model advice and other notices that can be
 //! silenced the same way use that pair with an id of their own.
@@ -30,9 +30,9 @@ pub fn used_key(a: Action) -> String {
     format!("used.{}", a.name())
 }
 
-/// Whether a count in `hints_shown` is usage: it survives *Show the hints again*.
+/// Whether a count in `hints_shown` is usage or the tips' own count (`tip_at`, `tip_n.*`): it survives *Show the hints again*.
 pub fn is_usage(key: &str) -> bool {
-    key.starts_with("used.")
+    key.starts_with("used.") || key.starts_with("tip_")
 }
 
 /// Note that `a` ran; whether that is news.
@@ -53,7 +53,7 @@ fn used(f: &Feature, shown: &BTreeMap<String, u32>) -> bool {
 /// A tip, as the apps show it.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Tip {
-    /// What *Don't show again* remembers: `tip:<feature>`.
+    /// What *Don't show again* remembers: `tip:feature:<feature>`.
     pub id: String,
     /// The feature's id: F1 → Features at it.
     pub feature: &'static str,
@@ -113,6 +113,7 @@ pub fn silenced(st: &AppState) -> Vec<(String, String)> {
     st.notices_dismissed
         .iter()
         .filter_map(|d| Some((d.clone(), d.strip_prefix(PREFIX)?)))
+        .filter(|(_, id)| features::find(id).is_some())
         .map(|(d, id)| (d, crate::i18n::tr(&format!("feature.{id}.title"), &[])))
         .collect()
 }

@@ -16,7 +16,7 @@
     addEventListener("pointerdown", seen, true);
     addEventListener("pointermove", seen, true);
     const timer = setInterval(async () => {
-      if (tip || ui.modal || ui.status || Date.now() - last < IDLE_MS) return;
+      if (tip || ui.modal || ui.status || ui.cmd || ui.quick !== null || !document.hasFocus() || Date.now() - last < IDLE_MS) return;
       try {
         const next = await invoke("tip_next");
         if (next && !ui.modal) tip = next;
