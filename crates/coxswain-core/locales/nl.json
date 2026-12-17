@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Druk op {history_all}: de commits van elke branch worden getoond; druk er nog een keer op om terug te gaan naar die van deze branch.",
  "feature.git_history.try3": "Druk op Enter op een commit: de map zoals die toen was, alleen-lezen. Druk op {view} op een bestand om te zien hoe het was; in de desktop-app heeft het voorvertoningspaneel bovenaan Diff voor wat de commit veranderde.",
  "feature.git_history.try4": "Druk op {copy} op een oud bestand om die versie naar het andere paneel te kopiëren, en dan op {parent} tot je terug bent in de map op schijf met de cursor op het bestand waar je mee begon.",
- "feature.glyphs_and_fonts.a1": "Er is geen Nerd Font geïnstalleerd (desktop-app: geen in Pictogramlettertype), of het lettertype van de terminal is er geen. Installeer er een, zoals Symbols Nerd Font Mono, of kies Gewone tekens (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Het lettertype van de terminal is geen Nerd Font: installeer er een, zoals Symbols Nerd Font Mono, en stel die in als lettertype van de terminal, of kies Gewone tekens (ASCII). De desktop-app tekent de pictogrammen met een eigen symbolenlettertype.",
  "feature.glyphs_and_fonts.a2": "Het thema brengt zijn eigen mee: de Windows- en Mac-thema's de lettertypen van hun tijd, Cyber en NC het lettertype met vaste breedte. Lettertype geldt voor Dark, Light, Nord en Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Tekstgrootte in Instellingen → Uiterlijk, tot 28. De regels, lijsten en dialogen groeien mee. De terminal-app gebruikt het lettertype en de grootte van de terminal.",
  "feature.glyphs_and_fonts.q1": "De pictogrammen zijn lege vakjes.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Hoe ver moet Zoeken ({key}) kijken? Namen worden meteen gevonden; woorden en betekenis worden op de achtergrond gelezen en blijven op deze machine.",
  "guide.find_setup": "Betekenis en Vragen hebben een model nodig: als je er een kiest, opent de installatiehulp, die hierheen terugkeert.",
  "guide.icons_found": "Er is een Nerd Font geïnstalleerd: bestanden en mappen tonen hun pictogrammen.",
- "guide.icons_get": "Haal er een van nerdfonts.com (Symbols Nerd Font is genoeg), of gebruik gewone tekens.",
  "guide.icons_install": "Installeer er een:",
- "guide.icons_missing": "Geen Nerd Font gevonden: de pictogrammen zouden als vakjes verschijnen.",
  "guide.icons_nerd": "Nerd Font-pictogrammen gebruiken",
  "guide.icons_plain": "Gewone tekens gebruiken",
  "guide.icons_plain_now": "Gewone tekens zijn in gebruik.",
@@ -5693,5 +5691,7 @@
  "preview.col_note": "Notitie",
  "preview.col_organisation": "Organisatie",
  "preview.col_email": "E-mail",
- "preview.col_phone": "Telefoon"
+ "preview.col_phone": "Telefoon",
+ "guide.icons_embedded": "Er is geen Nerd Font geïnstalleerd: de pictogrammen worden getekend met het symbolenlettertype dat bij Coxswain hoort.",
+ "notice.icons_check": "Pictogrammen: zie je een map en een bestand ({glyphs})? Zie je vakjes, kies dan gewone tekens bij {where}, of installeer een Nerd Font en stel die in als lettertype van de terminal."
 }

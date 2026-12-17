@@ -47,16 +47,16 @@ what you asked for comes first. **F1** opens it then ([Opening it again](#openin
 
 **Icons (step 3).** The file and git icons need a Nerd Font.
 
-- The desktop app looks for one (fontconfig on FreeBSD and Linux, the font folders on macOS and
-  Windows). Found: it says so. Not found: it says the icons would show as boxes, and offers the
-  line that installs one on this system with a **Copy** button (for example
-  `pkg install nerd-fonts`, `sudo pacman -S ttf-nerd-fonts-symbols`,
-  `brew install --cask font-symbols-only-nerd-font`), or the advice to get one from
-  nerdfonts.com where there is no package, and **Use plain characters**.
+- The desktop app needs none: it comes with *Symbols Nerd Font Mono* and draws the icons with it
+  when no Nerd Font is installed (fontconfig on FreeBSD and Linux, the font folders on macOS and
+  Windows are looked at). The step says which: *A Nerd Font is installed: …* or *No Nerd Font is
+  installed: the icons are drawn with the symbol font that comes with Coxswain.* **Use plain
+  characters** is beside it.
 - The terminal app cannot see the terminal's font, so it shows a folder and a file icon and asks
   whether you see them. If they are boxes or question marks, switch *Icons and git glyphs* to
   *Plain characters (ASCII)* on that row. Where Coxswain knows a package for a Nerd Font, a row
-  shows its install line; **Space** copies it.
+  shows its install line; **Space** copies it. When the guide is closed, the status line asks
+  again once, in the same words ([Glyphs and fonts](../customise/glyphs-and-fonts.md)).
 
 Coxswain never runs an install line; it only shows it and copies it.
 
@@ -139,6 +139,8 @@ minutes](../search/setup.md).
 
 Your terminal's font has no Nerd Font symbols. Choose
 *Plain characters* in step 3, or install a Nerd Font and choose it in your terminal's settings.
+The status line asks about it once on the first start, with the same two ways out. The desktop app
+has its own symbol font and shows no boxes.
 See [Glyphs and fonts](../customise/glyphs-and-fonts.md).
 
 #### Does the guide send anything anywhere?

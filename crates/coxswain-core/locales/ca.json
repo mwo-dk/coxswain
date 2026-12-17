@@ -1855,7 +1855,7 @@
  "feature.git_history.try2": "Premeu {history_all}: es llisten els commits de totes les branques; premeu-la una altra vegada per tornar a les d'aquesta branca.",
  "feature.git_history.try3": "Premeu Enter sobre un commit: la carpeta tal com era aleshores, només de lectura. Premeu {view} sobre un fitxer per veure com era; a l'aplicació d'escriptori el plafó de previsualització té Diferències a dalt per al que va canviar el commit.",
  "feature.git_history.try4": "Premeu {copy} sobre un fitxer antic per copiar aquella versió a l'altre plafó, i després {parent} fins que torneu a la carpeta del disc amb el cursor sobre el fitxer d'on havíeu partit.",
- "feature.glyphs_and_fonts.a1": "No hi ha cap Nerd Font instal·lada (aplicació d'escriptori: cap a Tipus de lletra de les icones), o el tipus de lletra del terminal no n'és una. Instal·leu-ne una, com ara Symbols Nerd Font Mono, o trieu Caràcters simples (ASCII).",
+ "feature.glyphs_and_fonts.a1": "La lletra del terminal no és una Nerd Font: instal·leu-ne una, com Symbols Nerd Font Mono, i useu-la com a lletra del terminal, o trieu Caràcters senzills (ASCII). L'aplicació d'escriptori dibuixa les icones amb una lletra de símbols pròpia.",
  "feature.glyphs_and_fonts.a2": "El tema porta el seu: els temes de Windows i de Mac, els tipus de lletra de la seva època; Cyber i NC, el monoespaiat. Tipus de lletra s'aplica a Dark, Light, Nord i Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Mida del text a Paràmetres → Aparença, fins a 28. Les files, les llistes i els diàlegs creixen amb ella. L'aplicació de terminal fa servir el tipus de lletra i la mida del mateix terminal.",
  "feature.glyphs_and_fonts.q1": "Les icones són quadres buits.",
@@ -2899,9 +2899,7 @@
  "guide.find_intro": "Fins on ha de mirar Cerca ({key})? Els noms es troben de seguida; les paraules i el significat es llegeixen en segon pla i es queden en aquest ordinador.",
  "guide.find_setup": "Significat i Pregunta necessiten un model: si en trieu un, s'obre la guia de configuració, que després torna aquí.",
  "guide.icons_found": "Hi ha una Nerd Font instal·lada: els fitxers i les carpetes mostren les seves icones.",
- "guide.icons_get": "Baixeu-ne una de nerdfonts.com (n'hi ha prou amb Symbols Nerd Font), o feu servir caràcters simples.",
  "guide.icons_install": "Instal·leu-ne una:",
- "guide.icons_missing": "No s'ha trobat cap Nerd Font: les icones es veurien com a quadres.",
  "guide.icons_nerd": "Fes servir icones de Nerd Font",
  "guide.icons_plain": "Fes servir caràcters simples",
  "guide.icons_plain_now": "S'estan fent servir caràcters simples.",
@@ -5788,5 +5786,7 @@
  "preview.col_note": "Nota",
  "preview.col_organisation": "Organització",
  "preview.col_email": "Correu electrònic",
- "preview.col_phone": "Telèfon"
+ "preview.col_phone": "Telèfon",
+ "guide.icons_embedded": "No hi ha cap Nerd Font instal·lada: les icones es dibuixen amb la lletra de símbols que ve amb Coxswain.",
+ "notice.icons_check": "Icones: veieu una carpeta i un fitxer ({glyphs})? Si apareixen quadrets, trieu caràcters senzills a {where}, o instal·leu una Nerd Font i useu-la com a lletra del terminal."
 }

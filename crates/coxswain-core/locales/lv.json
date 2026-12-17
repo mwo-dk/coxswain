@@ -1855,7 +1855,7 @@
  "feature.git_history.try2": "Nospiediet {history_all}: tiek uzskaitīti visu zaru commit; nospiediet vēlreiz, lai atgrieztos pie šī zara.",
  "feature.git_history.try3": "Nospiediet Enter uz commit: mape tāda, kāda tā bija toreiz, tikai lasāma. Nospiediet {view} uz faila, lai redzētu, kāds tas bija; darbvirsmas lietotnē priekšskatījuma rūts augšā ir Diff, kas rāda, ko commit mainīja.",
  "feature.git_history.try4": "Nospiediet {copy} uz vecā faila, lai šo versiju nokopētu uz otru paneli, tad spiediet {parent}, līdz atkal esat mapē diskā ar kursoru uz faila, no kura sākāt.",
- "feature.glyphs_and_fonts.a1": "Nav instalēts neviens Nerd Font (darbvirsmas lietotnē: Ikonu fonts nav neviena), vai termināļa fonts nav Nerd Font. Instalējiet kādu, piemēram, Symbols Nerd Font Mono, vai izvēlieties Vienkāršas rakstzīmes (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Termināļa fonts nav Nerd Font: instalējiet tādu, piemēram, Symbols Nerd Font Mono, un iestatiet to kā termināļa fontu vai izvēlieties Parastās rakstzīmes (ASCII). Darbvirsmas lietotne ikonas zīmē ar savu simbolu fontu.",
  "feature.glyphs_and_fonts.a2": "Motīvs nāk ar savu: Windows un Mac motīvi ar sava laikmeta fontiem, Cyber un NC ar vienplatuma fontu. Fonts attiecas uz Tumšs, Gaišs, Nord un Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Teksta lielums sadaļā Iestatījumi → Izskats, līdz 28. Rindas, saraksti un dialogi aug līdz ar to. Termināļa lietotne izmanto termināļa fontu un izmēru.",
  "feature.glyphs_and_fonts.q1": "Ikonas ir tukši kvadrātiņi.",
@@ -2899,9 +2899,7 @@
  "guide.find_intro": "Cik tālu jāmeklē funkcijai Meklēt ({key})? Nosaukumi tiek atrasti uzreiz; vārdi un nozīme tiek nolasīti fonā un paliek šajā datorā.",
  "guide.find_setup": "Nozīmei un Jautāt vajag modeli: izvēloties to, atveras iestatīšanas ceļvedis, kas atgriežas šeit.",
  "guide.icons_found": "Nerd Font ir instalēts: faili un mapes rāda savas ikonas.",
- "guide.icons_get": "Iegūstiet to no nerdfonts.com (pietiek ar Symbols Nerd Font) vai izmantojiet vienkāršas rakstzīmes.",
  "guide.icons_install": "Instalējiet kādu:",
- "guide.icons_missing": "Nerd Font nav atrasts: ikonas tiktu rādītas kā kvadrātiņi.",
  "guide.icons_nerd": "Izmantot Nerd Font ikonas",
  "guide.icons_plain": "Izmantot vienkāršas rakstzīmes",
  "guide.icons_plain_now": "Tiek izmantotas vienkāršas rakstzīmes.",
@@ -5788,5 +5786,7 @@
  "preview.col_note": "Piezīme",
  "preview.col_organisation": "Organizācija",
  "preview.col_email": "E-pasts",
- "preview.col_phone": "Tālrunis"
+ "preview.col_phone": "Tālrunis",
+ "guide.icons_embedded": "Nerd Font nav instalēts: ikonas zīmē ar simbolu fontu, kas nāk līdzi Coxswain.",
+ "notice.icons_check": "Ikonas: vai redzat mapi un failu ({glyphs})? Ja redzami kvadrātiņi, izvēlieties parastās rakstzīmes sadaļā {where} vai instalējiet Nerd Font un iestatiet to kā termināļa fontu."
 }

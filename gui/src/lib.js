@@ -220,7 +220,7 @@ export function applyTheme(theme, gui, look = "modern", crt = false) {
   const lum = parseInt(bg.slice(1, 3), 16) * 0.3 + parseInt(bg.slice(3, 5), 16) * 0.59 + parseInt(bg.slice(5, 7), 16) * 0.11;
   root.setProperty("color-scheme", lum > 128 ? "light" : "dark");
   root.setProperty("--font", gui.font);
-  root.setProperty("--icon-font", gui.icon_font);
+  root.setProperty("--icon-font", `${gui.icon_font}, "Coxswain Nerd Symbols"`);
   root.setProperty("--mono-font", gui.mono_font);
   root.setProperty("--font-size", `${gui.font_size}px`);
   root.setProperty("--row", `${Math.round(gui.font_size * gui.line_height)}px`);

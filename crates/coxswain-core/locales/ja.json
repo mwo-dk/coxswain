@@ -1759,7 +1759,7 @@
  "feature.git_history.try2": "{history_all} を押します: すべてのブランチのコミットが並びます。もう一度押すと、このブランチだけに戻ります。",
  "feature.git_history.try3": "コミットで Enter を押します: そのときのフォルダーが読み取り専用で開きます。ファイルで {view} を押すと当時の内容が見られ、デスクトップアプリではプレビューペインの上の「差分」でそのコミットの変更が見られます。",
  "feature.git_history.try4": "古いファイルで {copy} を押すと、その版がもう一方のパネルにコピーされます。その後、{parent} でディスク上のフォルダーに戻ると、最初のファイルにカーソルがあります。",
- "feature.glyphs_and_fonts.a1": "Nerd Font がインストールされていない (デスクトップアプリ: アイコンフォントにない) か、ターミナルのフォントが Nerd Font ではありません。Symbols Nerd Font Mono などをインストールするか、「通常の文字 (ASCII)」を選んでください。",
+ "feature.glyphs_and_fonts.a1": "ターミナルのフォントが Nerd Font ではありません。Symbols Nerd Font Mono などをインストールしてターミナルのフォントに設定するか、通常の文字（ASCII）を選んでください。デスクトップアプリは、独自のシンボルフォントでアイコンを描きます。",
  "feature.glyphs_and_fonts.a2": "テーマが独自のフォントを使うためです: Windows と Mac のテーマはその時代のフォント、Cyber と NC は等幅フォントです。フォントの設定はダーク、ライト、Nord、Tokyo Night に適用されます。",
  "feature.glyphs_and_fonts.a3": "設定 → 外観 の文字サイズで、最大 28 までです。行、一覧、ダイアログも合わせて大きくなります。ターミナルアプリはターミナル自身のフォントとサイズを使います。",
  "feature.glyphs_and_fonts.q1": "アイコンが空の四角になります。",
@@ -2801,9 +2801,7 @@
  "guide.find_intro": "検索 ({key}) の範囲は? 名前はすぐ見つかります。言葉と意味はバックグラウンドで読み取り、このコンピューターから出ません。",
  "guide.find_setup": "意味と質問にはモデルが必要です。選ぶと設定ガイドが開き、終わるとここに戻ります。",
  "guide.icons_found": "Nerd Font がインストール済み: ファイルとフォルダーにアイコンが出ます。",
- "guide.icons_get": "nerdfonts.com から入手するか (Symbols Nerd Font で十分)、通常の文字を使ってください。",
  "guide.icons_install": "インストール:",
- "guide.icons_missing": "Nerd Font が見つかりません: アイコンが四角で表示されます。",
  "guide.icons_nerd": "Nerd Font のアイコンを使う",
  "guide.icons_plain": "通常の文字を使う",
  "guide.icons_plain_now": "通常の文字を使用中です。",
@@ -5598,5 +5596,7 @@
  "preview.col_note": "メモ",
  "preview.col_organisation": "組織",
  "preview.col_email": "メール",
- "preview.col_phone": "電話"
+ "preview.col_phone": "電話",
+ "guide.icons_embedded": "Nerd Font がインストールされていません。アイコンは Coxswain に付属するシンボルフォントで描かれます。",
+ "notice.icons_check": "アイコン: フォルダーとファイル（{glyphs}）が見えますか。四角が表示される場合は、{where} で通常の文字を選ぶか、Nerd Font をインストールしてターミナルのフォントに設定してください。"
 }

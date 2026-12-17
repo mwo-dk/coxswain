@@ -85,6 +85,19 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if !terminal && cfg.gui_theme_unset {
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
     }
+    // The terminal draws in its own font, which Coxswain cannot see: whoever never chose icons
+    // is asked once whether they show, with what to do when they are boxes.
+    if terminal && cfg.glyphs_unset && !cfg.plain_glyphs() {
+        let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
+        let place = format!("{} ({key}) → {} → {}", t!("settings.title"), t!("settings.area.looks"), t!("setting.glyphs"));
+        let text = t!("notice.icons_check", "glyphs" => "\u{f07b} \u{f15b}", "where" => place);
+        let copy = crate::tools::install("nerd-font");
+        let text = match &copy {
+            Some(line) => format!("{text} {line}"),
+            None => text,
+        };
+        all.push(Notice { copy, ..Notice::new("icons-check", text, Some("glyphs")) });
+    }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {
         let changes = state.migrated.join(", ");

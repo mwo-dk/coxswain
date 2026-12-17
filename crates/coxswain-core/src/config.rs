@@ -1858,6 +1858,9 @@ pub struct Config {
     /// (a notice says so once).
     #[serde(skip)]
     pub gui_theme_unset: bool,
+    /// config.toml does not say `glyphs`: the terminal app has not been told it is a Nerd Font's.
+    #[serde(skip)]
+    pub glyphs_unset: bool,
 }
 
 /// A setting in config.toml that could not be used: its line (from 1) and what is wrong with
@@ -2008,6 +2011,7 @@ impl Default for Config {
             unknown_actions: vec![],
             refused: vec![],
             gui_theme_unset: false,
+            glyphs_unset: false,
         };
         c.fill_defaults();
         c
@@ -2355,6 +2359,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let mut c: Config = toml::from_str(text).map_err(|e| format!("config: {e}"))?;
         if let Ok(doc) = text.parse::<toml::Table>() {
+            c.glyphs_unset = !doc.contains_key("glyphs");
             c.gui_theme_unset = doc.get("gui").and_then(toml::Value::as_table).is_none_or(|g| !g.contains_key("theme"));
         }
         if let Ok(doc) = text.parse::<toml::Table>()

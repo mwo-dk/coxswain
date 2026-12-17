@@ -1855,7 +1855,7 @@
  "feature.git_history.try2": "Paspauskite {history_all}: išvardijami visų šakų patvirtinimai; paspauskite dar kartą, kad grįžtumėte prie šios šakos.",
  "feature.git_history.try3": "Paspauskite Enter ant patvirtinimo: aplankas toks, koks jis buvo tada, tik skaitymui. Paspauskite {view} ant failo, kad pamatytumėte, koks jis buvo; darbalaukio programoje peržiūros srities viršuje yra Skirtumai, rodantys, ką pakeitė patvirtinimas.",
  "feature.git_history.try4": "Paspauskite {copy} ant seno failo, kad tą versiją nukopijuotumėte į kitą skydelį, tada spauskite {parent}, kol grįšite į aplanką diske, su žymekliu ant failo, nuo kurio pradėjote.",
- "feature.glyphs_and_fonts.a1": "Neįdiegtas joks Nerd Font (darbalaukio programoje: nėra lauke Piktogramų šriftas) arba terminalo šriftas nėra Nerd Font. Įdiekite vieną, pvz., Symbols Nerd Font Mono, arba pasirinkite Paprasti simboliai (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Terminalo šriftas nėra Nerd Font: įdiekite tokį, pavyzdžiui, Symbols Nerd Font Mono, ir nustatykite jį kaip terminalo šriftą arba pasirinkite Paprasti ženklai (ASCII). Darbalaukio programa piktogramas piešia savo simbolių šriftu.",
  "feature.glyphs_and_fonts.a2": "Tema atsineša savo šriftą: Windows ir Mac temos – savo laikmečio šriftus, Cyber ir NC – lygiaplotį šriftą. Šriftas taikomas temoms Dark, Light, Nord ir Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Teksto dydis skiltyje Parametrai → Išvaizda, iki 28. Eilutės, sąrašai ir dialogai didėja kartu. Terminalo programa naudoja paties terminalo šriftą ir dydį.",
  "feature.glyphs_and_fonts.q1": "Piktogramos yra tušti langeliai.",
@@ -2899,9 +2899,7 @@
  "guide.find_intro": "Kaip toli turi žiūrėti Ieškoti ({key})? Pavadinimai randami iš karto; žodžiai ir prasmė skaitomi fone ir lieka šiame kompiuteryje.",
  "guide.find_setup": "Prasmei ir Klausti reikia modelio: pasirinkus jį atsidaro sąrankos vedlys, kuris grįžta čia.",
  "guide.icons_found": "Įdiegtas Nerd Font: failai ir aplankai rodo savo piktogramas.",
- "guide.icons_get": "Atsisiųskite iš nerdfonts.com (pakanka Symbols Nerd Font) arba naudokite paprastus simbolius.",
  "guide.icons_install": "Įdiekite vieną:",
- "guide.icons_missing": "Nerd Font nerastas: piktogramos būtų rodomos kaip langeliai.",
  "guide.icons_nerd": "Naudoti Nerd Font piktogramas",
  "guide.icons_plain": "Naudoti paprastus simbolius",
  "guide.icons_plain_now": "Naudojami paprasti simboliai.",
@@ -5788,5 +5786,7 @@
  "preview.col_note": "Pastaba",
  "preview.col_organisation": "Organizacija",
  "preview.col_email": "El. paštas",
- "preview.col_phone": "Telefonas"
+ "preview.col_phone": "Telefonas",
+ "guide.icons_embedded": "Nerd Font neįdiegtas: piktogramos piešiamos kartu su Coxswain einančiu simbolių šriftu.",
+ "notice.icons_check": "Piktogramos: ar matote aplanką ir failą ({glyphs})? Jei rodomi kvadratėliai, pasirinkite paprastus ženklus čia: {where}, arba įdiekite Nerd Font ir nustatykite jį kaip terminalo šriftą."
 }

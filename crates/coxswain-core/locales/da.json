@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Tryk {history_all}: alle grenes commits vises; tryk igen for at komme tilbage til denne grens.",
  "feature.git_history.try3": "Tryk Enter på en commit: mappen, som den var dengang, skrivebeskyttet. Tryk {view} på en fil for at se, hvordan den var; i skrivebordsprogrammet har eksempelruden Diff øverst for det, commit'en ændrede.",
  "feature.git_history.try4": "Tryk {copy} på en gammel fil for at kopiere den version til det andet panel, og tryk så {parent}, til du er tilbage i mappen på disken med markøren på den fil, du begyndte ved.",
- "feature.glyphs_and_fonts.a1": "Der er ingen Nerd Font installeret (skrivebordsprogrammet: ingen under Ikonskrift), eller terminalens skrifttype er ikke en. Installér en, fx Symbols Nerd Font Mono, eller vælg Almindelige tegn (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Terminalens skrifttype er ikke en Nerd Font: installer en, fx Symbols Nerd Font Mono, og vælg den som terminalens skrifttype, eller vælg Almindelige tegn (ASCII). Skrivebordsprogrammet tegner ikonerne med en symbolskrifttype af sin egen.",
  "feature.glyphs_and_fonts.a2": "Temaet har sin egen: Windows- og Mac-temaerne deres tids skrifttyper, Cyber og NC skriften med fast bredde. Skrift gælder for Mørk, Lys, Nord og Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Tekststørrelse i Indstillinger → Udseende, op til 28. Rækker, lister og dialoger vokser med den. Terminalprogrammet bruger terminalens egen skrift og størrelse.",
  "feature.glyphs_and_fonts.q1": "Ikonerne er tomme kasser.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Hvor langt skal Find ({key}) lede? Navne findes med det samme; ord og betydning læses i baggrunden og bliver på denne maskine.",
  "guide.find_setup": "Betydning og Spørg kræver en model: når du vælger en, åbner opsætningsguiden, som vender tilbage hertil.",
  "guide.icons_found": "Der er installeret en Nerd Font: filer og mapper viser deres ikoner.",
- "guide.icons_get": "Hent en fra nerdfonts.com (Symbols Nerd Font er nok), eller brug almindelige tegn.",
  "guide.icons_install": "Installér en:",
- "guide.icons_missing": "Ingen Nerd Font fundet: ikonerne ville blive vist som kasser.",
  "guide.icons_nerd": "Brug Nerd Font-ikoner",
  "guide.icons_plain": "Brug almindelige tegn",
  "guide.icons_plain_now": "Almindelige tegn er i brug.",
@@ -5693,5 +5691,7 @@
  "preview.col_note": "Note",
  "preview.col_organisation": "Organisation",
  "preview.col_email": "E-mail",
- "preview.col_phone": "Telefon"
+ "preview.col_phone": "Telefon",
+ "guide.icons_embedded": "Ingen Nerd Font er installeret: ikonerne tegnes med den symbolskrifttype, der følger med Coxswain.",
+ "notice.icons_check": "Ikoner: kan du se en mappe og en fil ({glyphs})? Vises der firkanter, så vælg almindelige tegn under {where}, eller installer en Nerd Font og brug den som terminalens skrifttype."
 }

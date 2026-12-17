@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Sakatu {history_all}: adar guztietako commit-ak zerrendatzen dira; sakatu berriro adar honetakoetara itzultzeko.",
  "feature.git_history.try3": "Sakatu Enter commit batean: karpeta orduan zegoen bezala, irakurtzeko soilik. Sakatu {view} fitxategi batean zer itxura zuen ikusteko; mahaigaineko aplikazioan aurrebista-panelak goian Diff du commit-ak zer aldatu zuen ikusteko.",
  "feature.git_history.try4": "Sakatu {copy} fitxategi zahar batean bertsio hori beste panelera kopiatzeko, eta gero {parent} diskoko karpetara itzuli arte, hasi zinen fitxategian kurtsorearekin.",
- "feature.glyphs_and_fonts.a1": "Ez dago Nerd Fontik instalatuta (mahaigaineko aplikazioa: bat ere ez Ikonoen letra-tipoa atalean), edo terminalaren letra-tipoa ez da bat. Instalatu bat, Symbols Nerd Font Mono adibidez, edo aukeratu Karaktere arruntak (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Terminalaren letra-tipoa ez da Nerd Font bat: instalatu bat, adibidez Symbols Nerd Font Mono, eta ezarri terminalaren letra-tipo gisa, edo aukeratu Karaktere arruntak (ASCII). Mahaigaineko aplikazioak ikonoak berezko sinbolo-letra-tipoarekin marrazten ditu.",
  "feature.glyphs_and_fonts.a2": "Gaiak berea dakar: Windows eta Mac gaiek beren garaiko letra-tipoak, Cyber eta NC gaiek zabalera finkoko letra-tipoa. Letra-tipoa Iluna, Argia, Nord eta Tokyo Night gaiei aplikatzen zaie.",
  "feature.glyphs_and_fonts.a3": "Testuaren tamaina Ezarpenak → Itxura atalean, 28 arte. Errenkadak, zerrendak eta elkarrizketa-koadroak harekin hazten dira. Terminal-aplikazioak terminalaren letra-tipoa eta tamaina erabiltzen ditu.",
  "feature.glyphs_and_fonts.q1": "Ikonoak laukitxo hutsak dira.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Noraino begiratu behar du Bilatu-k ({key})? Izenak berehala aurkitzen dira; hitzak eta esanahia atzeko planoan irakurtzen dira eta makina honetan geratzen dira.",
  "guide.find_setup": "Esanahiak eta Galdetu-k eredu bat behar dute: bat aukeratzean konfigurazio-gida irekitzen da, eta gero hona itzultzen da.",
  "guide.icons_found": "Nerd Font bat instalatuta dago: fitxategiek eta karpetek beren ikonoak erakusten dituzte.",
- "guide.icons_get": "Lortu bat nerdfonts.com-etik (Symbols Nerd Font nahikoa da), edo erabili karaktere arruntak.",
  "guide.icons_install": "Instalatu bat:",
- "guide.icons_missing": "Ez da Nerd Fontik aurkitu: ikonoak laukitxo gisa agertuko lirateke.",
  "guide.icons_nerd": "Erabili Nerd Font ikonoak",
  "guide.icons_plain": "Erabili karaktere arruntak",
  "guide.icons_plain_now": "Karaktere arruntak erabiltzen ari dira.",
@@ -5693,5 +5691,7 @@
  "preview.col_note": "Oharra",
  "preview.col_organisation": "Erakundea",
  "preview.col_email": "Helbide elektronikoa",
- "preview.col_phone": "Telefonoa"
+ "preview.col_phone": "Telefonoa",
+ "guide.icons_embedded": "Ez dago Nerd Font-ik instalatuta: ikonoak Coxswainekin datorren sinbolo-letra-tipoarekin marrazten dira.",
+ "notice.icons_check": "Ikonoak: karpeta bat eta fitxategi bat ({glyphs}) ikusten dituzu? Laukitxoak ageri badira, aukeratu karaktere arruntak hemen: {where}, edo instalatu Nerd Font bat eta ezarri terminalaren letra-tipo gisa."
 }

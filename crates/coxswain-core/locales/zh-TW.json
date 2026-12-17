@@ -1730,7 +1730,7 @@
  "feature.git_history.try2": "按 {history_all}：列出每個分支的提交；再按一次就回到這個分支的提交。",
  "feature.git_history.try3": "在提交上按 Enter：顯示當時的資料夾，唯讀。在檔案上按 {view} 可看它當時的樣子；在桌面版中，預覽窗格頂端有「差異」，顯示該次提交改了什麼。",
  "feature.git_history.try4": "在舊檔案上按 {copy}，把那個版本複製到另一個面板，然後按 {parent} 直到回到磁碟上的資料夾，游標停在你一開始所在的檔案。",
- "feature.glyphs_and_fonts.a1": "沒有安裝 Nerd Font（桌面版：「圖示字型」中沒有），或終端機的字型不是 Nerd Font。請安裝一個，例如 Symbols Nerd Font Mono，或選擇「純文字字元（ASCII）」。",
+ "feature.glyphs_and_fonts.a1": "終端機的字型不是 Nerd Font：請安裝一款（例如 Symbols Nerd Font Mono）並設為終端機字型，或選擇一般字元（ASCII）。桌面應用程式以自己的符號字型繪製圖示。",
  "feature.glyphs_and_fonts.a2": "主題自帶字型：Windows 和 Mac 主題用其年代的字型，Cyber 和 NC 用等寬字型。「字型」只套用於 Dark、Light、Nord 和 Tokyo Night。",
  "feature.glyphs_and_fonts.a3": "在「設定 → 外觀」調整文字大小，最大 28。列、清單和對話框會跟著變大。終端機版使用終端機本身的字型和大小。",
  "feature.glyphs_and_fonts.q1": "圖示都是空白方框。",
@@ -2801,9 +2801,7 @@
  "guide.find_intro": "搜尋（{key}）要找多廣？名稱會立即找到；文字和語意會在背景讀取，且只留在這台電腦上。",
  "guide.find_setup": "語意和提問需要模型：選擇模型會開啟設定精靈，完成後回到這裡。",
  "guide.icons_found": "已安裝 Nerd Font：檔案和資料夾會顯示圖示。",
- "guide.icons_get": "可從 nerdfonts.com 取得（Symbols Nerd Font 就夠了），或使用一般字元。",
  "guide.icons_install": "安裝一個：",
- "guide.icons_missing": "找不到 Nerd Font：圖示會顯示為方框。",
  "guide.icons_nerd": "使用 Nerd Font 圖示",
  "guide.icons_plain": "使用一般字元",
  "guide.icons_plain_now": "目前使用一般字元。",
@@ -5609,5 +5607,7 @@
  "preview.col_note": "備註",
  "preview.col_organisation": "組織",
  "preview.col_email": "電子郵件",
- "preview.col_phone": "電話"
+ "preview.col_phone": "電話",
+ "guide.icons_embedded": "未安裝任何 Nerd Font：圖示以 Coxswain 隨附的符號字型繪製。",
+ "notice.icons_check": "圖示：您看得到資料夾和檔案（{glyphs}）嗎？若顯示為方框，請在「{where}」選擇一般字元，或安裝 Nerd Font 並設為終端機字型。"
 }

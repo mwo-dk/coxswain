@@ -1903,7 +1903,7 @@
  "feature.git_history.try2": "Naciśnij {history_all}: wypisane są commity wszystkich gałęzi; naciśnij ponownie, aby wrócić do commitów tej gałęzi.",
  "feature.git_history.try3": "Naciśnij Enter na commicie: folder taki, jaki wtedy był, tylko do odczytu. Naciśnij {view} na pliku, by zobaczyć, jaki był; w aplikacji desktopowej panel podglądu ma u góry Różnice, czyli to, co zmienił commit.",
  "feature.git_history.try4": "Naciśnij {copy} na starym pliku, aby skopiować tę wersję do drugiego panelu, a potem {parent}, aż wrócisz do folderu na dysku z kursorem na pliku, od którego się zaczęło.",
- "feature.glyphs_and_fonts.a1": "Nie zainstalowano żadnego Nerd Font (aplikacja desktopowa: brak w Czcionka ikon) albo czcionka terminala nim nie jest. Zainstaluj jeden, np. Symbols Nerd Font Mono, albo wybierz Zwykłe znaki (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Czcionka terminala nie jest Nerd Font: zainstaluj taką, na przykład Symbols Nerd Font Mono, i ustaw ją jako czcionkę terminala, albo wybierz Zwykłe znaki (ASCII). Aplikacja na pulpit rysuje ikony własną czcionką symboli.",
  "feature.glyphs_and_fonts.a2": "Motyw ma własną: motywy Windows i Mac czcionki swojej epoki, Cyber i NC czcionkę o stałej szerokości. Czcionka dotyczy motywów Dark, Light, Nord i Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Rozmiar tekstu w Ustawienia → Wygląd, do 28. Wiersze, listy i okna dialogowe rosną razem z nim. Aplikacja terminalowa używa czcionki i rozmiaru terminala.",
  "feature.glyphs_and_fonts.q1": "Ikony to puste kwadraty.",
@@ -2948,9 +2948,7 @@
  "guide.find_intro": "Jak daleko ma szukać Znajdź ({key})? Nazwy są znajdowane od razu; słowa i znaczenie są odczytywane w tle i zostają na tym komputerze.",
  "guide.find_setup": "Znaczenie i Zapytaj potrzebują modelu: wybranie go otwiera przewodnik konfiguracji, który potem wraca tutaj.",
  "guide.icons_found": "Zainstalowano Nerd Font: pliki i foldery pokazują swoje ikony.",
- "guide.icons_get": "Pobierz jedną z nerdfonts.com (wystarczy Symbols Nerd Font) albo użyj zwykłych znaków.",
  "guide.icons_install": "Zainstaluj jedną:",
- "guide.icons_missing": "Nie znaleziono Nerd Font: ikony wyglądałyby jak kwadraty.",
  "guide.icons_nerd": "Użyj ikon Nerd Font",
  "guide.icons_plain": "Użyj zwykłych znaków",
  "guide.icons_plain_now": "Używane są zwykłe znaki.",
@@ -5883,5 +5881,7 @@
  "preview.col_note": "Notatka",
  "preview.col_organisation": "Organizacja",
  "preview.col_email": "E-mail",
- "preview.col_phone": "Telefon"
+ "preview.col_phone": "Telefon",
+ "guide.icons_embedded": "Nie zainstalowano żadnej czcionki Nerd Font: ikony są rysowane czcionką symboli dołączoną do Coxswain.",
+ "notice.icons_check": "Ikony: czy widzisz folder i plik ({glyphs})? Jeśli pojawiają się kwadraciki, wybierz zwykłe znaki w: {where}, albo zainstaluj Nerd Font i ustaw go jako czcionkę terminala."
 }

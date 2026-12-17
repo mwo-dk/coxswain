@@ -18,6 +18,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Ask your files** a question in your own words, and get an answer with numbered sources, from a model on your machine.
 - **Archives, git history, branches and ZFS snapshots open like folders:** go in, look, copy out.
 - **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
+- **Icons that always show:** the desktop app carries its own symbol font, so file icons need no Nerd Font; the terminal app asks once whether you see them.
 - **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
 
 ## Highlights
