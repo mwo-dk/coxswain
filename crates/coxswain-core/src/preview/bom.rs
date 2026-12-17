@@ -485,9 +485,6 @@ impl BomPreview {
         }
     }
 
-    /// The details of the selected node, line by line in roles, or the removed assets: why it
-    /// has its rating, what to do, where it is found; the application's also its catalogue and
-    /// the file's problems.
     /// The details' lines, made again only when the block's revision changed.
     fn details(&self) -> std::cell::Ref<'_, Vec<Vec<(String, Role)>>> {
         let key = (self.revision, self.raw_revision);
@@ -499,6 +496,9 @@ impl BomPreview {
         std::cell::Ref::map(self.detail_cache.borrow(), |c| &c.as_ref().expect("made above").1)
     }
 
+    /// The details of the selected node, line by line in roles, or the removed assets: why it
+    /// has its rating, what to do, where it is found; the application's also its catalogue and
+    /// the file's problems.
     fn make_details(&self) -> Vec<Vec<(String, Role)>> {
         let mut out: Vec<Vec<(String, Role)>> = vec![];
         let dim = |s: String| vec![(s, Role::Dim)];
