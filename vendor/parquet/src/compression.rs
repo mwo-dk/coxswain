@@ -542,7 +542,7 @@ mod zstd_codec {
                 .map_err(|e| ParquetError::General(format!("zstd: {e}")))?;
             let before = output_buf.len();
             // The page says how large it unpacks to; a frame holding more is corrupt.
-            let limit = uncompress_size.map_or(u64::MAX, |n| n as u64 + 1);
+            let limit = uncompress_size.map_or(1 << 30, |n| n as u64 + 1);
             (&mut dec).take(limit).read_to_end(output_buf)?;
             Ok(output_buf.len() - before)
         }
