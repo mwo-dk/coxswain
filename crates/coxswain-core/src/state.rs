@@ -123,22 +123,31 @@ static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// What `write_lock` holds: this program's lock, and the file's that the other programs (the
 /// other app, the search helper) take.
 pub struct Writing {
-    _file: Option<std::fs::File>,
+    _file: Option<crate::fs::Held>,
     _here: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Taken around every read, change and write of the state file (`AppState::edit_if`, the
 /// desktop app's copy in memory), by every thread of every Coxswain program: a lock within the
 /// program, and one on `state.lock` beside the file. Without that file (no data folder, a
-/// system that cannot lock) only this program's own writes wait for each other.
+/// system that cannot lock), or when another program holds it for two seconds (a stopped app,
+/// a home on a network share whose locks hang), only this program's own writes wait for each
+/// other.
 pub fn write_lock() -> Writing {
     let here = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     // A picker keeps its state in memory and makes nothing of Coxswain's own.
     let file = (!crate::pick::choosing()).then(AppState::path).flatten().and_then(|p| {
         crate::fs::private_dir(p.parent()?).ok()?;
         let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_extension("lock")).ok()?;
-        f.lock().ok()?;
-        Some(f)
+        for _ in 0..200 {
+            match f.try_lock() {
+                // Let go by an unlock, not only by closing (`fs::Held`).
+                Ok(()) => return Some(crate::fs::Held(f)),
+                Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(_) => return None,
+            }
+        }
+        None
     });
     Writing { _file: file, _here: here }
 }
