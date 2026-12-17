@@ -152,6 +152,9 @@ impl Texts {
                 ("clear_line", "chess.line_clear_tip"),
                 ("engine", "chess.engine_tip"),
                 ("review", "chess.review_tip"),
+                ("review_stop", "chess.review_tip"),
+                ("save", "chess.line_save_tip"),
+                ("annotated", "chess.review_save_tip"),
                 ("index", "chess.index_build_tip"),
                 ("index_stop", "chess.index_stop_tip"),
                 ("index_remove", "chess.index_remove_tip"),
@@ -207,6 +210,9 @@ struct Loading {
     number: u32,
     /// The step to go to once shown (a state's).
     step: u32,
+    /// The game the thread reads: Page Up and Down while it reads move `number` on and leave
+    /// the thread be, so a key held starts no reader per repeat; the one wanted is read next.
+    reading: u32,
     rx: std::sync::mpsc::Receiver<Result<Loaded, String>>,
 }
 
@@ -289,6 +295,10 @@ pub struct Games {
     /// narrows the legal moves to a list to pick from (`pick`).
     picking: Option<(String, String)>,
     pick_rev: u32,
+    /// Flip: kept from game to game (Page Down, the table), and by your xiangqi line's board.
+    flipped: bool,
+    /// The table row the cursor was on, for going back to it (Esc from a game).
+    cursor: u64,
 }
 
 enum Waiting {
@@ -425,7 +435,7 @@ impl Games {
                     let r = if pbn { l.game(number).map(Loaded::Deal) } else { l.text(number).map(Loaded::Text) };
                     let _ = tx.send(r.map_err(|e| e.to_string()));
                 });
-                self.loading = Some(Loading { row, number, step, rx });
+                self.loading = Some(Loading { row, number, step, reading: number, rx });
                 return Ok(());
             }
             Listing::Book => "*\n".to_string(),
@@ -453,7 +463,14 @@ impl Games {
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(crate::t!("chess.no_games")),
         };
-        let Some(Loading { row, number, step, .. }) = self.loading.take() else { return false };
+        let Some(Loading { row, number, step, reading, .. }) = self.loading.take() else { return false };
+        if reading != number {
+            // Paged on while it read: the game wanted now is read instead.
+            if let Err(e) = self.open_game(row, number, step) {
+                self.said = Some(e.to_string());
+            }
+            return false;
+        }
         match r {
             Ok(Loaded::Text(text)) => self.show(row, number, self.format, text, step),
             Ok(Loaded::Deal(game)) => {
@@ -475,7 +492,10 @@ impl Games {
     fn show(&mut self, row: u64, number: u32, format: Format, text: String, step: u32) {
         self.leave_game(true);
         self.deal = None;
-        let game = Game::open(format, text.as_bytes());
+        let mut game = Game::open(format, text.as_bytes());
+        if self.flipped {
+            game.apply(BoardEvent::Flip);
+        }
         let start = game.position().into_owned();
         let nodes = game.tree().map_or(0, |t| t.nodes.len());
         self.shown = Some(Shown { number, row, game, start, format, text, nodes });
@@ -658,11 +678,23 @@ impl Games {
             Step::Last => (n - 1, -1),
             Step::Aside(_) => return Ok(Next::Same),
         };
+        if by == 0 {
+            return Ok(Next::Same);
+        }
         to = to.clamp(0, (n - 1).max(0));
-        while (0..n).contains(&to) && p[to as usize].fen.is_none() {
+        let fen = |i: i64| (0..n).contains(&i) && p[i as usize].fen.is_some();
+        let from = to;
+        while (0..n).contains(&to) && !fen(to) {
             to += by;
         }
-        if !(0..n).contains(&to) || to == at {
+        // None further that way (lines with no position at the end): the last one there is.
+        if !fen(to) {
+            to = from;
+            while to != at && !fen(to) {
+                to -= by;
+            }
+        }
+        if !fen(to) || to == at {
             return Ok(Next::Same);
         }
         self.open_game(to as u64, to as u32, 0)?;
@@ -906,7 +938,7 @@ impl Games {
         out.head.title = Text::Borrowed(self.path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
         out.head.busy = self.busy_now();
         self.drawn_busy.set(out.head.busy);
-        out.head.focus = Some((table, Target::Row(0)));
+        out.head.focus = Some((table, Target::Row(self.cursor)));
         out.head.status = self.table_status(out);
     }
 
@@ -932,6 +964,8 @@ impl Games {
         }
         if !p.done {
             text = format!("{text} · {}", crate::t!("chess.reading", "percent" => p.read * 100 / p.size.max(1)));
+        } else if self.count_exact() && self.count().get() == 0 {
+            text = format!("{} · {text}", crate::t!("chess.no_games"));
         }
         if p.capped {
             text = format!("{text} · {}", crate::t!("chess.capped", "n" => p.games));
@@ -992,7 +1026,11 @@ impl Games {
             };
             let years = out.make(format_args!("{years}"));
             let elo = out.make(format_args!("{}", q.elo.map(|e| e.to_string()).unwrap_or_default()));
-            for (id, label, key, value) in [("opening", opening, "o", Text::Borrowed(q.opening.as_str())), ("years", &self.texts.years, "y", years), ("elo", &self.texts.elo, "e", elo)] {
+            // Draughts, xiangqi and shogi games have no opening named; bridge no ratings: no
+            // filter for them, as before.
+            let no_opening = matches!(self.format, Format::Pdn | Format::Kif | Format::Csa | Format::Xiangqi);
+            let filters = [("opening", opening, "o", Text::Borrowed(q.opening.as_str())), ("years", &self.texts.years, "y", years), ("elo", &self.texts.elo, "e", elo)];
+            for (id, label, key, value) in filters.into_iter().filter(|f| !(f.0 == "opening" && no_opening || f.0 == "elo" && self.format == Format::Pbn)) {
                 out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into(), value, ..Button::default() });
             }
             // The result filter goes round with r, as before; bridge has none.
@@ -1148,7 +1186,7 @@ impl Games {
             t
         });
         self.side_blocks(s, out, &mut kids, &mut shares);
-        self.found_blocks(out, &mut kids, &mut shares);
+        let found = self.found_blocks(out, &mut kids, &mut shares);
         let start = out.buttons.len() as u32;
         let list = self.count().get() > 1;
         // Esc closes what is open over the game first; in a file of one game, only that.
@@ -1210,7 +1248,7 @@ impl Games {
         // Xiangqi names its first player Red.
         let first = if tag("White").is_empty() { tag("Red") } else { tag("White") };
         out.head.title = out.make(format_args!("{first} – {}", tag("Black")));
-        out.head.focus = Some(match pick {
+        out.head.focus = Some(match pick.or(found) {
             Some(t) => (t, Target::Row(0)),
             None => (board, Target::Cell(0, 0)),
         });
@@ -1358,6 +1396,8 @@ impl Preview for Games {
             queried: 0,
             picking: None,
             pick_rev: 0,
+            flipped: false,
+            cursor: 0,
         };
         // A state: the game and the step it was at; or `hit:` and a Find hit's snippet.
         let state = state.and_then(|s| std::str::from_utf8(s).ok());
@@ -1651,6 +1691,10 @@ impl Games {
                 // The evaluation bar turns with the board, and an engine line shown with them.
                 self.side.rev = self.side.rev.wrapping_add(1);
                 self.flip_browse();
+                self.flipped = !self.flipped;
+                if let Some(l) = &mut self.xline {
+                    l.board.apply(BoardEvent::Flip);
+                }
                 self.board(BoardEvent::Flip)
             }
             Event::Press("save", _) => self.propose_line(),
@@ -1662,6 +1706,8 @@ impl Games {
                 Next::View
             }
             Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
+                // The cursor back on the game's row, as the table is now ordered.
+                self.cursor = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)).unwrap_or(0);
                 self.leave_game(false);
                 self.shown = None;
                 self.deal = None;
@@ -1669,10 +1715,15 @@ impl Games {
                 Next::View
             }
             Event::Press(which @ ("prev" | "next"), _) => {
-                let Some(at) = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)) else { return Ok(Next::Same) };
+                // From the game being read, when one is: Page Down held goes on from there.
+                let at = self.loading.as_ref().map(|l| l.row).or(self.shown.as_ref().map(|s| s.row)).or(self.deal.as_ref().map(|d| d.row));
+                let Some(at) = at else { return Ok(Next::Same) };
                 let Some(row) = (if which == "next" { at.checked_add(1) } else { at.checked_sub(1) }) else { return Ok(Next::Same) };
                 let Some(n) = self.number(row) else { return Ok(Next::Same) };
-                self.open_game(row, n, 0)?;
+                match &mut self.loading {
+                    Some(l) => (l.row, l.number, l.step) = (row, n, 0),
+                    None => self.open_game(row, n, 0)?,
+                }
                 Next::View
             }
             Event::Press("find", _) => self.find_position(),

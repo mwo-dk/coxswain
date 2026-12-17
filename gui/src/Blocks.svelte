@@ -6,7 +6,7 @@
   // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
-  import { invoke, keyString } from "./lib.js";
+  import { invoke, keyString, keysToBoard } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes } from "./blocks.js";
@@ -272,6 +272,12 @@
     if (here) offer();
   }
 
+  // A button or a move clicked with the mouse gives the keys back to the block the view focuses
+  // (the board): the button kept them, and ← → no longer stepped the game (#1455).
+  const refocus = (ev) => {
+    if (keysToBoard(ev.target, ev.detail) && view?.focus) tick().then(() => root?.querySelector(`[data-index="${view.focus.block}"]`)?.focus());
+  };
+
   $effect(() => {
     const o = opened;
     gone = false;
@@ -377,7 +383,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>

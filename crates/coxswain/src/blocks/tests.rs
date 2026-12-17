@@ -1055,6 +1055,39 @@ fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// #1458: a game's move text, taller than its block, follows the move shown while the board
+/// has the keys: End shows the last move in it, not the text's first rows.
+#[cfg(feature = "games")]
+#[test]
+fn the_move_text_follows_the_move_shown() {
+    use coxswain_core::preview::{Host, Session};
+    let d = scratch("game-follow");
+    let p = d.join("long.pgn");
+    let moves: String = (1..=60).map(|i| format!("{}. {} ", i, if i % 2 == 1 { "Nf3 Nf6" } else { "Ng1 Ng8" })).collect();
+    std::fs::write(&p, format!("[White \"Ann\"]\n[Black \"Bob\"]\n\n{moves}61. e4 e5 *\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "long.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 24);
+    while !s.contains("to move") && Instant::now() < limit {
+        v.send(Event::Tick);
+        s = screen(&mut v, 80, 24);
+    }
+    assert!(s.contains("1.") && !s.contains("61."), "the start, the end out of sight: {s}");
+    v.key(key(KeyCode::End), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    loop {
+        v.poll();
+        s = screen(&mut v, 80, 24);
+        if s.contains("61.") {
+            break;
+        }
+        assert!(Instant::now() < limit, "the move shown is out of sight: {s}");
+        std::thread::yield_now();
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
     use coxswain_core::preview::Session;
