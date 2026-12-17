@@ -1,0 +1,36 @@
+{
+  "name": "coxswain-plugin",
+  "version": "2.40.0",
+  "description": "Write Coxswain plugins in JavaScript: the preview contract's types, a Plugin base class, files handed in, and view builders that keep within the host's limits",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mwo-dk/coxswain.git",
+    "directory": "plugins/sdk-js"
+  },
+  "keywords": [
+    "coxswain",
+    "plugin",
+    "wasm",
+    "component"
+  ],
+  "exports": {
+    ".": "./src/index.js",
+    "./wit/*": "./wit/*"
+  },
+  "files": [
+    "src",
+    "types",
+    "wit",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "bind": "node scripts/bind.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.43.0"
+  }
+}

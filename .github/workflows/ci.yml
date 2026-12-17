@@ -406,8 +406,59 @@ jobs:
           tar xzf "$t/tinygo.tgz" -C "$t"
           tar xzf "$t/wasm-tools.tgz" -C "$t"
           export PATH="$t/tinygo/bin:$t/wasm-tools-1.263.0-x86_64-linux:$PATH"
+          # The sample is built through the Go SDK (plugins/sdk-go), the way a plugin author does.
           wasm=$(plugins/samples/tinygo/build.sh)
           echo "COXSWAIN_TINYGO_PLUGIN=$wasm" >> "$GITHUB_ENV"
+      # The Go SDK (plugins/sdk-go): its helpers' tests with plain Go, vet, the generated
+      # bindings and limits as `go generate` makes them (checked in, since Go modules are
+      # fetched as source). TinyGo builds the SDK in the step above, through the sample.
+      - name: Go SDK
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: plugins/sdk-go
+        run: |
+          set -euo pipefail
+          go vet ./coxswain
+          go test ./coxswain
+          go generate ./...
+          git diff --exit-code -- . || { echo 'plugins/sdk-go is not what go generate makes: run it and commit'; exit 1; }
+          [ -z "$(git status --porcelain -- .)" ] || { git status --porcelain -- .; echo 'go generate made files not committed'; exit 1; }
+      # The Python SDK (plugins/sdk-python) and its sample (plugins/samples/python), a component
+      # with a whole Python inside (#1324), on Linux only: componentize-py pinned with its hashes
+      # (plugins/sdk-python/requirements.txt), into a virtual environment under plugins/target.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.14'
+      - name: Python sample
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          b=$(plugins/sdk-python/bind.sh)
+          (cd plugins/sdk-python && PYTHONPATH="$b:." python3 -m unittest discover -v tests)
+          wasm=$(plugins/samples/python/build.sh)
+          echo "COXSWAIN_PYTHON_PLUGIN=$wasm" >> "$GITHUB_ENV"
+      # The JavaScript SDK (plugins/sdk-js) and its sample (plugins/samples/js), a componentize-js
+      # component, on Linux only: npm's packages at the lock's versions. The SDK's copies of the
+      # contract and the limits must be what `npm run bind` makes from the host's own.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: 24
+      - name: JavaScript SDK and sample
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run bind -w coxswain-plugin
+          git diff --exit-code -- sdk-js
+          [ -z "$(git status --porcelain -- sdk-js)" ]
+          npm test -w coxswain-plugin
+          wasm=$(samples/js/build.sh)
+          echo "COXSWAIN_JS_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
         shell: bash
@@ -467,6 +518,10 @@ jobs:
           # The TinyGo sample previews a TSV file through the sealed WASI.
           printf 'name\tsize\na\t1\n' > "$RUNNER_TEMP/a.tsv"
           out=$("$c" --plugin test plugins/target/tinygo-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"
+          # The Python sample previews it too, a component compiled in a child process.
+          out=$("$c" --plugin test plugins/target/python-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"
+          # The JavaScript sample too, compiled in the child under its caps.
+          out=$("$c" --plugin test plugins/target/js-sample "$RUNNER_TEMP/a.tsv"); grep -q 'the contract is kept' <<<"$out"
       # A package as one .zip (#1223) as each system's ordinary tools make it: every one is taken.
       - name: Plugin packages from zip tools
         shell: bash

@@ -982,14 +982,13 @@ a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a 
 
 #### Which languages can implement it?
 
-Any that can make a WebAssembly component importing the contract and WASI 0.2 at most. Rust with
-[the Rust SDK](first-plugin-rust.md), and Go with TinyGo: `plugins/samples/tinygo/` is a TSV
-preview built with `tinygo build -target=wasip2` and bindings from `wit-bindgen-go` (its
-`build.sh` shows the steps). JavaScript (jco with componentize-js) and Python (componentize-py)
-make components of 12 and 18 MB whose largest functions take 168 and 417 KiB: within the caps,
-and compiled once, at install, in a few seconds
-([Compiled once, and kept](security.md#compiled-once-and-kept)). A JavaScript component is built
-with `jco componentize … --disable http fetch-event`, since the sealed WASI gives no `wasi:http`.
+Any that can make a WebAssembly component importing the contract and WASI 0.2 at most. Four have
+an SDK made from this file, a sample and a page: [Rust](first-plugin-rust.md),
+[Python](first-plugin-python.md) (componentize-py), [JavaScript](first-plugin-javascript.md)
+(jco with componentize-js, built with `--disable http fetch-event`, since the sealed WASI gives no
+`wasi:http`) and [Go](first-plugin-go.md) (TinyGo). The Python and JavaScript components are
+large (about 18 and 13 MB) and are compiled once, at install, in a few seconds
+([Compiled once, and kept](security.md#compiled-once-and-kept)).
 
 ---
 [← Previous: The manifest](manifest.md) · [Next: Interactive previews, one contract →](interactive.md)

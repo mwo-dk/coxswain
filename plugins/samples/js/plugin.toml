@@ -1,0 +1,20 @@
+# The JavaScript sample's manifest: build.sh puts it beside js-sample.wasm in target/js-sample/,
+# a package `coxswain --plugin install` and `--plugin test` take.
+[plugin]
+id = "js-sample"
+name = "CSV and TSV preview (JavaScript sample)"
+publisher = "Coxswain"
+version = "0.2.0"
+contract = "0.2"
+kind = "wasm"
+entry = "js-sample.wasm"
+
+[[reads]]
+id = "csv"
+name = "Comma-separated values"
+extensions = ["csv"]
+
+[[reads]]
+id = "tsv"
+name = "Tab-separated values"
+extensions = ["tsv"]
