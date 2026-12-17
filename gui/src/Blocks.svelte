@@ -29,11 +29,21 @@
   let link = $state(null);
   /** What had the focus when the link asked: it gets it back once the question is answered. */
   let linkFrom = null;
+  /** Enter opens only once a key was let go (or a moment) after the box showed: the Enter that
+   *  asked, held or pressed twice fast, never opens an address unread. */
+  let linkArmed = false;
+  let armWait;
   function askLink(l) {
     linkFrom = document.activeElement;
     link = l;
-    tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
+    linkArmed = false;
+    clearTimeout(armWait);
+    armWait = setTimeout(() => (linkArmed = true), 400);
+    // The keys come to the box only when the preview has them: a link a document's frame
+    // asks about never takes the focus from where the user is typing.
+    if (root?.contains(document.activeElement)) tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
   }
+  onDestroy(() => clearTimeout(armWait));
   function linkDone(open) {
     if (open && link) invoke("open_path", { path: link.href });
     link = null;
@@ -202,7 +212,7 @@
     picking = null;
     const typed = path?.trim() || null;
     const r = await send({ picked: typed });
-    if (typed && !r && !gone) {
+    if (typed && !r && !gone && !picking) {
       picking = was;
       tick().then(() => root?.querySelector(".pick-file input")?.focus());
     }
@@ -266,6 +276,8 @@
   function show(v) {
     view = v;
     said = "";
+    // A stopped preview asks nothing: its link box goes.
+    if (!v || v.stopped) link = null;
     if (v?.locked && onlocked) onlocked(v.locked);
     // F1 in a games window: the feature of the game shown (a xiangqi game in a .pgn file is
     // xiangqi's, not chess's).
@@ -356,6 +368,7 @@
           (document.activeElement === open ? cancel : open)?.focus();
         }
       } else if (k !== "Enter" && k !== "Space") e.stopPropagation();
+      else if (e.repeat || !linkArmed) e.preventDefault();
       return;
     }
     if (asked) {
@@ -373,9 +386,9 @@
     if (act?.focus) {
       // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
       // tab strip), by where it sits on the page from the focused element.
-      // A link is a stop of its own in a block that takes no keys (a note, fields): one that
-      // does takes Enter on the link's line.
-      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input, [data-index] button.link")].filter((x) => !x.matches("button.link") || x.closest("[data-index]").getAttribute("tabindex") !== "0");
+      // A link is a stop of its own in a block with no cursor (a note, a wrapped text: a
+      // rendered document); a text with a cursor takes Enter on the link's line.
+      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input, [data-index] button.link")].filter((x) => !x.matches("button.link") || x.closest("[data-index]").hasAttribute("data-links"));
       // `stops` is in document order: the focused element's place, or where it would be.
       let at = stops.indexOf(e.target);
       if (at < 0) {
@@ -407,7 +420,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)} onkeyup={() => link && (linkArmed = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>

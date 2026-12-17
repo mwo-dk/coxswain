@@ -165,11 +165,14 @@ In the desktop app the preview stays in the preview pane:
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
   none.
-- A link's tooltip shows where it goes and its key: **Enter** on the link's line (in a text),
-  or on the link itself in a note or a list of fields, which **Tab** reaches.
+- A link's tooltip shows where it goes and its key: **Enter** on the link's line (in a text
+  with a cursor), or on the link itself in a note or a rendered document, where **Tab** goes
+  from link to link.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
-  with the focus on **Open**: **Enter** opens it, **Tab** moves between **Open** and **Cancel**,
-  and **Esc** or **Cancel** leaves it; the keys stay with the box while it shows. The box shows the host (for a
+  with the focus on **Open** when the preview has the keys: **Enter** opens it (only after the
+  key that asked was let go, so a held **Enter** opens nothing unread), **Tab** moves between
+  **Open** and **Cancel**, and **Esc** or **Cancel** leaves it; the keys stay with the box while
+  it shows. The box shows the host (for a
   `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter
   shows as `xn--…`), and the address below with every character that is not plain ASCII
   written as `%XX`, so no hidden or right-to-left mark can change what you read; **Open** opens

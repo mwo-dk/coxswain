@@ -420,7 +420,7 @@
       tick().then(() => el.querySelector(".filter")?.focus());
     } else if (act.hit) hit(act.hit);
     // Enter on a line with a link follows it (a web address asks first), as in the terminal app.
-    else if (act === "pick" && b.type === "text" && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
+    else if (act === "pick" && b.type === "text" && !wrapped && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
     else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
     else if (act === "pick" && (b.type === "timeline" || b.type === "pager")) ctx.pick(b.id, { item: b.current }, el);
     else return;
@@ -428,9 +428,13 @@
     e.stopPropagation();
   }
 
-  /** A link's tooltip: where it goes, and the key that follows it (Enter on its line, or on the
-   *  link itself where Tab reaches it). */
-  const linkTip = (l) => `${isWeb(l) ? (webLink(l)?.href ?? "") : l} · Enter`;
+  /** A link's tooltip: where it goes, and Enter where it follows it (on a text's line, or on the
+   *  link itself where Tab reaches it: a note, a wrapped text). */
+  const linkKeys = $derived(b?.type === "text" || b?.type === "note");
+  const linkTip = (l) => {
+    const to = (isWeb(l) ? webLink(l)?.href : l) || l;
+    return linkKeys ? `${to} · Enter` : to;
+  };
 
   /** N and Shift+N: the next or the previous row or line that matches the query. */
   function hit(by) {
@@ -540,7 +544,7 @@
 
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-  <div class="blk {b.type}" data-index={index} data-type={b.type} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={wrapped || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
