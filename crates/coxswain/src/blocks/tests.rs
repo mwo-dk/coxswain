@@ -1432,7 +1432,7 @@ fn a_picture_is_decoded_off_the_draw() {
     let p = d.join("red.png");
     image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).save(&p).unwrap();
     let mut v = viewer("picture", Files::path(&p));
-    let gate = DECODE_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let gate = decoder::GATE.lock().unwrap_or_else(|e| e.into_inner());
     let s = screen(&mut v, 20, 10);
     assert!(!s.contains('▀') && v.busy(), "drawn without the picture, still decoding: {s}");
     v.poll();

@@ -68,9 +68,6 @@ const PICTURE_PIXELS: u64 = 64 * 1024 * 1024;
 const CANVAS: u32 = 2048;
 /// The most pixels a side of a picture kept once decoded.
 const KEEP: u32 = 1024;
-/// A test's gate, taken by each picture's thread before it decodes: held, no picture is done.
-#[cfg(test)]
-static DECODE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// How long a draw waits for a picture it starts to decode: about a frame, so a small one is
 /// drawn at once; a larger one comes with a later draw.
 const DECODE_WAIT: Duration = Duration::from_millis(40);
@@ -454,7 +451,7 @@ struct State {
     marks: HashMap<Target, Marks>,
     picture: Option<Picture>,
     /// The picture being read and decoded on its thread: its pixels come here.
-    decoding: Option<std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
+    decoding: Option<decoder::Decoding>,
     /// A grid's cursor, a picture's region, a tab, a button.
     x: u32,
     y: u32,
@@ -469,11 +466,15 @@ impl State {
     /// The picture its thread decoded, when it is done within `wait`: whether it came. A thread
     /// that is gone (a panic) gives no picture.
     fn decoded(&mut self, wait: Duration) -> bool {
-        let Some(rx) = &self.decoding else { return false };
-        let image = match rx.recv_timeout(wait) {
+        let Some(d) = &self.decoding else { return false };
+        let image = match d.wait(wait) {
             Ok(image) => image,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+            // Skipped (never, while it is wanted): asked for again by the next draw.
+            Err(true) => {
+                self.decoding = None;
+                return false;
+            }
+            Err(false) => return false,
         };
         self.decoding = None;
         self.picture = Some(Picture { image, drawn: None });
@@ -596,6 +597,8 @@ struct Toggle {
     index: u64,
     children: u64,
     roots: u64,
+    /// Whether it was open at Enter: a key that opened or closed it meanwhile wins.
+    was_open: bool,
 }
 
 impl Drop for Viewer {
@@ -901,7 +904,10 @@ impl Viewer {
             && !self.driver.waiting()
         {
             self.hit_wanted = None;
-            self.next_hit(id, rev, forward, 0);
+            // Only while the view still has that block at that revision.
+            if self.view.blocks.iter().any(|p| p.id == id && p.revision == rev) {
+                self.next_hit(id, rev, forward, 0);
+            }
         }
         if self.staging.is_some()
             && let Some(r) = self.driver.proposed_late()
@@ -1407,7 +1413,8 @@ impl Viewer {
                         if code == KeyCode::Enter {
                             let alone = !self.driver.waiting();
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
-                            let toggle = Toggle { id, rev, node, parent, index, children, roots };
+                            let was_open = self.state(id, rev).open.contains_key(&node);
+                            let toggle = Toggle { id, rev, node, parent, index, children, roots, was_open };
                             // An answer still on its way (the worker's) is no `same` yet: when it
                             // comes as one, the node opens or closes then (#1466). Only when
                             // nothing else was out, so the first late answer is this one's.
@@ -1580,7 +1587,7 @@ impl Viewer {
 
     /// Opens or closes a tree's node Enter was on, and keeps the cursor in sight.
     fn toggle(&mut self, t: Toggle) {
-        let Some(s) = self.states.get_mut(&t.id).filter(|s| s.revision == t.rev) else { return };
+        let Some(s) = self.states.get_mut(&t.id).filter(|s| s.revision == t.rev && s.open.contains_key(&t.node) == t.was_open) else { return };
         if s.open.remove(&t.node).is_none() {
             s.open.insert(t.node, (t.parent, t.index, t.children));
         }
@@ -2387,7 +2394,7 @@ impl Viewer {
         let tip_row = u16::from(!regions.is_empty());
         let pic_area = Rect { height: area.height.saturating_sub(tip_row), ..area };
         if self.state(id, rev).picture.is_none() {
-            // Read and decoded on a thread of its own, never while the app draws (#1466): one
+            // Read and decoded by the app's few picture threads, never while it draws (#1466): one
             // done within a frame is drawn at once, a slower one when a later draw finds it done
             // (the view is busy meanwhile, so the app draws again).
             let fresh = self.state(id, rev).decoding.is_none();
@@ -2395,17 +2402,8 @@ impl Viewer {
                 // A fetch that failed is tried again on the next draw; only what does not decode
                 // is kept as no picture.
                 let Ok(job) = self.decode(id, rev, size, source) else { return };
-                let (tx, rx) = std::sync::mpsc::sync_channel(1);
-                std::thread::spawn(move || {
-                    #[cfg(test)]
-                    drop(DECODE_GATE.lock());
-                    // The crates' decoders are other people's code, and the bytes a user's file:
-                    // a panic is no picture.
-                    let image = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).ok().flatten();
-                    // Kept no larger than a terminal shows.
-                    let _ = tx.send(image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i }));
-                });
-                self.state(id, rev).decoding = Some(rx);
+                // Its state replaced (a new revision) or dropped: the job is no longer wanted.
+                self.state(id, rev).decoding = Some(decoder::decode(job));
             }
             if !self.state(id, rev).decoded(if fresh { DECODE_WAIT } else { Duration::ZERO }) {
                 return;
@@ -2477,24 +2475,30 @@ impl Viewer {
     /// What makes a picture's pixels, on a thread: a range of a file read and decoded, or the
     /// session's PNG tiles (fetched here) decoded and put together. Its answer is none for what
     /// does not decode; an error here when a fetch failed (try again later).
-    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<Box<dyn FnOnce() -> Option<image::RgbaImage> + Send>, ()> {
+    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<decoder::Job, ()> {
         match source {
             PictureSource::File { file, range, .. } => {
                 let (files, file, range) = (self.files.clone(), *file, range.clone());
-                Ok(Box::new(move || {
+                Ok(Box::new(move |stop| {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return None;
+                    }
                     let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
                     let mut bytes = vec![];
                     files.open(file).and_then(|mut r| {
                         r.seek(SeekFrom::Start(range.start))?;
                         r.take(len).read_to_end(&mut bytes)
                     }).ok()?;
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return None;
+                    }
                     // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
                     decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))
                 }))
             }
             PictureSource::Tiles(None) => {
                 let tile = self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile;
-                Ok(Box::new(move || decode(&tile, PICTURE_SIDE)))
+                Ok(Box::new(move |_| decode(&tile, PICTURE_SIDE)))
             }
             PictureSource::Tiles(Some(n)) => {
                 let n = (*n).clamp(16, PICTURE_SIDE);
@@ -2507,7 +2511,7 @@ impl Viewer {
                 }
                 let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
                 if lw > CANVAS || lh > CANVAS {
-                    return Ok(Box::new(|| None));
+                    return Ok(Box::new(|_| None));
                 }
                 let mut tiles = vec![];
                 for row in 0..lh.div_ceil(n) {
@@ -2515,9 +2519,12 @@ impl Viewer {
                         tiles.push((col, row, self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile));
                     }
                 }
-                Ok(Box::new(move || {
+                Ok(Box::new(move |stop| {
                     let mut canvas = image::RgbaImage::new(lw, lh);
                     for (col, row, tile) in tiles {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return None;
+                        }
                         // A tile is n × n at most (and no larger than the canvas): a larger one is
                         // refused while it is decoded.
                         if let Some(t) = decode(&tile, n.min(CANVAS)) {
@@ -3086,6 +3093,7 @@ impl Draw for Paragraph<'_> {
     }
 }
 
+mod decoder;
 mod worker;
 pub use worker::Worker;
 
