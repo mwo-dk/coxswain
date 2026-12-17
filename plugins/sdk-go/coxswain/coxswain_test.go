@@ -183,9 +183,9 @@ func TestNoteLinesAreSplitAsInEverySDK(t *testing.T) {
 		}
 		return out
 	}
-	for in, want := range map[string]string{"": "", "a\r\nb\n": "a|b", "a\n\n": "a|", "\n": "", "a\rb": "a\rb"} {
-		got := strings.Join(lines(in), "|")
-		if got != want || (in == "" && len(lines(in)) != 0) {
+	for in, want := range map[string][]string{"": {}, "a\r\nb\n": {"a", "b"}, "a\n\n": {"a", ""}, "\n": {""}, "a\rb": {"a\rb"}} {
+		got := lines(in)
+		if len(got) != len(want) || strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("note %q: %q, want %q", in, got, want)
 		}
 	}
