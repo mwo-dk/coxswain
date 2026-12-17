@@ -2781,7 +2781,7 @@ impl App {
         }
         #[cfg(not(any(feature = "bom", feature = "provenance")))]
         let _ = (ends, head);
-        let Some(kind) = kind else { return false };
+        let Some(kind) = kind.filter(|k| coxswain_core::modules::off_for(k).is_none()) else { return false };
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into()).beside(Some(self.panels[self.active ^ 1].dir.clone()));
         match Host::<Session>::open(Files::path(path), kind, offer, std::time::Instant::now()) {

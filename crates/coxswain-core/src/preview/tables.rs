@@ -1296,28 +1296,31 @@ mod tests {
     fn parquet_gives_rows_across_row_groups() {
         use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
         use parquet::file::writer::SerializedFileWriter;
-        let p = temp("a.parquet");
-        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
-        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::SNAPPY).build());
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-        for g in 0..3i64 {
-            let mut rg = w.next_row_group().unwrap();
-            let mut c = rg.next_column().unwrap().unwrap();
-            c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
-            c.close().unwrap();
-            let mut c = rg.next_column().unwrap().unwrap();
-            c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
-            c.close().unwrap();
-            rg.close().unwrap();
+        // Zstandard too: read with ruzstd, in the workspace's copy of parquet.
+        for compression in [parquet::basic::Compression::SNAPPY, parquet::basic::Compression::ZSTD(Default::default())] {
+            let p = temp("a.parquet");
+            let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
+            let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(compression).build());
+            let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
+            for g in 0..3i64 {
+                let mut rg = w.next_row_group().unwrap();
+                let mut c = rg.next_column().unwrap().unwrap();
+                c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
+                c.close().unwrap();
+                let mut c = rg.next_column().unwrap().unwrap();
+                c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
+                c.close().unwrap();
+                rg.close().unwrap();
+            }
+            w.close().unwrap();
+            let mut s = open(&p, "parquet");
+            let (names, tables) = labels(&mut s);
+            assert_eq!((names.len(), tables[0].1), (2, Count::Exact(6)), "the table and its schema");
+            assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
+            s.event(Event::Sort(1, 0, true)).unwrap();
+            assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
+            std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
         }
-        w.close().unwrap();
-        let mut s = open(&p, "parquet");
-        let (names, tables) = labels(&mut s);
-        assert_eq!((names.len(), tables[0].1), (2, Count::Exact(6)), "the table and its schema");
-        assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
-        s.event(Event::Sort(1, 0, true)).unwrap();
-        assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
-        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
     #[test]

@@ -303,6 +303,8 @@ TERMINAL = {
     # Documents a program makes a PDF of: its text a page at a time, the source a tab away.
     "tex": ("d.tex", "Hello, rockets.", 300),
     "ps": ("o.ps", "Rocket", 20),
+    # A draw.io diagram: its XML.
+    "drawio": ("m.drawio", "mxGraphModel", 10),
 }
 
 

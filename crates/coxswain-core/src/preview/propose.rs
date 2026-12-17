@@ -523,7 +523,7 @@ impl Staged {
         // An ACL or extended attributes a file written anew would lose: refused, as Replace does.
         #[cfg(unix)]
         if pinned::extra_permissions(&f) {
-            return Err(crate::t!("pinned.extra"));
+            return Err(no("pinned.extra"));
         }
         let kept = (|| {
             let mut out = Out(std::io::BufWriter::new(private_file(&was)?));

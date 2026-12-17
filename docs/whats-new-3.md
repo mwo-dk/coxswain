@@ -3,7 +3,8 @@
 # What's new in 3.0
 
 Coxswain 3.0 changes how every preview is made, in both apps: one contract, which the built-in
-previews, the board games and plugins share. Your keys and your `config.toml` are unchanged. The
+previews, the board games and plugins share. Your keys and your `config.toml` are unchanged (but
+for a few inside the terminal app's BOM preview, [below](#do-i-need-to-change-my-keys-or-my-configtoml)). The
 full list, version by version, is the [changelog](changelog.md).
 
 ## Contents
@@ -91,8 +92,11 @@ and [Tabs, back and forward, one pane or two](panels/tabs-and-panes.md).
 
 #### Do I need to change my keys or my config.toml?
 
-No. Keys and `config.toml` are as in 2.x. Only the desktop app's defaults changed, for new
-installs: a theme or layout you have is kept.
+No. `config.toml` and the app's keys are as in 2.x, and only the desktop app's defaults changed,
+for new installs: a theme or layout you have is kept. Inside the terminal app's BOM and
+provenance previews a few keys changed: **f** searches (was **/**), **x** keeps only the new
+risks (was **n**), **z** zooms the sunburst out (was Backspace), and **Tab** reaches *Group by*
+(was **m**); see [Cryptography bills of materials](previews/bom.md#using-it).
 
 #### Why does my plugin no longer load?
 

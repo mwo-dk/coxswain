@@ -179,6 +179,8 @@
     // Diff and blame are drawn here, from the file: no session while they show (its blocks
     // closed it), and a new one after.
     if (diffing || blaming) return void (opened = { path: "", kind: "", arm: "" });
+    // Coxswain's own index or store: what it holds is drawn here, no session.
+    if (own) return void (opened = { path: "", kind: "", arm: "" });
     if (!path || ["output", "online", "locked", "in-archive"].includes(k)) return;
     // A GPX file's, a calendar's, an address book's, a data file's, a BOM's, provenance's or a
     // document's Source is drawn here, from the file: no session while it shows.
@@ -196,18 +198,19 @@
     if (ui.chessAt?.path === path) {
       pendingAt = ui.chessAt;
       ui.chessAt = null;
-    }
+    } else if (pendingAt && pendingAt.path !== path) pendingAt = null;
     const at = pendingAt?.path === path ? pendingAt : null;
     const state = at ? (at.hit != null ? `hit:${at.hit}` : `${at.index} 0`) : null;
     // A later run of this effect (Diff, Source, another file) makes this answer stale.
     let stale = false;
     const wait = setTimeout(() => {
-      if (at) pendingAt = null;
       return invoke("preview_open", { path, kind: k, ...size, state, beside }).then(
       // A session opened for a file or kind no longer shown, or after the pane closed, is closed
       // at once; the blocks close theirs.
       async (o) => {
         if (stale || paneGone || e?.path !== path || kindAny !== k || ui.toolsChanged !== tools) return void (o.id && invoke("preview_close", { id: o.id }));
+        // Opened at the Find hit's game: done with it.
+        if (at && pendingAt === at) pendingAt = null;
         // Follow log (the action): the text preview follows the file from the start.
         if (o.id && ui.followLog === path) {
           ui.followLog = "";
@@ -248,9 +251,6 @@
   const arm = $derived(opened.path === e?.path && opened.kind === kindAny ? opened.arm : "");
   /** Whether the file shown has a session, drawn by `Blocks`. */
   const session = $derived(arm === "blocks" || arm === "web");
-  /** Whether the file shown is drawn below by its kind: inside an archive, or the door had no
-   *  session for it. */
-  const here = $derived(inside || arm === "here");
   /** Whether `f`, a picture, font, tracker module or GPX file (`preview::media`), is drawn here,
    *  not in blocks: inside an archive, or once the door has said it is no session's. Read only
    *  then, so a file on the blocks is not read twice. */
@@ -513,15 +513,19 @@
   let own = $state(null);
   let ownSaid = $state("");
   let ownClearing = $state(false);
+  /** The file `own` is about: kept while a refresh hands over a new entry for the same file. */
+  let ownPath = "";
   $effect(() => {
     const cur = e;
+    if (cur?.path === ownPath && !diffing) return;
     own = null;
+    ownPath = "";
     ownSaid = "";
     ownClearing = false;
     if (!cur || cur.is_dir || inside || diffing || !/\.(bin|db|sqlite3?|db3)$/i.test(cur.name)) return;
     const timer = setTimeout(async () => {
       const r = await invoke("own_store", { path: cur.path }).catch(() => null);
-      if (e?.path === cur.path) own = r;
+      if (e?.path === cur.path) [own, ownPath] = [r, r ? cur.path : ""];
     }, 80);
     return () => clearTimeout(timer);
   });
@@ -607,6 +611,10 @@
     // Not read as a disk image (its session is the text one): shown as text, as before.
     if (opened.arm === "here" || opened.text) sniffed = { path: e.path, kind: "text" };
     else if (opened.arm) diskSeen.add(e.path);
+  });
+  // A `.drawio.png` or `.drawio.svg` with no diagram in it (its session is the text one): the picture it is.
+  $effect(() => {
+    if (kind === "drawio" && e && opened.path === e.path && opened.text && /\.(png|svg)$/i.test(e.name)) sniffed = { path: e.path, kind: "image" };
   });
 
   // Folder: summary and notes.
@@ -830,7 +838,7 @@
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
         {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
-        {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
+        {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
         {#if arm === "web" && kind === "netron" && facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#snippet netron()}{#if NetronView && opened.web}<NetronView opened={opened.web} name={e.name} dir={e.is_dir} />{/if}{/snippet}

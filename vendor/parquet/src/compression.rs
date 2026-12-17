@@ -617,10 +617,13 @@ mod ruzstd_codec {
             if let Some(n) = uncompress_size {
                 output_buf.reserve(n);
             }
+            // Every frame, as the C zstd reads a page of several.
             let mut input = input_buf;
-            ruzstd::decoding::StreamingDecoder::new(&mut input)
-                .map_err(|e| ParquetError::External(Box::new(e)))?
-                .read_to_end(output_buf)?;
+            while !input.is_empty() {
+                ruzstd::decoding::StreamingDecoder::new(&mut input)
+                    .map_err(|e| ParquetError::External(Box::new(e)))?
+                    .read_to_end(output_buf)?;
+            }
             Ok(output_buf.len() - offset)
         }
 

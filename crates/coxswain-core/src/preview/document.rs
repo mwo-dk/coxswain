@@ -200,7 +200,8 @@ impl Document {
             Some(len) => {
                 let entry = out.text(self.entry.as_str());
                 let at = out.serves.len() as u32;
-                if len > 0 {
+                // draw.io's viewer is sent its diagram by the app: nothing served.
+                if self.kind != "drawio" {
                     out.serves.push((0, 0..len));
                 }
                 out.block(WEB, 0, Block::Web { entry, serves: at..out.serves.len() as u32 })

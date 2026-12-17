@@ -158,9 +158,7 @@ list its XML, each with the file a **Tab** away. A DuckDB database shows its tab
 table once DuckDB has read them. A CSV or TSV file, a database, a dBase table or a Parquet file
 opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.xlsx`, `.xlsm`,
 `.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
-[what they hold](#coxswains-own-index-and-store). A Parquet file compressed with zstd shows its
-columns and count, and its rows say *Its rows are compressed with zstd, which only the desktop
-app's preview reads.*
+[what they hold](#coxswains-own-index-and-store).
 
 <!-- screenshot: tui-data-tree.png: the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py) --> A workbook (`.xlsx`, `.xlsm`,
 
@@ -238,9 +236,10 @@ certificate in it, the server's first.
 
 #### Which compressions can Parquet files use?
 
-Snappy, Gzip, Zstd, Brotli and LZ4 are all read in the desktop app; nothing to install. The
-terminal app's **F3** reads all but Zstd, whose files show their columns and row count; their
-rows say why.
+Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install. Only a terminal app built
+from crates.io (`cargo install coxswain`) reads no Zstd: such a file shows its columns and row
+count, and its rows say *Its rows are compressed with zstd, which this build of Coxswain does not
+read.*
 
 #### Can I edit a cell in the table?
 
