@@ -6,7 +6,6 @@ Structured files are shown by their structure: JSON, YAML and TOML as a collapsi
 Lines, CSV and workbooks as tables, SQLite, Parquet and DuckDB as their tables and schema, and
 certificates as the facts that matter, with expiry coloured.
 
-<!-- screenshot: gui-previews-data.png: mission.yaml as a tree on the preview blocks (keys in the file's order, ▸ and ▾), launches.db with its tables, a certificate's fields with its expiry in yellow, retaken in the desktop app (Cyber) -->
 ![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables as tabs, each with its row count, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
 *A YAML tree (**Tree** on), a SQLite database, a certificate chain's facts.*
 
@@ -160,7 +159,7 @@ opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.x
 `.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
 [what they hold](#coxswains-own-index-and-store).
 
-<!-- screenshot: tui-data-tree.png: the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py) --> A workbook (`.xlsx`, `.xlsm`,
+![the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py)](../screenshots/tui-data-tree.png)
 
 ## Questions
 

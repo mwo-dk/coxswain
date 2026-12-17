@@ -13,16 +13,11 @@ The games of Chinese xiangqi websites come as **DhtmlXQ** files instead, one gam
 with no ending at all (`0001-对兵互进右马局`) or as `.che`: they open the same way, with their
 variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
-![A xiangqi game in the desktop app's window (Alt+K): the board on the Cyber theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
-
-<!-- screenshot: gui-xiangqi.png: a xiangqi game in the desktop app's games window in blocks (Cyber): the board with the river 楚河 漢界 and the palaces, the pieces as discs with their characters, the last move's points marked; beside it the heading Mei Lin – Tomas Berg with Red to move, the moves and the move tree in Chinese with a comment and a variation, the buttons -->
+![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
 
 ![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on the theme's wood, the pieces as red and black characters, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it](../screenshots/tui-xiangqi.png)
 
 ![The terminal app's xiangqi view in Classic blue on a taller window: the same game with each piece a light disc drawn from block characters, its character in red or black on it, the lines running between them, the river the gap where only the edge files cross, the palaces' centres ╳](../screenshots/tui-xiangqi-discs.png)
-
-<!-- screenshot: tui-xiangqi.png: the terminal app (Classic blue) with the same xiangqi game full screen in blocks: the board as a grid of points, the heading, the moves, the move tree, the buttons with their keys, the key line -->
-<!-- screenshot: tui-xiangqi-discs.png: the terminal app (Classic blue) with the same game full screen in blocks on a taller window, its pieces on the points -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)

@@ -106,8 +106,7 @@ unavailable one says why on the status line. While a program runs the pane says 
 why, with **Try again**. Each of these buttons is also in **Shift+F10** and **F9** while the
 preview has the focus.
 
-<!-- screenshot: previews-video-frame.png: launch.avi in the desktop app with the Render with list (ffmpeg) above the frame, retaken on the preview blocks -->
-![The desktop app in the Cyber theme with launch.avi under the cursor: the preview shows the engine buttons ffmpeg and container, the line "A frame of the video: the app's player cannot play this kind…", a frame of the video, the button Convert video or audio, and the facts Format, Length, Size in pixels, Video, Sound and Bitrate](../screenshots/previews-video-frame.png)
+![The desktop app in the Nord theme with launch.avi under the cursor: the preview shows the engine buttons ffmpeg and container, the line "A frame of the video: the app's player cannot play this kind…", a frame of the video, the button Convert video or audio, and the facts Format, Length, Size in pixels, Video, Sound and Bitrate](../screenshots/previews-video-frame.png)
 
 ## Photos only ImageMagick or ffmpeg reads
 
