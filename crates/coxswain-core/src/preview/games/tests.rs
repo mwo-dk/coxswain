@@ -677,7 +677,7 @@ fn shares_add_up_to_a_hundred() {
 }
 
 #[test]
-fn a_xiangqi_tree_move_starts_your_line() {
+fn a_xiangqi_tree_move_is_played_by_the_rules() {
     let g = |moves: &str| format!("[Game \"Chinese Chess\"]\n[Red \"r\"]\n[Black \"b\"]\n[Result \"1-0\"]\n\n{moves} 1-0\n\n");
     let (_d, p) = Dir::new("xq.pgn", &[g("1. h2e2 h9g7"), g("1. b2e2 b9c7")].concat());
     let mut g = open(&p, None);
@@ -694,19 +694,16 @@ fn a_xiangqi_tree_move_starts_your_line() {
     let rows = side_rows(&mut g, side::TREE);
     assert_eq!(rows.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["b2e2", "h2e2"]);
     let before = with_view(&g, |a| (0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>());
-    // Not this game's move: your line, the board after it, and the tree of that position.
+    // Not this game's move: played as your line, the board after it, and the tree of that position.
     g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
     with_view(&g, |a| {
         assert_ne!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before);
-        assert!(a.lines.iter().any(|l| a.spans[l.start as usize..l.end as usize].iter().any(|s| a.str(&s.text).contains("[b2e2]"))));
+        assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. })));
     });
     assert_eq!(side_rows(&mut g, side::TREE)[0][0], "b9c7");
-    // Left goes back to the game; this game's own move is stepped to as the game's.
+    // Left goes back to the game's position.
     g.event(Event::Step(MOVES, Step::By(-1))).unwrap();
     with_view(&g, |a| assert_eq!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before));
-    g.event(Event::Press("back", None)).unwrap();
-    g.event(Event::Pick(side::TREE, Target::Row(1))).unwrap();
-    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
     crate::chess::positions::remove(&p);
 }
 
@@ -1319,4 +1316,35 @@ fn the_end_of_a_wait_is_a_new_view() {
     assert_eq!(g.event(Event::Tick).unwrap(), Next::View);
     with_view(&g, |a| assert!(!a.head.busy));
     assert_eq!(g.event(Event::Tick).unwrap(), Next::Same);
+}
+
+#[test]
+fn a_draughts_move_typed_in_pdn_is_played() {
+    let (_d, p) = Dir::new("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 *\n");
+    let mut g = open(&p, None);
+    assert!(button_ids(&g).contains(&"move".to_string()));
+    // No such move: said; a legal one: played.
+    g.event(Event::Press("move", Some("1-2".into()))).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("no move fits")));
+    g.event(Event::Press("move", Some("32-28".into()))).unwrap();
+    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
+}
+
+/// A shogi piece in hand is picked, and it marks where it can be dropped.
+#[test]
+fn a_shogi_piece_in_hand_is_picked() {
+    let csa = "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n";
+    let (_d, p) = Dir::new("g.csa", csa);
+    let mut g = open(&p, None);
+    g.event(Event::Step(BOARD, Step::Last)).unwrap();
+    let lit = |g: &Games| with_view(g, |a| {
+        let Some(Block::Grid { cells, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!() };
+        a.cells[cells.start as usize..cells.end as usize].iter().filter(|c| c.marks.contains(Marks::TARGET)).count()
+    });
+    assert_eq!(lit(&g), 0);
+    // Sente's hand is the bottom one: its first piece, the bishop.
+    assert_eq!(g.event(Event::Pick(HANDS_BOTTOM, Target::Cell(0, 0))).unwrap(), Next::View);
+    assert!(lit(&g) > 0);
+    // Past the hand's pieces: nothing.
+    assert_eq!(g.event(Event::Pick(HANDS_BOTTOM, Target::Cell(8, 0))).unwrap(), Next::Same);
 }

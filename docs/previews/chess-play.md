@@ -45,7 +45,7 @@ the terminal app). Then, from the position on the board, the same in both apps:
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
 Only legal moves can be played: castling, en passant and promotion as the rules have them.
-Moves are played on chess boards only: draughts, xiangqi and shogi games are stepped through.
+Moves are played on [draughts](draughts.md#playing-a-move), [xiangqi](xiangqi.md#playing-a-move) and [shogi](shogi.md#playing-a-move) boards too, by their own rules and notations; the engine is for chess only.
 
 When the move you play is the one the game goes on with, or one of its variations, Coxswain
 just steps there. Any other move is added to the game's move tree as a new variation, and the

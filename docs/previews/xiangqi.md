@@ -7,7 +7,7 @@ A PGN file whose tags say `[Game "Chinese Chess"]` (or `[Variant "xiangqi"]`) op
 **table of games** as [chess games](chess.md), and each game on a **xiangqi board**: nine files
 and ten ranks of lines, the river across the middle, the palaces with their diagonals, the
 pieces as their characters in red and black. It is stepped through move by move, a piece that
-is taken goes. Both apps have it. Coxswain only reads: it does not play or check a game.
+is taken goes. You can also [play your own moves](#playing-a-move) on it. Both apps have it.
 
 The games of Chinese xiangqi websites come as **DhtmlXQ** files instead, one game a file, often
 with no ending at all (`0001-对兵互进右马局`) or as `.che`: they open the same way, with their
@@ -119,13 +119,20 @@ preview* too.
 
 With a [position index](chess-positions.md) built, *Tree* (**t**) shows the opening tree of the
 position on the board, its moves in ICCS. **Tab** to it, **↑ ↓** to a move and **Enter** (desktop
-app: a double-click): the game's own next move is stepped to; any other starts **your line**,
-played on from the position shown by Coxswain's own xiangqi moves. The heading then says *Your
-line, played on from 12…h9g7:* and its moves, the one on the board in brackets, and the tree
-goes on from there. **←** and **→** on the moves step through your line; **←** on its first
-move, or *Games*, goes back to the game, and **←** there steps the game back
-([The opening tree](chess-positions.md#the-opening-tree)). *Clear* (**c**) drops your line, and
-*Save as new PGN* (**s**) saves the game up to the move shown with your line after it.
+app: a double-click): the game's own next move is stepped to; any other is played as your own
+move ([Playing a move](#playing-a-move)), and the tree goes on from there
+([The opening tree](chess-positions.md#the-opening-tree)).
+
+## Playing a move
+
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: each piece moves as its kind does, the general and the advisers stay in the palace, the elephants do not cross the river, a blocked horse leg or elephant eye stops a move, a cannon needs a screen to capture, and the generals do not face each other.
+
+| | Both apps | Desktop app, with the mouse |
+|---|---|---|
+| Play a move | *Play a move* (**m**) asks for it in ICCS: `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
+| Put a piece down again | – | A click on it again, or on a point it cannot reach |
+
+In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line.
 
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
 it goes) stops the positions of its line: the moves after it are still listed, and the heading says
@@ -231,13 +238,11 @@ Coxswain looks at the first 64 KB of the file.
 
 #### Does it check the moves?
 
-Only that the piece is there and the point is not its own side's: a move is played as written,
-and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon
-taking without a screen, is shown as the file has it.
+The moves of a file are played as written: only that the piece is there and the point is not its own side's, and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon taking without a screen, is shown as the file has it. The moves *you* play are checked by the full rules.
 
 #### Can I play a game against a program?
 
-Not yet: Coxswain shows xiangqi games but does not play.
+Not yet: you can play your own moves on the board, but no xiangqi engine answers.
 
 ---
 [← Previous: Draughts games](draughts.md) · [Next: Shogi games →](shogi.md)
