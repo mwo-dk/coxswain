@@ -282,6 +282,33 @@ fn the_preview_tools_tables_are_the_cores() {
     }
 }
 
+/// A pull the docs give for a default image names its whole pin (`name:tag@sha256:…`), as
+/// Coxswain pulls and looks for it: the tag alone may bring a newer build, which Coxswain does
+/// not run and keeps asking to pull (#1500). And every pin in the docs is a current default, so
+/// `tools/images-pin.py` moving one leaves none behind.
+#[test]
+fn the_docs_pull_default_images_by_their_pin() {
+    let defaults: Vec<&str> = coxswain_core::preview_tools::IMAGES.iter().map(|i| i.default).filter(|d| !d.is_empty()).collect();
+    let repo = |i: &str| {
+        let i = i.split('@').next().unwrap_or(i);
+        let slash = i.rfind('/').map_or(0, |s| s + 1);
+        i[..i[slash..].find(':').map_or(i.len(), |c| slash + c)].to_string()
+    };
+    let pin = regex::Regex::new(r"[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}").unwrap();
+    let pull = regex::Regex::new(r"\b(?:podman|docker) pull (\S+)").unwrap();
+    for line in code().lines() {
+        for m in pin.find_iter(line) {
+            assert!(defaults.contains(&m.as_str()), "docs pin {} which is no default in preview_tools::IMAGES: run tools/images-pin.py", m.as_str());
+        }
+        for c in pull.captures_iter(line) {
+            let image = &c[1];
+            if let Some(d) = defaults.iter().find(|d| repo(d) == repo(image)) {
+                assert!(image == *d, "docs say `{}`: pull the whole pin, `{} pull {d}`", &c[0], &c[0][..c[0].find(' ').unwrap()]);
+            }
+        }
+    }
+}
+
 /// The plugin contract's page holds `preview.wit` word for word, so the two never differ.
 #[test]
 fn the_contract_page_holds_the_wit_as_it_is() {
