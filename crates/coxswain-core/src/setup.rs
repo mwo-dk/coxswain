@@ -1336,7 +1336,7 @@ pub fn better_meaning<'a>(
 }
 
 /// A choice of model that is poor on this machine: what to say, and the better one.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Poor {
     /// About Ask's chat model; else about the model for the vectors.
     pub ask: bool,
@@ -1351,6 +1351,16 @@ pub struct Poor {
     /// Not poor, only better at hand: a tip, shown plain, not as a warning (a Mac's GPU).
     #[serde(default)]
     pub tip: bool,
+    /// A tip's id, among the notices dismissed: it changes when the advice does, so a tip the
+    /// user silenced comes back only as a different one (`poor`).
+    #[serde(default)]
+    pub id: Option<String>,
+    /// The user silenced this tip (Don't show again): Settings still lists it, with a way back.
+    #[serde(default)]
+    pub silenced: bool,
+    /// A line to copy and run (an install command).
+    #[serde(default)]
+    pub copy: Option<String>,
 }
 
 /// Whether `s` runs a built-in model: meaning with the built-in engine, or a built-in Ask model.
@@ -1367,7 +1377,19 @@ pub fn poor(cfg: &crate::config::SearchConfig, wait: bool) -> Vec<Poor> {
     if cfg.ask_model.is_empty() && !builtin_meaning {
         return vec![];
     }
-    look(wait).map(|l| poor_in(cfg, &l)).unwrap_or_default()
+    let mut out = look(wait).map(|l| poor_in(cfg, &l)).unwrap_or_default();
+    if out.iter().any(|p| p.id.is_some()) {
+        let off = crate::state::AppState::load().notices_dismissed;
+        for p in &mut out {
+            p.silenced = p.id.as_ref().is_some_and(|id| off.contains(id));
+        }
+    }
+    out
+}
+
+/// Show a silenced tip again.
+pub fn show_tip_again(state: &mut crate::state::AppState, id: &str) {
+    state.notices_dismissed.retain(|d| d != id);
 }
 
 /// `poor` for what `look` found.
@@ -1407,6 +1429,7 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
                     button: Some(t!("settings.use_model", "model" => model)),
                     changes,
                     tip: false,
+                    ..Default::default()
                 });
             }
             Some(Better::Metal {
@@ -1428,6 +1451,8 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
                     button: Some(t!("settings.use_model", "model" => model)),
                     changes,
                     tip: true,
+                    id: Some(format!("tip:metal:{model}")),
+                    ..Default::default()
                 });
             }
             Some(Better::Smaller(smaller)) => {
@@ -1448,6 +1473,7 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
                     button,
                     changes,
                     tip: false,
+                    ..Default::default()
                 });
             }
         }
@@ -1467,6 +1493,8 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
             button: Some(t!("settings.use_model", "model" => model)),
             changes,
             tip: true,
+            id: Some(format!("tip:code:{model}")),
+            ..Default::default()
         });
     }
     // A model for code that is slow here: Same as Ask is quicker.
@@ -1489,6 +1517,7 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
                 button: Some(t!("settings.code_use_same")),
                 changes,
                 tip: false,
+                ..Default::default()
             });
         }
     }
@@ -1521,6 +1550,24 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
             button: Some(t!("settings.use_model", "model" => model)),
             changes,
             tip: metal,
+            id: metal.then(|| format!("tip:meaning-metal:{model}")),
+            ..Default::default()
+        });
+    }
+    // No server answers and the built-in models run on the processor: a graphics card could
+    // do better. A tip with the install command to copy; Coxswain installs nothing.
+    if uses_builtin(cfg)
+        && let Some(f) = faster_with_ollama(&look.machine, &look.found, std::env::consts::OS)
+    {
+        let gpu = look.machine.gpu.as_ref().map_or("", |g| g.1.as_str());
+        out.push(Poor {
+            ask: crate::chat::of(&cfg.ask_model).is_some(),
+            short: f.text.clone(),
+            text: f.text + &f.how,
+            tip: true,
+            id: Some(format!("tip:ollama:{gpu}")),
+            copy: f.copy,
+            ..Default::default()
         });
     }
     out
@@ -1962,6 +2009,14 @@ pub fn try_ask(cfg: &crate::config::SearchConfig) -> Result<Duration, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_silenced_tip_is_shown_again_alone() {
+        let mut st = crate::state::AppState::default();
+        st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
+        show_tip_again(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:ollama:B"]);
+    }
+
     use super::*;
     use std::io::{Read, Write};
 

@@ -368,6 +368,11 @@
   // A model chosen that is slow here, with the better one: said on its line until it changes.
   const askPoor = $derived(lines.find((l) => l.part === "ask")?.poor ?? null);
   const meaningPoor = $derived(lines.find((l) => l.part === "meaning")?.poor ?? null);
+  /** Don't show a tip again, or show it again: Find and What's new follow. */
+  async function tipSilence(p) {
+    await invoke(p.silenced ? "show_tip_again" : "dismiss_notice", { id: p.id }).catch(() => {});
+    loadIndex();
+  }
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
@@ -813,7 +818,7 @@
               {#if l.note}<br /><small class="hint" class:err={l.bad}>{l.note}</small>{/if}
               {#if l.details && details[l.part]}<br /><small class="hint err"><code class="details">{l.details}</code></small>{/if}
               {#if l.part === "meaning" && index?.meaning_runs_text && s.meaning_engine === "builtin"}<br /><small class="hint">{index.meaning_runs_text}</small>{/if}
-              {#if l.poor}<br /><small class={l.poor.tip ? "hint" : "err"}>{l.poor.text}</small>{#if l.poor.button}{" "}<button class="link" onclick={() => usePoor(l.poor)}>{l.poor.button}</button>{/if}{/if}
+              {#if l.poor}<br /><small class={l.poor.tip ? "hint" : "err"}>{l.poor.text}</small>{#if l.poor.button}{" "}<button class="link" onclick={() => usePoor(l.poor)}>{l.poor.button}</button>{/if}{#if l.poor.copy}{" "}<CopyLine line={l.poor.copy} />{/if}{#if l.poor.id}{" "}<button class="link" onclick={() => tipSilence(l.poor)}>{t(l.poor.silenced ? "tip.show_again" : "tip.silence")}</button>{/if}{/if}
               {#if l.part === "ask" && trial}<br /><small class="hint" class:err={trial.error}>{trial.busy ? t("common.loading") : trial.error ?? t("setup.try_done", { seconds: (trial.ms / 1000).toFixed(1) })}</small>{/if}
               {#if l.part === "meaning" && bench}<br /><small class="hint" class:err={bench.error}>{bench.busy ? t("common.loading") : bench.error ?? bench.text}</small>{/if}
             </span>

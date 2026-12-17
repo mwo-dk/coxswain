@@ -173,6 +173,33 @@ machine. Until then the old ones are used*. Find's footer shows the files to go,
 [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything). A store of the built-in
 model or an OpenAI-style server keeps its vectors.
 
+#### Why does it say a server would be faster, and how do I stop it?
+
+Coxswain looks at the graphics card and at the servers that answer on this machine. If the
+built-in models run on the processor and a card could do much better, it says so once: in the
+Find window under the Ask row (desktop app and terminal app), and in *Settings → Finding files*
+on the line of the model, with the install line to copy. Coxswain installs nothing. **Desktop
+app:** the × beside the tip in Find, or *Don't show again* in Settings. **Terminal app:** `Del`
+on the tip's row in Find, or `Enter` on its line in Settings. Settings keeps the tip listed
+while it holds, with *Show again*. Silenced tips are kept in `state.json`, not in `config.toml`.
+A different tip (a new card, a new server) is shown even after you silenced the last. A server
+that answers is used as it is; a tip is never one that would be slower than what is in use.
+
+#### Which servers does Coxswain find by itself?
+
+Ollama (port 11434), Lemonade (13305, or 8000), LM Studio (1234), Jan (1337), llama.cpp or
+LocalAI (8080) and any server with the OpenAI API on 8000. MLX servers, which a Mac needs
+because MLX is Apple's framework and not a server: LM Studio's MLX engine is LM Studio, and
+[`mlx_lm.server`](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md) (port 8080,
+`/v1/models`) and [oMLX](https://github.com/jundot/omlx) (port 8000, `/v1/models` and
+`/v1/embeddings`) answer on ports above as OpenAI-style servers. Strata and Basalt: their
+repositories name no default port and no `/v1/models` or embeddings route
+([Strata](https://github.com/Niko1221/Strata), [Basalt](https://github.com/jesdga95/basalt)),
+so they are not looked for. If one runs for you, give its address under *A server with the
+OpenAI API*. Coxswain does not advise them: Basalt (NVIDIA Blackwell only) does not say it
+makes vectors, and nothing here measures an MLX server against the built-in model, which
+takes a Mac.
+
 #### The server was off for a while. Do I have to do anything?
 
 No. Files wait while it does not answer, and are done once it does.

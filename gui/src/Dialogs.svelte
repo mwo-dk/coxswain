@@ -1006,6 +1006,7 @@
                 {:else if r.row === "slow"}
                   <span class="offtext" class:cursor={i === m.cursor}>{r.poor.short}</span>
                   <button class="link step" onclick={() => takeBetter(r.poor)}>{r.poor.button ?? t("find.step_settings")}</button>
+                  {#if r.poor.id}<button class="x" title={t("tip.silence")} aria-label={t("tip.silence")} onclick={() => dismissRow(m, { dismiss: r.poor.id })}>×</button>{/if}
                 {:else if r.row === "more"}
                   <button class="more" class:cursor={i === m.cursor} onclick={() => enterRow(m, r)}>{t("find.more", { n: num(r.n) })}</button>
                 {:else if r.row === "away"}

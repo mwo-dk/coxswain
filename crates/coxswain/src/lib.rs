@@ -5140,9 +5140,12 @@ impl App {
                     },
                     (KeyCode::Delete, _) => {
                         if let Some(id) = rows.get(cursor).and_then(|r| match r {
-                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
+                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id().map(String::from),
+                            Row::Slow { poor } => poor.id.clone(),
                             _ => None,
                         }) {
+                            let id = id.as_str();
+                            self.slow.1 = None;
                             let mut st = coxswain_core::state::AppState::load();
                             coxswain_core::notices::dismiss(&mut st, id);
                             let _ = st.save();
@@ -5766,7 +5769,7 @@ impl App {
             self.sync_done(done);
         }
         if matches!(self.dialog, Some(Dialog::Search { .. })) && self.slow.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
-            let poor = coxswain_core::setup::poor(&self.cfg.search, false).into_iter().find(|p| p.ask);
+            let poor = coxswain_core::setup::poor(&self.cfg.search, false).into_iter().find(|p| p.ask && !p.silenced);
             self.slow = (Some(Instant::now()), poor);
         }
         self.follow_hint();
