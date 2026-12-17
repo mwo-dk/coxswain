@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Trykk {history_all}: commitane frå alle greiner blir viste; trykk han igjen for å gå tilbake til commitane på denne greina.",
  "feature.git_history.try3": "Trykk Enter på ein commit: mappa slik ho var då, skriveverna. Trykk {view} på ei fil for korleis ho var; i skrivebordsappen har førehandsvisingspanelet Diff øvst for det commiten endra.",
  "feature.git_history.try4": "Trykk {copy} på ei gammal fil for å kopiere den versjonen til det andre panelet, og så {parent} til du er tilbake i mappa på disken med markøren på fila du starta ved.",
- "feature.glyphs_and_fonts.a1": "Ingen Nerd Font er installert (skrivebordsappen: ingen i Ikonskrift), eller skrifta i terminalen er ikkje ein Nerd Font. Installer ein, til dømes Symbols Nerd Font Mono, eller vel Vanlege teikn (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Skrifttypen i terminalen er ikkje ein Nerd Font: installer ein, til dømes Symbols Nerd Font Mono, og bruk han som skrifttype i terminalen, eller vel Vanlege teikn (ASCII). Skrivebordsprogrammet teiknar ikona med ein eigen symbolskrifttype.",
  "feature.glyphs_and_fonts.a2": "Temaet har si eiga skrift: Windows- og Mac-temaa skriftene frå si tid, Cyber og NC skrifta med fast breidd. Skrift gjeld Mørk, Lys, Nord og Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Tekststorleik i Innstillingar → Utsjånad, opptil 28. Radene, listene og dialogane veks med han. Terminalappen brukar skrifta og storleiken til terminalen sjølv.",
  "feature.glyphs_and_fonts.q1": "Ikona er tomme firkantar.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Kor langt skal Søk ({key}) leite? Namn blir funne med ein gong; ord og meining blir lesne i bakgrunnen og blir verande på denne maskinen.",
  "guide.find_setup": "Meining og Spør treng ein modell: når du vel ein, blir oppsettsrettleiaren opna, og han kjem tilbake hit.",
  "guide.icons_found": "Ein Nerd Font er installert: filer og mapper viser ikona sine.",
- "guide.icons_get": "Hent ein frå nerdfonts.com (Symbols Nerd Font er nok), eller bruk vanlege teikn.",
  "guide.icons_install": "Installer ein:",
- "guide.icons_missing": "Fann ingen Nerd Font: ikona ville synt seg som boksar.",
  "guide.icons_nerd": "Bruk Nerd Font-ikon",
  "guide.icons_plain": "Bruk vanlege teikn",
  "guide.icons_plain_now": "Vanlege teikn er i bruk.",
@@ -5695,5 +5693,7 @@
  "plugin.web_missing": "Dette programtillegget gjev ei nettvising, men pakken har ingen web/-mappe",
  "plugin.web_too_many": "Web/-mappa til eit programtillegg har høgst {files} filer, {size} i alt, fire mapper djupt",
  "plugins.no_pick_here": "Programtillegget ber om endå ei fil, som førebels berre terminalappen kan gje det",
- "plugins.web_not_here": "Dette programtillegget viser berre si eiga nettside, som Coxswain enno ikkje gjev programtillegg på dette systemet"
+ "plugins.web_not_here": "Dette programtillegget viser berre si eiga nettside, som Coxswain enno ikkje gjev programtillegg på dette systemet",
+ "guide.icons_embedded": "Ingen Nerd Font er installert: ikona blir teikna med symbolskrifttypen som følgjer med Coxswain.",
+ "notice.icons_check": "Ikon: ser du ei mappe og ei fil ({glyphs})? Viss det kjem firkantar, vel vanlege teikn under {where}, eller installer ein Nerd Font og bruk han som skrifttype i terminalen."
 }

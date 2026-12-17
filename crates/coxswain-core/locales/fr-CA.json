@@ -598,6 +598,7 @@
  "feature.plugins.q1": "Comment installer une extension?",
  "feature.plugins.q2": "Rechercher et Demander trouvent-ils ce qu'affiche une extension?",
  "feature.plugins.q3": "Une extension peut-elle lire mes autres fichiers?",
+ "feature.plugins.what": "Un fichier qu’un module affiche s’ouvre dans la vue propre du module, dessinée en blocs, dans le volet d’aperçu et avec {view}; ses boutons portent son nom. Réglages → Modules : installer à la main, voir ce qu’il lit et peut faire, choisir quel module montre chaque type de fichier, le retirer",
  "feature.preview_data.a1": "Il ne s'analyse pas, dépasse 512 Ko, s'imbrique sur plus de 512 niveaux ou contient plusieurs documents YAML. Une ligne dit pourquoi et la source est affichée; corrigez-le ou ouvrez-le avec {edit}.",
  "feature.preview_data.q2": "Est-il sûr de prévisualiser une base de données dans laquelle un autre programme écrit?",
  "feature.preview_data.q3": "Pourquoi l'expiration d'un certificat est-elle en jaune?",
@@ -893,6 +894,7 @@
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque); sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",
  "notice.helper_unstarted": "Démarrer avec ma session est activé, mais systemd n’a pas lancé l’assistant de recherche; Coxswain l’a donc lancé jusqu’à votre déconnexion. Pourquoi il n’a pas démarré : systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Démarrer avec ma session est activé, mais macOS n’a pas lancé l’assistant de recherche; Coxswain l’a donc lancé jusqu’à votre déconnexion. Pour que macOS le lance à l’ouverture de session : Réglages Système → Général → Ouverture et extensions → Coxswain → Autoriser en arrière-plan. Pourquoi il n’a pas démarré : helper.log dans ~/Library/Caches/coxswain, et launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
+ "notice.icons_check": "Icônes : voyez-vous un dossier et un fichier ({glyphs})? Si des cases s'affichent, choisissez les caractères simples dans {where}, ou installez une Nerd Font et définissez-la comme police du terminal.",
  "notice.right_click_menu": "Le clic droit ouvre désormais le menu d’actions; Ctrl+clic ou {mark} marque. Pour marquer de nouveau avec le clic droit : Réglages → Comportement → Clic droit.",
  "notice.sync_binned": "Une synchronisation de dossiers interrompue avant la fin avait mis de côté {n} fichiers ({size}) qu’elle a remplacés ou supprimés dans {folder}. Ils sont maintenant dans la corbeille, d’où vous pouvez les restaurer; {undo} n’annule plus cette synchronisation.",
  "notice.typing_jumps": "Taper des lettres saute désormais au premier nom qui commence par elles; la ligne de commande est sur {key}. Pour taper de nouveau dans la ligne de commande : Réglages → Comportement → Saisie de lettres.",
@@ -967,6 +969,5 @@
  "viruses.off": "Détecter les virus est désactivé. Activez-le dans Réglages → Aperçus → Détecter les virus avec ClamAV; d’ici là, rien n’est analysé ni téléchargé.",
  "viruses.partly": "Lus en partie seulement, car plus gros ou plus profondément empaquetés que les limites de ClamAV ne le permettent; le reste n’a pas été vérifié ({n}) :",
  "whisper.no_engine": "Il faut whisper.cpp (whisper-cli) installé, ou podman ou docker pour son image de conteneur; sous FreeBSD, les autres BSD et illumos, installez whisper.cpp.",
- "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu.",
- "feature.plugins.what": "Un fichier qu’un module affiche s’ouvre dans la vue propre du module, dessinée en blocs, dans le volet d’aperçu et avec {view}; ses boutons portent son nom. Réglages → Modules : installer à la main, voir ce qu’il lit et peut faire, choisir quel module montre chaque type de fichier, le retirer"
+ "whisper.plan_background": "Cela tourne en arrière-plan, jamais sur batterie; Réglages → Trouver des fichiers montre où cela en est et le met en pause. Chaque transcription est trouvée par la recherche et montrée dans l’aperçu."
 }

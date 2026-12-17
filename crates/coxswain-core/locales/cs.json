@@ -1855,7 +1855,7 @@
  "feature.git_history.try2": "Stiskněte {history_all}: vypíšou se commity všech větví; dalším stiskem se vrátíte k této větvi.",
  "feature.git_history.try3": "Stiskněte Enter na commitu: složka, jak tehdy vypadala, jen pro čtení. {view} na souboru ukáže, jak vypadal; v desktopové aplikaci má panel náhledu nahoře Rozdíly, tedy co commit změnil.",
  "feature.git_history.try4": "Stiskněte {copy} na starém souboru a ta verze se zkopíruje do druhého panelu, pak klávesou {parent} jděte zpět, až budete ve složce na disku s kurzorem na souboru, od kterého jste začali.",
- "feature.glyphs_and_fonts.a1": "Není nainstalováno žádné Nerd Font (desktopová aplikace: žádné v Písmo ikon), nebo písmo terminálu není Nerd Font. Nainstalujte nějaké, třeba Symbols Nerd Font Mono, nebo zvolte Prosté znaky (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Písmo terminálu není Nerd Font: nainstalujte některé, například Symbols Nerd Font Mono, a nastavte ho jako písmo terminálu, nebo zvolte Jednoduché znaky (ASCII). Desktopová aplikace kreslí ikony vlastním písmem symbolů.",
  "feature.glyphs_and_fonts.a2": "Motiv si nese vlastní: motivy Windows a Macu písma své doby, Cyber a NC neproporcionální písmo. Písmo platí pro Tmavý, Světlý, Nord a Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Velikost textu v Nastavení → Vzhled, až 28. Řádky, seznamy a dialogy se zvětšují s ní. Terminálová aplikace používá písmo a velikost terminálu.",
  "feature.glyphs_and_fonts.q1": "Ikony jsou prázdné čtverečky.",
@@ -2899,9 +2899,7 @@
  "guide.find_intro": "Jak daleko má Najít ({key}) hledat? Názvy se najdou hned; slova a význam se čtou na pozadí a zůstávají na tomto počítači.",
  "guide.find_setup": "Význam a dotazy potřebují model: jeho výběr otevře průvodce nastavením, který se pak vrátí sem.",
  "guide.icons_found": "Je nainstalován Nerd Font: soubory a složky ukazují své ikony.",
- "guide.icons_get": "Stáhněte si ho z nerdfonts.com (Symbols Nerd Font stačí), nebo použijte obyčejné znaky.",
  "guide.icons_install": "Nainstalujte nějaký:",
- "guide.icons_missing": "Nerd Font nenalezen: ikony by se zobrazily jako čtverečky.",
  "guide.icons_nerd": "Použít ikony Nerd Font",
  "guide.icons_plain": "Použít obyčejné znaky",
  "guide.icons_plain_now": "Používají se obyčejné znaky.",
@@ -5793,5 +5791,7 @@
  "plugin.web_missing": "Tento modul dává webové zobrazení, ale jeho balíček nemá složku web/",
  "plugin.web_too_many": "Složka web/ modulu obsahuje nejvýš {files} souborů, celkem {size}, do hloubky čtyř složek",
  "plugins.no_pick_here": "Modul žádá o další soubor, který mu zatím umí dát jen aplikace pro terminál",
- "plugins.web_not_here": "Tento modul ukazuje jen vlastní webovou stránku, kterou Coxswain modulům v tomto systému zatím nedává"
+ "plugins.web_not_here": "Tento modul ukazuje jen vlastní webovou stránku, kterou Coxswain modulům v tomto systému zatím nedává",
+ "guide.icons_embedded": "Žádný Nerd Font není nainstalován: ikony se kreslí písmem symbolů, které je součástí Coxswain.",
+ "notice.icons_check": "Ikony: vidíte složku a soubor ({glyphs})? Zobrazují-li se čtverečky, zvolte jednoduché znaky v {where}, nebo nainstalujte Nerd Font a nastavte ho jako písmo terminálu."
 }

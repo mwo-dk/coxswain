@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Drücken Sie {history_all}: Die Commits aller Branches werden gelistet; drücken Sie es noch einmal, um zu denen dieses Branches zurückzukehren.",
  "feature.git_history.try3": "Drücken Sie Enter auf einem Commit: der Ordner, wie er damals war, nur lesbar. Drücken Sie {view} auf einer Datei, um sie so zu sehen, wie sie war; in der Desktop-App hat die Vorschau oben Diff für das, was der Commit geändert hat.",
  "feature.git_history.try4": "Drücken Sie {copy} auf einer alten Datei, um diese Version ins andere Fenster zu kopieren, dann {parent}, bis Sie wieder im Ordner auf der Platte sind, mit dem Cursor auf der Datei, bei der Sie angefangen haben.",
- "feature.glyphs_and_fonts.a1": "Es ist keine Nerd Font installiert (Desktop-App: keine unter Symbolschrift), oder die Schrift des Terminals ist keine. Installieren Sie eine, etwa Symbols Nerd Font Mono, oder wählen Sie „Einfache Zeichen (ASCII)“.",
+ "feature.glyphs_and_fonts.a1": "Die Schrift des Terminals ist keine Nerd Font: Installieren Sie eine, etwa Symbols Nerd Font Mono, und stellen Sie sie als Terminalschrift ein, oder wählen Sie Einfache Zeichen (ASCII). Die Desktop-App zeichnet die Symbole mit einer eigenen Symbolschrift.",
  "feature.glyphs_and_fonts.a2": "Das Design bringt seine eigene mit: die Windows- und Mac-Designs die Schriften ihrer Zeit, Cyber und NC die nichtproportionale Schrift. Schrift gilt für Dunkel, Hell, Nord und Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Textgröße unter Einstellungen → Aussehen, bis 28. Zeilen, Listen und Dialoge wachsen mit. Die Terminal-App nutzt Schrift und Größe des Terminals.",
  "feature.glyphs_and_fonts.q1": "Die Symbole sind leere Kästchen.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Wie weit soll Suchen ({key}) schauen? Namen werden sofort gefunden; Wörter und Bedeutung werden im Hintergrund gelesen und bleiben auf diesem Rechner.",
  "guide.find_setup": "Bedeutung und Fragen brauchen ein Modell: Wenn Sie eines wählen, öffnet sich der Einrichtungsassistent, der hierher zurückkehrt.",
  "guide.icons_found": "Eine Nerd Font ist installiert: Dateien und Ordner zeigen ihre Symbole.",
- "guide.icons_get": "Holen Sie eine von nerdfonts.com (Symbols Nerd Font genügt) oder nutzen Sie einfache Zeichen.",
  "guide.icons_install": "Eine installieren:",
- "guide.icons_missing": "Keine Nerd Font gefunden: Die Symbole würden als Kästchen erscheinen.",
  "guide.icons_nerd": "Symbole der Nerd Font verwenden",
  "guide.icons_plain": "Einfache Zeichen verwenden",
  "guide.icons_plain_now": "Einfache Zeichen werden verwendet.",
@@ -5695,5 +5693,7 @@
  "plugin.web_missing": "Dieses Plugin liefert eine Webansicht, aber sein Paket hat keinen Ordner web/",
  "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief",
  "plugins.no_pick_here": "Das Plugin bittet um eine weitere Datei, die ihm bisher nur die Terminal-App geben kann",
- "plugins.web_not_here": "Dieses Plugin zeigt nur seine eigene Webseite, die Coxswain Plugins auf diesem System noch nicht gibt"
+ "plugins.web_not_here": "Dieses Plugin zeigt nur seine eigene Webseite, die Coxswain Plugins auf diesem System noch nicht gibt",
+ "guide.icons_embedded": "Es ist keine Nerd Font installiert: Die Symbole werden mit der Symbolschrift gezeichnet, die zu Coxswain gehört.",
+ "notice.icons_check": "Symbole: Sehen Sie einen Ordner und eine Datei ({glyphs})? Erscheinen Kästchen, wählen Sie unter {where} einfache Zeichen, oder installieren Sie eine Nerd Font und stellen Sie sie als Schrift des Terminals ein."
 }

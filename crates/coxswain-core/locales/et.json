@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Vajuta {history_all}: loetletakse kõigi harude commit'id; vajuta uuesti, et naasta selle haru omade juurde.",
  "feature.git_history.try3": "Vajuta commit'il Enter: kaust sellisena, nagu see siis oli, kirjutuskaitstult. Vajuta failil {view}, et näha, milline see oli; töölauarakenduse eelvaatepaani ülaosas on Erinevused, mis näitab, mida commit muutis.",
  "feature.git_history.try4": "Vajuta vanal failil {copy}, et kopeerida see versioon teise paneeli, siis {parent}, kuni oled tagasi kettal olevas kaustas, kursor failil, millest alustasid.",
- "feature.glyphs_and_fonts.a1": "Nerd Fonti pole paigaldatud (töölauarakenduses pole ühtegi valikus Ikoonifont) või terminali font pole Nerd Font. Paigalda üks, näiteks Symbols Nerd Font Mono, või vali Lihtmärgid (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Terminali font ei ole Nerd Font: paigalda mõni, näiteks Symbols Nerd Font Mono, ja määra see terminali fondiks või vali Tavalised märgid (ASCII). Töölauarakendus joonistab ikoonid oma sümbolifondiga.",
  "feature.glyphs_and_fonts.a2": "Kujundus toob oma fondi: Windowsi ja Maci kujundused oma ajastu fondid, Cyber ja NC püsisammuga fondi. Font kehtib kujundustele Tume, Hele, Nord ja Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Teksti suurus jaotises Sätted → Välimus, kuni 28. Read, loendid ja dialoogid kasvavad koos sellega. Terminalirakendus kasutab terminali enda fonti ja suurust.",
  "feature.glyphs_and_fonts.q1": "Ikoonid on tühjad kastid.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Kui kaugele peaks Otsi ({key}) vaatama? Nimed leitakse kohe; sõnu ja tähendust loetakse taustal ja need jäävad sellesse masinasse.",
  "guide.find_setup": "Tähendus ja Küsi vajavad mudelit: kui selle valid, avaneb seadistusjuhend, mis toob sind siia tagasi.",
  "guide.icons_found": "Nerd Font on paigaldatud: failid ja kaustad näitavad oma ikoone.",
- "guide.icons_get": "Hangi üks saidilt nerdfonts.com (Symbols Nerd Font piisab) või kasuta lihtsaid märke.",
  "guide.icons_install": "Paigalda üks:",
- "guide.icons_missing": "Nerd Fonti ei leitud: ikoonid paistaksid kastidena.",
  "guide.icons_nerd": "Kasuta Nerd Fondi ikoone",
  "guide.icons_plain": "Kasuta lihtsaid märke",
  "guide.icons_plain_now": "Kasutusel on lihtsad märgid.",
@@ -5695,5 +5693,7 @@
  "plugin.web_missing": "See plugin annab veebivaate, kuid selle paketil pole kausta web/",
  "plugin.web_too_many": "Plugina kaustas web/ on kuni {files} faili, kokku {size}, neli kausta sügavuti",
  "plugins.no_pick_here": "Plugin küsib veel üht faili, mida praegu saab talle anda ainult terminalirakendus",
- "plugins.web_not_here": "See plugin näitab ainult oma veebilehte, mida Coxswain selles süsteemis pluginatele veel ei anna"
+ "plugins.web_not_here": "See plugin näitab ainult oma veebilehte, mida Coxswain selles süsteemis pluginatele veel ei anna",
+ "guide.icons_embedded": "Ühtegi Nerd Fonti pole paigaldatud: ikoonid joonistatakse Coxswainiga kaasas oleva sümbolifondiga.",
+ "notice.icons_check": "Ikoonid: kas näed kausta ja faili ({glyphs})? Kui kuvatakse kastikesi, vali tavalised märgid kohas {where} või paigalda Nerd Font ja määra see terminali fondiks."
 }

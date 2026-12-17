@@ -1807,7 +1807,7 @@
  "feature.git_history.try2": "Tryck {history_all}: alla grenars commits listas; tryck igen för att komma tillbaka till den här grenens.",
  "feature.git_history.try3": "Tryck Enter på en commit: mappen som den var då, skrivskyddad. Tryck {view} på en fil för att se hur den var; i skrivbordsappen har förhandsvisningspanelen Diff överst för det som commiten ändrade.",
  "feature.git_history.try4": "Tryck {copy} på en gammal fil för att kopiera den versionen till den andra panelen, och sedan {parent} tills du är tillbaka i mappen på disken med markören på filen du började vid.",
- "feature.glyphs_and_fonts.a1": "Inget Nerd Font är installerat (skrivbordsappen: inget i Ikontypsnitt), eller så är terminalens typsnitt inte ett. Installera ett, som Symbols Nerd Font Mono, eller välj Vanliga tecken (ASCII).",
+ "feature.glyphs_and_fonts.a1": "Terminalens typsnitt är inte en Nerd Font: installera en, till exempel Symbols Nerd Font Mono, och använd den som terminalens typsnitt, eller välj Vanliga tecken (ASCII). Skrivbordsappen ritar ikonerna med ett eget symboltypsnitt.",
  "feature.glyphs_and_fonts.a2": "Temat har med sig sitt eget: Windows- och Mac-temana sin tids typsnitt, Cyber och NC typsnittet med fast bredd. Typsnitt gäller för Mörkt, Ljust, Nord och Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Textstorlek under Inställningar → Utseende, upp till 28. Raderna, listorna och dialogrutorna växer med den. Terminalappen använder terminalens eget typsnitt och storlek.",
  "feature.glyphs_and_fonts.q1": "Ikonerna är tomma rutor.",
@@ -2850,9 +2850,7 @@
  "guide.find_intro": "Hur långt ska Hitta ({key}) leta? Namn hittas direkt; ord och betydelse läses i bakgrunden och stannar på den här datorn.",
  "guide.find_setup": "Betydelse och Fråga behöver en modell: väljer du en öppnas inställningsguiden, som sedan kommer tillbaka hit.",
  "guide.icons_found": "Ett Nerd Font är installerat: filer och mappar visar sina ikoner.",
- "guide.icons_get": "Hämta ett från nerdfonts.com (Symbols Nerd Font räcker), eller använd vanliga tecken.",
  "guide.icons_install": "Installera ett:",
- "guide.icons_missing": "Inget Nerd Font hittades: ikonerna skulle visas som rutor.",
  "guide.icons_nerd": "Använd Nerd Font-ikoner",
  "guide.icons_plain": "Använd vanliga tecken",
  "guide.icons_plain_now": "Vanliga tecken används.",
@@ -5695,5 +5693,7 @@
  "plugin.web_missing": "Det här tillägget ger en webbvy, men paketet har ingen web/-mapp",
  "plugin.web_too_many": "Ett tilläggs web/-mapp rymmer högst {files} filer, {size} totalt, fyra mappar djupt",
  "plugins.no_pick_here": "Tillägget ber om en fil till, som än så länge bara terminalappen kan ge det",
- "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet"
+ "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet",
+ "guide.icons_embedded": "Ingen Nerd Font är installerad: ikonerna ritas med det symboltypsnitt som följer med Coxswain.",
+ "notice.icons_check": "Ikoner: ser du en mapp och en fil ({glyphs})? Om rutor visas, välj vanliga tecken under {where}, eller installera en Nerd Font och använd den som terminalens typsnitt."
 }

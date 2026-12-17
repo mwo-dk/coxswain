@@ -1730,7 +1730,7 @@
  "feature.git_history.try2": "按 {history_all}：列出所有分支的提交；再按一次回到当前分支的提交。",
  "feature.git_history.try3": "在一个提交上按 Enter：显示当时的文件夹，只读。在文件上按 {view} 可看它当时的样子；在桌面版中，预览窗格顶部有“差异”，显示该提交改了什么。",
  "feature.git_history.try4": "在旧文件上按 {copy}，把那个版本复制到另一个面板，然后按 {parent}，直到回到磁盘上的文件夹，光标停在你开始时的那个文件上。",
- "feature.glyphs_and_fonts.a1": "没有安装 Nerd Font（桌面版：“图标字体”中没有），或终端的字体不是 Nerd Font。请安装一个，例如 Symbols Nerd Font Mono，或选择“普通字符（ASCII）”。",
+ "feature.glyphs_and_fonts.a1": "终端的字体不是 Nerd Font：请安装一款（例如 Symbols Nerd Font Mono）并设为终端字体，或选择普通字符（ASCII）。桌面应用用自带的符号字体绘制图标。",
  "feature.glyphs_and_fonts.a2": "主题自带字体：Windows 和 Mac 主题用其年代的字体，Cyber 和 NC 用等宽字体。“字体”只适用于 Dark、Light、Nord 和 Tokyo Night。",
  "feature.glyphs_and_fonts.a3": "在“设置 → 外观”调整文字大小，最大 28。行、列表和对话框会随之变大。终端版使用终端本身的字体和大小。",
  "feature.glyphs_and_fonts.q1": "图标都是空方框。",
@@ -2801,9 +2801,7 @@
  "guide.find_intro": "搜索（{key}）要找多深？名称会立即找到；文字和语义会在后台读取，且只留在这台电脑上。",
  "guide.find_setup": "语义和提问需要模型：选择模型会打开设置向导，完成后回到这里。",
  "guide.icons_found": "已安装 Nerd Font：文件和文件夹会显示图标。",
- "guide.icons_get": "可从 nerdfonts.com 获取（Symbols Nerd Font 就够了），或使用普通字符。",
  "guide.icons_install": "安装一个：",
- "guide.icons_missing": "找不到 Nerd Font：图标会显示为方框。",
  "guide.icons_nerd": "使用 Nerd Font 图标",
  "guide.icons_plain": "使用普通字符",
  "guide.icons_plain_now": "目前使用普通字符。",
@@ -5611,5 +5609,7 @@
  "plugin.web_missing": "此插件提供网页视图，但其软件包没有 web/ 文件夹",
  "plugin.web_too_many": "插件的 web/ 文件夹最多包含 {files} 个文件，共 {size}，深四层文件夹",
  "plugins.no_pick_here": "插件要求另一个文件，目前只有终端应用能提供",
- "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页"
+ "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
+ "guide.icons_embedded": "未安装任何 Nerd Font：图标用 Coxswain 自带的符号字体绘制。",
+ "notice.icons_check": "图标：您看得到文件夹和文件（{glyphs}）吗？若显示为方框，请在“{where}”选择普通字符，或安装 Nerd Font 并设为终端字体。"
 }

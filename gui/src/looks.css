@@ -8,6 +8,14 @@
  * A look that brings its era's font sets --font with !important, over the configured font.
  */
 
+/* Symbols Nerd Font Mono (gui/public/vendor/nerd-font), after whatever *Icon font* names, so the
+   file and git icons show on a machine with no Nerd Font installed. */
+@font-face {
+  font-family: "Coxswain Nerd Symbols";
+  src: url("/vendor/nerd-font/SymbolsNerdFontMono-Regular.ttf") format("truetype");
+  font-display: block;
+}
+
 /* Letters the chosen font may lack, after every font list: the first of these that is installed
    draws them. Persian (Vazirmatn, Noto Sans Arabic; Geeza Pro on macOS, Segoe UI and Tahoma on
    Windows), Armenian and Georgian (Noto Sans Armenian and Georgian; Sylfaen on Windows), then

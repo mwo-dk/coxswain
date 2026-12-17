@@ -1855,7 +1855,7 @@
  "feature.git_history.try2": "Apretá {history_all}: se listan los commits de todas las ramas; apretala de nuevo para volver a los de esta rama.",
  "feature.git_history.try3": "Apretá Enter sobre un commit: la carpeta como era entonces, de solo lectura. Apretá {view} sobre un archivo para ver cómo era; en la app de escritorio el panel de vista previa tiene Diferencias arriba, con lo que cambió el commit.",
  "feature.git_history.try4": "Apretá {copy} sobre un archivo viejo para copiar esa versión al otro panel, y después {parent} hasta volver a la carpeta en el disco con el cursor en el archivo desde el que empezaste.",
- "feature.glyphs_and_fonts.a1": "No hay ninguna Nerd Font instalada (app de escritorio: ninguna en Fuente de íconos), o la fuente de la terminal no es una. Instalá una, como Symbols Nerd Font Mono, o elegí Caracteres simples (ASCII).",
+ "feature.glyphs_and_fonts.a1": "La fuente de la terminal no es una Nerd Font: instalá una, como Symbols Nerd Font Mono, y usala como fuente de la terminal, o elegí Caracteres simples (ASCII). La aplicación de escritorio dibuja los íconos con una fuente de símbolos propia.",
  "feature.glyphs_and_fonts.a2": "El tema trae la suya: los temas de Windows y Mac, las fuentes de su época; Cyber y NC, la fuente monoespaciada. Fuente se aplica a Oscuro, Claro, Nord y Tokyo Night.",
  "feature.glyphs_and_fonts.a3": "Tamaño del texto en Configuración → Apariencia, hasta 28. Las filas, las listas y los diálogos crecen con él. La app de terminal usa la fuente y el tamaño de la terminal.",
  "feature.glyphs_and_fonts.q1": "Los íconos son cuadros vacíos.",
@@ -2899,9 +2899,7 @@
  "guide.find_intro": "¿Hasta dónde busca Buscar ({key})? Los nombres se encuentran al instante; las palabras y el significado se leen en segundo plano y se quedan en esta máquina.",
  "guide.find_setup": "Significado y Preguntar necesitan un modelo: al elegir uno se abre la guía de configuración, que después vuelve acá.",
  "guide.icons_found": "Hay una Nerd Font instalada: los archivos y las carpetas muestran sus íconos.",
- "guide.icons_get": "Bajá una de nerdfonts.com (con Symbols Nerd Font alcanza), o usá caracteres simples.",
  "guide.icons_install": "Instalá una:",
- "guide.icons_missing": "No se encontró ninguna Nerd Font: los íconos se verían como cuadros.",
  "guide.icons_nerd": "Usar íconos de Nerd Font",
  "guide.icons_plain": "Usar caracteres simples",
  "guide.icons_plain_now": "Se están usando caracteres simples.",
@@ -5790,5 +5788,7 @@
  "plugin.web_missing": "Este complemento da una vista web, pero su paquete no tiene carpeta web/",
  "plugin.web_too_many": "La carpeta web/ de un complemento tiene como mucho {files} archivos, {size} en total, cuatro carpetas de profundidad",
  "plugins.no_pick_here": "El complemento pide otro archivo, que por ahora solo la aplicación de terminal puede darle",
- "plugins.web_not_here": "Este complemento solo muestra su propia página web, que Coxswain todavía no da a los complementos en este sistema"
+ "plugins.web_not_here": "Este complemento solo muestra su propia página web, que Coxswain todavía no da a los complementos en este sistema",
+ "guide.icons_embedded": "No hay ninguna Nerd Font instalada: los íconos se dibujan con la fuente de símbolos que viene con Coxswain.",
+ "notice.icons_check": "Íconos: ¿ves una carpeta y un archivo ({glyphs})? Si aparecen cuadritos, elegí caracteres simples en {where}, o instalá una Nerd Font y usala como fuente de la terminal."
 }

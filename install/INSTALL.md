@@ -106,7 +106,7 @@ The desktop app uses WebView2, which is already part of Windows 10 and 11.
 
 - **Nerd Font.** File icons and git symbols need a [Nerd Font](https://www.nerdfonts.com),
   such as "JetBrainsMono Nerd Font". In the terminal, set it as your terminal's font. The
-  desktop app picks it up automatically once it's installed. Without one, add
+  desktop app brings its own symbol font and needs none. In the terminal without one, add
   `glyphs = "ascii"` to the config.
 - **Settings.** `coxswain --config-path` shows where the config file goes.
   `coxswain --dump-config` prints every option, including keys, colours and fonts.
