@@ -5672,6 +5672,7 @@
  "preview.filter": "מסנן:",
  "preview.no_more_hits": "אין עוד שורות תואמות",
  "preview.open_link": "לפתוח את הכתובת הזו בדפדפן? {url} (מאת {by}) Enter: לפתוח · Esc: לא",
+ "preview.link_refused": "הקישור לא נפתח: יש בו שם משתמש לפני המארח, או שהמארח או הכתובת ארוכים מדי.",
  "preview.no_picture": "אי אפשר להציג כאן את התמונה הזו: {alt}",
  "preview.media": "{alt} ({kind}, {size}): היישום לשולחן העבודה מנגן או מציג אותו.",
  "preview.no_file": "אין קובץ כזה: {path}",

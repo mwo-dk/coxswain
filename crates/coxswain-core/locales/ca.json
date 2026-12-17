@@ -5672,6 +5672,7 @@
  "preview.filter": "Filtre:",
  "preview.no_more_hits": "No hi ha més files que coincideixin",
  "preview.open_link": "Obrir aquesta adreça al navegador? {url} (donada per {by}) Retorn: obre · Esc: no",
+ "preview.link_refused": "Enllaç no obert: té un nom d’usuari abans de l’amfitrió, o l’amfitrió o l’adreça és massa llarg.",
  "preview.no_picture": "Aquesta imatge no es pot mostrar aquí: {alt}",
  "preview.media": "{alt} ({kind}, {size}): l’aplicació d’escriptori el reprodueix o el mostra.",
  "preview.no_file": "No existeix el fitxer: {path}",

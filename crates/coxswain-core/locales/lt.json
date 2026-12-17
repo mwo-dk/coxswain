@@ -5672,6 +5672,7 @@
  "preview.filter": "Filtras:",
  "preview.no_more_hits": "Daugiau atitinkančių eilučių nėra",
  "preview.open_link": "Atverti šį adresą naršyklėje? {url} (pateikė {by}) Enter: atverti · Esc: ne",
+ "preview.link_refused": "Nuoroda neatidaryta: prieš šeimininką yra naudotojo vardas arba šeimininkas ar adresas per ilgas.",
  "preview.no_picture": "Šio paveikslo čia parodyti negalima: {alt}",
  "preview.media": "{alt} ({kind}, {size}): darbalaukio programa jį groja arba rodo.",
  "preview.no_file": "Tokio failo nėra: {path}",

@@ -5579,6 +5579,7 @@
  "preview.filter": "Filter:",
  "preview.no_more_hits": "Rohkem sobivaid ridu pole",
  "preview.open_link": "Kas avada see aadress brauseris? {url} (andis {by}) Enter: ava · Esc: ei",
+ "preview.link_refused": "Linki ei avatud: hosti ees on kasutajanimi või host või aadress on liiga pikk.",
  "preview.no_picture": "Seda pilti ei saa siin näidata: {alt}",
  "preview.media": "{alt} ({kind}, {size}): töölauarakendus esitab või näitab seda.",
  "preview.no_file": "Sellist faili pole: {path}",

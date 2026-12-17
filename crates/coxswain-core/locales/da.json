@@ -5579,6 +5579,7 @@
  "preview.filter": "Filter:",
  "preview.no_more_hits": "Ikke flere rækker passer",
  "preview.open_link": "Åbn denne adresse i din browser? {url} (givet af {by}) Enter: åbn · Esc: nej",
+ "preview.link_refused": "Linket blev ikke åbnet: det har et brugernavn før værten, eller værten eller adressen er for lang.",
  "preview.no_picture": "Billedet kan ikke vises her: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivebordsappen afspiller eller viser det.",
  "preview.no_file": "Filen findes ikke: {path}",

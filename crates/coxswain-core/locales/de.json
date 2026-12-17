@@ -5579,6 +5579,7 @@
  "preview.filter": "Filter:",
  "preview.no_more_hits": "Keine weiteren passenden Zeilen",
  "preview.open_link": "Diese Adresse im Browser öffnen? {url} (von {by}) Enter: öffnen · Esc: nein",
+ "preview.link_refused": "Link nicht geöffnet: Er hat einen Benutzernamen vor dem Host, oder Host oder Adresse sind zu lang.",
  "preview.no_picture": "Dieses Bild kann hier nicht gezeigt werden: {alt}",
  "preview.media": "{alt} ({kind}, {size}): Die Desktop-App spielt oder zeigt es.",
  "preview.no_file": "Datei nicht gefunden: {path}",

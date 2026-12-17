@@ -5672,6 +5672,7 @@
  "preview.filter": "Filtro:",
  "preview.no_more_hits": "Nessun’altra riga corrisponde",
  "preview.open_link": "Aprire questo indirizzo nel browser? {url} (fornito da {by}) Invio: apri · Esc: no",
+ "preview.link_refused": "Link non aperto: ha un nome utente prima dell’host, oppure l’host o l’indirizzo è troppo lungo.",
  "preview.no_picture": "Questa immagine non può essere mostrata qui: {alt}",
  "preview.media": "{alt} ({kind}, {size}): l’app desktop lo riproduce o lo mostra.",
  "preview.no_file": "File inesistente: {path}",

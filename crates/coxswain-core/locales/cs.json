@@ -5675,6 +5675,7 @@
  "preview.filter": "Filtr:",
  "preview.no_more_hits": "Žádné další řádky neodpovídají",
  "preview.open_link": "Otevřít tuto adresu v prohlížeči? {url} (od {by}) Enter: otevřít · Esc: ne",
+ "preview.link_refused": "Odkaz nebyl otevřen: má před hostitelem uživatelské jméno, nebo je hostitel či adresa příliš dlouhá.",
  "preview.no_picture": "Tento obrázek zde nelze zobrazit: {alt}",
  "preview.media": "{alt} ({kind}, {size}): desktopová aplikace jej přehraje nebo zobrazí.",
  "preview.no_file": "Soubor neexistuje: {path}",

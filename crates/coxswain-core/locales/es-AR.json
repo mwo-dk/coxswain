@@ -5672,6 +5672,7 @@
  "preview.filter": "Filtro:",
  "preview.no_more_hits": "No hay más filas que coincidan",
  "preview.open_link": "¿Abrir esta dirección en tu navegador? {url} (dada por {by}) Enter: abrir · Esc: no",
+ "preview.link_refused": "Enlace no abierto: tiene un nombre de usuario antes del host, o su host o dirección es demasiado largo.",
  "preview.no_picture": "Esta imagen no se puede mostrar acá: {alt}",
  "preview.media": "{alt} ({kind}, {size}): la app de escritorio lo reproduce o lo muestra.",
  "preview.no_file": "No existe el archivo: {path}",

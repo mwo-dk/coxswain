@@ -5579,6 +5579,7 @@
  "preview.filter": "Iragazkia:",
  "preview.no_more_hits": "Ez dago bat datorren errenkada gehiagorik",
  "preview.open_link": "Helbide hau nabigatzailean ireki? {url} ({by}-k emana) Enter: ireki · Esc: ez",
+ "preview.link_refused": "Esteka ez da ireki: ostalariaren aurretik erabiltzaile-izena du, edo ostalaria edo helbidea luzeegia da.",
  "preview.no_picture": "Irudi hau ezin da hemen erakutsi: {alt}",
  "preview.media": "{alt} ({kind}, {size}): mahaigaineko aplikazioak erreproduzitzen edo erakusten du.",
  "preview.no_file": "Ez dago fitxategi hori: {path}",

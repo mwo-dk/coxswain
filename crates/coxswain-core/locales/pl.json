@@ -5765,6 +5765,7 @@
  "preview.filter": "Filtr:",
  "preview.no_more_hits": "Żaden kolejny wiersz nie pasuje",
  "preview.open_link": "Otworzyć ten adres w przeglądarce? {url} (podany przez {by}) Enter: otwórz · Esc: nie",
+ "preview.link_refused": "Nie otwarto linku: ma nazwę użytkownika przed hostem albo jego host lub adres jest zbyt długi.",
  "preview.no_picture": "Tego obrazu nie da się tu pokazać: {alt}",
  "preview.media": "{alt} ({kind}, {size}): aplikacja na komputer go odtwarza lub pokazuje.",
  "preview.no_file": "Nie ma takiego pliku: {path}",

@@ -5497,6 +5497,7 @@
  "preview.filter": "篩選：",
  "preview.no_more_hits": "沒有更多相符的列",
  "preview.open_link": "在瀏覽器中開啟這個網址嗎？{url}（由 {by} 提供）Enter:開啟 · Esc:否",
+ "preview.link_refused": "未開啟連結：主機前有使用者名稱，或主機或位址過長。",
  "preview.no_picture": "這張圖片無法在此顯示：{alt}",
  "preview.media": "{alt}（{kind},{size}）:桌面應用程式會播放或顯示它。",
  "preview.no_file": "沒有這個檔案：{path}",

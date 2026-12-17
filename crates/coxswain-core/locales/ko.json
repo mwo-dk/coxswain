@@ -5486,6 +5486,7 @@
  "preview.filter": "거르기:",
  "preview.no_more_hits": "더 이상 일치하는 행이 없습니다",
  "preview.open_link": "이 주소를 브라우저에서 열까요? {url} ({by} 제공) Enter: 열기 · Esc: 아니요",
+ "preview.link_refused": "링크를 열지 않았습니다. 호스트 앞에 사용자 이름이 있거나 호스트 또는 주소가 너무 깁니다.",
  "preview.no_picture": "이 그림은 여기서 보여 줄 수 없습니다: {alt}",
  "preview.media": "{alt} ({kind}, {size}): 데스크톱 앱이 재생하거나 보여 줍니다.",
  "preview.no_file": "그런 파일이 없습니다: {path}",
