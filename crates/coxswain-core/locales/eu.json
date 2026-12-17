@@ -3247,10 +3247,6 @@
  "preview.close": "Itxi aurrebista ({key})",
  "preview.close_output": "Itxi komandoaren irteera eta erakutsi berriro aurrebista",
  "preview.column": "Zutabea",
- "preview.columns": {
-  "one": "zutabe {n}",
-  "other": "{n} zutabe"
- },
  "preview.comic_empty": "Ez dago irudirik komiki honetan.",
  "preview.command_output": "Komandoaren irteera",
  "preview.contents": "Edukia",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Deskargatu eta aurrebista",
  "preview.online_hint": "Sakatu {key} deskargatu eta irekitzeko, edo:",
  "preview.page_of": "{n}. orria / {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Errenkadak zstd-rekin konprimituta daude, eta mahaigaineko aplikazioaren aurrebistak soilik irakurtzen du.",
  "preview.not_a_database": "Ez da irakur daitekeen SQLite datu-base bat",
  "preview.sqlite_wal": "Aurretiko idazketa-erregistroan (-wal) dauden aldaketak ez dira erakusten.",
  "preview.count_stopped": "Zenbaketa amaieraren aurretik gelditu da: gutxienez hainbat errenkada daude.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Errendatu honekin",
  "preview.rendered": "Errendatua",
  "preview.rendering_with": "Errendatzen · motorra: {engine}…",
- "preview.repetition": "Errepikapena",
- "preview.rows": {
-  "one": "errenkada {n}",
-  "other": "{n} errenkada"
- },
  "preview.scanned": "PDF honek ez du testurik: eskaneatua dirudi. Egin bilagarri, eta Bilatuk bere hitzak irakurriko ditu.",
  "preview.schema": "Eskema",
  "preview.serial": "Serie-zenbakia",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Tamaina osoa",
  "preview.tracker": "Tracker musika: zer duen hemen zerrendatzen da, ez da ezer jotzen. {key}: zure musika-erreproduzigailuan irekitzen du.",
  "preview.tree": "Zuhaitza",
- "preview.type": "Mota",
  "preview.valid": "Baliozkoa",
  "preview.view": "{name} (ikuspegia)",
  "props.compression": "Konpresioa",

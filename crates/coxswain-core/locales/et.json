@@ -3247,10 +3247,6 @@
  "preview.close": "Sulge eelvaade ({key})",
  "preview.close_output": "Sulge käsu väljund ja näita taas eelvaadet",
  "preview.column": "Veerg",
- "preview.columns": {
-  "one": "{n} veerg",
-  "other": "{n} veergu"
- },
  "preview.comic_empty": "Selles koomiksis pole pilte.",
  "preview.command_output": "Käsu väljund",
  "preview.contents": "Sisu",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Laadi alla ja eelvaata",
  "preview.online_hint": "Vajuta {key}, et see alla laadida ja avada, või:",
  "preview.page_of": "Leht {n}/{count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Read on pakitud zstd-ga, mida loeb ainult töölauarakenduse eelvaade.",
  "preview.not_a_database": "Pole loetav SQLite'i andmebaas",
  "preview.sqlite_wal": "Muudatusi, mis on veel selle eelkirjutuslogis (-wal), ei näidata.",
  "preview.count_stopped": "Loendamine peatus enne lõppu: ridu on vähemalt nii palju.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Renderdaja",
  "preview.rendered": "Renderdatud",
  "preview.rendering_with": "Renderdamine: {engine}…",
- "preview.repetition": "Kordus",
- "preview.rows": {
-  "one": "{n} rida",
-  "other": "{n} rida"
- },
  "preview.scanned": "Selles PDF-is pole teksti: see näeb välja nagu skann. Tee see otsitavaks ja Otsi loeb selle sõnu.",
  "preview.schema": "Skeem",
  "preview.serial": "Seerianumber",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Kogusuurus",
  "preview.tracker": "Trackeri muusika: siin on loetletud, mida see sisaldab, midagi ei mängita. {key} avab selle sinu muusikapleieris.",
  "preview.tree": "Puu",
- "preview.type": "Tüüp",
  "preview.valid": "Kehtiv",
  "preview.view": "{name} (vaade)",
  "props.compression": "Tihendus",

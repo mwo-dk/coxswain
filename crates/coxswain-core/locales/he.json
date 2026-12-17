@@ -3298,11 +3298,6 @@
  "preview.close": "סגירת התצוגה המקדימה ({key})",
  "preview.close_output": "סגירת הפלט של הפקודה וחזרה לתצוגה המקדימה",
  "preview.column": "עמודה",
- "preview.columns": {
-  "one": "עמודה אחת",
-  "other": "{n} עמודות",
-  "two": "{n} עמודות"
- },
  "preview.comic_empty": "אין תמונות בקומיקס הזה.",
  "preview.command_output": "פלט הפקודה",
  "preview.contents": "תוכן",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "הורדה ותצוגה מקדימה",
  "preview.online_hint": "לחצו {key} כדי להוריד ולפתוח, או:",
  "preview.page_of": "עמוד {n} מתוך {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "השורות דחוסות ב-zstd, שרק התצוגה המקדימה של אפליקציית שולחן העבודה קוראת.",
  "preview.not_a_database": "זה לא מסד נתונים SQLite שאפשר לקרוא",
  "preview.sqlite_wal": "שינויים שעדיין ביומן הכתיבה המוקדמת שלו (‎-wal) אינם מוצגים.",
  "preview.count_stopped": "הספירה נעצרה לפני הסוף: יש לפחות כמה שורות כאלה.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "עיבוד באמצעות",
  "preview.rendered": "מעובד",
  "preview.rendering_with": "מעבד באמצעות {engine}…",
- "preview.repetition": "חזרה",
- "preview.rows": {
-  "one": "שורה אחת",
-  "other": "{n} שורות",
-  "two": "{n} שורות"
- },
  "preview.scanned": "אין טקסט ב־PDF הזה: הוא נראה כמו סריקה. הפכו אותו לניתן לחיפוש, וחיפוש יקרא את המילים שלו.",
  "preview.schema": "סכמה",
  "preview.serial": "מספר סידורי",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "גודל כולל",
  "preview.tracker": "מוזיקת טרקר: מה שיש בה מופיע כאן, שום דבר לא מתנגן. {key} פותח אותה בנגן המוזיקה שלכם.",
  "preview.tree": "עץ",
- "preview.type": "סוג",
  "preview.valid": "בתוקף",
  "preview.view": "{name} (תצוגה)",
  "props.compression": "דחיסה",

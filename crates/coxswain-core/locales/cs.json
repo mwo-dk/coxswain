@@ -3298,11 +3298,6 @@
  "preview.close": "Zavřít náhled ({key})",
  "preview.close_output": "Zavřít výstup příkazu a znovu ukázat náhled",
  "preview.column": "Sloupec",
- "preview.columns": {
-  "few": "{n} sloupce",
-  "one": "{n} sloupec",
-  "other": "{n} sloupců"
- },
  "preview.comic_empty": "V tomto komiksu nejsou žádné obrázky.",
  "preview.command_output": "Výstup příkazu",
  "preview.contents": "Obsah",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Stáhnout a zobrazit náhled",
  "preview.online_hint": "Stiskněte {key} a soubor se stáhne a otevře, nebo:",
  "preview.page_of": "Stránka {n} z {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Jeho řádky jsou komprimované pomocí zstd, které čte jen náhled desktopové aplikace.",
  "preview.not_a_database": "Není to databáze SQLite, kterou lze přečíst",
  "preview.sqlite_wal": "Změny, které jsou ještě v jejím protokolu WAL (-wal), se nezobrazují.",
  "preview.count_stopped": "Počítání se zastavilo před koncem: řádků je nejméně tolik.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Vykreslit pomocí",
  "preview.rendered": "Vykresleno",
  "preview.rendering_with": "Vykresluje se pomocí {engine}…",
- "preview.repetition": "Opakování",
- "preview.rows": {
-  "few": "{n} řádky",
-  "one": "{n} řádek",
-  "other": "{n} řádků"
- },
  "preview.scanned": "V tomto PDF není text: vypadá jako sken. Udělejte ho prohledávatelné a Najít přečte jeho slova.",
  "preview.schema": "Schéma",
  "preview.serial": "Sériové číslo",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Celková velikost",
  "preview.tracker": "Hudba z trackeru: zde je vypsáno, co obsahuje, nic se nepřehrává. {key} ji otevře ve vašem hudebním přehrávači.",
  "preview.tree": "Strom",
- "preview.type": "Typ",
  "preview.valid": "Platný",
  "preview.view": "{name} (pohled)",
  "props.compression": "Komprese",

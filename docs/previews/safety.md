@@ -168,7 +168,7 @@ prefetching are switched off by the app, so a page cannot make one.
   smooth; facts come after 120 ms.
 - Tools wait longer: LibreOffice 0.6 s, LaTeX 0.8 s, others 0.15 s.
 - The libraries behind the heavier previews (Mermaid, KaTeX, mammoth, the YAML and TOML
-  parsers, Graphviz, Asciidoctor, hyparquet, pptx-to-html, draw.io, Netron) load the first time a file
+  parsers, Graphviz, Asciidoctor, pptx-to-html, draw.io, Netron) load the first time a file
   needs them, so they add nothing to startup.
 - Tool results come from the [preview cache](tools.md#the-preview-cache) after the first run.
 

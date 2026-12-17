@@ -3298,11 +3298,6 @@
  "preview.close": "Cerrar la vista previa ({key})",
  "preview.close_output": "Cerrar la salida del comando y volver a la vista previa",
  "preview.column": "Columna",
- "preview.columns": {
-  "many": "{n} columnas",
-  "one": "{n} columna",
-  "other": "{n} columnas"
- },
  "preview.comic_empty": "Esta historieta no tiene imágenes.",
  "preview.command_output": "Salida del comando",
  "preview.contents": "Contenido",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Descargar y ver",
  "preview.online_hint": "Apretá {key} para descargarlo y abrirlo, o:",
  "preview.page_of": "Página {n} de {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Sus filas están comprimidas con zstd, que solo lee la vista previa de la app de escritorio.",
  "preview.not_a_database": "No es una base de datos SQLite que se pueda leer",
  "preview.sqlite_wal": "Los cambios que siguen en su registro de escritura anticipada (-wal) no se muestran.",
  "preview.count_stopped": "El conteo se detuvo antes del final: hay al menos esa cantidad de filas.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Renderizar con",
  "preview.rendered": "Renderizado",
  "preview.rendering_with": "Renderizando con {engine}…",
- "preview.repetition": "Repetición",
- "preview.rows": {
-  "many": "{n} filas",
-  "one": "{n} fila",
-  "other": "{n} filas"
- },
  "preview.scanned": "Este PDF no tiene texto: parece un escaneo. Hacelo buscable y Buscar lee sus palabras.",
  "preview.schema": "Esquema",
  "preview.serial": "Número de serie",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Tamaño total",
  "preview.tracker": "Música de tracker: acá se lista lo que contiene, no se reproduce nada. {key} la abre en tu reproductor de música.",
  "preview.tree": "Árbol",
- "preview.type": "Tipo",
  "preview.valid": "Válido",
  "preview.view": "{name} (vista)",
  "props.compression": "Compresión",

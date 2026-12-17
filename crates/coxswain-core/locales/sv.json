@@ -3247,10 +3247,6 @@
  "preview.close": "Stäng förhandsvisningen ({key})",
  "preview.close_output": "Stäng kommandots utdata och visa förhandsvisningen igen",
  "preview.column": "Kolumn",
- "preview.columns": {
-  "one": "{n} kolumn",
-  "other": "{n} kolumner"
- },
  "preview.comic_empty": "Inga bilder i den här serietidningen.",
  "preview.command_output": "Kommandots utdata",
  "preview.contents": "Innehåll",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Hämta och förhandsgranska",
  "preview.online_hint": "Tryck {key} för att hämta och öppna den, eller:",
  "preview.page_of": "Sida {n} av {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Raderna är komprimerade med zstd, som bara skrivbordsappens förhandsvisning kan läsa.",
  "preview.not_a_database": "Inte en SQLite-databas som kan läsas",
  "preview.sqlite_wal": "Ändringar som fortfarande ligger i loggen (-wal) visas inte.",
  "preview.count_stopped": "Räkningen stoppade före slutet: det finns minst så många rader.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Rendera med",
  "preview.rendered": "Renderad",
  "preview.rendering_with": "Renderar med {engine}…",
- "preview.repetition": "Upprepning",
- "preview.rows": {
-  "one": "{n} rad",
-  "other": "{n} rader"
- },
  "preview.scanned": "Ingen text i den här PDF:en: den ser ut som en skanning. Gör den sökbar, så läser Hitta dess ord.",
  "preview.schema": "Schema",
  "preview.serial": "Serienummer",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Total storlek",
  "preview.tracker": "Trackermusik: här listas vad den innehåller, inget spelas upp. {key} öppnar den i din musikspelare.",
  "preview.tree": "Träd",
- "preview.type": "Typ",
  "preview.valid": "Giltig",
  "preview.view": "{name} (vy)",
  "props.compression": "Komprimering",

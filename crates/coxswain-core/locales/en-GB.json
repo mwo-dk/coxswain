@@ -3247,10 +3247,6 @@
  "preview.close": "Close the preview ({key})",
  "preview.close_output": "Close the command output and show the preview again",
  "preview.column": "Column",
- "preview.columns": {
-  "one": "{n} column",
-  "other": "{n} columns"
- },
  "preview.comic_empty": "No pictures in this comic.",
  "preview.command_output": "Command output",
  "preview.contents": "Contents",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Download and preview",
  "preview.online_hint": "Press {key} to download and open it, or:",
  "preview.page_of": "Page {n} of {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Its rows are compressed with zstd, which only the desktop app's preview reads.",
  "preview.not_a_database": "Not a SQLite database that can be read",
  "preview.sqlite_wal": "Changes still in its write-ahead log (-wal) are not shown.",
  "preview.count_stopped": "Counting stopped before the end: there are at least this many rows.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Render with",
  "preview.rendered": "Rendered",
  "preview.rendering_with": "Rendering with {engine}…",
- "preview.repetition": "Repetition",
- "preview.rows": {
-  "one": "{n} row",
-  "other": "{n} rows"
- },
  "preview.scanned": "No text in this PDF: it looks like a scan. Make it searchable, and Find reads its words.",
  "preview.schema": "Schema",
  "preview.serial": "Serial",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Total size",
  "preview.tracker": "Tracker music: what it holds is listed here, nothing is played. {key} opens it in your music player.",
  "preview.tree": "Tree",
- "preview.type": "Type",
  "preview.valid": "Valid",
  "preview.view": "{name} (view)",
  "props.compression": "Compression",

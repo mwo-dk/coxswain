@@ -109,8 +109,8 @@ miniz_oxide = { version = "0.9.1", features = ["block-boundary"] }
 lzxd = "0.2.7"
 sevenz-rust2 = { version = "0.25", features = ["aes256"] }
 # F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
-# (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
-parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+# (snappy, gzip, lz4, brotli, and zstd through vendor/parquet's ruzstd codec: reads only).
+parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli", "zstd"] }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
 bragd-gamefiles = { version = "=0.2.2", optional = true }

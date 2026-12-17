@@ -3196,9 +3196,6 @@
  "preview.close": "关闭预览（{key}）",
  "preview.close_output": "关闭命令输出，重新显示预览",
  "preview.column": "列",
- "preview.columns": {
-  "other": "{n} 列"
- },
  "preview.comic_empty": "这本漫画里没有图片。",
  "preview.command_output": "命令输出",
  "preview.contents": "内容",
@@ -3256,8 +3253,6 @@
  "preview.online_download": "下载并预览",
  "preview.online_hint": "按 {key} 下载并打开，或：",
  "preview.page_of": "第 {n} 页，共 {count} 页",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "它的数据行用 zstd 压缩，只有桌面版的预览能读取。",
  "preview.not_a_database": "不是可读取的 SQLite 数据库",
  "preview.sqlite_wal": "仍在预写日志（-wal）中的更改未显示。",
  "preview.count_stopped": "计数在结束前停止：行数至少有这么多。",
@@ -3267,10 +3262,6 @@
  "preview.render_with": "渲染工具",
  "preview.rendered": "已渲染",
  "preview.rendering_with": "正在用 {engine} 渲染…",
- "preview.repetition": "重复性",
- "preview.rows": {
-  "other": "{n} 行"
- },
  "preview.scanned": "这个 PDF 没有文本，看起来是扫描件。把它变为可搜索，搜索就能读取其中的文字。",
  "preview.schema": "架构",
  "preview.serial": "序列号",
@@ -3284,7 +3275,6 @@
  "preview.total_size": "总大小",
  "preview.tracker": "Tracker 音乐：这里列出其内容，不会播放。{key} 会用你的音乐播放器打开。",
  "preview.tree": "树状",
- "preview.type": "类型",
  "preview.valid": "有效期",
  "preview.view": "{name}（视图）",
  "props.compression": "压缩",

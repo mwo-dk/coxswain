@@ -3349,12 +3349,6 @@
  "preview.close": "Zamknij podgląd ({key})",
  "preview.close_output": "Zamknij wynik polecenia i pokaż znów podgląd",
  "preview.column": "Kolumna",
- "preview.columns": {
-  "few": "{n} kolumny",
-  "many": "{n} kolumn",
-  "one": "{n} kolumna",
-  "other": "{n} kolumny"
- },
  "preview.comic_empty": "W tym komiksie nie ma obrazów.",
  "preview.command_output": "Wynik polecenia",
  "preview.contents": "Zawartość",
@@ -3430,8 +3424,6 @@
  "preview.online_download": "Pobierz i pokaż podgląd",
  "preview.online_hint": "Naciśnij {key}, aby pobrać i otworzyć, albo:",
  "preview.page_of": "Strona {n} z {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Jego wiersze są skompresowane zstd, które odczytuje tylko podgląd aplikacji desktopowej.",
  "preview.not_a_database": "To nie jest czytelna baza danych SQLite",
  "preview.sqlite_wal": "Zmiany wciąż zapisane w dzienniku zapisu z wyprzedzeniem (-wal) nie są pokazywane.",
  "preview.count_stopped": "Liczenie zatrzymało się przed końcem: wierszy jest co najmniej tyle.",
@@ -3441,13 +3433,6 @@
  "preview.render_with": "Renderuj przez",
  "preview.rendered": "Renderowane",
  "preview.rendering_with": "Renderowanie przez {engine}…",
- "preview.repetition": "Powtarzanie",
- "preview.rows": {
-  "few": "{n} wiersze",
-  "many": "{n} wierszy",
-  "one": "{n} wiersz",
-  "other": "{n} wiersza"
- },
  "preview.scanned": "W tym PDF-ie nie ma tekstu: wygląda na skan. Zrób go przeszukiwalnym, a Znajdź przeczyta jego słowa.",
  "preview.schema": "Schemat",
  "preview.serial": "Numer seryjny",
@@ -3461,7 +3446,6 @@
  "preview.total_size": "Rozmiar całkowity",
  "preview.tracker": "Muzyka trackerowa: tu jest lista tego, co zawiera, nic nie jest odtwarzane. {key} otwiera ją w odtwarzaczu muzyki.",
  "preview.tree": "Drzewo",
- "preview.type": "Typ",
  "preview.valid": "Ważny",
  "preview.view": "{name} (widok)",
  "props.compression": "Kompresja",

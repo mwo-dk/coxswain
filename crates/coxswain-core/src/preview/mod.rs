@@ -522,7 +522,7 @@ impl Preview for Session {
             return Ok((Session::Go(Box::new(s)), k));
         }
         #[cfg(feature = "data")]
-        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p, offer.app)) {
+        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p)) {
             // A file named as one that is none (Thumbs.db, Berkeley DB) is shown as today.
             if let Ok((s, k)) = tables::Tables::open(files.clone(), kind, offer, state) {
                 return Ok((Session::Tables(Box::new(s)), k));
@@ -610,7 +610,7 @@ impl Preview for Session {
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         #[cfg(feature = "data")]
-        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p, App::Terminal)) {
+        if matches!(files.source(0), Some(Source::Path(p)) if tables::Tables::reads(kind, &p)) {
             if let Ok(s) = tables::Tables::open_text(files.clone(), kind) {
                 return Ok(Session::Tables(Box::new(s)));
             }

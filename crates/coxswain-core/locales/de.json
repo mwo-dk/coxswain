@@ -3247,10 +3247,6 @@
  "preview.close": "Vorschau schließen ({key})",
  "preview.close_output": "Ausgabe des Befehls schließen und wieder die Vorschau zeigen",
  "preview.column": "Spalte",
- "preview.columns": {
-  "one": "{n} Spalte",
-  "other": "{n} Spalten"
- },
  "preview.comic_empty": "Keine Bilder in diesem Comic.",
  "preview.command_output": "Befehlsausgabe",
  "preview.contents": "Inhalt",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Herunterladen und anzeigen",
  "preview.online_hint": "Drücken Sie {key}, um sie herunterzuladen und zu öffnen, oder:",
  "preview.page_of": "Seite {n} von {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Die Zeilen sind mit zstd komprimiert, das nur die Vorschau der Desktop-App liest.",
  "preview.not_a_database": "Keine lesbare SQLite-Datenbank",
  "preview.sqlite_wal": "Änderungen, die noch in seinem Write-Ahead-Log (-wal) stehen, werden nicht gezeigt.",
  "preview.count_stopped": "Das Zählen stoppte vor dem Ende: Es sind mindestens so viele Zeilen.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Rendern mit",
  "preview.rendered": "Gerendert",
  "preview.rendering_with": "Rendern mit {engine} …",
- "preview.repetition": "Wiederholung",
- "preview.rows": {
-  "one": "{n} Zeile",
-  "other": "{n} Zeilen"
- },
  "preview.scanned": "Kein Text in diesem PDF: es sieht nach einem Scan aus. Machen Sie es durchsuchbar, dann liest Suchen seine Wörter.",
  "preview.schema": "Schema",
  "preview.serial": "Seriennummer",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Gesamtgröße",
  "preview.tracker": "Tracker-Musik: Hier steht, was sie enthält, abgespielt wird nichts. {key} öffnet sie in Ihrem Musikplayer.",
  "preview.tree": "Baum",
- "preview.type": "Art",
  "preview.valid": "Gültig",
  "preview.view": "{name} (Ansicht)",
  "props.compression": "Kompression",

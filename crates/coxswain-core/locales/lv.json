@@ -3298,11 +3298,6 @@
  "preview.close": "Aizvērt priekšskatījumu ({key})",
  "preview.close_output": "Aizvērt komandas izvadi un atkal rādīt priekšskatījumu",
  "preview.column": "Kolonna",
- "preview.columns": {
-  "one": "{n} kolonna",
-  "other": "{n} kolonnas",
-  "zero": "{n} kolonnas"
- },
  "preview.comic_empty": "Šajā komiksā nav attēlu.",
  "preview.command_output": "Komandas izvade",
  "preview.contents": "Saturs",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Lejupielādēt un priekšskatīt",
  "preview.online_hint": "Nospiediet {key}, lai to lejupielādētu un atvērtu, vai:",
  "preview.page_of": "Lappuse {n} no {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Rindas ir saspiestas ar zstd, ko lasa tikai darbvirsmas lietotnes priekšskatījums.",
  "preview.not_a_database": "Nav nolasāma SQLite datubāze",
  "preview.sqlite_wal": "Izmaiņas, kas vēl ir tās priekšrakstīšanas žurnālā (-wal), netiek rādītas.",
  "preview.count_stopped": "Skaitīšana apstājās pirms beigām: rindu ir vismaz tik daudz.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Renderēt ar",
  "preview.rendered": "Renderēts",
  "preview.rendering_with": "Renderē ar {engine}…",
- "preview.repetition": "Atkārtošanās",
- "preview.rows": {
-  "one": "{n} rinda",
-  "other": "{n} rindas",
-  "zero": "{n} rindas"
- },
  "preview.scanned": "Šajā PDF nav teksta: tas izskatās pēc skenējuma. Padariet to meklējamu, un Meklēt lasīs tā vārdus.",
  "preview.schema": "Shēma",
  "preview.serial": "Sērijas numurs",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Kopējais lielums",
  "preview.tracker": "Trekeru mūzika: šeit uzskaitīts, ko tā satur, nekas netiek atskaņots. {key} atver to jūsu mūzikas atskaņotājā.",
  "preview.tree": "Koks",
- "preview.type": "Tips",
  "preview.valid": "Derīgs",
  "preview.view": "{name} (skats)",
  "props.compression": "Saspiešana",

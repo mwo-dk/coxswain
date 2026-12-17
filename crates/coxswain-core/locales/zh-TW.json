@@ -3196,9 +3196,6 @@
  "preview.close": "關閉預覽（{key}）",
  "preview.close_output": "關閉指令輸出，重新顯示預覽",
  "preview.column": "欄",
- "preview.columns": {
-  "other": "{n} 欄"
- },
  "preview.comic_empty": "這本漫畫裡沒有圖片。",
  "preview.command_output": "指令輸出",
  "preview.contents": "內容",
@@ -3256,8 +3253,6 @@
  "preview.online_download": "下載並預覽",
  "preview.online_hint": "按 {key} 下載並開啟，或：",
  "preview.page_of": "第 {n} 頁，共 {count} 頁",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "它的資料列以 zstd 壓縮，只有桌面版的預覽能讀取。",
  "preview.not_a_database": "不是可讀取的 SQLite 資料庫",
  "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
  "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",
@@ -3267,10 +3262,6 @@
  "preview.render_with": "呈現工具",
  "preview.rendered": "已呈現",
  "preview.rendering_with": "正在以 {engine} 呈現…",
- "preview.repetition": "重複性",
- "preview.rows": {
-  "other": "{n} 列"
- },
  "preview.scanned": "這個 PDF 沒有文字，看起來是掃描檔。將它設為可搜尋，搜尋就能讀取其中的文字。",
  "preview.schema": "結構描述",
  "preview.serial": "序號",
@@ -3284,7 +3275,6 @@
  "preview.total_size": "總大小",
  "preview.tracker": "Tracker 音樂：這裡列出其內容，不會播放。{key} 會用你的音樂播放器開啟。",
  "preview.tree": "樹狀",
- "preview.type": "類型",
  "preview.valid": "有效期間",
  "preview.view": "{name}（檢視）",
  "props.compression": "壓縮",

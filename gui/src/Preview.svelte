@@ -1,7 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
-  import { drawioPages, highlight, highlightOff, loadFont, readParquet } from "./renderers.js";
+  import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
@@ -420,13 +420,12 @@
       if (unpacked) failed(cur.path);
       throw err;
     });
-    if (!["font", "parquet", "drawio"].includes(k)) return;
+    if (!["font", "drawio"].includes(k)) return;
     if (k === "font" && !drawnHere(cur)) return;
     const timer = setTimeout(async () => {
       let r;
       try {
         if (k === "font") r = await read(loadFont);
-        else if (k === "parquet") r = { parquet: await read(readParquet) };
         else if (k === "drawio") {
           // The file, or the diagram inside a .drawio.svg or .drawio.png (export::drawio_xml).
           const xml = await invoke("drawio_xml", { path: cur.path });
@@ -853,13 +852,6 @@
       {:else if kind === "bom" || kind === "provenance"}
         {#if html}<pre class="mono code"><code class="hljs">{@html html}</code></pre>{:else}<pre class="mono">{text}</pre>{/if}
         {#if truncated}<p class="more">{t("preview.showing_first", { size: size(LIMIT) })}</p>{/if}
-      {:else if rich?.parquet}
-        <p class="more">{t("preview.parquet_summary", { rows: tn("preview.rows", rich.parquet.rows), columns: tn("preview.columns", rich.parquet.schema.length) })}</p>
-        {@render grid(rich.parquet.table)}
-        <details class="schema">
-          <summary>{t("preview.schema")}</summary>
-          {@render grid([[t("preview.column"), t("preview.type"), t("preview.repetition")], ...rich.parquet.schema])}
-        </details>
       {:else if rich?.drawio !== undefined}
         <!-- Export: draw.io itself makes a PNG or SVG of each page, or one PDF, next to the file. -->
         <p class="more">
@@ -1280,9 +1272,6 @@
     background: #fff;
     border-radius: var(--r);
     padding: 8px;
-  }
-  .schema {
-    margin-top: 10px;
   }
   .checker {
     background: repeating-conic-gradient(color-mix(in srgb, var(--border-fg) 50%, transparent) 0 25%, transparent 0 50%) 0 0 / 16px 16px;

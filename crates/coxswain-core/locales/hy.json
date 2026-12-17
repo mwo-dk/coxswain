@@ -3234,10 +3234,6 @@
  "preview.close": "Փակել նախադիտումը ({key})",
  "preview.close_output": "Փակել հրամանի ելքը և կրկին ցույց տալ նախադիտումը",
  "preview.column": "Սյունակ",
- "preview.columns": {
-  "one": "{n} սյունակ",
-  "other": "{n} սյունակ"
- },
  "preview.comic_empty": "Այս կոմիքսում նկարներ չկան։",
  "preview.command_output": "Հրամանի ելք",
  "preview.contents": "Պարունակություն",
@@ -3301,8 +3297,6 @@
  "preview.online_download": "Ներբեռնել և նախադիտել",
  "preview.online_hint": "Սեղմեք {key}՝ ներբեռնելու և բացելու համար, կամ:",
  "preview.page_of": "Էջ {n}՝ {count}-ից",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Դրա տողերը սեղմված են zstd-ով, որը կարդում է միայն աշխատասեղանի ծրագրի նախադիտումը։",
  "preview.not_a_database": "Սա ընթեռնելի SQLite տվյալների բազա չէ",
  "preview.sqlite_wal": "Նախագրման մատյանում (-wal) դեռ մնացած փոփոխությունները չեն ցուցադրվում։",
  "preview.count_stopped": "Հաշվարկը դադարեց մինչև վերջ․ տողերը առնվազն այսքան են։",
@@ -3312,11 +3306,6 @@
  "preview.render_with": "Արտապատկերել:",
  "preview.rendered": "Արտապատկերված",
  "preview.rendering_with": "Արտապատկերվում է {engine}-ով…",
- "preview.repetition": "Կրկնություն",
- "preview.rows": {
-  "one": "{n} տող",
-  "other": "{n} տող"
- },
  "preview.scanned": "Այս PDF-ում տեքստ չկա. կարծես սկան է։ Դարձրեք այն որոնելի, և Գտնելը կկարդա դրա բառերը։",
  "preview.schema": "Սխեմա",
  "preview.serial": "Սերիական համար",
@@ -3330,7 +3319,6 @@
  "preview.total_size": "Ընդհանուր չափ",
  "preview.tracker": "Tracker երաժշտություն․ այստեղ նշված է, թե ինչ է այն պարունակում, ոչինչ չի նվագարկվում։ {key}-ը այն բացում է ձեր երաժշտական նվագարկիչում։",
  "preview.tree": "Ծառ",
- "preview.type": "Տեսակ",
  "preview.valid": "Վավեր է",
  "preview.view": "{name} (դիտում)",
  "props.compression": "Սեղմում",

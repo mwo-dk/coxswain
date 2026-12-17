@@ -3298,11 +3298,6 @@
  "preview.close": "Chiudi l’anteprima ({key})",
  "preview.close_output": "Chiudi l’output del comando e torna all’anteprima",
  "preview.column": "Colonna",
- "preview.columns": {
-  "many": "{n} colonne",
-  "one": "{n} colonna",
-  "other": "{n} colonne"
- },
  "preview.comic_empty": "Nessuna immagine in questo fumetto.",
  "preview.command_output": "Output del comando",
  "preview.contents": "Contenuto",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Scarica e mostra anteprima",
  "preview.online_hint": "Premi {key} per scaricarlo e aprirlo, oppure:",
  "preview.page_of": "Pagina {n} di {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Le righe sono compresse con zstd, che solo l’anteprima dell’app desktop legge.",
  "preview.not_a_database": "Non è un database SQLite leggibile",
  "preview.sqlite_wal": "Le modifiche ancora nel suo registro write-ahead (-wal) non sono mostrate.",
  "preview.count_stopped": "Il conteggio si è fermato prima della fine: le righe sono almeno queste.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Rendering con",
  "preview.rendered": "Rendering",
  "preview.rendering_with": "Rendering con {engine}…",
- "preview.repetition": "Ripetizione",
- "preview.rows": {
-  "many": "{n} righe",
-  "one": "{n} riga",
-  "other": "{n} righe"
- },
  "preview.scanned": "Nessun testo in questo PDF: sembra una scansione. Rendilo ricercabile e Trova ne leggerà le parole.",
  "preview.schema": "Schema",
  "preview.serial": "Numero di serie",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Dimensione totale",
  "preview.tracker": "Musica tracker: qui è elencato ciò che contiene, non viene riprodotto nulla. {key} la apre nel tuo lettore musicale.",
  "preview.tree": "Albero",
- "preview.type": "Tipo",
  "preview.valid": "Valido",
  "preview.view": "{name} (vista)",
  "props.compression": "Compressione",

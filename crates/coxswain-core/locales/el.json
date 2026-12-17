@@ -3247,10 +3247,6 @@
  "preview.close": "Κλείσιμο προεπισκόπησης ({key})",
  "preview.close_output": "Κλείσιμο της εξόδου της εντολής και επιστροφή στην προεπισκόπηση",
  "preview.column": "Στήλη",
- "preview.columns": {
-  "one": "{n} στήλη",
-  "other": "{n} στήλες"
- },
  "preview.comic_empty": "Δεν υπάρχουν εικόνες σε αυτό το κόμικ.",
  "preview.command_output": "Έξοδος εντολής",
  "preview.contents": "Περιεχόμενα",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Λήψη και προεπισκόπηση",
  "preview.online_hint": "Πατήστε {key} για λήψη και άνοιγμα, ή:",
  "preview.page_of": "Σελίδα {n} από {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Οι γραμμές του είναι συμπιεσμένες με zstd, που τις διαβάζει μόνο η προεπισκόπηση της εφαρμογής υπολογιστή.",
  "preview.not_a_database": "Δεν είναι αναγνώσιμη βάση δεδομένων SQLite",
  "preview.sqlite_wal": "Οι αλλαγές που βρίσκονται ακόμη στο αρχείο καταγραφής εγγραφής (-wal) δεν εμφανίζονται.",
  "preview.count_stopped": "Η καταμέτρηση σταμάτησε πριν από το τέλος: υπάρχουν τουλάχιστον τόσες γραμμές.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Απόδοση με",
  "preview.rendered": "Αποδοσμένο",
  "preview.rendering_with": "Απόδοση με {engine}…",
- "preview.repetition": "Επανάληψη",
- "preview.rows": {
-  "one": "{n} γραμμή",
-  "other": "{n} γραμμές"
- },
  "preview.scanned": "Δεν υπάρχει κείμενο σε αυτό το PDF: μοιάζει με σάρωση. Κάντε το αναζητήσιμο, και η Εύρεση θα διαβάζει τις λέξεις του.",
  "preview.schema": "Σχήμα",
  "preview.serial": "Σειριακός αριθμός",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Συνολικό μέγεθος",
  "preview.tracker": "Μουσική tracker: εδώ φαίνεται τι περιέχει, δεν παίζεται τίποτα. Το {key} την ανοίγει στο πρόγραμμα αναπαραγωγής μουσικής σας.",
  "preview.tree": "Δέντρο",
- "preview.type": "Τύπος",
  "preview.valid": "Ισχύει",
  "preview.view": "{name} (προβολή)",
  "props.compression": "Συμπίεση",

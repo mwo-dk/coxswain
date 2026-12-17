@@ -3247,10 +3247,6 @@
  "preview.close": "Luk forhåndsvisningen ({key})",
  "preview.close_output": "Luk kommandoens output og vis forhåndsvisningen igen",
  "preview.column": "Kolonne",
- "preview.columns": {
-  "one": "{n} kolonne",
-  "other": "{n} kolonner"
- },
  "preview.comic_empty": "Ingen billeder i denne tegneserie.",
  "preview.command_output": "Kommandooutput",
  "preview.contents": "Indhold",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Hent og vis",
  "preview.online_hint": "Tryk {key} for at hente og åbne den, eller:",
  "preview.page_of": "Side {n} af {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Rækkerne er komprimeret med zstd, som kun skrivebordsprogrammets forhåndsvisning kan læse.",
  "preview.not_a_database": "Ikke en SQLite-database, der kan læses",
  "preview.sqlite_wal": "Ændringer, der stadig ligger i dens write-ahead-log (-wal), vises ikke.",
  "preview.count_stopped": "Optællingen stoppede før slutningen: der er mindst så mange rækker.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Gengiv med",
  "preview.rendered": "Gengivet",
  "preview.rendering_with": "Gengiver med {engine}…",
- "preview.repetition": "Gentagelse",
- "preview.rows": {
-  "one": "{n} række",
-  "other": "{n} rækker"
- },
  "preview.scanned": "Ingen tekst i denne PDF: den ligner en scanning. Gør den søgbar, så læser Find dens ord.",
  "preview.schema": "Skema",
  "preview.serial": "Serienummer",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Samlet størrelse",
  "preview.tracker": "Trackermusik: indholdet vises her, intet afspilles. {key} åbner den i din musikafspiller.",
  "preview.tree": "Træ",
- "preview.type": "Type",
  "preview.valid": "Gyldig",
  "preview.view": "{name} (visning)",
  "props.compression": "Komprimering",

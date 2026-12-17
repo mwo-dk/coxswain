@@ -3298,11 +3298,6 @@
  "preview.close": "Uždaryti peržiūrą ({key})",
  "preview.close_output": "Uždaryti komandos išvestį ir vėl rodyti peržiūrą",
  "preview.column": "Stulpelis",
- "preview.columns": {
-  "few": "{n} stulpeliai",
-  "one": "{n} stulpelis",
-  "other": "{n} stulpelių"
- },
  "preview.comic_empty": "Šiame komikse nėra paveikslėlių.",
  "preview.command_output": "Komandos išvestis",
  "preview.contents": "Turinys",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Atsisiųsti ir peržiūrėti",
  "preview.online_hint": "Paspauskite {key}, kad atsisiųstumėte ir atidarytumėte, arba:",
  "preview.page_of": "{n} puslapis iš {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Eilutės suglaudintos zstd, kurį skaito tik darbalaukio programos peržiūra.",
  "preview.not_a_database": "Tai ne skaitoma SQLite duomenų bazė",
  "preview.sqlite_wal": "Pakeitimai, vis dar esantys jos išankstinio rašymo žurnale (-wal), nerodomi.",
  "preview.count_stopped": "Skaičiavimas sustojo nepasiekęs galo: eilučių yra bent tiek.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Atvaizduoti su",
  "preview.rendered": "Atvaizduota",
  "preview.rendering_with": "Atvaizduojama su {engine}…",
- "preview.repetition": "Kartojimas",
- "preview.rows": {
-  "few": "{n} eilutės",
-  "one": "{n} eilutė",
-  "other": "{n} eilučių"
- },
  "preview.scanned": "Šiame PDF nėra teksto: atrodo kaip skenuotas. Padarykite jį ieškomą, ir Ieškoti skaitys jo žodžius.",
  "preview.schema": "Schema",
  "preview.serial": "Serijos numeris",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Bendras dydis",
  "preview.tracker": "Trekerių muzika: čia išvardyta, ką ji turi, niekas negrojama. {key} atveria ją jūsų muzikos grotuve.",
  "preview.tree": "Medis",
- "preview.type": "Tipas",
  "preview.valid": "Galioja",
  "preview.view": "{name} (rodinys)",
  "props.compression": "Glaudinimas",

@@ -3247,10 +3247,6 @@
  "preview.close": "Sulje esikatselu ({key})",
  "preview.close_output": "Sulje komennon tuloste ja näytä esikatselu taas",
  "preview.column": "Sarake",
- "preview.columns": {
-  "one": "{n} sarake",
-  "other": "{n} saraketta"
- },
  "preview.comic_empty": "Tässä sarjakuvassa ei ole kuvia.",
  "preview.command_output": "Komennon tuloste",
  "preview.contents": "Sisältö",
@@ -3314,8 +3310,6 @@
  "preview.online_download": "Lataa ja esikatsele",
  "preview.online_hint": "Paina {key} ladataksesi ja avataksesi sen, tai:",
  "preview.page_of": "Sivu {n}/{count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Rivit on pakattu zstd:llä, jota vain työpöytäsovelluksen esikatselu lukee.",
  "preview.not_a_database": "Ei luettava SQLite-tietokanta",
  "preview.sqlite_wal": "Muutoksia, jotka ovat vielä sen WAL-lokissa (-wal), ei näytetä.",
  "preview.count_stopped": "Laskenta pysähtyi ennen loppua: rivejä on vähintään näin monta.",
@@ -3325,11 +3319,6 @@
  "preview.render_with": "Renderöintityökalu",
  "preview.rendered": "Renderöity",
  "preview.rendering_with": "Renderöidään: {engine}…",
- "preview.repetition": "Toisto",
- "preview.rows": {
-  "one": "{n} rivi",
-  "other": "{n} riviä"
- },
  "preview.scanned": "Tässä PDF:ssä ei ole tekstiä: se näyttää skannaukselta. Tee siitä haettava, niin Etsi lukee sen sanat.",
  "preview.schema": "Skeema",
  "preview.serial": "Sarjanumero",
@@ -3343,7 +3332,6 @@
  "preview.total_size": "Koko yhteensä",
  "preview.tracker": "Tracker-musiikki: sen sisältö luetellaan tässä, mitään ei soiteta. {key} avaa sen musiikkisoittimessasi.",
  "preview.tree": "Puu",
- "preview.type": "Tyyppi",
  "preview.valid": "Voimassa",
  "preview.view": "{name} (näkymä)",
  "props.compression": "Pakkaus",

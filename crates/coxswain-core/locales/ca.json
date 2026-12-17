@@ -3298,11 +3298,6 @@
  "preview.close": "Tanca la previsualització ({key})",
  "preview.close_output": "Tanca la sortida de l'ordre i torna a la previsualització",
  "preview.column": "Columna",
- "preview.columns": {
-  "many": "{n} de columnes",
-  "one": "{n} columna",
-  "other": "{n} columnes"
- },
  "preview.comic_empty": "Aquest còmic no té imatges.",
  "preview.command_output": "Sortida de l'ordre",
  "preview.contents": "Contingut",
@@ -3372,8 +3367,6 @@
  "preview.online_download": "Baixa i previsualitza",
  "preview.online_hint": "Prem {key} per baixar-lo i obrir-lo, o bé:",
  "preview.page_of": "Pàgina {n} de {count}",
- "preview.parquet_summary": "{rows} · {columns}",
- "preview.parquet_zstd": "Les files estan comprimides amb zstd, que només llegeix la previsualització de l'aplicació d'escriptori.",
  "preview.not_a_database": "No és una base de dades SQLite que es pugui llegir",
  "preview.sqlite_wal": "Els canvis que encara són al registre d'escriptura anticipada (-wal) no es mostren.",
  "preview.count_stopped": "El recompte s'ha aturat abans del final: hi ha almenys tantes files.",
@@ -3383,12 +3376,6 @@
  "preview.render_with": "Renderitza amb",
  "preview.rendered": "Renderitzat",
  "preview.rendering_with": "S'està renderitzant amb {engine}…",
- "preview.repetition": "Repetició",
- "preview.rows": {
-  "many": "{n} de files",
-  "one": "{n} fila",
-  "other": "{n} files"
- },
  "preview.scanned": "Aquest PDF no té text: sembla un escaneig. Feu-lo cercable i Cerca en llegirà les paraules.",
  "preview.schema": "Esquema",
  "preview.serial": "Número de sèrie",
@@ -3402,7 +3389,6 @@
  "preview.total_size": "Mida total",
  "preview.tracker": "Música de tracker: aquí es llista què conté, no es reprodueix res. {key} l'obre al vostre reproductor de música.",
  "preview.tree": "Arbre",
- "preview.type": "Tipus",
  "preview.valid": "Vàlid",
  "preview.view": "{name} (vista)",
  "props.compression": "Compressió",
