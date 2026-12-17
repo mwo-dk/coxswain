@@ -26,9 +26,9 @@ certificates as the facts that matter, with expiry coloured.
 1. Put the cursor on the file and press **Space** or **F3**.
 2. In a tree, click a ▸ (or press **→** on it) to open a level, **←** to close it.
 3. **Tree / Source** (JSON, YAML, TOML) switches to the text.
-4. A workbook, a CSV or TSV file, a SQLite database and a dBase table open as [tables in blocks](#tables-every-row):
-   a tab per sheet or table, every row, sorted with **S** and filtered with **/**. A Parquet file does in
-   the terminal app; the desktop app shows its first 200 rows and **Schema** under them.
+4. A workbook, a CSV or TSV file, a SQLite database, a dBase table and a Parquet file open as
+   [tables in blocks](#tables-every-row): a tab per sheet or table, every row, sorted with **S** and
+   filtered with **/**.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
@@ -45,7 +45,7 @@ certificates as the facts that matter, with expiry coloured.
 | `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it; the first row as the header, or the columns named A, B, C … ([below](#tables-every-row)); the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
 | `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
 | `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
-| `.parquet`, `.pq` | Desktop app: row and column counts, the first 200 rows, and **Schema** (column, type, repetition). Terminal app: [every row](#tables-every-row) and **Schema** | Desktop app: [hyparquet](https://github.com/hyparam/hyparquet), with Snappy, Gzip, Zstd, Brotli and LZ4. Terminal app: [parquet](https://crates.io/crates/parquet), all but Zstd |
+| `.parquet`, `.pq` | [Every row](#tables-every-row) and **Schema** (column, type, repetition) | [parquet](https://crates.io/crates/parquet), with Snappy, Gzip, Zstd, Brotli and LZ4 (read only) |
 | `.duckdb`, `.ddb` | Schema, table, estimated rows and column count per table | DuckDB, installed or in a container ([Previews made by tools](tools.md)) |
 | `.pem`, `.crt`, `.cer`, `.der` | Each certificate in the file (a chain shows all): *Subject*, *Issuer* (*(CA)* for an authority), *Valid*, *Expires*, *Names*, *Serial* | Read in Rust |
 | `.plist` | Binary or XML property lists, as highlighted XML | [plist](https://crates.io/crates/plist) |
@@ -54,20 +54,18 @@ certificates as the facts that matter, with expiry coloured.
 ## What you see
 
 - **Trees:** keys in one colour, values in the colour of their type.
-- **Tables:** a header row, then the rows; a desktop Parquet file's say *Showing the first 200
-  rows* when there are more.
+- **Tables:** a header row, then the rows.
 - **Certificates:** *Expires* says *in 20 days* or *expired 3 days ago*; yellow within 30
   days, red once expired.
 - **DuckDB:** the **Read tables** button when it cannot run by itself (an image to pull), the
   table otherwise.
-- A Parquet file over 500 MB says *Too large to preview* in the desktop app. A workbook is read
+- A workbook is read
   whole when it opens, its cells' text as far as 256 MB; a cell a sheet places past row 1,048,576
   or column XFD is left out, and a row shows its first 4,096 columns.
 
 ## Tables: every row
 
-A workbook, a CSV or TSV file, a SQLite database and a dBase table (and a Parquet file in the
-terminal app) open as a [preview in blocks](blocks.md): in the desktop app in the pane, in the terminal app
+A workbook, a CSV or TSV file, a SQLite database, a dBase table and a Parquet file open as a [preview in blocks](blocks.md): in the desktop app in the pane, in the terminal app
 full screen on **F3**. Each sheet or table is a tab of its own, named with its row count (`launch · 7`;
 **Tab** to the tabs, **←** **→** to switch). **Schema** comes after them: a database's
 `CREATE TABLE` and `CREATE VIEW` statements as written, a dBase table's fields
@@ -160,9 +158,7 @@ list its XML, each with the file a **Tab** away. A DuckDB database shows its tab
 table once DuckDB has read them. A CSV or TSV file, a database, a dBase table or a Parquet file
 opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.xlsx`, `.xlsm`,
 `.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
-[what they hold](#coxswains-own-index-and-store). A Parquet file compressed with zstd shows its
-columns and count, and its rows say *Its rows are compressed with zstd, which only the desktop
-app's preview reads.*
+[what they hold](#coxswains-own-index-and-store).
 
 <!-- screenshot: tui-data-tree.png: the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py) --> A workbook (`.xlsx`, `.xlsm`,
 
@@ -179,12 +175,6 @@ No: each cell shows the value its formula had when the workbook was last saved, 
 it (a date as a date, a percentage with `%`), as Excel and LibreOffice keep it in the file. A
 merged cell shows its value once, in its first cell. Open the workbook with **Enter** to see or
 change its formulas.
-
-#### Why do only 200 rows show of a Parquet file in the desktop app?
-
-The desktop app reads a Parquet file in the pane with hyparquet, which reads every compression
-(Zstd too) and keeps it to a look: 200 rows. A workbook, a CSV or TSV file, a database and a
-dBase table show [every row](#tables-every-row), as does a Parquet file in the terminal app.
 
 #### How do I sort or filter a table?
 
@@ -246,9 +236,8 @@ certificate in it, the server's first.
 
 #### Which compressions can Parquet files use?
 
-Snappy, Gzip, Zstd, Brotli and LZ4 are all read in the desktop app; nothing to install. The
-terminal app's **F3** reads all but Zstd, whose files show their columns and row count; their
-rows say why.
+Snappy, Gzip, Zstd, Brotli and LZ4 are all read, in both apps; nothing to install. Coxswain only
+reads Parquet files, it never writes them.
 
 #### Can I edit a cell in the table?
 

@@ -172,7 +172,7 @@ prefetching are switched off by the app, so a page cannot make one.
   smooth; facts come after 120 ms.
 - Tools wait longer: LibreOffice 0.6 s, LaTeX 0.8 s, others 0.15 s.
 - The libraries behind the heavier previews (Mermaid, KaTeX, mammoth, the YAML and TOML
-  parsers, Graphviz, Asciidoctor, hyparquet, pptx-to-html, draw.io, Netron) load the first time a file
+  parsers, Graphviz, Asciidoctor, pptx-to-html, draw.io, Netron) load the first time a file
   needs them, so they add nothing to startup.
 - Tool results come from the [preview cache](tools.md#the-preview-cache) after the first run.
 
@@ -185,11 +185,9 @@ prefetching are switched off by the app, so a page cannot make one.
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
-| Tables (spreadsheets, CSV, Parquet) | 200 rows | *Showing the first 200 rows* |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
-| Parquet | 500 MB | *Too large to preview* |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
 | draw.io | 32 MB | Cut off, does not parse |
 | A neural network model drawn by Netron, and each file next to it that it reads | 512 MiB | *Netron cannot draw it:* and the reason; the facts still show |
@@ -254,7 +252,7 @@ lines on screen, and a hex dump only the bytes on screen.
 
 #### A spreadsheet or document says "Too large to preview".
 
-Files over 25 MB are not rendered as documents or spreadsheets (Parquet: 500 MB). Open it with
+Files over 25 MB are not rendered as documents or spreadsheets. Open it with
 **Enter**.
 
 #### Why does a PDF show as text?

@@ -80,7 +80,7 @@ def files(d):
     """One file of each kind, and what in the preview shows it was drawn."""
     import pyarrow as pa, pyarrow.parquet as pq, openpyxl
     (d / "a.md").write_text("# Rocket\n\nFuel and *orbits*.\n")
-    pq.write_table(pa.table({"id": list(range(300_000)), "city": ["Aarhus", "Odense", "Aalborg"] * 100_000}), d / "b.parquet")
+    pq.write_table(pa.table({"id": list(range(300_000)), "city": ["Aarhus", "Odense", "Aalborg"] * 100_000}), d / "b.parquet", compression="zstd")
     db = sqlite3.connect(d / "c.db")
     db.executescript("CREATE TABLE launch(id INTEGER, name TEXT); INSERT INTO launch VALUES (1, 'Tern'), (2, 'Kite');")
     db.commit()
@@ -198,7 +198,7 @@ def files(d):
         "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
         # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
         "md": ("a.md", ".docs[data-shown]", "", 20),
-        "parquet": ("b.parquet", "table td", "Aalborg", 10),
+        "parquet": ("b.parquet", ".blk.table .cell", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
         "db": ("c.db", ".blk.table .cell", "Tern", 10),
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),

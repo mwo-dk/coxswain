@@ -1,0 +1,1 @@
+| **Parquet files with zstd pages preview in the desktop app too, every row.** The desktop app shows a Parquet file as the same table in blocks as the terminal app (every row, sorted and filtered); zstd, Snappy, Gzip, Brotli and LZ4 pages are all read, with nothing to install. | [Data files](previews/data.md#tables-every-row) | <!-- feature -->

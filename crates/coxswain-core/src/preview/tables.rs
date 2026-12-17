@@ -335,13 +335,10 @@ fn separator(path: &Path, head: &[u8]) -> u8 {
 }
 
 impl Tables {
-    /// Whether this session shows a file of `kind` in `app`: the formats read here, their module
+    /// Whether this session shows a file of `kind`: the formats read here, their module
     /// on.
-    pub fn reads(kind: &str, path: &Path, app: super::App) -> bool {
-        // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
-        // the `parquet` crate here does; then Parquet moves to this session there too.
-        let desktop_parquet = app == super::App::Desktop && kind == "parquet";
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
+    pub fn reads(kind: &str, path: &Path) -> bool {
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none()
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {
@@ -674,9 +671,9 @@ impl Tables {
                     let rows = r.metadata().row_group(g).num_rows().max(0) as u64;
                     if first.saturating_add(rows) > from && out.len() < want {
                         let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
-                        let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
+                        let it = group.get_row_iter(None).map_err(|e| Error::Failed(e.to_string()))?;
                         for row in it.skip(from.saturating_sub(first) as usize).take(want - out.len()) {
-                            let row = row.map_err(|e| Error::Failed(zstd(e.to_string())))?;
+                            let row = row.map_err(|e| Error::Failed(e.to_string()))?;
                             out.push(row.get_column_iter().map(|(_, v)| parquet_value(v)).collect());
                         }
                     }
@@ -732,13 +729,13 @@ impl Tables {
                         let end = first.saturating_add(rows);
                         if k < by.len() && by[k].0 < end {
                             let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
-                            let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
+                            let it = group.get_row_iter(None).map_err(|e| Error::Failed(e.to_string()))?;
                             for (n, row) in (first..end).zip(it) {
                                 if k >= by.len() || by[k].0 >= end {
                                     break;
                                 }
                                 if n == by[k].0 {
-                                    let row: Vec<String> = row.map_err(|e| Error::Failed(zstd(e.to_string())))?.get_column_iter().map(|(_, v)| parquet_value(v)).collect();
+                                    let row: Vec<String> = row.map_err(|e| Error::Failed(e.to_string()))?.get_column_iter().map(|(_, v)| parquet_value(v)).collect();
                                     while k < by.len() && by[k].0 == n {
                                         got[by[k].1] = row.clone();
                                         k += 1;
@@ -885,10 +882,6 @@ impl Tables {
         let t = block.checked_sub(1).map(|t| t as usize).filter(|&t| t < self.tables.len());
         t.ok_or_else(|| Error::Failed(format!("no block {block}")))
     }
-}
-
-fn zstd(e: String) -> String {
-    if e.contains("zstd") || e.contains("ZSTD") { crate::t!("preview.parquet_zstd") } else { e }
 }
 
 /// A spreadsheet's name of column `n` (from 0): A, B, … Z, AA, AB.
@@ -1319,6 +1312,18 @@ mod tests {
         assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
         s.event(Event::Sort(1, 0, true)).unwrap();
         assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn parquet_pages_compressed_with_zstd_are_read() {
+        // 100 rows (id, city) written by pyarrow with zstd.
+        let p = temp("z.parquet");
+        std::fs::write(&p, include_bytes!("testdata/zstd.parquet")).unwrap();
+        let mut s = open(&p, "parquet");
+        let (_, tables) = labels(&mut s);
+        assert_eq!(tables[0].1, Count::Exact(100));
+        assert_eq!(rows(&mut s, 1, 98..100), [["98", "Aarhus"], ["99", "Odense"]]);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
