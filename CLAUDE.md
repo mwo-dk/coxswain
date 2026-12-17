@@ -237,9 +237,15 @@ These rules hold for every contributor and every Claude session in this reposito
 
 ## Documentation
 
-The README is an **overview**: what Coxswain is, the highlights, install, first steps, a map of the
+The README is a **landing page**: what Coxswain is in one line, the Find and Ask GIFs, a short
+grid of highlights, task-shaped guides, troubleshooting, then install, first steps, a map of the
 documentation, and the changelog at the bottom. **Every feature, all of them, is walked through in detail under `docs/`.** When
 you add or change a feature, the docs change in the same PR.
+
+- **Every new user-facing feature gets its line on the README landing page,** in a guide,
+  or in the highlights when it is one of the main features (the grid stays short), linking to its
+  docs page, in the feature's own PR. A change that makes a line
+  untrue (a key, a status such as "a preview", a troubleshooting step) fixes it there too.
 
 - **The docs are always current, and CI holds them to it.** The *docs* check
   (`tools/docs-check.py` and `crates/coxswain-core/tests/docs.rs`) runs on every pull request and
