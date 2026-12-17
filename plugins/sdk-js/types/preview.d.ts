@@ -1,0 +1,8 @@
+/// <reference path="./interfaces/coxswain-preview-host.d.ts" />
+/// <reference path="./interfaces/coxswain-preview-preview.d.ts" />
+/// <reference path="./interfaces/coxswain-preview-types.d.ts" />
+declare module 'coxswain:preview/previewer@0.2.0' {
+  export type * as CoxswainPreviewHost020 from 'coxswain:preview/host@0.2.0'; // import coxswain:preview/host@0.2.0
+  export type * as CoxswainPreviewTypes020 from 'coxswain:preview/types@0.2.0'; // import coxswain:preview/types@0.2.0
+  export * as preview from 'coxswain:preview/preview@0.2.0'; // export coxswain:preview/preview@0.2.0
+}

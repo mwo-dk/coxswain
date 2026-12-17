@@ -732,6 +732,109 @@ fn a_tinygo_component_previews_a_file() {
     assert_eq!(texts(&a), ["a", "1", "b", "2"]);
 }
 
+/// plugins/samples/python, built by its build.sh with componentize-py, its path in
+/// COXSWAIN_PYTHON_PLUGIN: a component with a whole Python inside (#1324), too large to compile
+/// under `load`'s caps, so compiled as the child process would. CI builds it on Linux only, so
+/// elsewhere, and locally without it, this test passes without it.
+fn python() -> Option<&'static Plugin> {
+    static P: OnceLock<Option<Plugin>> = OnceLock::new();
+    P.get_or_init(|| {
+        let Some(path) = std::env::var_os("COXSWAIN_PYTHON_PLUGIN") else {
+            if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+                panic!("COXSWAIN_PYTHON_PLUGIN: build plugins/samples/python/build.sh and set it to the path it prints");
+            }
+            return None;
+        };
+        Some(Plugin::load_as_child(&std::fs::read(path).expect("read the Python sample")).expect("compile the Python sample"))
+    })
+    .as_ref()
+}
+
+/// plugins/samples/js, built by its build.sh, its path in COXSWAIN_JS_PLUGIN: a componentize-js
+/// (StarlingMonkey) component on the JavaScript SDK, which imports WASI for its runtime and is
+/// past the in-process caps, so it is compiled under the child's. CI builds it on Linux only, so
+/// elsewhere these tests pass without it.
+fn js() -> Option<&'static Plugin> {
+    static P: OnceLock<Option<Plugin>> = OnceLock::new();
+    P.get_or_init(|| {
+        let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else {
+            if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+                panic!("COXSWAIN_JS_PLUGIN: build plugins/samples/js/build.sh and set it to the path it prints");
+            }
+            return None;
+        };
+        Some(Plugin::load_as_child(&std::fs::read(path).expect("read the JavaScript sample")).expect("load the JavaScript sample"))
+    })
+    .as_ref()
+}
+
+#[test]
+fn a_python_component_previews_a_file() {
+    let Some(p) = python() else { return };
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/python/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let f = file("a.csv", "name,size\na,1\n\"b, c\",2\n");
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let table = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
+    drop(a);
+    l.fetch(table.0, table.1, Want::Rows(0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a", "1", "b, c", "2"]);
+    drop(a);
+    // Reverse: a new revision, and a fetch of the old one is stale.
+    assert_eq!(l.event(Event::Press("reverse", None)).unwrap(), Next::View);
+    assert!(matches!(l.fetch(table.0, table.1, Want::Rows(0..10)), Err(PE::Stale)));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let rev = a.blocks.iter().find(|b| b.id == table.0).unwrap().revision;
+    drop(a);
+    l.fetch(table.0, rev, Want::Rows(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["b, c", "2"]);
+    drop(a);
+    // Text for Find and Ask.
+    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &run::helper_limits()).unwrap();
+    assert_eq!(l.all_text().unwrap(), "a\t1\nb, c\t2\n");
+}
+
+#[test]
+fn a_javascript_component_previews_a_file() {
+    let Some(p) = js() else { return };
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let f = file("a.csv", "name,size\na,1\nb,2\nc,3\n");
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let (id, revision) = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
+    assert!(texts(&a).contains(&"size".to_string()), "{:?}", texts(&a));
+    drop(a);
+    l.fetch(id, revision, Want::Rows(1..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["b", "2", "c", "3"]);
+    drop(a);
+    // Reverse: a new revision, and a fetch of the old one is stale.
+    assert_eq!(l.event(Event::Press("reverse", None)).unwrap(), Next::View);
+    assert!(matches!(l.fetch(id, revision, Want::Rows(0..10)), Err(PE::Stale)));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let rev = a.blocks.iter().find(|b| b.id == id).unwrap().revision;
+    drop(a);
+    l.fetch(id, rev, Want::Rows(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["c", "3"]);
+    drop(a);
+    // Its text for Find and Ask.
+    let mut t = Live::open_text_with(p, &c, Files::path(&f.0), &Limits::default()).unwrap();
+    assert_eq!(t.all_text().unwrap(), "name\tsize\na\t1\nb\t2\nc\t3\n");
+}
+
 #[test]
 fn wasi_reaches_nothing_outside() {
     let Some((p, _)) = tinygo_run("probe", "") else {

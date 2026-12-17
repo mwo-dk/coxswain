@@ -153,4 +153,4 @@ architecture, a permission or a companion; or an extension an earlier read claim
 magic bytes to tell the two apart. The field in the message is the second one.
 
 ---
-[← Previous: A first plugin in Rust](first-plugin-rust.md) · [Next: The contract →](contract.md)
+[← Previous: A first plugin in Go](first-plugin-go.md) · [Next: The contract →](contract.md)

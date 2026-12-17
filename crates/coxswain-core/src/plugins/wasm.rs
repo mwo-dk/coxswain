@@ -646,6 +646,15 @@ impl Plugin {
         Ok(Plugin { engine, pre })
     }
 
+    /// `load` under the caps of the child that compiles at install (a componentize-js or
+    /// componentize-py component is past this process's), for tests, which register no compiler.
+    #[cfg(test)]
+    pub(super) fn load_as_child(wasm: &[u8]) -> Result<Plugin, Error> {
+        let (engine, body) = compile(wasm, &CHILD)?;
+        let component = unsafe_deserialize(&engine, &body)?;
+        Plugin::linked(engine, &component)
+    }
+
     /// Its calls in flight now, as the ticker counts them.
     #[cfg(test)]
     pub(super) fn calls_in_flight(&self) -> usize {

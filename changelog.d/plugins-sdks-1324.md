@@ -1,0 +1,1 @@
+| **Plugins in Python, JavaScript and Go too.** Each has an SDK made from the same contract as the Rust one, a sample plugin and a page that walks through a first plugin. | [A first plugin in Python](plugins/first-plugin-python.md), [in JavaScript](plugins/first-plugin-javascript.md), [in Go](plugins/first-plugin-go.md) | <!-- feature -->

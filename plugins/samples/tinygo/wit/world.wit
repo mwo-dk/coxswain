@@ -2,6 +2,12 @@
 // build.sh puts the contract and TinyGo's own WASI 0.2.0 into deps/ beside it.
 package coxswain:tinygo-sample;
 
+// The WASI the plugin's own code uses (build.sh makes Go bindings for this world only: the
+// contract's are in the SDK).
+world wasi {
+  include wasi:cli/imports@0.2.0;
+}
+
 world sample {
   include coxswain:preview/previewer@0.2.0;
   include wasi:cli/imports@0.2.0;
