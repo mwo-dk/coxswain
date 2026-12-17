@@ -15,7 +15,7 @@
 //! asked. Remove deletes only that plugin's own folder.
 
 use super::manifest::{self, Kind, Manifest, Permission};
-use super::{Error, Limits, Plugin, Preview, Usage, content::Content};
+use super::{Limits, Plugin, Usage};
 use crate::t;
 use std::fs;
 use std::io::Read;
@@ -41,6 +41,57 @@ pub struct Package {
     pub manifest: Manifest,
     toml: Vec<u8>,
     entry: Vec<u8>,
+    /// The files of its `web/` folder, by their path inside it: only for a plugin that gives a
+    /// web view.
+    web: Vec<(String, Vec<u8>)>,
+}
+
+/// A `web/` folder holds at most this many files, this many bytes in all, this deep.
+const WEB_FILES: usize = 48;
+const WEB_BYTES: usize = 16 * 1024 * 1024;
+const WEB_DEPTH: usize = 4;
+const WEB: &str = "web";
+
+/// The files of `dir`'s `web/` folder, for a manifest that names the web kind: plain files and
+/// folders only (no link), each name as sound as a `.zip`'s must be, within `WEB_FILES`,
+/// `WEB_BYTES` and `WEB_DEPTH`. None for a plugin without a web view: its `web/` is not read.
+fn read_web(m: &Manifest, dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    if !m.kinds.contains(&crate::preview::Kind::Web) {
+        return Ok(Vec::new());
+    }
+    let root = dir.join(WEB);
+    if !fs::symlink_metadata(&root).is_ok_and(|d| d.is_dir()) {
+        return Err(t!("plugin.web_missing"));
+    }
+    let mut out = Vec::new();
+    let mut bytes = 0usize;
+    let mut todo = vec![(root, String::new(), 0usize)];
+    while let Some((folder, inside, depth)) = todo.pop() {
+        let mut entries: Vec<_> = fs::read_dir(&folder).map_err(io(&folder))?.collect::<Result<_, _>>().map_err(io(&folder))?;
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if inside.is_empty() { name } else { format!("{inside}/{name}") };
+            let path = e.path();
+            let meta = fs::symlink_metadata(&path).map_err(io(&path))?;
+            if !zip_name_ok(&rel.to_ascii_lowercase()) {
+                return Err(t!("plugin.not_plain", "path" => path.display()));
+            }
+            if meta.is_dir() && depth + 1 < WEB_DEPTH {
+                todo.push((path, rel, depth + 1));
+            } else if meta.is_file() {
+                if out.len() == WEB_FILES {
+                    return Err(t!("plugin.web_too_many", "files" => WEB_FILES, "size" => crate::settings::human(WEB_BYTES as u64)));
+                }
+                let b = read_plain(&path, WEB_BYTES - bytes)?;
+                bytes += b.len();
+                out.push((rel, b));
+            } else {
+                return Err(t!("plugin.not_plain", "path" => path.display()));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A plain file (no link, no folder) of at most `max` bytes.
@@ -149,11 +200,19 @@ impl Package {
         let toml = read_plain(&dir.join(MANIFEST), manifest::MAX_BYTES)?;
         let manifest = parsed(&toml)?;
         let entry = read_plain(&dir.join(&manifest.entry), Limits::default().wasm_bytes)?;
+        let web = read_web(&manifest, dir)?;
         Ok(Package {
             manifest,
             toml,
             entry,
+            web,
         })
+    }
+
+    /// The folder the package read from `path` sits in (its `web/` beside its manifest); for a
+    /// `.zip`, the `.zip` itself, whose `web/` is unpacked only when it is installed.
+    pub fn folder(&self, path: &Path) -> PathBuf {
+        package_dir(path).to_path_buf()
     }
 
     /// Checks what installing and running need: this system, and the entry loading in the host.
@@ -412,10 +471,29 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         return Err(refused(t!("plugin.zip_no_entry", "name" => manifest.entry)));
     };
     let entry = unpack(*entry_at, Limits::default().wasm_bytes)?;
+    // The web view's files, unpacked by the same checks, within the same caps as from a folder.
+    let mut web = Vec::new();
+    if manifest.kinds.contains(&crate::preview::Kind::Web) {
+        let inside = format!("{folder}{WEB}/");
+        let mut bytes = 0usize;
+        for (name, at) in files.iter().filter(|(n, _)| n.starts_with(&inside)) {
+            let rel = &name[inside.len()..];
+            if web.len() == WEB_FILES || rel.matches('/').count() >= WEB_DEPTH {
+                return Err(t!("plugin.web_too_many", "files" => WEB_FILES, "size" => crate::settings::human(WEB_BYTES as u64)));
+            }
+            let b = unpack(*at, WEB_BYTES - bytes)?;
+            bytes += b.len();
+            web.push((rel.to_string(), b));
+        }
+        if web.is_empty() {
+            return Err(t!("plugin.web_missing"));
+        }
+    }
     Ok(Package {
         manifest,
         toml,
         entry,
+        web,
     })
 }
 
@@ -437,6 +515,22 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
             "kind",
             t!("plugin.field_kind"),
             if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+        ),
+        (
+            "views",
+            t!("plugin.field_views"),
+            if m.desktop_only() {
+                crate::preview::Label::DesktopOnly.text()
+            } else if m.kinds.contains(&crate::preview::Kind::Web) {
+                t!("plugin.views_both")
+            } else {
+                t!("plugin.views_blocks")
+            },
+        ),
+        (
+            "edits",
+            t!("plugin.field_edits"),
+            if m.edits { crate::preview::Label::MayPropose.text() } else { t!("plugin.edits_none") },
         ),
         (
             "systems",
@@ -529,8 +623,12 @@ fn install_in(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String
     let write = || -> Result<(), String> {
         let v = new.join(&m.version);
         fs::create_dir_all(&v).map_err(io(&v))?;
-        for (name, bytes) in [(MANIFEST, &p.toml), (m.entry.as_str(), &p.entry)] {
-            let f = v.join(name);
+        let web = p.web.iter().map(|(n, b)| (format!("{WEB}/{n}"), b));
+        for (name, bytes) in [(MANIFEST.to_string(), &p.toml), (m.entry.clone(), &p.entry)].into_iter().chain(web) {
+            let f = name.split('/').fold(v.clone(), |p, s| p.join(s));
+            if let Some(d) = f.parent() {
+                fs::create_dir_all(d).map_err(io(d))?;
+            }
             // On the disk before the old copy is deleted.
             fs::File::create(&f)
                 .and_then(|mut file| {
@@ -668,7 +766,11 @@ pub struct Tried {
     pub read: Option<String>,
     /// Companions the read names that are not there; the plugin gets the ones before the first.
     pub missing: Vec<String>,
-    pub result: Result<Preview, Error>,
+    /// What it showed, a few plain lines an app.
+    pub shown: Vec<String>,
+    /// Every call that failed, and why: none when the contract is kept.
+    pub failed: Vec<String>,
+    /// The most one call used.
     pub usage: Usage,
 }
 
@@ -677,17 +779,18 @@ pub struct Tried {
 /// a link: a companion is a file of its own beside the one shown, never one elsewhere. One that
 /// `left_out` names, or larger than `max` bytes, is missing too: for Find and Ask, a companion
 /// obeys `text_exclude` and `text_max_size` as the file does (#1300).
-pub fn companions(file: &Path, read: &manifest::Read, max: u64, left_out: impl Fn(&Path) -> bool) -> (Vec<fs::File>, Vec<String>) {
+pub fn companions(file: &Path, read: &manifest::Read, max: u64, left_out: impl Fn(&Path) -> bool) -> (Vec<PathBuf>, Vec<String>) {
     let (mut files, mut missing) = (Vec::new(), Vec::new());
     for ext in &read.companions {
         let c = file.with_extension(ext);
         // Only in the cloud: missing, as it is never downloaded for a plugin. Left out: never
         // opened.
         let away = left_out(&c) || crate::cloud::unasked(&c) || crate::cloud::keep_out(&c);
-        // Asked before it is opened: opening may be what downloads it.
+        // Asked before it is opened: opening may be what downloads it. The session opens it
+        // again the same way (`wasm::State::file`), a plain file and no link.
         match (!away).then(|| open_file(&c, true).ok()).flatten() {
             // Its size as opened, not as named: the file handed in is the one measured.
-            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= max) => files.push(f),
+            Some(f) if missing.is_empty() && f.metadata().is_ok_and(|m| m.is_file() && m.len() <= max) => files.push(c),
             _ => missing.push(c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         }
     }
@@ -710,105 +813,43 @@ pub fn entry(m: &Manifest, dir: &Path) -> Result<Vec<u8>, String> {
     read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes)
 }
 
-/// Runs `plugin` on `file` as Coxswain would: the first of the manifest's reads that takes it
-/// (by extension and magic), its companions after it.
-pub fn try_file(m: &Manifest, plugin: &Plugin, file: &Path, limits: &Limits) -> Tried {
-    let fail = |e: String| Tried {
-        read: None,
-        missing: Vec::new(),
-        result: Err(Error::Io(e)),
-        usage: Usage::default(),
-    };
+/// Runs `plugin` (installed in, or read from, `dir`) on `file` as both apps would: the first of
+/// the manifest's reads that takes it (by extension and magic), its companions after it; a
+/// session for each app the plugin gives a view to, its first view and the first part of each
+/// large block fetched, then its text for Find and Ask.
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub fn try_file(m: &Manifest, dir: &Path, plugin: &Plugin, file: &Path, limits: &Limits) -> Tried {
+    let mut tried = Tried { read: None, missing: Vec::new(), shown: Vec::new(), failed: Vec::new(), usage: Usage::default() };
     let f = match open_shown(file) {
         Ok(f) => f,
-        Err(e) => return fail(e),
+        Err(e) => {
+            tried.failed.push(e);
+            return tried;
+        }
     };
     let mut head = Vec::new();
     if let Err(e) = (&f).take(manifest::HEAD as u64).read_to_end(&mut head) {
-        return fail(e.to_string());
+        tried.failed.push(e.to_string());
+        return tried;
     }
-    let name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let Some(read) = m.reads.iter().find(|r| r.matches(&name, &head)) else {
-        return Tried {
-            read: None,
-            missing: Vec::new(),
-            result: Err(Error::Plugin(t!("plugin.test_no_read"))),
-            usage: Usage::default(),
-        };
+        tried.failed.push(t!("plugin.test_no_read"));
+        return tried;
     };
+    tried.read = Some(read.id.clone());
     let (more, missing) = companions(file, read, u64::MAX, |_| false);
-    let files = std::iter::once(f).chain(more).collect();
-    let (result, usage) = plugin.preview_measured(&read.id, files, limits);
-    Tried {
-        read: Some(read.id.clone()),
-        missing,
-        result,
-        usage,
-    }
-}
-
-/// What a preview holds, in a few plain lines: its kind and title, then its first lines.
-pub fn summary(p: &Preview) -> Vec<String> {
-    let plain = super::content::plain_error;
-    let first = |it: &mut dyn Iterator<Item = String>| {
-        it.take(5)
-            .map(|l| format!("  {}", plain(&l)))
-            .collect::<Vec<_>>()
-    };
-    let (kind, lines) = match &p.content {
-        Content::Text(t) => ("text", first(&mut t.lines().map(String::from))),
-        Content::Table(t) => {
-            let rows = t.total.map_or(t.rows.len().to_string(), |n| {
-                format!("{}/{n}", t.rows.len())
-            });
-            (
-                "table",
-                first(
-                    &mut std::iter::once(format!("{} × {rows}", t.columns.len()))
-                        .chain(std::iter::once(t.columns.join(" | ")))
-                        .chain(t.rows.iter().map(|r| r.join(" | "))),
-                ),
-            )
+    tried.missing = missing;
+    let files = || {
+        let files = crate::preview::Files::path(file);
+        for p in &more {
+            files.add(crate::preview::Source::Path(p.clone()));
         }
-        Content::Tree(n) => (
-            "tree",
-            first(&mut n.iter().map(|n| {
-                format!(
-                    "{}{} {}",
-                    "  ".repeat(n.depth.min(8) as usize),
-                    n.label,
-                    n.detail
-                )
-            })),
-        ),
-        Content::Picture(pic) => (
-            "picture",
-            vec![format!(
-                "  {:?} {}",
-                pic.format,
-                crate::settings::human(pic.data.len() as u64)
-            )],
-        ),
-        Content::Game(g) => (
-            "game",
-            first(
-                &mut std::iter::once(format!(
-                    "{} × {}",
-                    g.moves.len(),
-                    g.positions
-                        .first()
-                        .map_or(String::new(), |b| format!("{}×{}", b.files, b.ranks))
-                ))
-                .chain(g.fields.iter().map(|f| format!("{}: {}", f.name, f.value))),
-            ),
-        ),
+        files
     };
-    let mut out = vec![format!("{kind}: {}", plain(&p.title))];
-    out.extend(lines);
-    out
+    let claim = super::registry::Claim { manifest: m.clone(), dir: dir.to_path_buf(), read: read.id.clone() };
+    super::session::try_session(plugin, &claim, files, limits, &mut tried);
+    tried
 }
 
 #[cfg(test)]

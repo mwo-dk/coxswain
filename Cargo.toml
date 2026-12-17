@@ -32,6 +32,19 @@ strip = true
 [profile.dev.package.gemm-f16]
 opt-level = 3
 
+# Cranelift, which compiles plugins (the feature `plugins` only): unoptimised it takes more than
+# the 60 s a compile may take on a componentize-js component (13 MB), 12 s optimised.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmparser]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+
 [patch.crates-io]
 # candle-core 0.11.0 needs zip 8, which has three advisories (RUSTSEC-2026-0367, -0368, -0369) and
 # no fixed 8.x. vendor/candle-core is 0.11.0 on zip 9: its zip requirement and three lines that read

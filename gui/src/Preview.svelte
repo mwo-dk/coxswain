@@ -5,7 +5,7 @@
   import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
-  import PluginView from "./PluginView.svelte";
+  import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
@@ -210,9 +210,10 @@
       // they unpack (ChessBase, SCID): read from a copy.
       (err) => {
         if (paneGone || e?.path !== path || kindAny !== k) return;
+        // A plugin that could not open says why where its preview would be.
         if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
         if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
-        opened = { path, kind: k, arm: "legacy" };
+        opened = k === "plugin" ? { path, kind: k, arm: "legacy", error: String(err?.message ?? err) } : { path, kind: k, arm: "legacy" };
       },
     ), 150);
     return () => clearTimeout(wait);
@@ -794,12 +795,14 @@
       {#if arm !== "legacy" && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
+        <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
+        {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker"}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
         {#if arm === "web" && kind === "netron" && facts.length}<dl class="facts">{#each facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
         {#snippet netron()}{#if NetronView && opened.web}<NetronView opened={opened.web} name={e.name} dir={e.is_dir} />{/if}{/snippet}
-        {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} web={kind === "netron" ? netron : web} />{/key}
+        {#key opened.id}<Blocks {opened} onlocked={() => (lockedAt = raw.path)} title={e.name} web={opened.plugin ? pluginWeb : kind === "netron" ? netron : web} />{/key}
         {@render workOnIt()}
         <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
         {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
@@ -925,7 +928,7 @@
           <p style:font-size="0.85em">{t("preview.font_sample3")}</p>
         </div>
       {:else if kind === "plugin"}
-        <PluginView path={e.path} />
+        <p class="more">{opened.path === e.path && opened.error ? opened.error : t("plugins.reading")}</p>
       {:else if kind === "text"}
         {#if html}
           <pre class="mono code"><code class="hljs">{@html html}</code></pre>

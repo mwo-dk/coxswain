@@ -1,0 +1,283 @@
+// Write a Coxswain plugin in JavaScript. A plugin previews a file format Coxswain does not read
+// itself: Coxswain opens a session on the file when its preview opens, the plugin answers with a
+// view (blocks Coxswain draws in both apps), and each thing the user does is an event the plugin
+// answers with the next view. Large blocks are never sent whole: a view says how many lines or
+// rows there are, and Coxswain fetches what is on screen.
+//
+// A plugin extends `Plugin`, and its main module exports `preview = exportPlugin(MyPlugin)`;
+// `jco componentize` makes the component from it against wit/preview.wit.
+/// <reference path="../types/preview.d.ts" />
+import { read, size } from "coxswain:preview/host@0.2.0";
+import * as limits from "./limits.js";
+import { clip } from "./view.js";
+
+export * from "./view.js";
+export { limits };
+
+/** @typedef {import('coxswain:preview/types@0.2.0').Offer} Offer */
+/** @typedef {import('coxswain:preview/types@0.2.0').Kind} Kind */
+/** @typedef {import('coxswain:preview/types@0.2.0').View} View */
+/** @typedef {import('coxswain:preview/types@0.2.0').Event} Event */
+/** @typedef {import('coxswain:preview/types@0.2.0').Next} Next */
+/** @typedef {import('coxswain:preview/types@0.2.0').Want} Want */
+/** @typedef {import('coxswain:preview/types@0.2.0').Proposal} Proposal */
+
+/**
+ * The answer to an event: `Reply.View` (the view changed: Coxswain is sent `view()`),
+ * `Reply.Same`, or one made by `Reply.propose`, `Reply.pickFile` or `Reply.message`.
+ * @typedef {{tag: 'view'} | {tag: 'same'} | {tag: 'propose', val: Proposal} | {tag: 'pick-file', val: string} | {tag: 'reply', val: string}} Reply
+ */
+export const Reply = Object.freeze({
+  /** @type {Reply} The view changed. */
+  View: Object.freeze({ tag: "view" }),
+  /** @type {Reply} Nothing changed. */
+  Same: Object.freeze({ tag: "same" }),
+  /** A change to file 0, which Coxswain shows, asks about and saves (manifest `edits = true`). @param {Proposal} p @returns {Reply} */
+  propose: (p) => ({ tag: "propose", val: { ...p, summary: clip(p.summary, limits.MAX_NAME) } }),
+  /** Ask the user for another file, with this prompt; it comes as the event `picked`. @param {string} prompt @returns {Reply} */
+  pickFile: (prompt) => ({ tag: "pick-file", val: clip(prompt, limits.MAX_NAME) }),
+  /** A message to the sealed web view. @param {string} m @returns {Reply} */
+  message: (m) => ({ tag: "reply", val: clip(m, limits.MAX_MESSAGE) }),
+});
+
+/**
+ * What a plugin extends: one object of it is one session on a file, alive while its preview is
+ * open. Coxswain calls the static `open` when the preview opens (and again, with the last view's
+ * `state`, when it reopens a session it stopped while idle), then `view()` for what to draw, and
+ * `event()` for each user event. A thrown string (or Error) is a short message for the user;
+ * the session goes on.
+ */
+export class Plugin {
+  /**
+   * Opens file 0 (`File.input()`) for `offer`'s app. `kind` is the id of the manifest's
+   * `[[reads]]` entry the file matched; `state` the last view's state on a reopen.
+   * @param {string} kind
+   * @param {Offer} offer
+   * @param {Uint8Array | undefined} state
+   * @returns {Plugin}
+   */
+  static open(kind, offer, state) {
+    throw "the plugin has no static open";
+  }
+
+  /**
+   * Opens file 0 for its text only, for Find and Ask: by default as for a preview in the
+   * terminal app.
+   * @param {string} kind
+   * @returns {Plugin}
+   */
+  static openText(kind) {
+    return this.open(kind, { app: "terminal", kinds: ["blocks"], language: "en", width: 80, height: 24 }, undefined);
+  }
+
+  /**
+   * The kind of view this session gives, one of `offer.kinds` and of the manifest's `kinds`: by
+   * default blocks.
+   * @param {Offer} offer
+   * @returns {Kind}
+   */
+  kind(offer) {
+    return "blocks";
+  }
+
+  /**
+   * The view now. Called after `open` and after each event answered with `Reply.View`.
+   * @returns {View}
+   */
+  view() {
+    throw "the plugin has no view";
+  }
+
+  /**
+   * A user event: by default nothing changes.
+   * @param {Event} event
+   * @returns {Reply}
+   */
+  event(event) {
+    return Reply.Same;
+  }
+
+  /**
+   * Part of a large block the view named (its id and revision): what is on screen. Throw
+   * "stale" for a revision the block no longer has.
+   * @param {number} block
+   * @param {number} revision
+   * @param {Want} want
+   * @returns {import('coxswain:preview/types@0.2.0').Chunk}
+   */
+  fetch(block, revision, want) {
+    throw "nothing to fetch";
+  }
+
+  /**
+   * Text for Find and Ask from `cursor` (0n at the start), at most 1 MiB a call: the text and
+   * the next cursor, undefined at the end. By default none.
+   * @param {bigint} cursor
+   * @returns {[string, bigint | undefined]}
+   */
+  text(cursor) {
+    return ["", undefined];
+  }
+
+  /**
+   * Bytes of the last proposal from `offset`, at most `length`.
+   * @param {bigint} offset
+   * @param {number} length
+   * @returns {Uint8Array}
+   */
+  proposed(offset, length) {
+    throw "nothing proposed";
+  }
+
+  /**
+   * What the user decided about the last proposal.
+   * @param {boolean} saved
+   * @returns {Reply}
+   */
+  decided(saved) {
+    return Reply.Same;
+  }
+}
+
+/**
+ * Runs `f`; what it throws becomes the contract's error, a string of at most 1 KiB.
+ * @template T
+ * @param {() => T} f
+ * @returns {T}
+ */
+function guard(f) {
+  try {
+    return f();
+  } catch (e) {
+    const m = typeof e === "string" ? e : (e?.payload ?? e?.message ?? String(e));
+    throw clip(typeof m === "string" ? m : String(m), limits.MAX_ERROR);
+  }
+}
+
+/**
+ * The `preview` interface's export over a plugin class: export it from the main module as
+ * `export const preview = exportPlugin(MyPlugin);`.
+ * @param {typeof Plugin} P
+ */
+export function exportPlugin(P) {
+  /** @param {Plugin} p @param {Reply} r @returns {Next} */
+  const next = (p, r) => (r.tag === "view" ? { tag: "view", val: p.view() } : r);
+
+  class Session {
+    /** @type {Plugin} */
+    #p;
+    /** @param {Plugin} p */
+    constructor(p) {
+      this.#p = p;
+    }
+    /** @param {string} kind @param {Offer} offer @param {Uint8Array | undefined} state @returns {[Session, Kind, View]} */
+    static open(kind, offer, state) {
+      return guard(() => {
+        const p = P.open(kind, offer, state);
+        return [new Session(p), p.kind(offer), p.view()];
+      });
+    }
+    /** @param {string} kind */
+    static openText(kind) {
+      return guard(() => new Session(P.openText(kind)));
+    }
+    /** @param {Event} event @returns {Next} */
+    event(event) {
+      return guard(() => next(this.#p, this.#p.event(event)));
+    }
+    /** @param {number} block @param {number} revision @param {Want} want */
+    fetch(block, revision, want) {
+      return guard(() => this.#p.fetch(block, revision, want));
+    }
+    /** @param {bigint} cursor @returns {[string, bigint | undefined]} */
+    text(cursor) {
+      return guard(() => {
+        const [t, n] = this.#p.text(cursor);
+        // Never cut: what is cut would be lost from Find and Ask with the cursor moving on.
+        if (new TextEncoder().encode(t).length > limits.MAX_CHUNK) throw new Error(`text of more than ${limits.MAX_CHUNK} bytes in one call: give it by cursor`);
+        return [t, n === undefined || n === null ? undefined : BigInt(n)];
+      });
+    }
+    /** @param {bigint} offset @param {number} length */
+    proposed(offset, length) {
+      return guard(() => this.#p.proposed(offset, Math.min(length, limits.MAX_CHUNK)));
+    }
+    /** @param {boolean} saved @returns {Next} */
+    decided(saved) {
+      return guard(() => next(this.#p, this.#p.decided(saved)));
+    }
+  }
+  return { Session };
+}
+
+/**
+ * A file Coxswain handed in: read-only, by number. `File.input()` is the file asked about;
+ * `File.companion(n)` its companions, in the order the manifest's `companions` names them;
+ * `File.open(n)` any number, a file the user picked for the session included. Reads go to the
+ * host at most 1 MiB at a time.
+ */
+export class File {
+  /** @param {number} number @param {bigint} size */
+  constructor(number, size) {
+    /** Its number, as a `bytes`, `media` or `web` block names it. */
+    this.number = number;
+    /** Its size in bytes. */
+    this.size = size;
+  }
+
+  /** The file the plugin is asked to preview. @returns {File} */
+  static input() {
+    const f = File.open(0);
+    if (!f) throw new Error("the file is not there");
+    return f;
+  }
+
+  /** Companion `n` (1 for the first the manifest names); undefined when it is not there. @param {number} n */
+  static companion(n) {
+    return n > 0 ? File.open(n) : undefined;
+  }
+
+  /** File `number`; undefined when the plugin was handed no such file. @param {number} number */
+  static open(number) {
+    const s = size(number);
+    return s === undefined ? undefined : new File(number, s);
+  }
+
+  /**
+   * Up to `length` bytes from `offset` (at most 1 MiB are asked for at once): fewer at the end,
+   * none past it.
+   * @param {number | bigint} offset
+   * @param {number} length
+   * @returns {Uint8Array}
+   */
+  readAt(offset, length) {
+    return read(this.number, BigInt(offset), Math.min(length, limits.MAX_READ)) ?? new Uint8Array();
+  }
+
+  /**
+   * All its bytes, read 1 MiB at a time, or the first `max` of them.
+   * @param {number} [max]
+   * @returns {Uint8Array}
+   */
+  bytes(max = Number.MAX_SAFE_INTEGER) {
+    const want = Math.min(Number(this.size), max);
+    const out = new Uint8Array(want);
+    let at = 0;
+    while (at < want) {
+      const got = this.readAt(at, Math.min(want - at, limits.MAX_READ));
+      if (got.length === 0) break;
+      out.set(got.subarray(0, want - at), at);
+      at += got.length;
+    }
+    return out.subarray(0, at);
+  }
+
+  /**
+   * Its bytes as UTF-8 text (a bad sequence becomes U+FFFD), or the first `max` bytes' worth.
+   * @param {number} [max]
+   * @returns {string}
+   */
+  text(max) {
+    return new TextDecoder().decode(this.bytes(max));
+  }
+}

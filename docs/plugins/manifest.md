@@ -30,9 +30,11 @@ id = "foo-reader"
 name = "Foo reader"
 publisher = "Example Ltd"
 version = "1.2.0"
-contract = "0.1"        # the major.minor of plugin.wit it was built against
+contract = "0.2"        # the major.minor of preview.wit it was built against
 kind = "wasm"           # or "program"
 entry = "foo.wasm"      # the file in the package that runs
+kinds = ["web", "blocks"] # the views it gives; left out: ["blocks"]
+edits = false           # whether it may propose changes to files
 systems = ["linux"]     # left out: every system
 permissions = ["cache"] # a private cache store
 
@@ -52,9 +54,11 @@ companions = ["*.fooidx"]
 | `name` | yes | Shown in the install dialog and in lists | Empty, over 128 bytes, or a [shown text](#what-is-refused-anywhere) rule broken |
 | `publisher` | yes | Who made it, as the plugin says. Coxswain shows it marked *not checked* and never presents it as verified | As `name` |
 | `version` | yes | Three numbers, as `1.2.0`; the folder it is installed in | Not three numbers, or a number with a leading zero or over nine digits |
-| `contract` | yes | The `major.minor` of [the contract](contract.md) it was built against | Not two numbers; before 1.0 not this Coxswain's own minor (`0.1`); from 1.0 another major or a newer minor |
+| `contract` | yes | The `major.minor` of [the contract](contract.md) it was built against | Not two numbers; before 1.0 not this Coxswain's own minor (`0.2`), so a plugin built for `0.1` is refused and must be built again; from 1.0 another major or a newer minor |
 | `kind` | yes | `wasm`, a sealed WebAssembly component; or `program`, a separate program | Anything else. Programs are parsed but not installed yet ([#1203](https://github.com/mwo-dk/coxswain/issues/1203)) |
 | `entry` | yes | The file that runs, in the same folder | Not a plain file name (letters, digits, `.`, `_`, `-`; no folders, no `..`, not starting with `.` or `-`, not ending with `.`), over 128 bytes, `plugin.toml` itself, a device name, or not ending in `.wasm` (lower case) for `kind = "wasm"`; `plugin.toml` is refused in any case |
+| `kinds` | no | The kinds of view it gives, in the order written: `"blocks"` (blocks Coxswain draws, in both apps) and `"web"` (its own web page in the desktop app, from its `web/` folder). Left out: `["blocks"]`. `["web"]` alone is for the desktop app only; `["web", "blocks"]` gives the web page in the desktop app and blocks in the terminal app | Empty, anything but those two, a kind twice |
+| `edits` | no | `true`: it may propose changes to the file it shows, which Coxswain shows, asks about and saves ([Proposed changes](../previews/proposed-edits.md)). Left out: `false`, and a proposal from it fails | Not `true` or `false` |
 | `systems` | no | The systems it runs on, as Rust spells them: `freebsd`, `dragonfly`, `openbsd`, `netbsd`, `illumos`, `solaris`, `linux`, `android`, `macos`, `windows`. Left out: every system | Empty, a name not in that list, a name twice |
 | `arch` | programs only | The architectures a program is built for: `x86_64`, `aarch64`, `x86`, `arm`, `riscv64`, `powerpc64`, `loongarch64`, `s390x` | Given for WebAssembly, missing or empty for a program, a name not in the list, a name twice |
 | `permissions` | no | `cache`: a private cache store, handed in as a handle (not built yet) | Anything else, a permission twice |
@@ -62,6 +66,18 @@ companions = ["*.fooidx"]
 
 A plugin that does not name this system (or, for a program, this architecture) is refused when
 it is installed or tested, saying what it is made for.
+
+Install shows `kinds` and `edits` as two lines, as Settings → Plugins does: *Views* (*Blocks
+Coxswain draws, in both apps*; *Its own web page in the desktop app, blocks in the terminal app*;
+or *Desktop app only*) and *Changes to files* (*Never proposes any*, or *May propose changes to
+files*).
+
+A plugin whose `kinds` holds `"web"` has a `web/` folder beside `plugin.toml`: its pages,
+scripts, styles and pictures, at most 48 files, 16 MiB in all and four folders deep, plain files
+and folders only, each name as sound as a `.zip`'s must be. Install copies it with the plugin
+([Installing](install-and-test.md#installing)); without it the package is refused with *This
+plugin gives a web view, but its package has no web/ folder*. A plugin without `"web"` has its
+`web/` folder left out.
 
 ## Reads
 
@@ -113,6 +129,18 @@ marked *not checked*; trust a plugin by where you got it.
 It is a folder name on the disk (`plugins/<id>/<version>/`) and the install compares it with the
 one installed. Three plain numbers can be neither a path nor misread.
 
+#### Why is my plugin refused with "not a contract this Coxswain speaks"?
+
+It was built for another contract than this Coxswain's: before 1.0 the minor must match. A plugin
+built for `0.1` (`plugin.wit`, `read-file`) does not run on 0.2; build it again against
+`preview.wit` and set `contract = "0.2"` ([What changed in 0.2](contract.md#versions)).
+
+#### What does `kinds = ["web"]` mean for the terminal app?
+
+The plugin is for the desktop app only. The terminal app installs it all the same (both apps share
+the plugins folder) and lists it with *Desktop app only*; **F3** on one of its files says so on
+the status line and opens nothing.
+
 #### Can two reads share an extension?
 
 Yes, when both give `magic` bytes and they differ: the magic tells the files apart. Without that,
@@ -125,4 +153,4 @@ architecture, a permission or a companion; or an extension an earlier read claim
 magic bytes to tell the two apart. The field in the message is the second one.
 
 ---
-[← Previous: A first plugin in Rust](first-plugin-rust.md) · [Next: The contract →](contract.md)
+[← Previous: A first plugin in Go](first-plugin-go.md) · [Next: The contract →](contract.md)
