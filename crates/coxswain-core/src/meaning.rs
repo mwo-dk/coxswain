@@ -148,9 +148,11 @@ pub fn hub() -> String {
     hub_of(&crate::config::Config::load_search().model_mirror, std::env::var("HF_ENDPOINT").ok().as_deref())
 }
 
-/// The host of `hub`, as shown to the user.
-pub fn hub_host() -> String {
-    crate::settings::host(&hub()).to_string()
+/// The host the models come from with these search settings, as shown to the user (a login in
+/// the address is never shown).
+pub fn hub_host_of(cfg: &crate::config::SearchConfig) -> String {
+    let env = std::env::var("HF_ENDPOINT").ok();
+    crate::settings::host(&hub_of(&cfg.model_mirror, env.as_deref())).to_string()
 }
 
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
@@ -174,10 +176,12 @@ fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) 
     p.total.store(total(files), Ordering::Relaxed);
     p.done.store(0, Ordering::Relaxed);
     if !hub.starts_with("https://") && !hub.starts_with("http://") {
-        return Err(io::Error::other(t!("models.mirror_bad", "url" => hub)));
+        return Err(io::Error::other(t!("models.mirror_bad", "url" => crate::settings::host(hub))));
     }
+    // A redirect from an https server never goes to plain http.
     let agent = agent(|b| {
-        b.timeout_connect(Some(Duration::from_secs(20)))
+        b.https_only(hub.starts_with("https://"))
+            .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
     });
     for &Pinned {
@@ -2131,8 +2135,8 @@ mod tests {
         assert!(err.contains("127.0.0.1:1") && err.contains("mirror"), "{err}");
         let err = super::fetch_failed(super::HUB, "blocked").to_string();
         assert!(err.contains("huggingface.co") && err.contains("HF_ENDPOINT"), "{err}");
-        let err = super::fetch_from("ftp://x", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
-        assert!(err.contains("ftp://x"), "{err}");
+        let err = super::fetch_from("user:secret@mirror.example", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("mirror.example") && !err.contains("secret"), "{err}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

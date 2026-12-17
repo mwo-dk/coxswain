@@ -1265,7 +1265,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     let url = server_url(s);
     if s.meaning && s.meaning_engine == "builtin" && !crate::meaning::installed() {
-        v.push(out("settings.out.model", &crate::meaning::hub_host(), false));
+        v.push(out("settings.out.model", &crate::meaning::hub_host_of(s), false));
     }
     if s.meaning && s.meaning_engine != "builtin" {
         let to = leaves_to(s, "meaning_url");
@@ -1274,7 +1274,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     let code = leaves_to(s, "ask_code_model");
     match crate::chat::of(&s.ask_model) {
         Some(m) if !m.installed() => {
-            v.push(out("settings.out.chat_model", &crate::meaning::hub_host(), false));
+            v.push(out("settings.out.chat_model", &crate::meaning::hub_host_of(s), false));
             if let Some(h) = &code {
                 v.push(out("settings.out.ask", h, false))
             }
@@ -1302,7 +1302,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         ));
     }
     if s.whisper && s.text {
-        v.push(out("settings.out.whisper", &crate::meaning::hub_host(), false));
+        v.push(out("settings.out.whisper", &crate::meaning::hub_host_of(s), false));
         if let Ok(crate::transcribe::Engine::Container { image, .. }) = crate::transcribe::engine(cfg) {
             v.push(out("settings.out.whisper_image", registry(&image), false));
         }

@@ -282,10 +282,10 @@ fn the_preview_tools_tables_are_the_cores() {
     }
 }
 
-/// The plugin contract's page holds `plugin.wit` word for word, so the two never differ.
+/// The plugin contract's page holds `preview.wit` word for word, so the two never differ.
 #[test]
 fn the_contract_page_holds_the_wit_as_it_is() {
-    let wit = read(root().join("crates/coxswain-core/wit/plugin.wit"));
+    let wit = read(root().join("crates/coxswain-core/wit/preview.wit"));
     let page = read(root().join("docs/plugins/contract.md"));
-    assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/plugin.wit word for word under The whole file");
+    assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/preview.wit word for word under The whole file");
 }

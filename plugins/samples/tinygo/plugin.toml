@@ -2,10 +2,10 @@
 # target/tinygo-sample/, a package `coxswain --plugin install` and `--plugin test` take.
 [plugin]
 id = "tinygo-sample"
-name = "TSV reader (TinyGo sample)"
+name = "TSV preview (TinyGo sample)"
 publisher = "Coxswain"
-version = "0.1.0"
-contract = "0.1"
+version = "0.2.0"
+contract = "0.2"
 kind = "wasm"
 entry = "tinygo-sample.wasm"
 

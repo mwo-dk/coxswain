@@ -64,6 +64,9 @@ impl<P: Preview> Drop for Open<P> {
         if let Some((_, s)) = self.staged.take() {
             s.discard();
         }
+        if let Some(token) = &self.web {
+            crate::sealed::close(token);
+        }
     }
 }
 
@@ -154,8 +157,12 @@ struct Out<'a, 'b> {
 }
 
 impl Out<'_, '_> {
-    /// The path of file `file` when `start..end` is the whole of it, on disk.
+    /// The path of file `file` when `start..end` is the whole of it, on disk: for built-in code
+    /// alone (`built_in`); a plugin's files reach the page by ranges.
     fn whole(&self, file: u32, start: u64, end: u64) -> Option<String> {
+        if !self.built_in {
+            return None;
+        }
         match self.files.source(file)? {
             p::Source::Path(path) if start == 0 && self.files.size(file).ok() == Some(end) => Some(path.to_string_lossy().into_owned()),
             _ => None,
@@ -337,7 +344,7 @@ impl Out<'_, '_> {
                         // A whole file on disk goes to the app's own viewer as the panels' files do,
                         // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
                         // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
-                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| start == 0 && self.files.size(*file).ok() == Some(end))
+                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| self.built_in && start == 0 && self.files.size(*file).ok() == Some(end))
                             && let Some(name) = path.to_str()
                             && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
                         {
@@ -747,6 +754,17 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
     crate::blocking(move || {
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0)).beside(beside.filter(|d| d.is_dir() && crate::here(d).is_ok()));
+        // A plugin's file, by the plugin that claims it now: a reopen goes to it or to none.
+        #[cfg(feature = "plugins")]
+        let kind = match (kind.as_str(), files.source(0)) {
+            (coxswain_core::plugins::KIND, Some(coxswain_core::preview::Source::Path(p))) => {
+                coxswain_core::plugins::registry::claim(&p).map_or(kind, |c| coxswain_core::plugins::kind_of(&c.manifest.id))
+            }
+            _ => kind,
+        };
+        // A plugin is offered its web view only where it is sealed for plugins (`PLUGIN_WEB`).
+        #[cfg(feature = "plugins")]
+        let offer = if coxswain_core::plugins::plugin_kind(&kind).is_some() { Offer::desktop_plugin(offer.language.clone(), offer.width, offer.height) } else { offer };
         // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
         let mut host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
         // A games session: the search helper for Find this position; nothing saved while picking.
@@ -761,6 +779,9 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             return Ok(json!({ "arm": "legacy" }));
         }
         let arm = if host.view_kind() == Kind::Web { "web" } else { "blocks" };
+        // A plugin's name, put before its buttons in the menus and its links' question, so none
+        // passes for Coxswain's own.
+        let plugin = plugin_name(&host);
         // A web view that does not open says why, where it would have shown (Netron's line).
         let web = (arm == "web").then(|| sealed(&mut host));
         let mut o = Open::new(host);
@@ -774,9 +795,48 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web }))
+        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
     })
     .await
+}
+
+/// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
+fn plugin_name(host: &Host<Session>) -> Option<String> {
+    match host.session() {
+        #[cfg(feature = "plugins")]
+        Some(Session::Plugin(l)) => Some(shown(l.plugin())),
+        _ => None,
+    }
+}
+
+/// Opens the sealed web view a `web` view's root names (`sealed::open`): its entry page among
+/// the session's own files, the ranges it serves. A built-in viewer's files are the app's; only a
+/// model's folder may add files beside it (Netron's weights). A plugin's page comes from its
+/// package's `web/` folder and nothing outside it (`sealed::Root::Folder`: no `..`, no link out);
+/// it may add no file beside the ones handed in. Its token and address.
+fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
+    let (root, beside) = match host.session() {
+        Some(Session::Models(m)) => (crate::sealed::Root::Bundled("vendor/netron"), Some(m.folder().to_path_buf())),
+        #[cfg(feature = "plugins")]
+        Some(Session::Plugin(l)) => {
+            // The package's own web/ folder, never a link to another (install writes none).
+            let web = l.web_folder();
+            if !std::fs::symlink_metadata(web).is_ok_and(|m| m.is_dir()) {
+                return Err("the plugin's web/ folder is not a folder of its own".into());
+            }
+            (crate::sealed::Root::Folder(web.to_path_buf()), None)
+        }
+        _ => return Err("no web view for this preview".into()),
+    };
+    let files = host.files().clone();
+    let (entry, serves) = host
+        .view(|a| match a.blocks.first().map(|b| &b.block) {
+            Some(Block::Web { entry, serves }) => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string())?, part(&a.serves, serves).to_vec())),
+            _ => None,
+        })
+        .flatten()
+        .ok_or("the web view names no page")?;
+    crate::sealed::open(root, &entry, &files, serves, beside)
 }
 
 /// A command's output in the preview pane, as a text preview (`preview::text`, kind `output`):
@@ -826,25 +886,6 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
         crate::sealed::open(root, page, &o.files, serves, beside).map(|(token, url)| crate::sealed::Opened { token, url })
     })
     .await
-}
-
-/// Opens the sealed web view a `web` view's root names (`sealed::open`): its entry page among
-/// the session's own files, the ranges it serves. A built-in viewer's files are the app's; only
-/// a model's folder may add files beside it (Netron's weights). Its token and address.
-fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
-    let (root, beside) = match host.session() {
-        Some(Session::Models(m)) => (crate::sealed::Root::Bundled("vendor/netron"), Some(m.folder().to_path_buf())),
-        _ => return Err("no web view for this preview".into()),
-    };
-    let files = host.files().clone();
-    let (entry, serves) = host
-        .view(|a| match a.blocks.first().map(|b| &b.block) {
-            Some(Block::Web { entry, serves }) => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string())?, part(&a.serves, serves).to_vec())),
-            _ => None,
-        })
-        .flatten()
-        .ok_or("the web view names no page")?;
-    crate::sealed::open(root, &entry, &files, serves, beside)
 }
 
 /// An event: `{ next: "view", view }`, `{ next: "same" }`, `{ next: "propose", summary }`,
@@ -1220,5 +1261,60 @@ mod tests {
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
+    }
+
+    /// A plugin's session in the desktop app, from the sample plugin (plugins/build.sh, its path in
+    /// COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* builds it): `plugins::` in its path, so that
+    /// job's filter runs it.
+    #[cfg(feature = "plugins")]
+    mod plugins {
+        use super::*;
+        use coxswain_core::plugins::{Limits, Live, Plugin, manifest, registry::Claim};
+
+        fn sample(what: &str, offer: Offer) -> Option<(Host<Session>, PathBuf)> {
+            let Some(wasm) = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").map(PathBuf::from) else {
+                assert!(std::env::var_os("CI").is_none(), "COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh");
+                return None;
+            };
+            let plugin = Plugin::load(&std::fs::read(&wasm).unwrap(), &Limits::default()).unwrap();
+            let dir = wasm.with_file_name("sample-plugin");
+            let manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
+            let c = Claim { manifest, dir, read: "sample".into() };
+            let f = std::env::temp_dir().join(format!("coxswain-gui-plugin-{what}-{}.sample", std::process::id()));
+            std::fs::write(&f, format!("SAMPLE1 {what}\n")).unwrap();
+            let files = Files::path(&f);
+            let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
+            Some((Host::with(files, coxswain_core::plugins::KIND, offer, Session::Plugin(Box::new(live)), kind, Instant::now()), f))
+        }
+
+        /// The page reads a plugin's files by range through `preview_fetch`, never by a path: a
+        /// file it names (whole, as a picture, as media) is never handed to the web view.
+        #[test]
+        fn a_plugin_session_hands_the_page_no_path() {
+            let Some((host, f)) = sample("files", Offer::desktop("en-GB", 800, 600)) else { return };
+            assert_eq!(plugin_name(&host).as_deref(), Some("Sample reader"));
+            let mut o = Open::new(host);
+            let v = o.view().to_string();
+            std::fs::remove_file(&f).unwrap();
+            for kind in ["\"bytes\"", "\"picture\"", "\"media\""] {
+                assert!(v.contains(kind), "{kind} in {v}");
+            }
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!v.contains(&name), "a path in {v}");
+        }
+
+        /// A plugin's web view comes from its package's web/ folder, sealed.
+        #[test]
+        fn a_plugins_web_view_opens_sealed_from_its_web_folder() {
+            let Some((mut host, f)) = sample("web", Offer::desktop("en-GB", 800, 600)) else { return };
+            let (token, url) = sealed(&mut host).unwrap();
+            std::fs::remove_file(&f).unwrap();
+            assert!(url.ends_with(&format!("{token}/web/index.html")), "{url}");
+            crate::sealed::close(&token);
+            // The same plugin in a built-in's place: no web view for it.
+            let Some((mut host, f)) = sample("table", Offer::desktop("en-GB", 800, 600)) else { return };
+            std::fs::remove_file(&f).unwrap();
+            assert!(sealed(&mut host).is_err(), "a blocks view names no page");
+        }
     }
 }

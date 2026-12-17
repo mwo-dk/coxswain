@@ -101,7 +101,7 @@ Hugging Face itself. Where a network blocks `huggingface.co`, name another one:
 | Way | Where | Does |
 |---|---|---|
 | *Model mirror* | Desktop app: **Ctrl+,** → *Privacy and updates* → *Model mirror*. Terminal app: **F12** → *Privacy and updates* → *Model mirror*. Or `coxswain --settings=model_mirror` | The address of your organisation's Hugging Face mirror or proxy, for example Artifactory or Nexus (`[search] model_mirror`). Saved at once; the next download uses it |
-| `HF_ENDPOINT` | The environment variable that Hugging Face's own tools read, set where Coxswain starts | Used when *Model mirror* is empty. Neither set: `https://huggingface.co` |
+| `HF_ENDPOINT` | The environment variable that Hugging Face's own tools read, set where Coxswain starts | Used when *Model mirror* is empty. Neither set: `https://huggingface.co`. It must be set where the download runs: the app for search by meaning and Ask, the [search helper](helper.md) for Whisper, and a helper started as a service does not have your shell's variables, so use *Model mirror* when Whisper must use the mirror |
 | By hand | The model's folder (*Show in panel* above) | Put the files there yourself, for a machine with no network: each file by its name and size, from any source |
 
 *What can leave this machine* (Settings → *Privacy and updates*) names the mirror instead of
@@ -115,7 +115,7 @@ taken as it is.
 A download that fails names the host: *Could not download from huggingface.co: … If this network
 blocks huggingface.co, set a mirror in Settings → Privacy and updates → Model mirror (or the
 HF_ENDPOINT variable).* A mirror that fails says *Could not download from the mirror …*. A
-mirror's address must start with `https://` or `http://`.
+mirror's address must start with `https://` or `http://`. A mirror that needs a login takes it in the address (`https://user:token@host`), which is kept in `config.toml` as written and never shown in Settings or in a message, so use a token that can only read. A redirect from an `https://` mirror to plain `http://` is refused.
 
 ## The terminal app and the desktop app
 
