@@ -1219,21 +1219,9 @@ impl Viewer {
                         }
                     }
                     Some(Typing::File { prompt, value }) => {
-                        // A file, as typed: `~` is the home folder, a relative path is beside file 0;
-                        // a folder or nothing is said.
-                        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
-                        let path = match (value.as_str(), value.strip_prefix("~/"), home) {
-                            ("~", _, Some(h)) => h,
-                            (_, Some(rest), Some(h)) => h.join(rest),
-                            _ => {
-                                let base = match self.files.source(0) {
-                                    Some(Source::Path(p)) => p.parent().map(std::path::Path::to_path_buf),
-                                    _ => None,
-                                };
-                                base.map_or_else(|| value.clone().into(), |b| b.join(&value))
-                            }
-                        };
-                        if path.is_file() {
+                        // A file, as typed (`Files::typed`, as the desktop app reads it): a
+                        // folder or nothing is said.
+                        if let Some(path) = self.files.typed(&value) {
                             let r = self.driver.picked(Some(Source::Path(path)), now());
                             self.answered(r);
                         } else {

@@ -5454,7 +5454,7 @@
  "preview.key.move": "ブロック内を移動：行、マス、手順、ページ",
  "preview.key.page": "1画面上または下へ",
  "preview.key.ends": "最初または最後へ",
- "preview.key.pick": "選ぶ、またはボタンを押す",
+ "preview.key.pick": "選ぶ、行のリンクを開く、またはボタンを押す",
  "preview.key.span": "行の一部を選びます。← → で移動し、もう一度 Enter で選びます",
  "preview.key.sort": "次の列で並べ替える",
  "preview.key.filter": "行を絞り込む",

@@ -5465,7 +5465,7 @@
  "preview.key.move": "在区块中移动：行、格、步骤、页面",
  "preview.key.page": "向上或向下一个屏幕",
  "preview.key.ends": "到第一个或最后一个",
- "preview.key.pick": "选取，或按下按钮",
+ "preview.key.pick": "选取、打开该行的链接，或按下按钮",
  "preview.key.span": "选择行中的一部分；← → 切换，再按 Enter 选取",
  "preview.key.sort": "按下一列排序",
  "preview.key.filter": "筛选各行",

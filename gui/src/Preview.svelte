@@ -161,6 +161,29 @@
    *  file (one inside an archive, read from memory, or one that cannot be read), which is drawn
    *  below by its kind. Until core answers, none. */
   let opened = $state({ path: "", kind: "", arm: "" });
+  /** The plugin web frame: its box, and whether the pointer is over it. A message from its own script counts as input only while the user is in it (focus or pointer), else as `heard` (#1426). */
+  let frameBox = $state(null);
+  let overFrame = $state(false);
+  /** The frame took the focus by a user act (the pointer over it, or Tab): a script that calls `focus()` itself does not count. */
+  let userFocus = false;
+  let tabAt = 0;
+  /** Whether the user is in the plugin frame now: the pointer over it, or the focus given to it by a user act. */
+  const inFrame = () => overFrame || (userFocus && document.hasFocus() && !!frameBox?.contains(document.activeElement));
+  $effect(() => {
+    const key = (ev) => ev.key === "Tab" && (tabAt = Date.now());
+    const blur = () => (userFocus = !!frameBox?.contains(document.activeElement) && (overFrame || Date.now() - tabAt < 1000));
+    const focus = () => frameBox?.contains(document.activeElement) || (userFocus = false);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => (window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
+  });
+  // A new session: no pointer or focus carried over from the last frame.
+  $effect(() => {
+    opened?.id;
+    overFrame = false;
+    userFocus = false;
+  });
   let bodyW = $state(0);
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
@@ -836,7 +859,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { message: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => (overFrame = true)} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
@@ -1306,6 +1329,7 @@
     max-height: 24em;
     overflow: auto;
   }
+  .inframe { display: contents; }
   .more {
     color: var(--hidden-fg);
     font-size: 0.85em;

@@ -63,7 +63,7 @@ with `--features plugins`.
 | **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
-| **Enter** | Pick, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
+| **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |
 | **/** | In a table that filters, or a text: filter, type, then **Enter** |
@@ -127,7 +127,10 @@ Picking is how any thing in a preview is acted on, the same for every kind of fi
    **Enter** answers, **Esc** answers none and the preview goes back to how it was.
 
 A preview that asks for a second file (an older bill of materials to compare with) asks for its
-path on the line above the key line; **Enter** hands it over, **Esc** cancels.
+path on the line above the key line; **Enter** hands it over, **Esc** cancels. Both apps read the
+path the same way: `~` is your home folder, a path that does not start at the root is taken
+beside the file shown, and a path that is no file (a folder, a typo) is not handed over: the
+status line says *No such file: …* and the line stays for you to put right.
 
 A link in a text: **Enter** on its line follows it. A web address is shown whole, with who
 gave it, and opens in your browser only after **Enter** or **Y**.
@@ -163,8 +166,14 @@ In the desktop app the preview stays in the preview pane:
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
   none.
+- A link's tooltip shows where it goes and its key: **Enter** on the link's line (in a text
+  with a cursor), or on the link itself in a note or a rendered document, where **Tab** goes
+  from link to link.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
-  and opens only with **Open**; **Esc** or **Cancel** leaves it. The box shows the host (for a
+  with the focus on **Open** when the preview has the keys: **Enter** opens it (only after the
+  key that asked was let go, so a held **Enter** opens nothing unread), **Tab** moves between
+  **Open** and **Cancel**, and **Esc** or **Cancel** leaves it; the keys stay with the box while
+  it shows. The box shows the host (for a
   `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter
   shows as `xn--…`), and the address below with every character that is not plain ASCII
   written as `%XX`, so no hidden or right-to-left mark can change what you read; **Open** opens

@@ -574,8 +574,8 @@ impl Record {
             // The file as it was, written back over it; the copy kept aside goes.
             Kind::Replace | Kind::Edit => {
                 let pin = item.pin.clone().ok_or_else(|| format!("{}: {}", item.to.display(), t!("undo.changed")))?;
-                let mut was = crate::replace::open_kept(&item.from).map_err(|e| err(&item.from, e))?;
-                crate::replace::write_back(&item.to, &mut was, pin, self.kind == Kind::Edit).map_err(|e| err(&item.to, e))?;
+                let was = crate::replace::open_kept(&item.from).map_err(|e| err(&item.from, e))?;
+                crate::replace::write_back(&item.to, &was, pin, self.kind == Kind::Edit).map_err(|e| err(&item.to, e))?;
                 let _ = fs::remove_file(&item.from);
                 if let Some(dir) = item.from.parent() {
                     let _ = fs::remove_dir(dir);

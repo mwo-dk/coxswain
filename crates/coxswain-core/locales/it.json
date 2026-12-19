@@ -5636,7 +5636,7 @@
  "preview.key.move": "Muoversi nel blocco: righe, caselle, passi, pagine",
  "preview.key.page": "Una schermata su o giù",
  "preview.key.ends": "Al primo o all’ultimo",
- "preview.key.pick": "Scegli, o premi il pulsante",
+ "preview.key.pick": "Scegli, apri il collegamento della riga, o premi il pulsante",
  "preview.key.span": "Scegli una parte della riga; ← → cambiano, Invio la prende",
  "preview.key.sort": "Ordina per la colonna successiva",
  "preview.key.filter": "Filtra le righe",

@@ -288,6 +288,18 @@ export function pickStart(other, previewed) {
   return other && !other.is_dir && other.path !== previewed ? other.path : "";
 }
 
+/** A queue that runs what it is given one after another: each call's work starts once the
+ *  one before has ended, failed or not. A session's events go through one, so their answers come
+ *  back in the order they were sent (#1454). */
+export function serial() {
+  let last = Promise.resolve();
+  return (work) => (last = last.then(work, work));
+}
+
+/** The first link on a text line (`{ t, l }` spans): Enter on the line follows it, as in the
+ *  terminal app; undefined when it has none. */
+export const lineLink = (line) => (Array.isArray(line) ? line.find((s) => s.l !== undefined)?.l : undefined);
+
 /** The row of a tree's node by its parent (null: a root) and index, in `treeList`'s list; -1
  *  while a branch above it is closed (#1358). */
 export function rowOf(t, parent, index) {

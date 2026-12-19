@@ -61,7 +61,8 @@ enum Shown {
     /// Columns and rows; the note said when there are none.
     Table { columns: Vec<String>, rows: Vec<Vec<String>>, none: String },
     Mail { fields: Vec<(String, String)>, text: Vec<String>, files: Vec<[String; 2]> },
-    Book { title: String, chapter: Vec<Line>, text: Vec<String> },
+    /// The book's text is read when its tab is first fetched, not at open (#1446).
+    Book { title: String, chapter: Vec<Line>, text: Option<Vec<String>> },
     /// The certificates' fields as lines, a value in a role (an expired one in red); `None` is
     /// the blank line between two certificates.
     Certs(Vec<Option<(String, String, Role)>>),
@@ -156,8 +157,7 @@ fn read(kind: &str, path: &Path, files: &Files) -> Shown {
             Some((title, html)) => {
                 // A chapter that trips the scanner is left out, never the app.
                 let chapter = html.as_deref().and_then(|h| std::panic::catch_unwind(|| html::lines(h)).ok()).unwrap_or_default();
-                let text = crate::extract::book::text(path, u64::MAX).unwrap_or_default();
-                Shown::Book { title, chapter, text: lines_of(&text) }
+                Shown::Book { title, chapter, text: None }
             }
         },
         "cert" => match read::certs(path) {
@@ -287,7 +287,11 @@ impl Structured {
                 } else {
                     Self::text(out, CHAPTER, chapter.len(), "")
                 };
-                let all = Self::text(out, BOOK, text.len(), "");
+                // Not read yet: a line at least; the first fetch reads it and a new revision says
+                // how many.
+                let (revision, lines) = text.as_ref().map_or((0, Count::AtLeast(1)), |t| (1, Count::Exact(t.len() as u64)));
+                let language = out.text("");
+                let all = out.block(BOOK, revision, Block::Text { lines, language, wrap: true, header: None });
                 let (a, b) = (out.make(format_args!("{}", t!("preview.chapter"))), out.make(format_args!("{}", t!("preview.book_text"))));
                 let labels = out.texts([a, b]);
                 let at = out.children.len() as u32;
@@ -393,7 +397,15 @@ impl Preview for Structured {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        if revision != 0 {
+        if let (BOOK, Shown::Book { text: text @ None, .. }) = (block, &mut self.shown) {
+            let Some(Source::Path(path)) = self.files.source(0) else { return Err(Error::Failed("not on the disk".into())) };
+            self.files.work().made(1);
+            *text = Some(lines_of(&crate::extract::book::text(&path, u64::MAX).unwrap_or_default()));
+            // The block's count is known now: the app takes the view again.
+            return Err(Error::Stale);
+        }
+        let book_read = matches!(self.shown, Shown::Book { text: Some(_), .. });
+        if revision != u32::from(block == BOOK && book_read) {
             return Err(Error::Stale);
         }
         let clamp = |r: Range<u64>, n: usize, most: u64| r.start.min(n as u64)..r.end.min(n as u64).min(r.start.saturating_add(most));
@@ -401,7 +413,7 @@ impl Preview for Structured {
             (Want::Lines(r), OTHER, _, Some(Other::Source(l))) => Ready::Lines(OTHER, clamp(r, l.len(), super::MAX_LINES)),
             (Want::Lines(r), TEXT, Shown::Mail { text: l, .. } | Shown::Lines { lines: l, .. } | Shown::Failed { source: Some(l), .. }, _) => Ready::Lines(TEXT, clamp(r, l.len(), super::MAX_LINES)),
             (Want::Lines(r), CHAPTER, Shown::Book { chapter, .. }, _) => Ready::Lines(CHAPTER, clamp(r, chapter.len(), super::MAX_LINES)),
-            (Want::Lines(r), BOOK, Shown::Book { text, .. }, _) => Ready::Lines(BOOK, clamp(r, text.len(), super::MAX_LINES)),
+            (Want::Lines(r), BOOK, Shown::Book { text: Some(text), .. }, _) => Ready::Lines(BOOK, clamp(r, text.len(), super::MAX_LINES)),
             (Want::Lines(r), CERTS, Shown::Certs(lines), _) => Ready::Lines(CERTS, clamp(r, lines.len(), super::MAX_LINES)),
             (Want::Rows(r), TABLE, Shown::Table { rows, .. }, _) => Ready::Rows(TABLE, clamp(r, rows.len(), super::MAX_ROWS)),
             (Want::Rows(r), FILES, Shown::Mail { files, .. }, _) => Ready::Rows(FILES, clamp(r, files.len(), super::MAX_ROWS)),
@@ -433,7 +445,7 @@ impl Preview for Structured {
                         (CHAPTER, Shown::Book { chapter, .. }, _) => {
                             out.line(chapter[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
                         }
-                        (BOOK, Shown::Book { text, .. }, _) => plain(out, &text[i]),
+                        (BOOK, Shown::Book { text: Some(text), .. }, _) => plain(out, &text[i]),
                         // How long it is still valid, in its colour: expired red, near the end yellow.
                         (CERTS, Shown::Certs(lines), _) => {
                             match &lines[i] {
@@ -567,6 +579,47 @@ mod tests {
         assert_eq!(fetched(&mut h, TEXT, Want::Lines(0..5)), ["a: [1"]);
         // A stale revision is refused.
         assert!(matches!(h.fetch(TEXT, 3, Want::Lines(0..1), Instant::now(), |_| ()), Err(Error::Stale)));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A book's text is read when its tab is first fetched, not when the preview opens (#1446).
+    #[test]
+    fn a_books_text_is_read_when_its_tab_is_fetched() {
+        let d = dir("book");
+        let epub = d.join("a.epub");
+        let container = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+        let opf = r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Launch</dc:title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#;
+        // A chapter is one of more than 60 words.
+        let words = |w: &str| format!("<html><body><p>{}</p></body></html>", vec![w; 70].join(" "));
+        let (a, b) = (words("Ignition"), words("Orbit"));
+        crate::extract::tests::zip_file(
+            &epub,
+            &[
+                ("mimetype", b"application/epub+zip"),
+                ("META-INF/container.xml", container.as_bytes()),
+                ("c.opf", opf.as_bytes()),
+                ("a.xhtml", a.as_bytes()),
+                ("b.xhtml", b.as_bytes()),
+            ],
+        );
+        let mut h = open(&epub, "epub", Offer::desktop("en-GB", 800, 600));
+        let book = |h: &mut Host<Session>| blocks(h).into_iter().find(|(id, _)| *id == BOOK).map(|(_, b)| b).unwrap();
+        let rev = |h: &mut Host<Session>| h.view(|a| a.blocks.iter().find(|p| p.id == BOOK).unwrap().revision).unwrap();
+        // Open: the chapter, and the book's text not read (`made` counts the one read).
+        let made = h.files().work().items();
+        assert!(matches!(book(&mut h), Block::Text { lines: Count::AtLeast(1), .. }));
+        assert!(fetched(&mut h, CHAPTER, Want::Lines(0..10)).concat().starts_with("Ignition"));
+        assert_eq!(h.files().work().items(), made, "nothing of the book read for its chapter");
+        // Its tab's first fetch reads it, and the app takes the view again for its count.
+        assert!(matches!(h.fetch(BOOK, 0, Want::Lines(0..10), Instant::now(), |_| ()), Err(Error::Stale)));
+        assert_eq!(h.files().work().items(), made + 1);
+        assert!(matches!(book(&mut h), Block::Text { lines: Count::Exact(n), .. } if n >= 2));
+        let r = rev(&mut h);
+        let all = h.fetch(BOOK, r, Want::Lines(0..10), Instant::now(), |a| a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect::<String>()).collect::<Vec<_>>()).unwrap();
+        assert!(all.iter().any(|l| l.contains("Ignition")) && all.iter().any(|l| l.contains("Orbit")), "{all:?}");
+        // Read once.
+        h.fetch(BOOK, r, Want::Lines(0..10), Instant::now(), |_| ()).unwrap();
+        assert_eq!(h.files().work().items(), made + 1);
         std::fs::remove_dir_all(d).unwrap();
     }
 

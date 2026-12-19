@@ -300,6 +300,59 @@ fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
     assert_eq!(read(&p), b"one");
 }
 
+/// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still
+/// staged and saved, and both undone. A file made read-only since, or written with the same
+/// size, is refused at either step; one Save wrote also when its times were put back.
+#[cfg(unix)]
+#[test]
+fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
+    use crate::replace::tests::ctime_moves;
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("ctime", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let first = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    ctime_moves(&p);
+    let append = |seen: &Seen| stage(seen, &proposal(Change::Append(4)), giving(b"more"));
+    let s = append(first.seen.as_ref().unwrap()).unwrap();
+    ctime_moves(&p);
+    let second = s.save().unwrap();
+    assert_eq!(read(&p), b"twomore");
+    ctime_moves(&p);
+    assert_eq!(second.record.undo(|_| {}).done, 1);
+    ctime_moves(&p);
+    assert_eq!(first.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"one");
+
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    ctime_moves(&p);
+    // A file Save did not write: only FreeBSD's UFS moves a ctime by itself.
+    let staged = append(&seen);
+    assert_eq!(staged.is_ok(), cfg!(target_os = "freebsd") && crate::zfs::dataset_of(&p).is_none());
+    if let Ok(s) = staged {
+        s.discard();
+    }
+    let written = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap().seen.unwrap();
+    let modified = std::fs::metadata(&p).unwrap().modified().unwrap();
+    std::fs::write(&p, b"2wo").unwrap();
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(modified).unwrap();
+    ctime_moves(&p);
+    assert!(append(&written).is_err());
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::write(&p, b"1ne").unwrap();
+    // Its time of last write another, however coarse the clock.
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    assert_eq!(read(&p), b"1ne");
+}
+
 #[test]
 fn a_file_written_over_right_after_save_is_not_taken_as_the_sessions() {
     let d = Dir::new("after", false);
@@ -334,7 +387,12 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
         std::fs::write(left.join("new"), b"x").unwrap();
         std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
         stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
-        assert!(!left.exists());
+        // Another test's sweep may be the one removing it, and still at it.
+        let start = std::time::Instant::now();
+        while left.exists() {
+            assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)), "never swept");
+            std::thread::yield_now();
+        }
     }
 }
 

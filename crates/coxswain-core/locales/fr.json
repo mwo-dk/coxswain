@@ -5636,7 +5636,7 @@
  "preview.key.move": "Se déplacer dans le bloc : lignes, cases, étapes, pages",
  "preview.key.page": "Un écran plus haut ou plus bas",
  "preview.key.ends": "Au premier ou au dernier",
- "preview.key.pick": "Choisir, ou appuyer sur le bouton",
+ "preview.key.pick": "Choisir, ouvrir le lien de la ligne, ou appuyer sur le bouton",
  "preview.key.span": "Choisir une partie de la ligne ; ← → pour changer, Entrée pour la prendre",
  "preview.key.sort": "Trier par la colonne suivante",
  "preview.key.filter": "Filtrer les lignes",

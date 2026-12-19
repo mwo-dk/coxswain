@@ -12,6 +12,7 @@ use coxswain_core::preview::{
 use coxswain_core::config::Key;
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
+use coxswain_core::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -517,6 +518,8 @@ pub enum Ev {
     Picked(Option<PathBuf>),
     Tick,
     Message(String),
+    /// A message from the web frame while the user is not in it (`Event::Heard`).
+    Heard(String),
     /// The page's player could not play the media block with this id.
     Unplayable(u32),
     View,
@@ -577,12 +580,18 @@ impl<P: Preview> Open<P> {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
             Ev::Picked(_) if !self.picking => return Err("no file was asked for".into()),
-            Ev::Picked(path) => {
-                if let Some(p) = path {
+            Ev::Picked(typed) => {
+                // As typed, read as the terminal app reads it (`Files::typed`); not a file, the
+                // question stays and the page asks again.
+                let path = match typed {
+                    Some(t) => Some(self.files.typed(&t.to_string_lossy()).ok_or_else(|| t!("preview.no_file", "path" => t.display()))?),
+                    None => None,
+                };
+                if let Some(p) = &path {
                     crate::here(p)?;
                 }
                 self.picking = false;
-                self.host.picked(path.clone().map(p::Source::Path), now)
+                self.host.picked(path.map(p::Source::Path), now)
             }
             ev => self.host.event(event(ev), now),
         };
@@ -730,6 +739,7 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
         Ev::Message(m) => Event::Message(m),
+        Ev::Heard(m) => Event::Heard(m),
         Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }

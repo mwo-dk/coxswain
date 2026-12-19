@@ -9,7 +9,7 @@
   import { invoke, keyString, keysToBoard } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -24,8 +24,32 @@
   let busy = $state(false);
   /** The question's menu, at the thing picked: { options, x, y }. */
   let asked = $state(null);
-  /** A web or mail address a link asks to open (`webLink`), shown whole first. */
+  /** A web or mail address a link asks to open (`webLink`), shown whole first. While it shows it
+   *  has the keys: Tab between Open and Cancel, Enter on the one focused, Esc cancels (#1463). */
   let link = $state(null);
+  /** What had the focus when the link asked: it gets it back once the question is answered. */
+  let linkFrom = null;
+  /** Enter opens only once a key was let go (or a moment) after the box showed: the Enter that
+   *  asked, held or pressed twice fast, never opens an address unread. */
+  let linkArmed = false;
+  let armWait;
+  function askLink(l) {
+    linkFrom = document.activeElement;
+    link = l;
+    linkArmed = false;
+    clearTimeout(armWait);
+    armWait = setTimeout(() => (linkArmed = true), 400);
+    // The keys come to the box only when the preview has them: a link a document's frame
+    // asks about never takes the focus from where the user is typing.
+    if (root?.contains(document.activeElement)) tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
+  }
+  onDestroy(() => clearTimeout(armWait));
+  function linkDone(open) {
+    if (open && link) invoke("open_path", { path: link.href });
+    link = null;
+    if (root?.contains(linkFrom)) linkFrom.focus();
+    else root?.querySelector("[data-index][tabindex='0']")?.focus();
+  }
   let said = $state("");
   /** The session asked for a second file: its prompt, and the path typed (the file under the
    *  other pane's cursor to start with). */
@@ -37,9 +61,9 @@
   /** The part a pick came from: it gets the focus back once the question is answered. */
   let pickedIn = null;
   let gone = false;
-  /** Events are numbered: an answer older than the view shown is dropped. */
-  let sent = 0;
-  let shownSeq = 0;
+  /** Events go to the session one after another, so each answer (the newest view, a proposal,
+   *  a file to pick) comes back in order and none is dropped (#1454). */
+  const inOrder = serial();
   /** A session stopped while idle answers ticks with `asleep`: no more ticks until the user acts. */
   let asleep = $state(false);
   /** The user did something in the preview (a pointer pressed, a key) since a redraw last woke
@@ -130,7 +154,11 @@
     },
     follow(l) {
       // A link that cannot be shown safely (a user name before the host, too long) is refused, and says so.
-      if (isWeb(l)) (link = webLink(l)) || (said = t("preview.link_refused"));
+      if (isWeb(l)) {
+        const w = webLink(l);
+        if (w) askLink(w);
+        else said = t("preview.link_refused");
+      }
       else send({ follow: l });
     },
   };
@@ -141,21 +169,17 @@
     const id = event?.press?.[0];
     if (typeof id === "string" && id.startsWith("app:")) return appAction(id.slice(4));
 
-    const seq = ++sent;
     if (event !== "tick") asleep = false;
     let r;
     try {
-      r = await invoke("preview_event", { id: opened.id, event });
+      r = await inOrder(() => invoke("preview_event", { id: opened.id, event }));
     } catch (e) {
       said = String(e);
       return;
     }
-    if (gone || seq < shownSeq) return r;
+    if (gone) return r;
     if (r.asleep) asleep = true;
-    if (r.next === "view") {
-      shownSeq = seq;
-      show(r.view);
-    }
+    if (r.next === "view") show(r.view);
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
@@ -191,10 +215,17 @@
     ui.status = t("status.showing", { name: path.split(/[\\/]/).pop() });
   }
 
-  /** The file picked for the session, or none when cancelled. */
-  function pickDone(path) {
+  /** The file picked for the session, or none when cancelled. A path that is no file is said,
+   *  and the line stays to be put right. */
+  async function pickDone(path) {
+    const was = picking;
     picking = null;
-    send({ picked: path?.trim() || null });
+    const typed = path?.trim() || null;
+    const r = await send({ picked: typed });
+    if (typed && !r && !gone && !picking) {
+      picking = was;
+      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    }
   }
 
   /** A proposed change, kept aside by the app: its difference in Compare, read only, until the
@@ -255,6 +286,8 @@
   function show(v) {
     view = v;
     said = "";
+    // A stopped preview asks nothing: its link box goes.
+    if (!v || v.stopped) link = null;
     if (v?.locked && onlocked) onlocked(v.locked);
     // F1 in a games window: the feature of the game shown (a xiangqi game in a .pgn file is
     // xiangqi's, not chess's).
@@ -288,7 +321,8 @@
   const refocus = (ev) => {
     const to = view?.focus?.block;
     if (to === undefined || !keysToBoard(ev.target, ev.detail) || !ev.target.closest("[data-button], button.link, .ask button")) return;
-    tick().then(() => root?.querySelector(`[data-index="${to}"]`)?.focus());
+    // A web link's click opened the box that asks: it keeps the keys.
+    tick().then(() => link || root?.querySelector(`[data-index="${to}"]`)?.focus());
   };
 
   /** A log's first-use hint (`logs.hint`), shown a few times on its status line. */
@@ -347,10 +381,18 @@
   function keydown(e) {
     const k = keyString(e);
     if (!k) return;
-    if (link && k === "Esc") {
-      e.preventDefault();
-      e.stopPropagation();
-      link = null;
+    if (link) {
+      // Enter and Space are the focused button's own; nothing else reaches the preview.
+      if (k === "Esc" || k === "Tab" || k === "Shift+Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (k === "Esc") linkDone(false);
+        else {
+          const [open, cancel] = root.querySelectorAll(".link-ask[role=dialog] button");
+          (document.activeElement === open ? cancel : open)?.focus();
+        }
+      } else if (k !== "Enter" && k !== "Space") e.stopPropagation();
+      else if (e.repeat || !linkArmed) e.preventDefault();
       return;
     }
     if (asked) {
@@ -368,7 +410,9 @@
     if (act?.focus) {
       // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
       // tab strip), by where it sits on the page from the focused element.
-      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input")];
+      // A link is a stop of its own in a block with no cursor (a note, a wrapped text: a
+      // rendered document); a text with a cursor takes Enter on the link's line.
+      const stops = [...root.querySelectorAll("[data-index][tabindex='0'], [data-index] button[data-button]:not(:disabled), [data-index] select, [data-index] input, [data-index] button.link")].filter((x) => !x.matches("button.link") || x.closest("[data-index]").hasAttribute("data-links"));
       // `stops` is in document order: the focused element's place, or where it would be.
       let at = stops.indexOf(e.target);
       if (at < 0) {
@@ -400,7 +444,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)} onkeyup={() => link && (linkArmed = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
@@ -432,8 +476,8 @@
         <p>{opened.plugin ? t("preview.by", { name: opened.plugin, label: t("preview.open_in_browser") }) : t("preview.open_in_browser")}</p>
         <p class="host"><bdi>{link.host}</bdi></p>
         <p class="address"><bdi>{link.href}</bdi></p>
-        <button class="primary" onclick={() => (invoke("open_path", { path: link.href }), (link = null))}>{t("action.open")}</button>
-        <button onclick={() => (link = null)}>{t("common.cancel")}</button>
+        <button class="primary" onclick={() => linkDone(true)}>{t("action.open")}</button>
+        <button onclick={() => linkDone(false)}>{t("common.cancel")}</button>
       </div>
     {/if}
   {:else}

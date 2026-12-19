@@ -5727,7 +5727,7 @@
  "preview.key.move": "Ruch w bloku: wiersze, pola, kroki, strony",
  "preview.key.page": "Ekran w górę lub w dół",
  "preview.key.ends": "Do pierwszego lub ostatniego",
- "preview.key.pick": "Wybierz lub naciśnij przycisk",
+ "preview.key.pick": "Wybierz, otwórz odnośnik w wierszu lub naciśnij przycisk",
  "preview.key.span": "Wybierz część wiersza; ← → przełączają, Enter ją wybiera",
  "preview.key.sort": "Sortuj według następnej kolumny",
  "preview.key.filter": "Filtruj wiersze",
