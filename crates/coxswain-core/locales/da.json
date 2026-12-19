@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} åbner den som en mappe: kopiér siderne ud til det andet panel.",
  "provenance.changes": "Ændringer",
- "bom.all_kinds": "Alle slags",
  "bom.zoom_out": "Zoom ud",
  "bom.rating": "Vurdering",
  "bom.details": "Detaljer",
  "bom.pick_older": "Den ældre udgave af denne BOM at sammenligne med",
  "provenance.back": "Tilbage til proveniensen",
  "provenance.pick_earlier": "Den tidligere builds proveniens at sammenligne med",
- "bom.all_families": "Alle familier",
  "bom.zoomed": "Zoomet ind på",
  "provenance.open_checkout": "Åbn arbejdskopien",
  "preview.picture": "Billede",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Dette plugin giver en webvisning, men dets pakke har ingen web/-mappe",
  "plugin.web_too_many": "Et plugins web/-mappe rummer højst {files} filer, {size} i alt, fire mapper dybt",
  "plugins.no_pick_here": "Pluginet beder om en fil mere, som indtil videre kun terminalprogrammet kan give det",
- "plugins.web_not_here": "Dette plugin viser kun sin egen webside, som Coxswain endnu ikke giver plugins på dette system"
+ "plugins.web_not_here": "Dette plugin viser kun sin egen webside, som Coxswain endnu ikke giver plugins på dette system",
+ "bom.more": {
+  "one": "{n} mere",
+  "other": "{n} mere"
+ }
 }

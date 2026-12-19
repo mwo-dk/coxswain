@@ -234,6 +234,48 @@ fn the_sunburst_is_a_picture_with_arcs_to_pick() {
         unreachable!()
     };
     assert_eq!(b.zoom, 0);
+    // A merged "n more" arc can be picked too: it zooms into what it sits in, and says how many
+    // it stands for (#1445).
+    let mut b = BomPreview::open(Files::path(fixture("cbomkit/keycloak.cdx.json"))).unwrap();
+    let parent = (1..b.l.tree.len() as u32).find(|&i| !b.children(i).is_empty()).unwrap();
+    b.arcs = vec![bv::Arc { node: None, parent, count: 3, status: Status::Safe, depth: 2, a0: 0.0, a1: 10.0 }];
+    b.regions = vec![0];
+    let mut a = Arena::default();
+    b.view(&mut a);
+    assert!(a.regions.iter().any(|r| a.str(&r.tip).starts_with("3 more")));
+    drop(a);
+    assert_eq!(b.event(Event::Pick(SUNBURST, Target::Region(0))).unwrap(), Next::View);
+    assert_eq!((b.selected, b.zoom), (parent, parent));
+    // Merged arcs around the middle: nothing further to zoom into.
+    b.arcs = vec![bv::Arc { node: None, parent, count: 3, status: Status::Safe, depth: 1, a0: 0.0, a1: 10.0 }];
+    b.regions = vec![0];
+    assert_eq!(b.event(Event::Pick(SUNBURST, Target::Region(0))).unwrap(), Next::Same);
+}
+
+/// The kind and family buttons: one per kind and family the BOM has, with its count, several
+/// on at once (#1445).
+#[test]
+fn kinds_and_families_are_chips_with_counts() {
+    let mut h = open(&fixture("cbomkit/keycloak.cdx.json"));
+    let chips: Vec<(String, String)> = seen(&mut h).buttons.into_iter().filter(|(_, id)| id.starts_with("kind:") || id.starts_with("family:")).collect();
+    assert!(chips.iter().any(|(l, id)| id.starts_with("kind:") && l.starts_with("Algorithms ")), "{chips:?}");
+    assert!(chips.iter().any(|(l, id)| id.starts_with("family:") && l.chars().last().unwrap().is_ascii_digit()), "{chips:?}");
+    let kinds: Vec<&String> = chips.iter().filter(|(_, id)| id.starts_with("kind:")).map(|(_, id)| id).collect();
+    assert!(kinds.len() >= 2, "{chips:?}");
+    press(&mut h, kinds[0], None);
+    press(&mut h, kinds[1], None);
+    let on: Vec<String> = seen(&mut h).buttons.into_iter().filter(|(l, id)| id.starts_with("kind:") && l.starts_with('✓')).map(|(_, id)| id).collect();
+    assert_eq!(on, [kinds[0].clone(), kinds[1].clone()]);
+    press(&mut h, kinds[0], None);
+    let Some(crate::preview::Session::Bom(b)) = h.session() else {
+        unreachable!()
+    };
+    assert_eq!(b.filter.kind.len(), 1, "pressed again: off");
+    press(&mut h, "clear", None);
+    let Some(crate::preview::Session::Bom(b)) = h.session() else {
+        unreachable!()
+    };
+    assert!(b.filter.kind.is_empty());
 }
 
 #[test]
@@ -367,7 +409,17 @@ fn a_row_picked_again_shows_its_file() {
             .unwrap(),
         Next::Show(shown.clone())
     );
-    assert_eq!(press(&mut h, "show", None), Next::Show(shown));
+    assert_eq!(press(&mut h, "show", None), Next::Show(shown.clone()));
+    // Each place under "Found in" is a link to its file (#1445).
+    let rev = h.view(|a| a.blocks.iter().find(|p| p.id == FIELDS).unwrap().revision).unwrap();
+    let links: Vec<String> = h
+        .fetch(FIELDS, rev, Want::Lines(0..1000), Instant::now(), |a| {
+            a.spans.iter().filter_map(|sp| sp.link.as_ref().map(|l| a.str(l).to_string())).collect()
+        })
+        .unwrap();
+    let place = links.iter().find(|l| l.contains("JWKParser.java")).unwrap_or_else(|| panic!("{links:?}"));
+    assert_eq!(h.event(Event::Follow(place), Instant::now()).unwrap(), Next::Show(shown));
+    assert_eq!(h.event(Event::Follow("../../etc/passwd"), Instant::now()).unwrap(), Next::Same, "only a place the node is found in");
     drop(h);
     let _ = std::fs::remove_dir_all(&dir);
 }

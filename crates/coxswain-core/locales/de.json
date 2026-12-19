@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} öffnet ihn wie einen Ordner: Kopieren Sie seine Seiten ins andere Fenster.",
  "provenance.changes": "Änderungen",
- "bom.all_kinds": "Alle Arten",
  "bom.zoom_out": "Verkleinern",
  "bom.rating": "Bewertung",
  "bom.details": "Details",
  "bom.pick_older": "Die ältere Version dieser BOM zum Vergleich",
  "provenance.back": "Zurück zur Provenienz",
  "provenance.pick_earlier": "Die Provenienz des früheren Builds zum Vergleich",
- "bom.all_families": "Alle Familien",
  "bom.zoomed": "Vergrößert auf",
  "provenance.open_checkout": "Arbeitskopie öffnen",
  "preview.picture": "Bild",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Dieses Plugin liefert eine Webansicht, aber sein Paket hat keinen Ordner web/",
  "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief",
  "plugins.no_pick_here": "Das Plugin bittet um eine weitere Datei, die ihm bisher nur die Terminal-App geben kann",
- "plugins.web_not_here": "Dieses Plugin zeigt nur seine eigene Webseite, die Coxswain Plugins auf diesem System noch nicht gibt"
+ "plugins.web_not_here": "Dieses Plugin zeigt nur seine eigene Webseite, die Coxswain Plugins auf diesem System noch nicht gibt",
+ "bom.more": {
+  "one": "{n} weiteres",
+  "other": "{n} weitere"
+ }
 }

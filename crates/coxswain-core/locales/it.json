@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} lo apre come una cartella: copia le sue pagine nell’altro pannello.",
  "provenance.changes": "Modifiche",
- "bom.all_kinds": "Tutti i tipi",
  "bom.zoom_out": "Riduci",
  "bom.rating": "Valutazione",
  "bom.details": "Dettagli",
  "bom.pick_older": "La versione precedente di questo BOM da confrontare",
  "provenance.back": "Torna alla provenienza",
  "provenance.pick_earlier": "La provenienza della build precedente da confrontare",
- "bom.all_families": "Tutte le famiglie",
  "bom.zoomed": "Ingrandito su",
  "provenance.open_checkout": "Apri la copia di lavoro",
  "preview.picture": "Immagine",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Questo plugin dà una vista web, ma il suo pacchetto non ha una cartella web/",
  "plugin.web_too_many": "La cartella web/ di un plugin contiene al massimo {files} file, {size} in tutto, quattro cartelle di profondità",
  "plugins.no_pick_here": "Il plugin chiede un altro file, che per ora solo l’app da terminale può dargli",
- "plugins.web_not_here": "Questo plugin mostra solo la propria pagina web, che Coxswain non dà ancora ai plugin su questo sistema"
+ "plugins.web_not_here": "Questo plugin mostra solo la propria pagina web, che Coxswain non dà ancora ai plugin su questo sistema",
+ "bom.more": {
+  "many": "altri {n}",
+  "one": "altro {n}",
+  "other": "altri {n}"
+ }
 }

@@ -646,6 +646,23 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
+    // A plugin's tabs are not remembered: the next one opens on its first.
+    let mut v = viewer("mime", Files::default());
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Launch countdown"), "{s}");
+}
+
+/// The next file's tabs with the same labels open where the user left them, in Coxswain's own
+/// previews (a BOM's Tree or Sunburst, #1445).
+#[test]
+fn a_built_in_previews_tabs_open_where_they_were_left() {
+    let mut v = viewer_by("mime", Files::default(), None);
+    screen(&mut v, 80, 10);
+    v.key(key(KeyCode::Right), None);
+    v.key(key(KeyCode::Right), None);
+    let mut v = viewer_by("mime", Files::default(), None);
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Go docs") && !s.contains("Launch countdown"), "{s}");
 }
 
 #[test]
@@ -1512,4 +1529,22 @@ fn enter_on_a_tree_node_answered_late_opens_it() {
     screen(&mut v, 60, 12);
     settle(&mut v);
     assert!(screen(&mut v, 60, 12).contains("▾ node 0"), "opened when the answer came");
+}
+
+/// A second file a built-in preview asks for is the one under the other panel's cursor, taken at
+/// once (a BOM's compare, as the views had it); a plugin is always asked (#1445).
+#[test]
+fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
+    let other = scratch("pick-other").join("older.cdx.json");
+    std::fs::write(&other, "{}").unwrap();
+    let mut v = viewer_by("mixed", Files::default(), None);
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(v.typing.is_none());
+    assert_eq!(events(), vec!["Picked(Some(0))"]);
+    let mut v = viewer("mixed", Files::default());
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
+    assert!(events().is_empty());
 }

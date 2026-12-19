@@ -5806,14 +5806,12 @@
  },
  "preview.comic_open": "{key} otwiera go jak folder: skopiuj z niego strony do drugiego panelu.",
  "provenance.changes": "Zmiany",
- "bom.all_kinds": "Wszystkie rodzaje",
  "bom.zoom_out": "Oddal",
  "bom.rating": "Ocena",
  "bom.details": "Szczegóły",
  "bom.pick_older": "Starsza wersja tego BOM do porównania",
  "provenance.back": "Wróć do pochodzenia",
  "provenance.pick_earlier": "Pochodzenie wcześniejszej kompilacji do porównania",
- "bom.all_families": "Wszystkie rodziny",
  "bom.zoomed": "Przybliżono do",
  "provenance.open_checkout": "Otwórz kopię roboczą",
  "preview.picture": "Obraz",
@@ -5873,5 +5871,11 @@
  "plugin.web_missing": "Ta wtyczka daje widok WWW, ale jej pakiet nie ma folderu web/",
  "plugin.web_too_many": "Folder web/ wtyczki mieści najwyżej {files} plików, łącznie {size}, cztery foldery w głąb",
  "plugins.no_pick_here": "Wtyczka prosi o kolejny plik, który na razie może jej dać tylko aplikacja terminalowa",
- "plugins.web_not_here": "Ta wtyczka pokazuje tylko własną stronę WWW, której Coxswain nie daje jeszcze wtyczkom w tym systemie"
+ "plugins.web_not_here": "Ta wtyczka pokazuje tylko własną stronę WWW, której Coxswain nie daje jeszcze wtyczkom w tym systemie",
+ "bom.more": {
+  "few": "jeszcze {n}",
+  "many": "jeszcze {n}",
+  "one": "jeszcze {n}",
+  "other": "jeszcze {n}"
+ }
 }

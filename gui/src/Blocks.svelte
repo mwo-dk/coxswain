@@ -95,6 +95,8 @@
   const ctx = {
     get id() { return opened.id; },
     get web() { return web; },
+    /** Coxswain's own preview, not a plugin's: its tabs open where the user last chose. */
+    get builtIn() { return !opened.plugin; },
     /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
      *  `free` names those it leaves to the buttons. */
     get scoped() { return opened.scoped ?? []; },
@@ -181,9 +183,17 @@
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
-      // Any session's second file: the line starts as the file under the other pane's cursor.
-      picking = { prompt: r.prompt, value: pickStart(ui.dual ? item(otherTab()) : null, opened.path) };
-      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+      // Any session's second file: the file under the other pane's cursor, at once for a
+      // built-in preview (a BOM's or provenance's compare, as the views did); else the line
+      // starts as it, and a plugin is always asked.
+      const start = pickStart(ui.dual ? item(otherTab()) : null, opened.path);
+      const ask = () => {
+        picking = { prompt: r.prompt, value: start };
+        tick().then(() => root?.querySelector(".pick-file input")?.focus());
+      };
+      // A file that cannot be taken (online only, say): the line asks, filled in with it.
+      if (start && !opened.plugin) send({ picked: start }).then((p) => p === undefined && !gone && ask());
+      else ask();
     }
     // Another file's preview at a place in it (a game Find this position found there): in a
     // window of its own.

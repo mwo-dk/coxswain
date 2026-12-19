@@ -5713,14 +5713,12 @@
  },
  "preview.comic_open": "{key} l'obre com una carpeta: copieu-ne les pàgines a l'altre plafó.",
  "provenance.changes": "Canvis",
- "bom.all_kinds": "Tots els tipus",
  "bom.zoom_out": "Allunya",
  "bom.rating": "Valoració",
  "bom.details": "Detalls",
  "bom.pick_older": "La versió anterior d'aquest BOM amb què comparar",
  "provenance.back": "Torna a la procedència",
  "provenance.pick_earlier": "La procedència de la compilació anterior amb què comparar",
- "bom.all_families": "Totes les famílies",
  "bom.zoomed": "Ampliat a",
  "provenance.open_checkout": "Obre la còpia de treball",
  "preview.picture": "Imatge",
@@ -5780,5 +5778,10 @@
  "plugin.web_missing": "Aquest connector dona una vista web, però el seu paquet no té carpeta web/",
  "plugin.web_too_many": "La carpeta web/ d’un connector té com a molt {files} fitxers, {size} en total, quatre carpetes de fondària",
  "plugins.no_pick_here": "El connector demana un altre fitxer, que de moment només l’aplicació de terminal li pot donar",
- "plugins.web_not_here": "Aquest connector només mostra la seva pròpia pàgina web, que Coxswain encara no dona als connectors en aquest sistema"
+ "plugins.web_not_here": "Aquest connector només mostra la seva pròpia pàgina web, que Coxswain encara no dona als connectors en aquest sistema",
+ "bom.more": {
+  "many": "{n} més",
+  "one": "{n} més",
+  "other": "{n} més"
+ }
 }

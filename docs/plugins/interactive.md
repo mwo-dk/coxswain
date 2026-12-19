@@ -301,8 +301,8 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
-line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+older BOM to compare with, which comes as `picked` with a new file number: the terminal app asks for its
+path on a line, the desktop app does not give a plugin one yet); `show` (a file or folder the panel
 shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
 an event: it only fetches.
 

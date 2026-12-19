@@ -29,7 +29,7 @@ const STATUSES: [Status; 7] = [
     Status::Safe,
     Status::NotRated,
 ];
-/// What the kind button steps through, after all kinds.
+/// The kind chips, each shown when the BOM has one.
 const KINDS: [NodeKind; 5] = [
     NodeKind::Algorithm,
     NodeKind::Certificate,
@@ -37,8 +37,7 @@ const KINDS: [NodeKind; 5] = [
     NodeKind::Material,
     NodeKind::Component,
 ];
-/// The kinds of change the compare can keep, as the buttons name them.
-/// What the family button steps through, after all families.
+/// The family chips, each shown when the BOM has one.
 const FAMILIES: [Family; 6] = [
     Family::Signature,
     Family::Asymmetric,
@@ -47,6 +46,7 @@ const FAMILIES: [Family; 6] = [
     Family::Hash,
     Family::Mac,
 ];
+/// The kinds of change the compare can keep, as the buttons name them.
 const CHANGES: [&str; 4] = ["risk", "added", "worsened", "improved"];
 /// The sunburst's size in pixels.
 const SUN: u32 = 480;
@@ -77,6 +77,7 @@ const LINKS: u32 = 13;
 const DETAIL_SPLIT: u32 = 14;
 const CRUMBS: u32 = 15;
 const SUN_SPLIT: u32 = 16;
+const KIND_CHIPS: u32 = 17;
 
 /// Lines of runs, each in its role.
 type DetailLines = Vec<Vec<(String, Role)>>;
@@ -107,10 +108,10 @@ pub struct BomPreview {
     labels: Vec<String>,
     search: Vec<String>,
     filter: Filter,
-    /// 0 is all kinds, else `KINDS[kind - 1]`.
-    kind: usize,
-    /// 0 is all families, else `FAMILIES[family - 1]`.
-    family: usize,
+    /// How many nodes of each of `KINDS`, and how many assets of each of `FAMILIES`: the chips'
+    /// counts, made with the tree.
+    kinds: [usize; 5],
+    families: [usize; 6],
     hide: bool,
     /// The kinds of change kept (`CHANGES`).
     changes: HashSet<&'static str>,
@@ -171,8 +172,8 @@ impl BomPreview {
             labels: vec![],
             search: vec![],
             filter: Filter::default(),
-            kind: 0,
-            family: 0,
+            kinds: [0; 5],
+            families: [0; 6],
             hide: false,
             changes: HashSet::new(),
             compare: None,
@@ -215,6 +216,22 @@ impl BomPreview {
                 )
             })
             .collect();
+        // The chips' counts, as the desktop app's chips had them: kinds of every node but the
+        // groups and the root, families of the assets.
+        (self.kinds, self.families) = ([0; 5], [0; 6]);
+        for i in 1..n {
+            let node = self.l.node(i);
+            if let Some(k) = KINDS.iter().position(|&k| k == node.kind) {
+                self.kinds[k] += 1;
+            }
+            if bv::is_crypto(node.kind) {
+                for f in self.l.families(i) {
+                    if let Some(k) = FAMILIES.iter().position(|&x| x == f) {
+                        self.families[k] += 1;
+                    }
+                }
+            }
+        }
         self.zoom = 0;
         self.select(0);
         self.refresh();
@@ -285,16 +302,6 @@ impl BomPreview {
 
     /// Filters again: what matches, what stays, and new revisions.
     fn refresh(&mut self) {
-        self.filter.kind = if self.kind == 0 {
-            HashSet::new()
-        } else {
-            [KINDS[self.kind - 1]].into()
-        };
-        self.filter.family = if self.family == 0 {
-            HashSet::new()
-        } else {
-            [FAMILIES[self.family - 1]].into()
-        };
         let (mut matches, mut keep) = bv::mask(&self.l, &self.filter, &self.search);
         if !self.changes.is_empty() {
             for (i, m) in matches.iter_mut().enumerate() {
@@ -323,9 +330,9 @@ impl BomPreview {
     fn drawn(&mut self) {
         self.leaves = bv::leaf_counts(&self.l.tree, self.hiding().then_some(self.keep.as_slice()));
         self.arcs = bv::sunburst(&self.l, &self.leaves, self.zoom, bv::RINGS, bv::MIN_ANGLE);
-        let mut picked: Vec<usize> = (0..self.arcs.len())
-            .filter(|&k| self.arcs[k].node.is_some())
-            .collect();
+        // Every arc can be picked, the thin ones merged into "n more" too (they zoom into what
+        // they sit in).
+        let mut picked: Vec<usize> = (0..self.arcs.len()).collect();
         picked.sort_by_key(|&k| (self.arcs[k].depth, (self.arcs[k].a0 * 1000.0) as i64));
         picked.truncate(MOST_REGIONS);
         self.regions = picked;
@@ -567,10 +574,13 @@ impl BomPreview {
             let place = o
                 .line
                 .map_or_else(|| o.location.clone(), |l| format!("{}:{l}", o.location));
-            let mut line = vec![(format!("  {place}"), Role::Plain)];
-            if bv::on_disk(&self.path, &o.location).is_none() {
-                line.push((format!("  ({})", t!("bom.not_next_to_bom")), Role::Dim));
-            }
+            // Each place next to the BOM is a link to its file, shown in the panel.
+            // A place that reads as a web address stays text: only files are followed.
+            let line = if bv::on_disk(&self.path, &o.location).is_some() && !super::weblink::is_web(&place) {
+                vec![("  ".into(), Role::Plain), (place, Role::Link)]
+            } else {
+                vec![(format!("  {place}"), Role::Plain), (format!("  ({})", t!("bom.not_next_to_bom")), Role::Dim)]
+            };
             out.push(line);
             if let Some(c) = &o.context {
                 out.push(dim(format!("    {c}")));
@@ -882,6 +892,21 @@ impl Preview for BomPreview {
                     self.refresh();
                     return Ok(Next::View);
                 }
+                // A kind or family chip: on or off, several at once.
+                if let Some(&k) = id.strip_prefix("kind:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| KINDS.get(k)) {
+                    if !self.filter.kind.remove(&k) {
+                        self.filter.kind.insert(k);
+                    }
+                    self.refresh();
+                    return Ok(Next::View);
+                }
+                if let Some(&f) = id.strip_prefix("family:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| FAMILIES.get(k)) {
+                    if !self.filter.family.remove(&f) {
+                        self.filter.family.insert(f);
+                    }
+                    self.refresh();
+                    return Ok(Next::View);
+                }
                 if let Some(&c) = CHANGES.iter().find(|&&c| c == id) {
                     if !self.changes.remove(c) {
                         self.changes.insert(c);
@@ -890,14 +915,10 @@ impl Preview for BomPreview {
                     return Ok(Next::View);
                 }
                 match id {
-                    "kind" => self.kind = (self.kind + 1) % (KINDS.len() + 1),
-                    "family" => self.family = (self.family + 1) % (FAMILIES.len() + 1),
                     "search" => self.filter.query = text.unwrap_or("").to_lowercase(),
                     "hide" => self.hide = !self.hide,
                     "clear" => {
                         self.filter = Filter::default();
-                        self.kind = 0;
-                        self.family = 0;
                         self.changes.clear();
                     }
                     "compare" if self.compare.is_some() => self.stop_compare(),
@@ -934,6 +955,15 @@ impl Preview for BomPreview {
                 self.refresh();
                 Ok(Next::View)
             }
+            // A place the details name: its file in the panel.
+            Event::Follow(place) => Ok(self
+                .l
+                .node(self.selected)
+                .occurrences
+                .iter()
+                .find(|o| o.line.map_or_else(|| o.location.clone(), |l| format!("{}:{l}", o.location)) == place)
+                .and_then(|o| bv::on_disk(&self.path, &o.location))
+                .map_or(Next::Same, Next::Show)),
             Event::Choose("crumbs", option) => {
                 // The zoomed node's ancestors, the root first.
                 let mut path = vec![];
@@ -989,8 +1019,9 @@ impl Preview for BomPreview {
                     .regions
                     .get(r as usize)
                     .and_then(|&k| self.arcs.get(k))
-                    .and_then(|a| a.node)
+                    .and_then(|a| a.node.or((a.parent != self.zoom).then_some(a.parent)))
                 else {
+                    // Merged arcs around the middle: nothing further to zoom into.
                     return Ok(Next::Same);
                 };
                 self.reveal_node(i);
@@ -1048,12 +1079,38 @@ impl Preview for BomPreview {
             kids.push(out.block(self.id(RATINGS), 0, Block::Buttons { buttons }));
             shares.push(4);
         }
+        // The kind and family chips, each with its count, as many on as wanted.
         let start = out.buttons.len() as u32;
-        let kind = if self.kind == 0 {
-            t!("bom.all_kinds")
-        } else {
-            t!(&format!("bom.kind.{}", kind_key(KINDS[self.kind - 1])))
-        };
+        let chips = KINDS
+            .iter()
+            .zip(self.kinds)
+            .enumerate()
+            .map(|(k, (&x, n))| (format!("kind:{k}"), t!(&format!("bom.kind.{}", kind_key(x))), n, self.filter.kind.contains(&x)))
+            .chain(FAMILIES.iter().zip(self.families).enumerate().map(|(k, (&x, n))| {
+                (format!("family:{k}"), t!(&format!("bom.family.{}", family_key(x))), n, self.filter.family.contains(&x))
+            }));
+        for (id, name, n, on) in chips {
+            if n == 0 {
+                continue;
+            }
+            let on = if on { "✓ " } else { "" };
+            let id = out.make(format_args!("{id}"));
+            let label = out.make(format_args!("{on}{name} {n}"));
+            out.buttons.push(Button {
+                id,
+                label,
+                key: "".into(),
+                enabled: true,
+                prompt: "".into(),
+                ..Default::default()
+            });
+        }
+        if out.buttons.len() as u32 > start {
+            let buttons = start..out.buttons.len() as u32;
+            kids.push(out.block(self.id(KIND_CHIPS), 0, Block::Buttons { buttons }));
+            shares.push(4);
+        }
+        let start = out.buttons.len() as u32;
         let search = if self.filter.query.is_empty() {
             t!("bom.search")
         } else {
@@ -1088,16 +1145,6 @@ impl Preview for BomPreview {
                 ..Default::default()
             });
         }
-        push(out, "kind", kind, "k", true, String::new());
-        let family = if self.family == 0 {
-            t!("bom.all_families")
-        } else {
-            t!(&format!(
-                "bom.family.{}",
-                family_key(FAMILIES[self.family - 1])
-            ))
-        };
-        push(out, "family", family, "y", true, String::new());
         push(out, "search", search, "f", true, t!("bom.search"));
         push(out, "hide", hide, "h", true, String::new());
         push(
@@ -1301,17 +1348,19 @@ impl Preview for BomPreview {
         let start = out.regions.len() as u32;
         for &k in &self.regions {
             let a = &self.arcs[k];
-            let Some(i) = a.node else { continue };
             let (x, y, side) = self.region(a);
-            let tip = out.make(format_args!(
-                "{} · {} · {}",
-                self.labels[i as usize],
-                word(self.l.status(i)),
-                tn!(
-                    "bom.assets",
-                    self.leaves.get(i as usize).copied().unwrap_or(0.0) as u64
-                )
-            ));
+            let tip = match a.node {
+                Some(i) => out.make(format_args!(
+                    "{} · {} · {}",
+                    self.labels[i as usize],
+                    word(self.l.status(i)),
+                    tn!(
+                        "bom.assets",
+                        self.leaves.get(i as usize).copied().unwrap_or(0.0) as u64
+                    )
+                )),
+                None => out.make(format_args!("{} · {}", tn!("bom.more", a.count), word(a.status))),
+            };
             out.regions.push(Region {
                 x,
                 y,
@@ -1627,7 +1676,7 @@ impl Preview for BomPreview {
                         .map(|(t, r)| Span {
                             text: t.as_str().into(),
                             role: *r,
-                            link: None,
+                            link: (*r == Role::Link).then(|| t.as_str().into()),
                         })
                         .collect();
                     out.line(spans);

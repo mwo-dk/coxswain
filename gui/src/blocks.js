@@ -25,6 +25,10 @@ export function chunksFor(first, last, count, asked) {
  *  many lines; a longer one is drawn as rows like any text, each row cut at the edge. */
 export const WRAP_MOST = 2000;
 
+/** The tab last chosen in tabs with these labels (joined by U+0001), for this run of the app:
+ *  the next file's tabs open there (Block.svelte). */
+export const chosenTabs = new Map();
+
 /** Fetched parts of one large block at one revision: items by index, the chunks asked (start
  *  to end), marks, a tree's children and open nodes, a pager's pages, a blob's URL. */
 export function store() {

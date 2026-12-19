@@ -5631,14 +5631,12 @@
  },
  "preview.comic_open": "{key} opens it like a folder: copy its pages out to the other panel.",
  "provenance.changes": "Changes",
- "bom.all_kinds": "All kinds",
  "bom.zoom_out": "Zoom out",
  "bom.rating": "Rating",
  "bom.details": "Details",
  "bom.pick_older": "The older version of this BOM to compare with",
  "provenance.back": "Back to the provenance",
  "provenance.pick_earlier": "The earlier build's provenance to compare with",
- "bom.all_families": "All families",
  "bom.zoomed": "Zoomed into",
  "provenance.open_checkout": "Open the checkout",
  "preview.picture": "Picture",
@@ -5698,5 +5696,9 @@
  "plugin.web_missing": "This plugin gives a web view, but its package has no web/ folder",
  "plugin.web_too_many": "A plugin's web/ folder holds at most {files} files, {size} in all, four folders deep",
  "plugins.no_pick_here": "The plugin asks for another file, which only the terminal app can give it so far",
- "plugins.web_not_here": "This plugin shows only its own web page, which Coxswain does not give plugins on this system yet"
+ "plugins.web_not_here": "This plugin shows only its own web page, which Coxswain does not give plugins on this system yet",
+ "bom.more": {
+  "one": "{n} more",
+  "other": "{n} more"
+ }
 }

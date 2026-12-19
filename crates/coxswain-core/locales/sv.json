@@ -5620,14 +5620,12 @@
  },
  "preview.comic_open": "{key} öppnar den som en mapp: kopiera ut sidorna till andra panelen.",
  "provenance.changes": "Ändringar",
- "bom.all_kinds": "Alla sorter",
  "bom.zoom_out": "Zooma ut",
  "bom.rating": "Bedömning",
  "bom.details": "Detaljer",
  "bom.pick_older": "Den äldre versionen av denna BOM att jämföra med",
  "provenance.back": "Tillbaka till härkomsten",
  "provenance.pick_earlier": "Härkomsten för det tidigare bygget att jämföra med",
- "bom.all_families": "Alla familjer",
  "bom.zoomed": "Inzoomad på",
  "provenance.open_checkout": "Öppna arbetskopian",
  "preview.picture": "Bild",
@@ -5687,5 +5685,9 @@
  "plugin.web_missing": "Det här tillägget ger en webbvy, men paketet har ingen web/-mapp",
  "plugin.web_too_many": "Ett tilläggs web/-mapp rymmer högst {files} filer, {size} totalt, fyra mappar djupt",
  "plugins.no_pick_here": "Tillägget ber om en fil till, som än så länge bara terminalappen kan ge det",
- "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet"
+ "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet",
+ "bom.more": {
+  "one": "{n} till",
+  "other": "{n} till"
+ }
 }

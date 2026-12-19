@@ -550,7 +550,11 @@ impl ProvenancePreview {
                 .issues
                 .iter()
                 .take(MOST_ISSUES)
-                .map(|i| (String::new(), vec![(format!("⚠ {}", i.message), Role::Error)]))
+                // Each with the line it is on, as the old view had it.
+                .map(|i| {
+                    let at = i.line.map(|l| format!("{l}: ")).unwrap_or_default();
+                    (String::new(), vec![(format!("⚠ {at}{}", i.message), Role::Error)])
+                })
                 .collect();
         }
         if self.changes
