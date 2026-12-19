@@ -48,6 +48,8 @@ enum Act {
     None,
     /// A log's column value: keep only the lines whose field has it.
     Column(usize),
+    /// A field shown as `k=v` after the columns, by its place among them: the same filter.
+    Field(usize),
     /// The marker of a folded stack trace: show the traces in full.
     Unfold,
 }
@@ -96,8 +98,16 @@ pub struct TextFile {
     query: String,
     /// What the last event said, for the status line.
     said: String,
-    /// A row to bring into view: the end while following, an error the pause stopped at.
+    /// A row to bring into view: the end while following, an error the pause stopped at, the
+    /// cursor's line again after the rows changed.
     focus: Option<u64>,
+    /// The file's line (from 0) at the user's cursor, as the app last told it (`Event::Point`).
+    at_line: Option<usize>,
+    /// A line to bring back into view once the new rows reach it (after a filter, a level, a
+    /// fold), so the place in the file is kept (#1452).
+    keep: Option<usize>,
+    /// The last row following brought into view: a cursor told above it was moved by the user.
+    end: u64,
     /// The count when a tick last gave a new view: a tick that finds it the same gives none.
     shown: Count,
     got: Fetched,
@@ -320,6 +330,9 @@ impl TextFile {
             query: String::new(),
             said: String::new(),
             focus: None,
+            at_line: None,
+            keep: None,
+            end: 0,
             shown: Count::Exact(0),
             got: Fetched::None,
         }
@@ -336,6 +349,8 @@ impl TextFile {
     }
 
     fn reshape(&mut self, f: impl FnOnce(&mut logs::Shape, &logs::Format)) {
+        // Following, the end is shown anyway; else the line at the cursor stays in view.
+        self.keep = if self.follow { None } else { Some(self.at_line.unwrap_or(0)) };
         if let Some(v) = self.lines_mut() {
             let mut shape = v.shape().clone();
             let format = if v.log { v.format.clone() } else { logs::Format::Plain };
@@ -369,6 +384,24 @@ impl TextFile {
         out.join(" · ")
     }
 
+    /// The line kept over a change of the rows brought into view, once the rows reach it.
+    fn place(&mut self) {
+        // Following shows the end instead.
+        let Some(line) = self.keep.filter(|_| !self.follow) else { return };
+        if let Some(row) = self.lines().and_then(|v| v.row_of(line)) {
+            self.focus = Some(row as u64);
+            self.keep = None;
+        }
+    }
+
+    /// What the status line says first: the format and how many lines ("JSON Lines · 312 of
+    /// 48,210 lines"); the count as the terminal app's viewer says it (`logs::View::counted`).
+    fn told(&self) -> Option<String> {
+        let v = self.lines()?;
+        let format = if v.log { t!(&format!("logs.format.{}", v.format.id())) } else { t!("viewer.plain") };
+        Some(format!("{format} · {}", v.counted()))
+    }
+
     /// Follow on or off: on, the lines written since are looked for and the end shown.
     fn set_follow(&mut self, on: bool) {
         if on && self.still() {
@@ -381,7 +414,8 @@ impl TextFile {
                 v.grow();
             }
             self.followed_to = self.lines().map_or(0, |v| v.reader().count().0);
-            self.focus = Some(self.count().get().saturating_sub(1));
+            self.end = self.count().get().saturating_sub(1);
+            self.focus = Some(self.end);
             self.said = t!("viewer.following");
         } else {
             self.said = t!("viewer.not_following");
@@ -404,7 +438,8 @@ impl TextFile {
         }
         // The end shown again only when lines came; a search's hits are found again over them.
         if known > self.followed_to {
-            self.focus = Some(self.count().get().saturating_sub(1));
+            self.end = self.count().get().saturating_sub(1);
+            self.focus = Some(self.end);
             if !self.query.is_empty() {
                 self.bumps = self.bumps.wrapping_add(1);
             }
@@ -433,11 +468,14 @@ impl TextFile {
                                     spans.push((fit(value, *w), role, act));
                                     spans.push(("  ".to_string(), role, Act::None));
                                 }
-                                let rest: Vec<String> = rest.iter().map(|(k, v)| format!("{k}={v}")).collect();
                                 if rest.is_empty() {
                                     spans.pop();
-                                } else {
-                                    spans.push((rest.join(" "), role, Act::None));
+                                }
+                                for (j, (k, v)) in rest.iter().enumerate() {
+                                    if j > 0 {
+                                        spans.push((" ".to_string(), role, Act::None));
+                                    }
+                                    spans.push((format!("{k}={v}"), role, Act::Field(j)));
                                 }
                                 spans
                             }
@@ -472,16 +510,27 @@ impl TextFile {
                 self.said = t!("viewer.fold_off");
                 true
             }
-            Some(Act::Column(i)) => {
+            Some(act @ (Act::Column(_) | Act::Field(_))) => {
                 let Some(v) = self.lines() else { return false };
                 let text = v.texts(row as usize, row as usize + 1, logs::LONGEST_READ).pop().unwrap_or_default();
-                let (Some((cells, _)), Some((name, _))) = (v.cells(&text), v.columns.get(i)) else { return false };
+                let Some((cells, rest)) = v.cells(&text) else { return false };
+                let (name, value) = match act {
+                    Act::Column(i) => match (v.columns.get(i), cells.get(i)) {
+                        (Some((name, _)), value) => (name.clone(), value.map_or("", |c| c.trim()).to_string()),
+                        _ => return false,
+                    },
+                    Act::Field(j) => match rest.get(j) {
+                        Some((k, value)) => (k.clone(), value.trim().to_string()),
+                        None => return false,
+                    },
+                    _ => return false,
+                };
                 // Only a name a typed filter reads as a field's (`Shape::typed`): else it would
                 // become a text filter that keeps nothing.
                 if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'@')) {
                     return false;
                 }
-                let typed = format!("{name}={}", cells.get(i).map_or("", |c| c.trim()));
+                let typed = format!("{name}={value}");
                 self.reshape(|s, f| s.typed(f, &typed));
                 let typed = self.lines().map(|v| v.shape().typed_text()).unwrap_or_default();
                 self.said = t!("viewer.filtered", "filter" => typed);
@@ -557,7 +606,7 @@ impl Preview for TextFile {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         // A tick is no user's: what was said stays.
-        if !matches!(event, Event::Tick) {
+        if !matches!(event, Event::Tick | Event::Point(..)) {
             self.said.clear();
         }
         // A row is brought into view once, by the view after the event that moved it.
@@ -599,6 +648,19 @@ impl Preview for TextFile {
                 self.columns = !self.columns;
                 self.bumps = self.bumps.wrapping_add(1);
             }
+            // The user's cursor rested on a row: its line is the place kept over a filter; moved
+            // above the end while following, following stops (Up, PgUp, Home, the wheel; #1457).
+            Event::Point(TEXT, Target::Row(row)) if lines => {
+                // A row past the rows (an old view's) leaves the place as it was.
+                if let Some(line) = self.lines().and_then(|v| v.rows(row as usize, row as usize + 1).first().map(|r| r.0)) {
+                    self.at_line = Some(line);
+                }
+                // Above the end the app was last shown: the user's move, not a view behind.
+                if !(self.follow && row < self.end) {
+                    return Ok(Next::Same);
+                }
+                self.set_follow(false);
+            }
             Event::Pick(TEXT, Target::Span(row, span)) if lines => {
                 if !self.pick_span(row, span) {
                     return Ok(Next::Same);
@@ -616,6 +678,7 @@ impl Preview for TextFile {
                 if self.follow {
                     self.grow();
                 }
+                self.place();
                 let now = self.count();
                 if now == self.shown && self.focus.is_none() && self.said.is_empty() {
                     return Ok(Next::Same);
@@ -624,6 +687,7 @@ impl Preview for TextFile {
             }
             _ => return Ok(Next::Same),
         }
+        self.place();
         Ok(Next::View)
     }
 
@@ -640,14 +704,21 @@ impl Preview for TextFile {
         });
         let text = Block::Text { lines: count, language, wrap: false, header };
         out.head.busy = !matches!(count, Count::Exact(_)) || self.follow;
-        let status = if !self.said.is_empty() {
+        let said = if !self.said.is_empty() {
             self.said.clone()
         } else if self.cut {
             t!("viewer.first_part")
         } else {
             self.state()
         };
+        let status = match self.told() {
+            Some(told) if said.is_empty() => told,
+            Some(told) => format!("{told} · {said}"),
+            None => said,
+        };
         out.head.status = out.make(format_args!("{status}"));
+        // The app tells the cursor's row (`Event::Point`): the place kept, follow stopped.
+        out.head.follow = self.lines().is_some();
         if let Some(row) = self.focus {
             out.head.focus = Some((2, Target::Row(row)));
         }
@@ -656,25 +727,29 @@ impl Preview for TextFile {
             return;
         };
         let mut buttons = vec![];
-        let mut button = |out: &mut Arena<'s>, id: &'static str, label: String, key: &'static str, prompt: Option<String>| {
+        // A switch that is on says so with a dot before its label, as the old log view did.
+        let on = |yes: bool, label: String| if yes { format!("● {label}") } else { label };
+        let mut button = |out: &mut Arena<'s>, id: &'static str, label: String, key: &'static str, tip: &str, prompt: Option<(String, String)>| {
             let label = out.make(format_args!("{label}"));
-            let prompt = prompt.map_or_else(Default::default, |p| out.make(format_args!("{p}")));
-            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, ..Default::default() });
+            let tip = out.make(format_args!("{}", t!(tip)));
+            let (prompt, value) = prompt.map_or_else(Default::default, |(p, v)| (out.make(format_args!("{p}")), out.make(format_args!("{v}"))));
+            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip });
         };
         if !v.is_entry() {
-            button(out, "follow", t!("logs.follow"), "F", None);
-            button(out, "pause", t!("logs.pause"), "E", None);
+            button(out, "follow", on(self.follow, t!("logs.follow")), "F", "logs.follow_tip", None);
+            button(out, "pause", on(self.pause, t!("logs.pause")), "E", "logs.pause_tip", None);
         }
         if v.log {
             let level = v.shape().level.map_or("all", Level::name);
-            button(out, "level", format!("{}: {}", t!("logs.level"), t!(&format!("viewer.level_{level}"))), "e", None);
+            button(out, "level", format!("{}: {}", t!("logs.level"), t!(&format!("viewer.level_{level}"))), "e", "logs.level_tip", None);
         }
-        button(out, "filter", t!("viewer.filter"), "&", Some(t!("viewer.filter")));
+        // The filter's line starts as the filter now, to change.
+        button(out, "filter", t!("viewer.filter"), "&", "logs.filter_tip", Some((t!("viewer.filter"), v.shape().typed_text())));
         if v.log && v.format.has_fields() {
-            button(out, "columns", t!("logs.columns"), "c", None);
+            button(out, "columns", on(self.in_columns(), t!("logs.columns")), "c", "logs.columns_tip", None);
         }
         if v.log {
-            button(out, "fold", t!("logs.fold"), "z", None);
+            button(out, "fold", on(v.shape().fold, t!("logs.fold")), "z", "logs.fold_tip", None);
         }
         let start = out.buttons.len() as u32;
         out.buttons.extend(buttons);
@@ -834,6 +909,56 @@ mod tests {
         let hits = h.fetch(TEXT, rev, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap();
         assert_eq!(hits, vec![1]);
         assert!(matches!(h.fetch(TEXT, rev.wrapping_add(7), Want::Lines(0..1), Instant::now(), |_| ()), Err(Error::Stale)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The cursor's line stays in view over a level change (#1452); the cursor moved above the
+    /// end stops following (#1457); the status says the format and the count, the buttons have
+    /// tips, and the filter's line starts as the filter now (#1459).
+    #[test]
+    fn a_log_keeps_its_place_stops_following_and_says_its_count() {
+        let d = dir("place");
+        let p = d.join("app.log");
+        let text: String = (0..10).map(|i| format!("2024-01-01 {} line {i}\n", if i % 2 == 1 { "ERROR" } else { "INFO" })).collect();
+        std::fs::write(&p, text).unwrap();
+        let mut h = Host::<Session>::open(Files::path(&p), "log", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        settled(&mut h);
+        let status = h.view(|a| a.str(&a.head.status).to_string()).unwrap();
+        assert!(status.starts_with("log · 10 lines"), "the format, then the count: {status}");
+        assert!(h.view(|a| a.head.follow).unwrap(), "the app tells the cursor");
+        // The cursor rests on line 5, an error: after the level keeps only errors, it is row 2.
+        assert!(matches!(h.event(Event::Point(TEXT, Target::Row(5)), Instant::now()), Ok(Next::Same)));
+        h.event(Event::Press("level", None), Instant::now()).unwrap();
+        let limit = Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let mut focus = h.view(|a| a.head.focus).unwrap();
+        while focus.is_none() {
+            assert!(Instant::now() < limit, "the place was never shown");
+            h.event(Event::Tick, Instant::now()).unwrap();
+            focus = h.view(|a| a.head.focus).unwrap();
+        }
+        assert_eq!(focus, Some((2, Target::Row(2))));
+        settled(&mut h);
+        let status = h.view(|a| a.str(&a.head.status).to_string()).unwrap();
+        assert!(status.contains("5 of 10 lines"), "{status}");
+        h.event(Event::Press("filter", Some("line")), Instant::now()).unwrap();
+        let (tips, value) = h.view(|a| {
+            let tips = a.buttons.iter().all(|b| !a.str(&b.tip).is_empty());
+            let value = a.buttons.iter().find(|b| a.str(&b.id) == "filter").map(|b| a.str(&b.value).to_string());
+            (tips, value)
+        }).unwrap();
+        assert!(tips, "every button says what it does");
+        assert_eq!(value.as_deref(), Some("line"), "& opens with the filter now");
+        // Following, the cursor moved above the end stops it; on the end, it goes on.
+        h.event(Event::Press("filter", Some("")), Instant::now()).unwrap();
+        settled(&mut h);
+        h.event(Event::Press("follow", None), Instant::now()).unwrap();
+        let following = |h: &Host<Session>| matches!(h.session(), Some(Session::Text(t)) if t.following());
+        assert!(following(&h));
+        let last = h.view(|a| match a.blocks.iter().find(|b| b.id == TEXT).map(|b| &b.block) { Some(Block::Text { lines, .. }) => lines.get(), _ => 0 }).unwrap();
+        h.event(Event::Point(TEXT, Target::Row(last - 1)), Instant::now()).unwrap();
+        assert!(following(&h), "on the last row");
+        assert!(matches!(h.event(Event::Point(TEXT, Target::Row(0)), Instant::now()), Ok(Next::View)));
+        assert!(!following(&h), "moved up: no longer following");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
