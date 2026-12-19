@@ -89,7 +89,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
-| *Flip* | **f** | Turns the board round |
+| *Flip* | **f** | Turns the board round, for the next game too (Page Down) until pressed again |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Save as new PGN* | **s** | The game up to the move shown as PDN, `games line.pdn`, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Games* | **Esc** | Back to the table |

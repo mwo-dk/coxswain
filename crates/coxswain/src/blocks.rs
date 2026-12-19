@@ -75,6 +75,9 @@ const DECODE_WAIT: Duration = Duration::from_millis(40);
 const MOST_TILES: u32 = 64;
 /// The most tree nodes one view opens.
 const MOST_OPENS: usize = 5000;
+/// The longest text that wraps whose move shown is followed, fetched whole: the desktop app's
+/// `WRAP_MOST`.
+const WRAP_MOST: u64 = 2000;
 /// How long a tree's, table's or text's cursor rests before the session is told (`Event::Point`).
 const POINT_PAUSE: Duration = Duration::from_millis(150);
 /// How often a busy view is ticked.
@@ -2117,9 +2120,12 @@ impl Viewer {
         let s = self.state(id, rev);
         s.page = h;
         keep_in_sight(s, n);
-        // Fetched when a line on screen is missing: the screen and a screen's margin each way.
-        if !s.lines.covers(&shown(s, h, n)) {
-            let want = window(s.top, h, n, pv::MAX_LINES);
+        // Fetched when a line on screen is missing: the screen and a screen's margin each way. A
+        // text that wraps and follows its move shown (below) is fetched whole, as the desktop
+        // app does, when it is not long: the move may be anywhere in it.
+        let follows = wrap && !focused && n <= WRAP_MOST;
+        if !s.lines.covers(&shown(s, h, n)) || follows && !s.lines.covers(&(0..n)) {
+            let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
                 s.lines = Window::new(want, c.lines);
@@ -2155,6 +2161,37 @@ impl Viewer {
             }
         }
         let w = (area.width as usize).saturating_sub(gutter);
+        // Not focused, a text that wraps (a game's move text) keeps its `match` run, the move
+        // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
+        // starts at the row that holds it.
+        let mut skip = 0;
+        if wrap && !focused && w > 0 {
+            let hit = (s.lines.asked.start..s.lines.asked.end).find_map(|r| {
+                let l = s.lines.get(r)?;
+                let k = l.iter().position(|x| x.role == Role::Match)?;
+                Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))
+            });
+            if let Some((r, at)) = hit {
+                s.cursor = r;
+                keep_in_sight(s, n);
+                let rows = |l: &Styled| by_columns(&pen.cells(l), w).len().max(1);
+                let cells = s.lines.get(r).map(|l| pen.cells(l)).unwrap_or_default();
+                let mut seen = 0;
+                let k = by_columns(&cells, w)
+                    .iter()
+                    .take_while(|c| {
+                        seen += c.len();
+                        seen <= at
+                    })
+                    .count();
+                let above: usize = (s.top..r).map(|q| s.lines.get(q).map_or(1, rows)).sum();
+                if above + k >= h as usize {
+                    s.top = r;
+                    skip = (k + 1).saturating_sub(h as usize);
+                }
+            }
+        }
+        let top = s.top;
         let mut row = s.top;
         while y < area.bottom() && row < n {
             let line = s.lines.get(row).cloned().unwrap_or_default();
@@ -2182,7 +2219,10 @@ impl Viewer {
             if !wrap {
                 cells = cells.into_iter().skip(s.left).collect();
             }
-            let chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
+            let mut chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
+            if row == top {
+                chunks.drain(..skip.min(chunks.len().saturating_sub(1)));
+            }
             for (k, chunk) in chunks.iter().enumerate() {
                 if y >= area.bottom() {
                     break;

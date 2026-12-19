@@ -3176,7 +3176,7 @@ impl App {
     /// A chess file full screen: a PGN file's games (at the game of a Find hit's snippet), an EPD or
     /// FEN file's positions.
     #[cfg(feature = "games")]
-    fn chess(&mut self, path: &Path, hit: Option<String>) {
+    fn chess(&mut self, path: &Path, state: Option<String>) {
         // Inside an archive: PGN family files and DhtmlXQ games as they are unpacked, an opening
         // book, positions and Go in memory (`games::in_memory`), the rest (ChessBase, SCID, a
         // locked file, a book or Go file over 64 MB) from a copy.
@@ -3190,7 +3190,7 @@ impl App {
                 // A game database too large to look at here: unpacked beside the archive, asked
                 // first; one unpacked before is opened there.
                 Err(e) => match coxswain_core::archive::beside(path) {
-                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), hit),
+                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), state),
                     Some(b) => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         let text = t!("chess.beside_ask", "name" => name, "size" => coxswain_core::settings::human(b.bytes), "folder" => b.folder.display());
@@ -3202,9 +3202,7 @@ impl App {
         } else {
             path
         };
-        // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
-        // thread) or number.
-        let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
+        // The games preview in blocks, at the state given (`hit_state`).
         self.open_preview_at(path, state.as_deref().unwrap_or_default().as_bytes());
     }
 
@@ -5166,7 +5164,7 @@ impl App {
                                 let (path, game) = (hit.path.clone(), hit.game);
                                 self.go_to_hit(&path);
                                 // A game of a database Find looked through game by game: by its number.
-                                self.chess(&path, Some(game.map_or(snippet, |n| format!("game:{n}"))));
+                                self.chess(&path, Some(hit_state(snippet, game)));
                                 return;
                             }
                             return self.go_to_hit(&hit.path.clone());
@@ -6972,6 +6970,16 @@ fn git_sides(panels: &[Panel; 2], paths: &[PathBuf]) -> Vec<usize> {
         .collect()
 }
 
+/// The games preview's state for a Find hit: its game by number when Find looked through the
+/// database game by game, else the game its snippet is in, looked for (`hit:`). The number goes
+/// apart from the snippet, so a snippet that starts with a number is never taken for one.
+fn hit_state(snippet: String, game: Option<u32>) -> String {
+    match game {
+        Some(n) => format!("{n} 0"),
+        None => format!("hit:{snippet}"),
+    }
+}
+
 /// A folder of a test's own, empty: panels on the shared temp folder would measure, and an
 /// index would walk, everything other programs keep there.
 #[cfg(test)]
@@ -6992,6 +7000,14 @@ pub(crate) fn test_index(cfg: &Config) -> Arc<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1462: a snippet whose text starts with "game:" is a snippet, never a game's number.
+    #[test]
+    fn a_find_hit_snippet_is_never_read_as_a_game_number() {
+        assert_eq!(hit_state("game: Fischer".into(), None), "hit:game: Fischer");
+        assert_eq!(hit_state("game:7".into(), None), "hit:game:7");
+        assert_eq!(hit_state("anything".into(), Some(48210)), "48210 0");
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.
@@ -7217,7 +7233,7 @@ mod tests {
             v.buttons().iter().any(|b| b.2 == id)
         };
         // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
-        app.chess(&p, Some(snippet.clone()));
+        app.chess(&p, Some(hit_state(snippet.clone(), None)));
         app.tick(&mut state);
         assert!(!has(&app, "place"), "the game was found before the UI turned");
         // The session's first view may come a turn later (its calls are off the UI thread).
@@ -7233,7 +7249,7 @@ mod tests {
         assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
-        app.chess(&p, Some(snippet));
+        app.chess(&p, Some(hit_state(snippet, None)));
         let mut turns = 0;
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(120));
         loop {
@@ -7265,7 +7281,7 @@ mod tests {
                 drop(held);
                 stuck
             });
-            app.chess(&pipe, Some(format!("{o}Black{}{c} – White{}", n - 1, n - 1)));
+            app.chess(&pipe, Some(hit_state(format!("{o}Black{}{c} – White{}", n - 1, n - 1), None)));
             let _ = tx.send(());
             assert!(!closer.join().unwrap(), "opening read the file on the UI thread");
             // The reader seeks in what it reads, so a pipe is refused off the UI thread: nothing
