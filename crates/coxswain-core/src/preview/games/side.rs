@@ -612,7 +612,7 @@ impl Games {
             Press("book", _) if self.side.book.is_some() => pane(self, Pane::Book),
             // Right at the end of the line plays the book's first move, as before.
             Step(super::MOVES | super::BOARD, crate::preview::Step::By(1))
-                if self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
+                if self.side.browse.is_none() && self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
             {
                 let uci = self.side.book_moves[0].uci.clone();
                 Ok(self.play_here(&uci))

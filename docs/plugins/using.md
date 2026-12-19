@@ -84,11 +84,11 @@ updated), the next file it shows, or the next file Find and Ask read through it,
 again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
 [Compiled once, and kept](security.md#compiled-once-and-kept).
 
-<!-- screenshot: plugin-preview.png: the desktop app (Cyber) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row -->
+![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
-<!-- screenshot: plugin-preview-web.png: the desktop app (Cyber) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame -->
+![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame](../screenshots/plugin-preview-web.png)
 
-<!-- screenshot: plugin-preview-error.png: the desktop app (Cyber) with the preview pane on loop.smp, a file the sample plugin loops on: This preview stopped: the plugin ran out of fuel, with Open again -->
+![the desktop app (Nord) with the preview pane on loop.smp, a file the sample plugin loops on: the preview pane shows only the plugin's message, the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
 
 ![The terminal app full screen on launches.smp through the sample plugin, in Classic blue: a field Rows 3, a table of the columns mission, date and crew with three rows, the first picked, the buttons Reverse and Add a row, and the key line Tab Next block, Enter Pick, F1 This preview, Esc Close](../screenshots/plugin-preview-tui.png)
 

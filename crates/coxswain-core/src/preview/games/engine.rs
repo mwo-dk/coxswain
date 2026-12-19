@@ -169,7 +169,11 @@ impl Games {
                     }
                     self.set_analysis(Some(a));
                 }
-                Err(why) => self.said = Some(why),
+                // Failed: said, and the engine off, so nothing says it is still thinking.
+                Err(why) => {
+                    self.said = Some(why);
+                    self.side.engines.on = false;
+                }
             }
             changed = true;
         }

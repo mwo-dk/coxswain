@@ -18,7 +18,7 @@ use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
     self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
-use coxswain_core::preview::{place, propose};
+use coxswain_core::preview::{place, propose, weblink};
 use coxswain_core::preview_keys;
 use coxswain_core::t;
 use ratatui::Frame;
@@ -72,7 +72,7 @@ const KEEP: u32 = 1024;
 const MOST_TILES: u32 = 64;
 /// The most tree nodes one view opens.
 const MOST_OPENS: usize = 5000;
-/// How long a tree's or table's cursor rests before the session is told (`Event::Point`).
+/// How long a tree's, table's or text's cursor rests before the session is told (`Event::Point`).
 const POINT_PAUSE: Duration = Duration::from_millis(150);
 /// How often a busy view is ticked.
 const TICK: Duration = Duration::from_millis(250);
@@ -142,7 +142,7 @@ pub struct View {
     opens: Vec<pv::Open>,
     reveal: u32,
     cursor: Option<(u32, Option<u64>, u64)>,
-    /// The session wants `Event::Point` when a tree's or table's cursor moves.
+    /// The session wants `Event::Point` when a tree's, table's or text's cursor moves.
     follow: bool,
 }
 
@@ -321,6 +321,18 @@ pub trait Driver {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error>;
     /// The new bytes of the last proposal from `offset`.
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error>;
+    /// Asks for the proposal's bytes from `offset` without waiting: given at once, or none and
+    /// they come to [`proposed_late`](Self::proposed_late) while the app draws.
+    fn proposed_start(&mut self, offset: u64) -> Result<Option<Vec<u8>>, Error> {
+        let mut v = Vec::new();
+        self.proposed(offset, &mut v)?;
+        Ok(Some(v))
+    }
+    fn proposed_late(&mut self) -> Option<Result<Vec<u8>, Error>> {
+        None
+    }
+    /// The user left the staging: bytes still to come are dropped.
+    fn proposed_stop(&mut self) {}
     fn files(&self) -> Files;
     fn idle(&mut self, now: Instant) -> bool;
     fn stopped(&self) -> Option<Stop>;
@@ -502,6 +514,8 @@ pub struct Viewer {
     link: Option<String>,
     /// Whether the link's whole address fitted on screen when last drawn.
     link_fits: bool,
+    /// The ASCII host of `link`, on a line of its own in the question.
+    link_host: String,
     /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
     app: Option<coxswain_core::preview::AppAction>,
     /// The app's F1 key, as the key line names it.
@@ -520,7 +534,7 @@ pub struct Viewer {
     open: Option<(std::path::PathBuf, Vec<u8>)>,
     /// The games' boards in the app's piece art (`[chess] pieces` and `board`).
     boards: boards::Boards,
-    /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
+    /// A tree's, table's or text's cursor moved (its block id, when): told to the session after a pause.
     pointed: Option<(u32, Instant)>,
     /// The thing last told, so the same one is not told twice.
     told: Option<(u32, Target)>,
@@ -534,6 +548,8 @@ pub struct Viewer {
     seen: Option<propose::Seen>,
     /// A proposed change kept aside, shown with Compare until Save or Discard.
     proposal: Option<(propose::Staged, Box<crate::compare::Viewer>)>,
+    /// A proposal's bytes being fetched, a chunk at a time, while the app draws; Esc leaves it.
+    staging: Option<(propose::Staging, String)>,
     /// The record of a change saved, until the app takes it for Undo.
     saved: Option<coxswain_core::undo::Record>,
     /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
@@ -574,6 +590,7 @@ impl Viewer {
             typing: None,
             link: None,
             link_fits: false,
+            link_host: String::new(),
             app: None,
             help_key: "F1".into(),
             pick_from: String::new(),
@@ -590,6 +607,7 @@ impl Viewer {
             covered: false,
             seen,
             proposal: None,
+            staging: None,
             saved: None,
             asking_where: None,
         };
@@ -650,6 +668,8 @@ impl Viewer {
             && let Some(p) = view.blocks.get(i as usize)
         {
             self.focus = Some(p.id);
+            // The view moved the cursor: the user's next move is told even to the same place.
+            self.told = None;
             let s = self.state(p.id, p.revision);
             match target {
                 Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
@@ -702,12 +722,12 @@ impl Viewer {
         self.view = Rc::new(view);
     }
 
-    /// What a tree's or table's cursor is on, as a target of `Event::Point`; none while its
+    /// What a tree's, table's or text's cursor is on, as a target of `Event::Point`; none while its
     /// node is not fetched.
     fn cursor_target(&mut self, id: u32) -> Option<Target> {
         let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
         match p.block {
-            B::Table { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
+            B::Table { .. } | B::Text { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
             B::Tree { roots, .. } => {
                 let s = self.states.get(&id)?;
                 let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
@@ -743,25 +763,16 @@ impl Viewer {
             // Fetched and kept aside, then shown with Compare until Save or Discard; refused
             // (the file cannot be changed here, no room), the session hears it was not saved.
             Ok(Next::Propose(p)) => {
-                let driver = &mut self.driver;
-                let staged = match &self.seen {
-                    Some(seen) => propose::stage(seen, &p, |at, out| driver.proposed(at, out)),
+                let begun = match &self.seen {
+                    Some(seen) => propose::Staging::begin(seen, &p),
                     None => Err(t!("propose.gone")),
                 };
-                match staged {
-                    Ok(s) => {
-                        let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
-                        let ask = t!("propose.ask", "who" => who, "summary" => p.summary);
-                        // The right side: the new file, or file 0 as it would be (✎).
-                        let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
-                        let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
-                        self.proposal = Some((s, Box::new(cmp)));
+                match begun {
+                    Ok(st) => {
+                        self.staging = Some((st, p.summary));
+                        self.stage_on();
                     }
-                    Err(why) => {
-                        self.said = Some(why);
-                        let r = self.driver.decided(false, now());
-                        self.answered(r);
-                    }
+                    Err(why) => self.stage_refused(why),
                 }
             }
             Ok(Next::PickFile(prompt)) if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: self.pick_from.clone() }),
@@ -772,6 +783,56 @@ impl Viewer {
             Err(Error::Stale) => self.refresh(),
             Err(e) => self.failed(e),
         }
+    }
+
+    /// The session hears the change was not saved, and the user why.
+    fn stage_refused(&mut self, why: String) {
+        self.staging = None;
+        self.said = Some(why);
+        let r = self.driver.decided(false, now());
+        self.answered(r);
+    }
+
+    /// Asks for the next chunk of the proposal, until one is out (the app draws meanwhile and
+    /// `poll` takes it) or all have come and Compare shows the change.
+    fn stage_on(&mut self) {
+        loop {
+            let Some((st, _)) = &mut self.staging else { return };
+            let Some(at) = st.next() else { return self.staged() };
+            match self.driver.proposed_start(at) {
+                Ok(Some(bytes)) => {
+                    if let Err(why) = st.feed(&bytes) {
+                        return self.stage_refused(why);
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => return self.stage_refused(e.to_string()),
+            }
+        }
+    }
+
+    /// Every chunk is in: the change shown with Compare until Save or Discard.
+    fn staged(&mut self) {
+        let Some((st, summary)) = self.staging.take() else { return };
+        match st.finish() {
+            Ok(s) => {
+                let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
+                let ask = t!("propose.ask", "who" => who, "summary" => summary);
+                // The right side: the new file, or file 0 as it would be (✎).
+                let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
+                let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
+                self.proposal = Some((s, Box::new(cmp)));
+            }
+            Err(why) => self.stage_refused(why),
+        }
+    }
+
+    /// Esc while the bytes come: what was kept aside goes, and the session hears no.
+    fn stage_left(&mut self) {
+        self.staging = None;
+        self.driver.proposed_stop();
+        let r = self.driver.decided(false, now());
+        self.answered(r);
     }
 
     fn failed(&mut self, e: Error) {
@@ -786,6 +847,17 @@ impl Viewer {
     pub fn poll(&mut self) {
         while let Some(r) = self.driver.late() {
             self.answered(r);
+        }
+        if self.staging.is_some()
+            && let Some(r) = self.driver.proposed_late()
+        {
+            match r {
+                Ok(bytes) => match self.staging.as_mut().map(|(st, _)| st.feed(&bytes)) {
+                    Some(Err(why)) => self.stage_refused(why),
+                    _ => self.stage_on(),
+                },
+                Err(e) => self.stage_refused(e.to_string()),
+            }
         }
         // The cursor rested a moment: the session hears where (its details follow).
         // A node not fetched yet is asked about again at the next poll, once drawn.
@@ -873,7 +945,7 @@ impl Viewer {
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
-        self.proposal.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+        self.proposal.is_some() || self.staging.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
     }
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
@@ -972,6 +1044,13 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        if self.staging.is_some() {
+            // Nothing else is sent to a session while it proposes; Esc leaves, Quit too.
+            if key.code == KeyCode::Esc || action == Some(Action::Quit) {
+                self.stage_left();
+            }
+            return if action == Some(Action::Quit) { Outcome::Close } else { Outcome::Stay };
+        }
         if let Some((_, cmp)) = &mut self.proposal {
             // Quit leaves the preview too, the change discarded.
             if action == Some(Action::Quit) {
@@ -1171,8 +1250,9 @@ impl Viewer {
 
     fn block_key(&mut self, key: Key) {
         let Some((view, p)) = self.focused() else { return };
-        // A tree's or table's cursor that moves is told to the session after a pause (#1358).
-        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. }) {
+        // A tree's, table's or text's cursor that moves is told to the session after a pause
+        // (#1358, #1452).
+        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. } | B::Text { .. }) {
             self.pointed = Some((p.id, now()));
         }
         let (id, rev) = (p.id, p.revision);
@@ -1467,13 +1547,17 @@ impl Viewer {
 
     /// A link: a web address asks first, with the whole address; anything else goes back.
     fn follow(&mut self, link: String) {
-        let web = link.starts_with("https://") || link.starts_with("http://");
-        if web {
-            // Shown as it opens: every byte that is not plain ASCII (letters of other scripts,
-            // marks that turn text round, spaces) percent-encoded, so nothing in it can hide.
-            let shown = link.bytes().map(|b| if b.is_ascii_graphic() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-            self.link = Some(shown);
-            self.link_fits = false;
+        if weblink::is_web(&link) {
+            // Shown as it opens, with its ASCII host first (`preview::weblink`); one that cannot
+            // be shown safely does not open, and says why.
+            match weblink::web_link(&link) {
+                Some(w) => {
+                    self.link = Some(w.href);
+                    self.link_host = w.host;
+                    self.link_fits = false;
+                }
+                None => self.said = Some(t!("preview.link_refused")),
+            }
         } else {
             self.send(Event::Follow(&link));
         }
@@ -1625,6 +1709,7 @@ impl Viewer {
             (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
             (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
             (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
+            (None, _) if self.staging.is_some() => t!("preview.staging", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, Some(s)) => s.clone(),
             (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),
@@ -1660,7 +1745,8 @@ impl Viewer {
             let text = t!("preview.open_link", "url" => url, "by" => self.plugin.clone().unwrap_or_else(|| self.title.clone()));
             let w = area.width.saturating_sub(4).min(100);
             let inner = w.saturating_sub(2) as usize;
-            let lines = crate::ui::wrap(&text, inner.max(1));
+            let mut lines = crate::ui::wrap(&self.link_host, inner.max(1));
+            lines.extend(crate::ui::wrap(&text, inner.max(1)));
             // Enter opens it only when every line of it was on screen, whole.
             self.link_fits = inner >= 20 && lines.len() + 2 <= usize::from(area.height) && lines.iter().all(|l| l.width() <= inner);
             let r = crate::ui::centered(area, w, (lines.len().min(1000) as u16).saturating_add(2));

@@ -15,7 +15,8 @@ bin="$venv/bin"
 [ -d "$venv/Scripts" ] && bin="$venv/Scripts"
 if [ "$("$bin/componentize-py" --version 2>/dev/null)" != "componentize-py $pin" ]; then
   py=$(command -v python3 || command -v python)
-  "$py" -m venv "$venv" >&2
+  # Made afresh: a folder left half there (a cache restored in part) would keep a broken pip.
+  "$py" -m venv --clear "$venv" >&2
   bin="$venv/bin"
   [ -d "$venv/Scripts" ] && bin="$venv/Scripts"
   "$bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes -r "$here/requirements.txt" >&2

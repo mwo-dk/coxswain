@@ -193,6 +193,9 @@ pub fn create_codec(codec: CodecType, _options: &CodecOptions) -> Result<Option<
         CodecType::ZSTD(level) => {
             #[cfg(any(feature = "zstd", test))]
             return Ok(Some(Box::new(ZSTDCodec::new(level))));
+            // coxswain: without the C zstd, ruzstd (pure Rust) reads and writes it.
+            #[cfg(not(any(feature = "zstd", test)))]
+            return Ok(Some(Box::new(ruzstd_codec::RuzstdCodec)));
             Err(ParquetError::General(
                 "Disabled feature at compile time: zstd".into(),
             ))
@@ -593,6 +596,43 @@ mod zstd_codec {
 }
 #[cfg(any(feature = "zstd", test))]
 pub use zstd_codec::*;
+
+/// coxswain: Zstandard by ruzstd, pure Rust, so a build for musl compiles no C for it.
+#[cfg(not(any(feature = "zstd", test)))]
+mod ruzstd_codec {
+    use crate::compression::Codec;
+    use crate::errors::{ParquetError, Result};
+    use std::io::Read;
+
+    pub struct RuzstdCodec;
+
+    impl Codec for RuzstdCodec {
+        fn decompress(
+            &mut self,
+            input_buf: &[u8],
+            output_buf: &mut Vec<u8>,
+            uncompress_size: Option<usize>,
+        ) -> Result<usize> {
+            let offset = output_buf.len();
+            if let Some(n) = uncompress_size {
+                output_buf.reserve(n);
+            }
+            // Every frame, as the C zstd reads a page of several.
+            let mut input = input_buf;
+            while !input.is_empty() {
+                ruzstd::decoding::StreamingDecoder::new(&mut input)
+                    .map_err(|e| ParquetError::External(Box::new(e)))?
+                    .read_to_end(output_buf)?;
+            }
+            Ok(output_buf.len() - offset)
+        }
+
+        fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
+            ruzstd::encoding::compress(input_buf, &mut *output_buf, ruzstd::encoding::CompressionLevel::Fastest);
+            Ok(())
+        }
+    }
+}
 
 /// Represents a valid zstd compression level.
 #[derive(Debug, Eq, PartialEq, Hash, Clone, Copy)]

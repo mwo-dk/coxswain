@@ -277,7 +277,7 @@ def check_unreleased(v: str, base: str | None) -> int:
 
 
 OWN_VERSION = re.compile(r"\b[Cc]oxswain[\w-]*[ /-]v?(\d+)\.(\d+)\.\d+\b")
-HISTORY = {"docs/changelog.md", "docs/whats-new-2.md"}
+HISTORY = {"docs/changelog.md", "docs/whats-new-2.md", "docs/whats-new-3.md"}
 
 
 def check_stale_versions(v: str) -> None:
@@ -335,10 +335,10 @@ NEEDS_HARDWARE = {
     "tui-zfs-snapshots.png": "FreeBSD with ZFS snapshots (the picture there shows the key bar before 12 Settings)",
     "freebsd-sidebar-be.png": "a FreeBSD desktop with a ZFS root, boot environments and jails",
     "macos-setup-builtin.png": "a Mac",
-    "images-update-notice.png": "podman or docker with a pulled image that has a newer build (the sandbox has neither)",
-    "images-update-notice-tui.png": "podman or docker with a pulled image that has a newer build (the sandbox has neither)",
-    "guide-images.png": "podman or docker found by the first-run guide (the sandbox has neither)",
-    "guide-images-tui.png": "podman or docker found by the first-run guide (the sandbox has neither)",
+    "images-update-notice.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
+    "images-update-notice-tui.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
+    "tui-chess-pictures.png": "a terminal that draws sixel pictures (foot): the screenshot sandbox draws text only",
+    "previews-container-pull.png": "not a machine: a first pull of the LaTeX image in progress, which podman-relay.py never lets through",
 }
 
 

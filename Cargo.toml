@@ -58,5 +58,8 @@ drag = { path = "vendor/drag" }
 # shortcut: patched parquet without chrono until apache/arrow-rs#12345 is released; then drop the patch.
 # vendor/parquet is parquet 60.2.0 with that pull request's src/record/api.rs (dates and timestamps
 # formatted by plain arithmetic) and chrono moved to its dev-dependencies, as upstream; its tests,
-# benches and examples are left out. It does not reach `cargo install coxswain` from crates.io.
+# benches and examples are left out; Zstandard pages are read with ruzstd (pure Rust), which the
+# desktop app's Parquet preview needs (`compression::ruzstd_codec`). It does not reach `cargo
+# install coxswain` from crates.io, whose terminal app then shows a Zstandard file's columns and
+# row count only.
 parquet = { path = "vendor/parquet" }

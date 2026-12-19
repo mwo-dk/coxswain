@@ -108,6 +108,8 @@ fn plain_name(name: &str) -> bool {
         // Control characters, and the invisible ones that turn or hide text.
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
         && !name.ends_with(['.', ' '])
+        // And what a file the user places may not be (a hidden name, CONIN$, COM¹).
+        && super::place::sane(name)
 }
 
 /// File 0's folder, where an edit's passing name is written: refused before fetching when the
@@ -271,11 +273,37 @@ fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
     o.open(path)
 }
 
+/// A proposal being staged a chunk at a time, so an app can draw between the chunks.
+pub struct Staging {
+    proposal: Proposal,
+    seen: Seen,
+    old: PathBuf,
+    new: PathBuf,
+    target: PathBuf,
+    dir: PathBuf,
+    len: u64,
+    at: u64,
+    out: Option<Out<std::io::BufWriter<std::fs::File>>>,
+    /// File 0 held open at the end of the range replaced: the bytes to skip, then to copy.
+    rest: Option<(std::fs::File, u64, u64)>,
+}
+
 /// Fetches the proposal's new bytes from `fetch` (the session's `proposed`, at most
 /// [`MAX_CHUNK`] a call) and writes the file as it would be after Save into a folder of this
 /// run's own, with file 0's other bytes around them for an append or a splice. Refused before
 /// anything is fetched when the change cannot be made here.
-pub fn stage(seen: &Seen, proposal: &Proposal, fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+pub fn stage(seen: &Seen, proposal: &Proposal, mut fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+    let mut st = Staging::begin(seen, proposal)?;
+    let mut buf = Vec::with_capacity(MAX_CHUNK);
+    while let Some(at) = st.next() {
+        buf.clear();
+        fetch(at, &mut buf).map_err(|e| e.to_string())?;
+        st.feed(&buf)?;
+    }
+    st.finish()
+}
+
+fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
     let (len, target) = match &proposal.change {
         Change::NewFile(name, len) => {
             if !plain_name(name) {
@@ -332,68 +360,106 @@ pub fn stage(seen: &Seen, proposal: &Proposal, fetch: impl FnMut(u64, &mut Vec<u
         Change::NewFile(..) => dir.join("none"),
         _ => seen.path.clone(),
     };
-    let written = (|| {
+    let started = (|| {
         if matches!(proposal.change, Change::NewFile(..)) {
             private_file(&old).map_err(|e| e.to_string())?;
         }
         let mut out = Out(std::io::BufWriter::new(private_file(&new).map_err(|e| e.to_string())?));
-        write_new(seen, &proposal.change, len, fetch, &mut out)?;
-        let f = out.0.into_inner().map_err(|e| e.error().to_string())?;
-        f.sync_all().map_err(|e| e.to_string())
+        let rest = write_before(seen, &proposal.change, &mut out)?;
+        Ok((out, rest))
     })();
-    match written {
-        Ok(()) => Ok(Staged { summary: proposal.summary.clone(), change: proposal.change.clone(), old, new, target, dir, seen: seen.clone() }),
+    match started {
+        Ok((out, rest)) => Ok(Staging { proposal: proposal.clone(), seen: seen.clone(), old, new, target, dir, len, at: 0, out: Some(out), rest }),
         Err(e) => Err(gone(e)),
     }
 }
 
-/// The new file into `out`: file 0's bytes before the change (read through its held folder, as
-/// seen), the `len` new bytes from `fetch`, file 0's bytes after it.
-fn write_new(seen: &Seen, change: &Change, len: u64, mut fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>, out: &mut impl Write) -> Result<(), String> {
-    let io = |e: std::io::Error| e.to_string();
+impl Staging {
+    /// The checks, the folder and file 0's bytes before the change.
+    pub fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
+        begin(seen, proposal)
+    }
+
+    /// The offset of the next chunk to fetch, or none when every byte has come.
+    pub fn next(&self) -> Option<u64> {
+        (self.at < self.len).then_some(self.at)
+    }
+
+    /// The chunk fetched at [`next`](Self::next). Each call gives a whole chunk (the last what is
+    /// left): less or more, and the session does not give what it proposed (nor ties the app up
+    /// a byte at a time).
+    pub fn feed(&mut self, chunk: &[u8]) -> Result<(), String> {
+        let want = (self.len - self.at).min(MAX_CHUNK as u64) as usize;
+        let r = if chunk.len() != want {
+            Err(no("propose.short"))
+        } else {
+            self.out.as_mut().map_or(Ok(()), |o| o.write_all(chunk).map_err(|e| e.to_string()))
+        };
+        self.at += chunk.len() as u64;
+        r.map_err(|e| self.gone(e))
+    }
+
+    /// File 0's bytes after the change, then the file synced and kept.
+    pub fn finish(mut self) -> Result<Staged, String> {
+        let done = (|| {
+            let mut out = self.out.take().ok_or_else(|| no("propose.short"))?;
+            if let Some((mut f, skip, rest)) = self.rest.take() {
+                let io = |e: std::io::Error| e.to_string();
+                std::io::copy(&mut (&mut f).take(skip), &mut std::io::sink()).map_err(io)?;
+                let n = std::io::copy(&mut f.take(rest), &mut out).map_err(io)?;
+                if n != rest {
+                    return Err(no("propose.changed"));
+                }
+            }
+            out.flush().map_err(|e| e.to_string())?;
+            let f = out.0.into_inner().map_err(|e| e.error().to_string())?;
+            f.sync_all().map_err(|e| e.to_string())
+        })();
+        match done {
+            Ok(()) => {
+                let dir = std::mem::take(&mut self.dir);
+                Ok(Staged { summary: self.proposal.summary.clone(), change: self.proposal.change.clone(), old: self.old.clone(), new: self.new.clone(), target: self.target.clone(), dir, seen: self.seen.clone() })
+            }
+            Err(e) => Err(self.gone(e)),
+        }
+    }
+
+    /// What was kept aside removed, `why` passed on.
+    fn gone(&mut self, why: String) -> String {
+        self.out = None;
+        self.rest = None;
+        let dir = std::mem::take(&mut self.dir);
+        if !dir.as_os_str().is_empty() {
+            crate::replace::release(&dir);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        why
+    }
+}
+
+/// A staging left (Esc, the preview closed) removes what it kept aside.
+impl Drop for Staging {
+    fn drop(&mut self) {
+        self.gone(String::new());
+    }
+}
+
+/// File 0's bytes before the change into `out`; for an append or a splice, file 0 held open at
+/// the end of the range replaced, with the bytes to skip and to copy after it.
+fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Option<(std::fs::File, u64, u64)>, String> {
     let keep = match change {
         Change::Append(_) => Some((seen.size(), seen.size())),
         Change::Splice(r, _) => Some((r.start, r.end)),
         Change::Whole(_) | Change::NewFile(..) => None,
     };
-    let mut old = match keep {
-        Some(_) => {
-            let s = changeable(seen)?;
-            let (f, _) = pinned::place(&seen.path).and_then(|p| p.open(s.id)).map_err(|_| no("propose.changed"))?;
-            Some(f)
-        }
-        None => None,
-    };
-    if let (Some((before, _)), Some(f)) = (keep, old.as_mut()) {
-        let n = std::io::copy(&mut f.take(before), out).map_err(io)?;
-        if n != before {
-            return Err(no("propose.changed"));
-        }
+    let Some((before, after)) = keep else { return Ok(None) };
+    let s = changeable(seen)?;
+    let (mut f, _) = pinned::place(&seen.path).and_then(|p| p.open(s.id)).map_err(|_| no("propose.changed"))?;
+    let n = std::io::copy(&mut (&mut f).take(before), out).map_err(|e| e.to_string())?;
+    if n != before {
+        return Err(no("propose.changed"));
     }
-    let mut buf = Vec::with_capacity(MAX_CHUNK);
-    let mut at = 0u64;
-    while at < len {
-        buf.clear();
-        fetch(at, &mut buf).map_err(|e| e.to_string())?;
-        // Each call gives a whole chunk (the last what is left): less or more, and the session
-        // does not give what it proposed (nor ties the app up a byte at a time).
-        let want = (len - at).min(MAX_CHUNK as u64) as usize;
-        if buf.len() != want {
-            return Err(no("propose.short"));
-        }
-        out.write_all(&buf).map_err(io)?;
-        at += buf.len() as u64;
-    }
-    if let (Some((before, after)), Some(mut f)) = (keep, old) {
-        // The rest of file 0, from the end of the range replaced.
-        std::io::copy(&mut (&mut f).take(after - before), &mut std::io::sink()).map_err(io)?;
-        let rest = seen.size() - after;
-        let n = std::io::copy(&mut f.take(rest), out).map_err(io)?;
-        if n != rest {
-            return Err(no("propose.changed"));
-        }
-    }
-    out.flush().map_err(io)
+    Ok(Some((f, after - before, seen.size() - after)))
 }
 
 /// What Save did: the line to say, the file written, and the record that undoes it.
@@ -517,6 +583,11 @@ impl Staged {
         let (mut f, opened) = place.open(now.id).map_err(|_| no("propose.changed"))?;
         if opened.size != seen.size || opened.modified != seen.modified {
             return Err(no("propose.changed"));
+        }
+        // An ACL or extended attributes a file written anew would lose: refused, as Replace does.
+        #[cfg(unix)]
+        if pinned::extra_permissions(&f) {
+            return Err(no("pinned.extra"));
         }
         let kept = (|| {
             let mut out = Out(std::io::BufWriter::new(private_file(&was)?));
