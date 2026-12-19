@@ -213,7 +213,7 @@ pub enum Step {
 pub enum Event<'e> {
     /// A click on, or Enter on, a thing.
     Pick(u32, Target),
-    /// The cursor rests on a thing of a tree or table, when the view asks ([`Head::follow`]).
+    /// The cursor rests on a thing of a tree, table or text, when the view asks ([`Head::follow`]).
     Point(u32, Target),
     /// A button by its id, with the line typed for a button with a prompt.
     Press(&'e str, Option<&'e str>),
