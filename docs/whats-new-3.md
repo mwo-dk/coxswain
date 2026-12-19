@@ -87,8 +87,8 @@ repository, as its page shows: [Python](plugins/first-plugin-python.md),
 
 ## Nord and one pane in the desktop app
 
-The desktop app's theme is Nord unless you chose one: if you used Coxswain before and never did, a
-notice says so once. A new install starts with one pane; the button at the right of the path bar, or
+The desktop app's theme is Nord unless you chose one: if you used Coxswain before 3.0 and never
+chose one, a notice says so once. A new install starts with one pane; the button at the right of the path bar, or
 **Ctrl+O**, shows a second. A theme you chose and a layout you saved are kept, and the terminal app
 is unchanged. See
 [Why did the desktop app change to Nord?](customise/themes.md#why-did-the-desktop-app-change-to-nord)
@@ -106,8 +106,8 @@ risks (was **n**), **z** zooms the sunburst out (was Backspace), and **Tab** rea
 
 #### Why does my plugin no longer load?
 
-No release loads plugins yet. In a build with `--features plugins`, it was built for 2.x: build it
-again with `coxswain-plugin` 3; see
+No release loads plugins yet, so a plugin loads only in a build made with `--features plugins`.
+There, a plugin built for 2.x is refused: build it again with `coxswain-plugin` 3; see
 [A first plugin in Rust](plugins/first-plugin-rust.md).
 
 #### How do I get Cyber back in the desktop app?

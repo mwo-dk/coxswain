@@ -29,8 +29,8 @@ difference in [Compare](../files/compare-files.md), and writes only when you cho
 
 A change is at most 64 MiB, or four times the file's size when that is more. Previews made of
 [blocks](blocks.md) use this way: Coxswain's own, bragd's games and
-[plugins](../plugins/README.md) whose manifest says they may propose changes (Settings → Plugins
-says *May propose changes to files* for such a plugin).
+in a build with them, [plugins](../plugins/README.md) whose manifest says they may propose changes
+(Settings → Plugins says *May propose changes to files* for such a plugin).
 
 ## Save or Discard
 

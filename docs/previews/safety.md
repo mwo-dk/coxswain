@@ -147,9 +147,8 @@ draw.io diagrams as it did before.
 
 **On macOS** WKWebView lets a page's `preconnect` and WebRTC connect past the policy, and Coxswain
 puts no proxy in front of it (that needs macOS 14). Netron and draw.io's viewer, Coxswain's own
-code that makes no such connection, keep their sealed views there; a plugin's page gets none on
-macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)). Closing the
-gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
+code that makes no such connection, keep their sealed views there; a plugin's page, in a build with
+plugins, gets none on macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)).
 
 **On Windows** WebView2 sends WebRTC's STUN requests over UDP, past the proxy that holds the rest
 of its traffic; neither the policy's `webrtc 'block'` nor Chromium's switch that keeps WebRTC to
