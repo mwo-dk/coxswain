@@ -488,7 +488,7 @@ fn event_to(e: Event<'_>) -> w::Event {
         Event::Follow(l) => w::Event::Follow(l.to_string()),
         Event::Picked(f) => w::Event::Picked(f),
         Event::Tick => w::Event::Tick,
-        Event::Message(m) => w::Event::Message(m.to_string()),
+        Event::Message(m) | Event::Heard(m) => w::Event::Message(m.to_string()),
     }
 }
 
@@ -865,10 +865,10 @@ impl Preview for Live {
         // a message the web frame's own script sends, are not. A tick costs at least a twentieth
         // of a call's fuel, so a busy view that answers cheaply still empties the store.
         let user = matches!(event, Event::Pick(..) | Event::Press(..) | Event::Choose(..) | Event::Answer(_) | Event::Step(..) | Event::Sort(..) | Event::Query(..) | Event::Follow(_) | Event::Picked(_));
-        if matches!(event, Event::Tick | Event::Message(_)) {
+        if matches!(event, Event::Tick | Event::Message(_) | Event::Heard(_)) {
             self.instance.floor();
         }
-        // A web view's user acts only through its frame's messages: those fill the store, at
+        // A web view's user acts only through its frame's messages (`Message`, while the pointer or focus is in it): those fill the store, at
         // most once a minute, so its own script cannot keep it running for nothing.
         let fill = user || (matches!(event, Event::Message(_)) && self.message_fill.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)));
         if fill && matches!(event, Event::Message(_)) {
