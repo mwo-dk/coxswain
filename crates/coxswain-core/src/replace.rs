@@ -232,7 +232,7 @@ fn read(node: &Node) -> Result<(Vec<u8>, pinned::Stat), String> {
 }
 
 /// No one may write it: its bits (or on Windows its read-only attribute) say so.
-pub(crate) fn read_only(s: &pinned::Stat) -> bool {
+fn read_only(s: &pinned::Stat) -> bool {
     if cfg!(windows) { s.mode & 1 != 0 } else { s.mode & 0o222 == 0 }
 }
 
@@ -659,10 +659,8 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, seen: &pinned::S
         if e.to_string() != t!("pinned.changed") {
             return Err(e);
         }
-        match same_content(p, &seen.id, &sum()?) {
-            Ok(now) if now.mode == seen.mode => p.rewrite_from(now.id, &mut from()?),
-            _ => Err(e),
-        }
+        let now = same_content(p, &seen.id, &sum()?)?;
+        if now.mode == seen.mode { p.rewrite_from(now.id, &mut from()?) } else { Err(e) }
     })
 }
 
@@ -673,7 +671,15 @@ pub(crate) fn open_same(p: &pinned::Place, file: &Id) -> std::io::Result<(std::f
         let now = p.stat()?;
         if now.id.same_file(file) { p.open(now.id) } else { Err(pinned::changed()) }
     };
-    open().or_else(|_| open())
+    open().or_else(|e| if e.to_string() == t!("pinned.changed") { open() } else { Err(e) })
+}
+
+/// The BLAKE3 of what `from` gives, by a stream: a file a preview's proposal changed may be
+/// larger than a replace's.
+pub(crate) fn sum_of(from: &mut dyn std::io::Read) -> std::io::Result<String> {
+    let mut h = blake3::Hasher::new();
+    std::io::copy(from, &mut h)?;
+    Ok(h.finalize().to_hex().to_string())
 }
 
 /// What the file at `p` is now, while it is still `file` (device and inode) with the content
@@ -685,10 +691,7 @@ fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinn
     if pinned::extra_permissions(&f) {
         return Err(pinned::changed());
     }
-    // Read whole, by a stream: a file a preview's proposal changed may be larger than a replace's.
-    let mut h = blake3::Hasher::new();
-    std::io::copy(&mut f, &mut h)?;
-    if h.finalize().to_hex().as_str() != sum {
+    if sum_of(&mut f)? != sum {
         return Err(pinned::changed());
     }
     Ok(now)
@@ -909,8 +912,9 @@ pub(crate) mod tests {
         assert!(same_content(&p, &was, &hash(b"x")).is_err());
     }
 
-    /// A write planned just before the ctime moved by itself is still made, from the start of
-    /// its source; a file written since, its size and times put back, or made read-only is not.
+    /// A write planned just before the ctime moved by itself is still made, and undone from the
+    /// start of the kept copy, wherever that was read to; a file written since, its size and
+    /// times put back, or made read-only is not.
     #[cfg(unix)]
     #[test]
     fn a_file_whose_ctime_alone_moved_is_rewritten_but_not_one_changed() {
@@ -923,7 +927,14 @@ pub(crate) mod tests {
         let seen = p.stat().unwrap();
         ctime_moves(&a);
         assert!(p.rewrite(seen.id, b"lost").is_err());
-        write(&seen, b"x").unwrap();
+        let file = write(&seen, b"new").unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        let kept = d.join("kept");
+        std::fs::write(&kept, "x").unwrap();
+        let mut kept = std::fs::File::open(&kept).unwrap();
+        std::io::copy(&mut kept, &mut std::io::sink()).unwrap();
+        write_back(&a, &kept, Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) }, false).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
         let seen = p.stat().unwrap();
         let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
         std::fs::write(&a, "y").unwrap();

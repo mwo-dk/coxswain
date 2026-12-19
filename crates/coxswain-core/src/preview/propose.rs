@@ -43,6 +43,8 @@ pub struct Seen {
     /// The archive file 0 is inside (a path through it, or a copy taken out to show it): then
     /// it is never changed, and a new file goes where the user says (`place`).
     archived: Option<place::Archived>,
+    /// The content (BLAKE3) of a file this session's own Save wrote.
+    sum: Option<String>,
 }
 
 impl Seen {
@@ -54,7 +56,7 @@ impl Seen {
         // Its archive gone, or a copy in the cache whose archive is not known: nothing can be
         // proposed, rather than a new file in the cache beside the copy.
         let archived = place::archived(&path).ok()?;
-        Some(Seen { path, stat, archived })
+        Some(Seen { path, stat, archived, sum: None })
     }
 
     /// The archive file 0 is inside, if it is.
@@ -71,10 +73,28 @@ impl Seen {
     }
 
     /// Whether `now` is still the file the session read: same file, size and time of last write,
-    /// and not made read-only since. Not the same ctime, which FreeBSD's UFS moves by itself up
-    /// to seconds after a save.
+    /// and not made read-only since.
     fn still(&self, now: &pinned::Stat) -> bool {
-        self.stat.is_some_and(|s| now.id.same_file(&s.id) && (now.size, now.modified) == (s.size, s.modified)) && now.kind == Entry::File && !crate::replace::read_only(now)
+        self.stat.is_some_and(|s| now.id.same_file(&s.id) && (now.size, now.modified) == (s.size, s.modified)) && now.kind == Entry::File && !read_only(now)
+    }
+
+    /// File 0 opened to read, while it is as the session read it. Its ctime may have moved by
+    /// itself (FreeBSD's UFS does that up to seconds after a file is renamed into its name): a
+    /// file Save wrote is then read whole and compared. Of any other file the content was not
+    /// kept, so it is taken on FreeBSD alone, with the owner, group, bits and flags it had.
+    fn open(&self, s: &pinned::Stat) -> std::io::Result<std::fs::File> {
+        let (mut f, now) = crate::replace::open_same(&pinned::place(&self.path)?, &s.id)?;
+        let same = self.still(&now)
+            && (now.id == s.id
+                || match &self.sum {
+                    Some(sum) => {
+                        let same = crate::replace::sum_of(&mut f)? == *sum;
+                        std::io::Seek::rewind(&mut f)?;
+                        same
+                    }
+                    None => cfg!(target_os = "freebsd") && (now.mode, now.uid, now.gid, now.nlink, now.flags) == (s.mode, s.uid, s.gid, s.nlink, s.flags),
+                });
+        if same { Ok(f) } else { Err(pinned::changed()) }
     }
 }
 
@@ -125,6 +145,11 @@ fn folder_writable(seen: &Seen) -> Result<(), String> {
     if may_write_in(seen.path.parent().unwrap_or(Path::new("."))) { Ok(()) } else { Err(no("propose.no_write")) }
 }
 
+/// Whether its owner may not write it.
+fn read_only(s: &pinned::Stat) -> bool {
+    if cfg!(windows) { s.mode & 1 != 0 } else { s.mode & 0o200 == 0 }
+}
+
 /// Whether file 0 may be changed in place: a plain file of the user's, not read-only, with no
 /// second name and nothing a file written anew would lose.
 fn changeable(seen: &Seen) -> Result<pinned::Stat, String> {
@@ -147,7 +172,7 @@ fn changeable(seen: &Seen) -> Result<pinned::Stat, String> {
         if s.uid != unsafe { libc::geteuid() } {
             return Err(no("pinned.not_yours"));
         }
-        if s.mode & 0o200 == 0 {
+        if read_only(&s) {
             return Err(no("replace.read_only"));
         }
         if s.mode & 0o6000 != 0 {
@@ -158,7 +183,7 @@ fn changeable(seen: &Seen) -> Result<pinned::Stat, String> {
         }
     }
     #[cfg(windows)]
-    if s.mode & 1 != 0 {
+    if read_only(&s) {
         return Err(no("replace.read_only"));
     }
     Ok(s)
@@ -461,10 +486,7 @@ fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Op
     };
     let Some((before, after)) = keep else { return Ok(None) };
     let s = changeable(seen)?;
-    let (mut f, now) = pinned::place(&seen.path).and_then(|p| crate::replace::open_same(&p, &s.id)).map_err(|_| no("propose.changed"))?;
-    if !seen.still(&now) {
-        return Err(no("propose.changed"));
-    }
+    let mut f = seen.open(&s).map_err(|_| no("propose.changed"))?;
     let n = std::io::copy(&mut (&mut f).take(before), out).map_err(|e| e.to_string())?;
     if n != before {
         return Err(no("propose.changed"));
@@ -607,11 +629,7 @@ impl Staged {
         }
         // Everything that can fail is done before the rename: after it, nothing may say "failed"
         // and take Undo's copy away.
-        let hash = |p: &Path| {
-            let mut h = blake3::Hasher::new();
-            std::io::copy(&mut std::fs::File::open(p)?, &mut h)?;
-            Ok::<_, std::io::Error>(h.finalize().to_hex().to_string())
-        };
+        let hash = |p: &Path| crate::replace::sum_of(&mut std::fs::File::open(p)?);
         let sum = match hash(&self.new) {
             Ok(s) => s,
             Err(e) => {
@@ -627,14 +645,14 @@ impl Staged {
                 return Err(if e.to_string() == t!("pinned.changed") { no("propose.changed") } else { io(e) });
             }
         };
-        let pin = pinned::Pin { dir: place.dir_id(), file: id, sum: Some(sum) };
+        let pin = pinned::Pin { dir: place.dir_id(), file: id, sum: Some(sum.clone()) };
         // What the session reads from now on: the file written, as written; another file there
         // already (written over in this instant) leaves none, so the next Save refuses.
-        let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None });
+        let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None, sum: Some(sum) });
         let mut record = Record::new(Kind::Edit);
         record.done_pinned(&was, &self.seen.path, pin);
         let said = t!("propose.saved", "name" => crate::meaning::printable(&self.seen.path.file_name().unwrap_or_default().to_string_lossy()));
-        Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None, archived: None })) })
+        Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None, archived: None, sum: None })) })
     }
 }
 

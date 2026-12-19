@@ -296,8 +296,8 @@ fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
 }
 
 /// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still
-/// staged and saved, and both undone. A file written since with the same size, or made
-/// read-only, is refused at either step.
+/// staged and saved, and both undone. A file made read-only since, or written with the same
+/// size, is refused at either step; one Save wrote also when its times were put back.
 #[cfg(unix)]
 #[test]
 fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
@@ -324,6 +324,17 @@ fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
     assert!(s.save().is_err());
     assert!(append(&seen).is_err());
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    ctime_moves(&p);
+    // A file Save did not write: only FreeBSD moves a ctime by itself.
+    assert_eq!(append(&seen).is_ok(), cfg!(target_os = "freebsd"));
+    let written = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap().seen.unwrap();
+    let modified = std::fs::metadata(&p).unwrap().modified().unwrap();
+    std::fs::write(&p, b"2wo").unwrap();
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(modified).unwrap();
+    ctime_moves(&p);
+    assert!(append(&written).is_err());
+    let seen = Seen::of(&Files::path(&p)).unwrap();
     let s = append(&seen).unwrap();
     std::fs::write(&p, b"1ne").unwrap();
     // Its time of last write another, however coarse the clock.
@@ -367,7 +378,12 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
         std::fs::write(left.join("new"), b"x").unwrap();
         std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
         stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
-        assert!(!left.exists());
+        // Another test's sweep may be the one removing it, and still at it.
+        let start = std::time::Instant::now();
+        while left.exists() {
+            assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)), "never swept");
+            std::thread::yield_now();
+        }
     }
 }
 
