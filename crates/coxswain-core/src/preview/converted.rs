@@ -821,6 +821,9 @@ impl Converted {
                 parts.push((out.block(TABLE, self.revision, Block::Table { columns, rows: Count::Exact(rows.len() as u64), sorted: None, query: None }), 80));
             }
             Shown::Book { cover, title, authors, chapter, text } => {
+                // The apps draw a container's children only from later blocks: each container
+                // is written before its children, and filled in after them.
+                let split = out.block(SPLIT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
                 let mut about = vec![];
                 if let Some(c) = cover {
                     about.push(self.picture(out, COVER, *c, "image/jpeg"));
@@ -837,7 +840,6 @@ impl Converted {
                 let end = out.pairs.len() as u32;
                 about.push(out.block(ABOUT, 0, Block::Fields { pairs: start..end, roles: 0..0 }));
                 about.push(Self::buttons(out, BUTTONS, &[(AppAction::ConvertEbook.id(), t!("action.convert_ebook"))]));
-                let split = out.block(SPLIT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
                 let c0 = out.children.len() as u32;
                 out.children.extend(&about);
                 let s0 = out.shares.len() as u32;
@@ -846,6 +848,7 @@ impl Converted {
                 out.blocks[split as usize].block = Block::Split { across: true, children: c0..out.children.len() as u32, shares: s0..out.shares.len() as u32 };
                 parts.push((split, 25));
                 // The first chapter drawn, and all the text.
+                let tabs = out.block(TABS, 0, Block::Tabs { labels: 0..0, children: 0..0, shown: 0 });
                 let lang = out.text("");
                 let ch = if chapter.is_empty() {
                     Self::note(out, CHAPTER, &[(t!("err.no_readable_chapter"), Role::Dim)])
@@ -860,7 +863,8 @@ impl Converted {
                 };
                 let at = out.children.len() as u32;
                 out.children.extend([ch, all]);
-                parts.push((out.block(TABS, 0, Block::Tabs { labels, children: at..at + 2, shown: 0 }), 75));
+                out.blocks[tabs as usize].block = Block::Tabs { labels, children: at..at + 2, shown: 0 };
+                parts.push((tabs, 75));
             }
             Shown::Text(lines) => {
                 let lang = out.text("");
@@ -1371,6 +1375,48 @@ mod tests {
         let lines = h.fetch(HTML, rev, Want::Lines(0..10), Instant::now(), |a| a.spans.iter().map(|s| (a.str(&s.text).to_string(), s.role)).collect::<Vec<_>>()).unwrap();
         assert!(lines.contains(&("Title".to_string(), Role::Heading)) && lines.iter().any(|(t, r)| t == "link" && *r == Role::Link), "{lines:?}");
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A book calibre made before (#1477): its cover, title, authors, Convert e-book and its
+    /// chapter, read from the cache, in both apps; each container before its children.
+    #[test]
+    #[cfg(feature = "ebooks")]
+    fn a_book_calibre_made_shows_from_the_cache_in_both_apps() {
+        let d = crate::fs::Scratch::named("converted-ebook");
+        let book = d.join("the-rocket-garden.fb2");
+        std::fs::write(&book, "<FictionBook/>").unwrap();
+        let words = "The rocket garden lay quiet before the launch window opened. ".repeat(12);
+        let chapter = format!("<html><body><h1>Launch window</h1><p>{words}</p></body></html>");
+        let engine = "container:podman";
+        let out = convert::cache_dir(&book, &book, "calibre", engine).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        crate::extract::tests::zip_file(
+            &out.join("out.epub"),
+            &[
+                ("mimetype", b"application/epub+zip"),
+                ("META-INF/container.xml", br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#),
+                ("content.opf", br#"<package><metadata><title>The Rocket Garden</title></metadata><manifest><item id="c1" href="c1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>"#),
+                ("c1.xhtml", chapter.as_bytes()),
+            ],
+        );
+        std::fs::write(out.join("meta.txt"), "Title               : The Rocket Garden\nAuthor(s)           : Ada Lovelace\n").unwrap();
+        std::fs::write(out.join("cover.jpg"), b"\xff\xd8\xff\xe0 a cover").unwrap();
+        for offer in [Offer::desktop("en-GB", 800, 600), Offer::terminal("en-GB", 80, 24)] {
+            let terminal = offer.app == App::Terminal;
+            let made = convert::convert(&PreviewConfig::default(), &book, "calibre", engine, true).unwrap().expect("read from the cache");
+            let mut h = Host::<Session>::open(Files::path(&book), "ebook", offer, Instant::now()).unwrap();
+            let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
+            c.state = c.shown(outcome(made, terminal));
+            let rev = c.revision;
+            let b = blocks(&mut h);
+            assert!(b.iter().any(|(id, b)| *id == COVER && matches!(b, Block::Picture { .. })), "{b:?}");
+            let fields = h.view(|a| a.pairs.iter().map(|(k, v)| (a.str(k).to_string(), a.str(v).to_string())).collect::<Vec<_>>()).unwrap();
+            assert!(fields.iter().any(|(_, v)| v == "The Rocket Garden") && fields.iter().any(|(_, v)| v == "Ada Lovelace"), "{fields:?}");
+            let ids: Vec<String> = h.view(|a| a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect()).unwrap();
+            assert!(ids.contains(&AppAction::ConvertEbook.id()), "{ids:?}");
+            let lines = h.fetch(CHAPTER, rev, Want::Lines(0..10), Instant::now(), |a| a.spans.iter().map(|s| a.str(&s.text).to_string()).collect::<String>()).unwrap();
+            assert!(lines.contains("rocket garden"), "{lines}");
+        }
     }
 
     #[test]
