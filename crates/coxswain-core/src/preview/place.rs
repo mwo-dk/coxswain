@@ -57,7 +57,7 @@ fn numbered(name: &str, n: u32) -> String {
 /// on any system none that Windows reads otherwise: a drive (`C:x`), a stream (`a:b`), a device
 /// (`CON`, `nul.txt`, `COM1`, `LPT¹`), or a name it strips (a trailing dot or space), so the file
 /// made is the one named.
-fn sane(name: &str) -> bool {
+pub(super) fn sane(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
     let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
     let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || port;

@@ -647,7 +647,7 @@
     "nomnoml": "copy",
     "notebook": "whole",
     "office": "copy",
-    "parquet": "whole",
+    "parquet": "copy",
     "pdf": "whole",
     "picture": "whole",
     "pikchr": "copy",

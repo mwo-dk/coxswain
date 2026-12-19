@@ -356,6 +356,8 @@ impl<P: Preview> Host<P> {
         if let Err(Error::Capped(why)) = &r {
             self.session = None;
             self.stop = Some(Stop::Capped(why.clone()));
+            // Nothing waits on a session that is gone: a reopened one starts afresh.
+            (self.waiting, self.proposing) = (false, false);
         }
         r
     }

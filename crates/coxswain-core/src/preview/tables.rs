@@ -337,11 +337,8 @@ fn separator(path: &Path, head: &[u8]) -> u8 {
 impl Tables {
     /// Whether this session shows a file of `kind` in `app`: the formats read here, their module
     /// on.
-    pub fn reads(kind: &str, path: &Path, app: super::App) -> bool {
-        // shortcut: the desktop app keeps its Parquet reader (hyparquet), which reads zstd, until
-        // the `parquet` crate here does; then Parquet moves to this session there too.
-        let desktop_parquet = app == super::App::Desktop && kind == "parquet";
-        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none() && !desktop_parquet
+    pub fn reads(kind: &str, path: &Path) -> bool {
+        Format::of(kind, path).is_some() && crate::modules::off_for(kind).is_none()
     }
 
     fn path(files: &Files) -> Result<PathBuf, Error> {
@@ -874,7 +871,8 @@ impl Tables {
         match &self.tables[t].order {
             // Sorted or filtered from rows counted so far: as many as there were.
             Some(o) if x.done && !x.cut => (Count::Exact(o.len() as u64), false),
-            Some(o) => (Count::AtLeast(o.len() as u64), false),
+            // Still counted: busy, so the apps tick and the sort or filter is done again.
+            Some(o) => (Count::AtLeast(o.len() as u64), !x.done),
             None if x.done && !x.cut => (Count::Exact(rows), false),
             None => (Count::AtLeast(rows), !x.done),
         }
@@ -1298,28 +1296,31 @@ mod tests {
     fn parquet_gives_rows_across_row_groups() {
         use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
         use parquet::file::writer::SerializedFileWriter;
-        let p = temp("a.parquet");
-        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
-        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::SNAPPY).build());
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-        for g in 0..3i64 {
-            let mut rg = w.next_row_group().unwrap();
-            let mut c = rg.next_column().unwrap().unwrap();
-            c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
-            c.close().unwrap();
-            let mut c = rg.next_column().unwrap().unwrap();
-            c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
-            c.close().unwrap();
-            rg.close().unwrap();
+        // Zstandard too: read with ruzstd, in the workspace's copy of parquet.
+        for compression in [parquet::basic::Compression::SNAPPY, parquet::basic::Compression::ZSTD(Default::default())] {
+            let p = temp("a.parquet");
+            let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
+            let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(compression).build());
+            let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
+            for g in 0..3i64 {
+                let mut rg = w.next_row_group().unwrap();
+                let mut c = rg.next_column().unwrap().unwrap();
+                c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
+                c.close().unwrap();
+                let mut c = rg.next_column().unwrap().unwrap();
+                c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
+                c.close().unwrap();
+                rg.close().unwrap();
+            }
+            w.close().unwrap();
+            let mut s = open(&p, "parquet");
+            let (names, tables) = labels(&mut s);
+            assert_eq!((names.len(), tables[0].1), (2, Count::Exact(6)), "the table and its schema");
+            assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
+            s.event(Event::Sort(1, 0, true)).unwrap();
+            assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
+            std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
         }
-        w.close().unwrap();
-        let mut s = open(&p, "parquet");
-        let (names, tables) = labels(&mut s);
-        assert_eq!((names.len(), tables[0].1), (2, Count::Exact(6)), "the table and its schema");
-        assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
-        s.event(Event::Sort(1, 0, true)).unwrap();
-        assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
-        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1388,16 +1389,16 @@ mod tests {
         assert_eq!(rows(&mut s, 1, 0..1), [["-9223372036854775808", "least"]], "the least rowid counted and read");
         assert_eq!(s.status, crate::t!("preview.sqlite_wal"), "said while the log is not checked in");
         drop(db);
-        // A file named .db that is no database is shown as before.
+        // A file named .db that is no database: its bytes.
         let p = temp("Thumbs.db");
         std::fs::write(&p, b"not a database at all").unwrap();
         let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
-        assert!(matches!(s, Session::Legacy(_)));
+        assert!(matches!(s, Session::Text(_)));
         // Coxswain's own search store keeps its own preview.
         let p = temp("search.db");
         rusqlite::Connection::open(&p).unwrap().execute_batch("CREATE TABLE files(a); CREATE TABLE text(a); CREATE TABLE chunks(a); CREATE TABLE meta(a); CREATE TABLE hashes(a); CREATE TABLE skipped(a); CREATE TABLE roots(a);").unwrap();
         let (s, _) = Session::open(Files::path(&p), "sqlite", &Offer::terminal("en-GB", 80, 24), None).unwrap();
-        assert!(matches!(s, Session::Legacy(_)), "the store");
+        assert!(matches!(s, Session::Text(_)), "the store");
         for p in ["inch.csv", "rowid.db", "Thumbs.db", "search.db"] {
             let _ = std::fs::remove_dir_all(temp(p).parent().unwrap());
         }

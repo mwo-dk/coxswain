@@ -153,19 +153,24 @@ on line 812*. Only errors written while following count, not the ones already th
   does not count. An empty filter shows every line again.
 - **A field's value:** type `name=value` (`user=ada`, `status=503`): only the lines whose field
   has that value, case aside. In the terminal app **Tab** finishes a field's name, and the line
-  under the text lists the fields. In the desktop app a click on a value in a column filters on
-  it.
+  under the text lists the fields. In the desktop app a click on a value in a column, or on a
+  `name=value` field after the columns, filters on it; **Enter** on a line chooses its first
+  value (underlined), **←** **→** another, and **Enter** again filters on it. **&** opens with
+  the filter now, to change.
 
 A filter keeps a line with the stack trace under it: a text found only in the trace keeps the
-whole entry. Filters run through the file on a thread as its lines are found. The title says
-*312 of 48210 lines* (*312 so far of …* until it has gone through all of them), and the view
-stays on the line it showed.
+whole entry. Filters run through the file on a thread as its lines are found. The title (the
+status line in the desktop app) says *312 of 48210 lines* (*312 so far of …* until it has gone
+through all of them), and the view stays on the line it showed: the line at the cursor in the
+desktop app, which comes back into view once the filter has reached it.
 
 ## What you see
 
-- **Desktop app:** the buttons above the lines, then the lines; the line under them says what
-  is on (*following · Warnings and errors · filter: timeout · traces folded*) or what the last
-  button did. With **Columns** on, the column names stay above the rows as you scroll. Line
+- **Desktop app:** the buttons above the lines, then the lines; a switch that is on has a dot
+  before its name (*● Follow*), and each button's tooltip says what it does. The line under
+  them names the format and the count, then what is on or what the last button did:
+  *JSON Lines · 312 of 48,210 lines · following · Warnings and errors · filter: timeout ·
+  traces folded*. With **Columns** on, the column names stay above the rows as you scroll. Line
   numbers are the file's, also when a filter leaves lines out; *at least …* under the lines says
   the count is still growing.
 - **Terminal app:** the title names the format (*JSON Lines*, *access log*, *syslog*), the

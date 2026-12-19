@@ -9,7 +9,6 @@ Coxswain uses one that is installed, or runs it in a [container](containers.md) 
 docker), so nothing has to be installed for a preview you only need now and then. Results are
 kept in a cache, so each file is made once.
 
-<!-- screenshot: gui-previews-tools.png: the same picture as on the Diagrams page, retaken with the Render with list (needs plantuml) -->
 ![Three previews: a PlantUML sequence diagram under the engine buttons "plantuml" (chosen) and "container" (greyed), a Graphviz graph and an AsciiDoc guide](../screenshots/gui-previews-tools.png)
 *The engines at the top of a tool preview: here the installed `plantuml` is used; the container cannot run, as there is no podman or docker.*
 

@@ -10,7 +10,6 @@ installed.
 (Search reads the same diagrams as sentences, one per arrow: see [Diagrams read as
 sentences](../search/diagrams.md).)
 
-<!-- screenshot: gui-previews-tools.png: sequence.puml with the Render with list (plantuml picked) above the SVG, pipeline.dot in the documents' viewer, guide.adoc with Build PDF, retaken on the preview blocks (needs plantuml) -->
 ![Three previews: a PlantUML sequence diagram with the engine buttons "plantuml" and "container" above it, a Graphviz pipeline graph with Rendered / Source, and an AsciiDoc guide](../screenshots/gui-previews-tools.png)
 *sequence.puml rendered by the installed `plantuml`, and pipeline.dot drawn by Graphviz in the app.*
 
@@ -84,8 +83,7 @@ sentences](../search/diagrams.md).)
   its own here: install podman or docker, and Kroki's image draws it.* with **Settings →
   Previews**.
 
-<!-- screenshot: previews-d2.png: launch.d2 with the Render with list (d2, podman kroki:latest) above the diagram, retaken on the preview blocks (needs d2 or Kroki's pulled image) -->
-![The desktop app in the Cyber theme: launch.d2 under the cursor in Documents, and the preview pane with the engine buttons d2 and podman kroki:latest (lit) above the D2 diagram Tank → Valve → Engine, its arrows labelled fuel and burn](../screenshots/previews-d2.png)
+![The desktop app in the Nord theme: launch.d2 under the cursor in Documents, and the preview pane with the engine buttons d2 and podman kroki:latest (lit) above the D2 diagram Tank → Valve → Engine, its arrows labelled fuel and burn](../screenshots/previews-d2.png)
 
 ## D2, ditaa, svgbob and the others
 
@@ -127,6 +125,8 @@ PlantUML and Kroki's kinds have them, as tools of [Previews made by tools](tools
   with kitty's or sixel pictures where the terminal shows them), with the source a **Tab** away.
 - **Mermaid and Graphviz:** their source, highlighted; drawing them needs the desktop app's
   web view.
+- **draw.io:** the diagram's XML (for a `.drawio.svg` or `.drawio.png`, the diagram kept inside
+  it), highlighted; drawing it needs the desktop app's web view.
 
 To draw one from the command line: `dot -Tpng graph.dot -o graph.png`,
 `plantuml seq.puml`, `mmdc -i chart.mmd` (Mermaid's CLI), `d2 launch.d2 launch.svg`.
