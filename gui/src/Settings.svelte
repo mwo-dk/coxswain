@@ -1473,6 +1473,7 @@
         <!-- ------------------------------------------------ Privacy and updates -->
         <h3>{t("settings.area.privacy")}</h3>
         {@render check("check_updates")}
+        {@render text("model_mirror", "https://")}
         <div class="opt">
           <span class="lab">{t("settings.privacy_out")}</span>
           <div class="keys">

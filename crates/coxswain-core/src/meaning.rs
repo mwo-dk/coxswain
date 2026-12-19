@@ -129,13 +129,59 @@ pub(crate) fn complete(dir: &std::path::Path, files: &[Pinned]) -> bool {
         .all(|f| std::fs::metadata(dir.join(f.name)).is_ok_and(|m| m.len() == f.len))
 }
 
-/// Download what is missing of `files` into `dir`, each checked against its SHA-256.
+/// Where models come from when nothing says otherwise.
+pub const HUB: &str = "https://huggingface.co";
+
+/// The address models are downloaded from: `mirror` (`[search] model_mirror`), else `env`
+/// (the `HF_ENDPOINT` variable, as Hugging Face's own tools read it), else the Hub.
+pub(crate) fn hub_of(mirror: &str, env: Option<&str>) -> String {
+    [mirror, env.unwrap_or_default()]
+        .into_iter()
+        .map(|v| v.trim().trim_end_matches('/'))
+        .find(|v| !v.is_empty())
+        .unwrap_or(HUB)
+        .to_string()
+}
+
+/// The address models are downloaded from now.
+pub fn hub() -> String {
+    hub_of(&crate::config::Config::load_search().model_mirror, std::env::var("HF_ENDPOINT").ok().as_deref())
+}
+
+/// The host the models come from with these search settings, as shown to the user (a login in
+/// the address is never shown).
+pub fn hub_host_of(cfg: &crate::config::SearchConfig) -> String {
+    let env = std::env::var("HF_ENDPOINT").ok();
+    crate::settings::host(&hub_of(&cfg.model_mirror, env.as_deref())).to_string()
+}
+
+/// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
+fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
+    let host = crate::settings::host(hub);
+    let key = if hub == HUB { "models.fetch_failed" } else { "models.fetch_failed_mirror" };
+    let place = format!("{} → {} → {}", t!("settings.title"), t!("settings.area.privacy"), t!("setting.model_mirror"));
+    io::Error::other(t!(key, "host" => host, "why" => why.to_string(), "where" => place))
+}
+
+/// Download what is missing of `files` into `dir`, each checked against its SHA-256. A file
+/// that is there already (placed by hand, or by an earlier download) of the right length is
+/// checked too, and taken only when its SHA-256 is the pinned one.
 pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
+    fetch_from(&hub(), dir, files, p)
+}
+
+/// `fetch` from the server at `hub`.
+fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     p.total.store(total(files), Ordering::Relaxed);
     p.done.store(0, Ordering::Relaxed);
+    if !hub.starts_with("https://") && !hub.starts_with("http://") {
+        return Err(io::Error::other(t!("models.mirror_bad", "url" => crate::settings::host(hub))));
+    }
+    // A redirect from an https server never goes to plain http.
     let agent = agent(|b| {
-        b.timeout_connect(Some(Duration::from_secs(20)))
+        b.https_only(hub.starts_with("https://"))
+            .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
     });
     for &Pinned {
@@ -148,15 +194,15 @@ pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io
     {
         let file = dir.join(name);
         if std::fs::metadata(&file).is_ok_and(|m| m.len() == len) {
+            let hex = sha_of(&file, &p.cancel)?;
+            if hex != sha {
+                return Err(io::Error::other(t!("models.file_wrong", "file" => file.display(), "sha" => hex)));
+            }
             p.done.fetch_add(len, Ordering::Relaxed);
             continue;
         }
-        let url = format!("https://huggingface.co/{repo}/resolve/{revision}/{name}");
-        let body = agent
-            .get(&url)
-            .call()
-            .map_err(|e| io::Error::other(format!("huggingface.co: {e}")))?
-            .into_body();
+        let url = format!("{hub}/{repo}/resolve/{revision}/{name}");
+        let body = agent.get(&url).call().map_err(|e| fetch_failed(hub, e))?.into_body();
         let mut reader = Cancellable::new(body.into_reader(), &p.cancel);
         let part = file.with_extension("part");
         let mut out = std::fs::File::create(&part)?;
@@ -196,6 +242,21 @@ pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io
         std::fs::rename(part, file)?;
     }
     Ok(())
+}
+
+/// The SHA-256 of a file, in hex.
+fn sha_of(file: &std::path::Path, cancel: &AtomicBool) -> io::Result<String> {
+    let (mut f, mut hash, mut buf) = (std::fs::File::open(file)?, Sha256::new(), vec![0u8; 1 << 20]);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
+        }
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            return Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect());
+        }
+        hash.update(&buf[..n]);
+    }
 }
 
 /// A download's body read on a thread of its own, so that Cancel is seen within a moment even
@@ -1989,6 +2050,96 @@ pub fn alike(a: &[u64], b: &[u64]) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
+    const TINY: Pinned = Pinned {
+        repo: "org/tiny",
+        revision: "rev1",
+        name: "tiny.bin",
+        sha: "94af034dc1d9b33a900fa5bc9734534820af20691fd7a1aab9f66c5a317a31c6",
+        len: 11,
+    };
+    use super::{Pinned, Progress};
+
+    /// A server on this machine that answers each request with `body`, and the paths asked.
+    fn serve(body: &'static [u8]) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut line = String::new();
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                r.read_line(&mut line).unwrap();
+                tx.send(line.split(' ').nth(1).unwrap_or_default().to_string()).ok();
+                while r.read_line(&mut line).is_ok_and(|n| n > 2) {}
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = c.write_all(body);
+            }
+        });
+        (url, rx)
+    }
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-mirror-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn the_mirror_comes_before_the_variable_before_the_hub() {
+        assert_eq!(super::hub_of("", None), super::HUB);
+        assert_eq!(super::hub_of("  ", Some("")), super::HUB);
+        assert_eq!(super::hub_of("", Some("https://proxy.example/hf/")), "https://proxy.example/hf");
+        assert_eq!(super::hub_of("https://mirror.example", Some("https://proxy.example")), "https://mirror.example");
+    }
+
+    #[test]
+    fn a_download_from_a_mirror_is_checked_and_a_wrong_one_is_refused() {
+        let (url, asked) = serve(b"tiny model\n");
+        let d = dir("ok");
+        super::fetch_from(&url, &d, &[TINY], &Progress::default()).unwrap();
+        assert_eq!(asked.recv().unwrap(), "/org/tiny/resolve/rev1/tiny.bin");
+        assert_eq!(std::fs::read(d.join("tiny.bin")).unwrap(), b"tiny model\n");
+        std::fs::remove_dir_all(&d).unwrap();
+        // The same length, other bytes: not the file, and nothing is kept.
+        let (url, _) = serve(b"other bytes");
+        let err = super::fetch_from(&url, &d, &[TINY], &Progress::default()).unwrap_err();
+        assert!(err.to_string().contains("not the file expected"), "{err}");
+        assert!(!d.join("tiny.bin").exists() && !d.join("tiny.part").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_file_placed_by_hand_is_taken_after_its_hash_is_checked() {
+        let d = dir("hand");
+        std::fs::create_dir_all(&d).unwrap();
+        // Nothing listens at this address: the file must not be asked for.
+        let nowhere = "http://127.0.0.1:1";
+        std::fs::write(d.join("tiny.bin"), b"tiny model\n").unwrap();
+        let p = Progress::default();
+        super::fetch_from(nowhere, &d, &[TINY], &p).unwrap();
+        assert_eq!(p.done.load(Ordering::Relaxed), 11);
+        std::fs::write(d.join("tiny.bin"), b"wrong bytes").unwrap();
+        let err = super::fetch_from(nowhere, &d, &[TINY], &Progress::default()).unwrap_err();
+        assert!(err.to_string().contains("tiny.bin"), "{err}");
+        assert_eq!(std::fs::read(d.join("tiny.bin")).unwrap(), b"wrong bytes", "a file of the user's is never deleted");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_failed_download_names_the_host_and_a_mirror() {
+        let d = dir("down");
+        let err = super::fetch_from("http://127.0.0.1:1", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("127.0.0.1:1") && err.contains("mirror"), "{err}");
+        let err = super::fetch_failed(super::HUB, "blocked").to_string();
+        assert!(err.contains("huggingface.co") && err.contains("HF_ENDPOINT"), "{err}");
+        let err = super::fetch_from("user:secret@mirror.example", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("mirror.example") && !err.contains("secret"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A line of one endless word is held at `CHARS` a word, not whole 120 times over, and
     /// gives the same text it gave before.
     #[test]

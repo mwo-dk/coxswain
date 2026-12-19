@@ -19,6 +19,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Archives, git history, branches and ZFS snapshots open like folders:** go in, look, copy out.
 - **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
 - **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
+- **Behind a firewall:** the built-in models download from a Hugging Face mirror when huggingface.co is blocked, and every file is checked against its SHA-256.
 
 ## Highlights
 
@@ -157,6 +158,10 @@ from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
    **F1** → *Full guide (English)* ([The full guide](docs/panels/full-guide.md)).
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
+
+## A model will not download
+
+If your network blocks huggingface.co, name a Hugging Face mirror in Settings → Privacy and updates → Model mirror (`model_mirror` in `config.toml`), or set the `HF_ENDPOINT` variable. Every file is still checked against its SHA-256 ([Where models come from](docs/search/models.md#where-models-come-from)).
 
 ## Documentation
 

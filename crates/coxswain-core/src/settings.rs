@@ -337,6 +337,7 @@ pub const OPTIONS: &[Opt] = &[
     opt("viewer", &["viewer"], Behaviour, &[]),
     opt("terminal", &["terminal"], Behaviour, &[]),
     opt("check_updates", &["check_updates"], Privacy, &[Network]),
+    opt("model_mirror", &["search", "model_mirror"], Privacy, &[Network]),
 ];
 
 /// The option called `name`.
@@ -388,7 +389,7 @@ pub const GROUPS: &[Group] = &[
     group(Behaviour, "panels", Some("settings.group.panels"), &["show_hidden", "confirm_delete", "right_click", "typing", "hints", "folder_sizes", "disk_images", "repos_order"]),
     group(Behaviour, "git", Some("settings.group.git"), &["git_last_commit", "git_tool", "git_prefer_git"]),
     group(Behaviour, "programs", Some("settings.group.programs"), &["editor", "viewer", "terminal"]),
-    group(Privacy, "updates", None, &["check_updates"]),
+    group(Privacy, "updates", None, &["check_updates", "model_mirror"]),
 ];
 
 /// The groups of `area`, in order.
@@ -1264,7 +1265,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     let url = server_url(s);
     if s.meaning && s.meaning_engine == "builtin" && !crate::meaning::installed() {
-        v.push(out("settings.out.model", "huggingface.co", false));
+        v.push(out("settings.out.model", &crate::meaning::hub_host_of(s), false));
     }
     if s.meaning && s.meaning_engine != "builtin" {
         let to = leaves_to(s, "meaning_url");
@@ -1273,7 +1274,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     let code = leaves_to(s, "ask_code_model");
     match crate::chat::of(&s.ask_model) {
         Some(m) if !m.installed() => {
-            v.push(out("settings.out.chat_model", "huggingface.co", false));
+            v.push(out("settings.out.chat_model", &crate::meaning::hub_host_of(s), false));
             if let Some(h) = &code {
                 v.push(out("settings.out.ask", h, false))
             }
@@ -1301,7 +1302,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         ));
     }
     if s.whisper && s.text {
-        v.push(out("settings.out.whisper", "huggingface.co", false));
+        v.push(out("settings.out.whisper", &crate::meaning::hub_host_of(s), false));
         if let Ok(crate::transcribe::Engine::Container { image, .. }) = crate::transcribe::engine(cfg) {
             v.push(out("settings.out.whisper_image", registry(&image), false));
         }

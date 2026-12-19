@@ -510,7 +510,7 @@
  "feature.models.a1": "Dans le dossier models du dossier de cache (coxswain --paths l’affiche). Réglages → Trouver des fichiers → Modèles intégrés les liste chacun avec son dossier et Afficher dans le panneau; l’app de terminal a aussi coxswain --models.",
  "feature.models.q1": "Où sont gardés les modèles intégrés?",
  "feature.models.q2": "Comment libérer la place sur le disque?",
- "feature.models.q3": "Que se passe-t-il si je supprime le modèle utilisé?",
+ "feature.models.q3": "huggingface.co est bloqué sur mon réseau. Puis-je quand même obtenir les modèles?",
  "feature.modules.a2": "Non. Les modules décident de ce que les applications affichent; la recherche lit toujours les mots de ces fichiers quand la lecture des mots est activée.",
  "feature.modules.a3": "Non. Quelques-uns peuvent télécharger une image de conteneur pour dessiner un fichier quand son programme n’est pas installé et que les conteneurs sont activés; Réglages les marque du badge téléchargements.",
  "feature.modules.q1": "Pourquoi un PDF ou une partie s’affiche-t-il maintenant en texte?",
