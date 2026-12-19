@@ -9,7 +9,6 @@ follows and takes the quick view's place. Older and other Office formats (`.doc`
 StarOffice, AbiWord, ClarisWorks) and Windows clip art (`.wmf`, `.emf`) are shown as the PDF
 LibreOffice makes of them.
 
-<!-- screenshot: previews-office.png: flight7-review.pptx: the Render with list (soffice) above LibreOffice's PDF, retaken on the preview blocks (needs LibreOffice) -->
 ![The desktop app with flight7-review.pptx under the cursor: the engine buttons soffice and container, and the slides as soffice drew them, Flight 7 review, Findings and Next steps, in a PDF viewer](../screenshots/previews-office.png)
 
 ## Contents

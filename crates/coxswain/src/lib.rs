@@ -2428,8 +2428,7 @@ impl App {
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
         match Host::<Session>::open_at(Files::path(path), any, offer, Some(state), std::time::Instant::now()) {
-            Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(path.to_path_buf(), any),
-            Ok(h) => self.host_blocks(h, path),
+            Ok(h) => self.session_view(h, path.to_path_buf(), any),
             Err(e) => self.status = Some(e.to_string()),
         }
     }
@@ -2448,7 +2447,7 @@ impl App {
 
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
-    /// from the one door when a file's session is no longer the `Legacy` arm.
+    /// from the one door.
     /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
     pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
         let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help)).with_boards(&self.cfg, &self.theme);
@@ -2771,7 +2770,7 @@ impl App {
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return false };
         let ends = |xs: &[&str]| xs.iter().any(|x| name.ends_with(x));
         #[allow(unused_mut)]
-        let mut kind = None;
+        let mut kind: Option<&str> = None;
         #[cfg(feature = "provenance")]
         if coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head)) {
             kind = Some("provenance");
@@ -2782,11 +2781,11 @@ impl App {
         }
         #[cfg(not(any(feature = "bom", feature = "provenance")))]
         let _ = (ends, head);
-        let Some(kind) = kind else { return false };
+        let Some(kind) = kind.filter(|k| coxswain_core::modules::off_for(k).is_none()) else { return false };
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into()).beside(Some(self.panels[self.active ^ 1].dir.clone()));
         match Host::<Session>::open(Files::path(path), kind, offer, std::time::Instant::now()) {
-            Ok(host) if !matches!(host.session(), Some(Session::Legacy(_))) => {
+            Ok(host) if !matches!(host.session(), Some(Session::Text(_))) => {
                 self.open_preview(host, path);
                 true
             }
@@ -2798,27 +2797,40 @@ impl App {
         }
     }
 
-    /// The one door (#1325): core opens the file's preview session by its kind; the Legacy arm
-    /// is drawn by today's viewers, any other in blocks. A file its preview cannot read is said
-    /// on the status line and shown as it is.
+    /// The one door (#1325): core opens the file's preview session by its kind, and the
+    /// session is drawn. A file its preview cannot read is said on the status line and shown as
+    /// it is.
     fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
-        // A recording with its transcript: the transcript, as text, as before the blocks.
-        if coxswain_core::transcribe::is_speech(&e) && self.index.transcript(&e).is_some_and(|t| !t.text.is_empty()) {
-            return self.legacy_view(e, any);
+        // A recording with its transcript: the transcript, as text.
+        if coxswain_core::transcribe::is_speech(&e)
+            && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
+        {
+            match coxswain_core::transcribe::text_copy(&e, &tr) {
+                Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
+                Err(err) => self.status = Some(err),
+            }
         }
         match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
-            Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
-            // Text, logs and bytes: the built-in viewer draws the session.
-            Ok(host) if matches!(host.session(), Some(Session::Text(_))) => {
-                if let Some(Session::Text(t)) = host.into_session() {
-                    self.text_view(e, t)
-                }
-            }
-            Ok(host) => self.open_preview(host, &e),
+            Ok(host) => self.session_view(host, e, any),
             Err(err) => {
                 self.status = Some(err.to_string());
                 self.view_or_edit(Action::View, &e);
             }
+        }
+    }
+
+    /// A session of the one door drawn: text, logs and bytes by the built-in viewer (a file of a
+    /// module that is off among them, which says once which module would show it), any other
+    /// in blocks.
+    fn session_view(&mut self, host: Host<Session>, e: PathBuf, any: &str) {
+        if !matches!(host.session(), Some(Session::Text(_))) {
+            return self.open_preview(host, &e);
+        }
+        if let Some(Session::Text(t)) = host.into_session() {
+            self.text_view(e, t);
+        }
+        if let Some(m) = coxswain_core::modules::off_for(any) {
+            self.module_off(m);
         }
     }
 
@@ -4066,32 +4078,6 @@ impl App {
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
         self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
-    }
-
-    /// F3 on a file whose preview is not on the contract yet (`Session::Legacy`): today's
-    /// chain of viewers by its kind (`viewers::detect_any`). Each part of #1325 takes its kinds
-    /// out of it as it gives them an arm of their own.
-    fn legacy_view(&mut self, e: PathBuf, any: &str) {
-        // Its module off (`[modules] off`): shown as text or hex, and the first time,
-        // which module would show it.
-        let kind = any;
-        if let Some(m) = coxswain_core::modules::off_for(any) {
-            self.view_or_edit(Action::View, &e);
-            return self.module_off(m);
-        }
-        // A recording with its transcript: the transcript, as text.
-        if coxswain_core::transcribe::is_speech(&e)
-            && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
-        {
-            match coxswain_core::transcribe::text_copy(&e, &tr) {
-                Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
-                Err(err) => self.status = Some(err),
-            }
-        }
-        if matches!(kind, "chess" | "go") {
-            return self.chess(&e, None);
-        }
-        self.view_or_edit(Action::View, &e);
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).

@@ -766,11 +766,18 @@ fn a_view_of_aliased_ranges_is_copied_out_within_its_budget() {
 #[test]
 fn a_long_or_foreign_address_is_opened_only_as_shown_whole() {
     let mut v = viewer("mime", Files::default());
-    // Letters that are not ASCII, and a mark that turns text round: percent-encoded.
-    v.follow("https://exa\u{202e}mple.org/\u{f8}".into());
-    assert_eq!(v.link.as_deref(), Some("https://exa%E2%80%AEmple.org/%C3%B8"));
-    screen(&mut v, 80, 24);
-    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://exa%E2%80%AEmple.org/%C3%B8".into()));
+    // Letters that are not ASCII in the path: percent-encoded; the host shown on its own line.
+    v.follow("HTTPS://Example.org/\u{f8}".into());
+    assert_eq!(v.link.as_deref(), Some("https://example.org/%C3%B8"));
+    let shown = screen(&mut v, 80, 24);
+    assert!(shown.contains("example.org\n") || shown.lines().any(|l| l.contains("example.org") && !l.contains("https")), "{shown}");
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://example.org/%C3%B8".into()));
+    // A host that hides where it goes is refused, and the status line says so.
+    for l in ["https://bank.example@evil.example/", "https://exa\u{202e}mple.org/"] {
+        v.said = None;
+        v.follow(l.into());
+        assert!(v.link.is_none() && v.said.is_some(), "{l}");
+    }
     // An address longer than the screen shows: Enter does not open it.
     v.follow(format!("https://example.org/{}", "a".repeat(2000)));
     screen(&mut v, 80, 24);
@@ -1118,6 +1125,9 @@ impl Driver for Slow {
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
         Driver::proposed(&mut self.host, offset, out)
     }
+    fn proposed_start(&mut self, offset: u64) -> Result<Option<Vec<u8>>, Error> {
+        Driver::proposed_start(&mut self.host, offset)
+    }
     fn files(&self) -> Files {
         Driver::files(&self.host)
     }
@@ -1286,6 +1296,23 @@ fn a_proposal_comes_through_the_sessions_thread() {
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
     settle(&mut v);
     assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn esc_leaves_a_proposal_while_its_bytes_come() {
+    let d = scratch("propose-esc");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "a.txt".into(), None);
+    v.send(Event::Press("edit", None));
+    // Staged yet or not, Esc leaves it, and nothing is written.
+    v.key(key(KeyCode::Esc), None);
+    settle(&mut v);
+    assert!(!v.modal());
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
     let _ = std::fs::remove_dir_all(d);
 }
 
