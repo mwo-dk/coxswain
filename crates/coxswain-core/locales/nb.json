@@ -5545,7 +5545,7 @@
  "preview.key.move": "Flytt i blokken: rader, ruter, trinn, sider",
  "preview.key.page": "En skjerm opp eller ned",
  "preview.key.ends": "Til den første eller den siste",
- "preview.key.pick": "Velg, eller trykk på knappen",
+ "preview.key.pick": "Velg, åpne linjens lenke, eller trykk på knappen",
  "preview.key.span": "Velg en del av linjen; ← → bytter, Enter velger den",
  "preview.key.sort": "Sorter etter neste kolonne",
  "preview.key.filter": "Filtrer radene",
