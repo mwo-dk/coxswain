@@ -1,5 +1,5 @@
-"""The contract's limits, as Coxswain checks them: a copy of coxswain-core's
-`src/plugins/limits.rs`, which tests/test_sdk.py holds to it."""
+"""The contract's limits, as Coxswain checks them: made by genlimits.py from coxswain-core's
+`src/plugins/limits.rs`; do not edit."""
 
 KIB = 1024
 MIB = 1024 * KIB
@@ -35,6 +35,8 @@ MAX_GRID_SIDE = 64
 MAX_SYMBOL = 32
 # A grid's arrows.
 MAX_ARROWS = 64
+# The deepest containers (tabs and splits) nest, as the apps draw them.
+MAX_DEPTH = 16
 # A split's children.
 MAX_SPLIT = 8
 # File ranges a web view is served.

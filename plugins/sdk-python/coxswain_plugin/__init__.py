@@ -40,7 +40,7 @@ from wit.imports.coxswain.preview_v0_2.types import (
 
 from . import limits
 from .limits import (
-    MAX_CHUNK, MAX_ERROR, MAX_LINK, MAX_LIST, MAX_MESSAGE, MAX_NAME, MAX_READ, MAX_SPAN, MAX_SPLIT, MAX_STATE, MAX_TITLE,
+    MAX_CHUNK, MAX_DEPTH, MAX_ERROR, MAX_LINK, MAX_LIST, MAX_MESSAGE, MAX_NAME, MAX_READ, MAX_SPAN, MAX_SPLIT, MAX_STATE, MAX_TITLE,
     MAX_TREE_COLUMNS,
 )
 
@@ -384,6 +384,7 @@ class ViewBuilder:
 
     def __init__(self, title: str):
         self.view = View(clip(title, MAX_TITLE), [], None, False, None, "", b"")
+        self._depth = {}
 
     def block(self, id: int, revision: int, block: Block) -> int:
         """Adds a block with its id (unique in the session) and revision; its index."""
@@ -393,19 +394,24 @@ class ViewBuilder:
     def child(self, parent: int, label: str, id: int, revision: int, block: Block) -> Optional[int]:
         """Adds a block under the container at `parent` (a split, which then shares its space
         evenly, at most 8 parts; or tabs, with the tab's `label`, at most 256); its index. None,
-        adding nothing, when `parent` is no container or is full: a block that is no container's
-        child breaks the view."""
+        adding nothing, when `parent` is no container or is full, or the containers would nest more
+        than 16 deep: a block that is no container's child breaks the view."""
         p = self.view.blocks[parent].block if 0 <= parent < len(self.view.blocks) else None
+        depth = self._depth.get(parent, 0) + 1
+        if depth > MAX_DEPTH:
+            return None
         if isinstance(p, Block_Split) and len(p.value.children) < MAX_SPLIT:
             at = self.block(id, revision, block)
             p.value.children.append(at)
             n = len(p.value.children)
             p.value.shares = bytes(100 // n + (i < 100 % n) for i in range(n))
+            self._depth[at] = depth
             return at
         if isinstance(p, Block_Tabs) and len(p.value.children) < MAX_LIST:
             at = self.block(id, revision, block)
             p.value.children.append(at)
             p.value.labels.append(clip(label, MAX_NAME))
+            self._depth[at] = depth
             return at
         return None
 

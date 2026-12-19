@@ -51,10 +51,13 @@ func Plain(text string) Line { return Line(cm.ToList([]Span{NewSpan(text, RolePl
 
 // Note is a short text, its lines as written, in all at most 64 KiB and 256 lines.
 func Note(text string) Block {
-	lines := strings.Split(strings.TrimSuffix(Clip(text, MaxSpan), "\n"), "\n")
-	out := make([]Line, 0, len(lines))
-	for _, l := range most(lines, MaxList) {
-		out = append(out, Plain(l))
+	// The one rule of every SDK: split at "\n", one trailing empty line dropped, one trailing
+	// "\r" per line cut; no text, no lines.
+	out := []Line{}
+	if s := Clip(text, MaxSpan); s != "" {
+		for _, l := range most(strings.Split(strings.TrimSuffix(s, "\n"), "\n"), MaxList) {
+			out = append(out, Plain(strings.TrimSuffix(l, "\r")))
+		}
 	}
 	return types.BlockNote(cm.ToList(out))
 }
@@ -137,6 +140,7 @@ func Tabs() Block { return types.BlockTabs(types.TabsBlock{}) }
 type ViewBuilder struct {
 	view   View
 	blocks []Placed
+	depth  map[uint32]int
 }
 
 // NewViewBuilder starts a view with a title, cut to 256 bytes.
@@ -158,6 +162,10 @@ func (b *ViewBuilder) Child(parent uint32, label string, id, revision uint32, bl
 	if int(parent) >= len(b.blocks) {
 		return 0, false
 	}
+	depth := b.depth[parent] + 1
+	if depth > MaxDepth {
+		return 0, false
+	}
 	p := &b.blocks[parent].Block
 	at := uint32(len(b.blocks))
 	if s := p.Split(); s != nil && s.Children.Len() < MaxSplit {
@@ -177,7 +185,12 @@ func (b *ViewBuilder) Child(parent uint32, label string, id, revision uint32, bl
 	} else {
 		return 0, false
 	}
-	return b.Block(id, revision, block), true
+	at = b.Block(id, revision, block)
+	if b.depth == nil {
+		b.depth = map[uint32]int{}
+	}
+	b.depth[at] = depth
+	return at, true
 }
 
 // Status is a line for the status bar.
