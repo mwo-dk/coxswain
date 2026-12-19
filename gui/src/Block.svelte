@@ -736,7 +736,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>

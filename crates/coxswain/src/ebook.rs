@@ -146,9 +146,7 @@ impl App {
         }
         // The image was used: what *Remove images not used for 90 days* goes by.
         if let Ok(ebook::How::Container { image, .. }) = ebook::how(&self.cfg.preview) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = s.stop.load(Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());

@@ -237,7 +237,7 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 |---|---|---|
 | *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line or your xiangqi line, the tree or the book; then back to the table of games (a file of more than one game) |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
-| *Flip* | **f** | Turns the board round |
+| *Flip* | **f** | Turns the board round, for the next game too (Page Down) until pressed again |
 | *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
 | *Play a move* | **m** | Asks for a move and plays it; a beginning of several moves lists them to pick from ([Playing a move](chess-play.md#playing-a-move)) |
 | *Find this position* | **p** | The games that reach the position ([Finding games](#finding-games)) |

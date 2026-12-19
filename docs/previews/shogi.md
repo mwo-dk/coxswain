@@ -94,7 +94,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
-| *Flip* | **f** | Turns the board round: Gote at the bottom |
+| *Flip* | **f** | Turns the board round: Gote at the bottom, for the next game too (Page Down) until pressed again |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Games* | **Esc** | Back to the table |
 | **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |

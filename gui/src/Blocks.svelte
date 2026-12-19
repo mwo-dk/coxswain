@@ -6,7 +6,7 @@
   // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
-  import { invoke, keyString } from "./lib.js";
+  import { invoke, keyString, keysToBoard } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
@@ -305,6 +305,16 @@
     if (here) offer();
   }
 
+  // A button or a move clicked with the mouse gives the keys back to the block the view focuses
+  // (the board): the button kept them, and ← → no longer stepped the game (#1455). A session's
+  // own buttons, a move's link and an answer only: tabs, sorting and folds keep their keys.
+  const refocus = (ev) => {
+    const to = view?.focus?.block;
+    if (to === undefined || !keysToBoard(ev.target, ev.detail) || !ev.target.closest("[data-button], button.link, .ask button")) return;
+    // A web link's click opened the box that asks: it keeps the keys.
+    tick().then(() => link || root?.querySelector(`[data-index="${to}"]`)?.focus());
+  };
+
   /** A log's first-use hint (`logs.hint`), shown a few times on its status line. */
   let hint = $state(false);
   $effect(() => {
@@ -424,7 +434,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)} onkeyup={() => link && (linkArmed = true)}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)} onkeyup={() => link && (linkArmed = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
