@@ -41,7 +41,6 @@ mod plugins;
 mod convert;
 mod ebook;
 mod preview;
-mod recent;
 mod replace;
 mod work;
 mod remote;
