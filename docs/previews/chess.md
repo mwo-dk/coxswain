@@ -235,7 +235,7 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 
 | Button | Key | What it does |
 |---|---|---|
-| *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line or your xiangqi line, the tree or the book; then back to the table of games (a file of more than one game) |
+| *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line, the tree or the book; then back to the table of games (a file of more than one game) |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Flip* | **f** | Turns the board round |
 | *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |

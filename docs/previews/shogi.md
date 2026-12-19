@@ -6,8 +6,9 @@
 move, KIF files often with variations and comments. Coxswain shows their games in the same
 **table of games** as [chess games](chess.md), and each game on a **9×9 shogi board** with the
 pieces each side holds in hand, stepped through move by move: a piece taken goes to the hand
-of the side that took it, a drop comes out of it, a promoted piece turns over. Both apps have
-it. Coxswain only reads: it does not play or check a game.
+of the side that took it, a drop comes out of it, a promoted piece turns over. You can also
+[play your own moves](#playing-a-move) on it, drops and promotions included. Both apps have
+it.
 
 ![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
 
@@ -16,6 +17,7 @@ it. Coxswain only reads: it does not play or check a game.
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
 - [A game on the board](#a-game-on-the-board)
+- [Playing a move](#playing-a-move)
 - [Variations and comments](#variations-and-comments)
 - [Finding games](#finding-games)
 - [Files it reads](#files-it-reads)
@@ -102,6 +104,19 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
 preview* too. A shogi game has no *Save as new PGN*: its files are not PGN.
 
+## Playing a move
+
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: a piece moves as its kind does, a king is not left in check, a pawn is not dropped on a file with another of yours.
+
+| | Both apps | Desktop app, with the mouse |
+|---|---|---|
+| Play a move | *Play a move* (**m**) asks for it in USI: `7g7f`, a drop `B*5e`, a promotion `8h2b+`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the squares it can reach are marked; a click on one plays it |
+| Drop a piece | Type it as above | A click on a piece in hand (the side to move's pieces that can be dropped are marked), then on a marked square |
+| A piece may promote | *Promote to* asks: the promoted piece first, then the piece as it is; **↑** **↓** and **Enter** | A click on the piece |
+| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
+
+In the terminal app the arrows step through the game, so a move is typed with **m**; a click with the mouse works as in the desktop app where the terminal sends mouse clicks. *Clear* (**c**) drops your moves.
+
 A move that cannot be played (no piece of the side to move where it starts, its own piece where
 it goes, a drop of a piece not in hand) stops the positions of its line, and the heading says *… could not be played*. Moves are not
 checked further.
@@ -160,7 +175,7 @@ there; Coxswain then takes it for a drop.
 
 #### Can I play a game against a program?
 
-Not yet: Coxswain shows shogi games but does not play.
+Not yet: you can play your own moves on the board, but no shogi engine answers.
 
 ---
 [← Previous: Xiangqi games](xiangqi.md) · [Next: Bridge deals →](bridge.md)

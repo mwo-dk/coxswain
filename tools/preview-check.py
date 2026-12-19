@@ -193,7 +193,14 @@ def files(d):
     (d / "zg.pbn").write_text('[Event "Club pairs"]\n[Board "1"]\n[Dealer "N"]\n[Vulnerable "None"]\n[Deal "N:AKQ.JT9.876.5432 JT9.876.5432.AKQ 876.5432.AKQ.JT9 5432.AKQ.JT9.876"]\n[Contract "3NT"]\n[Declarer "S"]\n[Result "9"]\n')
     # A Go game: one game, so it opens on its board, drawn as a Go board (`preview::go`).
     (d / "zh.sgf").write_text("(;SZ[9]PB[Kim]PW[Lee]KM[6.5];B[ee];W[ec])")
+    # Draughts, xiangqi and shogi games: two games each, so the table shows.
+    (d / "zi.pdn").write_text('[White "Anna"]\n[Black "Bram"]\n\n1. 32-28 19-23 *\n\n[White "Cleo"]\n[Black "Dirk"]\n\n1. 31-27 *\n')
+    (d / "zj.pgn").write_text('[Game "Chinese Chess"]\n[Red "Hu"]\n[Black "Lin"]\n\n1. h2e2 h9g7 *\n\n[Game "Chinese Chess"]\n[Red "Wang"]\n[Black "Zhao"]\n\n1. b2e2 *\n')
+    (d / "zk.csa").write_text("V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n-3334FU\n%TORYO\n/\nV2.2\nN+Kita\nN-Minami\nPI\n+\n+2726FU\n%TORYO\n")
     return media | {
+        "pdn": ("zi.pdn", ".blk.table", "Anna", 10),
+        "xiangqi": ("zj.pgn", ".blk.table", "Hu", 10),
+        "csa": ("zk.csa", ".blk.table", "Sente", 10),
         "log": ("zc.log", ".blk.text .line .r-error", "valve stuck", 10),
         "jsonl": ("zd.jsonl", ".blk.text .line .pick", "bob", 10),
         "big_text": ("ze.txt", ".blk.text .line", "line 0 of the big text", 10),
@@ -281,6 +288,9 @@ TERMINAL = {
     "big_text": ("ze.txt", "line 0 of the big text", 10),
     "pgn": ("zf.pgn", "Morphy", 10),
     "pbn": ("zg.pbn", "3NT", 10),
+    "pdn": ("zi.pdn", "Anna", 10),
+    "xiangqi": ("zj.pgn", "Hu", 10),
+    "csa": ("zk.csa", "Sente", 10),
     "sgf": ("zh.sgf", "Kim – Lee", 10),
     "onnx_facts": ("rocket-vision.onnx", "float32", 10),
     "gguf": ("lm.gguf", "GGUF", 10),

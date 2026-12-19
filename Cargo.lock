@@ -435,14 +435,16 @@ dependencies = [
 
 [[package]]
 name = "bragd-boards"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bdce0c29d4267d438770aae142fe1f9e95830074bd0f61eb3a47f448ba9165d"
+checksum = "dadf7dc84050489b68a4c1708fa38b3a0dbd0a74e89fb5cfff24ee4f23ee9437"
 dependencies = [
  "bragd-gamefiles",
  "rules-chess",
+ "rules-draughts",
  "rules-go",
  "rules-shogi",
+ "rules-xiangqi",
 ]
 
 [[package]]
