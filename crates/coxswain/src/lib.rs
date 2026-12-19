@@ -3465,9 +3465,7 @@ impl App {
         // The image was used: what *Remove images not used for 90 days* goes by, which the
         // desktop app does; the installed program uses none.
         if let Ok(coxswain_core::searchable::How::Container { image, .. }) = coxswain_core::searchable::how(&self.cfg.preview) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = s.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());
@@ -4014,9 +4012,7 @@ impl App {
         let x = self.export.take().expect("a run");
         // The image was used: what *Remove images not used for 90 days* goes by.
         if let Ok(coxswain_core::export::How::Container { image, .. }) = coxswain_core::export::how(&self.cfg.preview, x.op.tool()) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = x.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(x.names.iter()).partition(|(r, _)| r.is_ok());
@@ -4690,10 +4686,7 @@ impl App {
             }
             Prompt::Pack(src) => {
                 let to = resolve(&base, &value);
-                let mut st = coxswain_core::state::AppState::load();
-                if coxswain_core::archive::remember_format(&mut st, &value) {
-                    let _ = st.save();
-                }
+                let _ = coxswain_core::state::AppState::edit_if(|st| ((), coxswain_core::archive::remember_format(st, &value)));
                 if coxswain_core::archive::takes_password(&to) {
                     self.input(&t!("archive.pack_title", "what" => Self::describe(&src)), t!("archive.pack_password"), String::new(), Prompt::PackPassword(src, to));
                 } else {
@@ -4783,21 +4776,23 @@ impl App {
             return;
         }
         // The desktop app shares the state file: it is written only when something changed.
-        let mut st = coxswain_core::state::AppState::load();
-        let mut changed = coxswain_core::notices::started(&mut st);
-        // The repositories looked into, as the desktop app keeps them (the history notice).
-        for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
-            if !st.recent_repos.contains(&g.root) {
-                changed |= st.touch_repo(&g.root);
+        let (shown, _) = coxswain_core::state::AppState::edit_if(|st| {
+            let mut changed = coxswain_core::notices::started(st);
+            // The repositories looked into, as the desktop app keeps them (the history notice).
+            for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
+                if !st.recent_repos.contains(&g.root) {
+                    changed |= st.touch_repo(&g.root);
+                }
             }
-        }
-        if let Some(n) = coxswain_core::notices::next(&self.cfg, &now, &st, true) {
+            let n = coxswain_core::notices::next(&self.cfg, &now, st, true);
+            if let Some(n) = &n {
+                coxswain_core::notices::dismiss(st, &n.id);
+                changed = true;
+            }
+            (n, changed)
+        });
+        if let Some(n) = shown {
             self.status = Some(n.text);
-            coxswain_core::notices::dismiss(&mut st, &n.id);
-            changed = true;
-        }
-        if changed {
-            let _ = st.save();
         }
     }
 
@@ -5049,12 +5044,13 @@ impl App {
             },
             Dialog::Server { title, text, server, to, feature } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
-                    let mut st = coxswain_core::state::AppState::load();
-                    if !st.history_servers.contains(&server) {
-                        st.history_servers.push(server);
-                    }
-                    coxswain_core::wc::allow(&st.history_servers);
-                    if let Err(e) = st.save() {
+                    let (_, saved) = coxswain_core::state::AppState::edit(|st| {
+                        if !st.history_servers.contains(&server) {
+                            st.history_servers.push(server);
+                        }
+                        coxswain_core::wc::allow(&st.history_servers);
+                    });
+                    if let Err(e) = saved {
                         self.status = Some(e.to_string());
                     }
                     self.cd(self.active, to);
@@ -5143,12 +5139,14 @@ impl App {
                         }
                         // Hits on disks that are not plugged in: hidden, or shown again.
                         Some(Row::Away { .. }) => {
-                            let mut st = coxswain_core::state::AppState::load();
-                            find::toggle_away(&mut st);
-                            if let Err(e) = st.save() {
+                            let (dismissed, saved) = coxswain_core::state::AppState::edit(|st| {
+                                find::toggle_away(st);
+                                st.notices_dismissed.clone()
+                            });
+                            if let Err(e) = saved {
                                 self.status = Some(e.to_string());
                             }
-                            self.find_dismissed = st.notices_dismissed;
+                            self.find_dismissed = dismissed;
                             requery = true;
                             on_away = true;
                         }
@@ -5190,9 +5188,7 @@ impl App {
                             Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
                             _ => None,
                         }) {
-                            let mut st = coxswain_core::state::AppState::load();
-                            coxswain_core::notices::dismiss(&mut st, id);
-                            let _ = st.save();
+                            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, id));
                             self.find_dismissed.push(id.to_string());
                         }
                     }
@@ -6247,8 +6243,7 @@ fn languages() {
 /// `--whats-new [all]`: the changelog, from the versions not read yet (or this one), then read.
 fn whats_new(all: bool) {
     use coxswain_core::notices;
-    let mut st = coxswain_core::state::AppState::load();
-    let unread = notices::unread(&st);
+    let unread = notices::unread(&coxswain_core::state::AppState::load());
     let shown = if all {
         notices::changes()
     } else if unread.is_empty() {
@@ -6259,8 +6254,7 @@ fn whats_new(all: bool) {
     for c in shown {
         println!("{}  {}\n  {}\n", c.version, c.date, notices::text(&c));
     }
-    notices::read(&mut st);
-    let _ = st.save();
+    let _ = coxswain_core::state::AppState::edit(notices::read);
 }
 
 /// `--index-service on|off`: register the search helper with the system, or unregister it; the
