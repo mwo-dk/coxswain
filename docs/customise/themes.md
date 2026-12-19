@@ -265,7 +265,8 @@ blue, purple, grey) in every theme, so a tag means the same whatever you pick.
 
 #### Why did the desktop app change to Nord?
 
-Since 3.0.0 the desktop app's default theme is Nord, and a new install starts with one pane. If
+Since 3.0.0 the desktop app's default theme is Nord, so everyone who never chose a theme gets it; a
+new install also starts with one pane. If
 you used Coxswain before 3.0 and `[gui] theme` is not in your `config.toml`, a notice under
 Settings → *What's new* says so once.
 Cyber is one click away: Settings → *Looks*, *For*: *Desktop app*, then the Cyber swatch (or **F9**,

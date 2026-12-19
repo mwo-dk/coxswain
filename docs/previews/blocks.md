@@ -6,7 +6,8 @@ More and more previews are made of parts, which the app draws in its own theme w
 keys: a table of rows, a tree, a board, pages, a list of steps, a picture, buttons and choices.
 The same parts come from Coxswain's own previews, from bragd's games and from
 [plugins](../plugins/README.md), so every preview made of them is used the same way. This page
-says how, in both apps.
+says how, in both apps. No release has plugins yet: what this page says of them holds in a build
+with `--features plugins`.
 
 ![The terminal app with build provenance in blocks, full screen: a note and buttons at the top, the Flow, Statement and JSON tabs, three tables side by side with the changed archive under the cursor in Outputs, its digests in the details below, and the key line at the bottom](../screenshots/tui-blocks.png)
 
