@@ -287,7 +287,7 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 | Event | When |
 |---|---|
 | `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
-| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
+| `point(block, target)` | A tree's, table's or text's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor, a log's place kept over a filter |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
