@@ -281,9 +281,13 @@
     tick().then(() => root?.querySelector(`[data-index="${to}"]`)?.focus());
   };
 
+  /** A log's first-use hint (`logs.hint`), shown a few times on its status line. */
+  let hint = $state(false);
   $effect(() => {
     const o = opened;
     gone = false;
+    hint = false;
+    if (o.kind === "log" || o.kind === "jsonl") invoke("hint_once", { id: "log_view" }).then((h) => (hint = h && opened === o), () => {});
     untrack(() => show(o.view));
     return () => {
       gone = true;
@@ -395,7 +399,7 @@
     <div class="body">
       {#if view.blocks[0]}<Block {view} index={0} {ctx} />{/if}
     </div>
-    {#if said || view.status || busy}<p class="status">{said || view.status}{#if busy}<span class="busy">{t("preview.reading")}</span>{/if}</p>{/if}
+    {#if said || view.status || busy || hint}<p class="status">{said || view.status}{#if hint && !said}<span>{t("logs.hint")}</span>{/if}{#if busy}<span class="busy">{t("preview.reading")}</span>{/if}</p>{/if}
     {#if asked}
       <div class="ask" role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
         <p>{asked.question}</p>
