@@ -332,7 +332,7 @@ scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(12
       keys=START + ["Down*31", "F3", "wait:3", "Tab", "Down", "Enter", "wait:1"])
 # An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
 scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
-      keys=START + ["Down", "F3", "wait:240"])
+      keys=START + ["Down", "F3", "wait:20"])
 # The first-run guide's Container images step, with podman found (podman-relay.py, SANDBOX_ARGS).
 scene("guide-images-tui.png", guide=False, size=(120, 14), keys=["wait:3", "Enter", "Enter", "Enter", "wait:2"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])

@@ -3176,7 +3176,7 @@ impl App {
     /// A chess file full screen: a PGN file's games (at the game of a Find hit's snippet), an EPD or
     /// FEN file's positions.
     #[cfg(feature = "games")]
-    fn chess(&mut self, path: &Path, hit: Option<String>) {
+    fn chess(&mut self, path: &Path, state: Option<String>) {
         // Inside an archive: PGN family files and DhtmlXQ games as they are unpacked, an opening
         // book, positions and Go in memory (`games::in_memory`), the rest (ChessBase, SCID, a
         // locked file, a book or Go file over 64 MB) from a copy.
@@ -3190,7 +3190,7 @@ impl App {
                 // A game database too large to look at here: unpacked beside the archive, asked
                 // first; one unpacked before is opened there.
                 Err(e) => match coxswain_core::archive::beside(path) {
-                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), hit),
+                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), state),
                     Some(b) => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         let text = t!("chess.beside_ask", "name" => name, "size" => coxswain_core::settings::human(b.bytes), "folder" => b.folder.display());
@@ -3202,9 +3202,7 @@ impl App {
         } else {
             path
         };
-        // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
-        // thread) or number.
-        let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
+        // The games preview in blocks, at the state given (`hit_state`).
         self.open_preview_at(path, state.as_deref().unwrap_or_default().as_bytes());
     }
 
@@ -3465,9 +3463,7 @@ impl App {
         // The image was used: what *Remove images not used for 90 days* goes by, which the
         // desktop app does; the installed program uses none.
         if let Ok(coxswain_core::searchable::How::Container { image, .. }) = coxswain_core::searchable::how(&self.cfg.preview) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = s.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());
@@ -4014,9 +4010,7 @@ impl App {
         let x = self.export.take().expect("a run");
         // The image was used: what *Remove images not used for 90 days* goes by.
         if let Ok(coxswain_core::export::How::Container { image, .. }) = coxswain_core::export::how(&self.cfg.preview, x.op.tool()) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = x.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(x.names.iter()).partition(|(r, _)| r.is_ok());
@@ -4690,10 +4684,7 @@ impl App {
             }
             Prompt::Pack(src) => {
                 let to = resolve(&base, &value);
-                let mut st = coxswain_core::state::AppState::load();
-                if coxswain_core::archive::remember_format(&mut st, &value) {
-                    let _ = st.save();
-                }
+                let _ = coxswain_core::state::AppState::edit_if(|st| ((), coxswain_core::archive::remember_format(st, &value)));
                 if coxswain_core::archive::takes_password(&to) {
                     self.input(&t!("archive.pack_title", "what" => Self::describe(&src)), t!("archive.pack_password"), String::new(), Prompt::PackPassword(src, to));
                 } else {
@@ -4783,21 +4774,23 @@ impl App {
             return;
         }
         // The desktop app shares the state file: it is written only when something changed.
-        let mut st = coxswain_core::state::AppState::load();
-        let mut changed = coxswain_core::notices::started(&mut st);
-        // The repositories looked into, as the desktop app keeps them (the history notice).
-        for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
-            if !st.recent_repos.contains(&g.root) {
-                changed |= st.touch_repo(&g.root);
+        let (shown, _) = coxswain_core::state::AppState::edit_if(|st| {
+            let mut changed = coxswain_core::notices::started(st);
+            // The repositories looked into, as the desktop app keeps them (the history notice).
+            for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
+                if !st.recent_repos.contains(&g.root) {
+                    changed |= st.touch_repo(&g.root);
+                }
             }
-        }
-        if let Some(n) = coxswain_core::notices::next(&self.cfg, &now, &st, true) {
+            let n = coxswain_core::notices::next(&self.cfg, &now, st, true);
+            if let Some(n) = &n {
+                coxswain_core::notices::dismiss(st, &n.id);
+                changed = true;
+            }
+            (n, changed)
+        });
+        if let Some(n) = shown {
             self.status = Some(n.text);
-            coxswain_core::notices::dismiss(&mut st, &n.id);
-            changed = true;
-        }
-        if changed {
-            let _ = st.save();
         }
     }
 
@@ -5049,12 +5042,13 @@ impl App {
             },
             Dialog::Server { title, text, server, to, feature } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
-                    let mut st = coxswain_core::state::AppState::load();
-                    if !st.history_servers.contains(&server) {
-                        st.history_servers.push(server);
-                    }
-                    coxswain_core::wc::allow(&st.history_servers);
-                    if let Err(e) = st.save() {
+                    let (_, saved) = coxswain_core::state::AppState::edit(|st| {
+                        if !st.history_servers.contains(&server) {
+                            st.history_servers.push(server);
+                        }
+                        coxswain_core::wc::allow(&st.history_servers);
+                    });
+                    if let Err(e) = saved {
                         self.status = Some(e.to_string());
                     }
                     self.cd(self.active, to);
@@ -5143,12 +5137,14 @@ impl App {
                         }
                         // Hits on disks that are not plugged in: hidden, or shown again.
                         Some(Row::Away { .. }) => {
-                            let mut st = coxswain_core::state::AppState::load();
-                            find::toggle_away(&mut st);
-                            if let Err(e) = st.save() {
+                            let (dismissed, saved) = coxswain_core::state::AppState::edit(|st| {
+                                find::toggle_away(st);
+                                st.notices_dismissed.clone()
+                            });
+                            if let Err(e) = saved {
                                 self.status = Some(e.to_string());
                             }
-                            self.find_dismissed = st.notices_dismissed;
+                            self.find_dismissed = dismissed;
                             requery = true;
                             on_away = true;
                         }
@@ -5168,7 +5164,7 @@ impl App {
                                 let (path, game) = (hit.path.clone(), hit.game);
                                 self.go_to_hit(&path);
                                 // A game of a database Find looked through game by game: by its number.
-                                self.chess(&path, Some(game.map_or(snippet, |n| format!("game:{n}"))));
+                                self.chess(&path, Some(hit_state(snippet, game)));
                                 return;
                             }
                             return self.go_to_hit(&hit.path.clone());
@@ -5190,9 +5186,7 @@ impl App {
                             Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
                             _ => None,
                         }) {
-                            let mut st = coxswain_core::state::AppState::load();
-                            coxswain_core::notices::dismiss(&mut st, id);
-                            let _ = st.save();
+                            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, id));
                             self.find_dismissed.push(id.to_string());
                         }
                     }
@@ -6247,8 +6241,7 @@ fn languages() {
 /// `--whats-new [all]`: the changelog, from the versions not read yet (or this one), then read.
 fn whats_new(all: bool) {
     use coxswain_core::notices;
-    let mut st = coxswain_core::state::AppState::load();
-    let unread = notices::unread(&st);
+    let unread = notices::unread(&coxswain_core::state::AppState::load());
     let shown = if all {
         notices::changes()
     } else if unread.is_empty() {
@@ -6259,8 +6252,7 @@ fn whats_new(all: bool) {
     for c in shown {
         println!("{}  {}\n  {}\n", c.version, c.date, notices::text(&c));
     }
-    notices::read(&mut st);
-    let _ = st.save();
+    let _ = coxswain_core::state::AppState::edit(notices::read);
 }
 
 /// `--index-service on|off`: register the search helper with the system, or unregister it; the
@@ -6978,6 +6970,16 @@ fn git_sides(panels: &[Panel; 2], paths: &[PathBuf]) -> Vec<usize> {
         .collect()
 }
 
+/// The games preview's state for a Find hit: its game by number when Find looked through the
+/// database game by game, else the game its snippet is in, looked for (`hit:`). The number goes
+/// apart from the snippet, so a snippet that starts with a number is never taken for one.
+fn hit_state(snippet: String, game: Option<u32>) -> String {
+    match game {
+        Some(n) => format!("{n} 0"),
+        None => format!("hit:{snippet}"),
+    }
+}
+
 /// A folder of a test's own, empty: panels on the shared temp folder would measure, and an
 /// index would walk, everything other programs keep there.
 #[cfg(test)]
@@ -6998,6 +7000,14 @@ pub(crate) fn test_index(cfg: &Config) -> Arc<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1462: a snippet whose text starts with "game:" is a snippet, never a game's number.
+    #[test]
+    fn a_find_hit_snippet_is_never_read_as_a_game_number() {
+        assert_eq!(hit_state("game: Fischer".into(), None), "hit:game: Fischer");
+        assert_eq!(hit_state("game:7".into(), None), "hit:game:7");
+        assert_eq!(hit_state("anything".into(), Some(48210)), "48210 0");
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.
@@ -7223,7 +7233,7 @@ mod tests {
             v.buttons().iter().any(|b| b.2 == id)
         };
         // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
-        app.chess(&p, Some(snippet.clone()));
+        app.chess(&p, Some(hit_state(snippet.clone(), None)));
         app.tick(&mut state);
         assert!(!has(&app, "place"), "the game was found before the UI turned");
         // The session's first view may come a turn later (its calls are off the UI thread).
@@ -7239,7 +7249,7 @@ mod tests {
         assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
-        app.chess(&p, Some(snippet));
+        app.chess(&p, Some(hit_state(snippet, None)));
         let mut turns = 0;
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(120));
         loop {
@@ -7271,7 +7281,7 @@ mod tests {
                 drop(held);
                 stuck
             });
-            app.chess(&pipe, Some(format!("{o}Black{}{c} – White{}", n - 1, n - 1)));
+            app.chess(&pipe, Some(hit_state(format!("{o}Black{}{c} – White{}", n - 1, n - 1), None)));
             let _ = tx.send(());
             assert!(!closer.join().unwrap(), "opening read the file on the UI thread");
             // The reader seeks in what it reads, so a pipe is refused off the UI thread: nothing

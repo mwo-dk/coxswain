@@ -78,6 +78,9 @@ const DETAIL_SPLIT: u32 = 14;
 const CRUMBS: u32 = 15;
 const SUN_SPLIT: u32 = 16;
 
+/// Lines of runs, each in its role.
+type DetailLines = Vec<Vec<(String, Role)>>;
+
 struct Compared {
     name: String,
     /// The session's file number of the older version.
@@ -141,6 +144,12 @@ pub struct BomPreview {
     /// Shown from a provenance file: a button goes back to it.
     pub(super) back: bool,
     got: Got,
+    /// The details' lines, made once per revision of the details' block (they look on the
+    /// disk for each place a node is found in).
+    detail_cache: std::cell::RefCell<Option<((u32, u32), DetailLines)>>,
+    /// How many times the details were made.
+    #[cfg(test)]
+    details_made: std::cell::Cell<u32>,
 }
 
 impl BomPreview {
@@ -185,6 +194,9 @@ impl BomPreview {
             to_open: vec![],
             back: false,
             got: Got::None,
+            detail_cache: std::cell::RefCell::new(None),
+            #[cfg(test)]
+            details_made: std::cell::Cell::new(0),
         };
         b.laid_out();
         Ok(b)
@@ -473,10 +485,21 @@ impl BomPreview {
         }
     }
 
+    /// The details' lines, made again only when the block's revision changed.
+    fn details(&self) -> std::cell::Ref<'_, Vec<Vec<(String, Role)>>> {
+        let key = (self.revision, self.raw_revision);
+        if self.detail_cache.borrow().as_ref().is_none_or(|(k, _)| *k != key) {
+            *self.detail_cache.borrow_mut() = Some((key, self.make_details()));
+            #[cfg(test)]
+            self.details_made.set(self.details_made.get() + 1);
+        }
+        std::cell::Ref::map(self.detail_cache.borrow(), |c| &c.as_ref().expect("made above").1)
+    }
+
     /// The details of the selected node, line by line in roles, or the removed assets: why it
     /// has its rating, what to do, where it is found; the application's also its catalogue and
     /// the file's problems.
-    fn details(&self) -> Vec<Vec<(String, Role)>> {
+    fn make_details(&self) -> Vec<Vec<(String, Role)>> {
         let mut out: Vec<Vec<(String, Role)>> = vec![];
         let dim = |s: String| vec![(s, Role::Dim)];
         if self.removed

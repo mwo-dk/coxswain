@@ -1,8 +1,8 @@
 //! Files whose preview is what they hold, laid out (#1357; `docs/plugins/interactive.md`, rows
 //! 4, 7 and 27), in both apps: a calendar's events and an address book's cards as a `table`; a
 //! mail or an Outlook message as `fields`, its text and a `table` of its attachments; an EPUB
-//! book's title, its first chapter drawn and all its text; each certificate of a file as
-//! `fields`; a property list as XML; and a data file (JSON, YAML, TOML) as a `tree` fetched by
+//! book's title, its first chapter drawn and all its text; the certificates of a file as one
+//! scrolling `text` of "name: value" lines (a CA bundle holds hundreds); a property list as XML; and a data file (JSON, YAML, TOML) as a `tree` fetched by
 //! parent and range. The readers are `crate::structured` and `crate::extract`, as before.
 //!
 //! The terminal app gets a *Source* tab with what its viewer showed before (the text, else the
@@ -42,8 +42,8 @@ const TREE: u32 = 9;
 const NOTE: u32 = 10;
 const OTHER: u32 = 11;
 const BOOK_TABS: u32 = 12;
-/// The first certificate's fields; the next ones follow.
-const CERTS: u32 = 100;
+/// The certificates' lines.
+const CERTS: u32 = 13;
 
 /// Whether `kind` of the file at `path` opens this session: its module is on and the file is on
 /// the disk, or a data file inside an archive, read as it is unpacked (the rest come from a copy).
@@ -62,8 +62,9 @@ enum Shown {
     Table { columns: Vec<String>, rows: Vec<Vec<String>>, none: String },
     Mail { fields: Vec<(String, String)>, text: Vec<String>, files: Vec<[String; 2]> },
     Book { title: String, chapter: Vec<Line>, text: Vec<String> },
-    /// Each certificate's fields, a value in a role (an expired one in red).
-    Certs(Vec<Vec<(String, String, Role)>>),
+    /// The certificates' fields as lines, a value in a role (an expired one in red); `None` is
+    /// the blank line between two certificates.
+    Certs(Vec<Option<(String, String, Role)>>),
     Lines { lines: Vec<String>, language: &'static str },
     Tree(Vec<read::Node>),
     /// It could not be read: why, and its source when it is text.
@@ -182,6 +183,8 @@ fn read(kind: &str, path: &Path, files: &Files) -> Shown {
                         f.push((t!("preview.serial"), c.serial, Role::Code));
                         f
                     })
+                    .enumerate()
+                    .flat_map(|(i, f)| (i > 0).then_some(None).into_iter().chain(f.into_iter().map(Some)))
                     .collect(),
             ),
         },
@@ -292,18 +295,7 @@ impl Structured {
                 out.blocks[tabs as usize].block = Block::Tabs { labels, children: at..at + 2, shown: 0 };
                 parts.push((tabs, 90));
             }
-            Shown::Certs(cs) => {
-                for (i, c) in cs.iter().enumerate() {
-                    let (start, r0) = (out.pairs.len() as u32, out.roles.len() as u32);
-                    // How long it is still valid, in its colour: expired red, near the end yellow.
-                    for (k, v, role) in c {
-                        out.pairs.push((k.as_str().into(), v.as_str().into()));
-                        out.roles.push(*role);
-                    }
-                    let (end, r1) = (out.pairs.len() as u32, out.roles.len() as u32);
-                    parts.push((out.block(CERTS + 2 * i as u32, 0, Block::Fields { pairs: start..end, roles: r0..r1 }), 10));
-                }
-            }
+            Shown::Certs(lines) => parts.push((Self::text(out, CERTS, lines.len(), ""), 100)),
             Shown::Lines { lines, language } => parts.push((Self::text(out, TEXT, lines.len(), language), 100)),
             Shown::Tree(nodes) => {
                 let roots = nodes.first().map_or(0, |n| if n.kids.is_empty() && !matches!(n.value, Value::List | Value::Map) { 1 } else { n.kids.len() });
@@ -410,6 +402,7 @@ impl Preview for Structured {
             (Want::Lines(r), TEXT, Shown::Mail { text: l, .. } | Shown::Lines { lines: l, .. } | Shown::Failed { source: Some(l), .. }, _) => Ready::Lines(TEXT, clamp(r, l.len(), super::MAX_LINES)),
             (Want::Lines(r), CHAPTER, Shown::Book { chapter, .. }, _) => Ready::Lines(CHAPTER, clamp(r, chapter.len(), super::MAX_LINES)),
             (Want::Lines(r), BOOK, Shown::Book { text, .. }, _) => Ready::Lines(BOOK, clamp(r, text.len(), super::MAX_LINES)),
+            (Want::Lines(r), CERTS, Shown::Certs(lines), _) => Ready::Lines(CERTS, clamp(r, lines.len(), super::MAX_LINES)),
             (Want::Rows(r), TABLE, Shown::Table { rows, .. }, _) => Ready::Rows(TABLE, clamp(r, rows.len(), super::MAX_ROWS)),
             (Want::Rows(r), FILES, Shown::Mail { files, .. }, _) => Ready::Rows(FILES, clamp(r, files.len(), super::MAX_ROWS)),
             (Want::Children(parent, r), TREE, Shown::Tree(nodes), _) => {
@@ -441,6 +434,13 @@ impl Preview for Structured {
                             out.line(chapter[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
                         }
                         (BOOK, Shown::Book { text, .. }, _) => plain(out, &text[i]),
+                        // How long it is still valid, in its colour: expired red, near the end yellow.
+                        (CERTS, Shown::Certs(lines), _) => {
+                            match &lines[i] {
+                                Some((k, v, role)) => out.line([Span { text: k.as_str().into(), role: Role::Keyword, link: None }, Span { text: ": ".into(), role: Role::Plain, link: None }, Span { text: v.as_str().into(), role: *role, link: None }]),
+                                None => out.line([Span::default()]),
+                            };
+                        }
                         _ => {}
                     }
                 }
@@ -594,6 +594,30 @@ mod tests {
         let mut h = open(&pem, "cert", Offer::desktop("en-GB", 800, 600));
         let note = h.view(|a| a.lines.iter().flat_map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text).to_string())).collect::<String>()).unwrap();
         assert_eq!(note, t!("err.no_certificate"));
+        // A bundle of many: one scrolling block of every certificate's lines (#1437).
+        const CA: &str = "-----BEGIN CERTIFICATE-----
+MIIBaTCCAQ6gAwIBAgIUXx4+Xmj8Po8iIfV5og5IEnZlEpowCgYIKoZIzj0EAwIw
+GTEXMBUGA1UEAwwOUm9ja2V0IFRlc3QgQ0EwIBcNMjYxMjE3MTA0MTIyWhgPMjEy
+NjExMjMxMDQxMjJaMBkxFzAVBgNVBAMMDlJvY2tldCBUZXN0IENBMFkwEwYHKoZI
+zj0CAQYIKoZIzj0DAQcDQgAEX+VZmCxQmzdJa+t+enLd7ZbgvVrdz/oHfiS19l4g
+IRJtzEBtMIloqhHQOGSQUTq2UY819nhRt53adPXjl2zfDKMyMDAwHQYDVR0OBBYE
+FCBh3w26YfvdNkXVsByWrfrZvKckMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0E
+AwIDSQAwRgIhAJHyg9iqAY3Jn01jKcmuIZ/HkObXL+pbHXlNAYu8ksU3AiEAsyxQ
+G+u30px4E8M+vzOe4/hwpGrEj45OBKftH9I7MvM=
+-----END CERTIFICATE-----
+";
+        let bundle = d.join("bundle.pem");
+        std::fs::write(&bundle, CA.repeat(140)).unwrap();
+        for offer in [Offer::desktop("en-GB", 800, 600), Offer::terminal("en-GB", 80, 24)] {
+            let mut h = open(&bundle, "cert", offer);
+            let b = blocks(&mut h);
+            // Five fields each (no names), a blank line between two.
+            assert!(!b.iter().any(|(_, b)| matches!(b, Block::Fields { .. })) && b.iter().any(|(id, b)| *id == CERTS && matches!(b, Block::Text { lines: Count::Exact(839), .. })), "{b:?}");
+            let last = fetched(&mut h, CERTS, Want::Lines(834..839));
+            assert_eq!(last.len(), 5);
+            assert_eq!(last[0], format!("{}: CN=Rocket Test CA", t!("preview.subject")));
+            assert_eq!(fetched(&mut h, CERTS, Want::Lines(5..6)), [""], "the blank line between two");
+        }
         let mut dict = plist::Dictionary::new();
         dict.insert("Name".into(), "Coxswain".into());
         let pl = d.join("i.plist");

@@ -43,6 +43,10 @@
     if (f?.block !== index || !f.target) return;
     if (f.target.cell) cell = f.target.cell;
     if (f.target.row !== undefined) cursor = f.target.row;
+    // The view moved the cursor, not the user: the session is not told of it, and the user's
+    // next move is told even to a row told before.
+    moved = false;
+    pointed = "";
   });
   // A tab the user chose stays until the view shows another one.
   let lastShown;
@@ -216,17 +220,18 @@
     pointed = JSON.stringify({ node: t.at(row).node?.id });
   });
 
-  // The cursor rests on a row of a tree or table: the session hears it (its details follow).
+  // The cursor rests on a row of a tree, table or text: the session hears it (its details
+  // follow; a log keeps the line over a filter, and stops following when it is above the end).
   let pointWait;
   let pointed = "";
   /** The user moved this block's cursor (a key, a click): only then is the session told. */
   let moved = false;
   $effect(() => {
     const i = cursor;
-    if (!view.follow || (b?.type !== "tree" && b?.type !== "table") || !untrack(() => moved)) return;
+    if (!view.follow || (b?.type !== "tree" && b?.type !== "table" && b?.type !== "text") || !untrack(() => moved)) return;
     clearTimeout(pointWait);
     const tell = (tries) => {
-      const target = b.type === "table" ? { row: i } : tree?.at(i)?.node ? { node: tree.at(i).node.id } : null;
+      const target = b.type !== "tree" ? { row: i } : tree?.at(i)?.node ? { node: tree.at(i).node.id } : null;
       // A node not fetched yet: asked again a little later, a few times.
       if (!target) return void (tries > 0 && (pointWait = setTimeout(() => tell(tries - 1), 150)));
       const now = JSON.stringify(target);
@@ -426,6 +431,16 @@
     e.stopPropagation();
   }
 
+  /** The wheel turned up with the cursor on a text's last row (where following keeps it): the
+   *  cursor goes up with it, so the session hears the user left the end (#1457). */
+  function wheelUp(e) {
+    const n = count();
+    if (b.type !== "text" || !view.follow || e.deltaY >= 0 || n === 0 || cursor !== n - 1) return;
+    e.preventDefault();
+    moved = true;
+    cursor = Math.max(0, cursor - Math.max(1, Math.round(-e.deltaY / ROW)));
+  }
+
   /** N and Shift+N: the next or the previous row or line that matches the query. */
   function hit(by) {
     const go = (hits) => {
@@ -550,7 +565,7 @@
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
-      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => ((moved = true), (cursor = i))} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
@@ -711,7 +726,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>

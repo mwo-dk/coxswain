@@ -193,6 +193,11 @@ fn a_stop_between_steps_leaves_the_file_whole_and_nothing_beside_it() {
     s.discard();
     assert!(!kept.exists());
     assert_eq!(read(&p), b"one two three");
+    // Left without either (another proposal staged over it, the preview closed): the same.
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    let kept = s.dir.clone();
+    drop(s);
+    assert!(!kept.exists());
 }
 
 #[test]

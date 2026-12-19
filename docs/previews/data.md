@@ -54,8 +54,9 @@ certificates as the facts that matter, with expiry coloured.
 
 - **Trees:** keys in one colour, values in the colour of their type.
 - **Tables:** a header row, then the rows.
-- **Certificates:** *Expires* says *in 20 days* or *expired 3 days ago*; yellow within 30
-  days, red once expired.
+- **Certificates:** one scrolling list of *name: value* lines, a blank line between two
+  certificates, so a bundle of hundreds (a system's CA file) reads to its end. *Expires* says
+  *in 20 days* or *expired 3 days ago*; yellow within 30 days, red once expired.
 - **DuckDB:** the **Read tables** button when it cannot run by itself (an image to pull), the
   table otherwise.
 - A workbook is read

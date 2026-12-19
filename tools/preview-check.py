@@ -147,6 +147,12 @@ def files(d):
     second = 8 + len(page(8, 0, 0))
     (d / "v.tif").write_bytes(b"II*\0" + struct.pack("<I", 8) + page(8, second, 40) + page(second, 0, 200))
     (d / "w.fb2").write_text('<?xml version="1.0"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><body><p>Rocket</p></body></FictionBook>')
+    # An EPUB, read by the core: its first chapter and all its text.
+    with zipfile.ZipFile(d / "wc.epub", "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>')
+        z.writestr("content.opf", '<package><metadata><title>The Rocket Garden</title></metadata><manifest><item id="c1" href="c1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>')
+        z.writestr("c1.xhtml", "<html><body><h1>Launch window</h1><p>" + "The rocket garden lay quiet before the launch window opened. " * 12 + "</p></body></html>")
     # Neural network models, as the demo home has them (docs/screenshots/demo-models.py).
     spec = importlib.util.spec_from_file_location("demo_models", REPO / "docs/screenshots/demo-models.py")
     models = importlib.util.module_from_spec(spec)
@@ -248,6 +254,7 @@ def files(d):
         # An e-book: calibre's picture of it, else what would show it (its image is never pulled
         # without a click).
         "fb2": ("w.fb2", ".blocks p", "ebook-convert", 10),
+        "epub": ("wc.epub", ".blocks", "Launch window", 10),
         # Models (`preview::Models`): the core's facts, and Netron's graph drawn as the session's web view (it says so
         # by message once it is drawn).
         "onnx_facts": ("rocket-vision.onnx", "dl.facts dd", "float32[batch,3,32,32]", 10),
@@ -287,6 +294,9 @@ TERMINAL = {
     # A PDF's first page, drawn in half blocks (#1354).
     "pdf": ("e.pdf", "▀", 10),
     "zip": ("xa.zip", "launch", 10),
+    # An e-book: calibre's book of it, else what would show it; an EPUB, read by the core.
+    "fb2": ("w.fb2", "ebook-convert", 10),
+    "epub": ("wc.epub", "Launch window", 10),
     "mbox": ("u.mbox", "Go for launch", 10),
     "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
     "bom": ("ka.cdx.json", "Disallowed 3", 10),

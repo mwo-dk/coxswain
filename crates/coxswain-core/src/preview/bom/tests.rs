@@ -435,3 +435,17 @@ fn no_button_takes_a_key_of_the_previews_own() {
         assert!(!crate::preview_keys::reserved(&key), "{k}");
     }
 }
+
+/// The details are made once per revision of their block, not on every view and fetch (#1444).
+#[test]
+fn the_details_are_made_once_per_selection() {
+    let mut b = BomPreview::open(Files::path(fixture("cbomkit/keycloak.cdx.json"))).unwrap();
+    for _ in 0..3 {
+        b.view(&mut Arena::default());
+        b.fetch(b.id(FIELDS), b.raw_revision + b.revision, Want::Lines(0..50)).unwrap();
+    }
+    assert_eq!(b.details_made.get(), 1);
+    b.select(1);
+    b.view(&mut Arena::default());
+    assert_eq!(b.details_made.get(), 2, "another node: its details");
+}

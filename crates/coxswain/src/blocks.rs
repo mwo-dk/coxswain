@@ -68,11 +68,17 @@ const PICTURE_PIXELS: u64 = 64 * 1024 * 1024;
 const CANVAS: u32 = 2048;
 /// The most pixels a side of a picture kept once decoded.
 const KEEP: u32 = 1024;
+/// How long a draw waits for a picture it starts to decode: about a frame, so a small one is
+/// drawn at once; a larger one comes with a later draw.
+const DECODE_WAIT: Duration = Duration::from_millis(40);
 /// The most tiles of one picture fetched at once.
 const MOST_TILES: u32 = 64;
 /// The most tree nodes one view opens.
 const MOST_OPENS: usize = 5000;
-/// How long a tree's or table's cursor rests before the session is told (`Event::Point`).
+/// The longest text that wraps whose move shown is followed, fetched whole: the desktop app's
+/// `WRAP_MOST`.
+const WRAP_MOST: u64 = 2000;
+/// How long a tree's, table's or text's cursor rests before the session is told (`Event::Point`).
 const POINT_PAUSE: Duration = Duration::from_millis(150);
 /// How often a busy view is ticked.
 const TICK: Duration = Duration::from_millis(250);
@@ -142,7 +148,7 @@ pub struct View {
     opens: Vec<pv::Open>,
     reveal: u32,
     cursor: Option<(u32, Option<u64>, u64)>,
-    /// The session wants `Event::Point` when a tree's or table's cursor moves.
+    /// The session wants `Event::Point` when a tree's, table's or text's cursor moves.
     follow: bool,
 }
 
@@ -447,6 +453,8 @@ struct State {
     hits: Option<Vec<u64>>,
     marks: HashMap<Target, Marks>,
     picture: Option<Picture>,
+    /// The picture being read and decoded on its thread: its pixels come here.
+    decoding: Option<decoder::Decoding>,
     /// A grid's cursor, a picture's region, a tab, a button.
     x: u32,
     y: u32,
@@ -458,6 +466,24 @@ struct State {
 }
 
 impl State {
+    /// The picture its thread decoded, when it is done within `wait`: whether it came. A thread
+    /// that is gone (a panic) gives no picture.
+    fn decoded(&mut self, wait: Duration) -> bool {
+        let Some(d) = &self.decoding else { return false };
+        let image = match d.wait(wait) {
+            Ok(image) => image,
+            // Skipped (never, while it is wanted): asked for again by the next draw.
+            Err(true) => {
+                self.decoding = None;
+                return false;
+            }
+            Err(false) => return false,
+        };
+        self.decoding = None;
+        self.picture = Some(Picture { image, drawn: None });
+        true
+    }
+
     /// Where the user is, without what was fetched: for a new revision.
     fn place(&self, revision: u32) -> State {
         State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
@@ -534,7 +560,7 @@ pub struct Viewer {
     open: Option<(std::path::PathBuf, Vec<u8>)>,
     /// The games' boards in the app's piece art (`[chess] pieces` and `board`).
     boards: boards::Boards,
-    /// A tree's or table's cursor moved (its block id, when): told to the session after a pause.
+    /// A tree's, table's or text's cursor moved (its block id, when): told to the session after a pause.
     pointed: Option<(u32, Instant)>,
     /// The thing last told, so the same one is not told twice.
     told: Option<(u32, Target)>,
@@ -544,6 +570,8 @@ pub struct Viewer {
     /// A dialog is drawn over the view this frame: its pictures in half blocks, which a dialog
     /// covers.
     covered: bool,
+    /// A draw has waited for a picture: the others it starts do not wait.
+    waited: bool,
     /// File 0 as the session read it: what a proposed change is checked against at Save.
     seen: Option<propose::Seen>,
     /// A proposed change kept aside, shown with Compare until Save or Discard.
@@ -555,6 +583,27 @@ pub struct Viewer {
     /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
     /// typed.
     asking_where: Option<Option<String>>,
+    /// N or Shift+N whose hits are still on their way (block, revision, forward): gone to when
+    /// they come (#1466).
+    hit_wanted: Option<(u32, u32, bool)>,
+    /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
+    /// the session answers that it does nothing with it.
+    toggle_wanted: Option<Toggle>,
+}
+
+/// A tree node Enter opens or closes: block, revision, node, its parent, index and children, and
+/// the tree's roots.
+#[derive(Debug, Clone, Copy)]
+struct Toggle {
+    id: u32,
+    rev: u32,
+    node: u64,
+    parent: Option<u64>,
+    index: u64,
+    children: u64,
+    roots: u64,
+    /// Whether it was open at Enter: a key that opened or closed it meanwhile wins.
+    was_open: bool,
 }
 
 impl Drop for Viewer {
@@ -605,11 +654,14 @@ impl Viewer {
             told: None,
             gfx: crate::pictures::support().map(crate::pictures::Pieces::new),
             covered: false,
+            waited: false,
             seen,
             proposal: None,
             staging: None,
             saved: None,
             asking_where: None,
+            hit_wanted: None,
+            toggle_wanted: None,
         };
         v.refresh();
         v
@@ -668,6 +720,8 @@ impl Viewer {
             && let Some(p) = view.blocks.get(i as usize)
         {
             self.focus = Some(p.id);
+            // The view moved the cursor: the user's next move is told even to the same place.
+            self.told = None;
             let s = self.state(p.id, p.revision);
             match target {
                 Target::Row(n) | Target::Item(n) | Target::Span(n, _) => s.cursor = n,
@@ -720,12 +774,12 @@ impl Viewer {
         self.view = Rc::new(view);
     }
 
-    /// What a tree's or table's cursor is on, as a target of `Event::Point`; none while its
+    /// What a tree's, table's or text's cursor is on, as a target of `Event::Point`; none while its
     /// node is not fetched.
     fn cursor_target(&mut self, id: u32) -> Option<Target> {
         let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
         match p.block {
-            B::Table { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
+            B::Table { .. } | B::Text { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
             B::Tree { roots, .. } => {
                 let s = self.states.get(&id)?;
                 let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
@@ -844,7 +898,28 @@ impl Viewer {
     /// session left alone too long.
     pub fn poll(&mut self) {
         while let Some(r) = self.driver.late() {
-            self.answered(r);
+            // The first answer after Enter on a tree node is that Enter's (nothing else was out).
+            // A late error (the hits' fetch among them): N is not asked again by itself.
+            if r.is_err() {
+                self.hit_wanted = None;
+            }
+            match self.toggle_wanted.take() {
+                Some(t) if matches!(r, Ok(Next::Same)) => self.toggle(t),
+                _ => self.answered(r),
+            }
+        }
+        // Pictures decoded since the last draw: the next draw shows them.
+        for s in self.states.values_mut() {
+            s.decoded(Duration::ZERO);
+        }
+        if let Some((id, rev, forward)) = self.hit_wanted
+            && !self.driver.waiting()
+        {
+            self.hit_wanted = None;
+            // Only while the view still has that block at that revision.
+            if self.view.blocks.iter().any(|p| p.id == id && p.revision == rev) {
+                self.next_hit(id, rev, forward, 0);
+            }
         }
         if self.staging.is_some()
             && let Some(r) = self.driver.proposed_late()
@@ -879,7 +954,7 @@ impl Viewer {
 
     /// The view works by itself, or a call to its session is still out: the app polls it often.
     pub fn busy(&self) -> bool {
-        self.view.busy || self.driver.waiting()
+        self.view.busy || self.driver.waiting() || self.states.values().any(|s| s.decoding.is_some())
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
@@ -1248,8 +1323,9 @@ impl Viewer {
 
     fn block_key(&mut self, key: Key) {
         let Some((view, p)) = self.focused() else { return };
-        // A tree's or table's cursor that moves is told to the session after a pause (#1358).
-        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. }) {
+        // A tree's, table's or text's cursor that moves is told to the session after a pause
+        // (#1358, #1452).
+        if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. } | B::Text { .. }) {
             self.pointed = Some((p.id, now()));
         }
         let (id, rev) = (p.id, p.revision);
@@ -1348,19 +1424,24 @@ impl Viewer {
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
                         // A node the session does nothing with opens or closes (#1358).
                         if code == KeyCode::Enter {
+                            let alone = !self.driver.waiting();
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
-                            // An answer still on its way (the worker's) is no `same`.
+                            let was_open = self.state(id, rev).open.contains_key(&node);
+                            let toggle = Toggle { id, rev, node, parent, index, children, roots, was_open };
+                            // An answer still on its way (the worker's) is no `same` yet: when it
+                            // comes as one, the node opens or closes then (#1466). Only when
+                            // nothing else was out, so the first late answer is this one's.
+                            if matches!(r, Ok(Next::Same)) && children > 0 && self.driver.waiting() && alone {
+                                self.toggle_wanted = Some(toggle);
+                                return;
+                            }
                             if !matches!(r, Ok(Next::Same)) || children == 0 || self.driver.waiting() {
                                 return self.answered(r);
                             }
+                            return self.toggle(toggle);
                         }
                         let s = self.state(id, rev);
                         match code {
-                            KeyCode::Enter => {
-                                if s.open.remove(&node).is_none() {
-                                    s.open.insert(node, (parent, index, children));
-                                }
-                            }
                             // A node already open (the same id twice, or under itself) is not
                             // opened again: open nodes form a tree, never a cycle.
                             KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
@@ -1517,6 +1598,16 @@ impl Viewer {
         self.send(Event::Sort(id, c, desc));
     }
 
+    /// Opens or closes a tree's node Enter was on, and keeps the cursor in sight.
+    fn toggle(&mut self, t: Toggle) {
+        let Some(s) = self.states.get_mut(&t.id).filter(|s| s.revision == t.rev && s.open.contains_key(&t.node) == t.was_open) else { return };
+        if s.open.remove(&t.node).is_none() {
+            s.open.insert(t.node, (t.parent, t.index, t.children));
+        }
+        let n = tree_rows(s, t.roots);
+        keep_in_sight(s, n);
+    }
+
     /// N and Shift+N: the next or the last row or line that matches the block's query.
     fn next_hit(&mut self, id: u32, rev: u32, forward: bool, _count: u64) {
         if self.state(id, rev).hits.is_none() {
@@ -1524,6 +1615,8 @@ impl Viewer {
             let hits = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
                 Ok(c) => c.hits,
                 Err(Error::Stale) => return self.refresh(),
+                // Still on its way: gone to when it comes, not dropped.
+                Err(Error::Stopped) if self.driver.waiting() => return self.hit_wanted = Some((id, rev, forward)),
                 Err(e) => return self.failed(e),
             };
             self.state(id, rev).hits = Some(hits);
@@ -1657,6 +1750,7 @@ impl Viewer {
     }
 
     pub fn draw(&mut self, f: &mut Frame, theme: &Theme) {
+        self.waited = false;
         if let Some((_, cmp)) = &mut self.proposal {
             return cmp.draw(f, theme);
         }
@@ -2026,9 +2120,12 @@ impl Viewer {
         let s = self.state(id, rev);
         s.page = h;
         keep_in_sight(s, n);
-        // Fetched when a line on screen is missing: the screen and a screen's margin each way.
-        if !s.lines.covers(&shown(s, h, n)) {
-            let want = window(s.top, h, n, pv::MAX_LINES);
+        // Fetched when a line on screen is missing: the screen and a screen's margin each way. A
+        // text that wraps and follows its move shown (below) is fetched whole, as the desktop
+        // app does, when it is not long: the move may be anywhere in it.
+        let follows = wrap && !focused && n <= WRAP_MOST;
+        if !s.lines.covers(&shown(s, h, n)) || follows && !s.lines.covers(&(0..n)) {
+            let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
                 s.lines = Window::new(want, c.lines);
@@ -2064,6 +2161,37 @@ impl Viewer {
             }
         }
         let w = (area.width as usize).saturating_sub(gutter);
+        // Not focused, a text that wraps (a game's move text) keeps its `match` run, the move
+        // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
+        // starts at the row that holds it.
+        let mut skip = 0;
+        if wrap && !focused && w > 0 {
+            let hit = (s.lines.asked.start..s.lines.asked.end).find_map(|r| {
+                let l = s.lines.get(r)?;
+                let k = l.iter().position(|x| x.role == Role::Match)?;
+                Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))
+            });
+            if let Some((r, at)) = hit {
+                s.cursor = r;
+                keep_in_sight(s, n);
+                let rows = |l: &Styled| by_columns(&pen.cells(l), w).len().max(1);
+                let cells = s.lines.get(r).map(|l| pen.cells(l)).unwrap_or_default();
+                let mut seen = 0;
+                let k = by_columns(&cells, w)
+                    .iter()
+                    .take_while(|c| {
+                        seen += c.len();
+                        seen <= at
+                    })
+                    .count();
+                let above: usize = (s.top..r).map(|q| s.lines.get(q).map_or(1, rows)).sum();
+                if above + k >= h as usize {
+                    s.top = r;
+                    skip = (k + 1).saturating_sub(h as usize);
+                }
+            }
+        }
+        let top = s.top;
         let mut row = s.top;
         while y < area.bottom() && row < n {
             let line = s.lines.get(row).cloned().unwrap_or_default();
@@ -2091,7 +2219,10 @@ impl Viewer {
             if !wrap {
                 cells = cells.into_iter().skip(s.left).collect();
             }
-            let chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
+            let mut chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
+            if row == top {
+                chunks.drain(..skip.min(chunks.len().saturating_sub(1)));
+            }
             for (k, chunk) in chunks.iter().enumerate() {
                 if y >= area.bottom() {
                     break;
@@ -2314,12 +2445,22 @@ impl Viewer {
         let tip_row = u16::from(!regions.is_empty());
         let pic_area = Rect { height: area.height.saturating_sub(tip_row), ..area };
         if self.state(id, rev).picture.is_none() {
-            // A fetch that failed is tried again on the next draw; only what does not decode
-            // is kept as no picture.
-            let Ok(image) = self.decode(id, rev, size, source) else { return };
-            // Kept no larger than a terminal shows.
-            let image = image.map(|i| if i.width() > KEEP || i.height() > KEEP { fit_pixels(&i, KEEP, KEEP) } else { i });
-            self.state(id, rev).picture = Some(Picture { image, drawn: None });
+            // Read and decoded by the app's few picture threads, never while it draws (#1466): one
+            // done within a frame is drawn at once, a slower one when a later draw finds it done
+            // (the view is busy meanwhile, so the app draws again).
+            let fresh = self.state(id, rev).decoding.is_none();
+            if fresh {
+                // A fetch that failed is tried again on the next draw; only what does not decode
+                // is kept as no picture.
+                let Ok(job) = self.decode(id, rev, size, source) else { return };
+                // Its state replaced (a new revision) or dropped: the job is no longer wanted.
+                self.state(id, rev).decoding = Some(decoder::decode(job));
+            }
+            // One picture a draw is waited for, about a frame; the rest come with later draws.
+            let wait = if fresh && !std::mem::replace(&mut self.waited, true) { DECODE_WAIT } else { Duration::ZERO };
+            if !self.state(id, rev).decoded(wait) {
+                return;
+            }
         }
         // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
         // or the picture has parts to pick (marked on the half blocks).
@@ -2384,21 +2525,40 @@ impl Viewer {
         }
     }
 
-    /// A picture's pixels: a range of a file decoded here, or the session's PNG tiles. None
-    /// for what does not decode; an error when a fetch failed (try again later).
-    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<Option<image::RgbaImage>, ()> {
+    /// What makes a picture's pixels, on a thread: a range of a file read and decoded, or the
+    /// session's PNG tiles (fetched here) decoded and put together. Its answer is none for what
+    /// does not decode; an error here when a fetch failed (try again later).
+    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<decoder::Job, ()> {
         match source {
             PictureSource::File { file, range, .. } => {
-                let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
-                let mut bytes = vec![];
-                let read = self.files.open(*file).and_then(|mut r| {
-                    r.seek(SeekFrom::Start(range.start))?;
-                    r.take(len).read_to_end(&mut bytes)
-                });
-                // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
-                Ok(read.ok().and_then(|_| decode(&bytes, PICTURE_SIDE).or_else(|| crate::pictures::svg(&bytes, KEEP))))
+                let (files, file, range) = (self.files.clone(), *file, range.clone());
+                Ok(Box::new(move |stop| {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return None;
+                    }
+                    let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
+                    let mut bytes = vec![];
+                    files.open(file).and_then(|mut r| {
+                        r.seek(SeekFrom::Start(range.start))?;
+                        r.take(len).read_to_end(&mut bytes)
+                    }).ok()?;
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return None;
+                    }
+                    // An SVG file (a drawing, a GPX map): drawn by resvg, nothing it names read.
+                    // `pictures::svg` draws one at a time and refuses a second: the decoders take
+                    // turns, so neither is refused.
+                    decode(&bytes, PICTURE_SIDE).or_else(|| {
+                        static SVG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                        let _one = SVG.lock().unwrap_or_else(|e| e.into_inner());
+                        crate::pictures::svg(&bytes, KEEP)
+                    })
+                }))
             }
-            PictureSource::Tiles(None) => Ok(decode(&self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile, PICTURE_SIDE)),
+            PictureSource::Tiles(None) => {
+                let tile = self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile;
+                Ok(Box::new(move |_| decode(&tile, PICTURE_SIDE)))
+            }
             PictureSource::Tiles(Some(n)) => {
                 let n = (*n).clamp(16, PICTURE_SIDE);
                 let (w, h) = (size.0.clamp(1, PICTURE_SIDE), size.1.clamp(1, PICTURE_SIDE));
@@ -2410,20 +2570,28 @@ impl Viewer {
                 }
                 let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
                 if lw > CANVAS || lh > CANVAS {
-                    return Ok(None);
+                    return Ok(Box::new(|_| None));
                 }
-                let mut canvas = image::RgbaImage::new(lw, lh);
+                let mut tiles = vec![];
                 for row in 0..lh.div_ceil(n) {
                     for col in 0..lw.div_ceil(n) {
+                        tiles.push((col, row, self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile));
+                    }
+                }
+                Ok(Box::new(move |stop| {
+                    let mut canvas = image::RgbaImage::new(lw, lh);
+                    for (col, row, tile) in tiles {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return None;
+                        }
                         // A tile is n × n at most (and no larger than the canvas): a larger one is
                         // refused while it is decoded.
-                        let tile = decode(&self.fetch(id, rev, Want::Tile(level, col, row)).ok_or(())?.tile, n.min(CANVAS));
-                        if let Some(t) = tile {
+                        if let Some(t) = decode(&tile, n.min(CANVAS)) {
                             image::imageops::overlay(&mut canvas, &t, i64::from(col * n), i64::from(row * n));
                         }
                     }
-                }
-                Ok(Some(canvas))
+                    Some(canvas)
+                }))
             }
         }
     }
@@ -2984,6 +3152,7 @@ impl Draw for Paragraph<'_> {
     }
 }
 
+mod decoder;
 mod worker;
 pub use worker::Worker;
 

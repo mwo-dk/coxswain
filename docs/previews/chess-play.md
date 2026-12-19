@@ -132,7 +132,7 @@ Stockfish here:
 **Without an installed engine.** When no Stockfish is installed and podman or docker is,
 Coxswain runs Stockfish from its own container image, `ghcr.io/mwo-dk/coxswain-stockfish`
 (about 70 MB): pull it once in the desktop app's *Settings → Previews → Preview tools*, the *Chess engine (Stockfish)* row (the
-terminal app uses it once pulled, or after `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest`).
+terminal app uses it once pulled, or after `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest@sha256:2d042e01f4a3751b1495843fc61f121e42ef446b29fc0d776200774ea5a5acc4`).
 It then runs without network, with a read-only root, no capabilities, bounded memory and no
 folder of yours ([What a container may do](containers.md#what-a-container-may-do)). Until it is
 pulled, the line under the view says so. *Settings → Previews → Preview

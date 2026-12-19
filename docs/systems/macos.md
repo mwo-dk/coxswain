@@ -151,7 +151,8 @@ in `coxswain-core`). Who macOS names in the prompt differs:
 | Terminal app, run in a terminal | The terminal (Terminal, iTerm2 …): macOS asks on its behalf |
 | Search helper started by *Start with my session* | The program the LaunchAgent starts: *Coxswain* or *coxswain* |
 
-A plugin's preview shows its blocks in the desktop app on a Mac, never a web page of its own:
+In a build with plugins (no release has them yet), a plugin's preview shows its blocks in the desktop
+app on a Mac, never a web page of its own:
 macOS's web view lets a page's early connections and WebRTC out past any policy. Netron and
 draw.io still draw in their sealed web views ([Sealed web views](../previews/safety.md#sealed-web-views)).
 

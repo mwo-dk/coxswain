@@ -660,7 +660,10 @@ impl Preview for Go {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()?;
+                // A wait that ended with nothing (a hit's game not found) takes "Looking…" and
+                // Stop away: a new view.
+                let waited = self.waiting.is_some();
+                let opened = self.settle()? || waited != self.waiting.is_some();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {
