@@ -69,6 +69,13 @@ impl Seen {
     fn size(&self) -> u64 {
         self.stat.map_or(0, |s| s.size)
     }
+
+    /// Whether `now` is still the file the session read: same file, size and time of last write,
+    /// and not made read-only since. Not the same ctime, which FreeBSD's UFS moves by itself up
+    /// to seconds after a save.
+    fn still(&self, now: &pinned::Stat) -> bool {
+        self.stat.is_some_and(|s| now.id.same_file(&s.id) && (now.size, now.modified) == (s.size, s.modified)) && now.kind == Entry::File && !crate::replace::read_only(now)
+    }
 }
 
 /// A proposal fetched and kept aside, waiting for Save or Discard.
@@ -454,7 +461,10 @@ fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Op
     };
     let Some((before, after)) = keep else { return Ok(None) };
     let s = changeable(seen)?;
-    let (mut f, _) = pinned::place(&seen.path).and_then(|p| p.open(s.id)).map_err(|_| no("propose.changed"))?;
+    let (mut f, now) = pinned::place(&seen.path).and_then(|p| crate::replace::open_same(&p, &s.id)).map_err(|_| no("propose.changed"))?;
+    if !seen.still(&now) {
+        return Err(no("propose.changed"));
+    }
     let n = std::io::copy(&mut (&mut f).take(before), out).map_err(|e| e.to_string())?;
     if n != before {
         return Err(no("propose.changed"));
@@ -572,16 +582,11 @@ impl Staged {
     fn replace(&self) -> Result<Saved, String> {
         let io = |e: std::io::Error| e.to_string();
         let place = pinned::place(&self.seen.path).map_err(io)?;
-        let now = place.stat().map_err(|_| no("propose.changed"))?;
-        // Exactly the file the session read: same file, size and time of last change.
         let seen = self.seen.stat.ok_or_else(|| no("propose.gone"))?;
-        if !now.id.same_file(&seen.id) || now.size != seen.size || now.modified != seen.modified || now.kind != Entry::File {
-            return Err(no("propose.changed"));
-        }
-        // The file as it is, kept for Undo, from one handle checked to be it.
+        // The file as it is, kept for Undo, from one handle checked to be the file the session read.
         let was = self.dir.join("was");
-        let (mut f, opened) = place.open(now.id).map_err(|_| no("propose.changed"))?;
-        if opened.size != seen.size || opened.modified != seen.modified {
+        let (mut f, now) = crate::replace::open_same(&place, &seen.id).map_err(|_| no("propose.changed"))?;
+        if !self.seen.still(&now) {
             return Err(no("propose.changed"));
         }
         // An ACL or extended attributes a file written anew would lose: refused, as Replace does.
@@ -602,20 +607,20 @@ impl Staged {
         }
         // Everything that can fail is done before the rename: after it, nothing may say "failed"
         // and take Undo's copy away.
-        let sum = (|| {
+        let hash = |p: &Path| {
             let mut h = blake3::Hasher::new();
-            std::io::copy(&mut std::fs::File::open(&self.new)?, &mut h)?;
+            std::io::copy(&mut std::fs::File::open(p)?, &mut h)?;
             Ok::<_, std::io::Error>(h.finalize().to_hex().to_string())
-        })();
-        let (sum, mut from) = match sum.and_then(|s| Ok((s, In(std::fs::File::open(&self.new)?)))) {
-            Ok(v) => v,
+        };
+        let sum = match hash(&self.new) {
+            Ok(s) => s,
             Err(e) => {
                 let _ = std::fs::remove_file(&was);
                 return Err(io(e));
             }
         };
         crate::spill::staging_in(self.seen.path.parent().unwrap_or(Path::new(".")));
-        let id = match place.rewrite_from(now.id, &mut from) {
+        let id = match crate::replace::rewrite_same(&place, &now, || hash(&was), || Ok(In(std::fs::File::open(&self.new)?))) {
             Ok(id) => id,
             Err(e) => {
                 let _ = std::fs::remove_file(&was);

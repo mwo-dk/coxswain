@@ -295,6 +295,44 @@ fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
     assert_eq!(read(&p), b"one");
 }
 
+/// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still
+/// staged and saved, and both undone. A file written since with the same size, or made
+/// read-only, is refused at either step.
+#[cfg(unix)]
+#[test]
+fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
+    use crate::replace::tests::ctime_moves;
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("ctime", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let first = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    ctime_moves(&p);
+    let append = |seen: &Seen| stage(seen, &proposal(Change::Append(4)), giving(b"more"));
+    let s = append(first.seen.as_ref().unwrap()).unwrap();
+    ctime_moves(&p);
+    let second = s.save().unwrap();
+    assert_eq!(read(&p), b"twomore");
+    ctime_moves(&p);
+    assert_eq!(second.record.undo(|_| {}).done, 1);
+    ctime_moves(&p);
+    assert_eq!(first.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"one");
+
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::write(&p, b"1ne").unwrap();
+    // Its time of last write another, however coarse the clock.
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    assert_eq!(read(&p), b"1ne");
+}
+
 #[test]
 fn a_file_written_over_right_after_save_is_not_taken_as_the_sessions() {
     let d = Dir::new("after", false);
