@@ -1363,6 +1363,18 @@ impl App {
             }
             Some(Row::Go(area, _)) => s.go(self, area.id()),
             Some(Row::Poor(p)) if p.button.is_some() => return self.settings_change(s, p.changes.clone()),
+            // A tip: Enter silences it (Don't show again) or shows it again.
+            Some(Row::Poor(p)) if p.id.is_some() => {
+                let mut st = coxswain_core::state::AppState::load();
+                let id = p.id.clone().unwrap_or_default();
+                if p.silenced {
+                    coxswain_core::setup::show_tip_again(&mut st, &id);
+                } else {
+                    coxswain_core::notices::dismiss(&mut st, &id);
+                }
+                let _ = st.save();
+                self.find_dismissed = st.notices_dismissed;
+            }
             Some(Row::Poor(_)) => self.setup_guide(),
             // Its folder in the active panel; Settings closes.
             Some(Row::Model(e)) => {
@@ -2000,7 +2012,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Row::Go(area, value) => lines.push(Line::from(vec![Span::styled(fit(&format!(" {}", area.label()), aw.max(14)), if here { selected } else { head }), Span::styled(fit(value, w.saturating_sub(aw.max(14))), st)])),
                 Row::Notice(n) => lines.push(Line::from(Span::styled(fit(&format!(" • {}", n.text), w), st))),
                 Row::Poor(p) => {
-                    let button = p.button.as_ref().map(|b| format!(" [{b}]")).unwrap_or_else(|| format!(" [{}]", t!("setup.open")));
+                    let button = p.button.clone().or_else(|| p.id.as_ref().map(|_| t!(if p.silenced { "tip.show_again" } else { "tip.silence" }))).map(|b| format!(" [{b}]")).unwrap_or_else(|| format!(" [{}]", t!("setup.open")));
                     // A tip (a Mac's GPU) is said plain; a poor choice in red.
                     let (mark, colour) = if p.tip { ("·", st) } else { ("!", if here { st } else { red }) };
                     lines.push(Line::from(vec![Span::styled(fit(&format!(" {mark} {}", p.text), w.saturating_sub(button.width())), colour), Span::styled(button, st)]));

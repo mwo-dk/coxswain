@@ -379,7 +379,9 @@ processor: they use only a Mac's GPU. Ollama on that card makes the vectors and 
 times quicker. The line names the backend (CUDA, ROCm, Vulkan) and the command or page for your
 system ([A graphics card and no server](#a-graphics-card-and-no-server)); Coxswain installs
 nothing. To stop it: install Ollama, or dismiss the notice; the guide keeps saying it in step 2
-while it holds. The built-in models work all the same.
+while it holds. The built-in models work all the same. The tip is also shown under Ask in Find
+and on the model's line in Settings, where *Don't show again* silences it and *Show again* brings
+it back ([Servers](servers.md#why-does-it-say-a-server-would-be-faster-and-how-do-i-stop-it)).
 
 #### Why does it not suggest Ollama for the graphics in my Intel processor?
 

@@ -1028,6 +1028,7 @@ mod tests {
             button: None,
             changes: Default::default(),
             tip: false,
+            ..Default::default()
         };
         let r = rows(
             "rocket fuel cost",
