@@ -3,7 +3,7 @@
 # What's new in 3.0
 
 Coxswain 3.0 changes how every preview is made, in both apps: one contract, which the built-in
-previews, the board games and plugins share. Your keys and your `config.toml` are unchanged (but
+previews and the board games share (and plugins, once a release has them). Your keys and your `config.toml` are unchanged (but
 for a few inside the terminal app's BOM preview, [below](#do-i-need-to-change-my-keys-or-my-configtoml)). The
 full list, version by version, is the [changelog](changelog.md).
 
@@ -14,7 +14,7 @@ full list, version by version, is the [changelog](changelog.md).
 - [Games on the same parts](#games-on-the-same-parts)
 - [A preview can propose a change](#a-preview-can-propose-a-change)
 - [Sealed web views](#sealed-web-views)
-- [Plugins on the same contract](#plugins-on-the-same-contract)
+- [For plugin authors](#for-plugin-authors)
 - [Nord and one pane in the desktop app](#nord-and-one-pane-in-the-desktop-app)
 - [Questions](#questions)
 
@@ -72,12 +72,12 @@ sealed web view: it reads only the file shown (and what lies beside a page, such
 a range at a time, and can reach nothing else. See
 [Sealed web views](previews/safety.md#sealed-web-views).
 
-## Plugins on the same contract
+## For plugin authors
 
-A plugin's preview is made of the same parts as a built-in one, in both apps, and may propose
-changes the same way. Plugins are built with `coxswain-plugin` 3, the Rust SDK, from one
-`preview.wit`. **A plugin built for 2.x must be built again**: 3.0 does not load it. Plugins are
-still behind the cargo feature `plugins`, which no release turns on yet. See
+**No release loads plugins yet**, 3.0 included: they are behind the cargo feature `plugins`, for
+authors who build Coxswain themselves. In such a build a plugin's preview is made of the same parts
+as a built-in one, in both apps, and may propose changes the same way. Plugins are built with
+`coxswain-plugin` 3, the Rust SDK, from one `preview.wit`; one built for 2.x must be built again. See
 [Plugins](plugins/README.md) and [A first plugin in Rust](plugins/first-plugin-rust.md).
 
 Plugins can also be written in Python, JavaScript and Go, with SDKs made from the same
@@ -87,9 +87,10 @@ repository, as its page shows: [Python](plugins/first-plugin-python.md),
 
 ## Nord and one pane in the desktop app
 
-A new install of the desktop app starts in the Nord theme with one pane; the button at the right of
-the path bar, or **Ctrl+O**, shows a second. A theme you chose and a layout you saved are kept, and
-the terminal app is unchanged. See
+The desktop app's theme is Nord unless you chose one: if you used Coxswain before and never did, a
+notice says so once. A new install starts with one pane; the button at the right of the path bar, or
+**Ctrl+O**, shows a second. A theme you chose and a layout you saved are kept, and the terminal app
+is unchanged. See
 [Why did the desktop app change to Nord?](customise/themes.md#why-did-the-desktop-app-change-to-nord)
 and [Tabs, back and forward, one pane or two](panels/tabs-and-panes.md).
 
@@ -97,15 +98,16 @@ and [Tabs, back and forward, one pane or two](panels/tabs-and-panes.md).
 
 #### Do I need to change my keys or my config.toml?
 
-No. `config.toml` and the app's keys are as in 2.x, and only the desktop app's defaults changed,
-for new installs: a theme or layout you have is kept. Inside the terminal app's BOM and
+No. `config.toml` and the app's keys are as in 2.x, and only the desktop app's defaults changed:
+a theme you chose and a layout you saved are kept. Inside the terminal app's BOM and
 provenance previews a few keys changed: **f** searches (was **/**), **x** keeps only the new
 risks (was **n**), **z** zooms the sunburst out (was Backspace), and **Tab** reaches *Group by*
 (was **m**); see [Cryptography bills of materials](previews/bom.md#using-it).
 
 #### Why does my plugin no longer load?
 
-It was built for 2.x. Build it again with `coxswain-plugin` 3; see
+No release loads plugins yet. In a build with `--features plugins`, it was built for 2.x: build it
+again with `coxswain-plugin` 3; see
 [A first plugin in Rust](plugins/first-plugin-rust.md).
 
 #### How do I get Cyber back in the desktop app?
