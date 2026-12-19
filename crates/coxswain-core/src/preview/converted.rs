@@ -147,11 +147,7 @@ fn chosen<R>(f: impl FnOnce(&mut std::collections::BTreeMap<String, String>) -> 
 /// others) and to this app's copy.
 fn keep(change: impl Fn(&mut std::collections::BTreeMap<String, String>)) {
     chosen(|m| change(m));
-    let mut st = crate::state::AppState::load();
-    if !st.unreadable {
-        change(&mut st.preview_engines);
-        let _ = st.save();
-    }
+    let _ = crate::state::AppState::edit(|st| change(&mut st.preview_engines));
 }
 
 fn chosen_of(tool: &str) -> Option<String> {

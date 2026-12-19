@@ -982,10 +982,7 @@ pub fn watch_in_terminal() {
             let st = AppState::load();
             if let Some(found) = ask_round(&cfg.preview, &st, now) {
                 // Read again: the desktop app shares the file, and the look took a while.
-                let mut again = AppState::load();
-                if keep_found(&mut again, st.images_checked, found, now) {
-                    let _ = again.save();
-                }
+                let _ = AppState::edit_if(|again| ((), keep_found(again, st.images_checked, found, now)));
             }
         }
     });

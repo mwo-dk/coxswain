@@ -94,7 +94,7 @@ pub const IMAGES: &[Image] = &[
     // (`transcribe`), pinned by its digest.
     Image { key: "whisper", default: "ghcr.io/ggml-org/whisper.cpp:main@sha256:b3a5ce497d31f8eef2f8d6a123f834d4217150d2dd2a391f37a6881f725036af", download: 505, disk: 1140 },
     // Apache Tika's own server image, for `[search] tika`, pinned to a release by its digest.
-    Image { key: "tika", default: "docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4", download: 190, disk: 440 },
+    Image { key: "tika", default: "docker.io/apache/tika:4.1.0@sha256:fe2c6e3fca77b986ff3368107a20fa5060a3eefd03d14c12b45c0334626335d2", download: 190, disk: 440 },
     Image { key: "ocrmypdf", default: "docker.io/jbarlow83/ocrmypdf-alpine:latest@sha256:4a0b45ca35c1b2c43875b257d624f8bc8ad530ba4f75b52078e3baca17d66f7c", download: 310, disk: 850 },
     // Coxswain's own Stockfish build (packaging/images/stockfish), for the chess engine when
     // none is installed (`chess::play`); its two evaluation networks are most of it.

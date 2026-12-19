@@ -444,6 +444,18 @@ impl Drop for Staging {
     }
 }
 
+/// A staged proposal left without Save or Discard (another one staged over it, the preview
+/// closed) removes what it kept aside, as Discard does.
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let dir = std::mem::take(&mut self.dir);
+        if !dir.as_os_str().is_empty() {
+            crate::replace::release(&dir);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// File 0's bytes before the change into `out`; for an append or a splice, file 0 held open at
 /// the end of the range replaced, with the bytes to skip and to copy after it.
 fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Option<(std::fs::File, u64, u64)>, String> {
@@ -496,7 +508,7 @@ impl Staged {
 
     /// Save, a new file made from a file inside an archive put where the user chose (`to`):
     /// beside the archive, in a folder, or into the archive. Elsewhere `to` is not looked at.
-    pub fn save_to(self, to: &place::Place) -> Result<Saved, String> {
+    pub fn save_to(mut self, to: &place::Place) -> Result<Saved, String> {
         // A folder as typed: `~` is the home folder; empty or relative is refused, never Beside.
         let typed = |dir: &Path| (!dir.as_os_str().to_string_lossy().trim().is_empty()).then(|| crate::fs::resolve(Path::new(""), &dir.to_string_lossy())).filter(|d| d.is_absolute() && d.is_dir());
         let r = match (&self.seen.archived, to) {
@@ -511,18 +523,15 @@ impl Staged {
         // The new bytes kept aside are not needed any more; a replace keeps its `was` for Undo.
         let _ = std::fs::remove_file(&self.new);
         let _ = std::fs::remove_file(self.dir.join("none"));
-        if r.is_err() || self.is_new() {
-            crate::replace::release(&self.dir);
-            let _ = std::fs::remove_dir_all(&self.dir);
+        // A replace that worked keeps its folder, `was` in it, for Undo; otherwise `Drop` removes it.
+        if r.is_ok() && !self.is_new() {
+            self.dir = PathBuf::new();
         }
         r
     }
 
     /// Discard: the copy kept aside goes; nothing else was touched.
-    pub fn discard(self) {
-        crate::replace::release(&self.dir);
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
+    pub fn discard(self) {}
 
     /// Into the archive file 0 is inside, next to it there (text only): no Undo, as for an
     /// archive's other changes.
