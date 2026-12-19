@@ -504,12 +504,12 @@
   const shownTab = $derived.by(() => {
     const n = b?.children?.length ?? 0;
     if (tab >= 0 && tab < n) return tab;
-    const was = (b?.shown ?? 0) === 0 ? chosenTabs.get(tabsKey) : undefined;
+    const was = ctx.builtIn && (b?.shown ?? 0) === 0 ? chosenTabs.get(tabsKey) : undefined;
     return was !== undefined && was < n ? was : (b?.shown ?? 0);
   });
   function chooseTab(i) {
     tab = i;
-    chosenTabs.set(tabsKey, i);
+    if (ctx.builtIn) chosenTabs.set(tabsKey, i);
   }
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);

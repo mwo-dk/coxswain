@@ -426,3 +426,18 @@ fn rows_are_counted_and_made_by_range() {
         }
     }
 }
+
+/// A problem of the file names the line it is on (#1445).
+#[test]
+fn a_problem_names_its_line() {
+    let dir = std::env::temp_dir().join(format!("coxswain-provenance-lines-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("two.intoto.jsonl");
+    let first = std::fs::read_to_string(fixture("made/lenient.intoto.jsonl")).unwrap();
+    std::fs::write(&p, format!("{}\nnot json\n", first.lines().next().unwrap())).unwrap();
+    let mut h = open(&p, 120);
+    h.event(Event::Press("problems", None), Instant::now()).unwrap();
+    let d = details(&mut h);
+    assert!(d.iter().any(|l| l.starts_with("⚠ 2: ")), "{d:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

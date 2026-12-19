@@ -71,6 +71,8 @@
   const ctx = {
     get id() { return opened.id; },
     get web() { return web; },
+    /** Coxswain's own preview, not a plugin's: its tabs open where the user last chose. */
+    get builtIn() { return !opened.plugin; },
     /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
      *  `free` names those it leaves to the buttons. */
     get scoped() { return opened.scoped ?? []; },
@@ -161,11 +163,13 @@
       // built-in preview (a BOM's or provenance's compare, as the views did); else the line
       // starts as it, and a plugin is always asked.
       const start = pickStart(ui.dual ? item(otherTab()) : null, opened.path);
-      if (start && !opened.plugin) send({ picked: start });
-      else {
+      const ask = () => {
         picking = { prompt: r.prompt, value: start };
         tick().then(() => root?.querySelector(".pick-file input")?.focus());
-      }
+      };
+      // A file that cannot be taken (online only, say): the line asks, filled in with it.
+      if (start && !opened.plugin) send({ picked: start }).then((p) => p === undefined && !gone && ask());
+      else ask();
     }
     // Another file's preview at a place in it (a game Find this position found there): in a
     // window of its own.

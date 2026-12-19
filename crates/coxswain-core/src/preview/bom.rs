@@ -575,7 +575,8 @@ impl BomPreview {
                 .line
                 .map_or_else(|| o.location.clone(), |l| format!("{}:{l}", o.location));
             // Each place next to the BOM is a link to its file, shown in the panel.
-            let line = if bv::on_disk(&self.path, &o.location).is_some() {
+            // A place that reads as a web address stays text: only files are followed.
+            let line = if bv::on_disk(&self.path, &o.location).is_some() && !super::weblink::is_web(&place) {
                 vec![("  ".into(), Role::Plain), (place, Role::Link)]
             } else {
                 vec![(format!("  {place}"), Role::Plain), (format!("  ({})", t!("bom.not_next_to_bom")), Role::Dim)]
@@ -1018,8 +1019,9 @@ impl Preview for BomPreview {
                     .regions
                     .get(r as usize)
                     .and_then(|&k| self.arcs.get(k))
-                    .map(|a| a.node.unwrap_or(a.parent))
+                    .and_then(|a| a.node.or((a.parent != self.zoom).then_some(a.parent)))
                 else {
+                    // Merged arcs around the middle: nothing further to zoom into.
                     return Ok(Next::Same);
                 };
                 self.reveal_node(i);

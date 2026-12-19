@@ -58,7 +58,7 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
     by ring (the desktop app shows each one's name, rating and number of assets as you point at
     it); **Enter** or a click picks one, shows its details, zooms into it and opens the tree to
     it. Arcs too thin to see are merged into one, *12 more*; picking it zooms into what they sit
-    in. **z** (*Zoom out*)
+    in (around the middle there is nothing further to zoom into: use the tree). **z** (*Zoom out*)
     goes back out one ring, and *Zoomed into* above the picture goes back to any ring between it
     and the root. Filters apply here too: what does not match is faint.
 - **Details** says why the row under the cursor has its rating (*RSA (2048-bit key): Acceptable*, with
@@ -124,7 +124,9 @@ Coxswain rates with the **NIST profile for the current year**.
 
 Put the older scan of the same application under the cursor in the other pane (panel) and
 press **Compare** (**c**): it compares at once. With no file there (the desktop app in one
-pane), a box asks for the older scan; **Enter** compares, **Esc** does not. A line then shows **new risks** (assets that came in not green, or got worse),
+pane, a folder or this BOM under the other cursor), a box asks for the older scan; **Enter**
+compares, **Esc** does not. To compare with another file, stop the compare (**c** again), move
+the other cursor and press **c**. A line then shows **new risks** (assets that came in not green, or got worse),
 **fixed** (risks that went away), and how many were added, rated worse, rated better and
 removed. Below it, buttons keep only the new risks (**x**), the added, the worse or the better
 ones; rows get a mark (＋ added, ▲ worse, ▼ better). **Removed** (**r**) lists the removed

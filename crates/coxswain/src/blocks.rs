@@ -25,10 +25,10 @@ fn tabs_key(view: &View, labels: &Range<u32>) -> String {
     view.texts(labels).join("\u{1}")
 }
 
-/// The tab shown: the one chosen in this view, else the one last chosen in tabs like these
-/// when the view shows its first, else the view's.
-fn tab_shown(chosen: Option<u32>, shown: u32, key: &str) -> u32 {
-    chosen.or_else(|| if shown == 0 { CHOSEN_TABS.with_borrow(|c| c.get(key).copied()) } else { None }).unwrap_or(shown)
+/// The tab shown: the one chosen in this view, else, in Coxswain's own previews (`remembered`),
+/// the one last chosen in tabs like these when the view shows its first, else the view's.
+fn tab_shown(chosen: Option<u32>, shown: u32, key: &str, remembered: bool) -> u32 {
+    chosen.or_else(|| if remembered && shown == 0 { CHOSEN_TABS.with_borrow(|c| c.get(key).copied()) } else { None }).unwrap_or(shown)
 }
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
@@ -1590,15 +1590,18 @@ impl Viewer {
             B::Tabs { labels, children, shown } => {
                 let n = view.texts(labels).len().min(part(&view.children, children).len()) as u32;
                 let key = tabs_key(&view, labels);
+                let built_in = self.plugin.is_none();
                 let s = self.state(id, rev);
-                let at = tab_shown(s.tab, *shown, &key).min(n.saturating_sub(1));
+                let at = tab_shown(s.tab, *shown, &key, built_in).min(n.saturating_sub(1));
                 let to = match code {
                     KeyCode::Left if n > 0 => (at + n - 1) % n,
                     KeyCode::Right if n > 0 => (at + 1) % n,
                     _ => return,
                 };
                 s.tab = Some(to);
-                CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
+                if built_in {
+                    CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
+                }
             }
             _ => {}
         }
@@ -1934,7 +1937,8 @@ impl Viewer {
                 let names = view.texts(labels);
                 let kids = part(&view.children, children);
                 let n = names.len().min(kids.len()) as u32;
-                let at = tab_shown(self.state(id, rev).tab, *shown, &tabs_key(view, labels)).min(n.saturating_sub(1));
+                let built_in = self.plugin.is_none();
+                let at = tab_shown(self.state(id, rev).tab, *shown, &tabs_key(view, labels), built_in).min(n.saturating_sub(1));
                 let mut x = area.x;
                 for (i, name) in names.iter().take(n as usize).enumerate() {
                     let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };

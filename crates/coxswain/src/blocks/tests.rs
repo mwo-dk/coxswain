@@ -646,8 +646,21 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
-    // The next file's tabs with the same labels open where the user left them (#1445).
+    // A plugin's tabs are not remembered: the next one opens on its first.
     let mut v = viewer("mime", Files::default());
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Launch countdown"), "{s}");
+}
+
+/// The next file's tabs with the same labels open where the user left them, in Coxswain's own
+/// previews (a BOM's Tree or Sunburst, #1445).
+#[test]
+fn a_built_in_previews_tabs_open_where_they_were_left() {
+    let mut v = viewer_by("mime", Files::default(), None);
+    screen(&mut v, 80, 10);
+    v.key(key(KeyCode::Right), None);
+    v.key(key(KeyCode::Right), None);
+    let mut v = viewer_by("mime", Files::default(), None);
     let s = screen(&mut v, 80, 10);
     assert!(s.contains("Go docs") && !s.contains("Launch countdown"), "{s}");
 }

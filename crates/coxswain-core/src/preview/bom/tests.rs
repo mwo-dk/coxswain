@@ -246,6 +246,10 @@ fn the_sunburst_is_a_picture_with_arcs_to_pick() {
     drop(a);
     assert_eq!(b.event(Event::Pick(SUNBURST, Target::Region(0))).unwrap(), Next::View);
     assert_eq!((b.selected, b.zoom), (parent, parent));
+    // Merged arcs around the middle: nothing further to zoom into.
+    b.arcs = vec![bv::Arc { node: None, parent, count: 3, status: Status::Safe, depth: 1, a0: 0.0, a1: 10.0 }];
+    b.regions = vec![0];
+    assert_eq!(b.event(Event::Pick(SUNBURST, Target::Region(0))).unwrap(), Next::Same);
 }
 
 /// The kind and family buttons: one per kind and family the BOM has, with its count, several
