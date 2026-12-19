@@ -505,7 +505,7 @@ pub enum Move {
 #[serde(rename_all = "snake_case")]
 pub enum Ev {
     Pick(u32, To),
-    /// The cursor rests on a thing of a tree or table (`follow`).
+    /// The cursor rests on a thing of a tree, table or text (`follow`).
     Point(u32, To),
     Press(String, Option<String>),
     Choose(String, u32),
