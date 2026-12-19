@@ -144,6 +144,9 @@ jobs:
             *) "${limit[@]}" "$app" || code=$? ;;
           esac
           cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+          # The app's search helper is the same file and stays a while after it. Windows does not
+          # let a later build replace a running file, but lets it be moved out of the way.
+          if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi
           exit "$code"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
