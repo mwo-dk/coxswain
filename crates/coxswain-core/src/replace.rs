@@ -633,7 +633,7 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 /// and only while it is still the very file written then, unchanged since. `any_file` (a
 /// preview's saved change): another file there with the very content written counts too, as
 /// when a later change to the same file was undone first and wrote it anew.
-pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin, any_file: bool) -> std::io::Result<()> {
+pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> std::io::Result<()> {
     let p = pinned::Place::reopen(path, pin.dir)?;
     // The very file written, with the very content written.
     let Some(sum) = pin.sum else { return Err(pinned::changed()) };
@@ -644,26 +644,54 @@ pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin, an
     }
     let file = if any_file && now.kind == Entry::File { now.id } else { pin.file };
     let now = same_content(&p, &file, &sum)?;
-    p.rewrite_from(now.id, from).map(drop)
+    let from = || {
+        std::io::Seek::rewind(&mut &*from)?;
+        Ok(from)
+    };
+    rewrite_same(&p, &now, || Ok(sum.clone()), from).map(drop)
+}
+
+/// The file at `p` written anew with what `from` gives (from its start at each call), while it is
+/// exactly `seen`; where its ctime alone has moved by itself since (`same_content`), still when
+/// it has the content `sum` and the permissions it had.
+pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>) -> std::io::Result<Id> {
+    p.rewrite_from(seen.id, &mut from()?).or_else(|e| {
+        if e.to_string() != t!("pinned.changed") {
+            return Err(e);
+        }
+        let now = same_content(p, &seen.id, &sum()?)?;
+        if now.mode == seen.mode { p.rewrite_from(now.id, &mut from()?) } else { Err(e) }
+    })
+}
+
+/// The file at `p` opened to read, while it is still `file` (device and inode), whatever its
+/// ctime: looked at once more when that moved between the look and the open.
+pub(crate) fn open_same(p: &pinned::Place, file: &Id) -> std::io::Result<(std::fs::File, pinned::Stat)> {
+    let open = || {
+        let now = p.stat()?;
+        if now.id.same_file(file) { p.open(now.id) } else { Err(pinned::changed()) }
+    };
+    open().or_else(|e| if e.to_string() == t!("pinned.changed") { open() } else { Err(e) })
+}
+
+/// The BLAKE3 of what `from` gives, by a stream: a file a preview's proposal changed may be
+/// larger than a replace's.
+pub(crate) fn sum_of(from: &mut dyn std::io::Read) -> std::io::Result<String> {
+    let mut h = blake3::Hasher::new();
+    std::io::copy(from, &mut h)?;
+    Ok(h.finalize().to_hex().to_string())
 }
 
 /// What the file at `p` is now, while it is still `file` (device and inode) with the content
 /// `sum` and no ACL or extended attributes, whatever its ctime: FreeBSD's UFS with soft updates
 /// moves a file's ctime by itself half a second to seconds after a rename into its name.
 fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinned::Stat> {
-    let now = p.stat()?;
-    if !now.id.same_file(file) {
-        return Err(pinned::changed());
-    }
-    let (mut f, now) = p.open(now.id)?;
+    let (mut f, now) = open_same(p, file)?;
     #[cfg(unix)]
     if pinned::extra_permissions(&f) {
         return Err(pinned::changed());
     }
-    // Read whole, by a stream: a file a preview's proposal changed may be larger than a replace's.
-    let mut h = blake3::Hasher::new();
-    std::io::copy(&mut f, &mut h)?;
-    if h.finalize().to_hex().as_str() != sum {
+    if sum_of(&mut f)? != sum {
         return Err(pinned::changed());
     }
     Ok(now)
@@ -727,15 +755,7 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
                 .and_then(|_| {
                     // Its ctime moved by itself since it was read: written still when it is the
                     // same file with the content read.
-                    node.place.rewrite(node.stat.id, &bytes).or_else(|e| {
-                        if e.to_string() != t!("pinned.changed") {
-                            return Err(e);
-                        }
-                        match same_content(&node.place, &node.stat.id, &file.hash) {
-                            Ok(now) if !read_only(&now) => node.place.rewrite(now.id, &bytes),
-                            _ => Err(e),
-                        }
-                    })
+                    rewrite_same(&node.place, &node.stat, || Ok(file.hash.clone()), || Ok(&bytes[..]))
                 });
             match written {
                 Ok(id) => Ok(Some((n, was, Pin { dir: node.place.dir_id(), file: id, sum: Some(hash(&bytes)) }))),
@@ -890,6 +910,44 @@ pub(crate) mod tests {
         assert!(now.id.same_file(&was) && now.id != was);
         std::fs::write(&a, "y").unwrap();
         assert!(same_content(&p, &was, &hash(b"x")).is_err());
+    }
+
+    /// A write planned just before the ctime moved by itself is still made, and undone from the
+    /// start of the kept copy, wherever that was read to; a file written since, its size and
+    /// times put back, or made read-only is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_ctime_alone_moved_is_rewritten_but_not_one_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("replace-rewrite-same");
+        let a = d.join("a");
+        std::fs::write(&a, "x").unwrap();
+        let p = pinned::place(&a).unwrap();
+        let write = |seen: &pinned::Stat, new: &'static [u8]| rewrite_same(&p, seen, || Ok(hash(b"x")), || Ok(new));
+        let seen = p.stat().unwrap();
+        ctime_moves(&a);
+        assert!(p.rewrite(seen.id, b"lost").is_err());
+        let file = write(&seen, b"new").unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        let kept = d.join("kept");
+        std::fs::write(&kept, "x").unwrap();
+        let mut kept = std::fs::File::open(&kept).unwrap();
+        std::io::copy(&mut kept, &mut std::io::sink()).unwrap();
+        write_back(&a, &kept, Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) }, false).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
+        let seen = p.stat().unwrap();
+        let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
+        std::fs::write(&a, "y").unwrap();
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(modified).unwrap();
+        ctime_moves(&a);
+        assert!(write(&seen, b"z").is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), b"y");
+        std::fs::write(&a, "x").unwrap();
+        let seen = p.stat().unwrap();
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o444)).unwrap();
+        ctime_moves(&a);
+        assert!(write(&seen, b"z").is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
     }
 
     /// FreeBSD's UFS with soft updates moves the ctime of a file renamed into its name (a replace
