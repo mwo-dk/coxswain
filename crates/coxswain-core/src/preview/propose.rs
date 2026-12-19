@@ -81,7 +81,7 @@ impl Seen {
     /// File 0 opened to read, while it is as the session read it. Its ctime may have moved by
     /// itself (FreeBSD's UFS does that up to seconds after a file is renamed into its name): a
     /// file Save wrote is then read whole and compared. Of any other file the content was not
-    /// kept, so it is taken on FreeBSD alone, with the owner, group, bits and flags it had.
+    /// kept, so it is taken on FreeBSD alone (not on ZFS), with the owner, group, bits and flags it had.
     fn open(&self, s: &pinned::Stat) -> std::io::Result<std::fs::File> {
         let (mut f, now) = crate::replace::open_same(&pinned::place(&self.path)?, &s.id)?;
         let same = self.still(&now)
@@ -92,7 +92,7 @@ impl Seen {
                         std::io::Seek::rewind(&mut f)?;
                         same
                     }
-                    None => cfg!(target_os = "freebsd") && (now.mode, now.uid, now.gid, now.nlink, now.flags) == (s.mode, s.uid, s.gid, s.nlink, s.flags),
+                    None => cfg!(target_os = "freebsd") && crate::zfs::dataset_of(&self.path).is_none() && (now.mode, now.uid, now.gid, now.nlink, now.flags) == (s.mode, s.uid, s.gid, s.nlink, s.flags),
                 });
         if same { Ok(f) } else { Err(pinned::changed()) }
     }

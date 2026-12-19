@@ -326,8 +326,12 @@ fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
     let seen = Seen::of(&Files::path(&p)).unwrap();
     ctime_moves(&p);
-    // A file Save did not write: only FreeBSD moves a ctime by itself.
-    assert_eq!(append(&seen).is_ok(), cfg!(target_os = "freebsd"));
+    // A file Save did not write: only FreeBSD's UFS moves a ctime by itself.
+    let staged = append(&seen);
+    assert_eq!(staged.is_ok(), cfg!(target_os = "freebsd") && crate::zfs::dataset_of(&p).is_none());
+    if let Ok(s) = staged {
+        s.discard();
+    }
     let written = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap().seen.unwrap();
     let modified = std::fs::metadata(&p).unwrap().modified().unwrap();
     std::fs::write(&p, b"2wo").unwrap();
