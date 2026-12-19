@@ -37,6 +37,9 @@ pub struct AppState {
     pub notices_dismissed: Vec<String>,
     #[serde(default)]
     pub seen_version: String,
+    /// The version this install first started; empty for one that began before 3.0.0, which
+    /// did not keep it (`notices::started`).
+    pub first_version: String,
     /// The ending of the last archive packed (".7z"), suggested next time; empty: ".zip".
     pub pack_ending: String,
     /// The first-run guide was gone through or skipped.
@@ -84,6 +87,7 @@ impl Default for AppState {
             latest_from: String::new(),
             notices_dismissed: vec![],
             seen_version: String::new(),
+            first_version: String::new(),
             pack_ending: String::new(),
             guide_seen: false,
             migrated: vec![],
