@@ -479,7 +479,7 @@ mod tests {
         assert!(!r.contains("rf") && !r.contains("id"), "{r}");
         let odd = String::from_utf8(request(b"", Path::new("a.b\r\nX-Evil: 1"))).unwrap();
         assert!(!odd.contains("Evil") && !odd.contains("filename"), "{odd}");
-        let t = Tika { rt: "podman".into(), image: "docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4".into(), name: "n".into() };
+        let t = Tika { rt: "podman".into(), image: "docker.io/apache/tika:4.1.0@sha256:fe2c6e3fca77b986ff3368107a20fa5060a3eefd03d14c12b45c0334626335d2".into(), name: "n".into() };
         let args = run_args(&t, true);
         for want in ["--network=none", "--cap-drop=ALL", "no-new-privileges", "--rm", "--pull=never", "--read-only", "/tmp:rw,size=1g", "--memory=3g", "--pids-limit=256"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
@@ -554,7 +554,7 @@ mod tests {
     #[ignore]
     fn real_tika_reads_a_word_97_file() {
         let rt = crate::tools::which("podman").unwrap();
-        let t = Tika { rt, image: "docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4".into(), name: format!("coxswain-tika-test-{}", std::process::id()) };
+        let t = Tika { rt, image: "docker.io/apache/tika:4.1.0@sha256:fe2c6e3fca77b986ff3368107a20fa5060a3eefd03d14c12b45c0334626335d2".into(), name: format!("coxswain-tika-test-{}", std::process::id()) };
         let doc = std::env::var("COXSWAIN_TEST_DOC").expect("COXSWAIN_TEST_DOC: a .doc file");
         let bytes = std::fs::read(&doc).unwrap();
         let text = read(&t, &bytes, Path::new(&doc)).unwrap_or_default();
