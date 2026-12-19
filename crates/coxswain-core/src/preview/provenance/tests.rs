@@ -333,6 +333,83 @@ fn no_button_takes_a_key_of_the_previews_own() {
     }
 }
 
+/// The details of a file's first row, as lines of (text, role) runs.
+fn detail_runs(p: &Path) -> Vec<Vec<(String, Role)>> {
+    ProvenancePreview::open(Files::path(p), &Offer::terminal("en-GB", 140, 40))
+        .unwrap()
+        .detail_lines()
+}
+
+/// A signed statement's facts: the link is the address alone, where the fact came from a dim
+/// run after it (#1438).
+#[test]
+fn a_signed_facts_link_is_its_address_alone() {
+    let lines = detail_runs(&fixture("slsa-verifier/bundle-v0.3-github-v1.intoto.jsonl"));
+    let from = format!("  ({})", t!("provenance.from.certificate"));
+    let line = lines
+        .iter()
+        .find(|l| l.iter().any(|(t, _)| *t == from))
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    let links: Vec<_> = lines.iter().flatten().filter(|(_, r)| *r == Role::Link).collect();
+    assert!(!links.is_empty(), "{lines:?}");
+    assert!(links.iter().all(|(t, _)| !t.contains(' ')), "{links:?}");
+    assert!(line.iter().any(|(t, r)| *t == from && *r == Role::Dim), "{line:?}");
+}
+
+/// A value's colour is never told from the file's own text: a verifier named "✓ verified" is
+/// not drawn as passed (#1439).
+#[test]
+fn a_details_colour_is_not_read_from_the_file() {
+    let dir = std::env::temp_dir().join(format!("coxswain-provenance-roles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("vsa.json");
+    std::fs::write(
+        &p,
+        r#"{"_type": "https://in-toto.io/Statement/v1",
+  "subject": [{"name": "rocket.tar.gz", "digest": {"sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"}}],
+  "predicateType": "https://slsa.dev/verification_summary/v1",
+  "predicate": {"verifier": {"id": "✓ verified"}, "verificationResult": "FAILED", "verifiedLevels": ["＋ SLSA_BUILD_LEVEL_3"]}}"#,
+    )
+    .unwrap();
+    let lines = detail_runs(&p);
+    let runs: Vec<_> = lines.iter().flatten().collect();
+    assert!(runs.iter().any(|(t, r)| t == "✓ verified" && *r == Role::Plain), "{lines:?}");
+    assert!(!runs.iter().any(|(_, r)| *r == Role::Added), "{lines:?}");
+    assert!(runs.iter().any(|(t, r)| t.starts_with('✗') && *r == Role::Error), "the verdict in red: {lines:?}");
+    assert!(runs.iter().any(|(t, r)| t.contains("＋ SLSA_BUILD_LEVEL_3") && *r == Role::Plain), "the levels plain: {lines:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A compare's changed value: each side its own run, so an address on either is a link of that
+/// address alone (#1438).
+#[test]
+fn a_changed_address_is_a_link_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("coxswain-provenance-changed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = fixture("made/statement-v1.json");
+    let new = dir.join("new.json");
+    let text = std::fs::read_to_string(&old).unwrap();
+    std::fs::write(&new, text.replace("runner/github-hosted", "runner/self-hosted")).unwrap();
+    let mut h = open(&new, 140);
+    h.event(Event::Press("compare", None), Instant::now()).unwrap();
+    h.picked(Some(Source::Path(old)), Instant::now()).unwrap();
+    let rev = h
+        .view(|a| a.blocks.iter().find(|p| p.id == FIELDS).unwrap().revision)
+        .unwrap();
+    let links: Vec<String> = h
+        .fetch(FIELDS, rev, Want::Lines(0..1000), Instant::now(), |a| {
+            a.spans
+                .iter()
+                .filter_map(|sp| sp.link.as_ref().map(|l| a.str(l).to_string()))
+                .collect()
+        })
+        .unwrap();
+    assert!(links.contains(&"https://github.com/actions/runner/self-hosted".to_string()), "{links:?} {:?}", details(&mut h));
+    assert!(links.contains(&"https://github.com/actions/runner/github-hosted".to_string()), "{links:?}");
+    assert!(links.iter().all(|l| !l.contains(' ')), "{links:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A table's rows are counted without being made, and a fetch makes only the rows it asks for
 /// (#1444), the same rows as before.
 #[test]

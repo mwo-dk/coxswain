@@ -52,8 +52,11 @@ the preview pane (**⤢** at its top opens it in a window), the terminal app ful
   the file here differs), an input's URI, digests and checkout, or for the build every fact with
   where it came from, the full builder ID, the build type, the builder's version and
   dependencies, v0.2's *complete* and *reproducible* flags, and both sets of parameters. A web
-  address in them (the run, the repository) is a link: **Enter** on it, or a click, shows it
-  whole and asks before opening it in your browser.
+  address in them (the run, the repository) is a link, the address alone: **Enter** on it, or
+  a click, shows it whole and asks before opening it in your browser. On a signed statement,
+  where a fact came from follows it dimmed, and a fact the certificate and the provenance
+  disagree on is marked ⚠ in red. Colours come from what Coxswain found, never from the file's
+  own text: a value that starts with ✓ is not drawn green.
 - **Statement** shows every statement decoded, as a tree: what a provenance file holds, without
   the base64. **JSON** shows the statement shown as indented JSON.
 - **F3** in the terminal app (the **Source** switch in the desktop app) shows the file as it is;
@@ -144,8 +147,8 @@ same repository is one change, not a removal and an addition.
 
 ## Other attestations
 
-- **A verification summary (VSA)**, someone else's verdict on a file, shows *✓ Passed* or
-  *✗ Failed*, the levels it vouches for (`SLSA_BUILD_LEVEL_3`), the verifier, the resource, the
+- **A verification summary (VSA)**, someone else's verdict on a file, shows *✓ Passed* in green or
+  *✗ Failed* in red, the levels it vouches for (`SLSA_BUILD_LEVEL_3`), the verifier, the resource, the
   policy and the time, with the note that Coxswain does not verify it.
 - **A CycloneDX SBOM in a statement** shows its outputs and **Open as BOM** (**o**), which shows
   the predicate as a [BOM](bom.md) in its place; **Back to the provenance** (**b**) returns.
