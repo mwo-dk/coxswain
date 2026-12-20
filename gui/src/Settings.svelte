@@ -209,7 +209,6 @@
     if (area === "games") untrack(loadEngines);
     if (area === "plugins") untrack(loadPlugins);
     if (area === "privacy") untrack(() => (loadDisk(), loadServers()));
-    if (area === "behaviour") untrack(loadTips);
     if (area === "behaviour") invoke("git_tools").then((v) => (gitTools = v), () => {});
     if (area === "behaviour") invoke("terminals").then((v) => (terms = v), () => {});
   });
@@ -537,11 +536,19 @@
   const loadServers = () => invoke("get_state").then((st) => (servers = st.history_servers ?? []), () => {});
   const forgetServer = (server) => invoke("history_forget", { server }).then(loadServers, (e) => (ui.status = String(e)));
 
-  // ------------------------------------------------------------ behaviour: silenced tips
+  // ------------------------------------------------------------ feature tips
 
-  /** The feature tips said "Don't show this again" to: [id, title]. */
+  /** The latest tip, whole under Overview, and those said "Don't show again" to: [id, title]. */
+  let tip = $state(null);
   let tipsSilenced = $state([]);
-  const loadTips = () => invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
+  const loadTips = () => {
+    invoke("tip_latest").then((v) => (tip = v), () => {});
+    invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
+  };
+  loadTips();
+  // Read here, so it need not stand on the status line any more.
+  ui.tip = null;
+  const silenceTip = (id) => invoke("dismiss_notice", { id }).then(loadTips, (e) => (error = String(e)));
   const showTipAgain = (id) => invoke("show_tip_again", { id }).then(loadTips, (e) => (error = String(e)));
 
   // ------------------------------------------------------------ privacy: disk use
@@ -786,6 +793,18 @@
         <div class="buttons"><button class="primary" onclick={openSetup}>{t("setup.open")}</button> <span class="hint">{t("setup.open_hint")}</span></div>
         <div class="buttons"><button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button> <span class="hint">{t("guide.show_again_hint")}</span></div>
 
+        {#if tip && s.tips}
+          <section id="opt-tip">
+            <h3>{t("tip.heading")}</h3>
+            <p class="label">{tip.title} <small class="hint">{tip.how}</small></p>
+            <p class="what">{tip.what}</p>
+            <div class="buttons">
+              <button onclick={() => (ui.modal = { kind: "help", tab: "features", filter: tip.title })}>{t("features.read_more")}</button>
+              <button onclick={() => silenceTip(tip.id)}>{t("tip.silence")}</button>
+              <button onclick={() => set("tips", false)}>{t("tip.none")}</button>
+            </div>
+          </section>
+        {/if}
         <section id="opt-news" use:seen>
           <h3>{t("news.title")}</h3>
           {#if ui.news.notices.length}

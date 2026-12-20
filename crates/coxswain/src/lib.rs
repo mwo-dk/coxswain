@@ -599,9 +599,6 @@ pub enum Dialog {
     /// Mistakes in config.toml, shown at start (`coxswain_core::notices::refused`): Enter opens
     /// the file at `line`, the first one's.
     Refused { text: String, line: usize },
-    /// A feature tip (`coxswain_core::tips`): Enter shows the feature in F1 → Features, D
-    /// silences this tip, N all of them.
-    Tip(coxswain_core::tips::Tip),
     /// Make `pdfs` searchable? `text` says what it writes, which program runs and what a first
     /// run pulls.
     Searchable { title: String, text: String, pdfs: Vec<PathBuf> },
@@ -715,7 +712,6 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Settings(_) => "settings_window",
         Dialog::Guide(_) => "first_run",
         Dialog::Refused { .. } => "configuration",
-        Dialog::Tip(t) => t.feature,
         Dialog::Keys { .. } => "change_keys",
         Dialog::Manual { .. } => "full_guide",
         Dialog::Help { .. } | Dialog::Features { .. } | Dialog::Message { .. } => return None,
@@ -748,6 +744,9 @@ fn failure(title: String, raw: &str) -> Dialog {
     let text = if cause == raw.trim() { cause } else { format!("{cause}\n\n{}:\n{}", t!("dialog.details"), raw.trim()) };
     Dialog::Message { title, text }
 }
+
+/// No key or mouse for this long: a feature tip may come.
+const TIP_IDLE: Duration = Duration::from_secs(20);
 
 /// What Find shows under its field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4847,26 +4846,53 @@ impl App {
         });
         if let Some(n) = shown {
             self.status = Some(n.text);
-        } else if self.idle.elapsed() >= Duration::from_secs(20)
-            && self.pick.is_none()
-            && self.run.is_none()
-            && self.job.is_none()
-            && self.quick.is_none()
-            && !self.cmd_open
-            && self.cmdline.is_empty()
-        {
-            let at = coxswain_core::tips::now();
-            let (tip, _) = coxswain_core::state::AppState::edit_if(|st| {
-                let tip = coxswain_core::tips::next(&self.cfg, st, false, at);
-                if let Some(tip) = &tip {
-                    coxswain_core::tips::shown(st, tip, at);
-                }
-                let changed = tip.is_some();
-                (tip, changed)
-            });
-            if let Some(tip) = tip {
-                self.dialog = Some(Dialog::Tip(tip));
-            }
+        } else if self.idle.elapsed() >= TIP_IDLE && !self.working() {
+            self.tip();
+        }
+    }
+
+    /// Whether anything is under way that a tip must not come into: a command half typed, a
+    /// quick search, the picker, or work on a thread.
+    fn working(&self) -> bool {
+        self.pick.is_some()
+            || self.run.is_some()
+            || self.job.is_some()
+            || self.searchable.is_some()
+            || self.searchable_plan.is_some()
+            || self.media.is_some()
+            || self.media_plan.is_some()
+            || self.ebook.is_some()
+            || self.ebook_plan.is_some()
+            || self.work.is_some()
+            || self.remote.is_some()
+            || self.transcribe_plan.is_some()
+            || self.export.is_some()
+            || self.export_plan.is_some()
+            || self.viruses.is_some()
+            || self.viruses_plan.is_some()
+            || self.translating.is_some()
+            || self.quick.is_some()
+            || self.cmd_open
+            || !self.cmdline.is_empty()
+    }
+
+    /// A feature tip, if one is due: a line of the status line as any other, gone with the next
+    /// key, which does what it always does. Not shown when it could not be saved as shown: it
+    /// would come again for ever.
+    fn tip(&mut self) {
+        // Nothing to tell, or nowhere to note it: asked again after as long once more.
+        self.idle = Instant::now();
+        let (tip, saved) = coxswain_core::state::AppState::edit_if(|st| {
+            let tip = coxswain_core::tips::next(&self.cfg, st, false, coxswain_core::tips::now());
+            let changed = tip.is_some();
+            (tip, changed)
+        });
+        self.say_tip(tip, saved);
+    }
+
+    fn say_tip(&mut self, tip: Option<coxswain_core::tips::Tip>, saved: std::io::Result<()>) {
+        if let (Some(tip), Ok(())) = (tip, saved) {
+            self.status = Some(format!("{} · {}", tip.line, tip.more));
         }
     }
 
@@ -5550,17 +5576,6 @@ impl App {
                 None => self.status = Some(t!("err.no_config_folder")),
             },
             Dialog::Refused { .. } => {}
-            Dialog::Tip(tip) => match key.code {
-                KeyCode::Enter => self.features(tip.title.clone(), None),
-                KeyCode::Char('d' | 'D') if !(key.ctrl || key.alt) => {
-                    let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &tip.id));
-                }
-                KeyCode::Char('n' | 'N') if !(key.ctrl || key.alt) => {
-                    let _ = Config::save_value(&["tips"], false.into());
-                    self.cfg.tips = false;
-                }
-                _ => {}
-            },
             Dialog::Settings(s) => self.settings_key(s, key, action),
             Dialog::Guide(g) => self.guide_key(g, key, esc),
             Dialog::View { mut v, back } => match v.key(key, action) {
@@ -5685,6 +5700,7 @@ impl App {
     /// Text the terminal pasted (bracketed paste): into the editor as it is; anywhere else
     /// as the keys it was typed with before, a line break as Enter.
     fn on_paste(&mut self, text: &str) {
+        self.idle = Instant::now();
         if self.pick.is_some() {
             return;
         }
@@ -7262,6 +7278,64 @@ mod tests {
         let cfg = Config { check_updates: false, ..Config::default() };
         let index = crate::test_index(&cfg);
         App::with_index(cfg, left, right, index).unwrap()
+    }
+
+    /// A tip is a line of the status line: no dialog, and every key typed goes where it always
+    /// goes (one opened by itself took them: `docker ps` silenced it and left `ocker ps`).
+    #[test]
+    fn a_feature_tip_takes_no_key_and_waits_for_whatever_is_under_way() {
+        use ratatui::crossterm::event::{KeyCode as CK, KeyModifiers};
+        let d = crate::test_dir("tip");
+        let mut app = app(d.clone(), d.clone());
+        for line in ["docker ps", "nano x"] {
+            tip_due();
+            app.tip();
+            assert!(app.dialog.is_none());
+            let said = app.status.clone().expect("a tip");
+            assert!(said.contains(&t!("tip.more", "key" => "F12")), "{said}");
+            // In full in the overview, to be silenced or switched off there.
+            app.act(Action::Settings);
+            let Some(Dialog::Settings(s)) = &app.dialog else { panic!() };
+            assert!(settings::rows(&app, s).iter().any(|r| matches!(r, settings::Row::Tip(t) if said.contains(&t.line))));
+            app.dialog = None;
+            app.status = Some(said);
+            for c in line.chars() {
+                app.on_key(KeyEvent::new(CK::Char(c), KeyModifiers::NONE));
+            }
+            assert_eq!((app.cmdline.as_str(), &app.status, app.cfg.tips), (line, &None, true));
+            assert!(app.working(), "a command half typed");
+            app.cmdline.clear();
+        }
+        assert!(coxswain_core::tips::silenced(&coxswain_core::state::AppState::load()).is_empty());
+        assert!(!app.working());
+        app.tip();
+        assert_eq!(app.status, None, "one a day");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Where it cannot be noted as shown it is not shown: it came again every twenty seconds.
+    #[test]
+    fn a_feature_tip_that_cannot_be_stored_is_not_shown() {
+        let d = crate::test_dir("tip-unsaved");
+        let mut app = app(d.clone(), d.clone());
+        let mut st = coxswain_core::state::AppState { guide_seen: true, ..Default::default() };
+        let tip = coxswain_core::tips::next(&app.cfg, &mut st, false, 1_000_000);
+        assert!(tip.is_some());
+        app.say_tip(tip.clone(), Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(app.status, None);
+        app.say_tip(tip, Ok(()));
+        assert!(app.status.is_some());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A first run done, and no tip shown yet.
+    fn tip_due() {
+        coxswain_core::state::AppState::edit(|st| {
+            st.guide_seen = true;
+            st.hints_shown.clear();
+        })
+        .1
+        .unwrap();
     }
 
     /// After a run that made one side like the other, the compare that starts again keeps the

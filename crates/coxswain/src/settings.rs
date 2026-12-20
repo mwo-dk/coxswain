@@ -74,7 +74,9 @@ pub enum Row {
     ClearAll(u64),
     /// A Subversion or CVS server said yes to: Delete forgets it.
     Server(String),
-    /// A tip said "Don't show this again" to (its id, its feature's title): Delete shows it again.
+    /// Overview: the latest feature tip, whole. Enter shows it in F1, D silences it, N all.
+    Tip(coxswain_core::tips::Tip),
+    /// A tip said "Don't show again" to (its id, its feature's title): Delete shows it again.
     Silenced(String, String),
     /// Preview tools: a kind of file, what is installed, its image, the choice. Enter takes
     /// the next choice, C copies the install line, P pulls the image, Delete removes it.
@@ -131,6 +133,7 @@ impl Row {
             Row::DeleteUnused(_) => "unused".into(),
             Row::Disk(i) => format!("disk:{}", i.id),
             Row::Server(server) => format!("server:{server}"),
+            Row::Tip(t) => t.id.clone(),
             Row::Silenced(id, _) => format!("silenced:{id}"),
             Row::Tick(outside, _) => format!("tick:{outside}"),
             Row::ClearAll(_) => "clear_all".into(),
@@ -251,7 +254,8 @@ pub struct Settings {
     newer: std::collections::BTreeMap<String, String>,
     /// The servers a Subversion or CVS history may be read from (`AppState::history_servers`).
     servers: Vec<String>,
-    /// The silenced tips (`coxswain_core::tips::silenced`).
+    /// The latest feature tip, and the silenced ones (`coxswain_core::tips`).
+    tip: Option<coxswain_core::tips::Tip>,
     silenced: Vec<(String, String)>,
     /// Chess: the known engines, looked for when Previews opens; what *Test engine* read from
     /// the chosen one (on a thread), or why it could not.
@@ -303,6 +307,7 @@ impl Settings {
             tools_rx: None,
             newer: Default::default(),
             servers: st.history_servers.clone(),
+            tip: coxswain_core::tips::latest(&app.cfg, &st, false),
             silenced: coxswain_core::tips::silenced(&st),
             engines: vec![],
             engine: None,
@@ -525,6 +530,10 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
             v.push(Row::Go(Area::Privacy, if out.is_empty() { t!("settings.privacy_nothing") } else { out.join(", ") }));
             v.push(Row::SetUp);
             v.push(Row::Guide);
+            if let Some(tip) = s.tip.as_ref().filter(|_| cfg.tips) {
+                v.push(Row::Head(t!("tip.heading"), "tip"));
+                v.push(Row::Tip(tip.clone()));
+            }
             v.push(Row::Head(t!("news.title"), "news"));
             v.extend(s.notices.iter().cloned().map(Row::Notice));
             v.extend(s.news.iter().cloned().map(Row::News));
@@ -658,7 +667,7 @@ fn groups(v: &mut Vec<Row>, s: &Settings, area: Area, poor: &[coxswain_core::set
         }
         for n in g.options {
             v.extend(cs::find(n).map(Row::Opt));
-            // The tips said "Don't show this again" to, each to be shown again with Delete.
+            // The tips said "Don't show again" to, each to be shown again with Delete.
             if *n == "tips" {
                 if s.silenced.is_empty() {
                     v.push(Row::Info(t!("settings.tips_silenced"), t!("settings.tips_silenced_none"), t!("settings.tips_hint")));
@@ -973,10 +982,12 @@ impl App {
                             coxswain_core::tips::silenced(st)
                         });
                         s.said = Some(match saved {
-                            Ok(()) => (t!("settings.tips_shown_again"), false),
+                            Ok(()) => {
+                                s.silenced = silenced;
+                                (t!("settings.tips_shown_again"), false)
+                            }
                             Err(e) => (e.to_string(), true),
                         });
-                        s.silenced = silenced;
                     }
                     Some(Row::Server(server)) => {
                         let (servers, saved) = coxswain_core::state::AppState::edit(|st| {
@@ -1081,6 +1092,23 @@ impl App {
                 (KeyCode::Enter, _) if matches!(rows.get(s.cursor), Some(Row::News(_))) => {
                     if let Some(Row::News(c)) = rows.get(s.cursor) {
                         return self.news_whole(s, c);
+                    }
+                }
+                (KeyCode::Enter, _) | (_, Some('d' | 'D' | 'n' | 'N')) if matches!(rows.get(s.cursor), Some(Row::Tip(_))) => {
+                    let Some(Row::Tip(tip)) = rows.get(s.cursor) else { unreachable!() };
+                    match ch {
+                        Some('n' | 'N') => return self.settings_change(s, Map::from_iter([("tips".to_string(), Value::Bool(false))])),
+                        Some(_) => {
+                            let (silenced, saved) = coxswain_core::state::AppState::edit(|st| {
+                                coxswain_core::notices::dismiss(st, &tip.id);
+                                coxswain_core::tips::silenced(st)
+                            });
+                            match saved {
+                                Ok(()) => (s.silenced, s.tip) = (silenced, None),
+                                Err(e) => s.said = Some((e.to_string(), true)),
+                            }
+                        }
+                        None => return self.features(tip.title.clone(), Some(Box::new(Dialog::Settings(s)))),
                     }
                 }
                 (KeyCode::Enter, _) | (_, Some(' ')) => return self.settings_space(s, &rows, &value),
@@ -1799,6 +1827,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             }
             Some(Row::DeleteUnused(_)) => text.push(Span::raw(t!("models.hint"))),
             Some(Row::Server(_)) => text.push(Span::raw(t!("settings.history_servers_hint"))),
+            Some(Row::Tip(tip)) => text.push(Span::raw(tip.what.clone())),
             Some(Row::Silenced(..)) => text.push(Span::raw(t!("settings.tips_hint"))),
             Some(Row::Disk(i)) => {
                 let at = i.paths.first().map(|p| format!(" · {}", p.display())).unwrap_or_default();
@@ -2030,6 +2059,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     lines.push(Line::from(vec![Span::styled(fit(&format!(" {mark} {}", p.text), w.saturating_sub(button.width())), colour), Span::styled(button, st)]));
                 }
                 Row::Model(e) => lines.extend(pair(&format!(" {}", e.name), &e.line(), st)),
+                Row::Tip(tip) => lines.extend(pair(&format!(" {}", tip.title), &tip.how, st)),
                 Row::Silenced(_, title) => lines.extend(pair(&format!(" {title}"), &format!("[{}]", t!("tip.show_again")), st)),
                 Row::Server(server) => lines.extend(pair(&format!(" {server}"), &format!("[{}]", t!("settings.history_server_forget")), st)),
                 Row::DeleteUnused(n) => lines.push(Line::from(Span::styled(fit(&format!(" [ {} ]", t!("models.delete_unused", "size" => cs::human(*n))), w), st))),
@@ -2235,6 +2265,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if !i.clear) => (t!("disk.keys_tui_show"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if i.kind == coxswain_core::disk::Kind::Yours || i.id.starts_with("positions:")) => (t!("disk.keys_tui_remove"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(_))) => (t!("disk.keys_tui"), dim),
+        (None, _) if matches!(rows.get(s.cursor), Some(Row::Tip(_))) => (format!("Enter {} · D {} · N {} · Esc {}", t!("features.read_more"), t!("tip.silence"), t!("tip.none"), t!("common.close")), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Silenced(..))) => (t!("settings.tips_keys_tui"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Server(_))) => (t!("settings.history_server_keys_tui"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::PreviewTool(r)) if !r.container) => (t!("ptools.keys_tui_no_image"), dim),

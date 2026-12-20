@@ -573,27 +573,25 @@ pub fn ran_in(a: Action, via_menu: bool, can_show: bool, cfg: &Config, shown: &m
     (Some(text), true)
 }
 
-/// `ran_in`, with the counts kept in state.json, written only when one changed.
+/// Whether `a` has run, by its key or from a menu, as `ran_in` counts it.
+pub fn was_run(a: Action, shown: &BTreeMap<String, u32>) -> bool {
+    ["key_used", "menu_runs"].iter().any(|k| shown.contains_key(&format!("{k}.{}", a.name())))
+}
+
+/// `ran_in`, with the counts kept in state.json, written only when one changed. The feature
+/// tips go by them too (`was_run`), so with the hints off they are kept and nothing is said.
 pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<String> {
-    // Usage is counted for the feature tips (`tips`) whether the hints are on or not.
-    counted(|shown| {
-        let used = crate::tips::mark_used(a, shown);
-        let (text, changed) = if cfg.hints { ran_in(a, via_menu, can_show, cfg, shown) } else { (None, false) };
-        (text, changed || used)
-    })
+    if !cfg.hints && !cfg.tips {
+        return None;
+    }
+    counted(|shown| ran_in(a, via_menu, can_show && cfg.hints, cfg, shown))
 }
 
-/// Every hint count cleared but what was used: a reset of the hints shows them again, and the
-/// feature tips still know what this user has used.
-pub fn clear_counts(shown: &mut BTreeMap<String, u32>) {
-    shown.retain(|k, _| crate::tips::is_usage(k));
-}
-
-/// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour). An app that keeps
-/// the state in memory takes them out of its own (`clear_counts`) and saves that.
+/// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour), and what was run is
+/// forgotten. An app that keeps the state in memory clears its `hints_shown` instead and saves that.
 pub fn reset() -> std::io::Result<()> {
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    crate::state::AppState::edit(|st| clear_counts(&mut st.hints_shown)).1
+    crate::state::AppState::edit(|st| st.hints_shown.clear()).1
 }
 
 #[cfg(test)]

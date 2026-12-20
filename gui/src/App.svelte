@@ -22,7 +22,7 @@
   import Guide from "./Guide.svelte";
   import Manual from "./Manual.svelte";
   import PickBar from "./PickBar.svelte";
-  import TipCard from "./TipCard.svelte";
+  import { isPressing, roomForTip, watchForTips } from "./tips.js";
 
   let dialogs = $state();
   let panes = $state([]);
@@ -36,7 +36,7 @@
   let update = $state(null);
   // A mistake in config.toml or a problem with search is said in the status line; the rest
   // waits under What's new.
-  const problem = $derived(ui.news.notices.find((n) => n.config_line || n.id.startsWith("error:") || n.image));
+  const problem = $derived(ui.news.notices.find(isPressing));
   let updatingImage = $state(false);
   // A newer build of a pulled image: Update pulls it and removes the old copy; × is Not now.
   async function updateImage(n) {
@@ -85,6 +85,7 @@
         }, () => {});
       tell();
       setInterval(tell, 10e3);
+      watchForTips(ui, () => invoke("tip_next"));
       // Free space changes and disks come and go: read the drives again while the window is
       // in view, and when it comes back to the front.
       setInterval(() => document.hidden || refreshDisks(), 30e3);
@@ -902,6 +903,7 @@
     if (field && k === "Esc") return field.blur();
     if (field && !/^F\d+$/.test(k)) return;
     ui.status = "";
+    ui.tip = null;
     const plain = [...e.key].length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey;
 
     // Quick search: Alt+letter starts it, letters extend it.
@@ -1105,6 +1107,12 @@
           <button class="dismiss" title={problem.image ? t("notice.image_not_now") : t("common.close")} aria-label={t("common.close")} onclick={() => dismissNotice(problem)}>×</button>
         </span>
       {/if}
+      {#if ui.tip && !update && roomForTip(ui)}
+        <span class="notice">
+          <button class="update" title={ui.tip.more} onclick={() => (ui.modal = { kind: "settings" })}>{ui.tip.line}</button>
+          <button class="dismiss" title={t("common.close")} aria-label={t("common.close")} onclick={() => (ui.tip = null)}>×</button>
+        </span>
+      {/if}
       <!-- Something new or to turn on: counted here, listed under Settings → What's new. -->
       <button class="gear" title={[t("settings.title"), ui.cfg.actions.settings?.[1], newsCount && t("news.badge_title", { n: newsCount })].filter(Boolean).join(" · ")}
         onclick={() => (ui.modal = { kind: "settings" })}
@@ -1141,7 +1149,6 @@
 {#if ui.modal?.kind === "setup"}<SetupSearch />{/if}
 {#if ui.modal?.kind === "guide"}<Guide />{/if}
 {#if ui.modal?.kind === "manual"}<Manual />{/if}
-<TipCard />
 
 <style>
   :global(html, body) {

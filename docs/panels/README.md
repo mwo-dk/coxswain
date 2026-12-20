@@ -42,7 +42,7 @@ Every key here is a default. Each one can be changed in `config.toml` under `[ke
 | [Features and questions (F1)](features.md) | Help's second tab: every feature with its keys and two or three questions answered, a filter, **Read more** for its page in the built-in guide, **F1** in a dialog |
 | [The full guide, built in (English)](full-guide.md) | Every docs page in both apps, offline, in English; search it; **Read more** on a feature opens its page |
 | [What can I do with this? The action menu and hints](action-menu.md) | **Shift+F10** or **Menu**: the actions that fit what is under the cursor, each with its key; the hints on the status line; what right-click does |
-| [Feature tips](tips.md) | Once a day at most, when idle: a tip about a feature you have not used, with its keys; silence one or all |
+| [Feature tips](tips.md) | Once a day at most, when idle: a line on the status line about a feature you have not used, with its key; silence one or all |
 | [What the apps remember](session.md) | The desktop app's session, what the terminal app keeps, what is forgotten |
 | [Every default key](keys.md) | The full table for both apps, and the keys inside dialogs |
 

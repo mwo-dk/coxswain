@@ -95,7 +95,7 @@ mindmap
 | [Features and questions (F1)](panels/features.md) | Help's second tab: every feature by area with its keys and two or three questions answered, the filter (diacritics ignored), Read more (its page in the full guide built in), F1 in a dialog, the terminal app's Tab and Enter |
 | [The full guide, built in (English)](panels/full-guide.md) | Every docs page in both apps, offline, in English: from Help, F9 or Read more on a feature; search it; links outside the guide open the browser only when clicked; pictures as links to GitHub |
 | [What can I do with this? The action menu and hints](panels/action-menu.md) | Shift+F10 / Menu / ⋯: the actions that fit what is under the cursor, with their keys; Find, Ask and the panels in it; hints on the status line and in Find, three times each; right-click: mark or menu; --hints reset |
-| [Feature tips](panels/tips.md) | Once a day at most, when idle: a tip about a feature you have not used, with its keys; Don't show this again, No more tips, the silenced list in Settings, `tips` |
+| [Feature tips](panels/tips.md) | Once a day at most, when idle: a line on the status line about a feature you have not used, with its key; whole under Settings → Overview, with Don't show again and No more tips; the silenced list, what is noted, `tips` |
 | [What the apps remember](panels/session.md) | The desktop session, state.json, what is forgotten |
 | [Every default key](panels/keys.md) | Every default key of both apps, keys that are not actions, keys inside dialogs |
 

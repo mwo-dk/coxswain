@@ -41,6 +41,7 @@ Markdown file links: the app's own content security policy allows only the app a
 |---|---|
 | Your settings | `config.toml` |
 | The session, favourites, tags, notes, recent repositories, dismissed notices, the last update check, the Subversion and CVS servers you said yes to | `state.json` |
+| Which actions you have run at least once (Copy, Find …; never on what), how many times some of them ran from a menu, and how often each hint and when each tip was shown | `state.json`, under `hints_shown`. To clear it: *Settings → Behaviour → Show the hints again*, or `coxswain --hints reset`. Nothing new is noted with `hints = false` and `tips = false` ([What is noted](../panels/tips.md#what-is-noted)) |
 | The name index: every file name in the folders indexed | `index.bin` in the cache folder |
 | The search store: the text of your files, their sizes, hashes and meaning vectors | `search.db` in the cache folder, permissions `0600` (you alone) on the BSDs, illumos, Linux and macOS |
 | The model for search by meaning | `models/` in the cache folder |
@@ -97,7 +98,9 @@ never leaves the machine.
 Every request Coxswain itself sends (the update check, a download, a server) names the app as
 `User-Agent: coxswain/X.Y.Z` (its version), and no more about you or the machine.
 
-Nothing else: no crash reports, no usage counts, no fonts or libraries fetched at run time.
+Nothing else: no crash reports, no statistics of use, no fonts or libraries fetched at run time. Which
+actions you have run is noted for the hints and the feature tips, in `state.json`, and stays there
+([What is noted](../panels/tips.md#what-is-noted)).
 Every preview library ships inside the app, and draw.io's viewer runs offline.
 
 ## What you see
