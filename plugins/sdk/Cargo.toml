@@ -1,10 +1,10 @@
 [package]
 name = "coxswain-plugin"
 # Coxswain's version, bumped with it (packaging/release-pr.py) and published with each release.
-version = "2.40.0"
+version = "3.0.0"
 edition = "2024"
 license = "MIT"
-description = "Write Coxswain plugins in Rust: the contract's bindings, a file handle with Read and Seek, and builders that keep within the host's limits"
+description = "Write Coxswain plugins in Rust: the preview contract's bindings, a session trait, a file handle with Read and Seek, and view builders that keep within the host's limits"
 repository = "https://github.com/mwo-dk/coxswain"
 documentation = "https://docs.rs/coxswain-plugin"
 readme = "README.md"

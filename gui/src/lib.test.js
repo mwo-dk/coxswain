@@ -199,6 +199,9 @@ test("keysToBoard: a button clicked in a game's view gives the arrows back to th
   assert.equal(keysToBoard(button, 0), false);
   assert.equal(keysToBoard(square, 1), false);
   assert.equal(keysToBoard(undefined, 1), false);
+  // A button that asks for a text keeps the keys for its field.
+  const prompt = { closest: (s) => (s === "button" || s === "[data-prompt]" ? {} : null) };
+  assert.equal(keysToBoard(prompt, 1), false);
 });
 
 test("isLogName: logs by their name, as logs::is_log_name has them", async () => {

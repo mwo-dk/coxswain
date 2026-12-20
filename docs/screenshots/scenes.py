@@ -314,7 +314,7 @@ scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40)
 KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
 RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
 # The scan, compared with last month's (the other panel's cursor on it), the tree's cursor on a row.
-scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "Enter", "wait:3", "Down*12", "wait:2"])
+scene("tui-cbom.png", args=KEYCLOAK, keys=START + ["End", "Tab", "Down", "Tab", "F3", "wait:3", "c", "wait:3", "Down*12", "wait:2"])
 # The sunburst tab, an arc of the first ring picked.
 scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3", "BTab", "Right", "Tab", "Tab", "Right*2", "wait:2"])
 # The release's provenance: the outputs, the changed archive under the cursor, its digests below.
@@ -327,9 +327,14 @@ scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=
       keys=START + ["Down*2", "F3", "wait:3"])
 # Documents on the preview blocks: a Markdown file drawn, a YAML file's tree with a node open.
 scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:architecture", "Escape", "F3", "wait:3"])
+      keys=START + ["Down*12", "F3", "wait:3"])
 scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["M-e", "type:mission", "Escape", "F3", "wait:3", "Right", "wait:1"])
+      keys=START + ["Down*31", "F3", "wait:3", "Tab", "Down", "Enter", "wait:1"])
+# An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
+scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
+      keys=START + ["Down", "F3", "wait:20"])
+# The first-run guide's Container images step, with podman found (podman-relay.py, SANDBOX_ARGS).
+scene("guide-images-tui.png", guide=False, size=(120, 14), keys=["wait:3", "Enter", "Enter", "Enter", "wait:2"])
 scene("tui-clouds.png", args=["/home/demo", "/home/demo/projects"], keys=START + ["M-F1"])
 scene("tui-config-mistakes.png", args=["/home/demo", "/home/demo"], keys=["wait:1"], guide=False,
       config='# Coxswain\ntheme = 3\n# 7 lines\ncheck_updates = false\n\n[search]\nmax_results = "many"\n')
@@ -366,10 +371,11 @@ def mk_plugin():
     """The sample plugin installed in the demo home, removed again after."""
     def run():
         src = SAMPLE
-        d = demo(".local", "share", "coxswain", "plugins", "sample", "0.1.0")
+        d = demo(".local", "share", "coxswain", "plugins", "sample", "0.2.0")
         d.mkdir(parents=True, exist_ok=True)
         for f in ("plugin.toml", "sample.wasm"):
             shutil.copy(src / f, d / f)
+        shutil.copytree(src / "web", d / "web", dirs_exist_ok=True)
         return lambda: shutil.rmtree(demo(".local", "share", "coxswain", "plugins"), ignore_errors=True)
     return run
 
@@ -421,7 +427,7 @@ scene("tui-copy-stop.png", args=["/home/demo/Big", "/home/demo/Backups"], setup=
 scene("pick-tui.png", args=["--pick", "--multiple", "--filter", "rs,toml", "--start", "/home/demo/projects/rocket"], guide=False, keys=["Down*6", "IC"])
 
 # ---- chess: the opening tree of a database with its position index (i builds it, t shows the tree)
-scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], setup=mk_club(), size=(140, 36),
+scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], setup=mk_club(), size=(140, 44),
       keys=["End", "F3", "wait:3", "i", "wait:5", "Down*5", "Enter", "wait:2", "Right*3", "t", "Down", "wait:2"])
 
 # ---- Go (docs/previews/go.md): classics.sgf's three games, the first at move 127 on the small
@@ -429,6 +435,26 @@ scene("tui-chess-tree.png", args=["/home/demo/Documents/Chess", "/home/demo"], s
 GO = ["/home/demo/Documents/Go", "/home/demo"]
 scene("tui-go.png", args=GO, keys=["Down", "F3", "wait:2", "Enter", "wait:1", "Right*127", "wait:1"])
 scene("tui-go-stones.png", args=GO, size=(160, 44), keys=["Down", "F3", "wait:2", "Down", "Enter", "wait:1", "Right*5", "wait:1"])
+
+# ---- games on the preview blocks, full screen in the terminal app (Classic blue)
+def games(folder, row, *more, size=(140, 36), wait=3):
+    """The cursor `row` entries down a games folder of the demo home, F3, then more keys."""
+    return dict(args=[f"/home/demo/Documents/{folder}", "/home/demo"], size=size, keys=[f"Down*{row}", "F3", f"wait:{wait}", *more])
+# Rows in Documents/Chess, the cursor starting on ..: Classics.cbh 2, classics.pgn 5, club.si4 7, openings.bin 10.
+scene("tui-chess.png", **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1"))
+scene("tui-chess-book.png", **games("Chess", 10, "Right", "wait:2"))
+scene("tui-chess-scid.png", **games("Chess", 7))
+scene("tui-chess-cbh.png", **games("Chess", 2))
+ENGINE = 'check_updates = false\n\n[chess]\nengine_limit = "depth"\nengine_depth = 20\n\n[search]\nname_roots = ["/home/demo"]\n'
+scene("tui-chess-play.png", config=ENGINE, **games("Chess", 5, "Enter", "wait:2", "Right*30", "wait:1", "a", "wait:10", "1", "wait:1", "Right", "wait:1"))
+scene("tui-chess-review.png", config=ENGINE, **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1", "g", "wait:60", size=(140, 48)))
+scene("tui-draughts.png", **games("Draughts", 1, "Enter", "wait:2", "PageDown", "wait:2", "Right*14"))
+scene("tui-shogi.png", **games("Shogi", 2, "Enter", "wait:2", "Right*8"))
+scene("tui-xiangqi.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8"))
+scene("tui-bridge.png", **games("Bridge", 1, "Enter", "wait:2", "Right*5"))
+scene("tui-xiangqi-discs.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8", size=(160, 44)))
+scene("tui-game-pieces.png", **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1"))
+scene("tui-proposed-edit.png", **games("Chess", 5, "Enter", "wait:2", "Right*5", "s", "wait:3"))
 
 def mk_gguf():
     """Downloads/llama-3.2-3b-q4.gguf: a GGUF header (no weights) of a llama with 28 blocks and a
@@ -503,7 +529,7 @@ def run(name, out):
             old = cfg.read_text() if cfg.exists() else ""
             cfg.write_text(s["config"] + ("" if "[search]" in s["config"] else "\n" + old))
         with Terminal(args=s["args"], cols=s["size"][0], rows=s["size"][1]) as t:
-            t.wait(4)
+            t.wait(7)
             if s["guide"]:
                 t.keys("Escape", pause=2)
             if s["record"]:

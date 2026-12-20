@@ -374,9 +374,10 @@ export function keyOwner(el, k) {
 /** A click in a game's view (chess, Go, draughts, shogi, xiangqi, bridge) that gives the keys
  *  back to its board: one with the mouse (`detail` > 0) on a button there (Engine, Analyse game,
  *  Flip, a move …). A button clicked kept the focus, and ← → ↑ ↓ no longer stepped the game.
- *  Enter or Space on a button (`detail` 0) leaves the focus on it, so Tab goes on from there. */
+ *  Enter or Space on a button (`detail` 0) leaves the focus on it, so Tab goes on from there; a
+ *  button that asks for a text (`data-prompt`) keeps it for its field. */
 export function keysToBoard(target, detail) {
-  return detail > 0 && !!target?.closest?.("button");
+  return detail > 0 && !!target?.closest?.("button") && !target.closest("[data-prompt]");
 }
 
 /** A key on the chess board while one of the engine's lines is stepped through (`b`: { k, steps,

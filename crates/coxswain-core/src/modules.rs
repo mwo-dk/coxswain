@@ -57,7 +57,7 @@ pub const MODULES: &[Module] = &[
     m("diagrams", "preview_diagrams", &["graphviz", "mermaid", "plantuml", "d2", "ditaa", "svgbob", "pikchr", "nomnoml", "wavedrom", "vega", "vegalite", "dbml", "erd", "bytefield", "drawio"], &["Viz.js", "Mermaid"], &["dot", "plantuml", "d2", "drawio"], &["kroki", "plantuml", "drawio"]),
     m("openscad", "openscad", &["scad"], &[], &["openscad"], &["openscad"]),
     m("kicad", "kicad", &["kicad"], &[], &["kicad-cli"], &["kicad"]),
-    m("data", "preview_data", &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"], &["rusqlite", "parquet", "hyparquet", "plist", "x509-parser"], &["duckdb"], &["duckdb"]),
+    m("data", "preview_data", &["sheet", "sqlite", "parquet", "duckdb", "plist", "cert"], &["rusqlite", "parquet", "plist", "x509-parser"], &["duckdb"], &["duckdb"]),
     m("media", "preview_media", &["image", "video", "audio", "video_other", "audio_other", "heif", "magick", "raw", "font"], &["lofty", "kamadak-exif"], &["ffmpeg", "magick"], &["ffmpeg", "imagemagick"]),
     m("old_formats", "old_formats", &["picture", "tracker"], &["image", "jxl-oxide"], &[], &[]),
     m("geodata", "geodata", &["geo", "gpx"], &[], &["gdalinfo"], &["gdal"]),
@@ -262,10 +262,12 @@ pub fn off_text(m: &Module, settings_key: &str) -> String {
 
 /// `notice`, with state.json read and written: for the apps.
 pub fn notice_once(m: &Module, settings_key: &str) -> Option<String> {
-    let mut st = crate::state::AppState::load();
-    let text = notice(&mut st, m, settings_key)?;
-    let _ = st.save();
-    Some(text)
+    crate::state::AppState::edit_if(|st| {
+        let text = notice(st, m, settings_key);
+        let changed = text.is_some();
+        (text, changed)
+    })
+    .0
 }
 
 #[cfg(test)]

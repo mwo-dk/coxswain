@@ -19,8 +19,6 @@ Chess, draughts, shogi, xiangqi and Go boards are part of their previews in bloc
 
 ![The terminal app's game view in Classic blue: Morphy's Opera Game on a board of blue squares, each piece drawn in sextants, white pieces with a dark outline, black pieces solid, the yellow squares of the last move, the moves beside it](../screenshots/tui-game-pieces.png)
 
-<!-- screenshot: tui-game-pieces.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: each piece drawn in sextants on blue squares, the last move's squares yellow, the heading, moves and move tree beside the board -->
-
 - [How it looks](#how-it-looks)
 - [Pictures, where the terminal shows them](#pictures-where-the-terminal-shows-them)
 - [Go, shogi and xiangqi](#go-shogi-and-xiangqi)

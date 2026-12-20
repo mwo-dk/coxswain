@@ -20,6 +20,9 @@ use crate::provenance::view::{self, Fact};
 use crate::provenance::{self, Attestations, Entry, Predicate, Provenance, Resource};
 use crate::{t, tn};
 
+/// A detail: its name (empty for none) and its value's runs, each in its role.
+type Detail = (String, Vec<(String, Role)>);
+
 /// The most lines of a build's parameters shown, each set.
 const MOST_PARAMETER_LINES: usize = 400;
 /// The most problems of the file listed, as the desktop app listed them.
@@ -525,13 +528,20 @@ impl ProvenancePreview {
         out
     }
 
-    /// The details of the row picked, or the compare's changes.
-    fn details(&self) -> Vec<(String, String)> {
-        let kv = |k: String, v: String| (k, v);
+    /// The details of the row picked, or the compare's changes: each a name and its value's
+    /// runs, every run in the role its meaning gives it, never one read from the file's text.
+    fn details(&self) -> Vec<Detail> {
+        let kv = |k: String, v: String| (k, vec![(v, Role::Plain)]);
+        let note = |v: String| (String::new(), vec![(v, Role::Dim)]);
+        // A list's first item under its name, the next ones dim with none.
+        let next = |k: String, v: String| {
+            let r = if k.is_empty() { Role::Dim } else { Role::Plain };
+            (k, vec![(v, r)])
+        };
         let digests = |r: &Resource| {
             r.digest
                 .iter()
-                .map(|(a, d)| (a.clone(), d.clone()))
+                .map(|(a, d)| kv(a.clone(), d.clone()))
                 .collect::<Vec<_>>()
         };
         if self.problems {
@@ -540,7 +550,11 @@ impl ProvenancePreview {
                 .issues
                 .iter()
                 .take(MOST_ISSUES)
-                .map(|i| (String::new(), format!("⚠ {}", i.message)))
+                // Each with the line it is on, as the old view had it.
+                .map(|i| {
+                    let at = i.line.map(|l| format!("{l}: ")).unwrap_or_default();
+                    (String::new(), vec![(format!("⚠ {at}{}", i.message), Role::Error)])
+                })
                 .collect();
         }
         if self.changes
@@ -555,37 +569,52 @@ impl ProvenancePreview {
                 .filter(|c| self.areas.is_empty() || self.areas.contains(area_key(c.area)))
                 .take(MOST_CHANGES)
                 .map(|c| {
+                    let name = format!(
+                        "{} {}",
+                        t!(&format!("provenance.area.{}", area_key(c.area))),
+                        c.key
+                    );
                     let what = match c.kind {
-                        ChangeKind::Added => format!("＋ {}", c.after.clone().unwrap_or_default()),
-                        ChangeKind::Removed => {
-                            format!("− {}", c.before.clone().unwrap_or_default())
+                        ChangeKind::Added => (
+                            format!("＋ {}", c.after.clone().unwrap_or_default()),
+                            Role::Added,
+                        ),
+                        ChangeKind::Removed => (
+                            format!("− {}", c.before.clone().unwrap_or_default()),
+                            Role::Error,
+                        ),
+                        // Each side a run of its own, so an address on either is a link alone.
+                        ChangeKind::Changed => {
+                            return (
+                                name,
+                                vec![
+                                    (c.before.clone().unwrap_or_default(), Role::Plain),
+                                    (" → ".into(), Role::Plain),
+                                    (c.after.clone().unwrap_or_default(), Role::Plain),
+                                ],
+                            );
                         }
-                        ChangeKind::Changed => format!(
-                            "{} → {}",
-                            c.before.clone().unwrap_or_default(),
-                            c.after.clone().unwrap_or_default()
-                        ),
                     };
-                    (
-                        format!(
-                            "{} {}",
-                            t!(&format!("provenance.area.{}", area_key(c.area))),
-                            c.key
-                        ),
-                        what,
-                    )
+                    (name, vec![what])
                 })
                 .collect();
         }
         let e = self.entry();
         let mut out = vec![];
         if let Predicate::Vsa(v) = &e.statement.predicate {
-            let (mark, word) = match v.result.as_deref() {
-                Some("PASSED") => ("✓", t!("provenance.vsa.passed")),
-                Some("FAILED") => ("✗", t!("provenance.vsa.failed")),
-                other => ("?", other.unwrap_or("?").to_string()),
+            let (mark, word, role) = match v.result.as_deref() {
+                Some("PASSED") => ("✓", t!("provenance.vsa.passed"), Role::Added),
+                Some("FAILED") => ("✗", t!("provenance.vsa.failed"), Role::Error),
+                other => ("?", other.unwrap_or("?").to_string(), Role::Plain),
             };
-            out.push((format!("{mark} {word}"), v.levels.join(" ")));
+            // The verdict in its colour, the levels after it.
+            out.push((
+                String::new(),
+                vec![
+                    (format!("{mark} {word}"), role),
+                    (format!(": {}", v.levels.join(" ")), Role::Plain),
+                ],
+            ));
             out.push(kv(t!("provenance.vsa.verifier"), v.verifier.clone()));
             for (k, val) in [
                 ("resource", &v.resource),
@@ -596,12 +625,12 @@ impl ProvenancePreview {
                     out.push(kv(t!(&format!("provenance.vsa.{k}")), val.clone()));
                 }
             }
-            out.push((String::new(), t!("provenance.vsa.note")));
+            out.push(note(t!("provenance.vsa.note")));
             if self.col != Col::Out {
                 return out;
             }
         } else if matches!(e.statement.predicate, Predicate::Other { .. }) && self.col != Col::Out {
-            return vec![(String::new(), t!("provenance.other_note"))];
+            return vec![note(t!("provenance.other_note"))];
         }
         match self.col {
             Col::Build => {
@@ -612,18 +641,21 @@ impl ProvenancePreview {
                     } else {
                         f.value.clone()
                     };
-                    let mut value = value;
+                    let mut runs = vec![(value, Role::Plain)];
                     // Where a fact came from matters only when a certificate could have said it.
                     if e.signer.is_some() {
-                        value.push_str(&format!(
-                            "  ({})",
-                            t!(&format!("provenance.from.{}", from_key(f)))
+                        runs.push((
+                            format!("  ({})", t!(&format!("provenance.from.{}", from_key(f)))),
+                            Role::Dim,
                         ));
                     }
                     if let Some(c) = &f.conflict {
-                        value.push_str(&format!("  ⚠ {}", t!("provenance.conflict", "value" => c)));
+                        runs.push((
+                            format!("  ⚠ {}", t!("provenance.conflict", "value" => c)),
+                            Role::Error,
+                        ));
                     }
-                    out.push((t!(&format!("provenance.fact.{}", fact_key(f))), value));
+                    out.push((t!(&format!("provenance.fact.{}", fact_key(f))), runs));
                 }
                 out.push(kv(t!("provenance.builder_id"), p.builder.id.clone()));
                 out.push(kv(t!("provenance.build_type"), p.build_type.clone()));
@@ -636,7 +668,7 @@ impl ProvenancePreview {
                     } else {
                         String::new()
                     };
-                    out.push((name, d.label().to_string()));
+                    out.push(next(name, d.label().to_string()));
                 }
                 let mut tags: Vec<String> = [
                     (
@@ -660,7 +692,7 @@ impl ProvenancePreview {
                     tags.push(t!("provenance.reproducible"));
                 }
                 if !tags.is_empty() {
-                    out.push(("v0.2".into(), tags.join(" · ")));
+                    out.push(kv("v0.2".into(), tags.join(" · ")));
                 }
                 for (k, v) in [("external", &p.external), ("internal", &p.internal)] {
                     if v.as_object().is_some_and(|o| !o.is_empty())
@@ -673,7 +705,7 @@ impl ProvenancePreview {
                             } else {
                                 String::new()
                             };
-                            out.push((name, l.to_string()));
+                            out.push(next(name, l.to_string()));
                         }
                     }
                 }
@@ -732,17 +764,17 @@ impl ProvenancePreview {
                             t!("provenance.named"),
                             format!("{algorithm}:{expected}"),
                         ));
-                        out.push(kv(
+                        out.push((
                             t!("provenance.on_disk"),
-                            format!("{algorithm}:{actual}"),
+                            vec![(format!("{algorithm}:{actual}"), Role::Error)],
                         ));
-                        out.push((String::new(), t!("provenance.differs_note")));
+                        out.push((String::new(), vec![(t!("provenance.differs_note"), Role::Error)]));
                         out.push(kv(t!("provenance.file"), path.display().to_string()));
                     }
                     Some(Subject::Matches { path, .. }) => {
                         out.extend(digests(r));
                         out.push(kv(t!("provenance.file"), path.display().to_string()));
-                        out.push((String::new(), t!("provenance.matches_note")));
+                        out.push(note(t!("provenance.matches_note")));
                     }
                     Some(Subject::Large { path, .. } | Subject::Unreadable { path, .. }) => {
                         out.extend(digests(r));
@@ -755,35 +787,24 @@ impl ProvenancePreview {
         out
     }
 
-    /// The details as lines in roles: a name dim before its value; what differs from the disk,
-    /// conflicts and removed values red, added ones green.
+    /// The details as lines in roles: a name dim before its value's runs. A run that is a web
+    /// address and nothing else is a link (the app shows it whole and asks before opening).
     fn detail_lines(&self) -> Vec<Vec<(String, Role)>> {
-        let (on_disk, differs) = (t!("provenance.on_disk"), t!("provenance.differs_note"));
         self.details()
             .into_iter()
-            .map(|(n, v)| {
-                let role = if n == on_disk
-                    || v == differs
-                    || v.contains('⚠')
-                    || v.starts_with('−')
-                    || v.starts_with('✗')
-                {
-                    Role::Error
-                } else if v.starts_with('＋') || v.starts_with('✓') {
-                    Role::Added
+            .map(|(n, mut runs)| {
+                for (v, r) in &mut runs {
+                    if *r == Role::Plain
+                        && (v.starts_with("https://") || v.starts_with("http://"))
+                        && !v.contains(char::is_whitespace)
+                    {
+                        *r = Role::Link;
+                    }
+                }
+                if n.is_empty() {
+                    runs
                 } else {
-                    Role::Plain
-                };
-                // A web address is a link: the app shows it whole and asks before opening it.
-                let role = if v.starts_with("https://") || v.starts_with("http://") {
-                    Role::Link
-                } else {
-                    role
-                };
-                match (n.is_empty(), role) {
-                    (true, Role::Plain) => vec![(v, Role::Dim)],
-                    (true, r) => vec![(v, r)],
-                    (false, r) => vec![(format!("{n}: "), Role::Dim), (v, r)],
+                    std::iter::once((format!("{n}: "), Role::Dim)).chain(runs).collect()
                 }
             })
             .collect()
@@ -843,10 +864,19 @@ impl ProvenancePreview {
         }
     }
 
-    /// A table's rows, each its cells as runs.
-    fn rows(&self, col: Col) -> Vec<Vec<Vec<(String, Role)>>> {
-        let rows = self.rows_of(col);
-        if !rows.is_empty() || col == Col::Build {
+    /// How many rows a table has, without making them.
+    fn row_count(&self, col: Col) -> usize {
+        match col {
+            Col::In => self.inputs().len().max(1),
+            Col::Out => self.outputs().len().max(1),
+            Col::Build => self.build_rows().len(),
+        }
+    }
+
+    /// A table's rows in `range`, each its cells as runs: only those are made.
+    fn rows(&self, col: Col, range: std::ops::Range<usize>) -> Vec<Vec<Vec<(String, Role)>>> {
+        let rows = self.rows_of(col, range.clone());
+        if !rows.is_empty() || col == Col::Build || range.start > 0 || range.is_empty() {
             return rows;
         }
         let none = if col == Col::In {
@@ -857,11 +887,14 @@ impl ProvenancePreview {
         vec![vec![vec![], vec![(none, Role::Dim)]]]
     }
 
-    fn rows_of(&self, col: Col) -> Vec<Vec<Vec<(String, Role)>>> {
+    fn rows_of(&self, col: Col, range: std::ops::Range<usize>) -> Vec<Vec<Vec<(String, Role)>>> {
+        let (skip, take) = (range.start, range.len());
         match col {
             Col::In => self
                 .inputs()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|d| {
                     let p = self.prov().expect("inputs are provenance's");
                     let r = &p.dependencies[d];
@@ -893,11 +926,15 @@ impl ProvenancePreview {
             Col::Build => self
                 .build_rows()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|(k, v, r)| vec![vec![(k, Role::Dim)], vec![(v, r)]])
                 .collect(),
             Col::Out => self
                 .outputs()
                 .into_iter()
+                .skip(skip)
+                .take(take)
                 .map(|(by, i)| {
                     if by {
                         let r = &self.prov().expect("byproducts are provenance's").byproducts[i];
@@ -1392,7 +1429,7 @@ impl Preview for ProvenancePreview {
                 .map(|h| out.make(format_args!("{h}")))
                 .collect();
             let columns = out.texts(made);
-            let rows = self.rows(c).len() as u64;
+            let rows = self.row_count(c) as u64;
             tables.push(out.block(
                 id,
                 rev,
@@ -1501,7 +1538,7 @@ impl Preview for ProvenancePreview {
                 if revision != self.revision {
                     return Err(Error::Stale);
                 }
-                let n = self.rows(col).len();
+                let n = self.row_count(col);
                 let a = (range.start as usize).min(n);
                 let b =
                     (range.end.min(range.start.saturating_add(super::MAX_ROWS)) as usize).min(n);
@@ -1552,8 +1589,7 @@ impl Preview for ProvenancePreview {
             Got::None => {}
             Got::Rows(col, r) => {
                 out.got = super::Got::Rows;
-                let rows = self.rows(*col);
-                for row in &rows[r.clone()] {
+                for row in &self.rows(*col, r.clone()) {
                     let start = out.lines.len() as u32;
                     for cell in row {
                         line(out, cell);

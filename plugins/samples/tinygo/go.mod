@@ -2,7 +2,13 @@ module github.com/mwo-dk/coxswain/plugins/samples/tinygo
 
 go 1.24
 
-require go.bytecodealliance.org/cm v0.3.0
+require (
+	github.com/mwo-dk/coxswain/plugins/sdk-go v0.0.0
+	go.bytecodealliance.org/cm v0.3.0
+)
+
+// The SDK from this repository; a plugin of your own requires a released version.
+replace github.com/mwo-dk/coxswain/plugins/sdk-go => ../../sdk-go
 
 require (
 	github.com/coreos/go-semver v0.3.1 // indirect

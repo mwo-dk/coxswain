@@ -9,13 +9,9 @@ pieces each side holds in hand, stepped through move by move: a piece taken goes
 of the side that took it, a drop comes out of it, a promoted piece turns over. Both apps have
 it. Coxswain only reads: it does not play or check a game.
 
-![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Cyber theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
-
-<!-- screenshot: gui-shogi.png: a shogi game in the desktop app's games window in blocks (Cyber): the 9×9 board with five-sided tiles and their kanji, Gote's turned round, the last move marked, Gote's pieces in hand above the board and Sente's below, beside it the heading Ada Vance – Kenji Mori with Sente (▲) to move, the moves and the move tree in Japanese with a comment and a variation -->
+![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
 
 ![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the pieces in hand above and below, the moves beside it](../screenshots/tui-shogi.png)
-
-<!-- screenshot: tui-shogi.png: the terminal app (Classic blue) with a shogi game full screen in blocks: the 9×9 board with the pieces by their letters, the pieces in hand above and below it, the heading, the moves, the move tree, the buttons with their keys -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -98,7 +94,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
-| *Flip* | **f** | Turns the board round: Gote at the bottom |
+| *Flip* | **f** | Turns the board round: Gote at the bottom, for the next game too (Page Down) until pressed again |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Games* | **Esc** | Back to the table |
 | **Esc** | | On a game: back to the table, as *Games*; on the table: closes the view (desktop app: in the preview pane, the keys back to the panels) |

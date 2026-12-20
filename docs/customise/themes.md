@@ -83,8 +83,8 @@ The desktop app's default and its phosphor siblings, and four modern schemes.
 | `paper` | Paper white | `crt` | White phosphor on black, as on a VT420 or an old Macintosh: one phosphor, so everything is a grey or a white with a cool cast; folders and marks bold white, hidden files dim, a grey cursor row. Glowing text and scanlines from the CRT look, monospaced throughout |
 
 In the CRT themes, file icons take the text colour instead of
-their own, so everything is one phosphor. The age chips follow the theme's accent in every theme, as in the
-other ones ([Colours of the age chips](own-theme.md#colours-of-the-age-chips)).
+their own, so everything is one phosphor. The age chips fade from the theme's accent, as in every
+theme ([Colours of the age chips](own-theme.md#colours-of-the-age-chips)).
 Lit buttons and badges glow as a green outline on the dark rather than being filled
 ([Looks](looks.md#what-you-see)).
 
@@ -266,8 +266,10 @@ blue, purple, grey) in every theme, so a tag means the same whatever you pick.
 
 #### Why did the desktop app change to Nord?
 
-Since 3.0.0 the desktop app's default theme is Nord, and a new install starts with one pane. If
-`[gui] theme` is not in your `config.toml`, a notice under Settings → *What's new* says so once.
+Since 3.0.0 the desktop app's default theme is Nord, so everyone who never chose a theme gets it; a
+new install also starts with one pane. If
+you used Coxswain before 3.0 and `[gui] theme` is not in your `config.toml`, a notice under
+Settings → *What's new* says so once.
 Cyber is one click away: Settings → *Looks*, *For*: *Desktop app*, then the Cyber swatch (or **F9**,
 `theme`, *Theme: Cyber*). A theme you chose, Cyber included, and a layout you saved are kept.
 
