@@ -396,41 +396,87 @@ impl Dir {
     }
 }
 
-/// `from` in the folder `a` renamed to `to` in the folder `b`, never over what is there: in one
-/// call where the system has one (Linux, macOS), else after `to` was found free. Taken, the
-/// error's kind is `AlreadyExists`.
-pub(crate) fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()> {
-    let taken = || std::io::Error::new(std::io::ErrorKind::AlreadyExists, t!("sync.taken"));
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+/// The system's own rename that replaces nothing, refused with EEXIST: `None` where there is none
+/// (the other BSDs, illumos, FreeBSD before 15.1, Android before 11).
+pub(crate) fn no_replace(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> Option<libc::c_int> {
+    #[cfg(test)]
+    if NO_FLAG.get() {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
     {
         // The system call itself: the static musl build's C library has no renameat2.
-        // SAFETY: two open folders and two NUL-terminated names; never over what is there.
-        if unsafe { libc::syscall(libc::SYS_renameat2, a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_NOREPLACE) } == 0 {
-            return Ok(());
-        }
-        let e = last();
-        match e.raw_os_error() {
-            Some(libc::EEXIST) => return Err(taken()),
-            // A file system without it: as elsewhere.
-            Some(libc::EINVAL | libc::ENOSYS) => {}
-            _ => return Err(e),
-        }
+        // SAFETY: two open folders and two NUL-terminated names.
+        Some(unsafe { libc::syscall(libc::SYS_renameat2, a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_NOREPLACE) } as libc::c_int)
     }
     #[cfg(target_os = "macos")]
     {
         // SAFETY: as above.
-        if unsafe { libc::renameatx_np(a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_EXCL) } == 0 {
-            return Ok(());
-        }
-        let e = last();
-        match e.raw_os_error() {
-            Some(libc::EEXIST) => return Err(taken()),
-            Some(libc::ENOTSUP | libc::EINVAL) => {}
-            _ => return Err(e),
-        }
+        Some(unsafe { libc::renameatx_np(a, from.as_ptr(), b, to.as_ptr(), libc::RENAME_EXCL) })
     }
-    // ponytail: check, then rename; a name taken in between is written over (no atomic
-    // no-replace rename on the BSDs and illumos).
+    #[cfg(any(target_os = "freebsd", target_os = "android"))]
+    {
+        type Renameat2 = unsafe extern "C" fn(RawFd, *const libc::c_char, RawFd, *const libc::c_char, libc::c_uint) -> libc::c_int;
+        const RENAME_NOREPLACE: libc::c_uint = 1;
+        // Asked of the C library, never called by number: an older system ends a program that
+        // makes a system call it does not know, or (Android) does not allow.
+        static FOUND: std::sync::LazyLock<Option<Renameat2>> = std::sync::LazyLock::new(|| {
+            // FreeBSD: the C library may be newer than the kernel (a jail's). Every kernel that has
+            // the call and its ZFS part has the fix of ZFS's clean-up on errors too, which could
+            // hang a disk: in releng/15.1 0b0bbdac18d1 (main: ed87040311b8) comes before the call,
+            // 522dbeb9f259, and ZFS's part, 72cf8b9e680b.
+            #[cfg(target_os = "freebsd")]
+            {
+                unsafe extern "C" {
+                    fn getosreldate() -> libc::c_int;
+                }
+                // The kernel's version, unless OSVERSION or a jail's own setting says another.
+                // SAFETY: no arguments.
+                if !matches!(unsafe { getosreldate() }, 1_501_000..1_600_000 | 1_600_013..) {
+                    return None;
+                }
+            }
+            // SAFETY: a NUL-terminated name; the function, when there is one, has this type.
+            unsafe { std::mem::transmute(libc::dlsym(libc::RTLD_DEFAULT, c"renameat2".as_ptr())) }
+        });
+        // SAFETY: as above.
+        FOUND.map(|f| unsafe { f(a, from.as_ptr(), b, to.as_ptr(), RENAME_NOREPLACE) })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "android")))]
+    {
+        let _ = (a, from, b, to);
+        None
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's system without a rename that replaces nothing.
+    pub(crate) static NO_FLAG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `from` in the folder `a` renamed to `to` in the folder `b`, never over what is there: in one
+/// call where the system has one (`no_replace`), else after `to` was found free. Taken, the
+/// error's kind is `AlreadyExists`.
+pub(crate) fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()> {
+    let taken = || std::io::Error::new(std::io::ErrorKind::AlreadyExists, t!("sync.taken"));
+    match no_replace(a, from, b, to) {
+        Some(0) => return Ok(()),
+        Some(_) => {
+            let e = last();
+            match e.raw_os_error() {
+                Some(libc::EEXIST) => return Err(taken()),
+                // A file system without it (some network disks, FUSE, exFAT): as elsewhere.
+                Some(n) if [libc::EINVAL, libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&n) => {}
+                _ => return Err(e),
+            }
+        }
+        None => {}
+    }
+    // shortcut: looked at, then renamed, and a file or an empty folder made in that instant is
+    // replaced, until the system or the disk has a rename that replaces nothing. A hard link and
+    // a removal in its place would close that, and delete what another program saved at `from`
+    // between the two.
     // SAFETY: zeroes are a valid stat, which fstatat fills in.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.

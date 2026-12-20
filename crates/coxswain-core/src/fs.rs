@@ -1039,6 +1039,9 @@ thread_local! {
     /// A test's other program: `put`'s passing name cannot be removed, and a file comes at the
     /// target right before the rename.
     static CAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's other program: called with the name a rename is about to give, after every look
+    /// at it.
+    pub(crate) static MEANWHILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -1172,16 +1175,13 @@ fn short(to: &Path) -> String {
 }
 
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
-/// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
-/// rename. On Linux and macOS that rename never replaces anything, where the disk can do it
-/// (#1332). On Windows a rename refused because a scanner or an indexer holds what was just
-/// written is tried again for a second.
-// shortcut: where the system (the BSDs, illumos, Windows) or the disk (some network disks, on
-// Linux and macOS too) has no such rename, `to` is looked at, then renamed onto, and what is made
-// there in that instant is replaced: on Windows any file; elsewhere an empty folder by a folder,
-// and a file only where no hard link is made or the passing name cannot go. Android too: some
-// versions may end an app that makes the system call.
+/// link, which fails when anything is at `to`, then its passing name taken away; a folder, and a
+/// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332). On
+/// Windows a rename refused because a scanner or an indexer holds what was just written is tried
+/// again for a second.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
@@ -1211,28 +1211,71 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    #[cfg(all(unix, not(target_os = "android")))]
+    #[cfg(unix)]
     {
-        use std::os::unix::ffi::OsStrExt;
-        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
-        crate::pinned::dir::rename_new(libc::AT_FDCWD, &c(tmp)?, libc::AT_FDCWD, &c(to)?)
-            .map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })
+        rename_new(tmp, to)
     }
-    #[cfg(not(all(unix, not(target_os = "android"))))]
+    #[cfg(not(unix))]
     {
         // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION: what an open file in it gives.
         let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
-        while_held(held, std::time::Duration::from_millis(100), || {
-            if fs::symlink_metadata(to).is_ok() {
-                return Err(exists(to));
-            }
-            fs::rename(tmp, to)
-        })
+        while_held(held, std::time::Duration::from_millis(100), || rename_new(tmp, to))
+    }
+}
+
+/// `from` renamed to `to`, a name that is free: never over what another program made there since
+/// it was looked at (#1526), which is refused as `exists`. In one call where the system and the
+/// disk can; where they cannot, looked at once more right before (`pinned::dir::rename_new`). `to`
+/// in another case of `from`'s own name is refused too, but on Windows.
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    meanwhile(to);
+    #[cfg(unix)]
+    let r = {
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        use std::os::unix::ffi::OsStrExt;
+        crate::pinned::dir::rename_new(libc::AT_FDCWD, &c(from)?, libc::AT_FDCWD, &c(to)?)
+    };
+    #[cfg(windows)]
+    let r = {
+        let (a, b) = (wide_path(from)?, wide_path(to)?);
+        // No flags: nothing is replaced, and nothing copied to another disk.
+        // SAFETY: two NUL-terminated paths.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(a.as_ptr(), b.as_ptr(), 0) } != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    };
+    r.map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })
+}
+
+/// `p` for a Windows call, NUL-terminated; one near the system's 260 characters as `\\?\…`, which
+/// has no such limit, as the standard library gives its own calls.
+#[cfg(windows)]
+fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let p = std::path::absolute(p)?;
+    let mut w: Vec<u16> = p.as_os_str().encode_wide().collect();
+    if w.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let is = |s: &str| w.iter().copied().take(s.len()).eq(s.encode_utf16());
+    if w.len() >= 248 && !is(r"\\?\") && !is(r"\\.\") {
+        // A share's `\\server\…` is `\\?\UNC\server\…`.
+        let (prefix, cut) = if is(r"\\") { (r"\\?\UNC\", 2) } else { (r"\\?\", 0) };
+        w.splice(..cut, prefix.encode_utf16());
+    }
+    w.push(0);
+    Ok(w)
+}
+
+/// Where a test's other program acts (`MEANWHILE`).
+#[cfg(test)]
+fn meanwhile(to: &Path) {
+    if let Some(f) = MEANWHILE.get() {
+        f(to);
     }
 }
 
 /// `f`, tried up to ten times, `pause` between them, while its error is one `held` takes.
-#[cfg(any(test, not(unix), target_os = "android"))]
+#[cfg(any(test, not(unix)))]
 fn while_held(held: impl Fn(&io::Error) -> bool, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     for _ in 1..10 {
         match f() {
@@ -1764,14 +1807,15 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
             crate::t!("err.exists", "path" => to.display()),
         ));
     }
+    // On unix the file itself goes by a plain rename, as `rename_new` refuses it: to a new case of
+    // its name, or onto another name of it (a hard link: nothing happens). Windows takes a new
+    // case from `rename_new` too, and there `same_file` follows links: a link moved onto the file
+    // it leads to would replace that.
+    let go = || if cfg!(unix) && same_file(src, &to) { fs::rename(src, &to) } else { rename_new(src, &to) };
     #[cfg(test)]
-    let moved = if ACROSS.get() {
-        Err(io::ErrorKind::CrossesDevices.into())
-    } else {
-        fs::rename(src, &to)
-    };
+    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { go() };
     #[cfg(not(test))]
-    let moved = fs::rename(src, &to);
+    let moved = go();
     match moved {
         // Another disk: file by file. Other failures are failures.
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
@@ -1811,9 +1855,9 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
 /// `left`: set when some of it stayed at `to` (it could not all come back).
 pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()> {
     #[cfg(test)]
-    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { fs::rename(src, to) };
+    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { rename_new(src, to) };
     #[cfg(not(test))]
-    let moved = fs::rename(src, to);
+    let moved = rename_new(src, to);
     match moved {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {}
         r => return r,
@@ -4802,10 +4846,134 @@ mod tests {
         assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
     }
 
+    /// F6: what another program makes at the new name after the look at it is never replaced
+    /// (#1526), whatever is moved (a file, a folder, a link as a link) and whatever came; the
+    /// move is refused as `exists` and what was to move stays. Nothing there: it goes in.
+    #[test]
+    fn a_move_never_replaces_what_came_meanwhile() {
+        let d = Scratch::named("move-meanwhile");
+        mkdir(&d.join("sub")).unwrap();
+        mkdir(&d.join("other")).unwrap();
+        fs::write(d.join("a.txt"), "ours").unwrap();
+        fs::write(d.join("sub/in"), "ours").unwrap();
+        let refused = |from: &str, to: &str, came: fn(&Path)| {
+            super::MEANWHILE.set(Some(came));
+            let r = rename(&d.join(from), &d.join(to));
+            super::MEANWHILE.set(None);
+            let to = if d.join(to).is_dir() && to == "other" { d.join(to).join(from) } else { d.join(to) };
+            assert_eq!(r.unwrap_err().to_string(), super::exists(&to).to_string(), "{from}");
+        };
+        refused("a.txt", "b.txt", |to| fs::write(to, "theirs").unwrap());
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(d.join("b.txt")).unwrap(), "theirs");
+        // Into another folder.
+        refused("a.txt", "other", |to| fs::write(to, "theirs").unwrap());
+        assert_eq!(fs::read_to_string(d.join("other/a.txt")).unwrap(), "theirs");
+        // A folder, where an empty one came: a rename would take its place.
+        refused("sub", "new", |to| mkdir(to).unwrap());
+        assert!(d.join("sub/in").exists() && !d.join("new/in").exists());
+        #[cfg(unix)]
+        {
+            // A link where a link to nothing came: both stay as they are.
+            std::os::unix::fs::symlink("a.txt", d.join("link")).unwrap();
+            refused("link", "link2", |to| std::os::unix::fs::symlink("nowhere", to).unwrap());
+            assert_eq!(fs::read_link(d.join("link2")).unwrap(), Path::new("nowhere"));
+            rename(&d.join("link"), &d.join("link3")).unwrap();
+            assert_eq!(fs::read_link(d.join("link3")).unwrap(), Path::new("a.txt"));
+        }
+        rename(&d.join("a.txt"), &d.join("c.txt")).unwrap();
+        rename(&d.join("sub"), &d.join("sub2")).unwrap();
+        assert!(!d.join("a.txt").exists() && d.join("c.txt").exists() && d.join("sub2/in").exists());
+    }
+
+    /// Linux, macOS and FreeBSD 15.1 do have a rename that replaces nothing, and it is the one
+    /// called: were it not, the look before a rename would hide that from every other test.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    #[test]
+    fn the_systems_no_replace_is_used() {
+        use std::os::unix::ffi::OsStrExt;
+        #[cfg(target_os = "freebsd")]
+        {
+            let out = std::process::Command::new("uname").arg("-K").output().unwrap().stdout;
+            // As `no_replace` asks.
+            if !matches!(String::from_utf8(out).unwrap().trim().parse::<u32>().unwrap(), 1_501_000..1_600_000 | 1_600_013..) {
+                return;
+            }
+        }
+        let d = Scratch::named("move-flag");
+        fs::write(d.join("a"), "").unwrap();
+        fs::write(d.join("b"), "").unwrap();
+        let c = |n: &str| std::ffi::CString::new(d.join(n).as_os_str().as_bytes()).unwrap();
+        let go = |to: &str| crate::pinned::dir::no_replace(libc::AT_FDCWD, &c("a"), libc::AT_FDCWD, &c(to));
+        assert_eq!(go("b"), Some(-1));
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EEXIST));
+        assert_eq!(go("c"), Some(0));
+    }
+
+    /// A system or a disk without a rename that replaces nothing (#1526): the move goes through
+    /// all the same, and refuses what is there when it looks, right before the rename.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_without_the_systems_no_replace_looks_first() {
+        let d = Scratch::named("move-no-flag");
+        crate::pinned::dir::NO_FLAG.set(true);
+        fs::write(d.join("a.txt"), "ours").unwrap();
+        rename(&d.join("a.txt"), &d.join("b.txt")).unwrap();
+        super::MEANWHILE.set(Some(|to| fs::write(to, "theirs").unwrap()));
+        let r = rename(&d.join("b.txt"), &d.join("c.txt"));
+        super::MEANWHILE.set(None);
+        crate::pinned::dir::NO_FLAG.set(false);
+        assert_eq!(r.unwrap_err().to_string(), super::exists(&d.join("c.txt")).to_string());
+        assert_eq!(fs::read_to_string(d.join("b.txt")).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(d.join("c.txt")).unwrap(), "theirs");
+    }
+
+    /// A path past Windows' 260 characters is renamed and copied as any other.
+    #[test]
+    fn a_long_path_is_moved_and_never_replaced() {
+        let d = Scratch::named("move-long");
+        let deep = d.join("x".repeat(120)).join("y".repeat(120));
+        mkdir(&deep).unwrap();
+        fs::write(d.join("a"), "a").unwrap();
+        let (to, next) = (deep.join("a"), deep.join("b"));
+        rename(&d.join("a"), &to).unwrap();
+        copy(&to, &next).unwrap();
+        assert_eq!(super::rename_new(&to, &next).unwrap_err().to_string(), super::exists(&next).to_string());
+        rename(&to, &d.join("a")).unwrap();
+        assert!(d.join("a").exists() && next.exists() && !to.exists());
+    }
+
+    /// What is the same file is no file in the way: a new case of the name is given where case
+    /// does not count, and a move onto another name of the file (a hard link) is no error and
+    /// loses neither, as before.
+    #[test]
+    fn a_move_onto_the_file_itself_is_not_refused() {
+        let d = Scratch::named("move-same");
+        fs::write(d.join("Notes"), "n").unwrap();
+        mkdir(&d.join("Sub")).unwrap();
+        for (from, to) in [("Notes", "notes"), ("Sub", "sub")] {
+            rename(&d.join(from), &d.join(to)).unwrap();
+            let names: Vec<_> = fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert!(names.iter().any(|n| n == to) && names.iter().all(|n| n != from), "{names:?}");
+        }
+        #[cfg(unix)]
+        {
+            fs::hard_link(d.join("notes"), d.join("twin")).unwrap();
+            rename(&d.join("notes"), &d.join("twin")).unwrap();
+            assert_eq!(fs::read_to_string(d.join("twin")).unwrap(), "n");
+        }
+        // Where links may be made (Developer Mode): a link onto the file it leads to is refused.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(d.join("notes"), d.join("link")).is_ok() {
+            assert_eq!(rename(&d.join("link"), &d.join("notes")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(rename(&d.join("notes"), &d.join("link")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(d.join("notes")).unwrap(), "n");
+        }
+    }
+
     /// A file another program makes at the target right before `put`'s rename is never replaced
     /// (#1332): the put is refused as taken, and the copy stays under its passing name. A folder
     /// made there meanwhile stays too, and one put where nothing is goes in.
-    #[cfg(unix)]
     #[test]
     fn put_never_replaces_a_file_made_meanwhile() {
         let d = tmp("put-meanwhile");

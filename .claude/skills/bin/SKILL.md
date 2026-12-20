@@ -92,8 +92,9 @@ atomic`). TLC visits all of them.
 
 Not modelled, so not proven:
 
-- Folders: `move_new` restores a folder by `rename`, which replaces an empty folder at the
-  place (its own comment says so); `delete_in` removes it with `remove_dir_all`.
+- Folders: `move_new` restores a folder by `fs::rename_new`, which replaces nothing (#1526); where
+  the system or the disk has no such rename, it looks first, and an empty folder made at the
+  place in that instant is replaced (its own comment says so); `delete_in` removes it with `remove_dir_all`.
 - The copy into a held folder when a link or rename there says `EXDEV` on one device
   (`fd::Place::copy`, #1104: `copy_at` makes the copy anew by handle, synced, then the item is
   re-checked and removed; one that fails takes back what it made). Like the move across disks
@@ -104,7 +105,7 @@ Not modelled, so not proven:
   the freedesktop.org bin: FreeBSD, the other BSDs, illumos, Linux, Termux.
 - The `trash` crate's put differs from `xdg_trash::put_in` in one step: it makes a placeholder
   at `files/<name>` first, so its rename never replaces. The model's put is `put_in`, whose
-  rename would; no trace found depends on that.
+  rename would in the model (the code's, `fs::rename_new`, does not where the system can tell); no trace found depends on that.
 - `fd::real` (a bin whose `files` or `info` is a link is refused, and a disk's bin that fails
   the spec's owner and mode checks, `fs::trusted_disk_bin`, since #1077) and `bin::inside`
   (nothing is made in `@bin`): checked at the start of each operation, not raced here. A
