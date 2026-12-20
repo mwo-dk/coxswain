@@ -123,7 +123,9 @@ button takes that place and the problem waits. The other tips are never in the s
 desktop app.
 
 **Terminal app:** one tip at a time in the status line, once, when no dialog is open and the index
-is ready.
+is ready. A tip waits while you type on the command line or use quick search, and counts as seen
+only once it has been drawn. [Pick mode](../reference/pick-mode.md) shows none: its status line says what is
+asked for.
 
 A tip dismissed, acted on or (in the terminal app) shown is not shown again, in either app; the
 versions read are read in both. Both apps keep this in the shared state file

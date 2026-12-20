@@ -35,7 +35,8 @@ guide is closed or when there is none:
 *Icons: do you see a folder and a file (   )? If boxes show, choose plain characters in Settings
 (F12) → Looks → Icons and git glyphs, or install a Nerd Font and set it as the terminal's font.*
 Where Coxswain knows a package for a Nerd Font, the install line follows, for you to copy and run
-(Coxswain never runs it). It is shown once and not again; **F12** → *Looks* is always there.
+(Coxswain never runs it). It is shown once and not again; **F12** → *Looks* is always there. It waits while you type on the
+command line, and [pick mode](../reference/pick-mode.md) never asks.
 
 ## The symbol font that comes with the desktop app
 
