@@ -415,7 +415,7 @@ impl Store {
         }
         // Vectors of a part came later (2.34): `partial` is when a file kept whole whose reader
         // ran out of time was given the vectors of the part it read; NULL when its vectors are
-        // of all of it.
+        // of all of it; -1 when they are old ones kept while the file is away (`drop_old`).
         if db.prepare("SELECT partial FROM files LIMIT 0").is_err() {
             db.execute_batch("ALTER TABLE files ADD COLUMN partial INTEGER")?;
         }
@@ -1759,7 +1759,7 @@ impl Store {
             }
             tx.prepare_cached(
                 "INSERT INTO files(path, size, modified, has_text, cloud) VALUES (?1, ?2, ?3, NULL, ?4)
-                 ON CONFLICT(path) DO UPDATE SET size = excluded.size, modified = excluded.modified, has_text = NULL, embedded = NULL, partial = NULL, cloud = excluded.cloud, settled = NULL",
+                 ON CONFLICT(path) DO UPDATE SET size = excluded.size, modified = excluded.modified, has_text = NULL, embedded = NULL, partial = CASE partial WHEN -1 THEN -1 END, cloud = excluded.cloud, settled = NULL",
             )?
             .execute(params![path, *size as i64, modified, cloud.then_some(1)])?;
         }
@@ -1782,7 +1782,7 @@ impl Store {
                 }
                 tx.prepare_cached(
                     "INSERT INTO files(path, size, modified, has_text, inside) VALUES (?1, ?2, ?3, NULL, 1)
-                     ON CONFLICT(path) DO UPDATE SET size = excluded.size, modified = excluded.modified, has_text = NULL, embedded = NULL, partial = NULL, inside = 1",
+                     ON CONFLICT(path) DO UPDATE SET size = excluded.size, modified = excluded.modified, has_text = NULL, embedded = NULL, partial = CASE partial WHEN -1 THEN -1 END, inside = 1",
                 )?
                 .execute(params![path, *size as i64, *modified as i64])?;
             }
@@ -2717,13 +2717,20 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// While `one_model`'s repair runs, the vectors file `id` kept for meanwhile go: it ended
-    /// without new ones (refused, unreadable), and another model's must not stay for good.
+    /// The vectors file `id` kept while `one_model`'s repair ran (or past it, being away then:
+    /// `partial` -1) go: it ended without new ones (refused, unreadable), and another model's
+    /// must not stay for good.
     fn drop_old(&self, id: i64) -> rusqlite::Result<()> {
-        if !self.renew_model.load(Ordering::Relaxed) {
+        let away = self.db.lock().unwrap().query_row("SELECT 1 FROM files WHERE id = ?1 AND partial = -1", [id], |_| Ok(())).is_ok();
+        if !away && !self.renew_model.load(Ordering::Relaxed) {
             return Ok(());
         }
+        self.drop_vectors(id)
+    }
+
+    fn drop_vectors(&self, id: i64) -> rusqlite::Result<()> {
         let db = self.db.lock().unwrap();
+        db.execute("UPDATE files SET partial = NULL WHERE id = ?1 AND partial = -1", [id])?;
         db.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
         self.commit_signs(|| Ok(()), SignsChange::Drop(HashSet::from([id])))
     }
@@ -4386,7 +4393,8 @@ const STREAM_BATCH: usize = 64;
 /// the end, the rows written go and the vectors before stay: a part of the file never takes
 /// the place of all of it. Not read to the end while it is still there, it is not tried
 /// again until it changes (`embedded` 2), for a reader that gives up gives up again; one that
-/// is not there now (a disk unplugged) or is left in the cloud is tried at the next scan. Changed or gone while it
+/// is not there now (a disk unplugged) or is left in the cloud is tried at the next scan, and
+/// keeps the vectors `one_model` kept for it until then, marked so (`partial` -1). Changed or gone while it
 /// was read, nothing is written: what was read is no longer the file.
 ///
 /// A reader whose time runs out (`lines` gives `Some(false)`) is not a reader that gave up:
@@ -4407,18 +4415,20 @@ fn embed_streamed(
     let staged = -id;
     // The file as it was when it was read: written only while it still is.
     // With the vectors it has: how many, and whether they are of a part (`partial`).
-    let (row, had, partial): ((i64, i64), usize, bool) = {
+    // `old`: those `one_model` kept for it meanwhile, now or while it was away.
+    let (row, had, partial, old): ((i64, i64), usize, bool, bool) = {
         let db = store.db.lock().unwrap();
         db.execute("DELETE FROM chunks WHERE file = ?1", [staged])?;
-        let (size, modified, partial) = match db.query_row("SELECT size, modified, partial IS NOT NULL FROM files WHERE id = ?1 AND path = ?2", params![id, path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))) {
+        let (size, modified, partial): (_, _, Option<i64>) = match db.query_row("SELECT size, modified, partial FROM files WHERE id = ?1 AND path = ?2", params![id, path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))) {
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Streamed::Moved),
             row => row?,
         };
         // Vectors `one_model` kept for meanwhile count for nothing: they go once it ends.
         // shortcut: while the repair lasts a long file out of time is read again daily (each
         // part a first part); upgrade with a mark of the kept vectors if repairs run for days.
-        let had: i64 = if store.renew_model.load(Ordering::Relaxed) { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
-        ((size, modified), had as usize, partial)
+        let old = partial == Some(-1) || store.renew_model.load(Ordering::Relaxed);
+        let had: i64 = if old { 0 } else { db.query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0))? };
+        ((size, modified), had as usize, partial.is_some(), old)
     };
     // Out of time, the part read is kept unless the file has the vectors of all of it.
     let keep_part = had == 0 || partial;
@@ -4459,7 +4469,11 @@ fn embed_streamed(
         end = Streamed::Part(0);
     }
     // Looked at, not opened: opening a file left in the cloud may bring it down.
-    let there = matches!(end, Streamed::Unread) && std::fs::metadata(path).is_ok() && !crate::cloud::keep_out(Path::new(path));
+    let (p, unread) = (Path::new(path), matches!(end, Streamed::Unread));
+    let cloud = unread && crate::cloud::keep_out(p);
+    let there = unread && !cloud && std::fs::metadata(p).is_ok();
+    // Away (its share not mounted), not a file inside an archive that is there.
+    let away = unread && !there && (cloud || crate::archive::split(p).is_none());
     let mut db = store.db.lock().unwrap();
     let tx = db.transaction()?;
     let same = "WHERE id = ?2 AND path = ?3 AND size = ?4 AND modified = ?5";
@@ -4476,6 +4490,8 @@ fn embed_streamed(
         Streamed::Unread => {
             if set(if there { 2 } else { 0 }, None)? == 0 {
                 end = Streamed::Moved;
+            } else if away && old {
+                tx.execute("UPDATE files SET partial = -1 WHERE id = ?1", [id])?;
             }
             false
         }
@@ -4506,9 +4522,10 @@ fn embed_streamed(
         tx.execute("DELETE FROM chunks WHERE file = ?1", [staged])?;
         tx.commit()?;
         drop(db);
-        // Ended without new vectors (unread, nothing read): the ones `one_model` kept go too.
-        if matches!(end, Streamed::Unread | Streamed::Part(_)) {
-            store.drop_old(id)?;
+        // Ended without new vectors (unread, nothing read): the ones `one_model` kept go too,
+        // but not while the file is away: they are found until it is back (#1333).
+        if old && !away && matches!(end, Streamed::Unread | Streamed::Part(_)) {
+            store.drop_vectors(id)?;
         }
         return Ok(end);
     }
@@ -9583,6 +9600,93 @@ mod tests {
             let end = embed_streamed(&store, &engine, id, path, &mut moves, &AtomicBool::new(false)).unwrap();
             assert!(matches!(end, Streamed::Moved), "gone: {gone}");
             assert_eq!((rows(id), rows(-id)), (n as i64, 0), "gone: {gone}");
+        }
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// While an Ollama store's vectors are made again, a file kept whole whose share is not
+    /// mounted keeps the ones it had, also once the renewal has ended; back, they go for new
+    /// ones, however few, or with none when it cannot be read or is refused: another model's
+    /// never stay for good (#1333).
+    #[test]
+    fn a_file_away_during_the_renewal_keeps_its_vectors_until_it_is_back() {
+        let d = std::env::temp_dir().join(format!("coxswain-renew-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        let cfg = SearchConfig {
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: fake_embed_server(),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        let engine = store.engine().unwrap();
+        let file = d.join("share/long.log");
+        let path = file.to_str().unwrap();
+        let rows = |id: i64| -> i64 { store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0)).unwrap() };
+        let lines_read = std::cell::Cell::new(true);
+        let tried = |read: Option<bool>| {
+            store.again(now()).unwrap();
+            let mut lines = |f: &mut dyn FnMut(&str)| {
+                if read.is_some() && lines_read.get() {
+                    (0..100).for_each(|i| f(&format!("line {i} of the engine log, pressure nominal and valves closed")));
+                }
+                read
+            };
+            embed_streamed(&store, &engine, 7, path, &mut lines, &AtomicBool::new(false)).unwrap()
+        };
+        // How the file is found once its share is back: read, read in part, unreadable, refused,
+        // out of time before its first passage.
+        for back in ["read", "part", "unreadable", "refused", "nothing"] {
+            let _ = std::fs::remove_dir_all(d.join("share"));
+            {
+                let db = store.db.lock().unwrap();
+                db.execute("DELETE FROM chunks", []).unwrap();
+                db.execute("INSERT OR REPLACE INTO files(id, path, size, modified, has_text, embedded) VALUES (7, ?1, 1, 0, 1, NULL)", [path]).unwrap();
+                for n in 0..500i64 {
+                    db.execute("INSERT INTO chunks(file, n, vector) VALUES (7, ?1, ?2)", params![n, vec![1u8; 8]]).unwrap();
+                }
+            }
+            store.renew_model.store(true, Ordering::Relaxed);
+            assert!(matches!(tried(None), Streamed::Unread));
+            assert_eq!(rows(7), 500, "{back}: away, they stay");
+            // Every other file has its new ones: the renewal is over, this one still away.
+            store.renew_model.store(false, Ordering::Relaxed);
+            assert!(matches!(tried(None), Streamed::Unread));
+            assert_eq!(rows(7), 500, "{back}: still away");
+            std::fs::create_dir(d.join("share")).unwrap();
+            std::fs::write(&file, "on the disk").unwrap();
+            match back {
+                "read" => {
+                    let Streamed::Done(n) = tried(Some(true)) else { panic!("read") };
+                    assert_eq!(rows(7), n as i64);
+                }
+                "part" => {
+                    let Streamed::Part(n) = tried(Some(false)) else { panic!("part") };
+                    assert!(n > 0, "the old ones are not counted as its own");
+                    assert_eq!(rows(7), n as i64);
+                }
+                "unreadable" => {
+                    assert!(matches!(tried(None), Streamed::Unread));
+                    assert_eq!(rows(7), 0);
+                }
+                "nothing" => {
+                    lines_read.set(false);
+                    assert!(matches!(tried(Some(false)), Streamed::Part(0)));
+                    assert_eq!(rows(7), 0);
+                }
+                _ => {
+                    store.drop_old(7).unwrap();
+                    assert_eq!(rows(7), 0);
+                }
+            }
+            // Whatever it has now is its own: not dropped with another refusal.
+            let own = rows(7);
+            store.drop_old(7).unwrap();
+            assert_eq!(rows(7), own, "{back}");
         }
         drop(store);
         std::fs::remove_dir_all(d).unwrap();

@@ -797,11 +797,11 @@ impl Turn {
     }
 }
 
-/// What a guide page's translation thread sends: the text so far, then the whole of it (none:
-/// stopped) or why it failed.
+/// What a guide page's translation thread sends: a section's number and its text so far, then
+/// every section (none: stopped) or why it failed.
 enum Translated {
-    SoFar(String),
-    Done(Result<Option<String>, String>),
+    SoFar(usize, String),
+    Done(Result<Option<Vec<String>>, String>),
 }
 
 /// What an Ask sends back while it runs.
@@ -1368,9 +1368,9 @@ impl App {
 
     /// The action's name in F1 and F9: Undo says what it would undo.
     pub fn action_label(&self, a: Action) -> String {
-        match self.undo.next() {
-            Some(r) if a == Action::Undo => t!("undo.menu", "what" => r.label()),
-            _ => a.label(),
+        match (a == Action::Undo).then(|| self.undo.next()).flatten() {
+            Some(what) => t!("undo.menu", "what" => what),
+            None => a.label(),
         }
     }
 
@@ -2307,9 +2307,8 @@ impl App {
 
     /// The guide's page `path` in the viewer at `line`; Esc there goes back to `back`.
     fn manual_page(&mut self, path: &str, line: usize, back: Option<Box<Dialog>>) {
-        let text = coxswain_core::manual::text(path).unwrap_or_default();
         let title = t!("manual.page_title", "title" => coxswain_core::manual::title(path));
-        let mut v = viewer::Viewer::guide(path, title, text, line);
+        let mut v = viewer::Viewer::guide(path, title, &Self::english_page(path), line);
         v.set_keys(self.manual_keys(false));
         // A yes to a server elsewhere was for the page it was asked on.
         self.translate_sure = None;
@@ -2318,6 +2317,11 @@ impl App {
             v.say(why);
         }
         self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// The guide's page `path` in English, by section.
+    fn english_page(path: &str) -> Vec<String> {
+        coxswain_core::manual::sections(path).into_iter().map(|s| s.text.to_string()).collect()
     }
 
     /// The guide viewer's key line: with **t** to translate (or back to English) when Ask has a
@@ -2339,7 +2343,7 @@ impl App {
         let lang = coxswain_core::i18n::language();
         if v.translated {
             (self.translating, self.translate_sure) = (None, None);
-            v.retext(t!("manual.page_title", "title" => title), manual::text(&path).unwrap_or_default(), false, self.manual_keys(false));
+            v.retext(t!("manual.page_title", "title" => title), &Self::english_page(&path), false, self.manual_keys(false));
             return self.dialog = Some(Dialog::View { v, back });
         }
         let (model, away) = match manual::translator(&self.cfg.search) {
@@ -2374,11 +2378,11 @@ impl App {
         let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
         std::thread::spawn(move || {
             let send = tx.clone();
-            let done = manual::translate(&cfg, &p, &l, |so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(so_far.to_string())).is_ok()));
+            let done = manual::translate(&cfg, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
             let _ = tx.send(Translated::Done(done));
         });
         v.say(t!("manual.translating", "model" => model));
-        v.retext(shown_title, manual::text(&path).unwrap_or_default(), true, self.manual_keys(true));
+        v.retext(shown_title, &Self::english_page(&path), true, self.manual_keys(true));
         self.translating = Some((path, rx, stop));
         self.dialog = Some(Dialog::View { v, back });
     }
@@ -2691,15 +2695,16 @@ impl App {
         if v.guide.as_deref() != Some(path.as_str()) || !v.translated {
             return stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let mut last = None;
+        // Of a section only the newest: what came before it since the last look is in it.
+        let mut last = std::collections::BTreeMap::new();
         while let Ok(m) = rx.try_recv() {
             match m {
-                Translated::SoFar(text) => last = Some(text),
+                Translated::SoFar(i, text) => drop(last.insert(i, text)),
                 Translated::Done(done) => {
                     match done {
                         Ok(whole) => {
-                            if let Some(text) = whole.or(last.take()) {
-                                v.swap_text(&text);
+                            if let Some(whole) = whole {
+                                v.swap_sections(&whole);
                             }
                             v.say(t!("manual.machine_done"));
                         }
@@ -2708,7 +2713,7 @@ impl App {
                             let title = t!("manual.page_title", "title" => coxswain_core::manual::title(&path));
                             let keys = self.manual_keys(false);
                             if let Some(Dialog::View { v, .. }) = &mut self.dialog {
-                                v.retext(title, coxswain_core::manual::text(&path).unwrap_or_default(), false, keys);
+                                v.retext(title, &Self::english_page(&path), false, keys);
                                 v.say(t!("manual.translate_failed", "error" => e));
                             }
                         }
@@ -2717,8 +2722,8 @@ impl App {
                 }
             }
         }
-        if let Some(text) = last {
-            v.swap_text(&text);
+        for (i, text) in last {
+            v.swap_section(i, &text);
         }
         self.translating = Some((path, rx, stop));
     }
@@ -4552,12 +4557,19 @@ impl App {
             self.status = None;
             return self.after_op(String::new(), t!("error.job_stopped", "what" => what), vec![t!("error.job_stopped_detail")]);
         }
-        if let Some(u) = undone {
+        if let Some(mut u) = undone {
             self.job = None;
             self.status = None;
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
+            // Refused for a reason that can pass: it is still there to undo, or the one that goes
+            // before it now.
+            if let Some(r) = u.again.take() {
+                self.undo.keep(r);
+                let next = self.undo.next().unwrap_or_default();
+                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+            }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {
                 if let Some(name) = u.back.iter().find(|p| p.parent() == Some(self.panels[side].dir.as_path())).and_then(|p| p.file_name()) {
@@ -6370,15 +6382,22 @@ fn plugin(rest: &[String]) {
         ("install", [path]) => {
             let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
             pkg.load().unwrap_or_else(|e| fail(e, 1));
-            let shown = pkg.shown();
-            let width = shown.iter().map(|(_, k, _)| k.chars().count()).max().unwrap_or(0);
-            for (_, k, v) in &shown {
-                println!("{k:<width$}  {}", isolate(v));
-            }
             let m = &pkg.manifest;
-            let present = install::installed(&m.id);
-            let question = match &present {
-                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old.as_ref().map_or("?".into(), |(o, _)| o.version.clone()), "new" => m.version),
+            let cfg = Config::load().unwrap_or_default();
+            let asked = pkg.asked(&cfg.plugins);
+            let width = asked.fields.iter().map(|f| f.1.chars().count()).max().unwrap_or(0);
+            for (_, k, v, was) in &asked.fields {
+                println!("{k:<width$}  {}", isolate(v));
+                // What the installed version says, where this one says otherwise (#1509).
+                if let Some(old) = was {
+                    println!("{:<width$}  {}", "", t!("plugin.was", "old" => isolate(old)));
+                }
+            }
+            for w in &asked.warnings {
+                println!("! {w}");
+            }
+            let question = match &asked.old {
+                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old, "new" => m.version),
                 None => t!("plugin.install_ask"),
             };
             print!("{question} [y/N] ");
@@ -6391,7 +6410,7 @@ fn plugin(rest: &[String]) {
                 println!("{}", t!("plugin.cancelled"));
                 std::process::exit(1);
             }
-            match pkg.install(present.is_some()) {
+            match pkg.install(asked.old.is_some(), Config::path().as_deref()) {
                 Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
                 Err(e) => fail(e, 1),
             }
@@ -7571,6 +7590,42 @@ mod tests {
         assert_eq!(app.status, Some(t!("undo.done", "what" => t!("undo.what.move", "what" => "\"one.txt\"", "dir" => "b"))));
         app.undo_last();
         assert_eq!(app.status, Some(t!("undo.nothing")));
+        // A replace refused for a reason that can pass (a second name) says so and is still there
+        // to undo; with that gone, the next Ctrl+Z does it.
+        use coxswain_core::replace;
+        let (one, stop) = (a.join("one.txt"), std::sync::atomic::AtomicBool::new(false));
+        let q = replace::Query { find: "1".into(), with: "2".into(), case: true, ..Default::default() };
+        let plan = replace::plan(std::slice::from_ref(&one), &q, &stop, &Default::default()).unwrap();
+        app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        std::fs::hard_link(&one, b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        let label = t!("undo.what.replace", "what" => "\"one.txt\"");
+        assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => &label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "2");
+        std::fs::remove_file(b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(app.status, Some(t!("undo.done", "what" => &label)));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "1");
+        // Refused twice, it lets the one before it by: the status line names that one, which the
+        // next Ctrl+Z undoes.
+        let two = a.join("two.txt");
+        std::fs::write(&two, "1").unwrap();
+        for f in [&two, &one] {
+            let plan = replace::plan(std::slice::from_ref(f), &q, &stop, &Default::default()).unwrap();
+            app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        }
+        std::fs::remove_file(&one).unwrap();
+        for next in ["one.txt", "two.txt"] {
+            app.undo_last();
+            wait(&mut app);
+            let label = t!("undo.what.replace", "what" => format!("\"{next}\""));
+            assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        }
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(std::fs::read_to_string(&two).unwrap(), "1");
         let _ = std::fs::remove_dir_all(d);
     }
 

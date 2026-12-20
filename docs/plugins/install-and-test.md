@@ -103,7 +103,17 @@ Then it shows the manifest, one line each: name, id, publisher, version, kind, *
 in both apps, its own web page in the desktop app, or *Desktop app only*), *Changes to files*
 (*Never proposes any*, or *May propose changes to files*), systems, permissions and the file
 types it reads. The publisher is what the plugin says; nothing checks
-it. Each text is set apart (Unicode isolation), so right-to-left letters in a name cannot
+it. When a plugin of the same id is installed, each field that says something else now has what the
+installed version says under it (*was: …*). Below the fields, a line each after `!`, comes what to
+know first:
+
+| Line | When |
+|---|---|
+| *It names Coxswain, but it is not part of Coxswain.* | Its name, its publisher or a type it reads is called Coxswain, also in other letters that look the same |
+| *Your choices for this plugin under File types are dropped with this install …* | You gave it types or ticked *also for text files*, and its name, its publisher or what it reads is not what you did that for ([Replacing a plugin](#replacing-a-plugin)) |
+| *It will show .foo files, which … shows now.* | Another plugin shows a type no one chose for, and this one comes before it by its id |
+
+Each text is set apart (Unicode isolation), so right-to-left letters in a name cannot
 reorder the line. It asks:
 
 ```
@@ -114,6 +124,18 @@ Only `y` (or `j`) installs; any other answer, or none, prints *Nothing was insta
 with 1. When a plugin of the same id is installed already, it asks instead
 *sample 0.2.0 is installed. Replace it with 0.3.0? [y/N]*, and keeps the old one unless you
 answer `y`.
+
+### Replacing a plugin
+
+An update by the same publisher, under the same name, that reads the same files, keeps what you
+chose for the plugin. When its name, its publisher or anything it reads (its types, their
+extensions and first bytes, its companion files) has changed, or the installed version cannot be
+read, it may be another plugin under the same id: the types you gave it and its ticks for text
+files are taken out of `config.toml` just before the new version is put in place, so it takes no
+file you did not give it. Its parts you turned off stay off. Choose again under
+[File types](using.md#file-types) afterwards. The same holds for a first install, when
+`config.toml` still names that id. When `config.toml` cannot be changed, nothing is installed and
+the reason is said.
 
 The plugin goes to `plugins/<id>/<version>/` in Coxswain's data folder:
 
@@ -127,7 +149,9 @@ Its files are written (and flushed to the disk) to `.new-<id>` beside the others
 moved into place; a replaced plugin is moved aside to `.old-<id>` meanwhile and deleted last. An
 install that fails halfway leaves the plugin that was there as it was; one stopped halfway (the
 machine switched off) leaves the old copy in `.old-<id>`, and the next install of that id puts it
-back first.
+back first. One install or removal runs at a time, whichever app or window starts it: each holds
+`.lock` there, and one that has waited five seconds for another says *Another install or removal
+of a plugin is under way: try again.*
 
 ## Listing and removing
 
@@ -136,7 +160,9 @@ says *No plugins are installed* and names the folder. A folder there that is not
 version folder in it, or a manifest whose id or version is not the folder's name) is said on its
 own line, and the command exits with 1.
 
-`coxswain --plugin remove ID` deletes `plugins/ID/` and its compiled code in the cache folder, nothing else. An id that is not a plugin
+`coxswain --plugin remove ID` deletes `plugins/ID/`, what a stopped install of that id left beside
+it (`.old-ID`, `.new-ID`) and its compiled code in the cache folder (kept when another installed plugin has the
+same `.wasm`), nothing else. An id that is not a plugin
 id (such as `..`) or not installed is refused, and a link in its place is left alone.
 
 ## Testing a plugin on files

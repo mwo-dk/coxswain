@@ -33,7 +33,7 @@ fn tab_shown(chosen: Option<u32>, shown: u32, key: &str, remembered: bool) -> u3
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
+    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview::{place, propose, weblink};
 use coxswain_core::preview_keys;
@@ -344,18 +344,16 @@ pub trait Driver {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error>;
     /// The new bytes of the last proposal from `offset`.
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error>;
-    /// Asks for the proposal's bytes from `offset` without waiting: given at once, or none and
-    /// they come to [`proposed_late`](Self::proposed_late) while the app draws.
-    fn proposed_start(&mut self, offset: u64) -> Result<Option<Vec<u8>>, Error> {
-        let mut v = Vec::new();
-        self.proposed(offset, &mut v)?;
-        Ok(Some(v))
+    /// A proposal's bytes fetched and kept aside with file 0's around them ([`propose::stage`]):
+    /// given at once, or none and it comes to [`stage_late`](Self::stage_late) while the app draws.
+    fn stage(&mut self, seen: &propose::Seen, p: &Proposal) -> Option<Result<propose::Staged, String>> {
+        Some(propose::stage(seen, p, &Default::default(), |at, out| self.proposed(at, out)))
     }
-    fn proposed_late(&mut self) -> Option<Result<Vec<u8>, Error>> {
+    fn stage_late(&mut self) -> Option<Result<propose::Staged, String>> {
         None
     }
-    /// The user left the staging: bytes still to come are dropped.
-    fn proposed_stop(&mut self) {}
+    /// The user left the staging: it ends, and what it kept aside goes.
+    fn stage_stop(&mut self) {}
     fn files(&self) -> Files;
     fn idle(&mut self, now: Instant) -> bool;
     fn stopped(&self) -> Option<Stop>;
@@ -593,8 +591,8 @@ pub struct Viewer {
     seen: Option<propose::Seen>,
     /// A proposed change kept aside, shown with Compare until Save or Discard.
     proposal: Option<(propose::Staged, Box<crate::compare::Viewer>)>,
-    /// A proposal's bytes being fetched, a chunk at a time, while the app draws; Esc leaves it.
-    staging: Option<(propose::Staging, String)>,
+    /// A proposal is being fetched and kept aside, off this thread; Esc leaves it.
+    staging: bool,
     /// The record of a change saved, until the app takes it for Undo.
     saved: Option<coxswain_core::undo::Record>,
     /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
@@ -674,7 +672,7 @@ impl Viewer {
             waited: false,
             seen,
             proposal: None,
-            staging: None,
+            staging: false,
             saved: None,
             asking_where: None,
             hit_wanted: None,
@@ -832,16 +830,13 @@ impl Viewer {
             // Fetched and kept aside, then shown with Compare until Save or Discard; refused
             // (the file cannot be changed here, no room), the session hears it was not saved.
             Ok(Next::Propose(p)) => {
-                let begun = match &self.seen {
-                    Some(seen) => propose::Staging::begin(seen, &p),
-                    None => Err(t!("propose.gone")),
+                let staged = match &self.seen {
+                    Some(seen) => self.driver.stage(seen, &p),
+                    None => Some(Err(t!("propose.gone"))),
                 };
-                match begun {
-                    Ok(st) => {
-                        self.staging = Some((st, p.summary));
-                        self.stage_on();
-                    }
-                    Err(why) => self.stage_refused(why),
+                match staged {
+                    Some(r) => self.staged(r),
+                    None => self.staging = true,
                 }
             }
             // A built-in preview takes the file under the other panel's cursor at once, as the
@@ -860,52 +855,31 @@ impl Viewer {
         }
     }
 
-    /// The session hears the change was not saved, and the user why.
-    fn stage_refused(&mut self, why: String) {
-        self.staging = None;
-        self.said = Some(why);
-        let r = self.driver.decided(false, now());
-        self.answered(r);
-    }
-
-    /// Asks for the next chunk of the proposal, until one is out (the app draws meanwhile and
-    /// `poll` takes it) or all have come and Compare shows the change.
-    fn stage_on(&mut self) {
-        loop {
-            let Some((st, _)) = &mut self.staging else { return };
-            let Some(at) = st.next() else { return self.staged() };
-            match self.driver.proposed_start(at) {
-                Ok(Some(bytes)) => {
-                    if let Err(why) = st.feed(&bytes) {
-                        return self.stage_refused(why);
-                    }
-                }
-                Ok(None) => return,
-                Err(e) => return self.stage_refused(e.to_string()),
-            }
-        }
-    }
-
-    /// Every chunk is in: the change shown with Compare until Save or Discard.
-    fn staged(&mut self) {
-        let Some((st, summary)) = self.staging.take() else { return };
-        match st.finish() {
+    /// The whole change is kept aside: shown with Compare until Save or Discard. Or it was
+    /// refused: the session hears it was not saved, and the user why.
+    fn staged(&mut self, r: Result<propose::Staged, String>) {
+        self.staging = false;
+        match r {
             Ok(s) => {
                 let who = self.plugin.clone().unwrap_or_else(|| self.title.clone());
-                let ask = t!("propose.ask", "who" => who, "summary" => summary);
+                let ask = t!("propose.ask", "who" => who, "summary" => s.summary.clone());
                 // The right side: the new file, or file 0 as it would be (✎).
                 let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
                 let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
                 self.proposal = Some((s, Box::new(cmp)));
             }
-            Err(why) => self.stage_refused(why),
+            Err(why) => {
+                self.said = Some(why);
+                let r = self.driver.decided(false, now());
+                self.answered(r);
+            }
         }
     }
 
-    /// Esc while the bytes come: what was kept aside goes, and the session hears no.
+    /// Esc while the change is fetched: what was kept aside goes, and the session hears no.
     fn stage_left(&mut self) {
-        self.staging = None;
-        self.driver.proposed_stop();
+        self.staging = false;
+        self.driver.stage_stop();
         let r = self.driver.decided(false, now());
         self.answered(r);
     }
@@ -944,16 +918,10 @@ impl Viewer {
                 self.next_hit(id, rev, forward, 0);
             }
         }
-        if self.staging.is_some()
-            && let Some(r) = self.driver.proposed_late()
+        if self.staging
+            && let Some(r) = self.driver.stage_late()
         {
-            match r {
-                Ok(bytes) => match self.staging.as_mut().map(|(st, _)| st.feed(&bytes)) {
-                    Some(Err(why)) => self.stage_refused(why),
-                    _ => self.stage_on(),
-                },
-                Err(e) => self.stage_refused(e.to_string()),
-            }
+            self.staged(r);
         }
         // The cursor rested a moment: the session hears where (its details follow).
         // A node not fetched yet is asked about again at the next poll, once drawn.
@@ -1041,7 +1009,7 @@ impl Viewer {
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
-        self.proposal.is_some() || self.staging.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+        self.proposal.is_some() || self.staging || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
     }
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
@@ -1140,7 +1108,7 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
-        if self.staging.is_some() {
+        if self.staging {
             // Nothing else is sent to a session while it proposes; Esc leaves, Quit too.
             if key.code == KeyCode::Esc || action == Some(Action::Quit) {
                 self.stage_left();
@@ -1817,7 +1785,7 @@ impl Viewer {
             (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
             (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
             (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
-            (None, _) if self.staging.is_some() => t!("preview.staging", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
+            (None, _) if self.staging => t!("preview.staging", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, Some(s)) => s.clone(),
             (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),

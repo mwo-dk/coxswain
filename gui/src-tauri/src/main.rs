@@ -293,8 +293,9 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     let cfg = ctx.cfg();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
+    // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
-    coxswain_core::plugins::registry::set(&cfg.plugins);
+    coxswain_core::plugins::registry::now();
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
@@ -538,12 +539,12 @@ fn manual_contents() -> &'static [coxswain_core::manual::Page] {
     coxswain_core::manual::contents()
 }
 
-/// A page of the guide: its title and its Markdown.
+/// A page of the guide: its title and its Markdown, by section.
 #[tauri::command]
 fn manual_page(path: String) -> Res<serde_json::Value> {
     use coxswain_core::manual;
-    let text = manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
-    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text }))
+    manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
+    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "sections": manual::sections(&path) }))
 }
 
 /// Where a link on the page `from` goes: a page of the guide, or an address for the browser.
@@ -565,9 +566,9 @@ fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
     serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) })
 }
 
-/// The page's translation into the app's language, made before.
+/// The page's translation into the app's language, made before: each section's.
 #[tauri::command(async)]
-fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
+fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<Vec<String>> {
     let model = coxswain_core::manual::model(&ctx.cfg().search)?;
     coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)
 }
@@ -575,11 +576,11 @@ fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
 /// Bumped to stop the translation being made.
 static TRANSLATING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The page translated into the app's language by Ask's model, the text so far to `on_text`
-/// as it comes; the whole of it once done (then kept), none when stopped. A server elsewhere
+/// The page translated into the app's language by Ask's model, a section's number and its text
+/// so far to `on_text` as it comes; every section once done (then kept), none when stopped. A server elsewhere
 /// only when it is `sure`, the one the user said yes to sending this page to (#1330).
 #[tauri::command]
-async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<(usize, String)>, ctx: tauri::State<'_, Ctx>) -> Res<Option<Vec<String>>> {
     use coxswain_core::manual::Translator;
     use std::sync::atomic::Ordering;
     let cfg = ctx.cfg().search.clone();
@@ -591,7 +592,7 @@ async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ip
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
         let lang = coxswain_core::i18n::language();
-        coxswain_core::manual::translate(&cfg, &path, lang, |so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send(so_far.to_string()).is_ok()))
+        coxswain_core::manual::translate(&cfg, &path, lang, |i, so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send((i, so_far.to_string())).is_ok()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2160,6 +2161,10 @@ fn rename_apply(dir: PathBuf, plan: Vec<Planned>, ctx: tauri::State<Ctx>) -> Res
 /// what is back where it was (the cursor goes there).
 #[tauri::command]
 async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
+    // One after the other, from before the pop: what this one is refused goes back before the next
+    // looks, which may be an older change of the same file.
+    static UNDOING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _one = UNDOING.lock().await;
     let rec = ctx.undo.lock().map_err(|e| e.to_string())?.pop().ok_or_else(|| coxswain_core::t!("undo.nothing"))?;
     // In turn with the file operations: never under a copy or a move that runs.
     let _turn = ctx.job_turn.lock().await;
@@ -2168,7 +2173,12 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: 1, name: rec.label(), stop: stop.clone(), ..Default::default() });
     let u = blocking(move || Ok(rec.undo_until(&stop, |_| {}))).await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let u = u?;
+    let mut u = u?;
+    if let Some(r) = u.again.take() {
+        let mut h = ctx.undo.lock().map_err(|e| e.to_string())?;
+        h.keep(r);
+        u.next = h.next();
+    }
     ctx.changed(&u.touched);
     Ok(u)
 }
@@ -2177,7 +2187,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
 /// how to undo it).
 #[tauri::command]
 fn undo_next(ctx: tauri::State<Ctx>) -> (u64, Option<String>) {
-    ctx.undo.lock().map(|h| (h.pushed, h.next().map(Record::label))).unwrap_or_default()
+    ctx.undo.lock().map(|h| (h.pushed, h.next())).unwrap_or_default()
 }
 
 /// The opener is watched for a moment, so "no application" comes back as an error.

@@ -124,28 +124,43 @@ fn sorted(p: &mut Problems, s: &Option<(u32, bool)>, columns: usize) {
     }
 }
 
-/// Every string a view holds, for the cap on strings.
+fn line_strings(l: &w::Line) -> usize {
+    l.len() + l.iter().filter(|s| s.link.is_some()).count()
+}
+
+/// Every string a view holds, empty ones too, for the cap on strings. What lifting the answer may
+/// allocate is bounded before this, by its bytes (`MAX_RESULT`, a string counted at its record's
+/// size at least).
 fn strings(v: &w::View) -> usize {
-    let line = |l: &w::Line| l.len() + l.iter().filter(|s| s.link.is_some()).count();
     let mut n = 2 + v.ask.as_ref().map_or(0, |a| 1 + a.options.len());
     for b in &v.blocks {
         n += match &b.block {
-            w::Block::Note(ls) => ls.iter().map(line).sum(),
+            w::Block::Note(ls) => ls.iter().map(line_strings).sum(),
             w::Block::Fields(f) => 2 * f.len(),
-            w::Block::Text(_) => 1,
-            w::Block::Table(t) => t.columns.len(),
+            w::Block::Text(t) => 1 + usize::from(t.header.is_some()),
+            w::Block::Table(t) => t.columns.len() + usize::from(t.query.is_some()),
             w::Block::Tree(t) => t.columns.len(),
             w::Block::Picture(pic) => 1 + pic.regions.len() + usize::from(matches!(pic.source, w::PictureSource::File(_))),
             w::Block::Grid(g) => g.cells.len() + g.column_labels.len() + g.row_labels.len(),
-            w::Block::Buttons(b) => 4 * b.buttons.len(),
+            w::Block::Buttons(b) => 6 * b.buttons.len(),
             w::Block::Choice(c) => 2 + c.options.len(),
             w::Block::Media(_) => 2,
             w::Block::Tabs(t) => t.labels.len(),
             w::Block::Web(_) => 1,
-            _ => 0,
+            w::Block::Bytes(_) | w::Block::Pager(_) | w::Block::Timeline(_) | w::Block::Split(_) => 0,
         };
     }
     n
+}
+
+/// Every string a fetch's answer holds; a page's are counted as a view's (`view_into`).
+fn chunk_strings(c: &w::Chunk) -> usize {
+    match &c.got {
+        w::Got::Lines(ls) => ls.iter().map(line_strings).sum(),
+        w::Got::Rows(rows) => rows.iter().flatten().map(line_strings).sum(),
+        w::Got::Nodes(ns) => ns.iter().map(|n| line_strings(&n.label) + n.cells.len()).sum(),
+        w::Got::Tile(_) | w::Got::Page(_) | w::Got::Hits(_) => 0,
+    }
 }
 
 /// A view (or a page of a pager, `page`), against the contract.
@@ -327,6 +342,9 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
                 p.len("a button's id", &x.id, MAX_NAME);
                 p.len("a button's label", &x.label, MAX_NAME);
                 p.len("a button's key", &x.key, MAX_NAME);
+                if x.key.parse().is_ok_and(|k| crate::preview_keys::saves(&k)) {
+                    p.add(|| "a button's key is Ctrl+S, which is Coxswain's: it saves a proposed change".into());
+                }
                 p.len("a button's prompt", &x.prompt, MAX_NAME);
                 p.len("a button's value", &x.value, MAX_NAME);
                 p.len("a button's tip", &x.tip, MAX_NAME);
@@ -384,6 +402,9 @@ pub fn web_entry(e: &str) -> bool {
 /// A fetch's answer for `want` of `block` (none: a block the last view does not have).
 pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx: &Ctx) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
+    if chunk_strings(c) > MAX_STRINGS {
+        p.add(|| format!("more than {MAX_STRINGS} strings"));
+    }
     p.count("marks", &c.marks, MAX_MARKS);
     if !c.numbers.is_empty() && !matches!(c.got, w::Got::Lines(_)) {
         p.add(|| "line numbers for what are no lines".into());
@@ -456,50 +477,51 @@ pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx:
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// A tile's width and height when its header says them (PNG, GIF), none when the format keeps
-/// them deeper (JPEG, WebP: their decoders' own limits hold); an error when it is no picture of
-/// the four a tile may be.
-fn tile_size(d: &[u8]) -> Result<Option<(u32, u32)>, &'static str> {
-    if d.starts_with(PNG) {
-        if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
-            return Err("a PNG tile without its header");
+/// A tile's width and height, as its PNG header says them; an error when it is no PNG. PNG only
+/// (#1510): what decodes it, the desktop app's web view among them, is handed no other format, and
+/// its size is known before it is.
+fn tile_size(d: &[u8]) -> Result<(u32, u32), &'static str> {
+    if !d.starts_with(PNG) {
+        return Err("a tile that is no PNG");
+    }
+    if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
+        return Err("a PNG tile without its header");
+    }
+    // An animation would play in the web view for as long as it is shown, outside the ticks and
+    // the fuel. Its chunk is looked for chunk by chunk: the word may stand in another's bytes.
+    let mut at = PNG.len();
+    while let Some(&[a, b, c, e, ref name @ ..]) = d.get(at..at + 8) {
+        if name == b"acTL" {
+            return Err("a tile that is an animated PNG");
         }
-        let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
-        return Ok(Some((side(16), side(20))));
-    }
-    if d.starts_with(b"GIF87a") || d.starts_with(b"GIF89a") {
-        if d.len() < 10 {
-            return Err("a GIF tile without its header");
+        at = at.saturating_add(12).saturating_add(u32::from_be_bytes([a, b, c, e]) as usize);
+        if at > d.len() {
+            break;
         }
-        return Ok(Some((u32::from(u16::from_le_bytes([d[6], d[7]])), u32::from(u16::from_le_bytes([d[8], d[9]])))));
     }
-    if d.starts_with(&[0xFF, 0xD8, 0xFF]) || (d.len() >= 12 && d.starts_with(b"RIFF") && &d[8..12] == b"WEBP") {
-        return Ok(None);
-    }
-    Err("a tile that is no PNG, JPEG, GIF or WebP")
+    let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
+    Ok((side(16), side(20)))
 }
 
-/// A tile: a picture of the four kinds, within the limits its header shows, and for a PNG no
-/// larger than its pixels can need.
+/// A tile: a PNG within the limits its header shows, no larger than its pixels can need.
 fn tile(p: &mut Problems, d: &[u8]) -> Option<(u32, u32)> {
     if d.len() > MAX_TILE {
         p.add(|| format!("a tile is larger than {} MiB", MAX_TILE / MIB));
     }
-    let size = match tile_size(d) {
+    let (wd, ht) = match tile_size(d) {
         Ok(s) => s,
         Err(why) => {
             p.add(|| why.into());
             return None;
         }
     };
-    let (wd, ht) = size?;
     if wd == 0 || ht == 0 || wd > MAX_PICTURE_SIDE || ht > MAX_PICTURE_SIDE || u64::from(wd) * u64::from(ht) > MAX_PICTURE_PIXELS {
         p.add(|| format!("a tile of {wd} by {ht} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"));
     }
     // More bytes than its pixels can need, at 16 bits a channel of four channels and with what
     // compression can add: padding the apps would keep for nothing.
     let need = u64::from(ht).saturating_mul(1 + 8 * u64::from(wd)).saturating_mul(101) / 100 + 64 * 1024;
-    if d.starts_with(PNG) && d.len() as u64 > need {
+    if d.len() as u64 > need {
         p.add(|| format!("a tile of {} bytes for {wd} by {ht} pixels", d.len()));
     }
     Some((wd, ht))
@@ -582,6 +604,32 @@ mod tests {
         super::view(&b("flip"), &CTX, false).unwrap();
     }
 
+    /// #1510: the key that saves a proposed change is no plugin's, however it is written.
+    #[test]
+    fn no_button_has_the_key_that_saves() {
+        let b = |key: &str| view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![w::Button { id: "b".into(), label: "l".into(), key: key.into(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() }] }))]);
+        for key in ["ctrl+s", "Ctrl+S", " ctrl+shift+s"] {
+            let e = broken(&b(key));
+            assert!(e[0].contains("Ctrl+S") && e[0].contains("saves a proposed change"), "{e:?}");
+        }
+        for key in ["s", "ctrl+d", "alt+s", ""] {
+            super::view(&b(key), &CTX, false).unwrap();
+        }
+    }
+
+    /// #1512: every string counts, in a view and in what is fetched.
+    #[test]
+    fn strings_are_counted_whole() {
+        let button = || w::Button { id: "b".into(), label: "l".into(), key: String::new(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() };
+        assert_eq!(strings(&view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![button(), button()] }))])), 2 + 2 * 6);
+        let text = w::Block::Text(w::TextBlock { lines: w::Count::Exact(1), language: String::new(), wrap: false, header: Some("h".into()) });
+        assert_eq!(strings(&view(vec![placed(0, text.clone())])), 2 + 2);
+        let span = || w::Span { text: String::new(), role: w::Role::Plain, link: None };
+        let many = w::Chunk { got: w::Got::Lines(vec![vec![span(); 2001]; 500]), marks: vec![], numbers: vec![] };
+        let e = chunk(&many, &w::Want::Lines(w::Range { start: 0, end: 500 }), Some(&text), &CTX).unwrap_err();
+        assert!(e.iter().any(|m| m.contains("strings")), "{e:?}");
+    }
+
     #[test]
     fn files_ranges_and_media_types_are_checked() {
         let bytes = |file, start, end| view(vec![placed(0, w::Block::Bytes(w::BytesBlock { file, range: w::Range { start, end } }))]);
@@ -640,6 +688,27 @@ mod tests {
         png.extend(1u32.to_be_bytes());
         let tile = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
         assert!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).is_err(), "a tile wider than 16,384");
+        // #1510: no format whose size its first bytes do not say, nor any but PNG.
+        for other in [&b"\xFF\xD8\xFF\xE0\0\x10JFIF\0"[..], b"RIFF\x10\0\0\0WEBPVP8 ", b"GIF89a\x02\0\x02\0\0\0\0"] {
+            let tile = w::Chunk { got: w::Got::Tile(other.to_vec()), marks: vec![], numbers: vec![] };
+            assert_eq!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).unwrap_err(), ["a tile that is no PNG"]);
+        }
+    }
+
+    /// #1510: an animated PNG would play in the desktop app's web view for as long as it is
+    /// shown, outside the ticks and the fuel.
+    #[test]
+    fn a_tile_does_not_move() {
+        let pic = w::Block::Picture(w::PictureBlock { width: 1, height: 1, source: w::PictureSource::Tiles(None), alt: String::new(), regions: vec![] });
+        let part = |name: &[u8], body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], name, body, &[0; 4]].concat();
+        let png = |parts: &[Vec<u8>]| [PNG, &part(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]), &parts.concat()].concat();
+        let tile = |png: Vec<u8>| chunk(&w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] }, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX);
+        let (still, moves) = (part(b"IDAT", b"acTL"), part(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]));
+        tile(png(&[part(b"tEXt", b"acTL"), still.clone()])).expect("the word alone in a chunk's bytes is no animation");
+        assert_eq!(tile(png(&[part(b"tEXt", b"x"), moves.clone(), still.clone()])).unwrap_err(), ["a tile that is an animated PNG"]);
+        // Wherever it stands, and a length past the end ends the walk.
+        assert!(tile(png(&[still, moves])).is_err());
+        tile(png(&[b"\xFF\xFF\xFF\xFFIDAT".to_vec()])).unwrap();
     }
 
     #[test]

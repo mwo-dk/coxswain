@@ -217,7 +217,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a PNG), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
@@ -243,7 +243,8 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
 cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
 preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
-Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+Esc, the function keys and the menu key, `preview_keys::reserved`); Ctrl+S, which saves a proposed
+change, no button may have (`preview_keys::saves`), and a plugin's view that suggests it is refused. Keys a block has only where
 it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
 button's too: a press goes to the focused block when it uses the key, else to the button. The
 key is shown beside the label and in a "This preview" part of F1, which lists the session's

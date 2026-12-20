@@ -211,7 +211,7 @@ pub enum GridKeys {
 /// Where a picture's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureSource {
-    /// Tiles the session makes, each a picture (PNG, JPEG, GIF or WebP, told by its signature):
+    /// Tiles the session makes, each a picture (PNG, JPEG, GIF or WebP, told by its signature; a plugin's are PNG only):
     /// none, one picture fetched as tile (0, 0, 0); some(n), tiles
     /// of n x n pixels at levels 0 (full size) up, each half the last.
     Tiles(Option<u32>),
