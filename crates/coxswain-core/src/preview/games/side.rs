@@ -402,10 +402,9 @@ impl Games {
         };
         if self.chess_games().is_some() {
             button("tree", &t.tree, "t", true);
-            if self.side.pane == Some(Pane::Tree)
-                && let Some(tree) = &self.side.tree
-            {
-                button("list", &t.list, "l", tree.opens && tree.games > 0);
+            // Pressed with no games to list, it says why (`list`), as before.
+            if self.side.pane == Some(Pane::Tree) {
+                button("list", &t.list, "l", true);
             }
         }
         if self.side.book.is_some() && self.format == Format::Pgn {
@@ -413,8 +412,8 @@ impl Games {
         }
         if self.shown.as_ref().is_some_and(|s| s.game.family() == bragd_boards::Family::Chess) {
             button("engine", &t.engine, "a", true);
-            let best = self.side.analysis.as_ref().and_then(|a| a.lines.first()).is_some_and(|l| l.best.is_some());
-            button("best", &t.best, "b", best);
+            // Pressed with no move yet, it says so (`best`), as before.
+            button("best", &t.best, "b", true);
             // An engine line stepped through by its number, as before.
             let lines = self.side.analysis.as_ref().map_or(0, |a| a.lines.len()).min(5);
             for (i, (id, key)) in [("line1", "1"), ("line2", "2"), ("line3", "3"), ("line4", "4"), ("line5", "5")].into_iter().enumerate().take(lines) {
@@ -612,7 +611,7 @@ impl Games {
             Press("book", _) if self.side.book.is_some() => pane(self, Pane::Book),
             // Right at the end of the line plays the book's first move, as before.
             Step(super::MOVES | super::BOARD, crate::preview::Step::By(1))
-                if self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
+                if self.side.browse.is_none() && self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
             {
                 let uci = self.side.book_moves[0].uci.clone();
                 Ok(self.play_here(&uci))
@@ -662,9 +661,22 @@ impl Games {
             }
             // The games list cut to the games that reach the position.
             Press("list", _) => {
+                // Out of date, its game numbers are of the file before it changed; none, nothing
+                // to list: said, as before.
+                let why = match &self.side.tree {
+                    Some(t) if t.games > 0 && !t.opens => Some(crate::t!("chess.index_stale")),
+                    Some(t) if t.games > 0 => None,
+                    Some(_) => Some(self.side.texts.tree_no_moves.clone()),
+                    None => Some(self.side.texts.tree_none.clone()),
+                };
+                if let Some(why) = why {
+                    self.said = Some(why);
+                    return Some(Ok(Next::View));
+                }
                 let fen = self.position()?.into_owned();
                 self.query.position = fen;
                 self.set_query();
+                self.cursor = 0;
                 self.leave_game(false);
                 self.shown = None;
                 Ok(Next::View)

@@ -223,9 +223,11 @@ pub fn check() -> Option<(String, Option<Upgrade>)> {
     if due(&st) {
         if let Some(latest) = fetch_latest() {
             // Read again: the app may have saved its state during the fetch.
-            st = AppState::load();
-            record(&mut st, latest);
-            let _ = st.save();
+            st = AppState::edit(|now| {
+                record(now, latest);
+                now.clone()
+            })
+            .0;
         }
     }
     available(&st).map(|v| (v, hint(&st)))

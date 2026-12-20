@@ -8,8 +8,8 @@
 //!
 //! *Don't show again* is `notices::dismiss` with the tip's id (`tip:feature:<feature>`); *No more
 //! tips* is `tips = false` in config.toml. Settings lists the silenced ones (`silenced`) and
-//! brings one back with `notices::unsilence`. Model advice and other notices that can be
-//! silenced the same way use that pair with an id of their own.
+//! brings one back with `notices::unsilence`. Model advice (`setup::poor`) is kept the same way,
+//! with ids of its own: one list, `AppState::notices_dismissed`.
 
 use std::collections::BTreeMap;
 
@@ -95,7 +95,7 @@ pub fn next(cfg: &Config, st: &AppState, gui: bool, now: u64) -> Option<Tip> {
             features::shown(f)
                 && f.actions.iter().any(|&a| counts(a, gui))
                 && !used(f, &st.hints_shown)
-                && !st.notices_dismissed.iter().any(|d| d.strip_prefix(PREFIX) == Some(f.id))
+                && !crate::notices::silenced(&st.notices_dismissed, &format!("{PREFIX}{}", f.id))
         })
         .min_by_key(|f| st.hints_shown.get(&format!("tip_n.{}", f.id)).copied().unwrap_or(0))?;
     Some(Tip::of(cfg, f, gui))

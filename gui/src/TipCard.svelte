@@ -16,7 +16,7 @@
     addEventListener("pointerdown", seen, true);
     addEventListener("pointermove", seen, true);
     const timer = setInterval(async () => {
-      if (tip || ui.modal || ui.status || ui.cmd || ui.quick !== null || !document.hasFocus() || Date.now() - last < IDLE_MS) return;
+      if (tip || ui.cfg.pick || ui.modal || ui.status || ui.cmd || ui.quick !== null || !document.hasFocus() || Date.now() - last < IDLE_MS) return;
       try {
         const next = await invoke("tip_next");
         if (next && !ui.modal) tip = next;
@@ -35,7 +35,7 @@
     ui.modal = { kind: "help", tab: "features", filter: tip.title };
     close();
   };
-  const dont = () => invoke("tip_silence", { id: tip.id, silenced: true }).then(close, close);
+  const dont = () => invoke("dismiss_notice", { id: tip.id }).then(close, close);
   const none = () => invoke("tips_off").then(close, close);
 </script>
 

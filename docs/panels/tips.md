@@ -78,7 +78,7 @@ is sent anywhere.
 #### Why did no tip come?
 
 A tip waits for 20 seconds without a key or mouse move, comes at most once a day, and not on the
-first start. It also stays away while a dialog is open, a copy or command runs, you are typing a command or a quick search, the desktop window is not in front, when `tips = false`, and when every
+first start. It also stays away while a dialog is open, in the file picker (`--pick`), a copy or command runs, you are typing a command or a quick search, the desktop window is not in front, when `tips = false`, and when every
 feature with a key is used or silenced.
 
 #### Does *Show the hints again* bring the tips back?

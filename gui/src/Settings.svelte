@@ -538,7 +538,7 @@
   /** The feature tips said "Don't show this again" to: [id, title]. */
   let tipsSilenced = $state([]);
   const loadTips = () => invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
-  const showTipAgain = (id) => invoke("tip_silence", { id, silenced: false }).then((l) => (tipsSilenced = l), (e) => (error = String(e)));
+  const showTipAgain = (id) => invoke("show_tip_again", { id }).then(loadTips, (e) => (error = String(e)));
 
   // ------------------------------------------------------------ privacy: disk use
 

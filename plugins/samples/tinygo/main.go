@@ -1,21 +1,20 @@
 // A Coxswain plugin in Go, built with TinyGo for wasip2: TinyGo's runtime imports WASI, which
-// Coxswain's host gives sealed. It reads "tsv" files (a first line of column names, then rows,
-// cells split by tabs) into a table. Its other kinds exist for the host's tests: "probe" tries
-// every way out WASI names and says what each got, "print" writes far more than the host keeps
-// to stdout and stderr, "sleep" sleeps for an hour; "handles", "random", "exit" and "spin" go
-// past the sealed WASI's limits (handles kept, random bytes asked for, exit, calls made).
+// Coxswain's host gives sealed. It previews "tsv" files (a first line of column names, then rows,
+// cells split by tabs) as a table whose rows Coxswain fetches as the user scrolls. Its other
+// reads exist for the host's tests: "probe" tries every way out WASI names and says what each
+// got, "print" writes far more than the host keeps to stdout and stderr, "sleep" sleeps for an
+// hour; "handles", "random", "exit" and "spin" go past the sealed WASI's limits (handles kept,
+// random bytes asked for, exit, calls made).
 package main
 
 import (
 	"crypto/rand"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/host"
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/reader"
-	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/coxswain/plugin/types"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/cli/stdout"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/filesystem/preopens"
 	"github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/random/random"
@@ -25,49 +24,43 @@ import (
 	tcpcreatesocket "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/tcp-create-socket"
 	udpcreatesocket "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/udp-create-socket"
 
-	"go.bytecodealliance.org/cm"
+	"github.com/mwo-dk/coxswain/plugins/sdk-go/coxswain"
 )
 
 const maxRows = 1000
 
 // input reads file 0, the file asked about, through the host: the only way in.
 func input() ([]byte, error) {
-	size := host.Size(0)
-	if size.None() {
-		return nil, fmt.Errorf("no file")
-	}
-	var out []byte
-	for off := uint64(0); off < *size.Some(); {
-		got := host.Read(0, off, 1<<20)
-		if got.None() || got.Some().Len() == 0 {
-			break
-		}
-		out = append(out, got.Some().Slice()...)
-		off += uint64(got.Some().Len())
-	}
-	return out, nil
+	return io.ReadAll(coxswain.Input())
 }
 
-func strs(s []string) cm.List[string] { return cm.ToList(s) }
+// session is one open preview: the table's columns and rows, or a note of text.
+type session struct {
+	coxswain.Base
+	columns []string
+	rows    [][]string
+	note    string
+}
 
-func tsv(data []byte) types.Preview {
+func (s *session) View() coxswain.View {
+	var block coxswain.Block
+	if s.columns != nil {
+		block = coxswain.Table(s.columns, coxswain.CountExact(uint64(len(s.rows))))
+	} else {
+		block = coxswain.Note(s.note)
+	}
+	b := coxswain.NewViewBuilder("TSV")
+	b.Block(1, 0, block)
+	return b.Finish()
+}
+
+func tsv(data []byte) *session {
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	columns := strings.Split(lines[0], "\t")
-	var rows []cm.List[string]
+	s := &session{columns: strings.Split(lines[0], "\t")}
 	for _, l := range lines[1:] {
-		if len(rows) == maxRows {
-			break
-		}
-		cells := strings.Split(l, "\t")
-		row := make([]string, len(columns))
-		copy(row, cells)
-		rows = append(rows, strs(row))
+		s.rows = append(s.rows, strings.Split(l, "\t"))
 	}
-	return types.Preview{
-		Title:   "TSV",
-		Text:    string(data),
-		Content: types.ContentTable(types.Table{Columns: strs(columns), Rows: cm.ToList(rows), Total: cm.Some(uint64(len(lines) - 1))}),
-	}
+	return s
 }
 
 func result(err error) string {
@@ -125,29 +118,27 @@ func probe() string {
 	return strings.Join(out, "\n")
 }
 
-func readFile(kind string) cm.Result[reader.PreviewShape, types.Preview, string] {
-	type R = cm.Result[reader.PreviewShape, types.Preview, string]
-	text := func(title, t string) R {
-		return cm.OK[R](types.Preview{Title: title, Text: t, Content: types.ContentText(t)})
-	}
+// read makes the session for a read's id, or says why there is none.
+func read(kind string) (*session, string) {
+	note := func(t string) (*session, string) { return &session{note: t}, "" }
 	switch kind {
 	case "probe":
-		return text("probe", probe())
+		return note(probe())
 	case "print":
 		line := strings.Repeat("x", 1023) + "\n"
 		for i := 0; i < 4096; i++ { // 4 MiB each
 			os.Stdout.WriteString(line)
 			os.Stderr.WriteString(line)
 		}
-		return text("print", "printed")
+		return note("printed")
 	case "handles":
 		var kept []stdout.OutputStream
 		for i := 0; i < 20000; i++ {
 			kept = append(kept, stdout.GetStdout())
 		}
-		return text("handles", fmt.Sprint(len(kept)))
+		return note(fmt.Sprint(len(kept)))
 	case "random":
-		return text("random", fmt.Sprint(random.GetRandomBytes(2<<20).Len()))
+		return note(fmt.Sprint(random.GetRandomBytes(2 << 20).Len()))
 	case "exit":
 		os.Exit(3)
 	case "spin":
@@ -158,20 +149,46 @@ func readFile(kind string) cm.Result[reader.PreviewShape, types.Preview, string]
 	case "sleep":
 		start := time.Now()
 		time.Sleep(time.Hour)
-		return text("sleep", "slept "+time.Since(start).String())
+		return note("slept " + time.Since(start).String())
 	}
 	data, err := input()
 	if err != nil {
-		return cm.Err[R](err.Error())
+		return nil, err.Error()
 	}
 	if len(data) == 0 {
-		return cm.Err[R]("an empty file")
+		return nil, "an empty file"
 	}
-	return cm.OK[R](tsv(data))
+	return tsv(data), ""
+}
+
+func (s *session) Fetch(block, revision uint32, want coxswain.Want) (coxswain.Chunk, error) {
+	r := want.Rows()
+	if r == nil || s.columns == nil {
+		return coxswain.Chunk{}, fmt.Errorf("nothing to fetch")
+	}
+	var rows [][]coxswain.Line
+	for i := r.Start; i < r.End && i < uint64(len(s.rows)) && len(rows) < maxRows; i++ {
+		rows = append(rows, coxswain.RowOf(s.rows[i], len(s.columns)))
+	}
+	return coxswain.MakeChunk(coxswain.GotRows(rows)), nil
+}
+
+func (s *session) Text(cursor uint64) (string, *uint64, error) {
+	t := s.note
+	for _, r := range s.rows {
+		t += strings.Join(r, "\t") + "\n"
+	}
+	return t, nil, nil
 }
 
 func init() {
-	reader.Exports.ReadFile = readFile
+	coxswain.Export(func(kind string, offer coxswain.Offer, state []byte) (coxswain.Plugin, error) {
+		s, why := read(kind)
+		if s == nil {
+			return nil, fmt.Errorf("%s", why)
+		}
+		return s, nil
+	})
 }
 
 func main() {}

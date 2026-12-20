@@ -1,33 +1,30 @@
 //! The WebAssembly host (#1192): a plugin's component compiled by wasmtime (Cranelift), run
-//! sealed for one call.
+//! sealed, one instance a preview session (`session`).
 //!
 //! The seal: the linker holds the contract's `host` interface and a sealed WASI 0.2 (`wasi`: no
 //! folders, sockets, environment or real clock; stdout and stderr into a bounded buffer), so a
 //! component built with another language's toolchain loads, and one that imports anything more
 //! is refused when it is loaded. The only files a plugin reaches are the ones handed in,
-//! read-only and by number. Each call gets a fresh
-//! instance with its own memory cap and fuel; reads cost fuel by their size. Whatever comes back
-//! is checked against the contract's limits (`content`) before anyone sees it.
+//! read-only and by number. Each session gets an instance of its own with its own memory cap; each
+//! call its fuel and deadline; reads cost fuel by their size. Whatever comes back is checked
+//! against the contract (`check`) before anyone sees it.
 
 use super::cache;
-use super::content::{
-    self, Board, Content, Field, Game, Picture, PictureFormat, Preview, Table, TreeNode,
-};
-use super::limits::MAX_READ;
+use super::content;
+use super::limits::{MAX_READ, MAX_RESULT};
 use super::wasi::{self, Wasi};
 use super::{Error, Limits, Usage};
-use std::fs::File;
+use crate::preview::Files;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
-use wasmtime::component::{Component, Linker};
+use wasmtime::component::{Component, Linker, ResourceAny};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap};
 
-mod bindings {
-    wasmtime::component::bindgen!({ world: "plugin", path: "wit" });
+pub(super) mod bindings {
+    wasmtime::component::bindgen!({ world: "previewer", path: "wit" });
 }
 
-use bindings::PluginPre;
-use bindings::coxswain::plugin::types as w;
+use bindings::{Previewer, PreviewerPre};
 
 /// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
 /// plain instructions) and, for `read`, one per this many bytes read.
@@ -103,11 +100,14 @@ const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 /// A plugin compiled and linked, ready for calls.
 pub struct Plugin {
     engine: Engine,
-    pre: PluginPre<State>,
+    pre: PreviewerPre<State>,
 }
 
-struct State {
-    files: Vec<(File, u64)>,
+pub(super) struct State {
+    /// The files handed in, by number; each opened at its first `size` or `read`, and its size
+    /// then is the most ever read of it.
+    files: Files,
+    open: Vec<Option<(crate::preview::Reader, u64)>>,
     /// The cap on all memories together, and what they hold now.
     memory: usize,
     memory_used: usize,
@@ -118,15 +118,37 @@ struct State {
 }
 
 impl State {
-    fn new(files: Vec<(File, u64)>, memory: usize, fuel: u64) -> State {
+    fn new(files: Files, memory: usize, fuel: u64) -> State {
         State {
             files,
+            open: Vec::new(),
             memory,
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
             wasi: Wasi::new(fuel),
         }
+    }
+}
+
+impl State {
+    /// File `n`, opened at its first use as the apps open it (`Files::open`: file 0 as shown,
+    /// the others without following a link), a plain file only. None when there is no such file
+    /// or it cannot be read.
+    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
+        let i = n as usize;
+        if i >= self.open.len() {
+            if n >= self.files.len() {
+                return None;
+            }
+            self.open.resize_with(i + 1, || None);
+        }
+        if self.open[i].is_none() {
+            let f = self.files.open(n).ok()?;
+            let meta = f.metadata().ok().filter(|m| m.is_file())?;
+            self.open[i] = Some((f, meta.len()));
+        }
+        self.open[i].as_mut()
     }
 }
 
@@ -210,13 +232,13 @@ fn charge(store: &mut StoreContextMut<State>, cost: u64) -> wasmtime::Result<()>
 fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
     let mut linker = Linker::new(engine);
     // The types interface holds types only; components import it as an empty instance.
-    linker.instance("coxswain:plugin/types@0.1.0")?;
-    let mut host = linker.instance("coxswain:plugin/host@0.1.0")?;
+    linker.instance("coxswain:preview/types@0.2.0")?;
+    let mut host = linker.instance("coxswain:preview/host@0.2.0")?;
     host.func_wrap(
         "size",
         |mut store: StoreContextMut<State>, (file,): (u32,)| {
             charge(&mut store, READ_CALL_FUEL)?;
-            Ok((store.data().files.get(file as usize).map(|f| f.1),))
+            Ok((store.data_mut().file(file).map(|f| f.1),))
         },
     )?;
     host.func_wrap(
@@ -229,7 +251,7 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
                 &mut store,
                 READ_CALL_FUEL + u64::from(length) / BYTES_PER_FUEL,
             )?;
-            let Some((f, size)) = store.data_mut().files.get_mut(file as usize) else {
+            let Some((f, size)) = store.data_mut().file(file) else {
                 return Ok((None,));
             };
             if offset > *size {
@@ -451,7 +473,7 @@ pub(super) fn compile(wasm: &[u8], caps: &Caps) -> Result<(Engine, Vec<u8>), Err
     // refused before it is kept.
     link(&engine)
         .and_then(|l| l.instantiate_pre(&component))
-        .and_then(PluginPre::new)
+        .and_then(PreviewerPre::new)
         .map_err(|e| load_error(format!("{e:#}")))?;
     let body = component
         .serialize()
@@ -619,9 +641,18 @@ impl Plugin {
         let linker = link(&engine).map_err(|e| load_error(format!("{e:#}")))?;
         let pre = linker
             .instantiate_pre(component)
-            .and_then(PluginPre::new)
+            .and_then(PreviewerPre::new)
             .map_err(|e| load_error(format!("{e:#}")))?;
         Ok(Plugin { engine, pre })
+    }
+
+    /// `load` under the caps of the child that compiles at install (a componentize-js or
+    /// componentize-py component is past this process's), for tests, which register no compiler.
+    #[cfg(test)]
+    pub(super) fn load_as_child(wasm: &[u8]) -> Result<Plugin, Error> {
+        let (engine, body) = compile(wasm, &CHILD)?;
+        let component = unsafe_deserialize(&engine, &body)?;
+        Plugin::linked(engine, &component)
     }
 
     /// Its calls in flight now, as the ticker counts them.
@@ -630,175 +661,166 @@ impl Plugin {
         ticking().0.iter().filter(|e| Engine::same(e, &self.engine)).count()
     }
 
-    /// The preview of `files[0]`, its companions after it, for the manifest's read `kind`. Runs
-    /// on a thread of its own with a known stack, so a deep plugin traps whatever the caller's
-    /// stack holds.
-    pub fn preview(&self, kind: &str, files: Vec<File>, limits: &Limits) -> Result<Preview, Error> {
-        self.preview_measured(kind, files, limits).0
+}
+
+/// The calls' worth of fuel a session holds: each event the user makes (not a tick, not a
+/// fetch, which a redraw makes too) fills it up again, so normal use never empties it; a plugin
+/// busy for ever on ticks or fetches does (`docs/plugins/interactive.md`, "Sessions and caps").
+pub(super) const TANK_CALLS: u64 = 100;
+
+/// One running instance of a plugin: a preview session's, or a text session's for Find and Ask.
+/// Its memory lives while it does; each call gets its fuel, its deadline and its answer's budget.
+pub(super) struct Instance {
+    engine: Engine,
+    store: Store<State>,
+    previewer: Option<Previewer>,
+    limits: Limits,
+    /// Fuel left in the session's store.
+    tank: u64,
+    /// What the last call used (`coxswain --plugin test`).
+    pub(super) usage: Usage,
+    /// The instance trapped, or ran past a cap: it takes no more calls.
+    dead: bool,
+    /// The least the next call takes from the fuel store, whatever it used (`floor`).
+    floor: u64,
+}
+
+impl Plugin {
+    /// A new instance on `files`, its start run under `limits` like any call.
+    pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
+        let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
+        store.limiter(|s| s as &mut dyn ResourceLimiter);
+        let mut i = Instance {
+            engine: self.engine.clone(),
+            store,
+            previewer: None,
+            limits: limits.clone(),
+            tank: limits.fuel.saturating_mul(TANK_CALLS),
+            usage: Usage::default(),
+            dead: false,
+            floor: 0,
+        };
+        let pre = self.pre.clone();
+        let p = i.run(true, true, move |store, _| pre.instantiate(store))?;
+        i.previewer = Some(p);
+        Ok(i)
+    }
+}
+
+impl Instance {
+    /// The next call takes at least a twentieth of a call's fuel from the store: a call no user
+    /// asked for (a tick, a frame's message) that answers cheaply still empties it in time.
+    pub(super) fn floor(&mut self) {
+        self.floor = self.limits.fuel / 20;
     }
 
-    /// `preview`, and what the call used against its limits (`coxswain --plugin test`).
-    pub fn preview_measured(
-        &self,
-        kind: &str,
-        files: Vec<File>,
-        limits: &Limits,
-    ) -> (Result<Preview, Error>, Usage) {
-        let mut usage = Usage::default();
+    /// Each call from now on ends at `d`.
+    pub(super) fn deadline(&mut self, d: Duration) {
+        self.limits.deadline = d;
+    }
+
+    /// One call into the plugin: `input` when it is made for the user (it fills the fuel store
+    /// up again). Runs on a thread of its own with a known stack, so a deep plugin traps
+    /// whatever the caller's stack holds. A trap or a cap leaves the instance dead.
+    pub(super) fn call<T: Send>(
+        &mut self,
+        input: bool,
+        f: impl FnOnce(&mut Store<State>, &Previewer) -> wasmtime::Result<T> + Send,
+    ) -> Result<T, Error> {
+        let Some(p) = self.previewer.take() else {
+            return Err(Error::Trap("the plugin is not running".into()));
+        };
+        let r = self.run(input, false, |store, _| f(store, &p));
+        self.previewer = Some(p);
+        r
+    }
+
+    fn run<T: Send>(
+        &mut self,
+        input: bool,
+        starting: bool,
+        f: impl FnOnce(&mut Store<State>, ()) -> wasmtime::Result<T> + Send,
+    ) -> Result<T, Error> {
+        if self.dead {
+            return Err(Error::Trap("the plugin is not running".into()));
+        }
+        if input {
+            self.tank = self.limits.fuel.saturating_mul(TANK_CALLS);
+        }
+        let fuel = self.limits.fuel.min(self.tank);
+        if fuel == 0 {
+            self.dead = true;
+            return Err(Error::OutOfFuel);
+        }
+        let store = &mut self.store;
+        store.set_fuel(fuel).map_err(|e| Error::Load(e.to_string()))?;
+        store.data_mut().wasi.renew(fuel);
+        store.data_mut().wasi.output.clear();
+        store.data_mut().wasi.dropped = 0;
+        // What lifting the answer may allocate here, counted by wasmtime per string and element as
+        // it copies them out, so an answer past it costs no more than this.
+        store.set_hostcall_fuel(MAX_RESULT);
+        let ticks = self.limits.deadline.as_millis().div_ceil(TICK.as_millis()).max(1);
+        store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
+        store.epoch_deadline_trap();
+        let ticked = Ticked::start(&self.engine);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("plugin-call".into())
                 .stack_size(CALL_THREAD_STACK)
-                .spawn_scoped(s, || self.call(kind, files, limits, &mut usage))
-                .map_err(|e| Error::Trap(e.to_string()))?
+                .spawn_scoped(s, || f(&mut *store, ()))
+                .map_err(|e| wasmtime::Error::msg(e.to_string()))?
                 .join()
-                .unwrap_or_else(|_| Err(Error::Trap("the call panicked".into())))
+                .unwrap_or_else(|_| Err(wasmtime::Error::msg("the call panicked")))
         });
-        (got, usage)
-    }
-
-    fn call(
-        &self,
-        kind: &str,
-        files: Vec<File>,
-        limits: &Limits,
-        usage: &mut Usage,
-    ) -> Result<Preview, Error> {
-        let files = files
-            .into_iter()
-            .map(|f| {
-                let meta = f.metadata()?;
-                if !meta.is_file() {
-                    return Err(std::io::Error::other("not a regular file"));
-                }
-                Ok((f, meta.len()))
-            })
-            .collect::<std::io::Result<Vec<_>>>()
-            .map_err(|e| Error::Io(e.to_string()))?;
-        let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
-        store.limiter(|s| s as &mut dyn ResourceLimiter);
-        // What lifting the result may allocate here, counted by wasmtime per string and element
-        // as it copies them out, so a result past it costs no more than this.
-        store.set_hostcall_fuel(content::MAX_RESULT);
-        store
-            .set_fuel(limits.fuel)
-            .map_err(|e| Error::Load(e.to_string()))?;
-        let ticks = limits
-            .deadline
-            .as_millis()
-            .div_ceil(TICK.as_millis())
-            .max(1);
-        store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
-        store.epoch_deadline_trap();
-        let ticked = Ticked::start(&self.engine);
-        let got = self.run(&mut store, kind);
         drop(ticked);
-        usage.fuel = limits.fuel.saturating_sub(store.get_fuel().unwrap_or(0));
-        // Memories only grow, so what they hold at the end is the most they held.
-        usage.memory = store.data().memory_used;
+        let left = store.get_fuel().unwrap_or(0);
         let w = &mut store.data_mut().wasi;
-        // WASI's calls count on their own budget (`wasi`), both shown as one.
-        usage.fuel = usage.fuel.saturating_add(w.spent);
-        usage.output = std::mem::take(&mut w.output);
-        usage.output_dropped = w.dropped;
-        got
-    }
-
-    fn run(&self, store: &mut Store<State>, kind: &str) -> Result<Preview, Error> {
-        // `starting`: instantiation, where a refused memory is an error, not a trap.
-        let fail = |store: &Store<State>, e: wasmtime::Error, starting: bool| {
-            let trap = e.downcast_ref::<Trap>().copied();
-            if trap == Some(Trap::OutOfFuel) {
-                Error::OutOfFuel
-            } else if trap == Some(Trap::Interrupt) {
-                Error::TimedOut
-            } else if trap == Some(Trap::HostcallFuelExhausted) {
-                Error::Contract(vec![format!(
-                    "the result, or what the plugin handed the host, is larger than {} MiB",
-                    content::MAX_RESULT >> 20
-                )])
-            // A refused growth, then the allocator's abort (or instantiation failing on it).
-            } else if store.data().hit_memory
-                && (trap == Some(Trap::UnreachableCodeReached) || starting && trap.is_none())
-            {
-                Error::OutOfMemory
-            } else {
-                // The reason, not the wasm backtrace wasmtime puts before it, which the cut to
-                // 1 KiB would keep: the trap's, or a host function's own error.
-                let why = trap.map_or_else(|| e.root_cause().to_string(), |t| t.to_string());
-                Error::Trap(content::plain_error(&why))
-            }
+        let used = fuel.saturating_sub(left).saturating_add(w.spent).max(std::mem::take(&mut self.floor));
+        self.usage = Usage {
+            fuel: used,
+            // Memories only grow, so what they hold now is the most they held.
+            memory: 0,
+            output: std::mem::take(&mut w.output),
+            output_dropped: w.dropped,
         };
-        let plugin = match self.pre.instantiate(&mut *store) {
-            Ok(p) => p,
-            Err(e) => return Err(fail(store, e, true)),
-        };
-        let got = plugin
-            .coxswain_plugin_reader()
-            .call_read_file(&mut *store, kind);
-        let p = match got {
-            Ok(Ok(p)) => p,
-            Ok(Err(m)) => return Err(Error::Plugin(content::plain_error(&m))),
-            Err(e) => return Err(fail(store, e, false)),
-        };
-        let p = preview(p);
-        p.check().map_err(Error::Contract)?;
-        Ok(p)
+        self.usage.memory = self.store.data().memory_used;
+        self.tank = self.tank.saturating_sub(used);
+        got.map_err(|e| {
+            self.dead = true;
+            let e = fail(&self.store, e, starting);
+            // The store ran dry, not the call: the session's cap, said as such.
+            if e == Error::OutOfFuel && fuel < self.limits.fuel { Error::OutOfFuel } else { e }
+        })
     }
 }
 
-fn preview(p: w::Preview) -> Preview {
-    use w::Content as C;
-    let board = |b: w::Board| Board {
-        files: b.files,
-        ranks: b.ranks,
-        squares: b.squares,
-    };
-
-    let content = match p.content {
-        C::Text(t) => Content::Text(t),
-        C::Table(t) => Content::Table(Table {
-            columns: t.columns,
-            rows: t.rows,
-            total: t.total,
-        }),
-        C::Tree(n) => Content::Tree(
-            n.into_iter()
-                .map(|n| TreeNode {
-                    depth: n.depth,
-                    label: n.label,
-                    detail: n.detail,
-                })
-                .collect(),
-        ),
-        C::Picture(p) => Content::Picture(Picture {
-            format: match p.format {
-                w::PictureFormat::Png => PictureFormat::Png,
-                w::PictureFormat::Svg => PictureFormat::Svg,
-            },
-            data: p.data,
-            alt: p.alt,
-        }),
-        C::Game(g) => Content::Game(Game {
-            fields: g
-                .fields
-                .into_iter()
-                .map(|f| Field {
-                    name: f.name,
-                    value: f.value,
-                })
-                .collect(),
-            pieces: g.pieces,
-            moves: g.moves,
-            positions: g.positions.into_iter().map(board).collect(),
-        }),
-    };
-    Preview {
-        title: p.title,
-        text: p.text,
-        content,
+/// What a failed call means: a cap passed, or a trap with its reason (`starting`: instantiation,
+/// where a refused memory is an error, not a trap).
+fn fail(store: &Store<State>, e: wasmtime::Error, starting: bool) -> Error {
+    let trap = e.downcast_ref::<Trap>().copied();
+    if trap == Some(Trap::OutOfFuel) {
+        Error::OutOfFuel
+    } else if trap == Some(Trap::Interrupt) {
+        Error::TimedOut
+    } else if trap == Some(Trap::HostcallFuelExhausted) {
+        Error::Contract(vec![format!(
+            "the answer, or what the plugin handed the host, is larger than {} MiB",
+            MAX_RESULT >> 20
+        )])
+    // A refused growth, then the allocator's abort (or instantiation failing on it).
+    } else if store.data().hit_memory && (trap == Some(Trap::UnreachableCodeReached) || starting && trap.is_none()) {
+        Error::OutOfMemory
+    } else {
+        // The reason, not the wasm backtrace wasmtime puts before it, which the cut to 1 KiB
+        // would keep: the trap's, or a host function's own error.
+        let why = trap.map_or_else(|| e.root_cause().to_string(), |t| t.to_string());
+        Error::Trap(content::plain_error(&why))
     }
 }
+
+/// The session resource a plugin's `open` made, as the calls name it.
+pub(super) type Handle = ResourceAny;
 
 #[cfg(test)]
 mod tests {
@@ -806,14 +828,14 @@ mod tests {
 
     #[test]
     fn the_memory_cap_holds_for_all_memories_together() {
-        let mut s = State::new(Vec::new(), 100, 0);
+        let mut s = State::new(Files::default(), 100, 0);
         assert!(s.memory_growing(0, 60, None).unwrap());
         // A second memory of the same size would pass a cap checked per memory.
         assert!(!s.memory_growing(0, 60, None).unwrap());
         assert!(s.hit_memory);
         assert!(s.memory_growing(60, 100, None).unwrap());
         assert!(!s.memory_growing(100, 101, None).unwrap());
-        let mut t = State::new(Vec::new(), 0, 0);
+        let mut t = State::new(Files::default(), 0, 0);
         assert!(t.table_growing(0, MAX_TABLE_ELEMENTS / 2, None).unwrap());
         assert!(
             !t.table_growing(0, MAX_TABLE_ELEMENTS / 2 + 1, None)

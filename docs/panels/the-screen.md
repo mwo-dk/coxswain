@@ -163,7 +163,7 @@ The screen itself has no settings of its own. What changes it:
 
 | Setting | config.toml | Default |
 |---|---|---|
-| *Settings → Looks*, theme | `theme` (terminal app), `[gui] theme` (desktop app) | `"nc"`, `"cyber"` |
+| *Settings → Looks*, theme | `theme` (terminal app), `[gui] theme` (desktop app) | `"nc"`, `"nord"` |
 | *Settings → Looks → Icons and git glyphs* | `glyphs` (`"nerd"` or `"ascii"`) | `"nerd"` |
 | *Settings → Finding files → Details → What is read → Words inside files* | `[search] text` (the `text` in the title) | `true` |
 | – | `check_updates` (the update message) | `true` |

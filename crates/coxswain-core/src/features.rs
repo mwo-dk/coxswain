@@ -522,6 +522,9 @@ mod tests {
         // For plugin authors: the design and the reference.
         "plugins/design.md",
         "plugins/first-plugin-rust.md",
+        "plugins/first-plugin-python.md",
+        "plugins/first-plugin-javascript.md",
+        "plugins/first-plugin-go.md",
         "plugins/manifest.md",
         "plugins/contract.md",
         "plugins/interactive.md",

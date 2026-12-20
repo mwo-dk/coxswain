@@ -312,23 +312,7 @@ pub fn note_used() {
     if due.is_empty() {
         return;
     }
-    // The desktop app writes its state under its own lock (`on_used`).
-    if let Some(hook) = USED_HOOK.get() {
-        return hook(&due);
-    }
-    let mut st = crate::state::AppState::load();
-    due.iter().for_each(|i| crate::images::used(&mut st, i, now));
-    let _ = st.save();
-}
-
-/// How an app that keeps its state in memory writes the images used into it.
-type UsedHook = Box<dyn Fn(&[String]) + Send + Sync>;
-static USED_HOOK: std::sync::OnceLock<UsedHook> = std::sync::OnceLock::new();
-
-/// The desktop app's way to write the images used into its state, under its own lock, so a
-/// write of its own is never saved over. Without it, the state file is read and written here.
-pub fn on_used(hook: UsedHook) {
-    let _ = USED_HOOK.set(hook);
+    let _ = crate::state::AppState::edit(|st| due.iter().for_each(|i| crate::images::used(st, i, now)));
 }
 
 /// A diagram of an AsciiDoc document as SVG, drawn by its program, installed or in an image

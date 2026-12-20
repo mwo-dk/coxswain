@@ -157,12 +157,14 @@ impl Preview for Pdf {
             &mut std::io::Read::take(pdf.files.open(0)?, MOST),
             &mut bytes,
         )?;
-        // The text's page index and the pictures' are made at once, each on its own thread.
+        // The text's page index and the pictures' are made at once, each on its own thread, from
+        // the one copy of the file: the text reader lets go of it once loaded (#1451).
+        let bytes = std::sync::Arc::new(bytes);
         #[cfg(feature = "pdf_pictures")]
         {
-            let copy = bytes.clone();
+            let shared = bytes.clone();
             let (pictures, text) = std::thread::scope(|s| {
-                let p = s.spawn(|| pictures::Pictures::open(copy));
+                let p = s.spawn(|| pictures::Pictures::open(shared));
                 let t = Paged::open(bytes);
                 (p.join().ok().flatten(), t)
             });
@@ -534,12 +536,12 @@ mod pictures {
     impl Pictures {
         /// The pages of the PDF in `bytes`, when it is one the text reader would load (`light`)
         /// and hayro reads it within `TIME`.
-        pub fn open(bytes: Vec<u8>) -> Option<Pictures> {
-            Self::open_with(bytes, TIME, None)
+        pub fn open(bytes: impl Into<Arc<Vec<u8>>>) -> Option<Pictures> {
+            Self::open_with(bytes.into(), TIME, None)
         }
 
         /// `hold`: a test's lock, taken before each answer.
-        pub(super) fn open_with(bytes: Vec<u8>, time: Duration, hold: Option<Arc<Mutex<()>>>) -> Option<Pictures> {
+        pub(super) fn open_with(bytes: Arc<Vec<u8>>, time: Duration, hold: Option<Arc<Mutex<()>>>) -> Option<Pictures> {
             if STUCK.load(Ordering::Relaxed) >= MOST_STUCK || !crate::extract::pdf::light(&bytes) {
                 return None;
             }
@@ -561,7 +563,7 @@ mod pictures {
                 .spawn(move || {
                     let mut pdf = None;
                     answer(first, &opened, || {
-                        let p = hayro::hayro_syntax::Pdf::new(Arc::new(bytes)).ok()?;
+                        let p = hayro::hayro_syntax::Pdf::new(bytes).ok()?;
                         let pages = p.pages().len();
                         pdf = Some(p);
                         held();
@@ -809,7 +811,7 @@ mod tests {
         use pictures::{Pictures, STUCK};
         use std::sync::atomic::Ordering;
         let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
-        let mut p = Pictures::open_with(pdf(2), crate::test_limit(std::time::Duration::from_secs(60)), Some(hold.clone())).unwrap();
+        let mut p = Pictures::open_with(pdf(2).into(), crate::test_limit(std::time::Duration::from_secs(60)), Some(hold.clone())).unwrap();
         assert_eq!(p.len(), 2);
         assert!(p.draw(0).flatten().is_some());
         // The thread does not answer (held here): the session stops waiting and asks no more,

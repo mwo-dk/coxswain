@@ -397,9 +397,10 @@ impl Dir {
 }
 
 /// `from` in the folder `a` renamed to `to` in the folder `b`, never over what is there: in one
-/// call where the system has one (Linux, macOS), else after `to` was found free.
-fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()> {
-    let taken = || other(t!("sync.taken"));
+/// call where the system has one (Linux, macOS), else after `to` was found free. Taken, the
+/// error's kind is `AlreadyExists`.
+pub(crate) fn rename_new(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> std::io::Result<()> {
+    let taken = || std::io::Error::new(std::io::ErrorKind::AlreadyExists, t!("sync.taken"));
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         // The system call itself: the static musl build's C library has no renameat2.

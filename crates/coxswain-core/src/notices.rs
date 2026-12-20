@@ -81,8 +81,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     let seen = |id: &str| state.notices_dismissed.iter().any(|d| d == id);
     // A mistake in config.toml, before anything else: the terminal app has said it at start.
     let mut all = if terminal { vec![] } else { refused(cfg) };
-    // The desktop app's default theme became Nord in 3.0.0: said once to whoever never chose one.
-    if !terminal && cfg.gui_theme_unset {
+    // The desktop app's default theme became Nord in 3.0.0: said once to whoever never chose one
+    // and started a version before it (one that kept no `first_version`). A new install has
+    // never seen another default, though saving any setting leaves `[gui] theme` unset.
+    let before_3 = !state.seen_version.is_empty() && state.first_version.is_empty();
+    if !terminal && cfg.gui_theme_unset && before_3 {
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
     }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
@@ -581,6 +584,8 @@ pub fn unread(state: &AppState) -> Vec<Change> {
 
 /// The changes have been read, up to this version.
 pub fn read(state: &mut AppState) {
+    // Read before any start (`coxswain --whats-new` first): this install begins here.
+    started(state);
     state.seen_version = crate::update::VERSION.to_string();
 }
 
@@ -599,15 +604,25 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     }
 }
 
-/// The reverse of `dismiss`: `id` (a silenced tip, model advice, a notice) is shown again.
+/// The id the Ollama tip had before a tip's id said what it advises: it silences that tip for
+/// every card.
+const OLD_OLLAMA_TIP: &str = "gpu-ollama";
+
+/// Whether the notice or tip `id` is among the `dismissed` ones.
+pub fn silenced(dismissed: &[String], id: &str) -> bool {
+    dismissed.iter().any(|d| d == id || (d == OLD_OLLAMA_TIP && id.starts_with("tip:ollama:")))
+}
+
+/// The reverse of `dismiss`: `id` (a feature tip, model advice, a notice) is shown again.
 pub fn unsilence(state: &mut AppState, id: &str) {
-    state.notices_dismissed.retain(|d| d != id);
+    state.notices_dismissed.retain(|d| !silenced(std::slice::from_ref(d), id));
 }
 
 /// The first start of this version: remembered, so the next update is told of.
 pub fn started(state: &mut AppState) -> bool {
     if state.seen_version.is_empty() {
         state.seen_version = crate::update::VERSION.to_string();
+        state.first_version = crate::update::VERSION.to_string();
         return true;
     }
     false
@@ -627,6 +642,42 @@ mod tests {
         assert_eq!(links, ["Chess", "Bin"]);
         assert_eq!(got[0].0, "One. A [%eval] shows. ");
         assert_eq!(got[2].0, "\n\nTwo. More [x] ");
+    }
+
+    #[test]
+    fn a_silenced_tip_is_shown_again_alone() {
+        let mut st = AppState::default();
+        st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:ollama:B"]);
+        // Silenced under the id it had before: that counts for every card, and is taken back too.
+        st.notices_dismissed = vec!["gpu-ollama".into(), "tip:feature:bin".into()];
+        assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:feature:bin"]);
+    }
+
+    #[test]
+    fn the_nord_notice_is_for_an_install_from_before_3_only() {
+        let cfg = Config::parse("[search]\nmax_results = 7\n").unwrap();
+        assert!(cfg.gui_theme_unset);
+        let nord = |state: &AppState| all(&cfg, &Status::default(), state, false).iter().any(|n| n.id == "default-theme-nord");
+        // A new install, once started and a setting saved: never knew another default.
+        let mut new = AppState::default();
+        started(&mut new);
+        assert!(!nord(&new));
+        // One updated from 2.x: started before, with no first version kept.
+        let old = AppState { seen_version: "2.40.0".into(), ..AppState::default() };
+        assert!(nord(&old));
+        // A theme chosen, or the notice dismissed: nothing.
+        assert!(!all(&Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap(), &Status::default(), &old, false).iter().any(|n| n.id == "default-theme-nord"));
+        // What is new read first, before either app started: a new install still.
+        let mut read_first = AppState::default();
+        read(&mut read_first);
+        assert!(!nord(&read_first));
+        let mut gone = old.clone();
+        dismiss(&mut gone, "default-theme-nord");
+        assert!(!nord(&gone));
     }
 
     #[test]

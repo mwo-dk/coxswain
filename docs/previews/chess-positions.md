@@ -13,11 +13,7 @@ until you ask for it: building an index reads every game once and takes room on 
 
 ![The desktop app's game view on a club database with a position index, Tree on: after 1.e4 c5 2.Nf3, 1733 games reach the position, and Black's replies d6, e6 and Nc6 each show their games, a White · draw · Black bar with per cents, the average Elo, the years 1996–2025 and the best-rated player, with List them above](../screenshots/gui-chess-tree.png)
 
-<!-- screenshot: gui-chess-tree.png: the desktop app's games window in blocks on a club database with a position index, Tree on, after 1.e4 c5 2.Nf3: the index's state above the tree, Black's replies d6, e6 and Nc6 with their games, White·draw·Black %, average Elo, years and best player, List them among the buttons -->
-
 ![The terminal app's game view on a club database with a position index, t pressed: after 1.e4 c5 2.Nf3, the opening tree in place of the moves, 1733 games reach the position, Black's replies d6, e6 and Nc6 with their games, White · draw · Black per cents, average Elo, years and best player, e6 chosen, and the tree's keys below](../screenshots/tui-chess-tree.png)
-
-<!-- screenshot: tui-chess-tree.png: the terminal app (Classic blue) full screen in blocks on the same database after t: the tree's table beside the board with d6, e6 and Nc6, e6 under the cursor, the buttons [t] Tree, List them, [i] Build position index, [I] Remove -->
 
 - [Building the index](#building-the-index)
 - [The opening tree](#the-opening-tree)

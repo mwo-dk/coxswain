@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -43,6 +43,10 @@
     if (f?.block !== index || !f.target) return;
     if (f.target.cell) cell = f.target.cell;
     if (f.target.row !== undefined) cursor = f.target.row;
+    // The view moved the cursor, not the user: the session is not told of it, and the user's
+    // next move is told even to a row told before.
+    moved = false;
+    pointed = "";
   });
   // A tab the user chose stays until the view shows another one.
   let lastShown;
@@ -216,17 +220,18 @@
     pointed = JSON.stringify({ node: t.at(row).node?.id });
   });
 
-  // The cursor rests on a row of a tree or table: the session hears it (its details follow).
+  // The cursor rests on a row of a tree, table or text: the session hears it (its details
+  // follow; a log keeps the line over a filter, and stops following when it is above the end).
   let pointWait;
   let pointed = "";
   /** The user moved this block's cursor (a key, a click): only then is the session told. */
   let moved = false;
   $effect(() => {
     const i = cursor;
-    if (!view.follow || (b?.type !== "tree" && b?.type !== "table") || !untrack(() => moved)) return;
+    if (!view.follow || (b?.type !== "tree" && b?.type !== "table" && b?.type !== "text") || !untrack(() => moved)) return;
     clearTimeout(pointWait);
     const tell = (tries) => {
-      const target = b.type === "table" ? { row: i } : tree?.at(i)?.node ? { node: tree.at(i).node.id } : null;
+      const target = b.type !== "tree" ? { row: i } : tree?.at(i)?.node ? { node: tree.at(i).node.id } : null;
       // A node not fetched yet: asked again a little later, a few times.
       if (!target) return void (tries > 0 && (pointWait = setTimeout(() => tell(tries - 1), 150)));
       const now = JSON.stringify(target);
@@ -400,7 +405,7 @@
     }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act.step) step(act.step);
-    else if (act.tab) tab = Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab));
+    else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
     // A board that steps has no cursor: Enter picks the position shown (`item` 0).
     else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
@@ -419,11 +424,31 @@
       filtering = true;
       tick().then(() => el.querySelector(".filter")?.focus());
     } else if (act.hit) hit(act.hit);
+    // Enter on a line with a link follows it (a web address asks first), as in the terminal app.
+    else if (act === "pick" && b.type === "text" && !wrapped && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
     else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
     else if (act === "pick" && (b.type === "timeline" || b.type === "pager")) ctx.pick(b.id, { item: b.current }, el);
     else return;
     e.preventDefault();
     e.stopPropagation();
+  }
+
+  /** A link's tooltip: where it goes, and Enter where it follows it (on a text's line, or on the
+   *  link itself where Tab reaches it: a note, a wrapped text). */
+  const linkKeys = $derived(b?.type === "text" || b?.type === "note");
+  const linkTip = (l) => {
+    const to = (isWeb(l) ? webLink(l)?.href : l) || l;
+    return linkKeys ? `${to} · Enter` : to;
+  };
+
+  /** The wheel turned up with the cursor on a text's last row (where following keeps it): the
+   *  cursor goes up with it, so the session hears the user left the end (#1457). */
+  function wheelUp(e) {
+    const n = count();
+    if (b.type !== "text" || !view.follow || e.deltaY >= 0 || n === 0 || cursor !== n - 1) return;
+    e.preventDefault();
+    moved = true;
+    cursor = Math.max(0, cursor - Math.max(1, Math.round(-e.deltaY / ROW)));
   }
 
   /** N and Shift+N: the next or the previous row or line that matches the query. */
@@ -458,8 +483,8 @@
   // tick before a typed filter is sent still has the old one, and must not empty the box.
   let lastTyped;
   $effect(() => {
-    const now = b.typed ?? "";
-    if (b.type !== "table" || now === lastTyped) return;
+    const now = b?.typed ?? "";
+    if (b?.type !== "table" || now === lastTyped) return;
     lastTyped = now;
     if (document.activeElement !== el?.querySelector(".filter")) filter = now;
   });
@@ -483,7 +508,19 @@
     el.focus();
   }
   const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b?.type) || (b?.type === "picture" && b?.regions.length > 0));
-  const shownTab = $derived(tab >= 0 && tab < (b?.children?.length ?? 0) ? tab : (b?.shown ?? 0));
+  // Tabs with the same labels open where the user last chose, in any file, unless the view shows
+  // another than its first (Tree or Sunburst sticks, as the views had it).
+  const tabsKey = $derived(b?.type === "tabs" ? b.labels.join("\u0001") : "");
+  const shownTab = $derived.by(() => {
+    const n = b?.children?.length ?? 0;
+    if (tab >= 0 && tab < n) return tab;
+    const was = ctx.builtIn && (b?.shown ?? 0) === 0 ? chosenTabs.get(tabsKey) : undefined;
+    return was !== undefined && was < n ? was : (b?.shown ?? 0);
+  });
+  function chooseTab(i) {
+    tab = i;
+    if (ctx.builtIn) chosenTabs.set(tabsKey, i);
+  }
   /** A grid's cells start past its labels: every item is placed, so the arrows can lie over them. */
   const gx = $derived(b?.row_labels?.length ? 1 : 0);
   const gy = $derived(b?.column_labels?.length ? 1 : 0);
@@ -525,16 +562,16 @@
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
      button that picks it. -->
 {#snippet textSpans(line, row)}
-  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, k (k)}{#if s.l !== undefined}<button class="link r-{s.r}" title={linkTip(s.l)} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else if (version, st.marks.get(tkey({ span: [row, k] })) ?? 0) & PICKABLE}<button class="pick r-{s.r}" onclick={(ev) => (ev.stopPropagation(), (cursor = row), ctx.pick(b.id, { span: [row, k] }, ev.currentTarget))}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#snippet spans(line)}
-  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={isWeb(s.l) ? (webLink(s.l)?.href ?? "") : s.l} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
+  {#each line ?? [] as s, i (i)}{#if s.l !== undefined}<button class="link r-{s.r}" title={linkTip(s.l)} onclick={() => ctx.follow(s.l)}>{s.t}</button>{:else}<span class="r-{s.r}">{s.t}</span>{/if}{/each}
 {/snippet}
 
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-  <div class="blk {b.type}" data-index={index} data-type={b.type} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={wrapped || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
@@ -550,7 +587,7 @@
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
-      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes}>
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp}>
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => ((moved = true), (cursor = i))} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
@@ -711,7 +748,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
@@ -745,7 +782,7 @@
       {:else}<p class="more">{b.alt}</p>{/if}
     {:else if b.type === "tabs"}
       <div class="tabs" role="tablist">
-        {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => (tab = i)}>{l}</button>{/each}
+        {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => chooseTab(i)}>{l}</button>{/each}
       </div>
       {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}

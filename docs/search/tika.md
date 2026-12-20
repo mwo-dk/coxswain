@@ -155,7 +155,7 @@ kinds again (the store keeps Tika's own reader version, `readers.tika`).
 | Settings → Finding files → Details → What is read | config.toml | Default |
 |---|---|---|
 | *Read other formats with Apache Tika (container)* | `[search] tika` | `false` |
-| *Preview tools* → *Other formats (Tika, for search)* (Pull, Remove) | `[preview.images] tika` | `"docker.io/apache/tika:4.1.0@sha256:06bc…"`, pinned |
+| *Preview tools* → *Other formats (Tika, for search)* (Pull, Remove) | `[preview.images] tika` | `"docker.io/apache/tika:4.1.0@sha256:fe2c…"`, pinned |
 | *Container runtime* (Settings → Previews) | `[preview] container` | `"auto"`; `"off"` turns Tika off too |
 
 `coxswain-gui --settings=search_tika` (or `coxswain --settings=search_tika`) opens Settings at the
@@ -209,8 +209,8 @@ the server would not start, with why.
 
 No, not for a passing fault. With no network, a timeout or a busy registry, the helper keeps
 Tika waiting and tries again after 5 minutes, then 10, 20, 40 and every hour after, as the *Tika*
-line says (*Trying again at 15:10*). If you pull the image yourself (`podman pull
-docker.io/apache/tika:4.1.0`), the helper notices within a minute and starts reading. When the network comes back, the helper
+line says (*Trying again at 15:10*). If you pull the image yourself, by its whole pinned name
+(`podman pull docker.io/apache/tika:4.1.0@sha256:fe2c6e3fca77b986ff3368107a20fa5060a3eefd03d14c12b45c0334626335d2`), the helper notices within a minute and starts reading. When the network comes back, the helper
 notices that the registry answers and pulls at once: within seconds on Linux, macOS and Windows,
 which say when the network changes (a new address or route), and within a minute on FreeBSD, the
 other BSDs, illumos and Android, where the helper asks the registry every minute. Or press

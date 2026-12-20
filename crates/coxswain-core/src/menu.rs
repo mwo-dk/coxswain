@@ -471,12 +471,11 @@ fn counted<T>(f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
         return out;
     }
     // What another app wrote since (a reset, its own counts) is read first.
-    let mut st = crate::state::AppState::load();
-    let (out, changed) = f(&mut st.hints_shown);
-    if changed {
-        let _ = st.save();
-    }
-    *known = Some((stamp(), std::time::Instant::now(), st.hints_shown));
+    let ((out, shown), _) = crate::state::AppState::edit_if(|st| {
+        let (out, changed) = f(&mut st.hints_shown);
+        ((out, st.hints_shown.clone()), changed)
+    });
+    *known = Some((stamp(), std::time::Instant::now(), shown));
     out
 }
 
@@ -591,12 +590,10 @@ pub fn clear_counts(shown: &mut BTreeMap<String, u32>) {
 }
 
 /// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour). An app that keeps
-/// the state in memory clears its `hints_shown` instead and saves that.
+/// the state in memory takes them out of its own (`clear_counts`) and saves that.
 pub fn reset() -> std::io::Result<()> {
-    let mut st = crate::state::AppState::load();
-    clear_counts(&mut st.hints_shown);
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    st.save()
+    crate::state::AppState::edit(|st| clear_counts(&mut st.hints_shown)).1
 }
 
 #[cfg(test)]

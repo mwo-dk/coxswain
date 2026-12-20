@@ -381,19 +381,18 @@ impl Settings {
             });
             // A pull brings the newest: no newer build waits for what was pulled, and its notice
             // goes. Read again and written only when something changed.
-            let mut st = coxswain_core::state::AppState::load();
-            let mut changed = false;
-            for i in &pulled_ok {
-                changed |= images::updated(&mut st, i);
-            }
-            if !gone.is_empty() {
-                st.images_used.retain(|i, _| !gone.contains(i));
-                changed = true;
-            }
-            if changed {
-                let _ = st.save();
-            }
-            tx.send((coxswain_core::preview_tools::rows(&cfg), said, st.images_newer))
+            let (newer, _) = coxswain_core::state::AppState::edit_if(|st| {
+                let mut changed = false;
+                for i in &pulled_ok {
+                    changed |= images::updated(st, i);
+                }
+                if !gone.is_empty() {
+                    st.images_used.retain(|i, _| !gone.contains(i));
+                    changed = true;
+                }
+                (st.images_newer.clone(), changed)
+            });
+            tx.send((coxswain_core::preview_tools::rows(&cfg), said, newer))
         });
         self.tools_rx = Some(rx);
     }
@@ -969,23 +968,27 @@ impl App {
                     Some(Row::Status(l)) if l.also == Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                     Some(Row::Status(l)) if l.also == Some(Step::Details) => s.said = l.details.as_ref().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true)),
                     Some(Row::Silenced(id, _)) => {
-                        let mut st = coxswain_core::state::AppState::load();
-                        coxswain_core::notices::unsilence(&mut st, id);
-                        s.said = Some(match st.save() {
+                        let (silenced, saved) = coxswain_core::state::AppState::edit(|st| {
+                            coxswain_core::notices::unsilence(st, id);
+                            coxswain_core::tips::silenced(st)
+                        });
+                        s.said = Some(match saved {
                             Ok(()) => (t!("settings.tips_shown_again"), false),
                             Err(e) => (e.to_string(), true),
                         });
-                        s.silenced = coxswain_core::tips::silenced(&st);
+                        s.silenced = silenced;
                     }
                     Some(Row::Server(server)) => {
-                        let mut st = coxswain_core::state::AppState::load();
-                        st.history_servers.retain(|x| x != server);
-                        coxswain_core::wc::allow(&st.history_servers);
-                        s.said = Some(match st.save() {
+                        let (servers, saved) = coxswain_core::state::AppState::edit(|st| {
+                            st.history_servers.retain(|x| x != server);
+                            coxswain_core::wc::allow(&st.history_servers);
+                            st.history_servers.clone()
+                        });
+                        s.said = Some(match saved {
                             Ok(()) => (t!("settings.history_server_forgotten", "server" => server), false),
                             Err(e) => (e.to_string(), true),
                         });
-                        s.servers = st.history_servers;
+                        s.servers = servers;
                     }
                     _ => {}
                 },
@@ -1424,9 +1427,7 @@ impl App {
                 }
             }
             Some(Row::Notice(n)) => {
-                let mut st = coxswain_core::state::AppState::load();
-                coxswain_core::notices::dismiss(&mut st, &n.id);
-                let _ = st.save();
+                let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &n.id));
                 let at = n.settings.unwrap_or("overview");
                 s.notices.retain(|x| x.id != n.id);
                 s.go(self, at);
@@ -2036,7 +2037,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Row::Disk(i) => {
                     let use_ = if i.in_use { format!(" · {}", t!("models.in_use")) } else { String::new() };
                     let head = format!(" {} {:>9}  ", fit(&i.name, 28.min(w / 3)), cs::human(i.bytes));
-                    lines.push(Line::from(Span::styled(fit(&format!("{head}{}{use_}", i.cost), w), st)));
+                    // An image no preview uses any more (an older pin, a former default) says what
+                    // it is instead of its cost: its name is cut, and it is the one thing that tells
+                    // it from the image in use.
+                    let said = if i.id.starts_with("image:") && i.cost == t!("disk.image.former_cost") { &i.what } else { &i.cost };
+                    lines.push(Line::from(Span::styled(fit(&format!("{head}{said}{use_}"), w), st)));
                 }
                 Row::Tick(outside, n) => {
                     let on = if *outside { s.ticks.1 } else { s.ticks.0 };
