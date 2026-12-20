@@ -9,7 +9,7 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
-import { FORMULA_LETTERS, PAGE_LETTERS, limitFormulas } from "./formula-limit.js";
+import { countFormula, limitFormulas, newDocument } from "./formula-limit.js";
 import { quickSearch } from "./formula-search.js";
 
 /** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
@@ -50,15 +50,11 @@ function withMath() {
   });
   return mathReady;
 }
-/** The letters of the document's formulas drawn so far. */
-let letters = 0;
 /** A formula drawn. One too long, or nested so deep that the browser gives up, shows its source, as
  *  KaTeX shows one with a mistake; the rest of the page is drawn. */
 function drawnOrSource(extension, token) {
   try {
-    const n = token.text.length;
-    if (n > FORMULA_LETTERS || letters + n > PAGE_LETTERS) throw new Error("Too long to draw");
-    letters += n;
+    countFormula(token.text);
     return extension.renderer(token);
   } catch (e) {
     return `<span class="katex-error" title="${escape(String(e))}" style="color:#cc0000">${escape(token.text)}</span>`;
@@ -165,7 +161,7 @@ export async function renderMermaid(src) {
 
 /** Markdown with $math$ (KaTeX) and ```mermaid blocks drawn as diagrams. */
 export function renderMarkdown(src) {
-  letters = 0;
+  newDocument();
   return markdown(src);
 }
 async function markdown(src) {
@@ -198,7 +194,7 @@ export async function renderNotebook(json) {
   const lang = nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? "python";
   const join = (v) => (Array.isArray(v) ? v.join("") : (v ?? ""));
   const parts = [];
-  letters = 0;
+  newDocument();
   for (const cell of nb.cells ?? []) {
     const src = join(cell.source);
     if (cell.cell_type === "markdown") {

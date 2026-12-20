@@ -7,10 +7,25 @@
  *  A letter is one, and so is a command of KaTeX's. */
 export const FORMULA_TOKENS = 10_000;
 export const PAGE_TOKENS = 50_000;
-/** The longest formula drawn, as written, and all of one document together: one twice as long can
- *  take KaTeX four times as long. */
+/** The longest formula drawn, as written, and all of one document together, Mermaid's labels too:
+ *  one twice as long can take KaTeX four times as long. */
 export const FORMULA_LETTERS = 10_000;
 export const PAGE_LETTERS = 200_000;
+
+/** The letters of a text. An accent is ten, as KaTeX stacks each on those before it, one that a
+ *  letter has in itself (`é`) too. */
+const length = (text) => text.length + 9 * (text.normalize("NFD").match(/[\u0300-\u036f]/g)?.length ?? 0);
+
+/** The letters of the document's formulas drawn so far. */
+let letters = 0;
+export const newDocument = () => void (letters = 0);
+/** Counts a formula to be drawn. Throws for one that is too long, or that the document has no room
+ *  left for. */
+export function countFormula(tex) {
+  const n = length(tex);
+  if (n > FORMULA_LETTERS || letters + n > PAGE_LETTERS) throw new Error("This formula is too long to draw");
+  letters += n;
+}
 
 /** Bounds the formulas KaTeX draws from here on, for the life of the page: Markdown's, a
  *  notebook's, a Mermaid label's. Only what a formula's own commands bring counts, not what KaTeX's
@@ -21,12 +36,8 @@ export function limitFormulas(katex, defines) {
   // Mermaid alone says which output it wants. Its labels come in no other way, each more than once,
   // and one as long as it allows a diagram (50,000 letters) held the window for 37 seconds.
   const { renderToString } = katex;
-  let labels = 0;
   katex.renderToString = (tex, how) => {
-    if (how?.output) {
-      if (tex.length > FORMULA_LETTERS || labels + tex.length > PAGE_LETTERS) throw new katex.ParseError("This formula is too long to draw");
-      labels += tex.length;
-    }
+    if (how?.output) countFormula(tex);
     return renderToString(tex, how);
   };
   const brought = new WeakMap(); // per formula; null for one that defines nothing
@@ -53,7 +64,7 @@ export function limitFormulas(katex, defines) {
           const before = brought.get(this);
           if (before === null) return args;
           // A token can be long: `\verb|…|`, a letter's accents, an unknown command, drawn as its name.
-          const size = ({ text }) => (/^\\[a-zA-Z@]+$/.test(text) && this.isDefined(text) && !own(this, text) ? 1 : text.length);
+          const size = ({ text }) => (/^\\[a-zA-Z@]+$/.test(text) && this.isDefined(text) && !own(this, text) ? 1 : length(text));
           const all = (tokens) => tokens.reduce((n, token) => n + size(token), 0);
           const sizes = args.map(all);
           let n = all(body);

@@ -123,16 +123,31 @@ test("formulas are drawn up to a length, each and all of a document together", a
   assert.equal(sources(await renderMarkdown(Array(fit + 3).fill(`$${long}$`).join("\n\n"))), 3);
 });
 
-test("a Mermaid label is bounded by its length too, and no formula of Ask is", async () => {
-  const { limitFormulas } = await import("./formula-limit.js");
+test("an accent counts as ten letters, a letter's own too", async () => {
+  const { renderMarkdown } = await page();
+  for (const one of [`y${"\u0301".repeat(50)}`, "\\text{\u1ebf}"]) {
+    assert.equal(sources(await renderMarkdown(`$${one}$`)), 0);
+    assert.equal(sources(await renderMarkdown(`$${one.repeat(FORMULA_LETTERS / 20)}$`)), 1);
+  }
+  // 501 letters each, so 399 fit.
+  assert.equal(sources(await renderMarkdown(Array(1000).fill(`$y${"\u0301".repeat(50)}$`).join("\n\n"))), 601);
+});
+
+test("a Mermaid label counts with the document's formulas, and no formula of Ask does", async () => {
+  const { countFormula, limitFormulas, newDocument } = await import("./formula-limit.js");
   const { default: katex } = await import(import.meta.resolve("katex") + `?page=${++pages}`);
   limitFormulas(katex, /\\def/);
   // As Mermaid calls it (`renderKatexUnsanitized`), and as Ask does.
   const label = (tex) => katex.renderToString(tex, { throwOnError: true, displayMode: true, output: "mathml" });
   const fit = x(FORMULA_LETTERS);
-  assert.throws(() => label(`${fit}x`), katex.ParseError);
-  for (let n = 0; n < PAGE_LETTERS; n += FORMULA_LETTERS) assert.equal(xs(label(fit)), FORMULA_LETTERS);
-  assert.throws(() => label("x"), katex.ParseError);
+  newDocument();
+  assert.throws(() => label(`${fit}x`), /too long/);
+  for (let n = 0; n < PAGE_LETTERS; n += 2 * FORMULA_LETTERS) {
+    countFormula(fit);
+    assert.equal(xs(label(fit)), FORMULA_LETTERS);
+  }
+  assert.throws(() => label("x"), /too long/);
+  assert.throws(() => countFormula("x"), /too long/);
   assert.equal(xs(katex.renderToString(`${fit}x`, { throwOnError: true })), FORMULA_LETTERS + 1);
 });
 
