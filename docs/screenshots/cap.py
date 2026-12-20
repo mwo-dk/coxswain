@@ -307,7 +307,11 @@ class Terminal:
 
     def __init__(self, args=(), lang="en_GB.UTF-8", cols=140, rows=36):
         self.args, self.lang, self.cols, self.rows = list(args), lang, cols, rows
-        self.sock = str(RUNTIME / f"tmux-{os.getpid()}-{id(self)}.sock")  # its own, also when two runs overlap
+        # Its own, also when two runs overlap. Under /tmp whatever TMPDIR is: a socket path
+        # over ~100 bytes fails and the pictures come out blank.
+        self.sock = f"/tmp/cx-{os.getpid()}-{id(self) % 100000}.sock"
+        if len(self.sock) > 100:
+            raise RuntimeError(f"tmux socket path too long: {self.sock}")
 
     def tmux(self, *a):
         return subprocess.run(["tmux", "-f", "/dev/null", "-S", self.sock, *a], capture_output=True, text=True, env=_env()).stdout
