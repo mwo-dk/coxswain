@@ -398,7 +398,7 @@ impl Dir {
 
 /// The system's own rename that replaces nothing, refused with EEXIST: `None` where there is none
 /// (the other BSDs, illumos, FreeBSD before 15.1, Android before 11).
-fn no_replace(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> Option<libc::c_int> {
+pub(crate) fn no_replace(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> Option<libc::c_int> {
     #[cfg(test)]
     if NO_FLAG.get() {
         return None;

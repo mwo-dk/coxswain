@@ -4886,6 +4886,22 @@ mod tests {
         assert!(!d.join("a.txt").exists() && d.join("c.txt").exists() && d.join("sub2/in").exists());
     }
 
+    /// Linux and macOS do have a rename that replaces nothing, and it is the one called: were it
+    /// not, the look before a rename would hide that from every other test.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_systems_no_replace_is_used() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = Scratch::named("move-flag");
+        fs::write(d.join("a"), "").unwrap();
+        fs::write(d.join("b"), "").unwrap();
+        let c = |n: &str| std::ffi::CString::new(d.join(n).as_os_str().as_bytes()).unwrap();
+        let go = |to: &str| crate::pinned::dir::no_replace(libc::AT_FDCWD, &c("a"), libc::AT_FDCWD, &c(to));
+        assert_eq!(go("b"), Some(-1));
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EEXIST));
+        assert_eq!(go("c"), Some(0));
+    }
+
     /// A system or a disk without a rename that replaces nothing (#1526): the move goes through
     /// all the same, and refuses what is there when it looks, right before the rename.
     #[cfg(unix)]
