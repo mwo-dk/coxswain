@@ -157,6 +157,7 @@ the exact path or image name before the second click.
 what clearing costs and its path, and the key line *Enter: show in panel · Delete: clear*.
 
 ![The terminal app's Settings at Privacy and updates: Disk use with search.db, index.bin (under the cursor), previews/, peek/, libreoffice-profile/, helper.log, clamav/, scratch/, chess/, then the built-in models Qwen3 14B, multilingual-e5-small, Qwen3 1.7B and an older Qwen3 14B, the rows Clear everything that can be built again (2.5 MB), Also the built-in models not in use (8.9 GB) and Also what Coxswain caused outside its folder (5.1 MB), then Outside Coxswain's folder, caused by it with Tectonic and Typst](../screenshots/tui-settings-disk.png)
+<!-- screenshot: tui-settings-disk.png: retake: the row Model mirror under Check for a new version -->
 
 | Key | Does |
 |---|---|

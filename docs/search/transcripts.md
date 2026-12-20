@@ -29,9 +29,9 @@ and nothing is ever transcribed unless you ask.
 1. *Settings → Finding files → Details → What is read*: tick *Transcribe speech with Whisper*.
    Its hint says what it downloads and what it costs before you tick it. In the terminal app:
    **F12** → *Finding files*, the same row, **Space**.
-2. The helper downloads the model chosen for this machine from Hugging Face, and, when no
+2. The helper downloads the model chosen for this machine from Hugging Face (or your [model mirror](models.md#where-models-come-from)), and, when no
    whisper.cpp is installed, pulls its container image. The *Speech* line at the top of
-   *Finding files* shows *Downloading the model from Hugging Face: 12.0 MB of 465 MB.* meanwhile.
+   *Finding files* shows *Downloading the model from huggingface.co: 12.0 MB of 465 MB.* meanwhile, with the mirror's host when you use one.
 3. Put the cursor on a recording or a video, or on a folder, or mark several, and open the action
    menu (**Shift+F10**) → *Transcribe speech*; it is also in **F9** under *Search*, and the
    desktop app's preview of a recording has a **Transcribe speech** button.
@@ -100,8 +100,8 @@ whisper.cpp.
 ## What you see
 
 - **The question** before it starts: how many recordings, how many hours of sound, how long here
-  and with which model, what it downloads first (*First the model is downloaded from Hugging
-  Face: Whisper small, 465 MB.*, *First ghcr.io/ggml-org/whisper.cpp:main is pulled (about
+  and with which model, what it downloads first (*First the model is downloaded from
+  huggingface.co: Whisper small, 465 MB.*, or from your mirror's host, *First ghcr.io/ggml-org/whisper.cpp:main is pulled (about
   505 MB).*). With transcribing off, it says how to turn it on instead (the desktop app adds
   **Show me**, which opens Settings at the option).
 - **The status line** after it: *Taken in to transcribe: 14. F12 → Finding files shows how far.*
@@ -110,7 +110,7 @@ whisper.cpp.
   **Pause** while it works, **Go on** while paused, and **Let the rest go** beside either while
   files wait (alone when nothing is under way). The terminal app shows them as *[Pause] [Let the
   rest go]*: **Enter** on the line takes the first, **Delete** lets the rest go. While
-  the model downloads: *Downloading the model from Hugging Face: …* with a progress bar; on
+  the model downloads: *Downloading the model from huggingface.co: …* with a progress bar; on
   battery: *Paused while the machine runs on its battery.*; when it cannot run, why, in red.
 - **The desktop app's preview** of a recording or video, under the player: *Transcript* with the
   lines and their times; *Waiting to be transcribed: number 3 in the queue.* or *Transcribing:
@@ -194,7 +194,7 @@ take here. Nothing is transcribed in the background unless you asked for it.
 
 #### Does anything leave my machine?
 
-Only the model's download from Hugging Face, once, and the container image when whisper.cpp is
+Only the model's download from Hugging Face or your [model mirror](models.md#where-models-come-from), once, and the container image when whisper.cpp is
 not installed. The sound is transcribed here, in a container without network or by your own
 whisper.cpp.
 

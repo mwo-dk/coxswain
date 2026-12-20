@@ -893,7 +893,6 @@
  "manual.translate_maybe_tip": "Peut envoyer cette page à ollama.com pour la traduire; demande d’abord",
  "manual.translate_tip": "Traduit cette page avec {model} sur cette machine; rien ne la quitte",
  "models.confirm": "{model} est utilisé. Le supprimer quand même?",
- "models.mirror_bad": "Le miroir des modèles {url} doit commencer par https:// ou http:// et ne contenir ni #, ni point d’interrogation.",
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque); sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",
  "notice.helper_unstarted": "Démarrer avec ma session est activé, mais systemd n’a pas lancé l’assistant de recherche; Coxswain l’a donc lancé jusqu’à votre déconnexion. Pourquoi il n’a pas démarré : systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Démarrer avec ma session est activé, mais macOS n’a pas lancé l’assistant de recherche; Coxswain l’a donc lancé jusqu’à votre déconnexion. Pour que macOS le lance à l’ouverture de session : Réglages Système → Général → Ouverture et extensions → Coxswain → Autoriser en arrière-plan. Pourquoi il n’a pas démarré : helper.log dans ~/Library/Caches/coxswain, et launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
