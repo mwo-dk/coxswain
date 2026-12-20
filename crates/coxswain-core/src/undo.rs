@@ -1079,7 +1079,8 @@ impl History {
             if holds {
                 held.extend(r.items.iter().map(|i| i.to.as_path()));
             }
-            if keeps {
+            // Only one refused so far: one not tried yet is newer, so its turn comes first anyway.
+            if keeps && r.tried > 0 {
                 held.extend(r.items.iter().filter(|i| fs::symlink_metadata(&i.to).is_ok()).map(|i| i.to.as_path()));
             }
             let waits: Vec<bool> = r.items.iter().map(|i| holds || keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
