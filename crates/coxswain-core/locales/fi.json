@@ -5174,6 +5174,7 @@
  "notice.bin_flatpak": "Flatpakissa Coxswain näkee vain oman roskakorinsa, ei järjestelmän: mitä muut sovellukset ja Coxswainin Poista vievät roskakoriin, ei näy siinä.",
  "notice.bin_shadowed": "Kotikansiossasi oleva oikea kansio nimeltä @bin ({path}) peittää roskakorin: Roskakori avaa sen sijaan tämän kansion. Nimeä se uudelleen tai siirrä se, niin roskakori näkyy taas.",
  "notice.bin_untrusted": "Roskakori {path} ei ole vain sinun: toinen käyttäjä on voinut tehdä sen tai voi muuttaa sitä. Sen kohteita ei näytetä, palauteta eikä tyhjennetä. Tarkista, kuka omistaa sen ja sen kansiot files ja info.",
+ "notice.plugin_cache": "Käännettyjä liitännäisiä ei voi säilyttää kansiossa {path}: {why}. Kunnes se korjataan, jokainen liitännäinen käännetään uudelleen aina, kun Coxswain käynnistyy, eikä suuri lataudu.",
  "hint.bin": "{key}: palauta kohdistimen kohde, poista se pysyvästi tai tyhjennä roskakori",
  "feature.bin.title": "Roskakori",
  "feature.bin.what": "{bin} näyttää järjestelmän roskakorin paneelina, jokainen tiedosto alkuperäisen kansionsa ja poistoaikansa kanssa. {bin_restore} palauttaa tiedostot; {bin_delete} ja {bin_empty} poistavat pysyvästi.",

@@ -221,7 +221,8 @@ Coxswain's is compiled again.
   up to 8 threads; 120 seconds on two cores, 240 on one). Past that the install fails with
   *compiling took longer than 60 s* (install it again to try once more). A plugin that does not
   compile is not tried again until Coxswain next starts. One that failed for a reason that may
-  pass (out of time, the compiling process could not start or was stopped from outside, Coxswain
+  pass (out of time, the compiling process could not start, was stopped from outside or ended
+  without saying why, Coxswain
   updated while it ran, the cache folder could not be written) is tried again by a preview, or
   by Find and Ask, 10 minutes after it failed, twice at most in one run; until then its files
   are not read for Find and Ask but left for a later scan. Two previews of a plugin not compiled
@@ -234,7 +235,8 @@ Coxswain's is compiled again.
   is a filter for the shapes known to be costly, so that ordinary plugins never come near them; it
   is not the bound. A program that cannot start that process (a library using Coxswain's core)
   compiles in its own, with no deadline or memory limit: there only the screen bounds it, with a
-  cap on the whole file as well (below).
+  cap on the whole file as well (below). The apps compile there too when the cache folder cannot be
+  used.
 - **What would make Cranelift take gigabytes, or minutes, is refused before it compiles.** Each
   function is validated and counted first, in time linear in its size:
 
@@ -270,7 +272,7 @@ Coxswain's is compiled again.
 
   So the caps leave room of two (blocks) to fifteen (variables) times the largest seen, and 64
   MiB for the whole `.wasm`. componentize-py and componentize-js are too large to compile in the
-  app's own process (8 MiB, 64,000 blocks in all); they need the apps.
+  app's own process (8 MiB, 64,000 blocks in all); they need the apps, and the cache folder.
 - **The boundary is your own account.** wasmtime runs whatever machine code it is given back, so
   the cache folder is trusted as yours: it is used only when it is yours alone (on Unix: owned by
   you, writable by nobody else, reached without following a link; on Windows: not a link or a
@@ -286,17 +288,22 @@ Coxswain's is compiled again.
   serves another plugin, another version or another engine. A file that fails a check is deleted
   and the plugin compiled again. Files are written under a temporary name only you can read and
   renamed, so none is seen half written.
-- **A folder that fails the check stops every plugin.** Coxswain does not compile or load any
-  plugin then; each says *the plugin cache … cannot be used: … is not this user's alone*. Make the
-  folder yours alone again (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its
-  place: it is made again), or clear it in Disk use.
+- **A folder that fails the check is not used.** Nothing in it is loaded and nothing is written to
+  it. Each plugin is then compiled in the app's own process when Coxswain first needs it, under the
+  tighter caps above, and not kept. One past those caps (componentize-py's and componentize-js's are)
+  does not load: it says *the plugin cache … cannot be used: … is not this user's alone*, and is
+  tried again later, as above. A notice names the folder and why, once (terminal app: the status
+  line; desktop app: *Settings → What's new*). Make the folder yours alone again
+  (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its place: it is made
+  again), or clear it in Disk use. On a disk that keeps no owners or modes (exFAT, a network
+  share mounted open to all) it stays so: set `XDG_CACHE_HOME` to a folder on a disk that does.
 - **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
   it the ones used longest ago go. Code another version of Coxswain compiled goes once it has not
   been used for a day. Removing a plugin deletes its compiled code too, even when it is being
   compiled at that moment (the compile drops what it wrote; on a Windows file system that keeps a
   deleted lock file listed until it is closed, such as FAT or a network share, that code stays
-  until the cap or **Clear** takes it), and so does an install you decline
-  or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
+  until the cap or **Clear** takes it), and so does an install you decline, in
+  whatever way you leave it, or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
   it.
 
 ## What is not covered yet

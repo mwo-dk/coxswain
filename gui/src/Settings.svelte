@@ -41,7 +41,9 @@
   const close = () => (ui.modal = null);
   // Settings left by any way (×, Esc, F1, the guide, setup): a plugin installed, removed or
   // chosen meanwhile starts the search helper again, once.
+  let closed = false;
   $effect(() => () => {
+    closed = true;
     if (ui.cfg.plugins) invoke("plugins_done").catch(() => {});
   });
 

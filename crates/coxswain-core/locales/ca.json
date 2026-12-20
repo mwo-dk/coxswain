@@ -5265,6 +5265,7 @@
  "notice.bin_flatpak": "Al Flatpak, Coxswain només veu la seva pròpia paperera, no la del sistema: el que altres apps i Suprimeix de Coxswain hi posen no hi surt.",
  "notice.bin_shadowed": "Una carpeta real anomenada @bin a la carpeta personal ({path}) amaga la paperera: Paperera obre aquesta carpeta. Canvieu-li el nom o moveu-la per tornar a veure la paperera.",
  "notice.bin_untrusted": "La paperera {path} no és només teva: un altre usuari la pot haver creada o la pot canviar. Els seus elements no es mostren, no es restauren ni es buiden. Comprova de qui són la paperera i les seves carpetes files i info.",
+ "notice.plugin_cache": "Els connectors compilats no es poden desar a {path}: {why}. Fins que no es corregeixi, cada connector es torna a compilar cada vegada que s'inicia Coxswain, i els grans no es carreguen.",
  "hint.bin": "{key}: restaura el que hi ha sota el cursor, suprimeix-ho definitivament o buida la paperera",
  "feature.bin.title": "La paperera",
  "feature.bin.what": "{bin} mostra la paperera del sistema en un plafó, cada fitxer amb la carpeta d'on ve i quan es va suprimir. {bin_restore} torna fitxers; {bin_delete} i {bin_empty} suprimeixen definitivament.",

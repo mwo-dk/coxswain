@@ -536,6 +536,25 @@ fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
     );
 }
 
+/// #1335: a cache folder others may write is not used, and plugins load without it. One past
+/// this process's caps needs the folder: that is said, as a fault that may pass.
+#[cfg(unix)]
+#[test]
+fn a_cache_folder_that_cannot_be_used_stops_no_plugin() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tmp::new();
+    t.dir();
+    std::fs::set_permissions(&t.0, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let limits = Limits::default();
+    Plugin::load_kept_in(&t.0, &sample(), &limits).expect("compiled in this process");
+    assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 0, "nothing is written to it");
+    let large = component_with_a_function_of(300 * 1024);
+    let e = Plugin::load_kept_in(&t.0, &large, &limits).err().unwrap();
+    assert!(matches!(&e, Error::Again(m) if m.contains("cannot be used") && m.contains("alone")), "{e:?}");
+    // What no folder would mend is said as itself.
+    assert!(matches!(Plugin::load_kept_in(&t.0, b"no component", &limits).err().unwrap(), Error::Load(_)));
+}
+
 /// #1338: the child says why it gives up; one that ends without a word was ended from outside (on
 /// Windows by Task Manager, whose exit code is 1 too) or broke on its own start. Tried again.
 #[cfg(unix)]

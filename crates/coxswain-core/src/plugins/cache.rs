@@ -59,6 +59,14 @@ pub fn folder() -> Option<PathBuf> {
     crate::helper::folder().map(|d| d.join("plugins"))
 }
 
+/// The cache folder that could not be used at the last load, and why: for the notice. None once
+/// it can be again.
+pub static UNUSABLE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+
+pub(super) fn unusable(why: Option<(PathBuf, String)>) {
+    *UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()) = why;
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }

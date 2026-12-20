@@ -5174,6 +5174,7 @@
  "notice.bin_flatpak": "Im Flatpak sieht Coxswain nur seinen eigenen Papierkorb, nicht den des Systems: Was andere Apps und Coxswains Löschen dorthin legen, steht dort nicht.",
  "notice.bin_shadowed": "Ein echter Ordner namens @bin in Ihrem Benutzerordner ({path}) verdeckt den Papierkorb: Papierkorb öffnet stattdessen diesen Ordner. Benennen Sie ihn um oder verschieben Sie ihn, um den Papierkorb wieder zu sehen.",
  "notice.bin_untrusted": "Der Papierkorb {path} gehört nicht Ihnen allein: Ein anderer Benutzer kann ihn angelegt haben oder ändern. Seine Einträge werden nicht angezeigt, nicht wiederhergestellt und nicht geleert. Prüfen Sie, wem er und seine Ordner files und info gehören.",
+ "notice.plugin_cache": "Kompilierte Plugins können nicht in {path} aufbewahrt werden: {why}. Bis das behoben ist, wird jedes Plugin bei jedem Start von Coxswain neu kompiliert, und ein großes wird nicht geladen.",
  "hint.bin": "{key}: wiederherstellen, endgültig löschen oder den Papierkorb leeren",
  "feature.bin.title": "Papierkorb",
  "feature.bin.what": "{bin} zeigt den Papierkorb des Systems als Bereich, jede Datei mit ihrem Ordner und dem Löschdatum. {bin_restore} legt Dateien zurück; {bin_delete} und {bin_empty} löschen endgültig.",

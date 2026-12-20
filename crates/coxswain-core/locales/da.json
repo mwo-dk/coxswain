@@ -5174,6 +5174,7 @@
  "notice.bin_flatpak": "I Flatpak ser Coxswain kun sin egen papirkurv, ikke systemets: det, andre apps og Coxswains Slet lægger i papirkurven, vises ikke der.",
  "notice.bin_shadowed": "En rigtig mappe ved navn @bin i din hjemmemappe ({path}) skjuler papirkurven: Papirkurv åbner den mappe i stedet. Omdøb eller flyt den for at se papirkurven igen.",
  "notice.bin_untrusted": "Papirkurven {path} er ikke kun din: en anden bruger kan have lavet den eller kan ændre den. Dens elementer vises ikke, lægges ikke tilbage og tømmes ikke. Tjek, hvem der ejer den og dens mapper files og info.",
+ "notice.plugin_cache": "Kompilerede plugins kan ikke gemmes i {path}: {why}. Indtil det er rettet, kompileres hvert plugin igen, hver gang Coxswain starter, og et stort plugin indlæses ikke.",
  "hint.bin": "{key}: gendan det under markøren, slet det endeligt, eller tøm papirkurven",
  "feature.bin.title": "Papirkurven",
  "feature.bin.what": "{bin} viser systemets papirkurv som et panel, hver fil med mappen den kom fra og hvornår den blev slettet. {bin_restore} lægger filer tilbage; {bin_delete} og {bin_empty} sletter endeligt.",

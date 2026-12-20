@@ -559,18 +559,36 @@ impl Plugin {
     /// engine, in a child process stopped on a deadline where the app can start one, and kept
     /// in the cache folder; a cache file that is not wholly ours is compiled again.
     pub fn load_cached(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
-        let Some(folder) = cache::folder() else {
-            return Plugin::load(wasm, limits);
-        };
+        match cache::folder() {
+            Some(folder) => Plugin::load_kept_in(&folder, wasm, limits),
+            None => Plugin::load(wasm, limits),
+        }
+    }
+
+    /// `load_cached` with its folder. One that cannot be used (not this user's alone, a disk
+    /// that has no owners) keeps nothing: the plugin is compiled in this process, under its
+    /// tight caps, as where there is no cache folder at all, and a notice says so (#1335).
+    pub(super) fn load_kept_in(folder: &std::path::Path, wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
         if wasm.len() > limits.wasm_bytes.min(CHILD.wasm_bytes) {
             return Err(Error::TooLarge);
         }
-        let dir = cache::Dir::open(&folder, true).map_err(|e| {
-            Error::Again(format!(
-                "the plugin cache {} cannot be used: {e}",
-                folder.display()
-            ))
-        })?;
+        let dir = match cache::Dir::open(folder, true) {
+            Ok(d) => {
+                cache::unusable(None);
+                d
+            }
+            Err(e) => {
+                let why = content::plain_error(&e.to_string());
+                let said = Error::Again(format!("the plugin cache {} cannot be used: {why}", folder.display()));
+                cache::unusable(Some((folder.to_path_buf(), why)));
+                // Past this process's caps it would load but for the folder: that is said, and
+                // tried again later.
+                if wasm.len() > IN_PROCESS.wasm_bytes || screen(wasm, &CHILD).is_ok() && screen(wasm, &IN_PROCESS).is_err() {
+                    return Err(said);
+                }
+                return Plugin::load(wasm, limits);
+            }
+        };
         let engine = engine()?;
         let key = cache::Key::new(&engine, wasm);
         cache::sweep(&dir, &key);

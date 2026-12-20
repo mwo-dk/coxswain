@@ -5083,6 +5083,7 @@
  "notice.bin_flatpak": "Flatpak에서는 Coxswain이 시스템 휴지통이 아닌 자기 휴지통만 봅니다. 다른 앱과 Coxswain의 삭제가 휴지통에 넣은 것은 거기에 나오지 않습니다.",
  "notice.bin_shadowed": "홈 폴더에 있는 @bin이라는 실제 폴더({path})가 휴지통을 가립니다. 휴지통을 열면 그 폴더가 열립니다. 이름을 바꾸거나 옮기면 휴지통이 다시 보입니다.",
  "notice.bin_untrusted": "휴지통 {path}은(는) 사용자만의 것이 아닙니다. 다른 사용자가 만들었거나 바꿀 수 있습니다. 그 항목은 표시하지도, 복원하지도, 비우지도 않습니다. 휴지통과 그 files, info 폴더의 소유자를 확인하세요.",
+ "notice.plugin_cache": "컴파일된 플러그인을 {path}에 보관할 수 없습니다: {why}. 바로잡을 때까지 Coxswain을 시작할 때마다 각 플러그인을 다시 컴파일하며, 큰 플러그인은 불러오지 못합니다.",
  "hint.bin": "{key}: 커서 아래 항목을 복원하거나, 영구 삭제하거나, 휴지통을 비웁니다",
  "feature.bin.title": "휴지통",
  "feature.bin.what": "{bin}은(는) 시스템 휴지통을 패널로 보여 주며, 각 파일의 원래 폴더와 삭제 시각을 표시합니다. {bin_restore}은(는) 파일을 되돌리고, {bin_delete}와 {bin_empty}은(는) 영구 삭제합니다.",

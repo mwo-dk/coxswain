@@ -5265,6 +5265,7 @@
  "notice.bin_flatpak": "Dans le Flatpak, Coxswain ne voit que sa propre corbeille, pas celle du système : ce que les autres apps et la suppression de Coxswain y mettent n’y figure pas.",
  "notice.bin_shadowed": "Un vrai dossier nommé @bin dans votre dossier personnel ({path}) masque la corbeille : Corbeille ouvre ce dossier à la place. Renommez-le ou déplacez-le pour revoir la corbeille.",
  "notice.bin_untrusted": "La corbeille {path} n’est pas à vous seul : un autre utilisateur a pu la créer ou peut la modifier. Ses éléments ne sont ni affichés, ni restaurés, ni vidés. Vérifiez à qui appartiennent la corbeille et ses dossiers files et info.",
+ "notice.plugin_cache": "Les extensions compilées ne peuvent pas être conservées dans {path} : {why}. Tant que ce n'est pas corrigé, chaque extension est recompilée à chaque démarrage de Coxswain, et une grande ne se charge pas.",
  "hint.bin": "{key} : restaurer ce qui est sous le curseur, le supprimer définitivement ou vider la corbeille",
  "feature.bin.title": "La corbeille",
  "feature.bin.what": "{bin} montre la corbeille du système dans un panneau, chaque fichier avec son dossier d’origine et sa date de suppression. {bin_restore} remet les fichiers en place ; {bin_delete} et {bin_empty} suppriment définitivement.",
