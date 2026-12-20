@@ -25,9 +25,10 @@ pub struct Listing {
 /// changes, or why it cannot be installed.
 pub type Read = Result<Box<(Package, Asked)>, String>;
 
-pub fn load(app: &App) -> Listing {
-    let (plugins, errors) = registry::list(&app.cfg.plugins);
-    Listing { plugins, errors, types: registry::file_types(&app.cfg.plugins) }
+pub fn load() -> Listing {
+    let cfg = registry::now();
+    let (plugins, errors) = registry::list(&cfg);
+    Listing { plugins, errors, types: registry::file_types(&cfg) }
 }
 
 pub fn rows(v: &mut Vec<Row>, s: &Settings) {
@@ -223,7 +224,7 @@ impl App {
                 registry::set(&cfg.plugins);
                 self.cfg = cfg;
                 s.said = Some((t!("settings.saved", "path" => path.display()), false));
-                s.plugins = load(self);
+                s.plugins = load();
                 // Find and Ask read a type with the plugin chosen for it now: the search
                 // helper starts again once Settings closes.
                 self.plugins_changed = true;
@@ -256,10 +257,9 @@ impl App {
                     // Read and compiled on a thread: a large plugin takes a moment.
                     let at = install::resolve(&text, &self.panel().dir);
                     let (tx, rx) = mpsc::channel();
-                    let cfg = self.cfg.plugins.clone();
                     std::thread::spawn(move || {
                         let read = Package::read(&at).and_then(|p| p.load().map(|_| p)).map(|p| {
-                            let asked = p.asked(&cfg);
+                            let asked = p.asked(&registry::now());
                             Box::new((p, asked))
                         });
                         let _ = tx.send(read);
@@ -286,18 +286,14 @@ impl App {
                 // function key, so it is the same on every keyboard.
                 KeyCode::F(2) => {
                     s.said = Some(match p.0.install(p.1.old.is_some(), s.path.as_deref()) {
-                        Ok(done) => {
-                            // Its choices dropped (#1509): kept in step with config.toml.
-                            if let Some(cfg) = done.config {
-                                self.cfg = cfg;
-                            }
+                        Ok(at) => {
                             // Find and Ask read its types of file, once Settings closes.
                             self.plugins_changed = true;
-                            (t!("plugin.installed", "path" => done.folder.display()), false)
+                            (t!("plugin.installed", "path" => at.display()), false)
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load(self);
+                    s.plugins = load();
                 }
                 _ => s.mode = Mode::PluginShown(p),
             },
@@ -320,7 +316,7 @@ impl App {
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load(self);
+                    s.plugins = load();
                 }
                 _ => s.mode = Mode::PluginRemove(id),
             },

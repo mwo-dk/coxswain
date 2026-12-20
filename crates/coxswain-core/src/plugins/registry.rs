@@ -82,6 +82,26 @@ fn choices() -> PluginsConfig {
     CHOICES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
+/// `[plugins]` as config.toml has it; none when there is no such file, it cannot be read or has
+/// a mistake (one being edited): a choice blanked by it would drop what plugins read.
+fn saved() -> Option<PluginsConfig> {
+    if !crate::config::Config::path()?.exists() {
+        return None;
+    }
+    crate::config::Config::load().ok().filter(|c| c.refused.is_empty()).map(|c| c.plugins)
+}
+
+/// The choices, read from config.toml again and used from now on, so that what the other app
+/// changed (a plugin replaced, its choices dropped, #1509) is never undone by what this one read
+/// before. What was read last when config.toml says nothing.
+pub fn now() -> PluginsConfig {
+    if let Some(c) = saved() {
+        set(&c);
+    }
+    installed();
+    choices()
+}
+
 type Installed = Arc<Vec<(Manifest, PathBuf)>>;
 
 /// What the installed list was read from: the plugins folder's time and each plugin folder's,
@@ -130,9 +150,11 @@ pub(crate) fn installed() -> Installed {
             .filter(|(m, _)| m.kind == Kind::Wasm && m.runs_here())
             .collect(),
     );
-    // Replaced by the other app, which took its choices out of config.toml: out of this one's
-    // memory too.
-    if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    // Replaced by the other app, which took its choices out of config.toml before it did: they
+    // are read again. When config.toml cannot say, a plugin that is another now loses them here.
+    if let Some(c) = saved() {
+        set(&c);
+    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         for (m, _) in list.iter() {
             if old.iter().any(|(o, _)| o.id == m.id && !same(o, m)) {
                 cfg.types.retain(|_, v| !of(v, &m.id));
@@ -644,6 +666,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         set(&PluginsConfig::default());
         changed();
+    }
+
+    /// #1509: the other app replaced a plugin, dropped its choices in config.toml and its user
+    /// made others: this app follows config.toml, whatever it held before.
+    #[test]
+    fn choices_are_read_again_when_the_plugins_folder_changed() {
+        let _one = super::super::tests::INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+        let root = install::folder().unwrap().join("followed");
+        let config = crate::config::Config::path().unwrap();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let put = |version: &str| {
+            let _ = std::fs::remove_dir_all(&root);
+            let dir = root.join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            let toml = format!("[plugin]\nid = \"followed\"\nname = \"Followed\"\npublisher = \"Me\"\nversion = \"{version}\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{FOO}");
+            std::fs::write(dir.join("plugin.toml"), toml).unwrap();
+        };
+        put("1.0.0");
+        installed();
+        let stale = PluginsConfig { text: vec!["followed/foo".into()], ..Default::default() };
+        set(&stale);
+        std::fs::write(&config, "[plugins]\noff = [\"x/y\"]\n").unwrap();
+        put("2.0.0");
+        installed();
+        let followed = choices();
+        // The same when a window asks what is chosen, with no change to the folder.
+        std::fs::write(&config, "[plugins]\ntext = [\"x/z\"]\n").unwrap();
+        let asked = now();
+        // A file with a mistake, or none, says nothing: what was read last stands.
+        std::fs::write(&config, "[plugins]\ntext = 3\n").unwrap();
+        let mistaken = now();
+        std::fs::remove_file(&config).unwrap();
+        let none = now();
+        let _ = std::fs::remove_dir_all(&root);
+        set(&PluginsConfig::default());
+        changed();
+        assert_eq!((followed.text, followed.off), (vec![], vec!["x/y".to_string()]));
+        assert_eq!((&asked.text, asked.off.len()), (&vec!["x/z".to_string()], 0));
+        assert_eq!((&mistaken.text, &none.text), (&asked.text, &asked.text));
     }
 
     #[test]

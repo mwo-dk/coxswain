@@ -249,7 +249,22 @@ impl Package {
 
     /// What is shown before the yes, `cfg` the choices in use.
     pub fn asked(&self, cfg: &PluginsConfig) -> Asked {
-        asked(&self.manifest, installed(&self.manifest.id), cfg)
+        match folder() {
+            Some(root) => self.asked_in(&root, cfg),
+            None => asked(&self.manifest, None, cfg),
+        }
+    }
+
+    /// `asked` with the plugins in `root`. A copy an install stopped halfway left aside is put
+    /// back first, or the question would be *Install?* and the answer that it is installed.
+    fn asked_in(&self, root: &Path, cfg: &PluginsConfig) -> Asked {
+        if fs::symlink_metadata(aside(root, &self.manifest.id)).is_ok()
+            && let Ok(_alone) = alone(root, LOCK_WAIT)
+        {
+            // What cannot be put back, the install says.
+            let _ = mend(root, &self.manifest.id);
+        }
+        asked(&self.manifest, installed_in(root, &self.manifest.id), cfg)
     }
 
     /// Deletes the code compiled for this package when no installed plugin has the same entry:
@@ -264,12 +279,11 @@ impl Package {
     /// goes. What the user chose for the plugin of this id (`config`, config.toml) is dropped
     /// first when this is not what they chose it for (`registry::same`): a config.toml that
     /// cannot be changed stops the install.
-    pub fn install(&self, replace: bool, config: Option<&Path>) -> Result<Installed, String> {
+    pub fn install(&self, replace: bool, config: Option<&Path>) -> Result<PathBuf, String> {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
         let old = installed_in(&root, &self.manifest.id)
             .and_then(Result::ok)
             .and_then(|(m, dir)| entry(&m, &dir).ok());
-        let mut saved = None;
         let done = install_in(&root, self, replace, |old| {
             if old.is_some_and(|o| registry::same(o, &self.manifest)) {
                 return Ok(());
@@ -278,7 +292,6 @@ impl Package {
                 let (cfg, dropped) = registry::drop_choices(config, &self.manifest.id, false)?;
                 if dropped {
                     registry::set(&cfg.plugins);
-                    saved = Some(cfg);
                 }
             }
             Ok(())
@@ -296,15 +309,8 @@ impl Package {
         super::run::forget(&self.manifest.id);
         // (Choices dropped and the install failed after: they stay dropped, in memory as in
         // config.toml; the old version is there without them.)
-        done.map(|folder| Installed { folder, config: saved })
+        done
     }
-}
-
-/// An install done.
-pub struct Installed {
-    pub folder: PathBuf,
-    /// config.toml as saved without the plugin's choices, when they were dropped.
-    pub config: Option<crate::config::Config>,
 }
 
 /// What installing a package would do, shown before the yes.
@@ -734,9 +740,25 @@ fn install_in(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Optio
     place(root, p, replace, before)
 }
 
+/// Where a replace keeps the old copy until the new one is in place. No plugin's id starts with
+/// '.', so it never meets an installed one.
+fn aside(root: &Path, id: &str) -> PathBuf {
+    root.join(format!(".old-{id}"))
+}
+
+/// A replace stopped halfway: the old copy whose place is empty is put back. Under the lock.
+fn mend(root: &Path, id: &str) -> Result<(), String> {
+    let (old, dest) = (aside(root, id), root.join(id));
+    if fs::symlink_metadata(&dest).is_err() && fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
+        fs::rename(&old, &dest).map_err(io(&dest))?;
+    }
+    Ok(())
+}
+
 /// `install_in`, the folder its own.
 fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Manifest>) -> Result<(), String>) -> Result<PathBuf, String> {
     let m = &p.manifest;
+    mend(root, &m.id)?;
     let dest = root.join(&m.id);
     let installed = fs::symlink_metadata(&dest).ok();
     if installed.as_ref().is_some_and(|d| !d.is_dir()) {
@@ -749,17 +771,10 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
             .unwrap_or_default();
         return Err(t!("plugin.installed_already", "id" => m.id, "version" => version));
     }
-    // Ids cannot start with '.', so these never meet an installed plugin. Fixed names, so a run
-    // stopped halfway is mended by the next: an old copy whose place is empty is put back.
+    // Fixed names, so a run stopped halfway is mended by the next (`mend`).
     let new = root.join(format!(".new-{}", m.id));
-    let old = root.join(format!(".old-{}", m.id));
-    if fs::symlink_metadata(&old).is_ok() {
-        if installed.is_none() {
-            fs::rename(&old, &dest).map_err(io(&dest))?;
-            return place(root, p, replace, before);
-        }
-        remove_own(&old)?;
-    }
+    let old = aside(root, &m.id);
+    remove_own(&old)?;
     remove_own(&new)?;
     let write = || -> Result<(), String> {
         let v = new.join(&m.version);
@@ -904,7 +919,7 @@ fn remove_in(root: &Path, id: &str) -> Result<(), String> {
     let _alone = alone(root, LOCK_WAIT)?;
     // First what an install could not clean up: an old copy left aside would be put back as this
     // plugin by its next install. One that cannot go leaves the plugin there, to try again.
-    remove_own(&root.join(format!(".old-{id}")))?;
+    remove_own(&aside(root, id))?;
     remove_own(&root.join(format!(".new-{id}")))?;
     remove_own(&dir)
 }

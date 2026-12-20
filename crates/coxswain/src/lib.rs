@@ -6344,7 +6344,7 @@ fn plugin(rest: &[String]) {
                 std::process::exit(1);
             }
             match pkg.install(asked.old.is_some(), Config::path().as_deref()) {
-                Ok(done) => println!("{}", t!("plugin.installed", "path" => done.folder.display())),
+                Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
                 Err(e) => fail(e, 1),
             }
         }

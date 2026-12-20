@@ -324,7 +324,7 @@ impl Settings {
         }
         #[cfg(feature = "plugins")]
         if area == Area::Plugins {
-            self.plugins = crate::settings_plugins::load(app);
+            self.plugins = crate::settings_plugins::load();
         }
         let rows = rows(app, self);
         // With none of the user's own files kept, Disk use itself.
@@ -2944,7 +2944,7 @@ mod tests {
         at(&t!("plugin.choices_go"));
         key(&mut app, KeyCode::F(2));
         assert_eq!(smp(&app), None, "the choice went");
-        assert!(app.cfg.plugins.types.is_empty());
+        assert!(!std::fs::read_to_string(d.join("config.toml")).unwrap().contains("sample/smp"));
         go(&mut app, &|r| matches!(r, Row::Plugin(_)));
         key(&mut app, KeyCode::Delete);
         assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)));

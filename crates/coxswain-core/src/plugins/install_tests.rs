@@ -233,6 +233,27 @@ fn a_replacement_shows_what_it_changes() {
     assert_eq!((a.old.as_deref(), a.warnings), (Some("?"), vec![t!("plugin.choices_go")]));
 }
 
+/// #1509: an install stopped halfway left the plugin only in `.old-foo`: it is put back before
+/// the dialog, which then asks to replace it, as the install will.
+#[test]
+fn a_plugin_left_aside_is_put_back_before_the_question() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    fs::rename(root.join("foo"), root.join(".old-foo")).unwrap();
+    let a = two.asked_in(&root, &PluginsConfig::default());
+    assert_eq!(a.old.as_deref(), Some("1.0.0"));
+    assert_eq!(left(&root), ["foo"]);
+    install_in(&root, &two, a.old.is_some()).unwrap();
+    // Both there: the one in place is the plugin, the other is the next install's to clear.
+    fs::create_dir_all(root.join(".old-foo/1.0.0")).unwrap();
+    assert_eq!(two.asked_in(&root, &PluginsConfig::default()).old.as_deref(), Some("2.0.0"));
+    for d in [src, root] {
+        let _ = fs::remove_dir_all(d);
+    }
+}
+
 /// #1512: a plugin that calls itself Coxswain is said not to be.
 #[test]
 fn a_plugin_naming_coxswain_is_said_not_to_be_it() {

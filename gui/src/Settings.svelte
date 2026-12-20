@@ -139,9 +139,8 @@
   async function pluginInstall() {
     pluginError = "";
     try {
-      const r = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
-      ui.cfg = r.cfg;
-      pluginSaid = t("plugin.installed", { path: r.folder });
+      const path = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
+      pluginSaid = t("plugin.installed", { path });
       pluginShown = null;
     } catch (e) {
       pluginError = String(e);

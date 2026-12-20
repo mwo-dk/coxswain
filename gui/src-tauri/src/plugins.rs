@@ -82,8 +82,8 @@ pub fn plugins_done(ctx: tauri::State<Ctx>) {
 }
 
 #[tauri::command(async)]
-pub fn plugins_list(ctx: tauri::State<Ctx>) -> Plugins {
-    let cfg = ctx.cfg().plugins.clone();
+pub fn plugins_list() -> Plugins {
+    let cfg = registry::now();
     let (plugins, errors) = registry::list(&cfg);
     Plugins { plugins, errors, types: registry::file_types(&cfg), folder: install::folder() }
 }
@@ -106,34 +106,24 @@ pub struct Shown {
 /// relative to `base`, the active pane's folder, as typed) read, checked and loaded, its
 /// manifest to show. Nothing is installed yet.
 #[tauri::command(async)]
-pub fn plugin_show(path: String, base: PathBuf, ctx: tauri::State<Ctx>) -> Res<Shown> {
+pub fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
     let_go()?;
     let pkg = Package::read(&install::resolve(&path, &base))?;
     pkg.load()?;
-    let install::Asked { old, fields, warnings } = pkg.asked(&ctx.cfg().plugins);
+    let install::Asked { old, fields, warnings } = pkg.asked(&registry::now());
     let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
     let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
     drop(older);
     Ok(Shown { token, fields, warnings, program, old })
 }
 
-#[derive(Serialize)]
-pub struct Installed {
-    folder: PathBuf,
-    /// The config as it is now: the plugin's choices may have been dropped (#1509).
-    cfg: UiConfig,
-}
-
-/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for.
+/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for: where it was put.
 #[tauri::command(async)]
-pub fn plugin_install(token: u64, replace: bool, ctx: tauri::State<Ctx>) -> Res<Installed> {
+pub fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
     let pkg = SHOWN.lock().map_err(|e| e.to_string())?.take(token).ok_or_else(|| coxswain_core::t!("plugin.cancelled"))?;
-    let done = pkg.install(replace, Some(&config_path()?))?;
-    if let Some(cfg) = done.config {
-        *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
-    }
+    let at = pkg.install(replace, Some(&config_path()?))?;
     changed();
-    Ok(Installed { folder: done.folder, cfg: crate::get_config(ctx)? })
+    Ok(at)
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.
