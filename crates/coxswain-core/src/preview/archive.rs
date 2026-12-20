@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{
@@ -303,6 +304,9 @@ pub struct Archive {
     entry_revision: u32,
     /// A pick still unpacking on its thread.
     picking: Option<Picking>,
+    /// The Stop of the newest pick's thread: a newer pick, a folder picked, a password or the
+    /// session's end stops it, so quick picks never unpack side by side (#1449).
+    stop: Arc<AtomicBool>,
     /// What the last fetch got ready.
     rows: Vec<Row>,
     lines: Range<usize>,
@@ -364,12 +368,20 @@ impl Archive {
         self.entry_revision = self.entry_revision.wrapping_add(1);
         self.entry = Some(Entry { lines: vec![], note: Some(crate::t!("preview.reading")) });
         let slot: Picking = Arc::default();
+        self.stop_pick();
         self.picking = Some(slot.clone());
-        let work = self.files.work().clone();
+        let (work, stop) = (self.files.work().clone(), self.stop.clone());
         std::thread::spawn(move || {
-            let got = entry_of(archive::head_in(&path, ENTRY_MAX, &work));
+            let got = entry_of(crate::stop::during(&stop, || archive::head_in(&path, ENTRY_MAX, &work)));
             *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
         });
+    }
+
+    /// The pick under way stopped, and its answer not shown; the next pick has a Stop of its own.
+    fn stop_pick(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.stop = Arc::default();
+        self.picking = None;
     }
 
     /// The picked file's first bytes, when its thread is done: whether the view changed.
@@ -381,6 +393,13 @@ impl Archive {
         self.entry = Some(entry);
         self.entry_revision = self.entry_revision.wrapping_add(1);
         true
+    }
+}
+
+impl Drop for Archive {
+    /// A pick still unpacking stops with the session.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -487,6 +506,7 @@ impl Preview for Archive {
             entry: None,
             entry_revision: 0,
             picking: None,
+            stop: Arc::default(),
             rows: vec![],
             lines: 0..0,
             fetched: None,
@@ -541,7 +561,7 @@ impl Preview for Archive {
                 let Some(node) = tree.nodes.get(n as usize) else { return Ok(Next::Same) };
                 if node.dir {
                     // A folder: the tree alone again.
-                    self.picking = None;
+                    self.stop_pick();
                     return Ok(if self.entry.take().is_some() { Next::View } else { Next::Same });
                 }
                 self.pick(n as u32);
@@ -562,6 +582,8 @@ impl Preview for Archive {
             Event::Press(UNLOCK, Some(password)) if self.locked && !password.is_empty() => {
                 archive::remember(&self.path, password);
                 self.entry = None;
+                // A pick under way read the locked archive: its answer is not shown.
+                self.stop_pick();
                 self.list();
                 self.revision = self.revision.wrapping_add(1);
                 Ok(Next::View)
@@ -762,6 +784,9 @@ pub struct Comic {
     page: Option<(u64, Result<Shown, String>)>,
     /// The last fetch was for the page's tile, not its view.
     tile: bool,
+    /// The pager's and pages' revision: new when the password is given, so neither app shows
+    /// the locked page it kept (#1447).
+    revision: u32,
     /// The comic held for as long as the session lives (a copy out of an archive).
     _hold: archive::CopyHold,
 }
@@ -836,7 +861,7 @@ impl Preview for Comic {
         let status = crate::t!("preview.comic_open", "key" => keys(offer)(crate::config::Action::Open));
         let texts = (crate::t!("archive.preview_locked"), crate::t!("archive.preview_unlock"), crate::t!("archive.locked_label"));
         let hold = archive::hold_copy(&path);
-        Ok((Comic { files, path, title, pages, current: 0, note, status, texts, page: None, tile: false, _hold: hold }, k))
+        Ok((Comic { files, path, title, pages, current: 0, note, status, texts, page: None, tile: false, revision: 0, _hold: hold }, k))
     }
 
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
@@ -853,6 +878,7 @@ impl Preview for Comic {
             Event::Press(UNLOCK, Some(password)) if !password.is_empty() => {
                 archive::remember(&self.path, password);
                 self.page = None;
+                self.revision = self.revision.wrapping_add(1);
                 return Ok(Next::View);
             }
             _ => return Ok(Next::Same),
@@ -872,11 +898,14 @@ impl Preview for Comic {
                 let line = out.line([Span { text: note.as_str().into(), ..Span::default() }]);
                 out.block(NOTE, 0, Block::Note { lines: line..line + 1 });
             }
-            None => _ = out.block(PAGER, 0, Block::Pager { pages: Count::Exact(self.pages.len() as u64), current: self.current }),
+            None => _ = out.block(PAGER, self.revision, Block::Pager { pages: Count::Exact(self.pages.len() as u64), current: self.current }),
         }
     }
 
-    fn fetch(&mut self, block: u32, _: u32, want: Want) -> Result<(), Error> {
+    fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
+        if revision != self.revision {
+            return Err(Error::Stale);
+        }
         match (block, want) {
             (PAGER, Want::Page(n)) if (n as usize) < self.pages.len() => {
                 self.tile = false;
@@ -901,7 +930,7 @@ impl Preview for Comic {
             Ok((_, w, h)) => {
                 out.got = super::Got::Page;
                 let alt = out.text(self.pages[*n as usize].as_str());
-                out.block(PAGE + *n as u32, 0, Block::Picture { width: *w, height: *h, source: super::PictureSource::Tiles(None), alt, regions: 0..0 });
+                out.block(PAGE + *n as u32, self.revision, Block::Picture { width: *w, height: *h, source: super::PictureSource::Tiles(None), alt, regions: 0..0 });
             }
             Err(_) if self.tile => {}
             // Locked: what it says, and the password button, stacked.
@@ -911,7 +940,7 @@ impl Preview for Comic {
                 out.children.extend([1, 2]);
                 let s = out.shares.len() as u32;
                 out.shares.extend([50, 50]);
-                out.block(PAGE + *n as u32, 0, Block::Split { across: false, children: start..start + 2, shares: s..s + 2 });
+                out.block(PAGE + *n as u32, self.revision, Block::Split { across: false, children: start..start + 2, shares: s..s + 2 });
                 let line = out.line([Span { text: self.texts.0.as_str().into(), ..Span::default() }]);
                 out.block(NOTE, 0, Block::Note { lines: line..line + 1 });
                 let b = out.buttons.len() as u32;
@@ -921,7 +950,7 @@ impl Preview for Comic {
             Err(why) => {
                 out.got = super::Got::Page;
                 let line = out.line([Span { text: why.as_str().into(), ..Span::default() }]);
-                out.block(PAGE + *n as u32, 0, Block::Note { lines: line..line + 1 });
+                out.block(PAGE + *n as u32, self.revision, Block::Note { lines: line..line + 1 });
             }
         }
     }
@@ -1138,6 +1167,110 @@ mod tests {
         pick(&mut a, top[0].1);
         assert_eq!(a.entry.as_ref().unwrap().lines, ["very secret"]);
         archive::forget(&zip);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Quick picks: each stops the one before it, and a stopped pick unpacks no further (#1449).
+    #[test]
+    fn a_new_pick_stops_the_one_before() {
+        let d = folder("picks");
+        let src = d.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        // Before the last file, a large one: a pick of the last unpacks it all first.
+        std::fs::write(src.join("a.bin"), vec![7u8; 8 << 20]).unwrap();
+        std::fs::write(src.join("z.txt"), "last").unwrap();
+        let tar = d.join("t.tar.zst");
+        archive::create(&tar, std::slice::from_ref(&src)).unwrap();
+        let (mut a, _) = Archive::open(Files::path(&tar), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        let top = children(&mut a, None, 0..10);
+        let files = children(&mut a, Some(top[0].1), 0..10);
+        let z = files.iter().find(|f| f.0 == "z.txt").unwrap().1;
+        let firsts: Vec<Arc<AtomicBool>> = (0..10)
+            .map(|_| {
+                a.event(Event::Pick(TREE, Target::Node(z))).unwrap();
+                a.stop.clone()
+            })
+            .collect();
+        // Nine picks stopped, the newest one not.
+        assert_eq!(firsts.iter().filter(|s| s.load(Ordering::Relaxed)).count(), 9);
+        pick(&mut a, z);
+        assert_eq!(a.entry.as_ref().unwrap().lines, ["last"]);
+        // A stopped pick ends with Stop's error, unpacking nothing more.
+        let stopped = Arc::new(AtomicBool::new(true));
+        let inner = src.strip_prefix(&d).unwrap().join("z.txt");
+        let e = crate::stop::during(&stopped, || archive::head_in(&tar.join(inner), ENTRY_MAX, &crate::work::Work::new())).unwrap_err();
+        assert!(crate::stop::is(&e), "{e}");
+        // A solid 7z: the block before the file is unpacked through Stop's looks, so a Stop ends
+        // it there, not after (counted: the looks while a pick of its last file unpacks).
+        let mut noise = vec![0u8; 2 << 20];
+        let mut x = 1u32;
+        for b in &mut noise {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            *b = x as u8;
+        }
+        let seven = d.join("s.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&seven).unwrap();
+        let entries = [("a.bin", noise.len()), ("z.txt", 4)].map(|(n, size)| {
+            let mut e = sevenz_rust2::ArchiveEntry::new_file(n);
+            e.size = size as u64;
+            e
+        });
+        let readers = vec![sevenz_rust2::SourceReader::new(std::io::Cursor::new(noise)), sevenz_rust2::SourceReader::new(std::io::Cursor::new(b"last".to_vec()))];
+        w.push_archive_entries(entries.to_vec(), readers).unwrap();
+        w.finish().unwrap();
+        let looks = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let l = looks.clone();
+        crate::stop::LOOK.with(|f| *f.borrow_mut() = Some(Box::new(move || l.set(l.get() + 1))));
+        let open = Arc::new(AtomicBool::new(false));
+        let got = crate::stop::during(&open, || archive::head_in(&seven.join("z.txt"), ENTRY_MAX, &crate::work::Work::new()));
+        crate::stop::LOOK.with(|f| *f.borrow_mut() = None);
+        assert_eq!(got.unwrap().0, b"last");
+        assert!(looks.get() > 32, "the block's reads look at Stop: {} looks", looks.get());
+        // A folder picked and the session's end stop the pick too.
+        a.event(Event::Pick(TREE, Target::Node(z))).unwrap();
+        let s = a.stop.clone();
+        a.event(Event::Pick(TREE, Target::Node(top[0].1))).unwrap();
+        assert!(s.load(Ordering::Relaxed));
+        a.event(Event::Pick(TREE, Target::Node(z))).unwrap();
+        let s = a.stop.clone();
+        drop(a);
+        assert!(s.load(Ordering::Relaxed));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A locked comic: after the password, its pages have a new revision, so the locked page the
+    /// apps kept is not shown again (#1447).
+    #[test]
+    fn a_locked_comic_shows_its_pages_after_the_password() {
+        let d = folder("locked-comic");
+        let png = d.join("1.png");
+        image::RgbaImage::new(3, 2).save(&png).unwrap();
+        let zip = d.join("c.zip");
+        archive::create_locked(&zip, &[png], Some("pw"), false).unwrap();
+        let cbz = d.join("c.cbz");
+        std::fs::rename(&zip, &cbz).unwrap();
+        archive::forget(&cbz);
+        let (mut c, _) = Comic::open(Files::path(&cbz), "comic", &Offer::desktop("en-GB", 800, 600), None).unwrap();
+        let pager_rev = |c: &Comic| {
+            let mut v = Arena::default();
+            c.view(&mut v);
+            v.blocks[0].revision
+        };
+        let page = |c: &mut Comic, rev: u32| {
+            c.fetch(PAGER, rev, Want::Page(0))?;
+            let mut a = Arena::default();
+            c.chunk(&mut a);
+            Ok::<_, Error>((a.blocks[0].revision, a.blocks.iter().any(|b| matches!(b.block, Block::Picture { .. }))))
+        };
+        assert_eq!(page(&mut c, 0).unwrap(), (0, false), "locked");
+        assert_eq!(c.event(Event::Press(UNLOCK, Some("pw"))).unwrap(), Next::View);
+        let rev = pager_rev(&c);
+        assert_ne!(rev, 0, "a new revision");
+        assert!(matches!(page(&mut c, 0), Err(Error::Stale)), "the old one is stale");
+        assert_eq!(page(&mut c, rev).unwrap(), (rev, true), "the picture");
+        archive::forget(&cbz);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -1,0 +1,5 @@
+{
+  "name": "coxswain-plugins-js",
+  "private": true,
+  "workspaces": ["sdk-js", "samples/js"]
+}

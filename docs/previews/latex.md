@@ -7,12 +7,10 @@ works out what a LaTeX editor would: which file is the document, which folder is
 and which engine it needs. It builds by itself when the sources have changed, goes on past
 errors, and tries another engine when one cannot build the document.
 
-<!-- screenshot: gui-latex.png: flight7.tex: the Render with list (tectonic) above the built PDF, retaken on the preview blocks (needs tectonic) -->
 ![The desktop app with flight7.tex under the cursor in projects/paper: the preview pane shows the engine buttons "tectonic" and "container" above the built PDF, a report with a formula and a plot](../screenshots/gui-latex.png)
 *flight7.tex, built with the installed tectonic; the container is the other choice.*
 
-<!-- screenshot: previews-latex-fallback.png: memo.tex: the Render with list, the line Built with tectonic: latexmk stopped, and tectonic's PDF, retaken on the preview blocks (needs latexmk and tectonic) -->
-![The desktop app with memo.tex under the cursor in ~/projects/memo: the preview pane shows the engine buttons latexmk, tectonic and container, the line Built with tectonic: latexmk stopped (! LaTeX Error: File `siunitx.sty' not found.), and the PDF tectonic made](../screenshots/previews-latex-fallback.png)
+![The desktop app with flight7.tex under the cursor in ~/projects/paper: the preview pane shows the engine choice latexmk, the line Built with tectonic: latexmk stopped (! Undefined control sequence.), and the PDF tectonic made](../screenshots/previews-latex-fallback.png)
 
 ## Contents
 

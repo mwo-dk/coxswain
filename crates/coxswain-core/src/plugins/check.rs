@@ -220,9 +220,6 @@ fn view_into(p: &mut Problems, v: &w::View, ctx: &Ctx, page: bool) {
     }
 }
 
-/// The deepest containers (tabs and splits) nest, as the apps draw them.
-pub const MAX_DEPTH: u32 = 16;
-
 fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
     match &b.block {
         w::Block::Note(lines) => {

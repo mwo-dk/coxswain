@@ -53,9 +53,15 @@ pub fn start() {
     let model = dir.join("tiny.onnx");
     std::fs::write(&model, onnx()).expect("model");
     let heard: Heard = Arc::default();
-    let tcp = TcpListener::bind("127.0.0.1:0").expect("a listener");
-    let port = tcp.local_addr().expect("its port").port();
-    let udp = UdpSocket::bind(("127.0.0.1", port)).expect("a UDP socket on the listener's port");
+    // One port for both. Windows keeps ranges of UDP ports to itself, so a port free for TCP may be
+    // refused for UDP: take another then.
+    let (tcp, port, udp) = (0..1000)
+        .find_map(|_| {
+            let tcp = TcpListener::bind("127.0.0.1:0").expect("a listener");
+            let port = tcp.local_addr().expect("its port").port();
+            UdpSocket::bind(("127.0.0.1", port)).ok().map(|udp| (tcp, port, udp))
+        })
+        .expect("a port free for TCP and UDP");
     let h = heard.clone();
     std::thread::spawn(move || {
         for mut c in tcp.incoming().flatten() {

@@ -1,0 +1,20 @@
+[project]
+name = "coxswain-plugin"
+# Coxswain's version, as plugins/sdk/Cargo.toml's: the contract the SDK speaks comes with it.
+version = "3.0.0"
+description = "Write Coxswain plugins in Python: a session class, a file handle, and view builders that keep within the host's limits, on the preview contract's bindings componentize-py generates"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["coxswain", "plugin", "wasm", "component", "file-manager"]
+
+[project.urls]
+Repository = "https://github.com/mwo-dk/coxswain"
+Documentation = "https://github.com/mwo-dk/coxswain/blob/master/docs/plugins/first-plugin-python.md"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["coxswain_plugin"]

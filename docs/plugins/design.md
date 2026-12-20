@@ -336,7 +336,7 @@ sunburst, each ring a level, each segment a region with a tip, beside a tree of 
 
 What exists today:
 
-- [A first plugin in Rust](first-plugin-rust.md): a CSV preview with the Rust SDK
+- [A first plugin in Rust](first-plugin-rust.md), [in Python](first-plugin-python.md), [in JavaScript](first-plugin-javascript.md) and [in Go](first-plugin-go.md): a CSV preview with each SDK
   (`coxswain-plugin` on crates.io), built for `wasm32-unknown-unknown`, tested and installed.
 - `plugins/sample/` in the repository: every block, a web view, a proposal, and each way a plugin
   can break the contract, as the host's tests use it.

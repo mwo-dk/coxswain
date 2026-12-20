@@ -201,7 +201,8 @@ fn hash(bytes: &[u8]) -> String {
 /// big ones and, where it is written, files with permissions beyond their bits.
 fn read(node: &Node) -> Result<(Vec<u8>, pinned::Stat), String> {
     use std::io::Read as _;
-    let (f, s) = node.open().map_err(|e| e.to_string())?;
+    // Whatever its ctime: FreeBSD's UFS moves that by itself between the listing and the open too.
+    let (f, s) = open_same(&node.place, &node.stat.id).map_err(|e| e.to_string())?;
     if s.kind != Entry::File {
         return Err(t!("replace.binary"));
     }
@@ -633,37 +634,85 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 /// and only while it is still the very file written then, unchanged since. `any_file` (a
 /// preview's saved change): another file there with the very content written counts too, as
 /// when a later change to the same file was undone first and wrote it anew.
-pub(crate) fn write_back(path: &Path, from: &mut dyn std::io::Read, pin: Pin, any_file: bool) -> std::io::Result<()> {
-    let p = pinned::Place::reopen(path, pin.dir)?;
+pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<(), Refused> {
+    let passing = |why| Refused { why, passes: true };
+    let done_with = || Refused { why: pinned::changed(), passes: false };
+    // Its folder not there, or another in its place: a disk taken out, a folder moved.
+    let p = pinned::Place::reopen(path, pin.dir).map_err(passing)?;
     // The very file written, with the very content written.
-    let Some(sum) = pin.sum else { return Err(pinned::changed()) };
-    let now = p.stat()?;
-    // A replace wrote at most `edit::MOST`: a file grown past it is not read whole to say so.
-    if !any_file && now.size > edit::MOST {
-        return Err(pinned::changed());
-    }
-    let file = if any_file && now.kind == Entry::File { now.id } else { pin.file };
-    let now = same_content(&p, &file, &sum)?;
-    p.rewrite_from(now.id, from).map(drop)
+    let Some(sum) = pin.sum else { return Err(done_with()) };
+    let look = || {
+        let now = p.stat()?;
+        // A replace wrote at most `edit::MOST`: a file grown past it is not read whole to say so.
+        if !any_file && now.size > edit::MOST {
+            return Err(pinned::changed());
+        }
+        same_content(&p, if any_file && now.kind == Entry::File { &now.id } else { &pin.file }, &sum)
+    };
+    let from = || {
+        std::io::Seek::rewind(&mut &*from)?;
+        Ok(from)
+    };
+    let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from)).map(drop).map_err(|why| {
+        // Changed: for good when it is another file or has other content, looked at once more, not
+        // when only its permissions changed while it was written.
+        let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
+        Refused { why, passes: !gone }
+    })
+}
+
+/// Why an undo did not write a file back, and whether that can pass: everything but a file that
+/// has other content now, or is another (in use, a folder or disk not there, no room, no right to
+/// write, a second name, an ACL).
+pub(crate) struct Refused {
+    pub why: std::io::Error,
+    pub passes: bool,
+}
+
+/// The file at `p` written anew with what `from` gives (from its start at each call), while it is
+/// exactly `seen`; where its ctime moved since (by itself, `same_content`, or touched), also while
+/// it was being written, still when it has the content `sum` and the permissions it had. The second
+/// write no longer asks for its ctime, nor the first where that moves by itself: one more write at
+/// most, and never refused for it.
+pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>) -> std::io::Result<Id> {
+    p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path)).or_else(|e| {
+        if e.to_string() != t!("pinned.changed") {
+            return Err(e);
+        }
+        let now = same_content(p, &seen.id, &sum()?)?;
+        if now.mode == seen.mode { p.rewrite_from(now.id, &mut from()?, false) } else { Err(e) }
+    })
+}
+
+/// The file at `p` opened to read, while it is still `file` (device and inode), whatever its
+/// ctime: looked at once more when that moved between the look and the open.
+pub(crate) fn open_same(p: &pinned::Place, file: &Id) -> std::io::Result<(std::fs::File, pinned::Stat)> {
+    let open = || {
+        let now = p.stat()?;
+        if now.id.same_file(file) { p.open(now.id) } else { Err(pinned::changed()) }
+    };
+    open().or_else(|e| if e.to_string() == t!("pinned.changed") { open() } else { Err(e) })
+}
+
+/// The BLAKE3 of what `from` gives, by a stream: a file a preview's proposal changed may be
+/// larger than a replace's.
+pub(crate) fn sum_of(from: &mut dyn std::io::Read) -> std::io::Result<String> {
+    let mut h = blake3::Hasher::new();
+    std::io::copy(from, &mut h)?;
+    Ok(h.finalize().to_hex().to_string())
 }
 
 /// What the file at `p` is now, while it is still `file` (device and inode) with the content
 /// `sum` and no ACL or extended attributes, whatever its ctime: FreeBSD's UFS with soft updates
 /// moves a file's ctime by itself half a second to seconds after a rename into its name.
 fn same_content(p: &pinned::Place, file: &Id, sum: &str) -> std::io::Result<pinned::Stat> {
-    let now = p.stat()?;
-    if !now.id.same_file(file) {
-        return Err(pinned::changed());
-    }
-    let (mut f, now) = p.open(now.id)?;
+    let (mut f, now) = open_same(p, file)?;
     #[cfg(unix)]
     if pinned::extra_permissions(&f) {
-        return Err(pinned::changed());
+        return Err(std::io::Error::other(t!("pinned.extra")));
     }
-    // Read whole, by a stream: a file a preview's proposal changed may be larger than a replace's.
-    let mut h = blake3::Hasher::new();
-    std::io::copy(&mut f, &mut h)?;
-    if h.finalize().to_hex().as_str() != sum {
+    if sum_of(&mut f)? != sum {
         return Err(pinned::changed());
     }
     Ok(now)
@@ -692,6 +741,8 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
         let file = &plan.files[i];
         let fail = |why: String| format!("{}: {why}", node.path.display());
         let written = (|| {
+            #[cfg(test)]
+            pinned::meanwhile("read");
             let (raw, stat) = read(node)?;
             // The very content the plan showed.
             if hash(&raw) != file.hash {
@@ -727,15 +778,7 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
                 .and_then(|_| {
                     // Its ctime moved by itself since it was read: written still when it is the
                     // same file with the content read.
-                    node.place.rewrite(node.stat.id, &bytes).or_else(|e| {
-                        if e.to_string() != t!("pinned.changed") {
-                            return Err(e);
-                        }
-                        match same_content(&node.place, &node.stat.id, &file.hash) {
-                            Ok(now) if !read_only(&now) => node.place.rewrite(now.id, &bytes),
-                            _ => Err(e),
-                        }
-                    })
+                    rewrite_same(&node.place, &node.path, &node.stat, || Ok(file.hash.clone()), || Ok(&bytes[..]))
                 });
             match written {
                 Ok(id) => Ok(Some((n, was, Pin { dir: node.place.dir_id(), file: id, sum: Some(hash(&bytes)) }))),
@@ -860,6 +903,183 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "mine now");
     }
 
+    /// Another program writes a file while its new version is being written, at the replace and at
+    /// its undo: what it wrote stays, and the line says why.
+    #[test]
+    fn a_write_made_during_a_replace_or_its_undo_is_not_lost() {
+        let d = crate::fs::Scratch::named("replace-lost-write");
+        let a = d.join("a");
+        let theirs = |text: &'static str| {
+            let a = a.clone();
+            pinned::MEANWHILE.set(Some(("rename", Box::new(move || pinned::written_in_place(&a, text)))));
+        };
+        std::fs::write(&a, "x").unwrap();
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        theirs("z");
+        let done = apply_all(&plan);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "z");
+        assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
+        assert!(done.failed[0].ends_with(&t!("pinned.changed")), "{:?}", done.failed);
+        std::fs::write(&a, "x").unwrap();
+        let (_, done) = run(std::slice::from_ref(&a), &q("x", "y"));
+        assert_eq!(done.files, 1, "{:?}", done.failed);
+        theirs("w");
+        let undone = done.record.undo(|_| {});
+        assert_eq!((undone.done, undone.refused.len()), (0, 1), "{:?}", undone.refused);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "w");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
+        // Touched meanwhile, its content the same: nothing to lose, so it is written.
+        std::fs::write(&a, "x").unwrap();
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        theirs("x");
+        assert_eq!(apply_all(&plan).files, 1);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "y");
+    }
+
+    /// Written between the run's listing and its read, with the same size and date, so only its
+    /// content tells: not the content the plan showed, so it is left.
+    #[test]
+    fn a_write_between_the_listing_and_the_read_is_kept() {
+        let d = crate::fs::Scratch::named("replace-before-read");
+        let a = d.join("a");
+        pinned::written_in_place(&a, "x1");
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        pinned::MEANWHILE.set(Some(("read", Box::new({
+            let a = a.clone();
+            move || pinned::written_in_place(&a, "x2")
+        }))));
+        let done = apply_all(&plan);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "x2");
+        assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
+    }
+
+    /// An undo refused for a reason that can pass (here the file's other name, its folder away, an
+    /// attribute it was given) keeps the copy, and the next one does it; refused because the file
+    /// has other content now, it is done with and the copy goes.
+    #[test]
+    fn an_undo_refused_for_a_passing_reason_can_be_tried_again() {
+        let d = crate::fs::Scratch::named("replace-undo-again");
+        let (sub, away) = (d.join("sub"), d.join("away"));
+        std::fs::create_dir(&sub).unwrap();
+        let (a, b, c) = (sub.join("a"), sub.join("b"), sub.join("c"));
+        for f in [&a, &b, &c] {
+            std::fs::write(f, "x").unwrap();
+        }
+        let (_, done) = run(&[a.clone(), b.clone(), c.clone()], &q("x", "y"));
+        assert_eq!(done.files, 3, "{:?}", done.failed);
+        // One with a second name, one written since, one as it was left.
+        std::fs::hard_link(&a, d.join("other")).unwrap();
+        std::fs::write(&b, "mine").unwrap();
+        let u = done.record.undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (1, 2), "{:?}", u.refused);
+        let again = u.again.expect("kept for a");
+        // Its folder away (a disk taken out), another in its place or none.
+        std::fs::remove_file(d.join("other")).unwrap();
+        std::fs::rename(&sub, &away).unwrap();
+        let u = again.undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (0, 1), "only a is left: {:?}", u.refused);
+        std::fs::create_dir(&sub).unwrap();
+        let u = u.again.unwrap().undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+        std::fs::remove_dir(&sub).unwrap();
+        std::fs::rename(&away, &sub).unwrap();
+        let u = u.again.unwrap().undo(|_| {});
+        assert_eq!((u.done, u.refused.len(), u.again.is_some()), (1, 0, false), "{:?}", u.refused);
+        assert!(u.again.is_none());
+        let text = |p: &Path| std::fs::read_to_string(p).unwrap();
+        assert_eq!((text(&a), text(&b), text(&c)), ("x".into(), "mine".into(), "x".into()));
+    }
+
+    /// Windows: another program has the file open to write, at the undo. Closed again, the next one
+    /// does it.
+    #[cfg(windows)]
+    #[test]
+    fn an_undo_refused_for_a_file_in_use_is_kept() {
+        let d = crate::fs::Scratch::named("replace-undo-in-use");
+        let a = d.join("a");
+        std::fs::write(&a, "x").unwrap();
+        let (_, done) = run(std::slice::from_ref(&a), &q("x", "y"));
+        let held = std::fs::File::options().write(true).open(&a).unwrap();
+        let u = done.record.undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (0, 1));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "y");
+        drop(held);
+        let u = u.again.unwrap().undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (1, 0), "{:?}", u.refused);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "x");
+    }
+
+    /// Made read-only just as the undo writes it: the content is still the one written, so the undo
+    /// is kept.
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_refused_for_permissions_changed_meanwhile_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("replace-undo-mode");
+        let a = d.join("a");
+        std::fs::write(&a, "x").unwrap();
+        let (_, done) = run(std::slice::from_ref(&a), &q("x", "y"));
+        pinned::MEANWHILE.set(Some(("rename", Box::new({
+            let a = a.clone();
+            move || std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o400)).unwrap()
+        }))));
+        let u = done.record.undo(|_| {});
+        assert_eq!((u.done, u.refused.len()), (0, 1));
+        assert_eq!(u.again.unwrap().undo(|_| {}).done, 1);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "x");
+    }
+
+    /// Its ctime moving by itself at both writes costs one more write, never a refusal; an extended
+    /// attribute given meanwhile is not dropped without a word.
+    #[cfg(unix)]
+    #[test]
+    fn a_ctime_moved_while_writing_refuses_nothing_but_an_attribute_does() {
+        let d = crate::fs::Scratch::named("replace-ctime-meanwhile");
+        let a = d.join("a");
+        fn moving(a: PathBuf, times: usize) {
+            if times > 0 {
+                pinned::MEANWHILE.set(Some(("rename", Box::new(move || {
+                    ctime_moves(&a);
+                    moving(a, times - 1);
+                }))));
+            }
+        }
+        std::fs::write(&a, "x").unwrap();
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        moving(a.clone(), 2);
+        let done = apply_all(&plan);
+        assert_eq!(done.files, 1, "{:?}", done.failed);
+        moving(a.clone(), 2);
+        assert_eq!(done.record.undo(|_| {}).done, 1);
+        pinned::MEANWHILE.set(None);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "x");
+
+        // Where this system and disk keep them: at the first write, and at the second one, which a
+        // moved ctime costs where it does not move by itself.
+        std::fs::write(d.join("b"), "").unwrap();
+        let rounds = if !pinned::give_attribute(&d.join("b")) { 0 } else if pinned::settles_ctime(&a) { 1 } else { 2 };
+        for before in 0..rounds {
+            std::fs::remove_file(&a).unwrap();
+            std::fs::write(&a, "x").unwrap();
+            let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+            let p = a.clone();
+            let give = move || {
+                assert!(pinned::give_attribute(&p));
+                ctime_moves(&p);
+            };
+            let p = a.clone();
+            pinned::MEANWHILE.set(Some(("rename", if before == 0 { Box::new(give) } else {
+                Box::new(move || {
+                    ctime_moves(&p);
+                    pinned::MEANWHILE.set(Some(("rename", Box::new(give))));
+                })
+            })));
+            let done = apply_all(&plan);
+            assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
+            assert_eq!(std::fs::read_to_string(&a).unwrap(), "x");
+        }
+    }
+
     /// Its ctime moved, and nothing else: chmod to the mode it has, until the clock has ticked.
     #[cfg(unix)]
     pub(crate) fn ctime_moves(p: &Path) {
@@ -890,6 +1110,44 @@ pub(crate) mod tests {
         assert!(now.id.same_file(&was) && now.id != was);
         std::fs::write(&a, "y").unwrap();
         assert!(same_content(&p, &was, &hash(b"x")).is_err());
+    }
+
+    /// A write planned just before the ctime moved by itself is still made, and undone from the
+    /// start of the kept copy, wherever that was read to; a file written since, its size and
+    /// times put back, or made read-only is not.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_ctime_alone_moved_is_rewritten_but_not_one_changed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("replace-rewrite-same");
+        let a = d.join("a");
+        std::fs::write(&a, "x").unwrap();
+        let p = pinned::place(&a).unwrap();
+        let write = |seen: &pinned::Stat, new: &'static [u8]| rewrite_same(&p, &a, seen, || Ok(hash(b"x")), || Ok(new));
+        let seen = p.stat().unwrap();
+        ctime_moves(&a);
+        assert!(p.rewrite(seen.id, b"lost").is_err());
+        let file = write(&seen, b"new").unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        let kept = d.join("kept");
+        std::fs::write(&kept, "x").unwrap();
+        let mut kept = std::fs::File::open(&kept).unwrap();
+        std::io::copy(&mut kept, &mut std::io::sink()).unwrap();
+        write_back(&a, &kept, Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) }, false).map_err(|r| r.why).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
+        let seen = p.stat().unwrap();
+        let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
+        std::fs::write(&a, "y").unwrap();
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(modified).unwrap();
+        ctime_moves(&a);
+        assert!(write(&seen, b"z").is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), b"y");
+        std::fs::write(&a, "x").unwrap();
+        let seen = p.stat().unwrap();
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o444)).unwrap();
+        ctime_moves(&a);
+        assert!(write(&seen, b"z").is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
     }
 
     /// FreeBSD's UFS with soft updates moves the ctime of a file renamed into its name (a replace

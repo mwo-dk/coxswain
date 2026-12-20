@@ -80,6 +80,27 @@ class Bump(unittest.TestCase):
         was = re.search(r'^\[workspace\.package\]\nversion = "(.*)"', cargo, re.M).group(1)
         rp.bump(cargo, sdk, was, "9.9.9")
 
+    def test_the_repositorys_javascript_sdk_is_in_step(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        with open(os.path.join(root, "Cargo.toml"), encoding="utf-8") as c:
+            was = re.search(r'^\[workspace\.package\]\nversion = "(.*)"', c.read(), re.M).group(1)
+        for f in rp.JS_SDK:
+            with open(os.path.join(root, f), encoding="utf-8") as h:
+                text = h.read()
+            new = rp.bump_js(text, f, was, "9.9.9")
+            self.assertEqual(new.count("9.9.9"), 1, f)
+            self.assertEqual(len(new), len(text) + len("9.9.9") - len(was), f)
+
+
+    def test_the_repositorys_python_sdk_is_in_step(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        with open(os.path.join(root, "Cargo.toml"), encoding="utf-8") as c:
+            was = re.search(r'^\[workspace\.package\]\nversion = "(.*)"', c.read(), re.M).group(1)
+        with open(os.path.join(root, rp.PY_SDK), encoding="utf-8") as h:
+            text = h.read()
+        new = rp.bump_py(text, was, "9.9.9")
+        self.assertEqual(new.count('version = "9.9.9"'), 1)
+
 
 class DocLines(unittest.TestCase):
     def test_lines_follow_the_version(self):

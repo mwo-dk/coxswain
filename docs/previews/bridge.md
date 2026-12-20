@@ -12,11 +12,7 @@ deal or score.
 
 ![A bridge deal in the desktop app's window (Alt+K): North, West, East and South round the table with the cards each still holds, the fifth trick in the middle, beside it the pairs and the result 1NT S −1, the tricks one per line, and under the table the contract, dealer, vulnerability, tricks won and the auction in four columns](../screenshots/gui-bridge.png)
 
-<!-- screenshot: gui-bridge.png: a bridge deal in the desktop app's games window in blocks (Cyber): North, West, East and South round the table with the cards each still holds, the fifth trick in the middle; beside it the tags, Contract 1NT by S · Dealer S · Vulnerable None and the tricks won, the auction in a grid of West, North, East and South, the tricks, the buttons -->
-
 ![The terminal app's bridge view in Classic blue: the four hands round the table in text, hearts and diamonds in red, the trick between West and East, the contract, the tricks won and the auction below, the tricks listed beside it](../screenshots/tui-bridge.png)
-
-<!-- screenshot: tui-bridge.png: the terminal app (Classic blue) with the same deal full screen in blocks: the four hands round the table in text, the trick in the middle, the tags, the contract and tricks won, the auction grid, the tricks, the buttons with their keys -->
 
 - [Using it](#using-it)
 - [The table of deals](#the-table-of-deals)

@@ -12,6 +12,7 @@ use coxswain_core::preview::{
 use coxswain_core::config::Key;
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
+use coxswain_core::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -504,7 +505,7 @@ pub enum Move {
 #[serde(rename_all = "snake_case")]
 pub enum Ev {
     Pick(u32, To),
-    /// The cursor rests on a thing of a tree or table (`follow`).
+    /// The cursor rests on a thing of a tree, table or text (`follow`).
     Point(u32, To),
     Press(String, Option<String>),
     Choose(String, u32),
@@ -517,6 +518,8 @@ pub enum Ev {
     Picked(Option<PathBuf>),
     Tick,
     Message(String),
+    /// A message from the web frame while the user is not in it (`Event::Heard`).
+    Heard(String),
     /// The page's player could not play the media block with this id.
     Unplayable(u32),
     View,
@@ -577,12 +580,18 @@ impl<P: Preview> Open<P> {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
             Ev::Picked(_) if !self.picking => return Err("no file was asked for".into()),
-            Ev::Picked(path) => {
-                if let Some(p) = path {
+            Ev::Picked(typed) => {
+                // As typed, read as the terminal app reads it (`Files::typed`); not a file, the
+                // question stays and the page asks again.
+                let path = match typed {
+                    Some(t) => Some(self.files.typed(&t.to_string_lossy()).ok_or_else(|| t!("preview.no_file", "path" => t.display()))?),
+                    None => None,
+                };
+                if let Some(p) = &path {
                     crate::here(p)?;
                 }
                 self.picking = false;
-                self.host.picked(path.clone().map(p::Source::Path), now)
+                self.host.picked(path.map(p::Source::Path), now)
             }
             ev => self.host.event(event(ev), now),
         };
@@ -617,7 +626,7 @@ impl<P: Preview> Open<P> {
         }
         let host = &mut self.host;
         let staged = match &self.seen {
-            Some(seen) => propose::stage(seen, pr, |at, out| host.proposed(at, out)),
+            Some(seen) => propose::stage(seen, pr, &Default::default(), |at, out| host.proposed(at, out)),
             None => Err(coxswain_core::t!("propose.gone")),
         };
         match staged {
@@ -730,6 +739,7 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Query(b, q) => Event::Query(*b, q),
         Ev::Follow(l) => Event::Follow(l),
         Ev::Message(m) => Event::Message(m),
+        Ev::Heard(m) => Event::Heard(m),
         Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
@@ -744,9 +754,8 @@ fn usable(suggested: &str, built_in: bool) -> Option<String> {
 
 /// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
-/// `{ arm: "legacy" }` when `Preview.svelte` draws the file itself, by its kind (no preview of it
-/// has moved to the blocks yet), else `{ arm: "blocks" | "web", id, view, help }` (`help`: the keys F1 lists). Each
-/// part of #1325 adds its arm to `Session`.
+/// `{ arm: "blocks" | "web", text, id, view, help }` (`text`: shown as text or bytes; `help`: the
+/// keys F1 lists).
 #[tauri::command]
 pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, height: Option<u32>, state: Option<String>, beside: Option<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
     crate::here(&path)?;
@@ -775,10 +784,9 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         }
         #[cfg(not(feature = "games"))]
         let _ = (index, picking);
-        if matches!(host.session(), Some(Session::Legacy(_))) {
-            return Ok(json!({ "arm": "legacy" }));
-        }
         let arm = if host.view_kind() == Kind::Web { "web" } else { "blocks" };
+        // Shown as text or bytes, whatever its kind: a disk image that is none, say.
+        let text = matches!(host.session(), Some(Session::Text(_)));
         // A plugin's name, put before its buttons in the menus and its links' question, so none
         // passes for Coxswain's own.
         let plugin = plugin_name(&host);
@@ -795,7 +803,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
+        Ok(json!({ "arm": arm, "text": text, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
     })
     .await
 }

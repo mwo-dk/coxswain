@@ -122,9 +122,7 @@ impl App {
         };
         let r = self.viruses.take().expect("a run");
         if let Ok((_, _, image)) = viruses::how(&self.cfg.preview) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         self.status = None;
         let report = match done {

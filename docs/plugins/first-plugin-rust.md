@@ -53,7 +53,7 @@ crate-type = ["cdylib"]
 [dependencies]
 # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
 # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
-coxswain-plugin = "~2.41"
+coxswain-plugin = "~3.0"
 
 [profile.release]
 opt-level = "s"
@@ -267,9 +267,10 @@ Name it in the manifest's `companions` (`["*.idx"]` opens `name.idx` beside `nam
 
 #### Can I write a plugin in another language?
 
-Go, with TinyGo: `plugins/samples/tinygo/` in the repository is a TSV preview, and its `build.sh`
-shows the steps. The contract itself, `preview.wit`, is language-neutral:
+Yes: [Python](first-plugin-python.md), [JavaScript](first-plugin-javascript.md) and
+[Go](first-plugin-go.md) each have an SDK and a sample in the repository, built from the same
+contract. The contract itself, `preview.wit`, is language-neutral:
 [Which languages can implement it?](contract.md#which-languages-can-implement-it)
 
 ---
-[← Previous: The plugin design](design.md) · [Next: The manifest →](manifest.md)
+[← Previous: The plugin design](design.md) · [Next: A first plugin in Python →](first-plugin-python.md)

@@ -97,12 +97,11 @@ impl App {
 
     /// Closed, done or skipped: not shown by itself again.
     fn guide_close(&mut self) {
-        let mut st = coxswain_core::state::AppState::load();
-        cg::seen(&mut st);
         // A test never writes the user's state.
-        if !cfg!(test) {
-            let _ = st.save();
-        }
+        let _ = coxswain_core::state::AppState::edit_if(|st| ((), {
+            cg::seen(st);
+            !cfg!(test)
+        }));
     }
 
     fn guide_change(&mut self, mut g: Box<Guide>, row: Row, back: bool) {

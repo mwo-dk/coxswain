@@ -76,7 +76,7 @@ it in `C:\Program Files\Tesseract-OCR` as usual ([Scans and pictures](../search/
 
 ## Plugins' web views
 
-On Windows (ARM and x64 alike) a plugin's preview shows its blocks in the desktop app, never a
+No release has plugins yet; this is for a build with them. On Windows (ARM and x64 alike) a plugin's preview shows its blocks in the desktop app, never a
 web page of its own: WebView2 sends WebRTC's STUN requests over UDP past the proxy that holds the
 rest of its traffic, and no switch the app can set stopped them. A plugin that gives only a web
 page says once that it needs a web view, which the desktop app on Windows does not give plugins.
