@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use coxswain_core::preview::parquet_rows::{MOST, cells};
+use coxswain_core::preview::parquet_rows::{MOST, cells, open};
+use coxswain_core::t;
 use parquet::basic::{Compression, Encoding};
 use parquet::column::writer::ColumnCloseResult;
 use parquet::data_type::{ByteArray, ByteArrayType, Int32Type, Int64Type};
@@ -94,7 +95,15 @@ fn page(dictionary: bool, unpacked: i32, body: &[u8], values: i32, encoding: u8)
 fn crafted(name: &str, kind: &str, codec: Compression, chunks: &[(&[u8], bool)], rows: i64) -> PathBuf {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
     let (kind, text) = kind.split_once(' ').unwrap_or((kind, ""));
-    let fields: String = (0..chunks.len()).map(|i| format!("{} {kind} c{i} {text}; ", if name.starts_with("list") { "repeated" } else { "required" })).collect();
+    let fields: String = (0..chunks.len())
+        .map(|i| match name.split('-').next() {
+            // A list of groups: the same levels, and a group with no fields beside the column.
+            Some("groups") => format!("repeated group g{i} {{ required {kind} c{i} {text}; optional group none {{ }} }} "),
+            Some("list") => format!("repeated {kind} c{i} {text}; "),
+            Some("optional") => format!("optional {kind} c{i} {text}; "),
+            _ => format!("required {kind} c{i} {text}; "),
+        })
+        .collect();
     let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ {fields} }}")).unwrap());
     let props = Arc::new(WriterProperties::builder().set_compression(codec).build());
     let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
@@ -193,17 +202,17 @@ fn read(p: &Path, most: usize) -> (Result<usize, String>, usize) {
     let before = NOW.load(Relaxed);
     PEAK.store(before, Relaxed);
     let rows = (|| {
-        let file = Arc::new(std::fs::File::open(p)?);
-        let all = SerializedFileReader::new(file.try_clone()?)?.metadata().clone();
+        let file = Arc::new(std::fs::File::open(p).map_err(|e| e.to_string())?);
+        let all = open(&file)?;
         let mut n = 0;
         for g in all.row_groups() {
-            n += cells(&file, g, &(0..g.num_rows() as u64).collect::<Vec<_>>(), 200, most)?.len();
+            n += cells(&file, g, &(0..g.num_rows().clamp(0, 300_000) as u64).collect::<Vec<_>>(), 200, most)?.len();
         }
         Ok(n)
     })();
     let peak = PEAK.load(Relaxed) - before;
     std::fs::remove_file(p).unwrap();
-    (rows.map_err(|e: parquet::errors::ParquetError| e.to_string()), peak)
+    (rows, peak)
 }
 
 /// What reading may take at most when a column may hold `most`: the codecs' own windows and the
@@ -215,6 +224,12 @@ fn bound(most: usize) -> usize {
 /// One test: the allocator counts for the whole program.
 #[test]
 fn a_crafted_parquet_file_does_not_take_the_memory() {
+    // The panics of the crate on a damaged file are caught, and never reach the hook set before
+    // (the terminal app's gives the terminal back as if the program ended).
+    std::panic::set_hook(Box::new(|panic| {
+        HOOKED.fetch_add(1, Relaxed);
+        eprintln!("{panic}");
+    }));
     const MOST: usize = 64 * MB;
     let mut wrong = vec![];
     let mut check = |p: PathBuf, what: String, shown: bool| {
@@ -257,6 +272,8 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
         says.splice(6..8, varint_of(i32::MAX as u64 * 2));
         check(crafted("takes", "int64", none, &[(&says, dictionary)], 8), "a page larger than the file".into(), false);
     }
+    // Values of 2 GB each, split into byte streams, the crate makes room for before it reads.
+    check(crafted("split", "fixed_len_byte_array(2147483647)", none, &[(&page(false, 0, &[], 100_000, 9), false)], 100_000), "values of 2 GB".into(), false);
     // Brotli's extension: its marker, then a window of 2^30.
     check(crafted("window", "int64", Compression::BROTLI(Default::default()), &[(&page(false, 800, &[0x11, 30, 0xff, 0xff, 0xff, 0xff, 0, 0, 0], 100, 0), false)], 100), "Brotli's large window".into(), false);
 
@@ -308,11 +325,40 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     for (rows, pages) in [(1000, 1), (10, 100)] {
         check(dictionary("list-window", rows, 10_000, 0, pages), format!("a thousand lists over {pages} pages"), true);
     }
+    // The crate copies the names of a group's fields for each of its values: a long one, in a
+    // list of 20,000 in one row.
+    check(long_names(), "a name of 100,000 characters in a list of 20,000 groups".into(), false);
     assert!(wrong.is_empty(), "{wrong:#?}");
     lists_are_read_as_ever();
+    texts_and_rows();
     ordinary_files_show();
     files_of_random_lies();
+    damaged_files();
+    assert_eq!(HOOKED.load(Relaxed), 0, "panics that reached the hook");
 }
+
+/// One row: a list of 20,000 groups of a text and a number whose name is 100,000 characters.
+fn long_names() -> PathBuf {
+    let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-names.parquet", std::process::id()));
+    let name = "n".repeat(100_000);
+    let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ optional group values (LIST) {{ repeated group list {{ optional group element {{ optional binary s (UTF8); optional int32 {name}; }} }} }} }}")).unwrap());
+    let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, Arc::new(WriterProperties::builder().build())).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    let n = 20_000;
+    let repeated: Vec<i16> = (0..n).map(|i| (i > 0) as i16).collect();
+    let mut c = group.next_column().unwrap().unwrap();
+    c.typed::<ByteArrayType>().write_batch(&[], Some(&vec![3; n]), Some(&repeated)).unwrap();
+    c.close().unwrap();
+    let mut c = group.next_column().unwrap().unwrap();
+    c.typed::<Int32Type>().write_batch(&vec![7; n], Some(&vec![4; n]), Some(&repeated)).unwrap();
+    c.close().unwrap();
+    group.close().unwrap();
+    w.close().unwrap();
+    p
+}
+
+/// How often the panic hook was called.
+static HOOKED: AtomicUsize = AtomicUsize::new(0);
 
 /// A small generator of numbers, the same on every run.
 struct Dice(u64);
@@ -340,13 +386,13 @@ fn files_of_random_lies() {
     const MOST: usize = 16 * MB;
     let mut dice = Dice(0x2545_f491_4f6c_dd1d);
     let (mut shown, mut refused) = (0, std::collections::BTreeMap::<String, usize>::new());
-    // The panics of the crate on them are caught, and not to be printed.
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| ()));
+    // What the user may be told, in their language.
+    let told = [t!("preview.parquet_damaged"), t!("preview.parquet_too_much", "mb" => MOST >> 20), t!("preview.parquet_brotli_window"), t!("preview.parquet_old_levels"), t!("preview.parquet_codec", "codec" => "LZO")];
     for turn in 0..(if cfg!(debug_assertions) { 200 } else { 6000 }) {
         let codec = dice.of(&[&codecs()[..], &[Compression::UNCOMPRESSED]].concat());
-        let kind = dice.of(&["boolean", "int32", "int64", "int96", "double", "binary", "binary (UTF8)", "fixed_len_byte_array(1000)"]);
-        let listed = dice.below(2) == 0;
+        let kind = dice.of(&["boolean", "int32", "int64", "int96", "double", "binary", "binary (UTF8)", "fixed_len_byte_array(1000)", "fixed_len_byte_array(70000)", "fixed_len_byte_array(2147483647)"]);
+        let listed = dice.below(3) == 0;
+        let optional = !listed && dice.below(2) == 0;
         let fixed = kind.starts_with("fixed");
         let mut chunk = vec![];
         let mut said = vec![];
@@ -356,6 +402,9 @@ fn files_of_random_lies() {
             let count = dice.number();
             let encoding = if dictionary { 0 } else { dice.of(&[0, 2, 3, 5, 6, 7, 8, 9]) };
             let (mut repeated, mut defined) = (vec![], vec![]);
+            if optional && !dictionary {
+                defined = run(dice.number().max(count), dice.below(2) as u8);
+            }
             if listed && !dictionary {
                 for _ in 0..1 + dice.below(3) {
                     repeated.extend(run(dice.number(), dice.below(2) as u8));
@@ -386,8 +435,8 @@ fn files_of_random_lies() {
             }
             let levels = if v2 { [&repeated[..], &defined].concat() } else { vec![] };
             let mut body = vec![];
-            if !v2 && listed && !dictionary {
-                for l in [&repeated, &defined] {
+            if !v2 && (listed || optional) && !dictionary {
+                for l in [&repeated, &defined].into_iter().filter(|l| !l.is_empty()) {
                     body.extend((l.len() as u32).to_le_bytes());
                     body.extend(l);
                 }
@@ -413,17 +462,19 @@ fn files_of_random_lies() {
             }
         }
         let dictionary = said[0].contains("dictionary true");
-        let (rows, peak) = read(&crafted(if listed { "list-random" } else { "random" }, kind, codec, &[(&chunk, dictionary)], 300), MOST);
+        let (rows, peak) = read(&crafted(if listed && dice.below(2) == 0 { "groups-random" } else if listed { "list-random" } else if optional { "optional-random" } else { "random" }, kind, codec, &[(&chunk, dictionary)], 300), MOST);
         assert!(peak <= bound(MOST), "{turn}: {} MB for {kind} {listed} {codec}: {said:#?} {rows:?}", peak / MB);
         match rows {
             Ok(_) => shown += 1,
-            Err(e) => *refused.entry(e.chars().take(60).collect()).or_default() += 1,
+            Err(e) => {
+                assert!(told.contains(&e), "{turn}: {e}");
+                *refused.entry(e).or_default() += 1;
+            }
         }
     }
-    std::panic::set_hook(hook);
     println!("{shown} shown, {refused:#?}");
     // It is the limits that are tried, not only how files are broken.
-    assert!(shown > 4 && refused.iter().any(|(e, n)| e.contains("needs more than") && *n > 30), "{shown} shown, {refused:#?}");
+    assert!(shown > 4 && refused.iter().any(|(e, n)| *e == told[1] && *n > 30) && refused.get(&told[0]).is_some_and(|&n| n > 30), "{shown} shown, {refused:#?}");
 }
 
 fn pack(codec: Compression, data: &[u8]) -> Vec<u8> {
@@ -466,6 +517,21 @@ fn ordinary_files_show() {
         w.close().unwrap();
         assert_eq!(read(&p, MOST).0, Ok(200_000), "{encoding:?}");
     }
+    // A list of a million and a half numbers in one row.
+    let numbers = Arc::new(parquet::schema::parser::parse_message_type("message m { optional group values (LIST) { repeated group list { optional double element; } } }").unwrap());
+    let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), numbers, Arc::new(WriterProperties::builder().build())).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    let mut c = group.next_column().unwrap().unwrap();
+    let n = 1_500_000;
+    let repeated: Vec<i16> = (0..n).map(|i| (i > 0) as i16).collect();
+    c.typed::<parquet::data_type::DoubleType>().write_batch(&(0..n).map(|i| i as f64).collect::<Vec<_>>(), Some(&vec![3; n]), Some(&repeated)).unwrap();
+    c.close().unwrap();
+    group.close().unwrap();
+    w.close().unwrap();
+    let (rows, peak) = read(&p, MOST);
+    assert_eq!(rows, Ok(1), "a list of {n} numbers");
+    println!("a list of {n} numbers: {} MB", peak / MB);
+    let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required binary c0 (UTF8); }").unwrap());
     // Pictures, say: rows of 3 MB, more than is held at once in a thousand of them.
     let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, Arc::new(WriterProperties::builder().set_compression(Compression::SNAPPY).set_dictionary_enabled(false).build())).unwrap();
     let mut group = w.next_row_group().unwrap();
@@ -522,7 +588,7 @@ fn lists_are_read_as_ever() {
         c.typed::<Int32Type>().write_batch(&(0..texts.len() as i32).collect::<Vec<_>>(), Some(&defined), Some(&repeated)).unwrap();
         c.close().unwrap();
         // A text with a line's end, and bytes that are no text.
-        for bytes in [&b"a \xc3\xa6\nb"[..], &[0xff, 0, 200]] {
+        for bytes in [&b"a \xc3\xa6\nb"[..], b"xyz"] {
             let mut c = group.next_column().unwrap().unwrap();
             c.typed::<ByteArrayType>().write_batch(&vec![ByteArray::from(bytes.to_vec()); 3000], None, None).unwrap();
             c.close().unwrap();
@@ -536,5 +602,83 @@ fn lists_are_read_as_ever() {
         assert_eq!(theirs.len(), 3000);
         assert!(ours == theirs, "{codec} {version:?} {dictionary}");
         std::fs::remove_file(&p).unwrap();
+    }
+}
+
+/// A text that is not UTF-8 shows with the replacement character, whole; bytes stay bytes; and a
+/// row past the end is empty cells, the others in place.
+fn texts_and_rows() {
+    let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-texts.parquet", std::process::id()));
+    let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required binary t (UTF8); required binary b; }").unwrap());
+    let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, Arc::new(WriterProperties::builder().build())).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    for values in [[&b"caf\xe9"[..], b"a\xffb", b"ok"], [b"xyz", b"xyz", b"xyz"]] {
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<ByteArrayType>().write_batch(&values.map(|v| ByteArray::from(v.to_vec())), None, None).unwrap();
+        c.close().unwrap();
+    }
+    group.close().unwrap();
+    w.close().unwrap();
+    let file = Arc::new(std::fs::File::open(&p).unwrap());
+    let all = open(&file).unwrap();
+    let got = cells(&file, all.row_group(0), &[0, 1, 2, 5], 200, MOST).unwrap();
+    let bytes = "[120, 121, 122]".to_string();
+    assert_eq!(got, [vec!["caf\u{fffd}".to_string(), bytes.clone()], vec!["a\u{fffd}b".into(), bytes.clone()], vec!["ok".into(), bytes], vec![String::new(), String::new()]]);
+    // Cut by the room there is, a character cut in two is left out.
+    assert_eq!(cells(&file, all.row_group(0), &[0], 3, MOST).unwrap()[0][0], "caf");
+    std::fs::remove_file(&p).unwrap();
+}
+
+/// Ordinary files with a byte changed anywhere, their end and its schema too, or cut short.
+fn damaged_files() {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { optional int64 id; optional group names (LIST) { repeated group list { optional binary element (UTF8); } } optional group ages (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } required group both { required binary text (UTF8); required fixed_len_byte_array(3) raw; } }").unwrap());
+    let mut whole = vec![];
+    for codec in codecs().into_iter().chain([Compression::UNCOMPRESSED]) {
+        let mut file = vec![];
+        let props = WriterProperties::builder().set_compression(codec).set_data_page_row_count_limit(50);
+        let mut w = SerializedFileWriter::new(&mut file, schema.clone(), Arc::new(props.build())).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        let ids: Vec<i64> = (0..300).collect();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int64Type>().write_batch(&ids, Some(&[1; 300]), None).unwrap();
+        c.close().unwrap();
+        // The names, defined to the element; the keys of the map, to the key.
+        for defined in [3, 2] {
+            let mut c = group.next_column().unwrap().unwrap();
+            let texts: Vec<ByteArray> = (0..600).map(|i| ByteArray::from(format!("v{}", i % 7).into_bytes())).collect();
+            let repeated: Vec<i16> = (0..600).map(|i| (i % 2) as i16).collect();
+            c.typed::<ByteArrayType>().write_batch(&texts, Some(&[defined; 600]), Some(&repeated)).unwrap();
+            c.close().unwrap();
+        }
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int32Type>().write_batch(&(0..600).collect::<Vec<_>>(), Some(&[3; 600]), Some(&(0..600).map(|i| (i % 2) as i16).collect::<Vec<_>>())).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<ByteArrayType>().write_batch(&vec![ByteArray::from(&b"txt"[..]); 300], None, None).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<parquet::data_type::FixedLenByteArrayType>().write_batch(&vec![ByteArray::from(&b"raw"[..]).into(); 300], None, None).unwrap();
+        c.close().unwrap();
+        group.close().unwrap();
+        w.close().unwrap();
+        whole.push(file);
+    }
+    const MOST: usize = 16 * MB;
+    for turn in 0..(if cfg!(debug_assertions) { 300 } else { 6000 }) {
+        let mut file = dice.of(&whole);
+        for _ in 0..1 + dice.below(4) {
+            // The end, where the schema and the sizes are, as often as the rest.
+            let at = if dice.below(2) == 0 { file.len() - 1 - dice.below(file.len().min(400)) } else { dice.below(file.len()) };
+            match dice.below(4) {
+                0 => file.truncate(at.max(8)),
+                1 => file[at] ^= 1 << dice.below(8),
+                _ => file[at] = dice.of(&[0, 0x7f, 0x80, 0xff, 0x15, 0x19, 0x1c, 0x2c, 0x3c]),
+            }
+        }
+        let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-damaged.parquet", std::process::id()));
+        std::fs::write(&p, &file).unwrap();
+        let (_, peak) = read(&p, MOST);
+        assert!(peak <= bound(MOST), "{turn}: {} MB", peak / MB);
     }
 }

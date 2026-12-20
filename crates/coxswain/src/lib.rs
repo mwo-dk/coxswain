@@ -745,6 +745,9 @@ fn failure(title: String, raw: &str) -> Dialog {
     Dialog::Message { title, text }
 }
 
+/// No key or mouse for this long: a feature tip may come.
+const TIP_IDLE: Duration = Duration::from_secs(20);
+
 /// What Find shows under its field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
@@ -892,12 +895,14 @@ pub struct App {
     pub ask_problem: Option<String>,
     /// The Find tips sent away for good (Delete), read when Find opens.
     pub find_dismissed: Vec<String>,
-    /// Find's *Ask is slow* row (`setup::poor`) and when it was worked out: again a second
-    /// later while Find is open (the machine probe ends in the background), and at once after
+    /// Find's rows on a slow model and its tips (`setup::poor`), and when they were worked out:
+    /// again a second later while Find is open (the machine probe ends in the background), and at once after
     /// a change to the settings.
-    slow: (Option<Instant>, Option<coxswain_core::setup::Poor>),
+    slow: (Option<Instant>, Vec<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
+    /// The last key or mouse event: a feature tip waits for the user to be idle.
+    idle: Instant,
     /// The notice `tell` put on the status line, until it is drawn (`draw`): its id.
     notice: Option<String>,
     /// The stop flag of each panel's measuring.
@@ -905,6 +910,10 @@ pub struct App {
     run: Option<Run>,
     /// The copy, move, delete, extract or pack running on its thread; one at a time.
     job: Option<Job>,
+    /// A preview's proposed change being saved, on a thread (`blocks::Saving`).
+    saving: Option<blocks::Saving>,
+    /// The keys typed meanwhile, done in order afterwards (`hold`).
+    held: std::collections::VecDeque<Key>,
     /// *Make PDF searchable* running on its thread; one at a time.
     searchable: Option<Searchable>,
     /// Its question being worked out on a thread (podman is asked whether it has the image):
@@ -1294,12 +1303,15 @@ impl App {
             ask_check_rx: None,
             ask_problem: None,
             find_dismissed: vec![],
-            slow: (None, None),
+            slow: (None, vec![]),
             told: Instant::now(),
+            idle: Instant::now(),
             notice: None,
             measuring: Default::default(),
             run: None,
             job: None,
+            saving: None,
+            held: Default::default(),
             searchable: None,
             searchable_plan: None,
             media: None,
@@ -1610,6 +1622,7 @@ impl App {
     // ------------------------------------------------------------ input
 
     fn on_key(&mut self, ev: KeyEvent) {
+        self.idle = Instant::now();
         if matches!(self.dialog, Some(Dialog::Keys { .. })) {
             return self.key_seen(ev);
         }
@@ -1643,6 +1656,10 @@ impl App {
     }
 
     fn key_typed(&mut self, key: Key) {
+        if self.holding() { self.hold(key) } else { self.key_now(key) }
+    }
+
+    fn key_now(&mut self, key: Key) {
         self.hint_stale = true;
         self.status = None;
         if self.dialog.is_some() {
@@ -2560,13 +2577,8 @@ impl App {
             // viewers did.
             blocks::Outcome::Show(path) => self.show_from_preview(&path),
             blocks::Outcome::Close => {}
-            // A proposed change saved: kept for Undo, and the panels read again.
-            blocks::Outcome::Saved => {
-                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
-                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
-                    self.undo.push(record);
-                }
-                self.reload();
+            blocks::Outcome::Save => {
+                self.saving = v.take_saving();
                 self.dialog = Some(Dialog::Preview(v));
             }
             blocks::Outcome::Browse(url) => {
@@ -2610,6 +2622,81 @@ impl App {
                 );
                 self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
             }
+        }
+    }
+
+    /// A key typed while a proposed change is saved, or while those typed then are still worked
+    /// through: kept, and done in order once the save has ended, as the preview it was typed in
+    /// waits for that. Only the first Esc is not kept: it stops the save. So Quit closes the
+    /// preview after the save, a second one then leaves the app, and a third leaves it now (a save
+    /// on a dead network mount must not hold the app): the file is then whole as it was, or as saved.
+    fn hold(&mut self, key: Key) {
+        let quit = |k: &Key| self.keymap.get(k) == Some(&Action::Quit);
+        if let Some(s) = &self.saving {
+            if key == Key::new(KeyCode::Esc, false, false, false) && s.stop() {
+                return self.say_saving();
+            }
+            if quit(&key) && self.held.iter().filter(|k| quit(k)).count() >= 2 {
+                s.stop();
+                (self.saving, self.dialog, self.quit) = (None, None, true);
+                return self.held.clear();
+            }
+        }
+        self.held.push_back(key);
+        self.say_saving();
+    }
+
+    fn holding(&self) -> bool {
+        self.saving.is_some() || !self.held.is_empty()
+    }
+
+    /// What the preview says while its change is saved.
+    fn say_saving(&mut self) {
+        let Some(s) = &self.saving else { return };
+        let quits = self.held.iter().filter(|k| self.keymap.get(k) == Some(&Action::Quit)).count();
+        let line = if quits >= 2 { t!("status.quit_save", "key" => self.key_label(Action::Quit)) } else { s.line() };
+        if let Some(Dialog::Preview(v)) = &mut self.dialog
+            && v.is_saving()
+        {
+            v.say_saving(line);
+        }
+    }
+
+    /// A proposed change saved: kept for Undo, said in its preview, and the panels read again.
+    /// Then the keys typed meanwhile, one a turn, as the loop reads them.
+    fn poll_saving(&mut self) {
+        if let Some(r) = self.saving.as_ref().and_then(blocks::Saving::ended) {
+            self.saving = None;
+            let hint = t!("undo.hint", "key" => self.key_label(Action::Undo));
+            let record = match &mut self.dialog {
+                Some(Dialog::Preview(v)) if v.is_saving() => {
+                    let record = v.saved(r);
+                    if record.as_ref().is_some_and(|r| !r.is_empty()) {
+                        v.say(format!("{} · {hint}", v.said().unwrap_or_default()));
+                    }
+                    record
+                }
+                // Its preview is gone: said on the panels' line.
+                _ => {
+                    let (said, record) = r.map_or_else(|why| (why, None), |done| (done.said, Some(done.record)));
+                    self.status = Some(said);
+                    record
+                }
+            };
+            if let Some(record) = record {
+                self.undo.push(record);
+                self.reload();
+            }
+        }
+        // One of them made the preview ask something (a change, a link, a line, a question): the rest
+        // were typed before that was shown, and answer nothing.
+        if self.saving.is_none() && matches!(&self.dialog, Some(Dialog::Preview(v)) if v.asking()) {
+            self.held.clear();
+        }
+        if self.saving.is_none()
+            && let Some(key) = self.held.pop_front()
+        {
+            self.key_now(key);
         }
     }
 
@@ -4565,12 +4652,11 @@ impl App {
             self.status = None;
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
-            self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
             // Refused for a reason that can pass: it is still there to undo, or the one that goes
             // before it now.
-            if let Some(r) = u.again.take() {
-                self.undo.keep(r);
-                let next = self.undo.next().unwrap_or_default();
+            self.undo.undone(&mut u);
+            self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
+            if let Some(next) = u.next {
                 self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.
@@ -4838,7 +4924,7 @@ impl App {
         }
         // The desktop app shares the state file: it is written only when something changed.
         let (shown, _) = coxswain_core::state::AppState::edit_if(|st| {
-            let mut changed = coxswain_core::notices::started(st);
+            let mut changed = coxswain_core::notices::started(st) | coxswain_core::notices::name_old_tip(st);
             // The repositories looked into, as the desktop app keeps them (the history notice).
             for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
                 if !st.recent_repos.contains(&g.root) {
@@ -4850,6 +4936,54 @@ impl App {
         if let Some(n) = shown {
             self.status = Some(n.text);
             self.notice = Some(n.id);
+        } else if self.idle.elapsed() >= TIP_IDLE && !self.working() {
+            self.tip();
+        }
+    }
+
+    /// Whether anything is under way that a tip must not come into: a command half typed, a
+    /// quick search, the picker, or work on a thread.
+    fn working(&self) -> bool {
+        self.pick.is_some()
+            || self.holding()
+            || self.run.is_some()
+            || self.job.is_some()
+            || self.searchable.is_some()
+            || self.searchable_plan.is_some()
+            || self.media.is_some()
+            || self.media_plan.is_some()
+            || self.ebook.is_some()
+            || self.ebook_plan.is_some()
+            || self.work.is_some()
+            || self.remote.is_some()
+            || self.transcribe_plan.is_some()
+            || self.export.is_some()
+            || self.export_plan.is_some()
+            || self.viruses.is_some()
+            || self.viruses_plan.is_some()
+            || self.translating.is_some()
+            || self.quick.is_some()
+            || self.cmd_open
+            || !self.cmdline.is_empty()
+    }
+
+    /// A feature tip, if one is due: a line of the status line as any other, gone with the next
+    /// key, which does what it always does. Not shown when it could not be saved as shown: it
+    /// would come again for ever.
+    fn tip(&mut self) {
+        // Nothing to tell, or nowhere to note it: asked again after as long once more.
+        self.idle = Instant::now();
+        let (tip, saved) = coxswain_core::state::AppState::edit_if(|st| {
+            let tip = coxswain_core::tips::next(&self.cfg, st, false, coxswain_core::tips::now());
+            let changed = tip.is_some();
+            (tip, changed)
+        });
+        self.say_tip(tip, saved);
+    }
+
+    fn say_tip(&mut self, tip: Option<coxswain_core::tips::Tip>, saved: std::io::Result<()>) {
+        if let (Some(tip), Ok(())) = (tip, saved) {
+            self.status = Some(format!("{} · {}", tip.line, tip.more));
         }
     }
 
@@ -4872,7 +5006,7 @@ impl App {
 
     /// Find's rows for what it shows now.
     pub fn find_rows(&self, query: &str, chip: Kind, found: &Found) -> Vec<Row> {
-        find::rows(query, chip, found, self.ask_state(), self.slow.1.as_ref(), |id| self.find_dismissed.iter().any(|d| d == id))
+        find::rows(query, chip, found, self.ask_state(), &self.slow.1, |id| self.find_dismissed.iter().any(|d| d == id))
     }
 
     /// Where a hit of Find or a source of Ask opens (`find::place`): `None` while its disk is
@@ -4930,9 +5064,13 @@ impl App {
         }
     }
 
-    /// The better model of a poor choice (`setup::poor`), saved; without one, Settings opens
-    /// at the option, where its line says what to do.
+    /// The better model of a poor choice (`setup::poor`), saved; a tip's install line, copied;
+    /// without either, Settings opens at the option, where its line says what to do.
     fn take_better(&mut self, poor: &coxswain_core::setup::Poor) {
+        if let Some(line) = &poor.copy {
+            crate::guide::copy(line);
+            return self.status = Some(t!("guide.copied", "command" => line));
+        }
         if poor.button.is_none() {
             let at = if poor.ask { "ask_model" } else { "meaning_engine" };
             return self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at))));
@@ -5258,11 +5396,17 @@ impl App {
                     },
                     (KeyCode::Delete, _) => {
                         if let Some(id) = rows.get(cursor).and_then(|r| match r {
-                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
+                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id().map(String::from),
+                            Row::Slow { poor } => poor.id.clone(),
                             _ => None,
                         }) {
-                            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, id));
-                            self.find_dismissed.push(id.to_string());
+                            match coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id)).1 {
+                                Ok(()) => {
+                                    self.slow.1.retain(|p| p.id.as_ref() != Some(&id));
+                                    self.find_dismissed.push(id);
+                                }
+                                Err(e) => self.status = Some(e.to_string()),
+                            }
                         }
                     }
                     _ if matches!(action, Some(Action::View | Action::Edit | Action::EditHere)) => {
@@ -5657,6 +5801,7 @@ impl App {
     /// Text the terminal pasted (bracketed paste): into the editor as it is; anywhere else
     /// as the keys it was typed with before, a line break as Enter.
     fn on_paste(&mut self, text: &str) {
+        self.idle = Instant::now();
         if self.pick.is_some() {
             return;
         }
@@ -5694,6 +5839,11 @@ impl App {
     }
 
     fn on_mouse(&mut self, m: MouseEvent) {
+        self.idle = Instant::now();
+        // Aimed at the preview whose change is being saved, which takes none.
+        if self.holding() {
+            return;
+        }
         self.hint_stale = true;
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             match m.kind {
@@ -5869,6 +6019,7 @@ impl App {
     }
 
     fn tick(&mut self, last_state: &mut State) {
+        self.poll_saving();
         self.poll_folders();
         if let Some(Dialog::Replace(v)) = &mut self.dialog
             && let Some(done) = v.poll()
@@ -5889,8 +6040,7 @@ impl App {
             self.sync_done(done);
         }
         if matches!(self.dialog, Some(Dialog::Search { .. })) && self.slow.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
-            let poor = coxswain_core::setup::poor(&self.cfg.search, false).into_iter().find(|p| p.ask);
-            self.slow = (Some(Instant::now()), poor);
+            self.slow = (Some(Instant::now()), coxswain_core::setup::poor(&self.cfg.search, false));
         }
         self.follow_hint();
         self.follow_enter();
@@ -5992,8 +6142,9 @@ impl App {
         if let Some(Dialog::Edit { e, .. }) = &mut self.dialog {
             e.poll();
         }
-        // The editor is put aside while the jobs below report: a box one opens waits for it.
-        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) { self.dialog.take() } else { None };
+        // The editor, and a preview whose change is being saved, are put aside while the jobs below
+        // report: a box one opens waits for it.
+        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {
@@ -6035,7 +6186,7 @@ impl App {
         {
             self.waiting.push(d);
         }
-        if self.dialog.is_none() && !self.waiting.is_empty() {
+        if self.dialog.is_none() && !self.waiting.is_empty() && !self.holding() {
             self.dialog = Some(self.waiting.remove(0));
         }
         self.follow_disk();
@@ -6183,7 +6334,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
     let mut ran = false;
     // A file operation still running when asked to quit finishes first: cut short, it
     // would leave half a file behind. A second Quit lets it go (`Action::Quit`).
-    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() {
+    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() || app.saving.is_some() {
         // An error on the status line in plain words, its first line only; the whole of it
         // goes to helper.log.
         if let Some(s) = &app.status {
@@ -6236,8 +6387,10 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
             || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
-            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
-        if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy())
+            || app.saving.is_some();
+        // At once while keys typed during a save are still to be done.
+        if event::poll(Duration::from_millis(if !app.held.is_empty() && app.saving.is_none() { 0 } else if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):
             // the key is put back together rather than typed as its letters.
@@ -7008,6 +7161,8 @@ pub fn main() {
     } else if app.pick.is_none() && coxswain_core::state::AppState::load().guide_due() {
         app.dialog = Some(Dialog::Guide(Box::default()));
     }
+    // Before the first preview: a Parquet preview catches the panics of a damaged file and keeps
+    // them from the hook set before its first read (preview::parquet_rows), so these must be set.
     let mut term = ratatui::init();
     // ratatui's panic hook restores the screen but not the mouse: turn it off first, or the
     // shell gets mouse escapes after a panic.
@@ -7279,6 +7434,64 @@ mod tests {
         let cfg = Config { check_updates: false, ..Config::default() };
         let index = crate::test_index(&cfg);
         App::with_index(cfg, left, right, index).unwrap()
+    }
+
+    /// A tip is a line of the status line: no dialog, and every key typed goes where it always
+    /// goes (one opened by itself took them: `docker ps` silenced it and left `ocker ps`).
+    #[test]
+    fn a_feature_tip_takes_no_key_and_waits_for_whatever_is_under_way() {
+        use ratatui::crossterm::event::{KeyCode as CK, KeyModifiers};
+        let d = crate::test_dir("tip");
+        let mut app = app(d.clone(), d.clone());
+        for line in ["docker ps", "nano x"] {
+            tip_due();
+            app.tip();
+            assert!(app.dialog.is_none());
+            let said = app.status.clone().expect("a tip");
+            assert!(said.contains(&t!("tip.more", "key" => "F12")), "{said}");
+            // In full in the overview, to be silenced or switched off there.
+            app.act(Action::Settings);
+            let Some(Dialog::Settings(s)) = &app.dialog else { panic!() };
+            assert!(settings::rows(&app, s).iter().any(|r| matches!(r, settings::Row::Tip(t) if said.contains(&t.line))));
+            app.dialog = None;
+            app.status = Some(said);
+            for c in line.chars() {
+                app.on_key(KeyEvent::new(CK::Char(c), KeyModifiers::NONE));
+            }
+            assert_eq!((app.cmdline.as_str(), &app.status, app.cfg.tips), (line, &None, true));
+            assert!(app.working(), "a command half typed");
+            app.cmdline.clear();
+        }
+        assert!(coxswain_core::tips::silenced(&coxswain_core::state::AppState::load()).is_empty());
+        assert!(!app.working());
+        app.tip();
+        assert_eq!(app.status, None, "one a day");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Where it cannot be noted as shown it is not shown: it came again every twenty seconds.
+    #[test]
+    fn a_feature_tip_that_cannot_be_stored_is_not_shown() {
+        let d = crate::test_dir("tip-unsaved");
+        let mut app = app(d.clone(), d.clone());
+        let mut st = coxswain_core::state::AppState { guide_seen: true, ..Default::default() };
+        let tip = coxswain_core::tips::next(&app.cfg, &mut st, false, 1_000_000);
+        assert!(tip.is_some());
+        app.say_tip(tip.clone(), Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(app.status, None);
+        app.say_tip(tip, Ok(()));
+        assert!(app.status.is_some());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A first run done, and no tip shown yet.
+    fn tip_due() {
+        coxswain_core::state::AppState::edit(|st| {
+            st.guide_seen = true;
+            st.hints_shown.clear();
+        })
+        .1
+        .unwrap();
     }
 
     /// After a run that made one side like the other, the compare that starts again keeps the

@@ -189,7 +189,7 @@ fn sqlite_value(v: rusqlite::types::ValueRef<'_>) -> String {
 
 fn parquet_cells(file: &Arc<std::fs::File>, group: &parquet::file::metadata::RowGroupMetaData, rows: &[u64]) -> Result<Vec<Vec<String>>, Error> {
     use super::parquet_rows::{MOST, cells};
-    let rows = cells(file, group, rows, CELL + 1, MOST).map_err(|e| Error::Failed(e.to_string()))?;
+    let rows = cells(file, group, rows, CELL + 1, MOST).map_err(Error::Failed)?;
     Ok(rows.iter().map(|row| row.iter().map(|c| cell(c)).collect()).collect())
 }
 
@@ -394,9 +394,8 @@ impl Tables {
                 (Data::Dbf(f, t), vec![table(name, columns, types, None)])
             }
             Format::Parquet => {
-                use parquet::file::reader::{FileReader, SerializedFileReader};
                 let file = Arc::new(std::fs::File::open(&path)?);
-                let all = SerializedFileReader::new(file.try_clone()?).map_err(|e| Error::Failed(e.to_string()))?.metadata().clone();
+                let all = super::parquet_rows::open(&file).map_err(Error::Failed)?;
                 let meta = all.file_metadata();
                 // A row gives the top-level fields: a nested one is one column.
                 let fields = meta.schema_descr().root_schema().get_fields();
@@ -1343,7 +1342,7 @@ mod tests {
         let s = open(&p, "parquet");
         let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
         let e = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap_err().to_string();
-        assert!(e.contains("more than it says"), "{e}");
+        assert_eq!(e, crate::t!("preview.parquet_damaged"));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

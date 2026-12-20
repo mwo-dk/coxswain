@@ -242,8 +242,9 @@ Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install.
 
 A Parquet file says itself how large its parts are, and a few bytes can ask for all the memory. So
 a preview counts what it holds of a column, and stops at 1 GB ([Limits](safety.md#limits)). Ordinary
-files stay far below: their pages are about a megabyte each. Only a column whose single page, or
-whose list in one row, is hundreds of megabytes large comes near it.
+files stay far below: their pages are about a megabyte each. What comes near it is a single page
+of hundreds of megabytes, or a list in one row of about 5 million values (some 40 MB of numbers):
+each value in a list is counted with what the preview keeps beside it.
 
 #### Can I edit a cell in the table?
 

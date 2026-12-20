@@ -180,12 +180,14 @@ prefetching are switched off by the app, so a page cannot make one.
 | What | Limit | Then |
 |---|---|---|
 | Markdown, data files, an HTML file's **Source** | First 512 KB | *Showing the first 512 KB* |
+| Commands a formula defines (`\def`, `\newcommand`), in Markdown, notebooks and Mermaid | Their uses bring 10,000 letters and KaTeX commands in one formula, 50,000 in a document; what KaTeX's own commands bring is not counted | [The formula shows as its LaTeX](text-and-code.md#why-does-my-formula-show-in-red-as-its-latex) |
+| A formula as written, in Markdown, notebooks and Mermaid | 10,000 characters, 200,000 for all in a document together; an accent counts as ten | The same |
 | Text, code, logs, JSON Lines | None: read by their lines, a screen at a time ([Logs](logs.md)) | The first 20,000,000 lines are found; a line is read to 1 MB |
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
 | Tables (spreadsheets, CSV, databases, dBase, Parquet) | None: every row, read where the screen is ([Data files](data.md#tables-every-row)) | – |
-| A Parquet file | 1 GB of memory for a column, whatever the file says of itself | The table says in English what was too much. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
+| A Parquet file | 1 GB of memory for a column, whatever the file says of itself | The table says what was too much. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |

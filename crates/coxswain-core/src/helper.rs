@@ -112,6 +112,10 @@ enum Request {
     /// Transcribe these files (folders: the files with speech in them), in the background.
     Transcribe {
         paths: Vec<PathBuf>,
+        /// The app's `HF_ENDPOINT` (empty: none), which its question named: the helper, started
+        /// by the system, has not the shell's variables. An older app sends nothing.
+        #[serde(default)]
+        endpoint: Option<String>,
     },
     /// Pull again at once every image that waits to be pulled again.
     RetryPulls,
@@ -859,7 +863,11 @@ fn answer(
             Request::Away { paths } => Reply::Away {
                 away: paths.iter().map(|p| store.and_then(|s| s.away(p))).collect(),
             },
-            Request::Transcribe { paths } => {
+            Request::Transcribe { paths, endpoint } => {
+                // Before the files: their model is fetched as soon as one waits.
+                if let (Some(s), Some(e)) = (store, &endpoint) {
+                    s.set_model_endpoint(e).map_err(io::Error::other)?;
+                }
                 let files = crate::transcribe::survey(&paths).files;
                 Reply::Transcribing {
                     files: store.map_or(Ok(0), |s| s.transcribe_ask(&files)).map_err(io::Error::other)?,
@@ -1241,7 +1249,12 @@ impl Client {
     /// Transcribe `paths` in the helper's background: how many files were taken in, or None
     /// when no helper answers (transcribing needs it).
     pub fn transcribe(&self, paths: &[PathBuf]) -> Option<usize> {
-        match self.ask(&Request::Transcribe { paths: paths.to_vec() }) {
+        self.transcribe_from(paths, crate::meaning::env_endpoint().unwrap_or_default())
+    }
+
+    /// `transcribe` with the app's `HF_ENDPOINT` given, for tests.
+    fn transcribe_from(&self, paths: &[PathBuf], endpoint: String) -> Option<usize> {
+        match self.ask(&Request::Transcribe { paths: paths.to_vec(), endpoint: Some(endpoint) }) {
             Some(Reply::Transcribing { files }) => Some(files),
             _ => None,
         }
@@ -2017,6 +2030,26 @@ mod tests {
                 start()
             }
         })
+    }
+
+    /// A request to transcribe carries the app's `HF_ENDPOINT` to the helper; an older app's,
+    /// which carries none, is still taken.
+    #[test]
+    fn a_request_to_transcribe_names_where_the_model_comes_from() {
+        let d = tree("endpoint");
+        std::fs::write(d.join("files/talk.mp3"), b"sound").unwrap();
+        helper(&d, Duration::from_secs(5))();
+        up(&d);
+        let app = Client::with(Some(d.join("cache")), &config(&d), |_| panic!("a helper runs"));
+        assert_eq!(app.transcribe_from(&[d.join("files/talk.mp3")], "https://proxy.example/hf".into()), Some(1));
+        let kept = || Store::open(&d.join("cache/search.db")).unwrap().model_endpoint();
+        assert_eq!(kept().as_deref(), Some("https://proxy.example/hf"));
+        let old: Request = serde_json::from_str(r#"{"op":"transcribe","paths":[]}"#).unwrap();
+        assert!(matches!(old, Request::Transcribe { endpoint: None, .. }));
+        assert_eq!(app.transcribe_from(&[], String::new()), Some(0));
+        assert_eq!(kept().as_deref(), Some(""), "an app without the variable: the Hub, as its question said");
+        drop(app);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

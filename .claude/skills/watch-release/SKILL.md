@@ -31,8 +31,9 @@ run found, each failure and what was done, run ended, each channel checked.
 tests every system (CI, FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix), then makes a
 draft, builds every platform, `verify` checks the draft against `packaging/release-assets.sh`,
 `publish` makes the tag, and the channel jobs follow (`crates`, `taps`, `freebsd-port`,
-`freebsd-bugzilla`, `aur`). A rehearsal runs `rehearse` instead of `publish` and then `discard`
-deletes its draft and branch.
+`freebsd-bugzilla`, `aur`). A rehearsal runs `rehearse` instead of `publish`, and the same
+`freebsd-port` job, building the port from the rehearsal's commit; then `discard` deletes its
+draft and branch.
 
 ## 3. When a job fails
 
@@ -41,9 +42,9 @@ Read it first: `gh run view <id> --log-failed`. Then decide whose fault it is.
 | Fault | What to do |
 |-------|------------|
 | GitHub's or a mirror's: a cancelled job, HTTP 5xx, a hung or failed download, a runner lost | `gh run rerun <id> --failed`, **unless** the failed job is one of those below. |
-| Any fault in a job between the draft and publishing: `boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish` | `discard` has deleted the draft, so rerun the whole run: `gh run rerun <id>` (tests and all). With `--failed` it stops at its first upload (`.github/draft-check.sh`). If the fault is ours, fix it first (next row). |
+| Any fault in a job between the draft and publishing: `boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal also `freebsd-port` | `discard` has deleted the draft, so rerun the whole run: `gh run rerun <id>` (tests and all). With `--failed` it stops at its first upload (`.github/draft-check.sh`); the rehearsal's `freebsd-port` has no such stop and would build from a deleted branch, so never `--failed` there. If the fault is ours, fix it first (next row). |
 | Ours: a test, a build, a script, a missing file, a channel job that still fails after its retries | Fix it in a pull request (reviewed, watched to merge, as any other). Then start Release by hand on `master`: `gh workflow run release.yml`. A rerun would build the old commit, and the fix's own push only tests. Once the version is published, such a run only tests: a channel that failed is finished on its own (next rows). For a rehearsal: `gh workflow run release.yml -f rehearsal=true`. |
-| Ours, in `freebsd-port` (after publishing) | Fix it by pull request, then build the port by hand: `gh workflow run freebsd.yml -f tag=vX.Y.Z` (14.5 and 15.1). File it with `gh workflow run freebsd-bugzilla.yml -f tag=vX.Y.Z -f run=<that run's id>`. |
+| Ours, in `freebsd-port` (its error names the step of `update-port.sh`, its last lines and what the kernel killed) | In a rehearsal: fix it on a branch and try it there, `gh workflow run freebsd.yml --ref <branch> -f tag=vX.Y.Z -f commit=<full hash of a pushed commit>`, then a pull request and the rehearsal again. After publishing: fix it by pull request, then build the port by hand: `gh workflow run freebsd.yml -f tag=vX.Y.Z` (14.5 and 15.1). File it with `gh workflow run freebsd-bugzilla.yml -f tag=vX.Y.Z -f run=<that run's id>`. |
 | Ours, in `crates` or `taps` (after publishing) | Rerun the job if the fault was outside the repository: `gh run rerun <id> --failed`. Else fix it by pull request and publish that channel by the job's own steps, with the owner's yes: no workflow does it alone. |
 | Ours, in `freebsd-bugzilla` (the filing step) | Rerunning that job runs the release's old script. Fix `packaging/freebsd/file-bugzilla.py` by pull request, then `gh workflow run freebsd-bugzilla.yml -f tag=vX.Y.Z -f run=<Release run id>`. It never files twice. |
 | A secret missing or refused (`preflight`: `CARGO_REGISTRY_TOKEN`, `TAP_TOKEN`; `release-pr.yml`: `RELEASE_PR_TOKEN`) | Nothing was published. Tell the owner which secret: only the owner sets secrets. |
@@ -96,7 +97,9 @@ but check by hand as well.
    days without one.
 
 Say a release is out only after steps 1 to 4 pass; WinGet may follow later. A rehearsal has
-nothing to check here: its proof is a green run with `rehearse` and `discard` passed.
+nothing to check here: its proof is a green run with `rehearse`, `freebsd-port` and `discard`
+passed. `publish` and the other channel jobs are skipped in it; what it cannot prove of the port
+is in `packaging/freebsd/README.md`, *The rehearsal*.
 
 ## 5. Close
 

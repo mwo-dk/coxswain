@@ -181,10 +181,14 @@ still kept. That change then no longer finds its file, and stays in the history 
 goes back once the folder is where it was when the change was made, and never into a file in another
 folder that has that name by now.
 
-Of two find and replaces on the same file only the newer can be undone. Undoing it writes the file
-anew, so it is no longer the very file the older one wrote, and that one is refused and not kept.
+Several find and replaces on the same file are undone one after the other, the newest first. An undo
+writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
+it wrote itself counts: when another program put a file of that name there, also one with the very
+same content, the find and replaces from before that are refused and not kept.
 
-What you do while an undo runs is newer, and is undone first. Quitting the app ends all this, as it
+What you do while an undo runs is newer, and is undone first. A file changed by a newer find and
+replace or preview's change just then is refused by the running undo, and waits for the newer one like
+any older change. Quitting the app ends all this, as it
 ends the history.
 
 The other operations keep no copy: the files are where the operation put them, and what was refused
@@ -226,6 +230,12 @@ you may want it back.
 Opening does not change a file, but saving it does, and some programs write when they open (an
 editor's backup, a picture viewer's rotation). Undo compares the size and the modification time
 to what the operation left. Move or delete it yourself if you still want to.
+
+#### Can I undo two find and replaces on the same file?
+
+Yes. **Ctrl+Z** puts the file back as it was before the newer one, and **Ctrl+Z** again as it was
+before the older one. When another program wrote or replaced the file in between, it is left as it is,
+and the list says so.
 
 #### Can I undo after restarting Coxswain?
 

@@ -32,24 +32,81 @@ use parquet::schema::types::{ColumnDescPtr, SchemaDescriptor, Type as SchemaType
 
 /// The most that reading a field may hold at once.
 pub const MOST: usize = 1 << 30;
-/// What a value takes in a row, for every name above it, and in the crate's lists of values and
-/// levels, which double as they grow.
-const VALUE: usize = 256;
+/// What a value takes in a row and in the crate's lists of values and levels, which double as
+/// they grow; and more for every name on its path below the top level, its own too, which a
+/// group in a list holds for each of its values.
+const VALUE: usize = 128;
+const NAME: usize = 32;
+/// The precision a text is given, told to the crate as a decimal so that it is held as bytes and
+/// not copied, and still known as a text (a plain binary column stays bytes).
+const TEXT: i32 = i32::MAX;
 /// What a size no reader knows is said to be.
 const UNSAID: u64 = u64::MAX;
 
+/// Why a file is not read, for the developer; the user is told it is damaged.
 fn refused(what: impl Into<String>) -> ParquetError {
     ParquetError::General(what.into())
 }
 
+/// Why a file is not read, as the user is told.
+#[derive(Debug)]
+struct Said(String);
+
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Said {}
+
+fn said_so(text: String) -> ParquetError {
+    ParquetError::External(Box::new(Said(text)))
+}
+
+/// What the user is told of `e`.
+fn told(e: ParquetError) -> String {
+    match e {
+        ParquetError::External(e) if e.is::<Said>() => e.to_string(),
+        _ => crate::t!("preview.parquet_damaged"),
+    }
+}
+
+thread_local! {
+    static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `work`, its panics caught and told as damage. The panic hook is not called for them: the
+/// terminal app's would give the terminal back as the program ended.
+fn caught<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, String> {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let loud = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            if !READING.get() {
+                loud(panic);
+            }
+        }));
+    });
+    READING.set(true);
+    let got = catch_unwind(AssertUnwindSafe(work));
+    READING.set(false);
+    got.unwrap_or_else(|_| Err(refused("a panic"))).map_err(told)
+}
+
+/// What `file` says of itself at its end.
+pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::ParquetMetaData, String> {
+    use parquet::file::reader::FileReader;
+    caught(|| Ok(parquet::file::reader::SerializedFileReader::new(file.try_clone()?)?.metadata().clone()))
+}
+
 /// The cells of the `rows` of a row group of `file`, by their numbers in it, in order; each cut
 /// to `chars`. Reading a field holds no more than about `most` bytes ([`MOST`]).
-pub fn cells(file: &Arc<File>, group: &RowGroupMetaData, rows: &[u64], chars: usize, most: usize) -> Result<Vec<Vec<String>>> {
+pub fn cells(file: &Arc<File>, group: &RowGroupMetaData, rows: &[u64], chars: usize, most: usize) -> std::result::Result<Vec<Vec<String>>, String> {
     let fields = group.schema_descr().root_schema().get_fields().len();
     let mut out: Vec<Vec<String>> = vec![vec![]; rows.len()];
     for i in 0..fields {
-        // The crate takes it for granted that a schema and the levels fit together.
-        catch_unwind(AssertUnwindSafe(|| column(file, group, i, rows, chars, most, &mut out))).unwrap_or_else(|_| Err(refused("The file is damaged")))?;
+        caught(|| column(file, group, i, rows, chars, most, &mut out))?;
     }
     Ok(out)
 }
@@ -63,14 +120,15 @@ fn column(file: &Arc<File>, group: &RowGroupMetaData, i: usize, rows: &[u64], ch
             last = all.next().transpose()?;
             next += 1;
         }
-        let Some(row) = &last else { break };
         let mut short = Short { out: String::new(), left: chars };
-        let field = row.get_column_iter().next().map_or(&Field::Null, |(_, f)| f);
-        // An error says that it is full.
-        _ = match field {
-            Field::Bytes(b) if group.text => short.text(b.data(), false),
-            f => short.field(f, group.text),
-        };
+        // Past the rows there are, an empty cell, so that the row's others stay in place.
+        if let Some(row) = &last {
+            // An error says that it is full.
+            _ = match row.get_column_iter().next().map_or(&Field::Null, |(_, f)| f) {
+                Field::Decimal(d) if d.precision() == TEXT => short.text(d.data(), false),
+                f => short.field(f),
+            };
+        }
         out.push(short.out);
     }
     Ok(())
@@ -93,11 +151,11 @@ impl Write for Short {
 }
 
 impl Short {
-    /// `f` as the crate writes it, but a text is bytes here: in a field that has `texts`.
-    fn field(&mut self, f: &Field, texts: bool) -> std::fmt::Result {
+    /// `f` as the crate writes it; a text comes as a decimal here.
+    fn field(&mut self, f: &Field) -> std::fmt::Result {
         let comma = |s: &mut Self, i| if i > 0 { s.write_str(", ") } else { Ok(()) };
         match f {
-            Field::Bytes(b) if texts => self.text(b.data(), true),
+            Field::Decimal(d) if d.precision() == TEXT => self.text(d.data(), true),
             // Its digits are worked out in all before the first is written.
             Field::Decimal(d) if d.data().len() > 256 => self.write_char('…'),
             Field::Group(row) => {
@@ -105,7 +163,7 @@ impl Short {
                 for (i, (name, f)) in row.get_column_iter().enumerate() {
                     comma(self, i)?;
                     write!(self, "{name}: ")?;
-                    self.field(f, texts)?;
+                    self.field(f)?;
                 }
                 self.write_char('}')
             }
@@ -113,7 +171,7 @@ impl Short {
                 self.write_char('[')?;
                 for (i, f) in list.elements().iter().enumerate() {
                     comma(self, i)?;
-                    self.field(f, texts)?;
+                    self.field(f)?;
                 }
                 self.write_char(']')
             }
@@ -121,9 +179,9 @@ impl Short {
                 self.write_char('{')?;
                 for (i, (key, f)) in map.entries().iter().enumerate() {
                     comma(self, i)?;
-                    self.field(key, texts)?;
+                    self.field(key)?;
                     self.write_str(" -> ")?;
-                    self.field(f, texts)?;
+                    self.field(f)?;
                 }
                 self.write_char('}')
             }
@@ -131,16 +189,16 @@ impl Short {
         }
     }
 
-    /// `data` as a text, or as the numbers of its bytes when it is none.
+    /// `data` as a text; what is not UTF-8 in it as the replacement character.
     fn text(&mut self, data: &[u8], quoted: bool) -> std::fmt::Result {
-        // As much as can be shown; a character cut in two is no error.
-        let data = &data[..data.len().min(self.left.saturating_mul(4).saturating_add(4))];
-        let text = match str::from_utf8(data) {
-            Ok(s) => s,
-            Err(e) if e.error_len().is_none() => str::from_utf8(&data[..e.valid_up_to()]).unwrap_or_default(),
-            Err(_) => return write!(self, "{data:?}"),
+        // As much as can be shown: a character cut in two there is no error.
+        let shown = &data[..data.len().min(self.left.saturating_mul(4).saturating_add(4))];
+        let shown = match str::from_utf8(shown) {
+            Err(e) if shown.len() < data.len() && e.error_len().is_none() => &shown[..e.valid_up_to()],
+            _ => shown,
         };
-        if quoted { write!(self, "\"{text}\"") } else { self.write_str(text) }
+        let text = String::from_utf8_lossy(shown);
+        if quoted { write!(self, "\"{text}\"") } else { self.write_str(&text) }
     }
 }
 
@@ -149,16 +207,13 @@ struct Group {
     file: Arc<File>,
     meta: RowGroupMetaData,
     codecs: Vec<Compression>,
-    /// It has texts, which the crate is told are bytes, so that it does not copy them.
-    text: bool,
     count: Arc<Count>,
 }
 
 impl Group {
     fn new(file: &Arc<File>, group: &RowGroupMetaData, i: usize, most: usize) -> Result<Self> {
         let schema = group.schema_descr();
-        let mut text = false;
-        let field = bytes(&schema.root_schema().get_fields()[i], &mut text)?;
+        let field = bytes(&schema.root_schema().get_fields()[i])?;
         let schema_of = Arc::new(SchemaDescriptor::new(Arc::new(SchemaType::group_type_builder("schema").with_fields(vec![field]).build()?)));
         let mine = || group.columns().iter().enumerate().filter(|(leaf, _)| schema.get_column_root_idx(*leaf) == i).map(|(_, c)| c);
         // Said to be unpacked already, so that the crate hands the pages out as they are.
@@ -167,24 +222,25 @@ impl Group {
             ColumnChunkMetaData::builder(descr.clone()).set_compression(Compression::UNCOMPRESSED).set_num_values(c.num_values()).set_data_page_offset(start as i64).set_total_compressed_size(length as i64).build()
         });
         let meta = RowGroupMetaData::builder(schema_of.clone()).set_num_rows(group.num_rows()).set_column_metadata(columns.collect::<Result<_>>()?).build()?;
-        Ok(Self { file: file.clone(), meta, codecs: mine().map(|c| c.compression()).collect(), text, count: Arc::new(Count { now: AtomicUsize::new(0), most }) })
+        Ok(Self { file: file.clone(), meta, codecs: mine().map(|c| c.compression()).collect(), count: Arc::new(Count { now: AtomicUsize::new(0), most }) })
     }
 }
 
-/// `t` with every text in it as bytes; `any` when it has one.
-fn bytes(t: &TypePtr, any: &mut bool) -> Result<TypePtr> {
+/// `t` with every text in it as a decimal of [`TEXT`] digits.
+fn bytes(t: &TypePtr) -> Result<TypePtr> {
     let info = t.get_basic_info();
     let repetition = info.repetition();
     Ok(Arc::new(match &**t {
         SchemaType::PrimitiveType { .. } => {
-            if !matches!(info.converted_type(), ConvertedType::UTF8 | ConvertedType::ENUM | ConvertedType::JSON) {
+            if t.get_physical_type() != Type::BYTE_ARRAY || !matches!(info.converted_type(), ConvertedType::UTF8 | ConvertedType::ENUM | ConvertedType::JSON) {
                 return Ok(t.clone());
             }
-            *any = true;
-            SchemaType::primitive_type_builder(info.name(), t.get_physical_type()).with_repetition(repetition).build()?
+            let plain = || SchemaType::primitive_type_builder(info.name(), Type::BYTE_ARRAY).with_repetition(repetition);
+            // Should a later crate refuse those digits, the text shows as its bytes, not as damage.
+            plain().with_converted_type(ConvertedType::DECIMAL).with_precision(TEXT).with_scale(0).build().or_else(|_| plain().build())?
         }
         SchemaType::GroupType { fields, .. } => {
-            let fields = fields.iter().map(|f| bytes(f, any)).collect::<Result<_>>()?;
+            let fields = fields.iter().map(bytes).collect::<Result<_>>()?;
             SchemaType::group_type_builder(info.name()).with_repetition(repetition).with_logical_type(info.logical_type_ref().cloned()).with_converted_type(info.converted_type()).with_fields(fields).build()?
         }
     }))
@@ -202,8 +258,10 @@ impl RowGroupReader for Group {
         let chunk = Arc::new(Chunk { file: self.file.clone(), count: self.count.clone(), reads: Mutex::new([0; 2]), unpacked: AtomicU64::new(UNSAID) });
         let pages = SerializedPageReader::new(chunk.clone(), column, self.meta.num_rows().max(0) as usize, None)?;
         let descr = column.column_descr_ptr();
-        let value = descr.path().parts().iter().map(|name| name.len() + VALUE).sum();
-        Ok(Box::new(Pages { pages, chunk, codec: self.codecs[i], descr, value, dictionary: None, row: 0, longest: None }))
+        let parts = descr.path().parts();
+        // The crate copies a group's field names for each of its values: all below the top level.
+        let value = VALUE + parts[1..].iter().map(|name| name.len() + NAME).sum::<usize>();
+        Ok(Box::new(Pages { pages, chunk, codec: self.codecs[i], descr, value, dictionary: None, fixed: None, row: 0, longest: None }))
     }
     fn get_column_bloom_filter(&self, _: usize) -> Option<&parquet::bloom_filter::Sbbf> {
         None
@@ -229,7 +287,7 @@ impl Held {
         // One thread reads a field.
         let now = count.now.load(Relaxed).saturating_add(bytes);
         if now > count.most {
-            return Err(refused(format!("This needs more than the {} MB of memory a preview may take for one column", count.most >> 20)));
+            return Err(said_so(crate::t!("preview.parquet_too_much", "mb" => (count.most >> 20).to_string())));
         }
         count.now.store(now, Relaxed);
         Ok(Self(bytes, count.clone()))
@@ -469,7 +527,7 @@ fn unpack(codec: Compression, data: &[u8], out: &mut [u8]) -> Result<()> {
         Compression::BROTLI(_) => {
             // An extension with a window of up to 1 GB, which Parquet does not use.
             if data.first().is_some_and(|b| b & 0x7f == 0x11) {
-                return Err(refused("A page has a Brotli window larger than the format's"));
+                return Err(said_so(crate::t!("preview.parquet_brotli_window")));
             }
             exactly(&mut brotli::Decompressor::new(data, 4096), out)?;
         }
@@ -501,7 +559,7 @@ fn unpack(codec: Compression, data: &[u8], out: &mut [u8]) -> Result<()> {
         Compression::LZ4_RAW => all(lz4(data, out)?, out)?,
         // Hadoop's frames, as the format means by it; old writers wrote LZ4's own, or none.
         Compression::LZ4 => hadoop(data, out).or_else(|_| exactly(&mut lz4_flex::frame::FrameDecoder::new(data), out)).or_else(|_| all(lz4(data, out)?, out))?,
-        Compression::LZO => return Err(refused("LZO is not read")),
+        Compression::LZO => return Err(said_so(crate::t!("preview.parquet_codec", "codec" => "LZO"))),
     }
     Ok(())
 }
@@ -544,6 +602,8 @@ struct Pages {
     /// What a value takes in a row.
     value: usize,
     dictionary: Option<Held>,
+    /// The room the crate makes for a page's fixed-length values.
+    fixed: Option<Held>,
     /// How many values the row under way has so far, and what the longest of this page takes.
     row: usize,
     longest: Option<Held>,
@@ -574,6 +634,11 @@ impl Pages {
         if page.len() < at {
             return Err(refused("A page ends in its levels"));
         }
+        // The crate makes room for fixed-length values before it reads them: split into byte
+        // streams, or plain ones with the lengths old writers put in front.
+        self.fixed = None;
+        let copied = encoding == Encoding::BYTE_STREAM_SPLIT || encoding == Encoding::PLAIN && page.len() - at != count.saturating_mul(self.width());
+        self.fixed = Some(Held::new(if copied { count } else { 0 }, self.width(), &self.chunk.count)?);
         let most = self.descr.max_rep_level();
         if most > 0 {
             let (mut row, mut longest) = (self.row, self.row);
@@ -594,12 +659,18 @@ impl Pages {
         })
     }
 
+    /// The length of a fixed-length value of the column; none else.
+    fn width(&self) -> usize {
+        if self.descr.physical_type() == Type::FIXED_LEN_BYTE_ARRAY { self.descr.type_length().max(0) as usize } else { 0 }
+    }
+
     /// The page as the crate decodes it.
     fn checked(&mut self, page: Page) -> Result<Page> {
         Ok(match page {
             Page::DictionaryPage { buf, num_values, encoding, is_sorted } => {
                 let buf = self.unpacked(buf, 0)?;
-                self.dictionary = Some(Held::new(num_values as usize, size_of::<ByteArray>(), &self.chunk.count)?);
+                let copied = if buf.len() == (num_values as usize).saturating_mul(self.width()) { 0 } else { self.width() };
+                self.dictionary = Some(Held::new(num_values as usize, size_of::<ByteArray>() + copied, &self.chunk.count)?);
                 Page::DictionaryPage { buf, num_values, encoding, is_sorted }
             }
             Page::DataPage { buf, num_values, encoding, def_level_encoding, rep_level_encoding, .. } => {
@@ -610,7 +681,7 @@ impl Pages {
                         continue;
                     }
                     if encoding != Encoding::RLE {
-                        return Err(refused(format!("Levels encoded as {encoding}, which no writer of today makes, are not read")));
+                        return Err(said_so(crate::t!("preview.parquet_old_levels")));
                     }
                     let Some(&[a, b, c, d]) = buf.get(at..at.saturating_add(4)) else { return Err(refused("A page ends in its levels")) };
                     let start = at + 4;

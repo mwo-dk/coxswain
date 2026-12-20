@@ -5923,6 +5923,17 @@ impl Store {
         Ok(())
     }
 
+    /// The `HF_ENDPOINT` of the app that asked for transcripts last (empty: it had none), kept so
+    /// that a helper started again downloads from where its question said.
+    pub(crate) fn model_endpoint(&self) -> Option<String> {
+        self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = 'model_endpoint'", [], |r| r.get(0)).ok()
+    }
+
+    pub(crate) fn set_model_endpoint(&self, endpoint: &str) -> rusqlite::Result<()> {
+        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('model_endpoint', ?1)", [endpoint])?;
+        Ok(())
+    }
+
     /// The transcript of `path`, done or under way, for the preview.
     pub fn transcript(&self, path: &Path) -> Option<crate::transcribe::Transcript> {
         let path = key(path)?;

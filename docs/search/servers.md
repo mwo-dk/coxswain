@@ -174,6 +174,66 @@ machine. Until then the old ones are used*. Find's footer shows the files to go,
 [renewal](meaning.md#why-is-search-by-meaning-re-reading-everything). A store of the built-in
 model or an OpenAI-style server keeps its vectors.
 
+#### Why does it say a server would be faster, and how do I stop it?
+
+Coxswain looks at the graphics card and at the servers that answer on this machine. When the
+built-in models run on the processor, no server answers and a card could do much better, a tip
+says so: *A local Ollama would run the built-in models on NVIDIA GeForce RTX 4070, much faster*.
+It stays until you silence it. Coxswain installs nothing: you copy the line and run it yourself.
+
+| Where | Desktop app | Terminal app |
+|---|---|---|
+| Find, under the Ask row | The tip, the install line with **Copy**, **Settings**, and **×** to silence it. With the cursor on the tip, **Delete** silences it too | The tip, then *Enter: Copy · Del: not again*. **Enter** copies the install line, and the status line shows it |
+| *Settings → Finding files* | On the *Ask* or *Meaning* line and in that group under *Details*: the whole text, **Copy** and *Don't show again* | A row in the group *Ask* or *Meaning* with *[Copy]*. **Enter** copies the line, **Delete** silences the tip |
+| *Settings → Overview → What's new* | Once. **Show me** opens the setting and leaves the tip in Find; **Dismiss** silences it | Once, in the status line; that does not silence it |
+
+On Windows there is no line to copy: the text in Settings names the download page.
+
+The tips about a larger model on a Mac, a stronger model for search by meaning and a model for
+code are silenced and shown again in the same way; their button is **Use …** instead of **Copy**.
+The tip about search by meaning stands in Find under *About this* and opens Settings, because
+another model reads every file's meaning again, which is asked first.
+
+**To see a silenced tip again:** Settings keeps it listed for as long as it holds, marked
+*(Silenced)*. Press *Show again* (terminal app: **Delete** on its row), and Find shows it again
+too. Silenced tips are kept in `state.json`, not in `config.toml`, for both apps. A different tip
+(a new card, another model) is shown even after you silenced the last.
+
+A red line is no tip: it says that the model chosen is slow here, and it goes when you choose
+another ([When it is a poor choice here](ask-builtin.md#when-it-is-a-poor-choice-here)).
+
+<!-- screenshot: model-advice-find.png: the desktop app's Find window (Nord) under the Ask row on a machine with a graphics card and no model server: the tip that a local Ollama would use the card, its install line with Copy, Settings, and the × to silence it -->
+<!-- screenshot: model-advice-settings.png: Settings, Finding files (Nord): the same tip on the Ask line with its Copy button and Don't show again, and the silenced state with Show again -->
+
+#### Is the model in a tip always quicker?
+
+No. Ollama on a graphics card is much quicker than the built-in models on the processor. On a
+Mac the built-in models use the GPU already, so a server's larger model gives better answers,
+and only a mixture of experts is quicker as well; the tip says which of the two it is
+([On a Mac](ask-builtin.md#on-a-mac-a-tip-when-a-server-has-more)). A server that answers is used
+as you set it: a tip never changes a setting by itself.
+
+#### Which servers does Coxswain find by itself?
+
+Ollama (port 11434), Lemonade (13305, or 8000), LM Studio (1234), Jan (1337), llama.cpp or
+LocalAI (8080) and any server with the OpenAI API on 8000. Others that answer on one of these
+ports are found too, under the name of the server that port belongs to:
+
+| Server | Found at | Shown as | Makes vectors |
+|---|---|---|---|
+| LM Studio with its MLX engine (Mac) | 1234 | LM Studio | Yes, with an embedding model |
+| [oMLX](https://github.com/jundot/omlx) (Mac) | 8000 | OpenAI API | Yes, `/v1/embeddings` |
+| [`mlx_lm.server`](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md) (Mac) | 8080 | LocalAI | No |
+| [Strata](https://github.com/Niko1221/Strata/blob/main/docs/AI_REFERENCE.md) | 8080 | llama.cpp | No |
+| [Basalt](https://github.com/jesdga95/basalt/blob/main/docs/api.md) (NVIDIA Blackwell) | 8080 | llama.cpp | No |
+
+MLX is Apple's framework and not a server, so a Mac needs one of these servers to use it. Strata
+and Basalt list their models at `/v1/models` and answer llama.cpp's `/props`, hence the name. A
+server that makes no vectors cannot serve Ask here yet: Ask takes its model from the server that
+makes the vectors, or from Ollama beside the built-in model. A server on another port is given by
+its address under *A server with the OpenAI API*. No tip advises one of these servers: nobody has
+measured them against the built-in models here.
+
 #### The server was off for a while. Do I have to do anything?
 
 No. Files wait while it does not answer, and are done once it does.
