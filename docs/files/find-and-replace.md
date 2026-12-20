@@ -107,6 +107,12 @@ to write: **Alt+R** says *Find and replace works on folders on a disk, not here.
   file made read-only since the preview. When its entry last changed (its ctime) does not count:
   FreeBSD's UFS moves it by itself, up to seconds after a file is saved, which would leave a
   quick second replace undone.
+- **A write by another program meanwhile is kept.** The file is looked at once more right before
+  the new one takes its place, at the replace and at its undo. Written meanwhile, or given other
+  permissions, an ACL, extended attributes or another owner, it is left as it is. On Windows a file another program
+  has open to write is left too, with Windows' own words for it. A write in the very moment
+  between that look and the rename is not caught, on any system, nor one that puts the old time back
+  ([the whole list](../previews/proposed-edits.md#what-if-another-program-writes-the-file-while-save-is-at-work)).
   Folders on another disk or mount are not gone into: *On another disk or mount: not gone into.*
 - Each file is written whole or not at all; the files are done one after the other.
 
@@ -116,7 +122,9 @@ to write: **Alt+R** says *Find and replace works on folders on a disk, not here.
 writes, Coxswain keeps each file as it was in a folder of its own in the system's temporary
 folder, readable only by you; undo writes it back, in the same folder and only to the very file
 the replace wrote, and removes it. A file changed again since the replace (saved, replaced,
-moved) is left as it is, with a line saying why; the others go back. Like every undo, it lasts
+moved) is left as it is, with a line saying why; the others go back. One refused for a reason that can
+pass (open in another program on Windows, its disk taken out) keeps its copy, and **Ctrl+Z** tries it
+again ([what is tried again](undo.md#what-is-tried-again)). Like every undo, it lasts
 for the app run. The copies of a run that has ended go at the next start of either app or the
 search helper; until then [Disk use](../reference/disk-use.md#the-rows) lists them as
 *coxswain-replace-…/* under *Your own files, kept aside by Coxswain*, whose **Remove** takes only

@@ -850,6 +850,8 @@
  "disk.image.cost": "다음에 미리 보기에 필요할 때 다시 다운로드합니다(설정 → 미리 보기 → 받기)",
  "disk.image.what": "{tool} 미리 보기용 컨테이너 이미지({runtime}).",
  "disk.image.former": "예전에 {tool} 미리 보기 기본값이던 이미지로, Coxswain이 더는 쓰지 않습니다.",
+ "disk.image.older": "{tool} 미리보기용 컨테이너 이미지의 이전 빌드로, Coxswain이 더 이상 사용하지 않습니다.",
+ "disk.image.older_kept": "제거하지 않았습니다: 사용자가 붙인 다른 이름이 이 사본을 가리킵니다.",
  "disk.image.former_cost": "잃는 것 없음: 이제 어떤 미리 보기도 쓰지 않습니다",
  "disk.index.cost": "저절로 다시 만듭니다. 이름으로 파일 찾기는 몇 분 기다립니다",
  "disk.index.what": "이름 색인. 도우미가 시작될 때 파일 찾기가 모든 이름을 바로 갖도록 저장해 둔 것입니다.",

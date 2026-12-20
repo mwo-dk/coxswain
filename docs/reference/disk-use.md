@@ -133,7 +133,16 @@ Coxswain lists only what it caused, matched exactly:
   share it, `docker.io/mwader/static-ffmpeg:latest`, `ghcr.io/mwo-dk/coxswain-imagemagick:latest`, `ghcr.io/osgeo/gdal:alpine-small-3.13.3`, `docker.io/openscad/openscad:trixie.2026-10-19`, `docker.io/kicad/kicad:9.0.9`, `docker.io/apache/tika:4.1.0` calibre's `docker.io/linuxserver/calibre:9.16.0`, pinned by its digest, and `ghcr.io/ggml-org/whisper.cpp:main`) that podman or docker has, and a former default no
   tool uses any more, `docker.io/dstmodders/imagemagick:latest` (ImageMagick's before Coxswain
   made its own), its line saying *A former default image for imagemagick previews, which
-  Coxswain no longer uses*. It goes only when you clear it here, or by itself with *Keep images
+  Coxswain no longer uses*. The same for the copy of an older pin of a default, which stays on
+  disk when a new Coxswain moves the pin (calibre's and Tika's before 3.0.0 are the known ones,
+  and any older pin of a default image Coxswain ran in): it is listed under its own name, with
+  its size, as *An older build of the … preview image, which Coxswain no longer uses* (in the
+  terminal app the row's text says that instead of what clearing costs), unless it is the very
+  copy the default is, or a name of your own points at it (you tagged it, say as
+  `linuxserver/calibre:latest`): that copy is yours and is not listed. Should one get such a name
+  between the list and your click, **Clear** keeps it and says *Not removed: another name of
+  yours points at this copy*: only Coxswain's own name of it is ever taken off, and a copy that
+  keeps another name stays whole. It goes only when you clear it here, or by itself with *Keep images
   up to date* on. Other images, alike, are not listed. *Remove images not used for 90 days* in *Settings → Previews* removes
   these by itself when no preview used one (nor Apache Tika nor Whisper used it) for that long, and *Keep images up to date* removes
   the copy an update replaced ([Containers](../previews/containers.md#keeping-images-up-to-date)).
@@ -211,7 +220,7 @@ index.
 
 #### Will it delete container images or a Tectonic cache that are mine?
 
-No. Only the images named in `[preview] images` are listed, by their exact names, and a Tectonic
+No. Only the images named in `[preview] images`, a former default and an older pin of a default Coxswain ran in (never one a name of your own points at) are listed, by their exact names, and a Tectonic
 cache only when Coxswain's own LaTeX preview made it (it is noted in `made-outside.txt`). Each
 goes only on its own click (or `[y/N]` on the command line), after the exact path or name is
 shown.

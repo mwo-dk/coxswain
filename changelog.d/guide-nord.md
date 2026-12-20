@@ -1,1 +1,0 @@
-| **The first-run guide offers Nord, and starts with one pane in the desktop app.** Its Looks step has a Nord swatch (the theme in use is marked), and its first step describes the desktop app's single pane and the button for a second; the terminal app's guide is unchanged apart from Nord in its theme choices. | [First-run guide](panels/first-run.md) | <!-- feature -->

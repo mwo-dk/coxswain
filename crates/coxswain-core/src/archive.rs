@@ -2061,7 +2061,7 @@ pub fn extract(path: &Path, dest_dir: &Path) -> io::Result<PathBuf> {
 
 /// The folder `extract` makes for `path` in `dest_dir`: the archive's name without its ending, or
 /// the first free `name (2)` when that is taken.
-pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
+fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let lower = name.to_lowercase();
     let stem_len = ENDINGS
@@ -2089,9 +2089,24 @@ pub(crate) fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
         .expect("a free name")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's other program, called once as an extract starts, with the first name free then.
+    pub(crate) static STARTS: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
+
 /// `extract`, with the password of a locked archive. Stopped half way, the folder keeps what
 /// came out so far; the file it was on is removed.
 pub fn extract_locked(path: &Path, dest_dir: &Path, password: Option<&str>) -> io::Result<PathBuf> {
+    extract_locked_noting(path, dest_dir, password, &mut None)
+}
+
+/// `extract_locked`; `made`: the folder it made and left, stopped half way too, for undo.
+pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Option<&str>, made: &mut Option<PathBuf>) -> io::Result<PathBuf> {
+    #[cfg(test)]
+    if let Some(makes) = STARTS.take() {
+        makes(&extract_target(path, dest_dir));
+    }
     let k = kind(path).ok_or_else(|| not_archive(path))?;
     // Not known until this archive's total is: never the one before's.
     crate::stop::expect(0);
@@ -2139,11 +2154,17 @@ pub fn extract_locked(path: &Path, dest_dir: &Path, password: Option<&str>) -> i
     };
     // A mailbox some messages of which could not come out keeps the others; what came out
     // before a Stop stays.
-    if r.is_err()
+    if r.is_err() && k == Kind::Disk {
+        // A disk image comes out whole or not at all, and gives up the folder made above before
+        // it puts its own there: one with something in it by now is another program's.
+        let _ = std::fs::remove_dir(&to);
+    } else if r.is_err()
         && !crate::stop::asked()
         && !(k == Kind::Mbox && std::fs::read_dir(&to).is_ok_and(|mut d| d.next().is_some()))
     {
         let _ = std::fs::remove_dir_all(&to);
+    } else {
+        *made = Some(to.clone());
     }
     r.map(|_| to)
 }
@@ -3869,6 +3890,20 @@ pub fn copy_out(
     password: Option<&str>,
     whole: bool,
 ) -> io::Result<PathBuf> {
+    copy_out_noting(archive, inner, dest, password, whole, &mut None)
+}
+
+/// `copy_out`; `made`: what it made and left, stopped half way too, for undo. In a folder of its
+/// own under a passing name until it ends, so what another program makes at its place meanwhile is neither written
+/// into nor removed (#1331).
+pub(crate) fn copy_out_noting(
+    archive: &Path,
+    inner: &str,
+    dest: &Path,
+    password: Option<&str>,
+    whole: bool,
+    made: &mut Option<PathBuf>,
+) -> io::Result<PathBuf> {
     let name = inner
         .rsplit('/')
         .next()
@@ -3891,17 +3926,29 @@ pub fn copy_out(
     if matches!(kind(&archive), Some(Kind::Tar(_))) {
         items(&archive)?;
     }
-    copy_out_with(
+    if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let dir = crate::fs::passing_dir(&to)?;
+    let tmp = dir.join(to.file_name().unwrap_or_default());
+    let r = copy_out_with(
         &archive,
         &inner,
-        &to,
+        &tmp,
         password_for(&archive, password).as_deref(),
         Copy {
             whole,
             ..Copy::default()
         },
-    )
-    .map(|_| to)
+    );
+    // Nothing but links below it: they are left out, and nothing was made.
+    let nothing = r.is_ok() && std::fs::symlink_metadata(&tmp).is_err();
+    let r = r.and_then(|()| if nothing { Ok(()) } else { crate::fs::put(&tmp, &to) });
+    if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
+        *made = Some(to.clone());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    r.map(|_| to)
 }
 
 /// Files larger than this inside an archive are not copied out just to be looked at.

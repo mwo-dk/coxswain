@@ -906,6 +906,8 @@
  "disk.image.cost": "téléchargée à nouveau la prochaine fois qu’un aperçu en a besoin (Réglages → Aperçus → Télécharger)",
  "disk.image.what": "L’image de conteneur pour les aperçus {tool}, dans {runtime}.",
  "disk.image.former": "Une ancienne image par défaut pour les aperçus {tool}, que Coxswain n’utilise plus.",
+ "disk.image.older": "Une ancienne version de l’image du conteneur pour les aperçus {tool}, que Coxswain n’utilise plus.",
+ "disk.image.older_kept": "Non supprimée : un autre nom, le vôtre, pointe vers cette copie.",
  "disk.image.former_cost": "ne coûte rien : aucun aperçu n’en a plus besoin",
  "disk.index.cost": "refait tout seul ; Rechercher par nom attend quelques minutes",
  "disk.index.what": "L’index des noms, enregistré pour que Rechercher ait tous les noms d’un coup quand l’assistant de recherche démarre.",

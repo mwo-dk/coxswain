@@ -1,6 +1,11 @@
 use super::*;
 use std::path::PathBuf;
 
+/// As `stage`, never stopped.
+fn stage(seen: &Seen, p: &Proposal, fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+    super::stage(seen, p, &AtomicBool::new(false), fetch)
+}
+
 /// A folder for one test; `home`: on the disk of the build's `target` (another disk than the
 /// temporary folder where it is a RAM disk), else in the temporary folder.
 struct Dir(PathBuf);
@@ -164,6 +169,65 @@ fn a_file_changed_underneath_is_not_saved_over() {
     std::fs::write(&p, b"abc").unwrap();
     assert!(s.save().is_err());
     assert_eq!(read(&p), b"abc");
+}
+
+/// Another program writes the file while Save or its Undo is at work, also just before the copy for
+/// Undo is made (which then has the new content, not the one the change was made from).
+#[test]
+fn a_write_made_during_save_or_its_undo_is_not_lost() {
+    let d = Dir::new("lost-write", false);
+    let theirs = |step: &'static str, p: &Path, text: &'static str| {
+        let p = p.to_path_buf();
+        pinned::MEANWHILE.set(Some((step, Box::new(move || pinned::written_in_place(&p, text)))));
+    };
+    for step in ["kept", "rename"] {
+        for text in ["ABC", "theirs, longer"] {
+            let (p, seen) = file(&d, "a.txt", b"abc");
+            let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+            let kept = s.dir.clone();
+            theirs(step, &p, text);
+            assert_eq!(s.save().unwrap_err(), t!("propose.changed"), "{step}");
+            assert_eq!((read(&p), d.names()), (text.into(), vec!["a.txt".to_string()]), "{step}");
+            assert!(!kept.exists());
+        }
+    }
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap().save().unwrap();
+    theirs("rename", &p, "XYZ");
+    let u = saved.record.undo(|_| {});
+    assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+    assert_eq!((read(&p), d.names()), (b"XYZ".to_vec(), vec!["a.txt".to_string()]));
+}
+
+/// Left (Esc) at any point: before the copy of file 0 starts, while the bytes come, and once they
+/// all have: nothing is staged, and the folder of its copies goes.
+#[test]
+fn a_staging_left_part_way_leaves_nothing_behind() {
+    let d = Dir::new("left", false);
+    // A size no other test's copy has, to know this one's by.
+    let text = vec![b'l'; 70_001];
+    let (p, seen) = file(&d, "a.txt", &text);
+    let left = || {
+        let held = |e: std::fs::DirEntry| std::fs::metadata(e.path().join("new")).is_ok_and(|m| m.len() >= 70_001 && m.len() < 70_100);
+        std::fs::read_dir(kept_folder().unwrap()).unwrap().flatten().any(held)
+    };
+    let change = proposal(Change::Splice(70_001..70_001, 3));
+    for already in [true, false] {
+        let stop = AtomicBool::new(already);
+        let r = super::stage(&seen, &change, &stop, |_, out| {
+            assert!(!already, "nothing is fetched once it is left");
+            out.extend_from_slice(b"new");
+            stop.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert_eq!(r.unwrap_err(), Error::Stopped.to_string());
+        assert!(!left());
+    }
+    let s = stage(&seen, &change, giving(b"new")).unwrap();
+    assert!(left(), "what it looks for is what a staging makes");
+    drop(s);
+    assert!(!left());
+    assert_eq!((read(&p), d.names()), (text, vec!["a.txt".to_string()]));
 }
 
 #[test]

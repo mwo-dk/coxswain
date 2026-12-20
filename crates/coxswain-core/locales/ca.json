@@ -906,6 +906,8 @@
  "disk.image.cost": "es torna a baixar la propera vegada que una previsualització la necessita (Paràmetres → Previsualitzacions → Baixa)",
  "disk.image.what": "La imatge del contenidor per a les previsualitzacions de {tool}, a {runtime}.",
  "disk.image.former": "Una imatge que abans era la predeterminada per a les previsualitzacions de {tool} i que Coxswain ja no fa servir.",
+ "disk.image.older": "Una versió anterior de la imatge del contenidor per a les previsualitzacions de {tool}, que Coxswain ja no fa servir.",
+ "disk.image.older_kept": "No s’ha eliminat: un altre nom teu apunta a aquesta còpia.",
  "disk.image.former_cost": "no costa res: cap previsualització la necessita",
  "disk.index.cost": "es torna a construir sol; Cerca pel nom espera uns minuts",
  "disk.index.what": "L'índex de noms, desat perquè Cerca tingui tots els noms de cop quan s'inicia l'assistent de cerca.",
