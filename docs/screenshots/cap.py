@@ -309,7 +309,9 @@ class Terminal:
         self.args, self.lang, self.cols, self.rows = list(args), lang, cols, rows
         # Its own, also when two runs overlap. Under /tmp whatever TMPDIR is: a socket path
         # over ~100 bytes fails and the pictures come out blank.
-        self.sock = f"/tmp/cx-{os.getpid()}-{id(self) % 100000}.sock"
+        # A private folder (0700, random name): nobody else can take the path first.
+        self.dir = tempfile.mkdtemp(prefix="cx-", dir="/tmp")
+        self.sock = f"{self.dir}/s"
         if len(self.sock) > 100:
             raise RuntimeError(f"tmux socket path too long: {self.sock}")
 
@@ -326,7 +328,7 @@ class Terminal:
 
     def __exit__(self, *_):
         self.tmux("kill-server")
-        Path(self.sock).unlink(missing_ok=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def wait(self, secs):
         time.sleep(secs)
