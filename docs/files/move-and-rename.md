@@ -135,6 +135,23 @@ Something of that name is already in the target folder. Coxswain never writes ov
 dialog *Could not move …* lists it under *Details* (`/home/me/b/report.pdf exists`). Rename one
 of them first, or move the other one out of the way.
 
+#### What if another program makes a file of that name meanwhile?
+
+That file stays, and the move or rename is refused as *exists*; your file keeps its old name and
+place. The system does it in one step, on these:
+
+| System | In one step |
+|---|---|
+| FreeBSD 15.1 and later, Linux, Android 11 and later, macOS | Yes, but on a disk that has no rename that refuses to replace (some network disks) |
+| FreeBSD before 15.1, the other BSDs, illumos, Android before 11 | No |
+| Windows | Yes |
+
+Where it cannot, Coxswain looks right before it renames, and a file or an empty folder made in the
+instant between the two would be replaced. The same rule holds for
+[Batch rename](batch-rename.md#what-if-something-fails-half-way) and for **Ctrl+Z** of either; a
+[copy](copy.md#what-if-another-program-makes-a-file-of-that-name-while-the-copy-runs) is safer
+there, as it has another way for files.
+
 #### Can I move a folder into itself?
 
 No. Coxswain refuses it with *A folder cannot be moved into itself*, also when one of the two

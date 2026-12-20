@@ -1685,6 +1685,11 @@ pub struct SearchConfig {
     /// Where the built-in model runs: "auto" (Apple's GPU through Metal on a Mac that has one,
     /// the CPU elsewhere) or "cpu".
     pub meaning_device: String,
+    /// Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the
+    /// address of your organisation's Hugging Face mirror or proxy (Artifactory, Nexus). Empty: the
+    /// `HF_ENDPOINT` variable, else huggingface.co. Every file is checked against its SHA-256
+    /// whatever the source.
+    pub model_mirror: String,
     /// Ask: the chat model that answers questions from the closest passages, on the server
     /// above (Ollama on this machine when the vectors are the built-in model's), e.g.
     /// `qwen3:8b`. Empty: Ask is not set up.
@@ -1771,6 +1776,7 @@ impl Default for SearchConfig {
             meaning_model: String::new(),
             meaning_key_env: String::new(),
             meaning_device: "auto".into(),
+            model_mirror: String::new(),
             ask_model: String::new(),
             ask_code_model: String::new(),
             ask_think: false,
@@ -1894,6 +1900,9 @@ pub struct Config {
     /// (a notice says so once).
     #[serde(skip)]
     pub gui_theme_unset: bool,
+    /// config.toml does not say `glyphs`: the terminal app has not been told it is a Nerd Font's.
+    #[serde(skip)]
+    pub glyphs_unset: bool,
 }
 
 /// A setting in config.toml that could not be used: its line (from 1) and what is wrong with
@@ -2045,6 +2054,7 @@ impl Default for Config {
             unknown_actions: vec![],
             refused: vec![],
             gui_theme_unset: false,
+            glyphs_unset: false,
         };
         c.fill_defaults();
         c
@@ -2238,7 +2248,7 @@ impl Config {
         match Config::path().map(std::fs::read_to_string) {
             Some(Ok(text)) => Ok(Config::lenient(&text)),
             Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("config: {e}")),
-            _ => Ok(Config::default()),
+            _ => Ok(Config { glyphs_unset: true, ..Config::default() }),
         }
     }
 
@@ -2392,6 +2402,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let mut c: Config = toml::from_str(text).map_err(|e| format!("config: {e}"))?;
         if let Ok(doc) = text.parse::<toml::Table>() {
+            c.glyphs_unset = !doc.contains_key("glyphs");
             c.gui_theme_unset = doc.get("gui").and_then(toml::Value::as_table).is_none_or(|g| !g.contains_key("theme"));
         }
         if let Ok(doc) = text.parse::<toml::Table>()
@@ -2737,6 +2748,7 @@ mod tests {
         assert!(Config::parse("[keys]\nquit = [\"Hyper+Q\"]").is_err());
         // The desktop app's default theme is Nord; a theme named in `[gui]` (Cyber too) is kept.
         let c = Config::parse("theme = \"nc\"\n").unwrap();
+        assert!(Config::parse("").unwrap().glyphs_unset && !Config::parse("glyphs = \"nerd\"").unwrap().glyphs_unset);
         assert!(c.gui_theme_unset && c.gui.theme == "nord" && !Config::default().gui_theme_unset);
         let c = Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap();
         assert!(!c.gui_theme_unset && c.gui.theme == "cyber");

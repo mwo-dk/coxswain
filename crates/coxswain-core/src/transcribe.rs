@@ -503,7 +503,7 @@ pub fn plan_text(cfg: &Config, s: &Survey, measured: Option<f64>) -> String {
     parts.push(t!("whisper.plan_background"));
     let m = chosen(cfg);
     if !m.installed() {
-        parts.push(t!("whisper.plan_model", "model" => m.name, "size" => crate::settings::human(m.size())));
+        parts.push(t!("whisper.plan_model", "host" => crate::meaning::hub_host_of(&cfg.search), "model" => m.name, "size" => crate::settings::human(m.size())));
     }
     if let Ok(Engine::Container { path, image, .. }) = engine(cfg)
         && crate::tools::image_size(&path, &image).is_none()
@@ -548,6 +548,9 @@ pub struct Status {
     /// The image could not be pulled: why, and when it is tried again (`images::pulls`).
     #[serde(default)]
     pub pull: Option<crate::images::pulls::State>,
+    /// The host the model is downloaded from, while files wait for it.
+    #[serde(default)]
+    pub from: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -585,6 +588,16 @@ static STATE: Mutex<State> = Mutex::new(State::Idle);
 static CURRENT: Mutex<Option<(PathBuf, u8)>> = Mutex::new(None);
 static DOWNLOAD: std::sync::LazyLock<Arc<Progress>> = std::sync::LazyLock::new(Default::default);
 
+/// The address a download under way comes from.
+static FROM: Mutex<String> = Mutex::new(String::new());
+
+/// The address the model is downloaded from: the mirror of the settings as they are now, else
+/// the `HF_ENDPOINT` of the app that asked last, whose question named it. The helper's own
+/// variable counts only when no app said: started by the system, it has none of the shell's.
+fn hub(store: &Store, mirror: &str) -> String {
+    crate::meaning::hub_of(mirror, store.model_endpoint().or_else(crate::meaning::env_endpoint).as_deref())
+}
+
 /// Pause or go on: the part under way is stopped at once and done again on going on.
 pub fn pause(on: bool) {
     PAUSED.store(on, Ordering::Relaxed);
@@ -602,7 +615,13 @@ pub fn status(store: &Store) -> Option<Status> {
     if PAUSED.load(Ordering::Relaxed) && waiting > 0 {
         state = State::Paused;
     }
+    let from = match state {
+        State::Downloading(..) => FROM.lock().unwrap().clone(),
+        _ if waiting > 0 && !chosen(cfg).installed() => hub(store, &Config::load_search().model_mirror),
+        _ => String::new(),
+    };
     Some(Status {
+        from: crate::meaning::hub_shown(&from).to_string(),
         waiting,
         done,
         failed,
@@ -644,7 +663,7 @@ pub fn work(store: Arc<Store>, cfg: Config, stop: Arc<AtomicBool>) {
             continue;
         }
         if ready.is_none() {
-            match prepare(&cfg, &stop) {
+            match prepare(&store, &cfg, &stop) {
                 Ok(r) => ready = Some(r),
                 Err(why) => {
                     set(State::Off(why));
@@ -666,10 +685,12 @@ pub fn work(store: Arc<Store>, cfg: Config, stop: Arc<AtomicBool>) {
 }
 
 /// The model downloaded and the image pulled, as turning transcribing on asked for.
-fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String> {
+fn prepare(store: &Store, cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String> {
     let engine = engine(cfg)?;
     let m = chosen(cfg);
     if !m.installed() {
+        let hub = hub(store, &Config::load_search().model_mirror);
+        FROM.lock().unwrap().clone_from(&hub);
         set(State::Downloading(0, m.size()));
         let p = DOWNLOAD.clone();
         let (p2, done) = (p.clone(), Arc::new(AtomicBool::new(false)));
@@ -680,7 +701,7 @@ fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String>
                 std::thread::sleep(Duration::from_millis(500));
             }
         });
-        let r = crate::meaning::fetch(&folder().ok_or("no cache folder")?, std::slice::from_ref(&m.file), &p);
+        let r = crate::meaning::fetch_from(&hub, &folder().ok_or("no cache folder")?, std::slice::from_ref(&m.file), &p);
         done.store(true, Ordering::Relaxed);
         r.map_err(|e| e.to_string())?;
         if stop.load(Ordering::Relaxed) {
@@ -837,6 +858,41 @@ mod tests {
         assert_eq!(pick(0.05), "base", "a processor half as quick");
         assert_eq!(pick(0.3), "tiny", "a slow one");
         assert!(CPU * 0.05 * MODELS[3].cost > SLOW, "turbo is slow on a processor");
+    }
+
+    #[test]
+    fn the_question_names_where_the_model_comes_from() {
+        crate::i18n::set_language("en-GB");
+        let mut cfg = Config::default();
+        // Not on any machine that runs the tests.
+        cfg.search.whisper_model = "large-v3-turbo".into();
+        if chosen(&cfg).installed() {
+            return;
+        }
+        cfg.search.model_mirror = "https://user:secret@mirror.example/hf".into();
+        let text = plan_text(&cfg, &Survey::default(), None);
+        assert!(text.contains("mirror.example") && !text.contains("Hugging") && !text.contains("secret"), "{text}");
+    }
+
+    /// The helper downloads from where the app's question said: the settings' mirror, else the
+    /// `HF_ENDPOINT` the app handed it, not its own.
+    #[test]
+    fn the_helper_takes_the_address_the_app_named() {
+        let d = std::env::temp_dir().join(format!("coxswain-endpoint-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.set_model_endpoint("https://proxy.example/hf/").unwrap();
+        assert_eq!(hub(&store, ""), "https://proxy.example/hf");
+        assert_eq!(hub(&store, "https://mirror.example"), "https://mirror.example");
+        drop(store);
+        // A helper started again, by the system, still knows it.
+        let store = Store::open(&d.join("search.db")).unwrap();
+        assert_eq!(hub(&store, ""), "https://proxy.example/hf");
+        // Asked again by an app without the variable: its question named the Hub.
+        store.set_model_endpoint("").unwrap();
+        assert_eq!(hub(&store, ""), crate::meaning::HUB);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

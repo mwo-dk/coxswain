@@ -185,4 +185,4 @@ case ":$PATH:" in
      info "  echo 'export PATH=\"$PREFIX/bin:\$PATH\"' >> ~/.bashrc" ;;
 esac
 info "Terminal app: coxswain (or cox)        Desktop app: coxswain-gui (or Coxswain in your app menu)"
-info "Git glyphs look best with a Nerd Font: https://www.nerdfonts.com"
+info "In the terminal app, file icons and git glyphs need a Nerd Font: https://www.nerdfonts.com"
