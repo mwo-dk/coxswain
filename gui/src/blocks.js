@@ -25,6 +25,10 @@ export function chunksFor(first, last, count, asked) {
  *  many lines; a longer one is drawn as rows like any text, each row cut at the edge. */
 export const WRAP_MOST = 2000;
 
+/** The tab last chosen in tabs with these labels (joined by U+0001), for this run of the app:
+ *  the next file's tabs open there (Block.svelte). */
+export const chosenTabs = new Map();
+
 /** Fetched parts of one large block at one revision: items by index, the chunks asked (start
  *  to end), marks, a tree's children and open nodes, a pager's pages, a blob's URL. */
 export function store() {
@@ -283,6 +287,18 @@ export function treeList(rootCount, open, kids) {
 export function pickStart(other, previewed) {
   return other && !other.is_dir && other.path !== previewed ? other.path : "";
 }
+
+/** A queue that runs what it is given one after another: each call's work starts once the
+ *  one before has ended, failed or not. A session's events go through one, so their answers come
+ *  back in the order they were sent (#1454). */
+export function serial() {
+  let last = Promise.resolve();
+  return (work) => (last = last.then(work, work));
+}
+
+/** The first link on a text line (`{ t, l }` spans): Enter on the line follows it, as in the
+ *  terminal app; undefined when it has none. */
+export const lineLink = (line) => (Array.isArray(line) ? line.find((s) => s.l !== undefined)?.l : undefined);
 
 /** The row of a tree's node by its parent (null: a root) and index, in `treeList`'s list; -1
  *  while a branch above it is closed (#1358). */

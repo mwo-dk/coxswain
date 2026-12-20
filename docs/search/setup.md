@@ -150,7 +150,7 @@ app all steps are on one page; the terminal app asks them in order.
    words a second (too slow to recommend; a model server answers more quickly)*, from a short
    probe the first time ([the estimate](ask-builtin.md#the-estimate-for-this-processor)).
    **Download Qwen3 1.7B (1.0 GB) and use it** downloads it (*Downloading: 31 %*, an error in red
-   naming huggingface.co when it fails), makes it Ask's and asks the test question; once it is
+   naming huggingface.co, or your model mirror's host, when it fails), makes it Ask's and asks the test question; once it is
    there the button reads **Use and ask a test question**. In the terminal app the built-in
    models are the first numbers of the list, each with its estimate below it, and the last is
    *Skip Ask for now*; each of the server's models says where it runs, *qwen3:8b (On Ollama at

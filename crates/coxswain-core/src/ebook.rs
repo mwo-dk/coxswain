@@ -31,7 +31,7 @@ use crate::t;
 pub const TOOL: &str = "calibre";
 /// LinuxServer.io's calibre image, pinned to the calibre release tested here (9.16.0, the
 /// index of its amd64 and arm64 images).
-pub const IMAGE: &str = "docker.io/linuxserver/calibre:9.16.0@sha256:48c8a5ba2a20c303012b1d4b2815a2b99b362a634a571fbec101b85bfa203ba3";
+pub const IMAGE: &str = "docker.io/linuxserver/calibre:9.16.0@sha256:2b931709295ca59808520428b05e0a2aec8695268e96f8baf76359da0e9c0f5c";
 /// The endings calibre reads here.
 pub const FORMATS: &[&str] = &["mobi", "azw", "azw3", "fb2", "lit", "pdb"];
 /// What *Convert e-book* makes.
@@ -584,9 +584,7 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
 
 /// The image was used: what *Remove images not used for 90 days* goes by.
 fn used(image: &str) {
-    let mut st = crate::state::AppState::load();
-    crate::images::used(&mut st, image, crate::fs::now());
-    let _ = st.save();
+    let _ = crate::state::AppState::edit(|st| crate::images::used(st, image, crate::fs::now()));
 }
 
 /// `used`, once a day at most.

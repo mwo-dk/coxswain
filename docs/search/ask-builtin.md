@@ -73,8 +73,10 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
 
 - **While it downloads**: Settings shows *Downloading the model: 312 MB of 1.0 GB* with a bar and
   **Cancel**; the guide shows *Downloading: 31 %*. A download that fails says why in red, for
-  example *huggingface.co: …* with the cause (no network, a proxy that blocks huggingface.co, a
-  full disk); press the button again to try again. Files already done are kept.
+  example *Could not download from huggingface.co: …* with the cause (no network, a proxy that blocks
+  huggingface.co) and, for a blocked network, where to set a [model
+  mirror](models.md#where-models-come-from); press the button again to try again. Files already done
+  are kept.
 - **In Find**: *Qwen3 1.7B, built in answers from the passages of your files closest to the
   question, citing them as [1], [2]. Nothing is kept.* Until the first word: *Waiting for Qwen3
   1.7B, built in to answer: a model that is not loaded yet takes a while…*
@@ -82,7 +84,7 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
   *Qwen3 1.7B is not downloaded yet: download it in Settings under Ask, or in Set up…*
 - **Settings → Finding files**: the *Ask* line of the status reads *Qwen3 1.7B, built in*, with
   **Try it**. Under *Privacy and updates*, *The built-in chat model, downloaded once* →
-  *huggingface.co* is listed until it is downloaded.
+  *huggingface.co*, or your model mirror's host, is listed until it is downloaded.
 - **When it is slow here**: a red line in *Settings → Finding files* (on the *Ask* line of the
   status) and under *Ask*, and a row under Find's Ask row ([below](#when-it-is-a-poor-choice-here)).
 - **The guide, step 5**: *The built-in chat model runs on the GPU (Metal) when it can* on a Mac,
@@ -272,7 +274,7 @@ The models are kept next to the embedding model, in the cache folder's `models` 
 
 #### Is anything sent anywhere?
 
-Only the download, once, from huggingface.co, when you press the button or answer **y**. The
+Only the download, once, from huggingface.co or your model mirror, when you press the button or answer **y**. The
 questions and the passages stay on this machine. See [Privacy](../reference/privacy.md).
 
 #### Which one should I take?

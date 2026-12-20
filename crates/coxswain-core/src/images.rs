@@ -954,7 +954,7 @@ pub fn check(
 
 /// `check` on what the runtime `rt` has: the digest lookups are the only network use.
 pub fn check_now(cfg: &PreviewConfig, st: &AppState, rt: &Path) -> (BTreeMap<String, String>, bool) {
-    let pins: Vec<(String, String)> = superseded(cfg, st).into_iter().filter(|(old, _)| crate::tools::image_size(rt, old).is_some()).collect();
+    let pins: Vec<(String, String)> = superseded(cfg, st).into_iter().filter(|(old, new)| leaves(rt, old, new)).collect();
     check(&pulled(cfg, rt), &pins, |i| local_digests(rt, i), remote_digest)
 }
 
@@ -982,10 +982,7 @@ pub fn watch_in_terminal() {
             let st = AppState::load();
             if let Some(found) = ask_round(&cfg.preview, &st, now) {
                 // Read again: the desktop app shares the file, and the look took a while.
-                let mut again = AppState::load();
-                if keep_found(&mut again, st.images_checked, found, now) {
-                    let _ = again.save();
-                }
+                let _ = AppState::edit_if(|again| ((), keep_found(again, st.images_checked, found, now)));
             }
         }
     });
@@ -1075,6 +1072,16 @@ pub fn pulled(cfg: &PreviewConfig, rt: &Path) -> Vec<String> {
 /// the `[preview.images]` key it was for). `superseded` replaces them, and Disk use lists them.
 pub const FORMER: &[(&str, &str)] = &[("docker.io/dstmodders/imagemagick:latest", "imagemagick")];
 
+/// Pins Coxswain shipped as a default and has since moved, pulled in Settings perhaps and never
+/// run, so `images_used` does not name them: (the old pin, the `[preview.images]` key). Only
+/// digest pins are listed: a copy pulled by a bare tag alone is not looked for, as it may be the
+/// user's own pull. A copy of a pin carries the pin's own `name:tag` (Coxswain's name for it);
+/// that name goes with it, and any other name the user gave it keeps the copy whole (`dropped_by`).
+pub const EARLIER: &[(&str, &str)] = &[
+    ("docker.io/linuxserver/calibre:9.16.0@sha256:48c8a5ba2a20c303012b1d4b2815a2b99b362a634a571fbec101b85bfa203ba3", "calibre"),
+    ("docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4", "tika"),
+];
+
 /// The `[preview.images]` key `image` was once the default for, under any tag or digest.
 pub fn former(image: &str) -> Option<&'static str> {
     let name = |i: &str| {
@@ -1096,7 +1103,7 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
     let set: Vec<&String> = cfg.images.values().filter(|i| !i.is_empty() && defaults.values().any(|d| d == *i)).collect();
     let all: Vec<&String> = cfg.images.values().collect();
     let mut olds: Vec<&str> = st.images_used.keys().map(String::as_str).collect();
-    olds.extend(FORMER.iter().map(|(old, _)| *old).filter(|old| !st.images_used.contains_key(*old)));
+    olds.extend(FORMER.iter().chain(EARLIER).map(|(old, _)| *old).filter(|old| !st.images_used.contains_key(*old)));
     olds.into_iter()
         .filter(|old| !all.iter().any(|i| i.as_str() == *old))
         .filter_map(|old| {
@@ -1109,14 +1116,16 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Move each pin of `pairs` (`superseded`): when the runtime has the old copy, the new pin is
-/// pulled and the old copy removed (`drop_old`). The old images done with are returned, to be
-/// forgotten: those removed, and those the runtime no longer has. A pull that fails keeps the
-/// old copy for the next round.
+/// Move each pin of `pairs` (`superseded`): when the runtime has the old copy and it can go
+/// (`leaves`), the new pin is pulled and the old copy removed (`drop_old`). The old images done
+/// with are returned, to be forgotten: those removed, those the runtime no longer has, and
+/// those that stay for good (another name points at them, or they are the new pin's own copy):
+/// nothing is pulled for those. A pull that fails keeps the old copy for the next round, and so
+/// does a copy whose names cannot be read now (`unreadable`).
 pub fn move_pins(rt: &Path, pairs: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
     pairs
         .iter()
-        .filter(|(old, new)| crate::tools::image_size(rt, old).is_none() || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok()))
+        .filter(|(old, new)| !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
         .map(|(old, _)| old.clone())
         .collect()
 }
@@ -1213,31 +1222,62 @@ pub fn update(
 /// the same copy (only the digest moved), which removing `old` could take with it.
 fn drop_pin(rt: &Path, old: &str, new: &str) -> Result<(), String> {
     match replaced(id(rt, old), id(rt, new)) {
-        Some(_) => drop_old(rt, old, old),
+        Some(_) => drop_old(rt, old, old).map(|_| ()),
         None => Ok(()),
     }
 }
 
-/// Remove the old copy `what` (an id or a pin's name) that `ours`, the name Coxswain pulled it
-/// as, no longer needs, looking at its names as they are now, after the pull: with none left
-/// it goes by its id; with only `ours` it goes by that name; any other name (one the user
-/// gave it) keeps it whole. Never forced, so a copy a container uses stays too.
-fn drop_old(rt: &Path, what: &str, ours: &str) -> Result<(), String> {
+/// The copy of the older pin `old` is there, is not the copy of `new` (only the digest moved),
+/// and `drop_old` would remove it: no other name of the user's points at it. Only then is it
+/// offered to clear, or counted as waiting for an update. The cheap look first: a machine
+/// without the image pays one call.
+pub fn leaves(rt: &Path, old: &str, new: &str) -> bool {
+    crate::tools::image_size(rt, old).is_some()
+        && id(rt, old) != id(rt, new)
+        && repo_tags(rt, old).is_ok_and(|tags| dropped_by(&tags, old) != Dropped::Kept)
+}
+
+/// The runtime has the copy of `old` but will not say its names: whether it can go is not known,
+/// so it is looked at again next round, not forgotten.
+fn unreadable(rt: &Path, old: &str) -> bool {
+    crate::tools::image_size(rt, old).is_some() && repo_tags(rt, old).is_err()
+}
+
+/// Clear the copy of the older pin `old` as the automatic path does (`drop_old`): the bytes
+/// that freed (`remove_freeing`'s), or the reason it stays (another name points at it).
+pub fn clear_older(rt: &Path, old: &str) -> Result<Option<u64>, String> {
+    let before = storage(rt);
+    if !drop_old(rt, old, old)? {
+        return Err(crate::t!("disk.image.older_kept"));
+    }
+    Ok(before.zip(storage(rt)).map(|(b, a)| b.saturating_sub(a)))
+}
+
+/// The names (`RepoTags`) of the copy `what` (a name or an id).
+fn repo_tags(rt: &Path, what: &str) -> Result<Vec<String>, String> {
     let out = crate::tools::command(rt)
         .args(["image", "inspect", "--format", "{{json .RepoTags}}", what])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
     let said = String::from_utf8_lossy(&out.stdout);
-    let tags: Vec<String> = match serde_json::from_str::<Option<Vec<String>>>(said.trim()) {
-        Ok(t) if out.status.success() => t.unwrap_or_default(),
-        _ => return Err(format!("{what}: its names could not be read")),
-    };
-    match dropped_by(&tags, ours) {
-        Dropped::Kept => Ok(()),
-        Dropped::Id => remove(rt, what),
-        Dropped::Names(names) => names.iter().try_for_each(|t| remove(rt, t)),
+    match serde_json::from_str::<Option<Vec<String>>>(said.trim()) {
+        Ok(t) if out.status.success() => Ok(t.unwrap_or_default()),
+        _ => Err(format!("{what}: its names could not be read")),
     }
+}
+
+/// Remove the old copy `what` (an id or a pin's name) that `ours`, the name Coxswain pulled it
+/// as, no longer needs, looking at its names as they are now, after the pull: with none left
+/// it goes by its id; with only `ours` it goes by that name; any other name (one the user
+/// gave it) keeps it whole. Never forced, so a copy a container uses stays too. Whether it went.
+fn drop_old(rt: &Path, what: &str, ours: &str) -> Result<bool, String> {
+    match dropped_by(&repo_tags(rt, what)?, ours) {
+        Dropped::Kept => return Ok(false),
+        Dropped::Id => remove(rt, what)?,
+        Dropped::Names(names) => names.iter().try_for_each(|t| remove(rt, t))?,
+    }
+    Ok(true)
 }
 
 #[derive(Debug, PartialEq)]
@@ -1720,10 +1760,14 @@ def456 coxswain-media-20-500-1 exited
         let mut got = superseded(&cfg, &st);
         got.sort();
         let magick = cfg.images["imagemagick"].clone();
+        // The earlier pins (`EARLIER`) are always looked for too, like a former default.
+        let mut want: Vec<(String, String)> = EARLIER.iter().map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
+        want.extend([("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)]);
+        want.sort();
         assert_eq!(
             got,
-            [("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)],
-            "another tag, the one in use, the user's own and a default the user replaced stay; a former default is always looked for"
+            want,
+            "another tag, the one in use, the user's own and a default the user replaced stay; a former default and an earlier pin are always looked for"
         );
         // The former ImageMagick default, under another tag too, makes way for today's; not
         // when ImageMagick is set to an image of the user's own, nor when it is set to it.

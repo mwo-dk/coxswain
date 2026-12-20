@@ -16,9 +16,14 @@ pub(super) struct Line {
     pub(super) board: bragd_boards::Game,
 }
 
-fn board(fen: &str) -> bragd_boards::Game {
+/// The board of a position of your line, turned as the game's is (Flip).
+fn board(fen: &str, flipped: bool) -> bragd_boards::Game {
     let text = format!("[Game \"Chinese Chess\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n*\n");
-    bragd_boards::Game::open(Format::Xiangqi, text.as_bytes())
+    let mut g = bragd_boards::Game::open(Format::Xiangqi, text.as_bytes());
+    if flipped {
+        g.apply(bragd_boards::Event::Flip);
+    }
+    g
 }
 
 impl Games {
@@ -66,7 +71,7 @@ impl Games {
                 return self.board(e);
             }
         }
-        let b = board(&m.fen);
+        let b = board(&m.fen, self.flipped);
         match &mut self.xline {
             Some(l) => {
                 l.moves.truncate(l.at);
@@ -90,7 +95,7 @@ impl Games {
         }
         l.at = to;
         if to > 0 {
-            l.board = board(&l.moves[to - 1].fen);
+            l.board = board(&l.moves[to - 1].fen, self.flipped);
         }
         self.line_moved();
         Next::View
@@ -109,7 +114,7 @@ mod tests {
     #[test]
     fn a_board_from_a_xiangqi_fen() {
         let fen = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 1 1";
-        let b = board(fen);
+        let b = board(fen, false);
         let v = b.view();
         assert_eq!((v.columns, v.rows), (9, 10));
         // The cannon moved to the centre file: e, third row from the bottom.

@@ -34,9 +34,11 @@
     invoke("preview_open", { path, kind: kindNow, ...size, state: at, beside }).then(
       (o) => {
         if (gone) return o.id && invoke("preview_close", { id: o.id });
-        if (o.arm !== "legacy") opened = { path, kind: kindNow, ...o };
-        else if (kindNow === "chess") error = t("chess.not_chess");
-        else ui.modal = null;
+        // Games that turned out to be none (their text, not a board): said, and the window stays empty.
+        if (o.text && kindNow === "chess") {
+          invoke("preview_close", { id: o.id });
+          error = t("chess.not_chess");
+        } else opened = { path, kind: kindNow, ...o };
       },
       (e) => !gone && (error = String(e)),
     );

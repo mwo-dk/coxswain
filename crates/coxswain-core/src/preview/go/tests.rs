@@ -206,3 +206,16 @@ fn another_game_of_the_same_length_has_its_own_labels() {
     assert!(matches!(g.event(Event::Pick(BOARD, Target::Cell(9, 0))).unwrap(), Next::Same));
     assert!(matches!(g.event(Event::Step(BOARD, Step::Aside(i64::MAX))).unwrap(), Next::Same));
 }
+
+/// #1461: a Find hit whose game is not found takes "Looking…" and Stop away at once.
+#[test]
+fn a_hit_not_found_ends_the_looking() {
+    let (_d, p) = Dir::new("two.sgf", TWO);
+    let mut g = open(&p, None);
+    let (tx, rx) = std::sync::mpsc::channel();
+    g.waiting = Some(Waiting::Hit(rx, Default::default()));
+    assert!(with_view(&g, |a| a.head.busy));
+    tx.send(None).unwrap();
+    assert_eq!(g.event(Event::Tick).unwrap(), Next::View);
+    assert!(g.waiting.is_none() && !with_view(&g, |a| a.head.busy));
+}

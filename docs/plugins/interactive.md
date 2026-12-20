@@ -287,7 +287,7 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 | Event | When |
 |---|---|
 | `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
-| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
+| `point(block, target)` | A tree's, table's or text's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor, a log's place kept over a filter |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -301,8 +301,8 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
-line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+older BOM to compare with, which comes as `picked` with a new file number: the terminal app asks for its
+path on a line, the desktop app does not give a plugin one yet); `show` (a file or folder the panel
 shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
 an event: it only fetches.
 

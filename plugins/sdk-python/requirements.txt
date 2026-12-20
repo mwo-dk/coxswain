@@ -1,0 +1,9 @@
+# componentize-py, the one tool a Python plugin is built with (no dependencies of its own), pinned
+# with the hashes of its release files: componentize-py.sh installs it into a virtual environment.
+componentize-py==0.26.0 \
+    --hash=sha256:6465b9155d879dde3e90411e7350d0c0c7b83175aa16a143056463c45b619b7b \
+    --hash=sha256:d9d886c6c54328bf0d75ac9bcaa0f03fd99e14e709f30e56ccec61192524df50 \
+    --hash=sha256:17e7cf34a3b8f0e557879f29b972f46e2d8a2106c44ff2f8ddb6a11798612c2a \
+    --hash=sha256:2716383b602e7300a12f778707d84a2802e48c002f9e6350c12dfb48a7713523 \
+    --hash=sha256:d08c9d84d67288527e424f37e5c2df3a4e2c85d1efbc334b12cf2e794deebfb2 \
+    --hash=sha256:ae70fd72d28987d8da3c9063c7efdc443d48d9c657271d0dfda3f8bd2adb97f1

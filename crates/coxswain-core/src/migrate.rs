@@ -305,10 +305,8 @@ pub fn on_start() -> Result<(), String> {
     crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| {
         crate::t!("notice.migrate_failed", "path" => path.display(), "why" => e, "changes" => said.join(", "))
     })?;
-    let mut st = crate::state::AppState::load();
     // The last rewrite only: an earlier one's notice was shown then.
-    st.migrated = said;
-    st.save().map_err(|e| e.to_string())
+    crate::state::AppState::edit(|st| st.migrated = said).1.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

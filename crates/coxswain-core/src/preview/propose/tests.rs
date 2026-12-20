@@ -1,6 +1,11 @@
 use super::*;
 use std::path::PathBuf;
 
+/// As `stage`, never stopped.
+fn stage(seen: &Seen, p: &Proposal, fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+    super::stage(seen, p, &AtomicBool::new(false), fetch)
+}
+
 /// A folder for one test; `home`: on the disk of the build's `target` (another disk than the
 /// temporary folder where it is a RAM disk), else in the temporary folder.
 struct Dir(PathBuf);
@@ -166,6 +171,65 @@ fn a_file_changed_underneath_is_not_saved_over() {
     assert_eq!(read(&p), b"abc");
 }
 
+/// Another program writes the file while Save or its Undo is at work, also just before the copy for
+/// Undo is made (which then has the new content, not the one the change was made from).
+#[test]
+fn a_write_made_during_save_or_its_undo_is_not_lost() {
+    let d = Dir::new("lost-write", false);
+    let theirs = |step: &'static str, p: &Path, text: &'static str| {
+        let p = p.to_path_buf();
+        pinned::MEANWHILE.set(Some((step, Box::new(move || pinned::written_in_place(&p, text)))));
+    };
+    for step in ["kept", "rename"] {
+        for text in ["ABC", "theirs, longer"] {
+            let (p, seen) = file(&d, "a.txt", b"abc");
+            let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+            let kept = s.dir.clone();
+            theirs(step, &p, text);
+            assert_eq!(s.save().unwrap_err(), t!("propose.changed"), "{step}");
+            assert_eq!((read(&p), d.names()), (text.into(), vec!["a.txt".to_string()]), "{step}");
+            assert!(!kept.exists());
+        }
+    }
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap().save().unwrap();
+    theirs("rename", &p, "XYZ");
+    let u = saved.record.undo(|_| {});
+    assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+    assert_eq!((read(&p), d.names()), (b"XYZ".to_vec(), vec!["a.txt".to_string()]));
+}
+
+/// Left (Esc) at any point: before the copy of file 0 starts, while the bytes come, and once they
+/// all have: nothing is staged, and the folder of its copies goes.
+#[test]
+fn a_staging_left_part_way_leaves_nothing_behind() {
+    let d = Dir::new("left", false);
+    // A size no other test's copy has, to know this one's by.
+    let text = vec![b'l'; 70_001];
+    let (p, seen) = file(&d, "a.txt", &text);
+    let left = || {
+        let held = |e: std::fs::DirEntry| std::fs::metadata(e.path().join("new")).is_ok_and(|m| m.len() >= 70_001 && m.len() < 70_100);
+        std::fs::read_dir(kept_folder().unwrap()).unwrap().flatten().any(held)
+    };
+    let change = proposal(Change::Splice(70_001..70_001, 3));
+    for already in [true, false] {
+        let stop = AtomicBool::new(already);
+        let r = super::stage(&seen, &change, &stop, |_, out| {
+            assert!(!already, "nothing is fetched once it is left");
+            out.extend_from_slice(b"new");
+            stop.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert_eq!(r.unwrap_err(), Error::Stopped.to_string());
+        assert!(!left());
+    }
+    let s = stage(&seen, &change, giving(b"new")).unwrap();
+    assert!(left(), "what it looks for is what a staging makes");
+    drop(s);
+    assert!(!left());
+    assert_eq!((read(&p), d.names()), (text, vec!["a.txt".to_string()]));
+}
+
 #[test]
 fn a_stop_between_steps_leaves_the_file_whole_and_nothing_beside_it() {
     let d = Dir::new("crash", false);
@@ -193,6 +257,11 @@ fn a_stop_between_steps_leaves_the_file_whole_and_nothing_beside_it() {
     s.discard();
     assert!(!kept.exists());
     assert_eq!(read(&p), b"one two three");
+    // Left without either (another proposal staged over it, the preview closed): the same.
+    let s = stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap();
+    let kept = s.dir.clone();
+    drop(s);
+    assert!(!kept.exists());
 }
 
 #[test]
@@ -295,6 +364,59 @@ fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
     assert_eq!(read(&p), b"one");
 }
 
+/// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still
+/// staged and saved, and both undone. A file made read-only since, or written with the same
+/// size, is refused at either step; one Save wrote also when its times were put back.
+#[cfg(unix)]
+#[test]
+fn a_ctime_moved_by_itself_after_save_stops_neither_the_next_change_nor_undo() {
+    use crate::replace::tests::ctime_moves;
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("ctime", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let first = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    ctime_moves(&p);
+    let append = |seen: &Seen| stage(seen, &proposal(Change::Append(4)), giving(b"more"));
+    let s = append(first.seen.as_ref().unwrap()).unwrap();
+    ctime_moves(&p);
+    let second = s.save().unwrap();
+    assert_eq!(read(&p), b"twomore");
+    ctime_moves(&p);
+    assert_eq!(second.record.undo(|_| {}).done, 1);
+    ctime_moves(&p);
+    assert_eq!(first.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"one");
+
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    ctime_moves(&p);
+    // A file Save did not write: only FreeBSD's UFS moves a ctime by itself.
+    let staged = append(&seen);
+    assert_eq!(staged.is_ok(), cfg!(target_os = "freebsd") && crate::zfs::dataset_of(&p).is_none());
+    if let Ok(s) = staged {
+        s.discard();
+    }
+    let written = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap().seen.unwrap();
+    let modified = std::fs::metadata(&p).unwrap().modified().unwrap();
+    std::fs::write(&p, b"2wo").unwrap();
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(modified).unwrap();
+    ctime_moves(&p);
+    assert!(append(&written).is_err());
+    let seen = Seen::of(&Files::path(&p)).unwrap();
+    let s = append(&seen).unwrap();
+    std::fs::write(&p, b"1ne").unwrap();
+    // Its time of last write another, however coarse the clock.
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    assert!(s.save().is_err());
+    assert!(append(&seen).is_err());
+    assert_eq!(read(&p), b"1ne");
+}
+
 #[test]
 fn a_file_written_over_right_after_save_is_not_taken_as_the_sessions() {
     let d = Dir::new("after", false);
@@ -329,7 +451,12 @@ fn the_copy_is_kept_on_disk_in_a_folder_of_its_own_and_an_ended_runs_is_swept() 
         std::fs::write(left.join("new"), b"x").unwrap();
         std::fs::File::open(&left).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
         stage(&seen, &proposal(Change::Whole(1)), giving(b"x")).unwrap().discard();
-        assert!(!left.exists());
+        // Another test's sweep may be the one removing it, and still at it.
+        let start = std::time::Instant::now();
+        while left.exists() {
+            assert!(start.elapsed() < crate::test_limit(std::time::Duration::from_secs(10)), "never swept");
+            std::thread::yield_now();
+        }
     }
 }
 

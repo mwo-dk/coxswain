@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use memchr::memmem;
@@ -163,7 +164,7 @@ static QUIET: std::sync::Once = std::sync::Once::new();
 
 fn read(bytes: Vec<u8>, until: Instant, f: &mut dyn FnMut(&str) -> bool) -> Option<()> {
     new_sentinel();
-    let mut book = Book::open(bytes, until)?;
+    let mut book = Book::open(Cow::Owned(bytes), until)?;
     let mut given = 0;
     for page in 0..book.pages.len() {
         if !book.page(page, &mut given, until, f) {
@@ -188,11 +189,19 @@ struct Book {
 
 impl Book {
     /// The document of `bytes`, its pages listed. `None`: no document to be loaded from it.
-    fn open(mut bytes: Vec<u8>, until: Instant) -> Option<Book> {
+    /// Borrowed bytes are copied only when they must change (an encrypted file, a table made
+    /// anew), so a preview that draws the pages too holds the file once (#1451).
+    fn open(mut bytes: Cow<'_, [u8]>, until: Instant) -> Option<Book> {
         // Whatever stands before the header, a mail gateway's line or a byte order mark, is no
         // part of the file: the places its tables point at are counted from the header.
-        if let Some(at) = memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-") {
-            bytes.drain(..at);
+        if let Some(at) = memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-").filter(|&at| at > 0) {
+            bytes = match bytes {
+                Cow::Borrowed(b) => Cow::Borrowed(&b[at..]),
+                Cow::Owned(mut v) => {
+                    v.drain(..at);
+                    Cow::Owned(v)
+                }
+            };
         }
         let most = MAX_THINGS + bytes.len() as u64 / 4;
         if heavy(&bytes, most) {
@@ -205,7 +214,7 @@ impl Book {
             .as_ref()
             .is_none_or(|doc| doc.page_iter().next().is_none())
         {
-            bytes = rebuilt(&bytes)?;
+            bytes = Cow::Owned(rebuilt(&bytes)?);
             doc = loaded(&mut bytes, most, until);
         }
         let mut doc = doc?;
@@ -303,10 +312,62 @@ impl Book {
 /// this.
 pub struct Paged {
     pages: usize,
-    ask: std::sync::mpsc::Sender<(usize, std::sync::mpsc::SyncSender<String>)>,
+    ask: std::sync::mpsc::Sender<(usize, std::sync::mpsc::SyncSender<String>, Turn)>,
     /// A page was not read within `wait`: the reader is still on it, and no more are asked for.
     stuck: Cell<bool>,
     wait: Duration,
+}
+
+/// Text readers given up on that still run, in every session: one stuck where no clock is looked
+/// at runs on, holding its document. Past `MOST_STUCK` no PDF is opened for its pages until one
+/// ends, so opening such a file again and again holds no more of them (#1451).
+pub(crate) static STUCK: AtomicUsize = AtomicUsize::new(0);
+const MOST_STUCK: usize = 2;
+
+/// One question to the reader (the document loaded, a page read): pending, answered, or given up
+/// on by its asker. Whichever side comes second settles `STUCK`, so it never leaks.
+#[derive(Clone, Default)]
+struct Turn(std::sync::Arc<AtomicU8>);
+const PENDING: u8 = 0;
+const ANSWERED: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+impl Turn {
+    /// The asker waits no longer: the reader counts as stuck until it is done. False when it was
+    /// done meanwhile.
+    fn give_up(&self) -> bool {
+        // Counted first, so the reader's count down, which may come between, never goes below
+        // nothing.
+        STUCK.fetch_add(1, Ordering::Relaxed);
+        let gave = self.0.compare_exchange(PENDING, GIVEN_UP, Ordering::AcqRel, Ordering::Acquire).is_ok();
+        if !gave {
+            STUCK.fetch_sub(1, Ordering::Relaxed);
+        }
+        gave
+    }
+}
+
+/// The reader is done with a turn when this is dropped, a panic's unwinding too.
+struct Done(Turn);
+
+impl Drop for Done {
+    fn drop(&mut self) {
+        if self.0.0.compare_exchange(PENDING, ANSWERED, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            STUCK.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The reader's answer to `turn` within `wait`; none when it gave none in time (then given up
+/// on) or is gone.
+fn answer<T>(turn: &Turn, from: &std::sync::mpsc::Receiver<T>, wait: Duration) -> Option<T> {
+    match from.recv_timeout(wait) {
+        Ok(a) => Some(a),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) if turn.give_up() => None,
+        // Done meanwhile: its answer was sent first.
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => from.try_recv().ok(),
+        Err(_) => None,
+    }
 }
 
 /// How long a caller waits for the reader: its own clock stops it after `TIME` a document or a
@@ -322,20 +383,27 @@ pub fn light(bytes: &[u8]) -> bool {
 }
 
 impl Paged {
-    /// The pages of the PDF in `bytes`. `None`: not a PDF, or no document to be loaded from it.
-    pub fn open(bytes: Vec<u8>) -> Option<Paged> {
-        Self::open_with(bytes, WAIT, None)
+    /// The pages of the PDF in `bytes`. `None`: not a PDF, or no document to be loaded from it,
+    /// or too many readers are stuck (`STUCK`). The bytes are shared (the preview's pictures
+    /// hold them too) and let go of once the document is loaded.
+    pub fn open(bytes: impl Into<std::sync::Arc<Vec<u8>>>) -> Option<Paged> {
+        Self::open_with(bytes.into(), WAIT, None)
     }
 
     /// `hold`: a test's lock, taken before each answer.
     fn open_with(
-        bytes: Vec<u8>,
+        bytes: std::sync::Arc<Vec<u8>>,
         wait: Duration,
         hold: Option<std::sync::Arc<std::sync::Mutex<()>>>,
     ) -> Option<Paged> {
         memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-")?;
+        if STUCK.load(Ordering::Relaxed) >= MOST_STUCK {
+            return None;
+        }
         quiet();
-        let (ask, asked) = std::sync::mpsc::channel::<(usize, std::sync::mpsc::SyncSender<String>)>();
+        let (ask, asked) = std::sync::mpsc::channel::<(usize, std::sync::mpsc::SyncSender<String>, Turn)>();
+        let turn = Turn::default();
+        let first = Done(turn.clone());
         let (opened, open) = std::sync::mpsc::sync_channel(1);
         #[cfg(test)]
         let clock = super::CLOCK.get();
@@ -346,15 +414,18 @@ impl Paged {
                 #[cfg(test)]
                 super::CLOCK.set(clock);
                 new_sentinel();
-                let book = Book::open(bytes, super::now() + TIME);
+                let book = Book::open(Cow::Borrowed(&bytes), super::now() + TIME);
+                drop(bytes);
                 let sent = {
                     let _held = hold.as_ref().map(|h| h.lock().unwrap_or_else(|e| e.into_inner()));
                     opened.send(book.as_ref().map(|b| b.pages.len()))
                 };
+                drop(first);
                 let Some(mut book) = book.filter(|_| sent.is_ok()) else {
                     return;
                 };
-                for (n, back) in asked {
+                for (n, back, turn) in asked {
+                    let _done = Done(turn);
                     let until = super::now() + TIME;
                     book.calm.until = until;
                     book.calm.mending.until = until;
@@ -368,7 +439,7 @@ impl Paged {
                 }
             })
             .ok()?;
-        let pages = open.recv_timeout(wait).ok()??;
+        let pages = answer(&turn, &open, wait)??;
         Some(Paged {
             pages,
             ask,
@@ -394,15 +465,14 @@ impl Paged {
             return None;
         }
         let (back, text) = std::sync::mpsc::sync_channel(1);
-        self.ask.send((n, back)).ok()?;
-        match text.recv_timeout(self.wait) {
-            Ok(t) => Some(t),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                self.stuck.set(true);
-                None
-            }
-            Err(_) => None,
+        let turn = Turn::default();
+        self.ask.send((n, back, turn.clone())).ok()?;
+        let got = answer(&turn, &text, self.wait);
+        // Given up on: no more pages asked for.
+        if got.is_none() && turn.0.load(Ordering::Acquire) == GIVEN_UP {
+            self.stuck.set(true);
         }
+        got
     }
 }
 
@@ -421,13 +491,13 @@ pub(crate) fn quiet() {
 
 /// The document loaded by lopdf, with its tables looked through first and its objects held
 /// to `most` things, and decrypted when it takes no password.
-fn loaded(bytes: &mut [u8], most: u64, until: Instant) -> Option<Document> {
+fn loaded(bytes: &mut Cow<'_, [u8]>, most: u64, until: Instant) -> Option<Document> {
     // lopdf loads an encrypted file another way, where nothing can be looked at before it is
     // unpacked and no clock is looked at. So it is not to see that the file is encrypted: the
     // word is spelled wrong for it, and the file is decrypted here, once it is loaded.
     let locked = tables(bytes)?;
     if let Some(word) = locked {
-        bytes[word..word + LOCKED.len()].copy_from_slice(LOCKED);
+        bytes.to_mut()[word..word + LOCKED.len()].copy_from_slice(LOCKED);
     }
     LOAD.set(Some(Load {
         room: MAX_ENTRY,
@@ -440,6 +510,7 @@ fn loaded(bytes: &mut [u8], most: u64, until: Instant) -> Option<Document> {
         filter: Some(at_load),
         ..Default::default()
     };
+    let bytes: &[u8] = bytes;
     let mut doc = catch_unwind(|| Document::load_mem_with_options(bytes, options))
         .ok()?
         .ok()?;
@@ -4221,14 +4292,19 @@ mod tests {
         assert_eq!(whole(Instant::now()), None);
     }
 
+    /// The tests that leave a reader stuck for a while, one at a time: together they would pass
+    /// `MOST_STUCK` and refuse the others' documents.
+    static STUCK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn pages_are_read_one_at_a_time_and_a_reader_that_does_not_answer_is_given_up_on() {
+        let _one = STUCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let pages: Vec<Vec<u8>> = (1..=3)
             .map(|n| stream("", format!("BT /F1 12 Tf 72 720 Td (Page {n}) Tj ET").as_bytes()))
             .collect();
         let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
         let mut paged = Paged::open_with(
-            document(FONT, &[], &pages),
+            document(FONT, &[], &pages).into(),
             crate::test_limit(Duration::from_secs(60)),
             Some(hold.clone()),
         )
@@ -4246,6 +4322,35 @@ mod tests {
         drop(held);
         assert_eq!(paged.page(1), None, "a stuck reader is asked for no more pages");
         assert!(Paged::open(b"no PDF at all".to_vec()).is_none());
+        // Its reader counted out before the next test that leaves one stuck.
+        drop(paged);
+        let limit = Instant::now() + crate::test_limit(Duration::from_secs(30));
+        while STUCK.load(Ordering::Relaxed) > 0 && Instant::now() < limit {
+            std::thread::yield_now();
+        }
+    }
+
+    /// A reader given up on while it loads the document counts as stuck until it ends, so a file
+    /// that hangs the reader, opened again and again, holds at most `MOST_STUCK` of them (#1451).
+    #[test]
+    fn a_reader_given_up_on_while_loading_counts_as_stuck_until_it_ends() {
+        let _one = STUCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let pages = [stream("", b"BT /F1 12 Tf 72 720 Td (Page 1) Tj ET")];
+        // Loaded, the reader holds no copy of the file: the caller's is the only one.
+        let bytes = std::sync::Arc::new(document(FONT, &[], &pages));
+        let paged = Paged::open(bytes.clone()).unwrap();
+        assert_eq!((std::sync::Arc::strong_count(&bytes), paged.page(0).as_deref()), (1, Some("Page 1\n")));
+        let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
+        let held = hold.lock().unwrap();
+        let before = STUCK.load(Ordering::Relaxed);
+        assert!(Paged::open_with(document(FONT, &[], &pages).into(), Duration::from_millis(1), Some(hold.clone())).is_none());
+        assert!(STUCK.load(Ordering::Relaxed) > before, "counted as stuck");
+        drop(held);
+        let limit = Instant::now() + crate::test_limit(Duration::from_secs(30));
+        while STUCK.load(Ordering::Relaxed) > before {
+            assert!(Instant::now() < limit, "never counted as done");
+            std::thread::yield_now();
+        }
     }
 
     #[test]

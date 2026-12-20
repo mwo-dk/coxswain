@@ -10,7 +10,6 @@ length, licence, its tensors by layer, the memory it needs to load, and whether 
 machine. Nothing is renamed, nothing is sent anywhere, and only a file's header is read.
 
 ![The desktop app in Ollama's blobs folder: each sha256 file has its model name in front of it, such as llama3.2:3b, qwen3:0.6b · chat template and llama3.2:1b, llama3.2:3b · licence; the preview pane shows the facts of llama3.2:3b's weights: Model llama3.2:3b, Format GGUF v3, Architecture llama, Parameters 3.2 billion, Quantisation Q4_K_M, Context length 131072 tokens, Layers 28 × blk: 2.8 billion, Memory to load about 2.4 GB, with 4096 tokens of context, On this machine fits in memory (32 GB); the status line says Alt+Enter shows what this model holds and whether it fits this machine](../screenshots/gui-local-models.png)
-<!-- screenshot: gui-local-models.png: retake: the desktop app in Ollama's blobs folder, the preview pane on llama3.2:3b's weights in tabs Model, Layers, Chat template and The file itself, the Model tab's facts shown -->
 *Ollama's blobs, by model, and the facts of one.*
 
 ## Contents

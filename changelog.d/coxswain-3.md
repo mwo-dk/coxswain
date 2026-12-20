@@ -1,1 +1,0 @@
-| **Coxswain 3.0: every preview works the same way in both apps, and plugins can show any kind of file.** Previews answer keys and clicks through one contract, which the built-in previews, the board games and plugins share. Plugins built for 2.x must be built again with `coxswain-plugin` 3; keys and `config.toml` are unchanged. | [Plugins](plugins/README.md) | <!-- major -->
