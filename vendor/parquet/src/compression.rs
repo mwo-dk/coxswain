@@ -212,6 +212,87 @@ pub fn create_codec(codec: CodecType, _options: &CodecOptions) -> Result<Option<
     }
 }
 
+/// coxswain: what a file says of its own pages must not take the memory (a page's size and the
+/// number of its values come from the file).
+pub(crate) mod bounds {
+    use crate::errors::{ParquetError, Result};
+    use std::io::Read;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    /// The most one page may unpack to, and the most a page's dictionary or lengths may take.
+    /// Writers make pages of a megabyte or so, dictionaries of a few.
+    pub(crate) const PAGE: usize = 512 << 20;
+    /// The most all pages held at once may take: a row holds a page and a dictionary of every column.
+    const HELD: usize = 2 << 30;
+    static HELD_NOW: AtomicUsize = AtomicUsize::new(0);
+
+    /// Memory counted towards [`HELD`] until this is dropped.
+    #[derive(Debug, Default)]
+    pub(crate) struct Held(usize);
+
+    impl Held {
+        pub(crate) fn new(bytes: usize) -> Result<Self> {
+            let held = HELD_NOW.fetch_add(bytes, Relaxed).saturating_add(bytes);
+            let this = Self(bytes);
+            if held > HELD {
+                return Err(general_err!("The columns' pages take more than {} MB at once", HELD >> 20));
+            }
+            Ok(this)
+        }
+
+        /// For `count` values of `size` bytes, which a page says it holds.
+        pub(crate) fn values(count: usize, size: usize) -> Result<Self> {
+            match count.checked_mul(size) {
+                Some(bytes) if bytes <= PAGE => Self::new(bytes),
+                _ => Err(general_err!("A page says it holds {} values: too many", count)),
+            }
+        }
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            HELD_NOW.fetch_sub(self.0, Relaxed);
+        }
+    }
+
+    /// A page unpacked, counted as long as any value points into it.
+    pub(crate) struct HeldPage {
+        pub(crate) page: Vec<u8>,
+        pub(crate) _held: Held,
+    }
+
+    impl AsRef<[u8]> for HeldPage {
+        fn as_ref(&self) -> &[u8] {
+            &self.page
+        }
+    }
+
+    /// What to reserve for a page of `packed` bytes that says it unpacks to `size`: no more than
+    /// its data makes likely, the rest as it comes.
+    pub(crate) fn reserve(size: usize, packed: usize) -> usize {
+        size.min(packed.saturating_mul(64).max(1 << 16))
+    }
+
+    /// Unpacks `from` after what `out` holds, to `size` bytes at most (to [`PAGE`] when none is
+    /// given): one more is an error, and the rest is not read.
+    pub(crate) fn unpack(from: impl Read, out: &mut Vec<u8>, size: Option<usize>) -> Result<usize> {
+        let size = size.unwrap_or(PAGE);
+        let n = from.take(size as u64 + 1).read_to_end(out)?;
+        if n > size {
+            return Err(general_err!("A page unpacks to more than the {} bytes it may", size));
+        }
+        Ok(n)
+    }
+
+    /// `size`, unless it is more than `packed` bytes can unpack to at `ratio` to one.
+    pub(crate) fn likely(size: usize, packed: usize, ratio: usize) -> Result<usize> {
+        if size > packed.saturating_mul(ratio) {
+            return Err(general_err!("A page of {} bytes says it unpacks to {}", packed, size));
+        }
+        Ok(size)
+    }
+}
+
 #[cfg(any(feature = "snap", test))]
 mod snappy_codec {
     use snap::raw::{Decoder, Encoder, decompress_len, max_compress_len};
@@ -246,6 +327,8 @@ mod snappy_codec {
                 Some(size) => size,
                 None => decompress_len(input_buf)?,
             };
+            // coxswain: three bytes make 64 at most.
+            let len = super::bounds::likely(len, input_buf.len(), 22)?;
             let offset = output_buf.len();
             output_buf.resize(offset + len, 0);
             self.decoder
@@ -271,7 +354,7 @@ pub use snappy_codec::*;
 #[cfg(any(feature = "flate2", test))]
 mod gzip_codec {
 
-    use std::io::{Read, Write};
+    use std::io::Write;
 
     use flate2::{Compression, read, write};
 
@@ -297,10 +380,9 @@ mod gzip_codec {
             &mut self,
             input_buf: &[u8],
             output_buf: &mut Vec<u8>,
-            _uncompress_size: Option<usize>,
+            uncompress_size: Option<usize>,
         ) -> Result<usize> {
-            let mut decoder = read::MultiGzDecoder::new(input_buf);
-            decoder.read_to_end(output_buf).map_err(|e| e.into())
+            super::bounds::unpack(read::MultiGzDecoder::new(input_buf), output_buf, uncompress_size)
         }
 
         fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
@@ -376,7 +458,7 @@ impl GzipLevel {
 #[cfg(any(feature = "brotli", test))]
 mod brotli_codec {
 
-    use std::io::{Read, Write};
+    use std::io::Write;
 
     use crate::compression::Codec;
     use crate::errors::Result;
@@ -405,10 +487,10 @@ mod brotli_codec {
             output_buf: &mut Vec<u8>,
             uncompress_size: Option<usize>,
         ) -> Result<usize> {
-            let buffer_size = uncompress_size.unwrap_or(BROTLI_DEFAULT_BUFFER_SIZE);
-            brotli::Decompressor::new(input_buf, buffer_size)
-                .read_to_end(output_buf)
-                .map_err(|e| e.into())
+            // coxswain: the buffer is for what is read, so never larger than that.
+            let buffer_size = input_buf.len().clamp(1, BROTLI_DEFAULT_BUFFER_SIZE);
+            let decoder = brotli::Decompressor::new(input_buf, buffer_size);
+            super::bounds::unpack(decoder, output_buf, uncompress_size)
         }
 
         fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
@@ -457,7 +539,7 @@ impl BrotliLevel {
 
 #[cfg(any(feature = "lz4", test))]
 mod lz4_codec {
-    use std::io::{Read, Write};
+    use std::io::Write;
 
     use crate::compression::Codec;
     use crate::errors::{ParquetError, Result};
@@ -479,20 +561,9 @@ mod lz4_codec {
             &mut self,
             input_buf: &[u8],
             output_buf: &mut Vec<u8>,
-            _uncompress_size: Option<usize>,
+            uncompress_size: Option<usize>,
         ) -> Result<usize> {
-            let mut decoder = lz4_flex::frame::FrameDecoder::new(input_buf);
-            let mut buffer: [u8; LZ4_BUFFER_SIZE] = [0; LZ4_BUFFER_SIZE];
-            let mut total_len = 0;
-            loop {
-                let len = decoder.read(&mut buffer)?;
-                if len == 0 {
-                    break;
-                }
-                total_len += len;
-                output_buf.write_all(&buffer[0..len])?;
-            }
-            Ok(total_len)
+            super::bounds::unpack(lz4_flex::frame::FrameDecoder::new(input_buf), output_buf, uncompress_size)
         }
 
         fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
@@ -602,7 +673,6 @@ pub use zstd_codec::*;
 mod ruzstd_codec {
     use crate::compression::Codec;
     use crate::errors::{ParquetError, Result};
-    use std::io::Read;
 
     pub struct RuzstdCodec;
 
@@ -613,18 +683,15 @@ mod ruzstd_codec {
             output_buf: &mut Vec<u8>,
             uncompress_size: Option<usize>,
         ) -> Result<usize> {
-            let offset = output_buf.len();
-            if let Some(n) = uncompress_size {
-                output_buf.reserve(n);
-            }
             // Every frame, as the C zstd reads a page of several.
-            let mut input = input_buf;
+            let (mut input, mut n) = (input_buf, 0);
             while !input.is_empty() {
-                ruzstd::decoding::StreamingDecoder::new(&mut input)
-                    .map_err(|e| ParquetError::External(Box::new(e)))?
-                    .read_to_end(output_buf)?;
+                let frame = ruzstd::decoding::StreamingDecoder::new(&mut input)
+                    .map_err(|e| ParquetError::External(Box::new(e)))?;
+                let left = uncompress_size.unwrap_or(super::bounds::PAGE) - n;
+                n += super::bounds::unpack(frame, output_buf, Some(left))?;
             }
-            Ok(output_buf.len() - offset)
+            Ok(n)
         }
 
         fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
@@ -694,6 +761,8 @@ mod lz4_raw_codec {
                     "LZ4RawCodec unsupported without uncompress_size".into(),
                 ));
             };
+            // coxswain: a byte makes 255 at most.
+            super::bounds::likely(required_len, input_buf.len(), 255)?;
             output_buf.resize(offset + required_len, 0);
             match lz4_flex::block::decompress_into(input_buf, &mut output_buf[offset..]) {
                 Ok(n) => {
@@ -830,6 +899,8 @@ mod lz4_hadoop_codec {
                     "LZ4HadoopCodec unsupported without uncompress_size".into(),
                 ));
             };
+            // coxswain: a byte makes 255 at most.
+            super::bounds::likely(required_len, input_buf.len(), 255)?;
             output_buf.resize(output_len + required_len, 0);
             match try_decompress_hadoop(input_buf, &mut output_buf[output_len..]) {
                 Ok(n) => {
