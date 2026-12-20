@@ -577,15 +577,15 @@ static TRANSLATING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64:
 
 /// The page translated into the app's language by Ask's model, the text so far to `on_text`
 /// as it comes; the whole of it once done (then kept), none when stopped. A server elsewhere
-/// only with `sure`: the user said yes to sending this page there.
+/// only when it is `sure`, the one the user said yes to sending this page to (#1330).
 #[tauri::command]
-async fn manual_translate(path: String, sure: bool, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     use coxswain_core::manual::Translator;
     use std::sync::atomic::Ordering;
     let cfg = ctx.cfg().search.clone();
     match coxswain_core::manual::translator(&cfg) {
         Translator::Off => return Err(coxswain_core::t!("manual.translate_off")),
-        Translator::Away { host, .. } if !sure => return Err(coxswain_core::manual::send_question(&host, false)),
+        Translator::Away { host, .. } if sure.as_deref() != Some(&host) => return Err(coxswain_core::manual::send_question(&host, false)),
         _ => {}
     }
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;

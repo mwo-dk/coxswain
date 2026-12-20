@@ -1,1 +1,1 @@
-| **The plugin SDKs agree on notes and nesting.** A note splits its lines the same way in Python, JavaScript and Go, containers nest at most 16 deep in every SDK's `child`, and the JavaScript `File.bytes()` reads at most 64 MiB unless asked for more. | [Plugins](plugins/README.md) |
+| **The plugin SDKs agree on notes and nesting.** A note splits its lines the same way in Python, JavaScript and Go, containers nest at most 16 deep in those three SDKs' `child`, and the JavaScript `File.bytes()` reads at most 64 MiB unless asked for more. | [Plugins](plugins/README.md) |
