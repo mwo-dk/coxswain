@@ -21,6 +21,23 @@ test("a note keeps within 64 KiB and 256 lines", () => {
   assert.equal(note("y".repeat(100_000)).val[0][0].text.length, L.MAX_SPAN);
 });
 
+test("a note splits lines as in every SDK", () => {
+  const lines = (t) => note(t).val.map((l) => l[0].text);
+  assert.deepEqual(lines(""), []);
+  assert.deepEqual(lines("a\r\nb\n"), ["a", "b"]);
+  assert.deepEqual(lines("a\n\n"), ["a", ""]);
+  assert.deepEqual(lines("\n"), [""]);
+  assert.deepEqual(lines("a\rb"), ["a\rb"]);
+});
+
+test("containers nest at most MAX_DEPTH deep", () => {
+  const v = new ViewBuilder("t");
+  let at = v.block(1, 0, split(true));
+  for (let i = 0; i < L.MAX_DEPTH; i++) at = v.child(at, "", 10 + i, 0, split(true));
+  assert.ok(at !== undefined);
+  assert.equal(v.child(at, "", 99, 0, note("x")), undefined);
+});
+
 test("children are later and shares add up to 100", () => {
   const v = new ViewBuilder("t");
   const root = v.block(1, 0, split(true));

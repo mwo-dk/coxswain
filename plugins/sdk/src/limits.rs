@@ -36,6 +36,8 @@ pub const MAX_GRID_SIDE: u32 = 64;
 pub const MAX_SYMBOL: usize = 32;
 /// A grid's arrows.
 pub const MAX_ARROWS: usize = 64;
+/// The deepest containers (tabs and splits) nest, as the apps draw them.
+pub const MAX_DEPTH: u32 = 16;
 /// A split's children.
 pub const MAX_SPLIT: usize = 8;
 /// File ranges a web view is served.

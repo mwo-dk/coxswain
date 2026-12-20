@@ -173,3 +173,34 @@ func TestFileReadsAreAtMostMaxRead(t *testing.T) {
 		}
 	}
 }
+
+func TestNoteLinesAreSplitAsInEverySDK(t *testing.T) {
+	lines := func(s string) []string {
+		out := []string{}
+		nb := Note(s)
+		for _, l := range nb.Note().Slice() {
+			out = append(out, l.Slice()[0].Text)
+		}
+		return out
+	}
+	for in, want := range map[string][]string{"": {}, "a\r\nb\n": {"a", "b"}, "a\n\n": {"a", ""}, "\n": {""}, "a\rb": {"a\rb"}} {
+		got := lines(in)
+		if len(got) != len(want) || strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("note %q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestContainersNestAtMostMaxDepthDeep(t *testing.T) {
+	b := NewViewBuilder("t")
+	at := b.Block(1, 0, Split(true))
+	for i := 0; i < MaxDepth; i++ {
+		var ok bool
+		if at, ok = b.Child(at, "", uint32(10+i), 0, Split(true)); !ok {
+			t.Fatalf("level %d refused", i+1)
+		}
+	}
+	if _, ok := b.Child(at, "", 99, 0, Note("x")); ok {
+		t.Error("a child past MaxDepth was added")
+	}
+}

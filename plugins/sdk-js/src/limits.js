@@ -32,6 +32,8 @@ export const MAX_GRID_SIDE = 64;
 export const MAX_SYMBOL = 32;
 /** A grid's arrows. */
 export const MAX_ARROWS = 64;
+/** The deepest containers (tabs and splits) nest, as the apps draw them. */
+export const MAX_DEPTH = 16;
 /** A split's children. */
 export const MAX_SPLIT = 8;
 /** File ranges a web view is served. */

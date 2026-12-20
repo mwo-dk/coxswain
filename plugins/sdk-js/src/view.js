@@ -104,7 +104,10 @@ export function plain(text) {
  * @returns {Block}
  */
 export function note(text) {
-  return { tag: "note", val: most(clip(text, L.MAX_SPAN).split(/\r?\n/), L.MAX_LIST).map(plain) };
+  // The one rule of every SDK: split at "\n", one trailing empty line dropped, one trailing "\r" per line cut; no text, no lines.
+  const lines = clip(text, L.MAX_SPAN).split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return { tag: "note", val: most(lines.map((l) => l.replace(/\r$/, "")), L.MAX_LIST).map(plain) };
 }
 
 /**
@@ -218,6 +221,8 @@ export function tabs() {
 export class ViewBuilder {
   /** @type {View} */
   #view;
+  /** Container depth of each block added by `child`. */
+  #depth = new Map();
 
   /** @param {string} title */
   constructor(title) {
@@ -249,17 +254,21 @@ export class ViewBuilder {
    */
   child(parent, label, id, revision, block) {
     const p = this.#view.blocks[parent]?.block;
+    const depth = (this.#depth.get(parent) ?? 0) + 1;
+    if (depth > L.MAX_DEPTH) return undefined;
     if (p?.tag === "split" && p.val.children.length < L.MAX_SPLIT) {
       const at = this.block(id, revision, block);
       const n = p.val.children.length + 1;
       p.val.children = Uint32Array.from([...p.val.children, at]);
       p.val.shares = Uint8Array.from({ length: n }, (_, i) => Math.floor(100 / n) + (i < 100 % n ? 1 : 0));
+      this.#depth.set(at, depth);
       return at;
     }
     if (p?.tag === "tabs" && p.val.children.length < L.MAX_LIST) {
       const at = this.block(id, revision, block);
       p.val.children = Uint32Array.from([...p.val.children, at]);
       p.val.labels.push(clip(label, L.MAX_NAME));
+      this.#depth.set(at, depth);
       return at;
     }
     return undefined;
