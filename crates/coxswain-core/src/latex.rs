@@ -16,7 +16,7 @@ const SIGNS: &[(&str, &str)] = &[
     ("notin", " ∉ "), ("ni", " ∋ "), ("subset", " ⊂ "), ("subseteq", " ⊆ "), ("supset", " ⊃ "), ("supseteq", " ⊇ "), ("mid", " ∣ "),
     ("parallel", " ∥ "), ("perp", " ⊥ "), ("to", " → "), ("rightarrow", " → "), ("leftarrow", " ← "), ("gets", " ← "),
     ("leftrightarrow", " ↔ "), ("Rightarrow", " ⇒ "), ("Leftarrow", " ⇐ "), ("Leftrightarrow", " ⇔ "), ("implies", " ⇒ "), ("iff", " ⇔ "),
-    ("mapsto", " ↦ "), ("pm", " ± "), ("mp", " ∓ "), ("times", " × "), ("div", " ÷ "), ("cdot", "·"), ("ast", "∗"), ("star", "⋆"),
+    ("mapsto", " ↦ "), ("pm", " ± "), ("mp", " ∓ "), ("times", " × "), ("div", " ÷ "), ("cdot", " · "), ("ast", "∗"), ("star", "⋆"),
     ("circ", "∘"), ("bullet", "•"), ("cup", " ∪ "), ("cap", " ∩ "), ("setminus", " ∖ "), ("land", " ∧ "), ("wedge", " ∧ "), ("lor", " ∨ "),
     ("vee", " ∨ "), ("oplus", " ⊕ "), ("otimes", " ⊗ "), ("sum", "∑"), ("prod", "∏"), ("int", "∫"), ("iint", "∬"), ("oint", "∮"),
     ("partial", "∂"), ("nabla", "∇"), ("infty", "∞"), ("forall", "∀"), ("exists", "∃"), ("neg", "¬"), ("lnot", "¬"), ("emptyset", "∅"),
@@ -140,7 +140,8 @@ impl Parser<'_> {
             });
         }
         let (name, rest) = self.rest.split_at(len);
-        self.rest = rest;
+        // The spaces after a command only end its name.
+        self.rest = rest.trim_start();
         if let Some((_, s)) = SIGNS.iter().find(|(n, _)| *n == name) {
             // `\left.` is an end that shows nothing.
             if matches!(name, "left" | "right") && self.rest.starts_with('.') {
@@ -150,7 +151,7 @@ impl Parser<'_> {
         }
         if WORDS.contains(&name) {
             // `\sin x`, but `\sin(x)` and `\log_2`.
-            let gap = self.rest.trim_start().starts_with(|c: char| c.is_alphanumeric() || c == '\\');
+            let gap = self.rest.starts_with(|c: char| c.is_alphanumeric() || c == '\\');
             return Some(format!(" {name}{}", if gap { " " } else { "" }));
         }
         if let Some((_, mark)) = ACCENTS.iter().find(|(n, _)| *n == name) {
@@ -184,7 +185,7 @@ impl Parser<'_> {
             }
             // Words as they stand, their spaces too.
             "text" | "textrm" | "textbf" | "textit" | "mbox" | "operatorname" => {
-                let (s, rest) = self.rest.trim_start().strip_prefix('{')?.split_once('}')?;
+                let (s, rest) = self.rest.strip_prefix('{')?.split_once('}')?;
                 if s.contains(['\\', '{', '$']) {
                     return None;
                 }
@@ -252,6 +253,7 @@ mod tests {
             (r"\sin x + \log_2(n)", "sin x + log₂(n)"),
             (r"x \text{ if } y", "x if y"),
             (r"90^\circ", "90°"),
+            (r"\Delta v = 3 \cdot v_e", "Δv = 3 · vₑ"),
             (r"\{1, 2\}", "{1, 2}"),
         ] {
             assert_eq!(unicode(tex).as_deref(), Some(want), "{tex}");

@@ -74,11 +74,11 @@
   .i { font-style: italic; }
   .s { text-decoration: line-through; }
   code { font-family: var(--mono-font), var(--scripts); font-size: 0.95em; color: var(--executable-fg, inherit); }
-  pre { overflow-x: auto; padding: 6px 8px; border: 1px solid var(--border-fg); border-radius: var(--r); overflow-wrap: normal; }
-  blockquote { border-inline-start: 3px solid var(--border-fg); padding-inline-start: 0.8em; }
+  pre { overflow-x: auto; padding: 6px 8px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: var(--r); overflow-wrap: normal; }
+  blockquote { border-inline-start: 3px solid color-mix(in srgb, currentColor 30%, transparent); padding-inline-start: 0.8em; }
   .wide { overflow-x: auto; }
   table { border-collapse: collapse; overflow-wrap: normal; }
-  th, td { border: 1px solid var(--border-fg); padding: 2px 8px; text-align: start; }
+  th, td { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); padding: 2px 8px; text-align: start; }
   .math { white-space: nowrap; }
   .display { display: block; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
   /* The line after one begins by itself. */
