@@ -36,6 +36,8 @@ struct Demo {
     revision: u32,
     want: Option<Want>,
     files: Files,
+    /// The last proposal was the large one.
+    big: bool,
 }
 
 fn sp(t: &str) -> Span<'_> {
@@ -44,11 +46,11 @@ fn sp(t: &str) -> Span<'_> {
 
 impl Preview for Demo {
     fn open(files: Files, kind: &str, offer: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
-        let d = Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files };
+        let d = Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files, big: false };
         Ok((d, offer.choose(&[Kind::Blocks]).unwrap()))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
-        Ok(Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files })
+        Ok(Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files, big: false })
     }
     fn event(&mut self, e: Event<'_>) -> Result<Next, Error> {
         log(format!("{e:?}"));
@@ -69,6 +71,10 @@ impl Preview for Demo {
             Event::Query(..) => self.revision += 1,
             Event::Press("cap", _) => return Err(Error::Capped("out of fuel".into())),
             Event::Press("edit", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Shout it".into(), change: coxswain_core::preview::Change::Whole(PROPOSED.len() as u64) })),
+            Event::Press("splice", _) => {
+                self.big = true;
+                return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Put it in".into(), change: coxswain_core::preview::Change::Splice(4 << 20..4 << 20, BIG) }));
+            }
             Event::Press("line", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "A line".into(), change: coxswain_core::preview::Change::NewFile("line.txt".into(), PROPOSED.len() as u64) })),
             _ => return Ok(Next::Same),
         }
@@ -289,6 +295,10 @@ impl Preview for Demo {
         Ok(None)
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if self.big {
+            out.resize((BIG - offset).min(coxswain_core::preview::MAX_CHUNK as u64) as usize, b'b');
+            return Ok(());
+        }
         out.extend_from_slice(&PROPOSED[(offset as usize).min(PROPOSED.len())..]);
         Ok(())
     }
@@ -300,6 +310,8 @@ impl Preview for Demo {
 
 /// What the demo proposes.
 const PROPOSED: &[u8] = b"HELLO\n";
+/// The length of its large proposal: this many `b`s.
+const BIG: u64 = 4 << 20;
 
 fn viewer(kind: &str, files: Files) -> Viewer {
     viewer_by(kind, files, Some("Rocket"))
@@ -1157,6 +1169,8 @@ struct Slow {
     gate: std::sync::mpsc::Receiver<()>,
     /// Its fetches of hits wait for the word too.
     slow_hits: bool,
+    /// And each part of its proposals.
+    slow_bytes: bool,
 }
 
 impl Driver for Slow {
@@ -1183,10 +1197,10 @@ impl Driver for Slow {
         Driver::decided(&mut self.host, saved, now)
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if self.slow_bytes {
+            let _ = self.gate.recv();
+        }
         Driver::proposed(&mut self.host, offset, out)
-    }
-    fn proposed_start(&mut self, offset: u64) -> Result<Option<Vec<u8>>, Error> {
-        Driver::proposed_start(&mut self.host, offset)
     }
     fn files(&self) -> Files {
         Driver::files(&self.host)
@@ -1221,7 +1235,7 @@ fn settle(v: &mut Viewer) {
 fn a_slow_session_never_holds_the_keys() {
     let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false }))), "rocket.demo".into(), Some("Rocket".into()));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), Some("Rocket".into()));
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1376,6 +1390,99 @@ fn esc_leaves_a_proposal_while_its_bytes_come() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// A plugin that does not hand over its bytes: the app draws and answers keys meanwhile, Esc leaves
+/// the change at once, and the copies made so far go; so they do when the preview is closed (#1427).
+#[test]
+fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
+    let d = scratch("propose-hangs");
+    let p = d.join("a.txt");
+    std::fs::write(&p, vec![b'z'; 8 << 20]).unwrap();
+    let kept = std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id()));
+    coxswain_core::preview::propose::keep_in(kept.clone());
+    // This test's copies, known by their first byte (other tests keep theirs there too).
+    let copies = || {
+        use std::io::Read;
+        let ours = |e: std::fs::DirEntry| {
+            let mut first = [0];
+            std::fs::File::open(e.path().join("new")).is_ok_and(|mut f| f.read_exact(&mut first).is_ok()) && first == [b'z']
+        };
+        std::fs::read_dir(&kept).into_iter().flatten().flatten().any(ours)
+    };
+    let wait = |until: bool| {
+        let start = Instant::now();
+        while copies() != until {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "copies there: {}", !until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    for esc in [true, false] {
+        let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+        let (go, gate) = std::sync::mpsc::channel();
+        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true }))), "a.txt".into(), Some("Rocket".into()));
+        settle(&mut v);
+        go.send(()).unwrap();
+        v.send(Event::Press("splice", None));
+        let start = Instant::now();
+        while !v.staging {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "never staged");
+            std::thread::sleep(Duration::from_millis(1));
+            v.poll();
+        }
+        wait(true);
+        assert!(v.modal() && v.busy());
+        assert!(screen(&mut v, 100, 30).contains("Esc: stop"));
+        if esc {
+            v.key(key(KeyCode::Esc), None);
+            assert!(!v.modal(), "left while the session still does not answer");
+            go.send(()).unwrap();
+            settle(&mut v);
+            assert!(!v.modal() && v.proposal.is_none());
+            assert!(!copies(), "gone once the session has answered");
+        } else {
+            // The session still does not answer: closing does not wait for it.
+            drop(v);
+            assert!(copies());
+            go.send(()).unwrap();
+            wait(false);
+        }
+    }
+    assert!(std::fs::read(&p).unwrap() == vec![b'z'; 8 << 20]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// What this thread has read and written so far, in bytes (Linux counts them per thread).
+#[cfg(target_os = "linux")]
+fn thread_bytes() -> Option<u64> {
+    let io = std::fs::read_to_string("/proc/thread-self/io").ok()?;
+    Some(io.lines().filter_map(|l| l.strip_prefix("rchar: ").or_else(|| l.strip_prefix("wchar: "))).filter_map(|n| n.parse::<u64>().ok()).sum())
+}
+
+/// The copies of a proposal (file 0's bytes around the change, the new bytes) are made on the
+/// session's thread, never on the one that draws (#1472, #1427): that one reads and writes next
+/// to nothing while 8 MiB are copied and 4 MiB fetched.
+#[cfg(target_os = "linux")]
+#[test]
+fn staging_a_proposal_copies_nothing_on_the_drawing_thread() {
+    let d = scratch("propose-thread");
+    let p = d.join("big.txt");
+    std::fs::write(&p, vec![b'a'; 8 << 20]).unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "big.txt".into(), None);
+    settle(&mut v);
+    // Where the system does not count them, only that it is staged is looked at.
+    let before = thread_bytes();
+    v.send(Event::Press("splice", None));
+    settle(&mut v);
+    if let (Some(before), Some(after)) = (before, thread_bytes()) {
+        assert!(after - before < 1 << 20, "{} bytes", after - before);
+    }
+    let (s, _) = v.proposal.as_ref().expect("the difference is shown");
+    let new = std::fs::read(&s.new).unwrap();
+    assert!(new.len() == 12 << 20 && new[4 << 20] == b'b' && new[8 << 20] == b'a');
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// The games preview end to end in the terminal app (#1350 with G's #1378): Save as new PGN and
 /// Save as annotated PGN propose a new file, the difference is shown, F2 writes it beside the
 /// games file, Esc writes nothing; through the session's thread, as the app runs it.
@@ -1498,7 +1605,7 @@ fn a_picture_is_decoded_off_the_draw() {
 fn n_goes_to_a_hit_that_comes_late() {
     let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 80, 12);
     settle(&mut v);
@@ -1517,7 +1624,7 @@ fn n_goes_to_a_hit_that_comes_late() {
 fn enter_on_a_tree_node_answered_late_opens_it() {
     let host: Host<Demo> = Host::open(Files::default(), "tree", Offer::terminal("en-GB", 60, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 60, 12);
     settle(&mut v);

@@ -626,7 +626,7 @@ impl<P: Preview> Open<P> {
         }
         let host = &mut self.host;
         let staged = match &self.seen {
-            Some(seen) => propose::stage(seen, pr, |at, out| host.proposed(at, out)),
+            Some(seen) => propose::stage(seen, pr, &Default::default(), |at, out| host.proposed(at, out)),
             None => Err(coxswain_core::t!("propose.gone")),
         };
         match staged {
