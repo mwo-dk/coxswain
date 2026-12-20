@@ -4,7 +4,7 @@
 //! undone. Nothing is overwritten, and what undo takes away goes to the trash.
 
 use crate::{fs as cfs, t, tn};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -96,6 +96,8 @@ pub struct Record {
     sync: Option<std::sync::Arc<crate::compare::sync::Undo>>,
     /// How many undos of it were refused and kept it (`Undone::again`).
     tried: u32,
+    /// `History::pushed` when it went into the history, or was last taken out to be undone.
+    at: u64,
 }
 
 fn name(p: &Path) -> String {
@@ -243,6 +245,7 @@ impl Record {
             since: crate::fs::now() as i64 - 1,
             sync: None,
             tried: 0,
+            at: 0,
         }
     }
 
@@ -471,7 +474,7 @@ impl Record {
                     back: vec![],
                     touched: self.touched(),
                     again: None,
-                    kept: false,
+                    next: None,
                 };
             }
             held => held,
@@ -533,7 +536,7 @@ impl Record {
             refused,
             back,
             touched: self.touched(),
-            kept: again.is_some(),
+            next: None,
             again,
         }
     }
@@ -893,10 +896,11 @@ pub struct Undone {
     /// What it changed: `Record::touched`, for the sizes measured again.
     pub touched: Vec<PathBuf>,
     /// What was refused for a reason that can pass, its copies kept: back into the history
-    /// (`History::keep`), so the next undo tries it again. `kept` says so to the desktop's page.
+    /// (`History::keep`), so the next undo tries it again.
     #[serde(skip)]
     pub again: Option<Record>,
-    pub kept: bool,
+    /// For the desktop's page, set when `again` went back: what the next undo takes.
+    pub next: Option<String>,
 }
 
 /// The last operations, the newest last; for the app run only.
@@ -907,9 +911,40 @@ pub struct History {
     pub pushed: u64,
 }
 
+/// The files some records touch, for the order their undos must keep.
+#[derive(Default)]
+struct Files {
+    paths: HashSet<PathBuf>,
+    /// The folders above them too.
+    above: HashSet<PathBuf>,
+    /// Where they are by the folder's own number, so a link to it is the same place; the name in
+    /// small letters, as Windows and macOS find it in either.
+    places: HashSet<((u64, u128), String)>,
+}
+
+impl Files {
+    fn places(r: &Record) -> impl Iterator<Item = ((u64, u128), String)> + '_ {
+        r.items.iter().filter_map(|i| Some((i.pin.as_ref()?.dir, i.to.file_name()?.to_string_lossy().to_lowercase())))
+    }
+
+    fn add(&mut self, r: &Record) {
+        for p in r.touched() {
+            self.above.extend(p.ancestors().map(Path::to_path_buf));
+            self.paths.insert(p);
+        }
+        self.places.extend(Self::places(r));
+    }
+
+    /// `r` touches one of them, a folder above one or something in one.
+    fn touched_by(&self, r: &Record) -> bool {
+        r.touched().iter().any(|p| self.above.contains(p) || p.ancestors().any(|a| self.paths.contains(a)))
+            || Self::places(r).any(|p| self.places.contains(&p))
+    }
+}
+
 impl History {
     /// Keep `r` when anything in it can be undone; says whether it was kept.
-    pub fn push(&mut self, r: Record) -> bool {
+    pub fn push(&mut self, mut r: Record) -> bool {
         if r.is_empty() {
             return false;
         }
@@ -918,23 +953,41 @@ impl History {
         {
             old.forget();
         }
-        self.list.push_back(r);
         self.pushed += 1;
+        r.at = self.pushed;
+        self.list.push_back(r);
         true
     }
 
-    /// What an undo refused for a reason that can pass (`Undone::again`), the next to undo once
-    /// more; refused again, after the operation before it, so it never bars the way to that one,
-    /// unless they changed the same files: that one can only be undone after it.
+    /// What an undo refused for a reason that can pass (`Undone::again`): back where it was, under
+    /// what was done while it ran, and so the next to undo once more. Refused again, it never bars
+    /// the way: an older operation that shares no file with it, nor with any between them, goes
+    /// first, the one refused the fewest times. Those on the same files keep their order, as each
+    /// can only be undone after the newer ones.
     pub fn keep(&mut self, r: Record) {
-        let (n, ours) = (self.list.len(), r.touched());
-        let apart = |o: &Record| !o.touched().iter().any(|a| ours.iter().any(|b| a.starts_with(b) || b.starts_with(a)));
-        let at = if r.tried > 1 && self.list.back().is_some_and(apart) { n - 1 } else { n };
+        let (at, tried) = (self.list.iter().rposition(|o| o.at <= r.at).map_or(0, |i| i + 1), r.tried);
         self.list.insert(at, r);
+        if tried < 2 {
+            return;
+        }
+        let mut passed = Files::default();
+        let mut first: Option<usize> = None;
+        for i in (0..=at).rev() {
+            let o = &self.list[i];
+            if i < at && first.is_none_or(|f| o.tried < self.list[f].tried) && !passed.touched_by(o) {
+                first = Some(i);
+            }
+            passed.add(o);
+        }
+        if let Some(o) = first.and_then(|i| self.list.remove(i)) {
+            self.list.insert(at, o);
+        }
     }
 
     pub fn pop(&mut self) -> Option<Record> {
-        self.list.pop_back()
+        let mut r = self.list.pop_back()?;
+        r.at = self.pushed;
+        Some(r)
     }
 
     /// What Ctrl+Z would undo.
@@ -1333,9 +1386,134 @@ mod tests {
         for (other, tried, next) in [("/d/b", 1, "/d/a"), ("/d/b", 2, "/d/b"), ("/d/a", 2, "/d/a"), ("/d", 2, "/d/a")] {
             let mut h = History::default();
             h.push(pinned(other, 0));
-            h.keep(pinned("/d/a", tried));
+            h.keep(Record { at: h.pushed, ..pinned("/d/a", tried) });
             assert_eq!((h.next().unwrap().touched(), h.pushed), (vec![PathBuf::from(next)], 1), "{other} {tried}");
             assert_eq!(h.list.len(), 2);
+        }
+    }
+
+    /// `find` replaced by `with` in `files`, kept in `h` as a preview's change: one of those can
+    /// be undone after a newer one on the same file was, a find and replace not (`write_back`).
+    fn replaced(h: &mut History, files: &[PathBuf], find: &str, with: &str) {
+        use crate::replace::{Query, apply, picks, plan};
+        let (stop, q) = (AtomicBool::new(false), Query { find: find.into(), with: with.into(), case: true, ..Default::default() });
+        let plan = plan(files, &q, &stop, &Default::default()).unwrap();
+        let mut done = apply(&plan, &picks(&plan), &stop, &Default::default()).unwrap();
+        assert_eq!(done.files, files.len(), "{:?}", done.failed);
+        done.record.kind = Kind::Edit;
+        assert!(h.push(done.record));
+    }
+
+    /// Ctrl+Z, as the apps run it.
+    fn press(h: &mut History) -> usize {
+        let mut u = h.pop().expect("something to undo").undo(|_| {});
+        if let Some(r) = u.again.take() {
+            h.keep(r);
+        }
+        u.done
+    }
+
+    /// A file gone for good bars nothing older: the undos on it step back together, also one that
+    /// hangs on them by another file, and in their order.
+    #[test]
+    fn undos_that_can_never_be_done_let_the_unrelated_older_ones_by() {
+        let d = tmp("barred");
+        let (m, a, b) = (d.join("m.txt"), d.join("a.txt"), d.join("b.txt"));
+        let text = |p: &Path| fs::read_to_string(p).unwrap();
+        for hanging in [false, true] {
+            for f in [&m, &a, &b] {
+                fs::write(f, "1").unwrap();
+            }
+            let mut h = History::default();
+            replaced(&mut h, std::slice::from_ref(&m), "1", "2");
+            let files = if hanging {
+                // b.txt alone, then with a.txt: the first hangs on the second.
+                replaced(&mut h, std::slice::from_ref(&b), "1", "2");
+                fs::write(&a, "2").unwrap();
+                vec![a.clone(), b.clone()]
+            } else {
+                replaced(&mut h, std::slice::from_ref(&a), "1", "2");
+                vec![a.clone()]
+            };
+            replaced(&mut h, &files, "2", "3");
+            let away = d.join("away");
+            fs::create_dir_all(&away).unwrap();
+            for f in [&a, &b] {
+                fs::rename(f, away.join(f.file_name().unwrap())).unwrap();
+            }
+            for _ in 0..3 {
+                press(&mut h);
+            }
+            assert_eq!(text(&m), "1", "undone by the third");
+            // Back again: the two go back one after the other, none given up.
+            for f in [&a, &b] {
+                fs::rename(away.join(f.file_name().unwrap()), f).unwrap();
+            }
+            assert_eq!((press(&mut h), press(&mut h)), (files.len(), 1));
+            assert_eq!(text(&files[files.len() - 1]), "1");
+        }
+    }
+
+    /// Two that can never be done, on files of their own, do not take turns before an older one.
+    #[test]
+    fn two_undos_that_can_never_be_done_let_the_older_ones_by() {
+        let d = tmp("barred-twice");
+        let files = [d.join("m.txt"), d.join("a.txt"), d.join("b.txt")];
+        let mut h = History::default();
+        for f in &files {
+            fs::write(f, "1").unwrap();
+            replaced(&mut h, std::slice::from_ref(f), "1", "2");
+        }
+        files[1..].iter().for_each(|f| fs::remove_file(f).unwrap());
+        // Each of the two is refused twice, then the older one's turn.
+        let done: Vec<usize> = (0..5).map(|_| press(&mut h)).collect();
+        assert_eq!(done, [0, 0, 0, 0, 1]);
+        assert_eq!(fs::read_to_string(&files[0]).unwrap(), "1");
+    }
+
+    /// The same file through a link to its folder is the same file: its older undo waits.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_under_two_spellings_is_one_for_the_order_of_undos() {
+        let d = tmp("spellings");
+        fs::create_dir(d.join("real")).unwrap();
+        crate::pinned::link_dir(&d.join("real"), &d.join("link"));
+        let a = d.join("real/a.txt");
+        fs::write(&a, "1").unwrap();
+        let mut h = History::default();
+        replaced(&mut h, &[d.join("link/a.txt")], "1", "2");
+        replaced(&mut h, std::slice::from_ref(&a), "2", "3");
+        fs::hard_link(&a, d.join("other")).unwrap();
+        for _ in 0..3 {
+            assert_eq!(press(&mut h), 0);
+        }
+        fs::remove_file(d.join("other")).unwrap();
+        assert_eq!((press(&mut h), press(&mut h)), (1, 1));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "1");
+    }
+
+    /// An operation done while an undo ran is newer than what that undo kept: it is undone first.
+    #[test]
+    fn a_kept_undo_goes_back_under_what_was_done_meanwhile() {
+        let d = tmp("meanwhile");
+        let (a, b) = (d.join("a.txt"), d.join("b.txt"));
+        for f in [&a, &b] {
+            fs::write(f, "1").unwrap();
+        }
+        for tries in [1, 2] {
+            let mut h = History::default();
+            replaced(&mut h, std::slice::from_ref(&a), "1", "2");
+            fs::hard_link(&a, d.join("other")).unwrap();
+            let mut r = h.pop().unwrap();
+            if tries == 2 {
+                h.keep(r.undo(|_| {}).again.unwrap());
+                r = h.pop().unwrap();
+            }
+            replaced(&mut h, std::slice::from_ref(&b), "1", "2");
+            h.keep(r.undo(|_| {}).again.unwrap());
+            assert_eq!(h.next().unwrap().touched(), [b.as_path()], "{tries}");
+            fs::remove_file(d.join("other")).unwrap();
+            assert_eq!((press(&mut h), press(&mut h)), (1, 1));
         }
     }
 

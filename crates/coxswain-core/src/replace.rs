@@ -953,7 +953,6 @@ pub(crate) mod tests {
         let u = done.record.undo(|_| {});
         assert_eq!((u.done, u.refused.len()), (1, 2), "{:?}", u.refused);
         let again = u.again.expect("kept for a");
-        assert!(u.kept);
         // Its folder away (a disk taken out), another in its place or none.
         std::fs::remove_file(d.join("other")).unwrap();
         std::fs::rename(&sub, &away).unwrap();
@@ -965,7 +964,7 @@ pub(crate) mod tests {
         std::fs::remove_dir(&sub).unwrap();
         std::fs::rename(&away, &sub).unwrap();
         let u = u.again.unwrap().undo(|_| {});
-        assert_eq!((u.done, u.refused.len(), u.kept), (1, 0, false), "{:?}", u.refused);
+        assert_eq!((u.done, u.refused.len(), u.again.is_some()), (1, 0, false), "{:?}", u.refused);
         assert!(u.again.is_none());
         let text = |p: &Path| std::fs::read_to_string(p).unwrap();
         assert_eq!((text(&a), text(&b), text(&c)), ("x".into(), "mine".into(), "x".into()));

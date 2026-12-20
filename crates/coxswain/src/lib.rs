@@ -4522,10 +4522,12 @@ impl App {
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
-            // Refused for a reason that can pass: it is still there to undo.
+            // Refused for a reason that can pass: it is still there to undo, or the one that goes
+            // before it now.
             if let Some(r) = u.again.take() {
                 self.undo.keep(r);
-                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => &u.label), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+                let next = self.undo.next().map(Record::label).unwrap_or_default();
+                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {
@@ -7501,6 +7503,24 @@ mod tests {
         wait(&mut app);
         assert_eq!(app.status, Some(t!("undo.done", "what" => &label)));
         assert_eq!(std::fs::read_to_string(&one).unwrap(), "1");
+        // Refused twice, it lets the one before it by: the status line names that one, which the
+        // next Ctrl+Z undoes.
+        let two = a.join("two.txt");
+        std::fs::write(&two, "1").unwrap();
+        for f in [&two, &one] {
+            let plan = replace::plan(std::slice::from_ref(f), &q, &stop, &Default::default()).unwrap();
+            app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        }
+        std::fs::remove_file(&one).unwrap();
+        for next in ["one.txt", "two.txt"] {
+            app.undo_last();
+            wait(&mut app);
+            let label = t!("undo.what.replace", "what" => format!("\"{next}\""));
+            assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        }
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(std::fs::read_to_string(&two).unwrap(), "1");
         let _ = std::fs::remove_dir_all(d);
     }
 

@@ -150,7 +150,7 @@ undo is done.
 
 For a [find and replace](find-and-replace.md) and [a preview's saved change](../previews/proposed-edits.md),
 the refused files stay in the history when the reason can pass. After the list of them, the status
-line says *Undo: replace in "a.txt" · Ctrl+Z undoes it*.
+line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z undoes it*.
 
 | Refused because | Kept to try again |
 |---|---|
@@ -163,9 +163,14 @@ line says *Undo: replace in "a.txt" · Ctrl+Z undoes it*.
 | The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
 | The copy kept aside is gone | no |
 
-Refused a second time, it lets the operation before it go first, so the next **Ctrl+Z** undoes that
-one and the one after it tries again. An operation on the same files waits: it can only be undone
-after the newer one. Quitting the app ends this, as it ends the history.
+The first time it is refused, the next **Ctrl+Z** tries it again. Refused a second time, it lets an
+older operation on other files go first: the status line names that one, the next **Ctrl+Z** undoes
+it, and the one after that tries again. So a file that is gone for good does not bar the older
+operations on other files. Older operations on the same files wait for it; a file counts as the same
+through a link to its folder too. (An older find and replace of a file that a newer one changed as
+well is refused even after the newer one is undone, and not kept: undoing the newer one wrote the
+file anew, so it is no longer the very file the older one wrote.) What you do while an
+undo runs is newer, and is undone first. Quitting the app ends this, as it ends the history.
 
 The other operations keep no copy: the files are where the operation put them, and what was refused
 is done by hand.
