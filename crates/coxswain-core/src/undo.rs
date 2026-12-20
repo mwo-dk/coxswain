@@ -1009,15 +1009,17 @@ impl History {
     /// meanwhile. Called for every undo, before the next `pop`.
     ///
     /// The files it wrote anew are still the ones the older records of them wrote, so those get
-    /// to know them by their new number (`Pin::file`): only a record whose file this one had taken,
-    /// so no other program's file becomes theirs.
+    /// to know them by their new number (`Pin::file`): only the record whose file this one had taken,
+    /// so no other program's file becomes theirs. That is the newest older one that wrote a file of
+    /// that number, as a disk gives freed numbers out again.
     pub fn undone(&mut self, u: &mut Undone) {
-        let older = self.list.iter_mut().chain(&mut u.again).filter(|r| matches!(r.kind, Kind::Replace | Kind::Edit));
+        let at = u.dead.rec.at;
+        let older = self.list.iter_mut().rev().filter(|r| r.at < at && matches!(r.kind, Kind::Replace | Kind::Edit));
         for i in older.flat_map(|r| &mut r.items) {
-            if let Some(now) = wrote(i).and_then(|w| u.renewed.get(&w))
+            if let Some(now) = wrote(i).and_then(|w| u.renewed.remove(&w))
                 && let Some(pin) = &mut i.pin
             {
-                pin.file = *now;
+                pin.file = now;
             }
         }
         // Not what it wrote any more, and a newer change of the same file was made while this was
@@ -1541,6 +1543,26 @@ mod tests {
                 assert_eq!(text(&b), format!("v{}", "x".repeat(2 - n)));
             }
         }
+    }
+
+    /// A disk gives a freed file number out again: the file an undo wrote anew is handed to the one
+    /// change whose file it had taken, not to another that once wrote a file of the same number.
+    #[test]
+    fn a_file_number_given_out_again_is_handed_to_one_change_only() {
+        let id = |ino| Id { ino, ..Id::default() };
+        let mut h = History::default();
+        // Each took the last one's file; 1 and 2 in turn, and the newest, made while the undo was
+        // out, wrote a 1 too.
+        for (at, took, wrote) in [(1, 9, 1), (2, 1, 2), (3, 2, 1), (5, 7, 1)] {
+            let mut r = Record::new(Kind::Replace);
+            r.done_pinned(Path::new("/kept/0"), Path::new("/d/a"), crate::pinned::Pin { dir: (0, 0), file: id(wrote), sum: None }, id(took));
+            h.list.push_back(Record { at, ..r });
+        }
+        let mut u = Record { at: 4, ..Record::new(Kind::Replace) }.undo(|_| {});
+        u.renewed.insert(((0, 1), ((0, 0), "a".into())), id(7));
+        h.undone(&mut u);
+        let now: Vec<u128> = h.list.iter().map(|r| r.items[0].pin.as_ref().unwrap().file.ino).collect();
+        assert_eq!(now, [1, 2, 7, 1]);
     }
 
     /// A replace made while an older one is out of the history to be undone: the older one finds the
