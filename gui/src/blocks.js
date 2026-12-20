@@ -377,10 +377,17 @@ export const userIn = (over, focused, window, since) => window && (over || focus
  *  time, also while the pointer rests over it. */
 export const frameFocus = (inside, sinceTab, acted) => inside && (sinceTab < 1000 || acted);
 
-/** Whether a click on Save is meant for it (`detail`, the event's count of clicks; `pressed`, its
- *  press began on Save since that was shown): not the second click of a double click on the button
- *  that proposed the change. No count: by a key or a screen reader. */
-export const meant = (detail, pressed) => detail === 0 || (detail === 1 && pressed);
+/** Longer than a page counts as used after a press or a key (some five seconds, ms). */
+export const AROUND = 7000;
+
+/** Whether the user did something in a plugin's web page: the app's page counts as used
+ *  (`active`), and not for what they did in the app around it, `sinceAround` ms ago. */
+export const usedInside = (active, sinceAround) => active && sinceAround >= AROUND;
+
+/** Whether a click on Save is meant for it (`detail`, the event's count of clicks): not the second
+ *  click of a double click on the button that proposed the change. A press begun before Save was
+ *  shown never ends as a click on it. */
+export const meant = (detail) => detail < 2;
 
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which

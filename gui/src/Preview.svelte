@@ -7,7 +7,7 @@
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
-  import { frameFocus, userIn } from "./blocks.js";
+  import { frameFocus, usedInside, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -169,12 +169,12 @@
   let userFocus = false;
   let tabAt = 0;
   /** When the user last did something in the frame, as far as the app can tell: entered it with the
-   *  pointer or by Tab, or clicked or typed there; and when last in the app around it. */
+   *  pointer or by Tab, or clicked or typed there; and when last in the app around it, the
+   *  press or the key that opened this preview included. */
   let actedAt = 0;
-  let aroundAt = 0;
-  /** A click or a key in the frame is seen here only as the page having been used just now (which
-   *  lasts some five seconds), also when it was the app around it that was. */
-  const acted = () => !!navigator.userActivation?.isActive && Date.now() - aroundAt > 5000;
+  let aroundAt = Date.now();
+  /** A click or a key in the frame is seen here only as the page having been used (`usedInside`). */
+  const acted = () => usedInside(!!navigator.userActivation?.isActive, Date.now() - aroundAt);
   const focusInside = () => !!frameBox?.contains(document.activeElement);
   /** Whether the user is in the plugin frame now (`userIn`): the pointer over it, or the focus given to it by a user act, and something done there lately. */
   const inFrame = () => {
@@ -190,16 +190,19 @@
     const blur = () => (userFocus = frameFocus(focusInside(), Date.now() - tabAt, acted())) && (actedAt = Date.now());
     const focus = () => focusInside() || (userFocus = false);
     window.addEventListener("keydown", key, true);
-    window.addEventListener("pointerdown", around, true);
+    const acts = ["pointerdown", "pointerup", "keyup"];
+    for (const name of acts) window.addEventListener(name, around, true);
     window.addEventListener("blur", blur);
     window.addEventListener("focus", focus);
-    return () => (window.removeEventListener("pointerdown", around, true), window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
+    return () => (acts.forEach((name) => window.removeEventListener(name, around, true)), window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
   });
   // A new session: no pointer or focus carried over from the last frame.
   $effect(() => {
     opened?.id;
     overFrame = false;
     userFocus = false;
+    actedAt = 0;
+    aroundAt = Date.now();
   });
   let bodyW = $state(0);
   let bodyH = $state(0);

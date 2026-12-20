@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, meant, serial, lineLink } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -263,11 +263,17 @@ test("focus that a plugin's page takes by itself is nobody's, the pointer restin
   assert.equal(frameFocus(false, 20, true), false, "the focus went elsewhere");
 });
 
-test("Save needs a press of its own", () => {
-  assert.equal(meant(1, true), true, "pressed and let go on Save");
-  assert.equal(meant(2, true), false, "the second click of a double click that opened the compare");
-  assert.equal(meant(1, false), false, "a press begun before it was shown");
-  assert.equal(meant(0, false), true, "Enter, Space or a screen reader");
+test("the press that opened a preview is no use of its page", () => {
+  assert.equal(usedInside(true, 100), false, "just pressed in the app around it");
+  assert.equal(usedInside(true, 5000), false, "the page may still count as used for that press");
+  assert.equal(usedInside(true, AROUND), true, "only something in the frame can have done it");
+  assert.equal(usedInside(false, Infinity), false);
+});
+
+test("Save is not for the second click of a double click", () => {
+  assert.equal(meant(1), true, "a click, or a screen reader's with no press");
+  assert.equal(meant(0), true, "Enter or Space");
+  assert.equal(meant(2), false, "the second click on the button that opened the compare");
 });
 
 test("a session's events are answered in the order they were sent (#1454)", async () => {
