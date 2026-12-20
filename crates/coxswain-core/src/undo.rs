@@ -99,10 +99,8 @@ pub struct Record {
     tried: u32,
     /// Its place in the history: `History::pushed` when it came.
     at: u64,
-    /// When the undo last went on past it (`History::keep`), by `History::passes`; 0: not.
-    passed: u64,
-    /// Which items wait for a newer record (`History::settle`); none when shorter than `items`.
-    waits: Vec<bool>,
+    /// Out of the history to be undone: its items that wait for a newer record, not tried.
+    waiting: Vec<Item>,
 }
 
 fn name(p: &Path) -> String {
@@ -251,8 +249,7 @@ impl Record {
             sync: None,
             tried: 0,
             at: 0,
-            passed: 0,
-            waits: vec![],
+            waiting: vec![],
         }
     }
 
@@ -381,30 +378,26 @@ impl Record {
         Ok(())
     }
 
-    /// The items that wait for nothing: what an undo of it now does.
-    fn ready(&self) -> impl Iterator<Item = &Item> {
-        self.items.iter().enumerate().filter(|(i, _)| !self.waiting(*i)).map(|(_, item)| item)
-    }
-
-    fn waiting(&self, i: usize) -> bool {
-        self.waits.get(i).is_some_and(|w| *w)
-    }
-
-    /// The paths `i` touches.
+    /// The paths an undo of `i` changes: of a copy only what it made, never what it was made from.
     fn paths<'a>(&self, i: &'a Item) -> impl Iterator<Item = &'a Path> {
-        let kept = matches!(self.kind, Kind::Replace | Kind::Edit);
-        [(!kept).then_some(&*i.from), (self.kind != Kind::Trash).then_some(&*i.to)].into_iter().flatten()
+        let only_to = matches!(self.kind, Kind::Copy | Kind::Pack | Kind::Extract | Kind::New | Kind::Replace | Kind::Edit);
+        [(!only_to).then_some(&*i.from), (self.kind != Kind::Trash).then_some(&*i.to)].into_iter().flatten()
     }
 
-    /// The paths an undo of it now touches, to read again after it.
+    /// The paths an undo of it changes, to measure again after it.
     pub fn touched(&self) -> Vec<PathBuf> {
-        self.ready().flat_map(|i| self.paths(i)).map(Path::to_path_buf).collect()
+        self.items.iter().flat_map(|i| self.paths(i)).map(Path::to_path_buf).collect()
     }
 
     /// What it was, for "Undo: …" and "Undone: …": *rename a.txt → b.txt*, *move 3 items to
-    /// Documents*. Of the items that wait for nothing, as an undo now does only those.
+    /// Documents*.
     pub fn label(&self) -> String {
-        let n = self.ready().count();
+        self.label_of(&self.items.iter().collect::<Vec<_>>())
+    }
+
+    /// `label`, of these of its items alone.
+    fn label_of(&self, items: &[&Item]) -> String {
+        let n = items.len();
         let what = |p: &Path| {
             if n == 1 {
                 format!("\"{}\"", name(p))
@@ -412,13 +405,13 @@ impl Record {
                 tn!("items", n)
             }
         };
-        let Some(first) = self.ready().next() else {
+        let Some(first) = items.first() else {
             return String::new();
         };
         let into = |p: &Path| p.parent().map(name).unwrap_or_default();
         match self.kind {
             Kind::Move | Kind::Rename
-                if self.ready().all(|i| i.from.parent() == i.to.parent()) =>
+                if items.iter().all(|i| i.from.parent() == i.to.parent()) =>
             {
                 if n == 1 {
                     t!("undo.what.rename_one", "from" => name(&first.from), "to" => name(&first.to))
@@ -510,18 +503,12 @@ impl Record {
                 .collect();
         } else {
             let kept = matches!(self.kind, Kind::Replace | Kind::Edit);
-            // What stays: the waiting ones, not tried, and those refused for now. `gone`: the copies
-            // of the others.
-            let (mut later, mut gone, mut held) = (vec![], vec![], false);
+            // Refused for now, and the copies of the others.
+            let (mut later, mut gone) = (vec![], vec![]);
             for (i, item) in self.items.iter().enumerate().rev() {
                 at(self.items.len() - 1 - i);
-                if self.waiting(i) {
-                    later.push(item.clone());
-                    continue;
-                }
                 let r = if kept { self.write_back(item) } else { self.undo_one(item).map_err(|why| (why, false)) };
                 if matches!(r, Err((_, true))) {
-                    held = true;
                     later.push(item.clone());
                 } else if kept {
                     gone.push(&item.from);
@@ -537,19 +524,20 @@ impl Record {
                 }
             }
             later.reverse();
-            if later.is_empty() {
+            if later.is_empty() && self.waiting.is_empty() {
                 // Undone, or never to be: what it kept aside for that goes.
                 self.forget();
             } else {
                 for copy in gone {
                     let _ = fs::remove_file(copy);
                 }
-                let tried = match (held, done) {
-                    (false, _) => 0,
-                    (true, 0) => self.tried + 1,
-                    (true, _) => 1,
+                let tried = match (later.is_empty(), done) {
+                    (true, _) => 0,
+                    (false, 0) => self.tried + 1,
+                    (false, _) => 1,
                 };
-                again = Some(Record { items: later, tried, waits: vec![], ..self.clone() });
+                later.extend(self.waiting.iter().cloned());
+                again = Some(Record { items: later, waiting: vec![], made: self.made.clone(), sync: None, tried, ..*self });
             }
             for m in self.made.iter().rev() {
                 let _ = fs::remove_dir(m);
@@ -932,19 +920,15 @@ pub struct Undone {
 ///
 /// What an undo is refused for now stays, and the order is kept for each file: an item waits while
 /// a newer record holds one on the same file, as it can only be undone after that. The records
-/// never move; `settle` picks the one the next undo takes.
+/// never move; `turn` picks the one the next undo takes.
 #[derive(Default, Debug)]
 pub struct History {
     list: VecDeque<Record>,
     /// How many were kept so far: tells the desktop app's page that a new one came.
     pub pushed: u64,
-    /// How often the undo went on past a record.
-    passes: u64,
-    /// The record the next undo takes, where it is in `list`.
-    turn: usize,
 }
 
-/// The files of the newer records, for `History::settle`.
+/// The files of the newer records, for `History::turn`.
 #[derive(Default)]
 struct Files<'a> {
     paths: HashSet<&'a Path>,
@@ -993,61 +977,53 @@ impl History {
         self.pushed += 1;
         r.at = self.pushed;
         self.list.push_back(r);
-        self.settle();
         true
     }
 
     /// What an undo left (`Undone::again`), back where it was, under what was done meanwhile.
-    /// Refused once, it is tried again at once; after that the next undo goes on past it.
-    pub fn keep(&mut self, mut r: Record) {
-        r.passed = 0;
-        if r.tried > 1 {
-            self.passes += 1;
-            r.passed = self.passes;
-        }
+    pub fn keep(&mut self, r: Record) {
         let i = self.list.partition_point(|o| o.at < r.at);
         self.list.insert(i, r);
-        self.settle();
     }
 
     /// The record to undo, out of the history; what is left of it goes back with `keep`, before
     /// the next is taken.
     pub fn pop(&mut self) -> Option<Record> {
-        let r = self.list.remove(self.turn)?;
-        self.settle();
+        let (i, waits) = self.turn()?;
+        let mut r = self.list.remove(i)?;
+        let mut waits = waits.into_iter();
+        (r.waiting, r.items) = std::mem::take(&mut r.items).into_iter().partition(|_| waits.next() == Some(true));
         Some(r)
     }
 
     /// What Ctrl+Z would undo, as `Record::label` says it.
     pub fn next(&self) -> Option<String> {
-        self.list.get(self.turn).map(Record::label)
+        let (i, waits) = self.turn()?;
+        let r = &self.list[i];
+        Some(r.label_of(&r.items.iter().zip(waits).filter(|(_, w)| !w).map(|(i, _)| i).collect::<Vec<_>>()))
     }
 
-    /// Which items wait, and whose turn it is: the newest record not passed that has one that does
-    /// not wait, then the passed ones in turn, the longest passed first.
-    fn settle(&mut self) {
-        let Some(newest) = self.list.back_mut() else { return self.turn = 0 };
-        // Nothing is newer than it: the usual case, and no file is looked at.
-        newest.waits.clear();
-        if newest.passed == 0 {
-            return self.turn = self.list.len() - 1;
-        }
+    /// Whose turn it is, and which of its items wait: the newest record with one that does not,
+    /// refused at most once so far (so it is tried again at once); else the one refused least.
+    fn turn(&self) -> Option<(usize, Vec<bool>)> {
         let mut newer = Files::default();
-        let mut waits: Vec<Vec<bool>> = vec![];
-        for r in self.list.iter().rev() {
-            let mut w: Vec<bool> = r.items.iter().map(|i| newer.hold(r, i)).collect();
+        let mut turn: Option<(u32, usize, Vec<bool>)> = None;
+        for (n, r) in self.list.iter().enumerate().rev() {
+            let mut waits: Vec<bool> = r.items.iter().map(|i| newer.hold(r, i)).collect();
             // A file of these is undone by itself; any other operation as one whole.
-            if !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs) && w.contains(&true) {
-                w.fill(true);
+            if !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs) && waits.contains(&true) {
+                waits.fill(true);
+            }
+            let tried = r.tried.max(1);
+            if waits.contains(&false) && turn.as_ref().is_none_or(|t| tried < t.0) {
+                turn = Some((tried, n, waits));
+                if tried == 1 {
+                    break;
+                }
             }
             newer.add(r);
-            waits.push(w);
         }
-        for (r, w) in self.list.iter_mut().rev().zip(waits) {
-            r.waits = w;
-        }
-        let free = self.list.iter().enumerate().rev().filter(|(_, r)| r.ready().next().is_some());
-        self.turn = free.min_by_key(|(_, r)| r.passed).map_or(0, |(i, _)| i);
+        turn.map(|(_, n, waits)| (n, waits))
     }
 }
 
@@ -1623,6 +1599,134 @@ mod tests {
                 let left = took[i].last().filter(|t| text(f).as_ref() == Some(&t.1));
                 assert!(left.is_none() || kind == Kind::Replace && took[i].len() < changes[i], "seed {seed}: f{i} is not back");
             }
+        }
+    }
+
+    /// Random histories of every kind of operation on files and folders, some files deleted, written
+    /// by someone else or blocked for a while. Beside them the plain way: each operation undone
+    /// once, the newest first, what is refused given up. The history undoes at least as much of
+    /// each operation, within a bounded number of presses, and what someone else wrote stays.
+    /// But for a delete or a new folder that still waits: for a newer operation on a folder above or
+    /// something in it, itself held by a file that cannot go back.
+    #[test]
+    fn random_histories_of_all_operations_undo_no_less_than_one_by_one() {
+        // Copies and deletes go through the bin: not the one of whoever runs the tests.
+        let bin = in_ci() && trash_restores();
+        fn walk(d: &Path, into: &mut Vec<PathBuf>) {
+            let mut all: Vec<PathBuf> = fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).collect();
+            all.sort();
+            for p in all {
+                into.push(p.clone());
+                if p.is_dir() {
+                    walk(&p, into);
+                }
+            }
+        }
+        let files = |d: &Path| {
+            let mut all = vec![];
+            walk(d, &mut all);
+            all.retain(|p| p.is_file());
+            all
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        for seed in 0..100u32 {
+            let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
+            // The same history in a folder of its own; what someone else wrote that no copy took
+            // (one undone is in the bin), the blocked files and the presses until they no longer are.
+            let make = |d: &Path| {
+                let mut copied = vec![];
+                let mut x = seed;
+                let mut rnd = |n: usize| {
+                    x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (x >> 8) as usize % n
+                };
+                for f in ["a", "b", "c", "sub/d", "sub/e", "sub/in/f"] {
+                    fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+                    fs::write(d.join(f), "v").unwrap();
+                }
+                let kind = [Kind::Replace, Kind::Edit][rnd(2)];
+                let mut h = History::default();
+                for n in 0..2 + rnd(8) {
+                    let mut all = vec![];
+                    walk(d, &mut all);
+                    let one = all[rnd(all.len())].clone();
+                    let mut dirs: Vec<PathBuf> = all.iter().filter(|p| p.is_dir() && !p.starts_with(&one)).cloned().collect();
+                    dirs.push(d.to_path_buf());
+                    let to = dirs[rnd(dirs.len())].join(format!("n{n}"));
+                    let run = |kind, src: &Path, dst: &Path| {
+                        let mut r = Record::new(kind);
+                        r.run(src, dst, None).unwrap();
+                        r
+                    };
+                    match rnd(9) {
+                        0 if bin => {
+                            copied.extend(mine(d));
+                            h.push(run(Kind::Copy, &one, &to));
+                        }
+                        1 if bin => drop(h.push(run(Kind::Trash, &one, Path::new("")))),
+                        2 => drop(h.push(run(Kind::Move, &one, &to))),
+                        3 => drop(h.push(run(Kind::Mkdir, &to, Path::new("")))),
+                        4 => {
+                            let (to, mut r) = (one.with_file_name(format!("n{n}")), Record::new(Kind::Rename));
+                            fs::rename(&one, &to).unwrap();
+                            r.done(&one, &to);
+                            h.push(r);
+                        }
+                        _ => {
+                            let some: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(2) == 0).collect();
+                            if !some.is_empty() {
+                                replaced(&mut h, &some, "v", "vx");
+                                h.list.back_mut().unwrap().kind = kind;
+                            }
+                        }
+                    }
+                    let all = files(d);
+                    if all.len() < 2 {
+                        break;
+                    }
+                    match rnd(6) {
+                        0 => fs::remove_file(&all[rnd(all.len())]).unwrap(),
+                        1 => fs::write(&all[rnd(all.len())], format!("mine{n} v")).unwrap(),
+                        _ => {}
+                    }
+                }
+                let blocked: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(4) == 0).collect();
+                let mut theirs = mine(d);
+                theirs.retain(|t| !copied.contains(t));
+                (h, theirs, blocked, rnd(6))
+            };
+            let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
+            let mut h = make(&plain).0;
+            let mut one_by_one = std::collections::HashMap::new();
+            while let Some(r) = h.list.pop_back() {
+                one_by_one.insert(r.at, r.undo_until(&stop, |_| {}).done);
+            }
+            let (mut h, theirs, blocked, until) = make(&ours);
+            let n = h.list.len();
+            for (i, f) in blocked.iter().enumerate() {
+                fs::hard_link(f, links.join(i.to_string())).unwrap();
+            }
+            let mut done = std::collections::HashMap::new();
+            for p in 0..until + 2 * n + 2 {
+                if p == until {
+                    (0..blocked.len()).for_each(|i| fs::remove_file(links.join(i.to_string())).unwrap());
+                }
+                let Some(r) = h.pop() else { continue };
+                let at = r.at;
+                let mut u = r.undo_until(&stop, |_| {});
+                *done.entry(at).or_insert(0) += u.done;
+                if let Some(r) = u.again.take() {
+                    h.keep(r);
+                }
+            }
+            for (at, plain) in one_by_one {
+                if h.list.iter().any(|r| r.at == at && matches!(r.kind, Kind::Trash | Kind::Mkdir)) {
+                    continue;
+                }
+                assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed}: operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));
+            }
+            let now = mine(&ours);
+            assert!(theirs.iter().all(|t| now.contains(t)), "seed {seed}: {theirs:?}, now {now:?}");
         }
     }
 

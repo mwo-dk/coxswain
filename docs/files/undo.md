@@ -172,8 +172,10 @@ The order is kept file by file. Until a newer change of a file is undone, an old
 same file waits: it is not tried, and keeps its copy. The other files of that older operation go
 back all the same, so a file that is gone for good holds back only its own changes. This goes for
 find and replace, a preview's saved change, and changed permissions and dates. Any other operation
-(a move, a rename, a copy, a delete) is undone as one whole: it waits as long as a newer change of
-any file in it does. A file counts as the same through a link to its folder too, and on Windows and
+(a move, a rename, a copy, a delete, a new folder) is undone as one whole: it waits as long as a
+newer change of any file in it does, and so does an older one on a folder above it or on something in
+it. A file copied from is not changed by the copy, so it holds nothing back. A folder that was
+copied or moved and has changed since is refused, as before. A file counts as the same through a link to its folder too, and on Windows and
 macOS with other capitals in its name.
 
 Of two find and replaces on the same file only the newer can be undone. Undoing it writes the file
