@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} er installeret. Erstat det med {new}?",
  "plugin.installed": "Installeret i {path}",
  "plugin.cancelled": "Intet blev installeret.",
+ "plugin.busy": "En anden installation eller fjernelse af et plugin er i gang: prøv igen.",
  "plugin.removed": "{id} fjernet",
  "plugin.none_installed": "Ingen plugins er installeret. De gemmes i {path}",
  "plugin.test_here": "Kører på dette system",

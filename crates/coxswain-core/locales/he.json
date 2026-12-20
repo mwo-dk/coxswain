@@ -5444,6 +5444,7 @@
  "plugin.replace_ask": "{id} {old} מותקן. להחליף אותו ב-{new}?",
  "plugin.installed": "הותקן ב-{path}",
  "plugin.cancelled": "דבר לא הותקן.",
+ "plugin.busy": "התקנה או הסרה אחרת של תוסף מתבצעת כעת: נסה שוב.",
  "plugin.removed": "{id} הוסר",
  "plugin.none_installed": "אין תוספים מותקנים. הם נשמרים ב-{path}",
  "plugin.test_here": "פועל במערכת הזו",

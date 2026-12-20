@@ -52,7 +52,7 @@ fn a_package_installs_lists_replaces_and_removes() {
     );
     assert!(!root.join("foo").join("1.0.0").exists());
     // Nothing of the work left beside it.
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    assert_eq!(left(&root), ["foo"]);
     remove_in(&root, "foo").unwrap();
     assert!(list_in(&root).is_empty());
     assert!(remove_in(&root, "foo").is_err());
@@ -143,6 +143,52 @@ fn an_install_stopped_halfway_is_mended_by_the_next() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// #1337: both apps installing the same plugin at once. Each install that says it is done was
+/// whole when it said so, and what is left is one of them, whole.
+#[test]
+fn two_installs_at_once_leave_a_whole_one() {
+    let (src, root) = (root(), root());
+    let big = |b: u8| vec![b; 3 << 20];
+    let pkgs = [("1.0.0", b'1'), ("2.0.0", b'2')].map(|(v, b)| Package::read(&package(&src, v, &big(b))).unwrap());
+    for _ in 0..20 {
+        let done: Vec<Result<PathBuf, String>> = std::thread::scope(|s| {
+            let all: Vec<_> = pkgs.iter().map(|p| s.spawn(|| install_in(&root, p, true))).collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        for d in done {
+            d.expect("the second waits for the first");
+        }
+        let all = list_in(&root);
+        assert_eq!(all.len(), 1, "{all:?}");
+        let (m, dir) = all[0].as_ref().unwrap();
+        assert_eq!(fs::read(dir.join("foo.wasm")).unwrap(), big(m.version.as_bytes()[0]));
+        assert_eq!(left(&root), ["foo"]);
+    }
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Held for good by another program (a stopped app): said, nothing touched.
+#[test]
+fn an_install_under_way_elsewhere_is_waited_for_then_said() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    let held = alone(&root, Duration::ZERO).unwrap();
+    assert_eq!(alone(&root, Duration::ZERO).unwrap_err(), t!("plugin.busy"));
+    drop(held);
+    assert!(alone(&root, Duration::ZERO).is_ok(), "let go");
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What is in the plugins folder but its lock.
+fn left(root: &Path) -> Vec<String> {
+    let mut all: Vec<String> = fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n != LOCK).collect();
+    all.sort();
+    all
+}
+
 /// A replace whose old copy could not be deleted (a reader holding a file of it) leaves it
 /// aside; removing the plugin takes that too, so a fresh install later does not bring it back.
 #[test]
@@ -153,7 +199,7 @@ fn a_removed_plugin_does_not_come_back_from_an_old_copy() {
     fs::create_dir_all(root.join(".old-foo/1.0.0")).unwrap();
     fs::create_dir_all(root.join(".new-foo")).unwrap();
     remove_in(&root, "foo").unwrap();
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    assert_eq!(left(&root), [""; 0]);
     let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
     install_in(&root, &two, false).unwrap();
     assert_eq!(fs::read(root.join("foo/2.0.0/foo.wasm")).unwrap(), b"two");

@@ -5535,6 +5535,7 @@
  "plugin.replace_ask": "{id} {old} уже встановлено. Замінити його на {new}?",
  "plugin.installed": "Встановлено в {path}",
  "plugin.cancelled": "Нічого не встановлено.",
+ "plugin.busy": "Триває інше встановлення або видалення плагіна: спробуйте ще раз.",
  "plugin.removed": "{id} вилучено",
  "plugin.none_installed": "Жодного плагіна не встановлено. Вони зберігаються в {path}",
  "plugin.test_here": "Працює в цій системі",

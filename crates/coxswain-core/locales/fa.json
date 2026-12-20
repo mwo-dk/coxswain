@@ -5346,6 +5346,7 @@
  "plugin.replace_ask": "{id} {old} نصب است. با {new} جایگزین شود؟",
  "plugin.installed": "در {path} نصب شد",
  "plugin.cancelled": "چیزی نصب نشد.",
+ "plugin.busy": "نصب یا حذف افزونهٔ دیگری در جریان است: دوباره امتحان کنید.",
  "plugin.removed": "{id} حذف شد",
  "plugin.none_installed": "هیچ افزونه‌ای نصب نیست. افزونه‌ها در {path} نگهداری می‌شوند",
  "plugin.test_here": "روی این سامانه اجرا می‌شود",

@@ -5346,6 +5346,7 @@
  "plugin.replace_ask": "{id} {old} დაყენებულია. შეიცვალოს {new}-ით?",
  "plugin.installed": "დაყენებულია აქ: {path}",
  "plugin.cancelled": "არაფერი დაყენებულა.",
+ "plugin.busy": "სხვა დანამატის დაყენება ან წაშლა მიმდინარეობს: სცადეთ ხელახლა.",
  "plugin.removed": "{id} ამოშლილია",
  "plugin.none_installed": "დამატებები დაყენებული არ არის. ისინი ინახება აქ: {path}",
  "plugin.test_here": "მუშაობს ამ სისტემაზე",

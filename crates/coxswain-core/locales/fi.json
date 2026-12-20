@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} on asennettu. Korvataanko se versiolla {new}?",
  "plugin.installed": "Asennettu kansioon {path}",
  "plugin.cancelled": "Mitään ei asennettu.",
+ "plugin.busy": "Toisen liitännäisen asennus tai poisto on kesken: yritä uudelleen.",
  "plugin.removed": "{id} poistettu",
  "plugin.none_installed": "Laajennuksia ei ole asennettu. Ne säilytetään kansiossa {path}",
  "plugin.test_here": "Toimii tässä järjestelmässä",

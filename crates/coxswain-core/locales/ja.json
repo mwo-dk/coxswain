@@ -5262,6 +5262,7 @@
  "plugin.replace_ask": "{id} {old} がインストールされています。{new} に置き換えますか?",
  "plugin.installed": "{path} にインストールしました",
  "plugin.cancelled": "何もインストールしませんでした。",
+ "plugin.busy": "別のプラグインのインストールまたは削除が進行中です。もう一度お試しください。",
  "plugin.removed": "{id} を削除しました",
  "plugin.none_installed": "インストールされているプラグインはありません。保存先: {path}",
  "plugin.test_here": "このシステムで動作します",

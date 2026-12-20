@@ -5346,6 +5346,7 @@
  "plugin.replace_ask": "{id} {old}-ը տեղադրված է։ Փոխարինե՞լ {new}-ով։",
  "plugin.installed": "Տեղադրվեց {path}-ում",
  "plugin.cancelled": "Ոչինչ չտեղադրվեց։",
+ "plugin.busy": "Մեկ այլ հավելման տեղադրում կամ հեռացում է ընթանում․ փորձեք կրկին։",
  "plugin.removed": "{id}-ը հեռացվեց",
  "plugin.none_installed": "Հավելումներ տեղադրված չեն։ Դրանք պահվում են {path}-ում",
  "plugin.test_here": "Աշխատում է այս համակարգում",

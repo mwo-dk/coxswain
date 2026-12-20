@@ -12,7 +12,7 @@
 //!
 //! Installed plugins live in `<data>/coxswain/plugins/<id>/<version>/`. An install is written to
 //! a folder of its own beside them and moved into place; one already there is replaced only when
-//! asked. Remove deletes only that plugin's own folder.
+//! asked. Remove deletes only that plugin's own folder. One at a time: each holds `.lock` there.
 
 use super::manifest::{self, Kind, Manifest, Permission};
 use super::{Limits, Plugin, Usage};
@@ -20,6 +20,8 @@ use crate::t;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 const MANIFEST: &str = "plugin.toml";
 /// A `.zip` package at most: the entry's cap (`Limits::default().wasm_bytes`, 64 MiB, stored
@@ -44,6 +46,18 @@ pub struct Package {
     /// The files of its `web/` folder, by their path inside it: only for a plugin that gives a
     /// web view.
     web: Vec<(String, Vec<u8>)>,
+    /// `load` compiled and kept its code, and it is not installed: dropping it drops that code.
+    compiled: AtomicBool,
+}
+
+/// Shown and not installed, whatever way it was let go (Cancel, Esc, another package shown,
+/// Settings closed): its compiled code is not kept (#1336).
+impl Drop for Package {
+    fn drop(&mut self) {
+        if *self.compiled.get_mut() {
+            self.forget_compiled();
+        }
+    }
 }
 
 /// A `web/` folder holds at most this many files, this many bytes in all, this deep.
@@ -206,6 +220,7 @@ impl Package {
             toml,
             entry,
             web,
+            compiled: AtomicBool::new(false),
         })
     }
 
@@ -221,7 +236,9 @@ impl Package {
             return Err(why);
         }
         // Compiled now, once, and kept (#1201): first use waits for nothing.
-        Plugin::load_cached(&self.entry, &Limits::default()).map_err(|e| e.to_string())
+        let plugin = Plugin::load_cached(&self.entry, &Limits::default()).map_err(|e| e.to_string())?;
+        self.compiled.store(true, Ordering::Relaxed);
+        Ok(plugin)
     }
 
     /// The manifest as the install shows it (`shown`).
@@ -230,7 +247,8 @@ impl Package {
     }
 
     /// Deletes the code compiled for this package when no installed plugin has the same entry:
-    /// after an install declined, or a test of a package that is not installed.
+    /// after an install declined, or a test of a package that is not installed. Dropping the
+    /// package does it too; the command line, which exits without dropping, calls it.
     pub fn forget_compiled(&self) {
         forget_unless_installed(&self.entry);
     }
@@ -247,6 +265,7 @@ impl Package {
         match &done {
             Err(_) => self.forget_compiled(),
             Ok(_) => {
+                self.compiled.store(false, Ordering::Relaxed);
                 if let Some(old) = old.filter(|o| *o != self.entry) {
                     forget_unless_installed(&old);
                 }
@@ -490,6 +509,7 @@ fn read_zip(path: &Path) -> Result<Package, String> {
         toml,
         entry,
         web,
+        compiled: AtomicBool::new(false),
     })
 }
 
@@ -589,9 +609,39 @@ fn remove_own(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// The lock both apps take around an install and a remove. Its name is no plugin's id.
+const LOCK: &str = ".lock";
+/// How long one waits for another, which takes a moment.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// The plugins folder for this install or remove alone (#1337): held until dropped. None on a
+/// system or a file system that cannot lock. Asked for again and again, never blocked on, so a
+/// network share whose locks hang holds nothing up for longer than `wait`.
+fn alone(root: &Path, wait: Duration) -> Result<Option<crate::fs::Held>, String> {
+    let Ok(f) = fs::OpenOptions::new().create(true).truncate(false).write(true).open(root.join(LOCK)) else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    loop {
+        match f.try_lock() {
+            // Let go by an unlock, not only by closing (`fs::Held`).
+            Ok(()) => return Ok(Some(crate::fs::Held(f))),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(Duration::from_millis(20)),
+            Err(fs::TryLockError::WouldBlock) => return Err(t!("plugin.busy")),
+            Err(_) => return Ok(None),
+        }
+    }
+}
+
 fn install_in(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
-    let m = &p.manifest;
     fs::create_dir_all(root).map_err(io(root))?;
+    let _alone = alone(root, LOCK_WAIT)?;
+    place(root, p, replace)
+}
+
+/// `install_in`, the folder its own.
+fn place(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
+    let m = &p.manifest;
     let dest = root.join(&m.id);
     let installed = fs::symlink_metadata(&dest).ok();
     if installed.as_ref().is_some_and(|d| !d.is_dir()) {
@@ -611,7 +661,7 @@ fn install_in(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String
     if fs::symlink_metadata(&old).is_ok() {
         if installed.is_none() {
             fs::rename(&old, &dest).map_err(io(&dest))?;
-            return install_in(root, p, replace);
+            return place(root, p, replace);
         }
         remove_own(&old)?;
     }
@@ -755,6 +805,7 @@ fn remove_in(root: &Path, id: &str) -> Result<(), String> {
     if !manifest::is_id(id) || fs::symlink_metadata(&dir).is_err() {
         return Err(t!("plugin.not_installed", "id" => id));
     }
+    let _alone = alone(root, LOCK_WAIT)?;
     // First what an install could not clean up: an old copy left aside would be put back as this
     // plugin by its next install. One that cannot go leaves the plugin there, to try again.
     remove_own(&root.join(format!(".old-{id}")))?;

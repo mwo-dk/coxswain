@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} er installert. Erstatte det med {new}?",
  "plugin.installed": "Installert i {path}",
  "plugin.cancelled": "Ingenting vart installert.",
+ "plugin.busy": "Ein annan installasjon eller fjerning av eit tillegg går føre seg: prøv igjen.",
  "plugin.removed": "{id} fjerna",
  "plugin.none_installed": "Ingen programtillegg er installerte. Dei blir lagra i {path}",
  "plugin.test_here": "Køyrer på dette systemet",

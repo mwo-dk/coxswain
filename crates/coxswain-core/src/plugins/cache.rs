@@ -782,6 +782,9 @@ pub(super) fn run_child(
         ))),
         Some(s) if s.success() => Ok(()),
         Some(s) => {
+            // The child says why it gives up. One that ended with an exit code and no word did not
+            // (Task Manager ends a program with code 1, the child's own): may pass (#1338).
+            let mute = said.trim().is_empty() && s.code().is_some();
             let said = super::content::plain_error(
                 said.lines()
                     .next()
@@ -796,7 +799,7 @@ pub(super) fn run_child(
             );
             #[cfg(not(unix))]
             let killed = false;
-            Err(if killed || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
+            Err(if killed || mute || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
         }
     }
 }

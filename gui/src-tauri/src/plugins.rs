@@ -30,10 +30,10 @@ impl<T> Pending<T> {
     const fn new() -> Pending<T> {
         Pending { next: 0, held: None }
     }
-    fn put(&mut self, t: T) -> u64 {
+    /// The token `t` waits under, and what waited before it (as `cancel` gives it back).
+    fn put(&mut self, t: T) -> (u64, Option<(u64, T)>) {
         self.next += 1;
-        self.held = Some((self.next, t));
-        self.next
+        (self.next, self.held.replace((self.next, t)))
     }
     /// What `token` was given for; none when another came since or it was cancelled.
     fn take(&mut self, token: u64) -> Option<T> {
@@ -45,8 +45,11 @@ impl<T> Pending<T> {
             }
         }
     }
-    fn cancel(&mut self) {
-        self.held = None;
+    /// What waited, given back: dropped once the lock is let go, as a package deletes its
+    /// compiled code then.
+    #[must_use]
+    fn cancel(&mut self) -> Option<(u64, T)> {
+        self.held.take()
     }
 }
 
@@ -61,9 +64,18 @@ fn changed() {
     CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Settings closed: the search helper starts again when a plugin changed meanwhile.
-#[tauri::command]
+/// The package shown is let go (its compiled code too, `Package`'s drop).
+fn let_go() -> Res<()> {
+    let held = SHOWN.lock().map_err(|e| e.to_string())?.cancel();
+    drop(held);
+    Ok(())
+}
+
+/// Settings closed: a package shown and not installed is let go, and the search helper starts
+/// again when a plugin changed meanwhile.
+#[tauri::command(async)]
 pub fn plugins_done(ctx: tauri::State<Ctx>) {
+    let _ = let_go();
     if CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
         ctx.index.restart();
     }
@@ -92,13 +104,14 @@ pub struct Shown {
 /// manifest to show. Nothing is installed yet.
 #[tauri::command(async)]
 pub fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
-    SHOWN.lock().map_err(|e| e.to_string())?.cancel();
+    let_go()?;
     let pkg = Package::read(&install::resolve(&path, &base))?;
     pkg.load()?;
     let m = &pkg.manifest;
     let old = install::installed(&m.id).map(|r| r.map_or_else(|_| "?".into(), |(o, _)| o.version));
     let (fields, program) = (pkg.shown(), m.kind == coxswain_core::plugins::manifest::Kind::Program);
-    let token = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
+    let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
+    drop(older);
     Ok(Shown { token, fields, program, old })
 }
 
@@ -112,11 +125,9 @@ pub fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn plugin_cancel() {
-    if let Ok(mut s) = SHOWN.lock() {
-        s.cancel();
-    }
+    let _ = let_go();
 }
 
 #[derive(Serialize)]
@@ -186,15 +197,16 @@ mod tests {
     #[test]
     fn only_the_token_shown_last_installs_and_only_once() {
         let mut p = Pending::new();
-        let a = p.put("a");
-        let b = p.put("b");
+        let a = p.put("a").0;
+        let (b, older) = p.put("b");
+        assert_eq!(older, Some((a, "a")), "given back to be dropped");
         assert_eq!(p.take(a), None, "an older show is worth nothing");
         assert_eq!(p.take(b), Some("b"));
         assert_eq!(p.take(b), None, "taken once");
-        let c = p.put("c");
-        p.cancel();
+        let c = p.put("c").0;
+        assert!(p.cancel().is_some());
         assert_eq!(p.take(c), None, "cancelled");
-        let d = p.put("d");
+        let d = p.put("d").0;
         assert_eq!(p.take(d + 1), None);
         assert_eq!(p.take(d), Some("d"), "a wrong token leaves it waiting");
     }

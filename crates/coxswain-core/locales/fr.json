@@ -5444,6 +5444,7 @@
  "plugin.replace_ask": "{id} {old} est installé. Le remplacer par {new} ?",
  "plugin.installed": "Installé dans {path}",
  "plugin.cancelled": "Rien n’a été installé.",
+ "plugin.busy": "Une autre installation ou suppression d'extension est en cours : réessayez.",
  "plugin.removed": "{id} supprimé",
  "plugin.none_installed": "Aucun plugin n’est installé. Ils sont conservés dans {path}",
  "plugin.test_here": "Fonctionne sur ce système",

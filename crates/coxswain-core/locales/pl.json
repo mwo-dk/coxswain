@@ -5535,6 +5535,7 @@
  "plugin.replace_ask": "{id} {old} jest zainstalowana. Zastąpić ją wersją {new}?",
  "plugin.installed": "Zainstalowano w {path}",
  "plugin.cancelled": "Nic nie zainstalowano.",
+ "plugin.busy": "Trwa inna instalacja lub usuwanie wtyczki: spróbuj ponownie.",
  "plugin.removed": "Usunięto {id}",
  "plugin.none_installed": "Nie zainstalowano żadnych wtyczek. Są przechowywane w {path}",
  "plugin.test_here": "Działa w tym systemie",

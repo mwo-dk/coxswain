@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} instalatuta dago. {new} bertsioarekin ordezkatu?",
  "plugin.installed": "{path} karpetan instalatu da",
  "plugin.cancelled": "Ez da ezer instalatu.",
+ "plugin.busy": "Plugin baten beste instalazio edo kentze bat abian da: saiatu berriro.",
  "plugin.removed": "{id} kendu da",
  "plugin.none_installed": "Ez dago plugin instalaturik. {path} karpetan gordetzen dira",
  "plugin.test_here": "Sistema honetan funtzionatzen du",

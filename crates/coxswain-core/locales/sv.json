@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} är installerat. Ersätt det med {new}?",
  "plugin.installed": "Installerat i {path}",
  "plugin.cancelled": "Inget installerades.",
+ "plugin.busy": "En annan installation eller borttagning av ett insticksprogram pågår: försök igen.",
  "plugin.removed": "{id} togs bort",
  "plugin.none_installed": "Inga tillägg är installerade. De sparas i {path}",
  "plugin.test_here": "Fungerar på det här systemet",

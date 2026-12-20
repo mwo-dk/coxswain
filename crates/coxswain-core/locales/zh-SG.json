@@ -5273,6 +5273,7 @@
  "plugin.replace_ask": "已安装 {id} {old}。要替换为 {new} 吗？",
  "plugin.installed": "已安装到 {path}",
  "plugin.cancelled": "未安装任何内容。",
+ "plugin.busy": "另一个插件的安装或移除正在进行：请重试。",
  "plugin.removed": "已移除 {id}",
  "plugin.none_installed": "未安装任何插件。插件保存在 {path}",
  "plugin.test_here": "可在此系统上运行",

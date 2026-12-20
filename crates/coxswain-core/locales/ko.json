@@ -5262,6 +5262,7 @@
  "plugin.replace_ask": "{id} {old}이(가) 설치되어 있습니다. {new}(으)로 바꾸시겠습니까?",
  "plugin.installed": "{path}에 설치했습니다",
  "plugin.cancelled": "아무것도 설치하지 않았습니다.",
+ "plugin.busy": "다른 플러그인 설치 또는 제거가 진행 중입니다. 다시 시도하세요.",
  "plugin.removed": "{id}을(를) 제거했습니다",
  "plugin.none_installed": "설치된 플러그인이 없습니다. 플러그인은 {path}에 보관됩니다",
  "plugin.test_here": "이 시스템에서 실행됩니다",

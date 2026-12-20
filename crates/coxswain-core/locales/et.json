@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} on paigaldatud. Kas asendada see versiooniga {new}?",
  "plugin.installed": "Paigaldatud kausta {path}",
  "plugin.cancelled": "Midagi ei paigaldatud.",
+ "plugin.busy": "Teise pistikprogrammi paigaldamine või eemaldamine on pooleli: proovi uuesti.",
  "plugin.removed": "{id} eemaldati",
  "plugin.none_installed": "Pistikprogramme pole paigaldatud. Neid hoitakse kaustas {path}",
  "plugin.test_here": "Töötab selles süsteemis",

@@ -5444,6 +5444,7 @@
  "plugin.replace_ask": "{id} {old} està instal·lat. El voleu substituir per {new}?",
  "plugin.installed": "Instal·lat a {path}",
  "plugin.cancelled": "No s’ha instal·lat res.",
+ "plugin.busy": "Hi ha una altra instal·lació o eliminació d'un connector en curs: torneu-ho a provar.",
  "plugin.removed": "S’ha eliminat {id}",
  "plugin.none_installed": "No hi ha cap connector instal·lat. Es desen a {path}",
  "plugin.test_here": "Funciona en aquest sistema",

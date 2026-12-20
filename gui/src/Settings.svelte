@@ -123,6 +123,8 @@
     try {
       // `~` and a path relative to the active pane's folder, as typed.
       pluginShown = await invoke("plugin_show", { path: pluginPath, base: tab()?.dir ?? ui.cfg.home });
+      // Settings closed while it was read: nobody is left to install it.
+      if (closed) pluginCancel();
     } catch (e) {
       pluginError = String(e);
     }

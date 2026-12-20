@@ -5364,6 +5364,7 @@
  "plugin.replace_ask": "{id} {old} is installed. Replace it with {new}?",
  "plugin.installed": "Installed in {path}",
  "plugin.cancelled": "Nothing was installed.",
+ "plugin.busy": "Another install or removal of a plugin is under way: try again.",
  "plugin.removed": "{id} removed",
  "plugin.none_installed": "No plugins are installed. They are kept in {path}",
  "plugin.test_here": "Runs on this system",

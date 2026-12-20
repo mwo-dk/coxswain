@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} is geïnstalleerd. Vervangen door {new}?",
  "plugin.installed": "Geïnstalleerd in {path}",
  "plugin.cancelled": "Er is niets geïnstalleerd.",
+ "plugin.busy": "Er wordt al een plug-in geïnstalleerd of verwijderd: probeer het opnieuw.",
  "plugin.removed": "{id} verwijderd",
  "plugin.none_installed": "Er zijn geen plug-ins geïnstalleerd. Ze worden bewaard in {path}",
  "plugin.test_here": "Werkt op dit systeem",

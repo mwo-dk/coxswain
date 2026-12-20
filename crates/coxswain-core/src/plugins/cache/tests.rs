@@ -536,6 +536,25 @@ fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
     );
 }
 
+/// #1338: the child says why it gives up; one that ends without a word was ended from outside (on
+/// Windows by Task Manager, whose exit code is 1 too) or broke on its own start. Tried again.
+#[cfg(unix)]
+#[test]
+fn a_child_that_ends_without_a_word_is_tried_again() {
+    let dir = cache_dir();
+    let key = Key::new(&engine(), b"ended");
+    let run = |script: &str| {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        let limit = crate::test_limit(Duration::from_secs(10));
+        run_child(c, &dir, &key, b"\0asm", limit, &|_, w| w < limit)
+    };
+    assert!(matches!(run("exit 1"), Err(Error::Again(_))));
+    assert!(matches!(run("echo no such thing >&2; exit 1"), Err(Error::Load(m)) if m == "no such thing"));
+    // Stopped by itself on its memory limit: an abort, the plugin's doing.
+    assert!(matches!(run("kill -ABRT $$"), Err(Error::Load(_))));
+}
+
 #[cfg(unix)]
 fn ino(p: &Path) -> u64 {
     std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap())
@@ -671,6 +690,29 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
     assert!(!compiled(&wasm_three));
     install::remove("sample-replaced").unwrap();
     assert!(!compiled(&wasm_two));
+}
+
+/// #1336: a package shown and not installed (Cancel, Esc, another shown after it, Settings
+/// closed) keeps no compiled code, however it is let go.
+#[test]
+fn a_package_shown_and_let_go_keeps_no_compiled_code() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    use super::super::install::Package;
+    let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
+    let t = Tmp::new();
+    std::fs::create_dir_all(&t.0).unwrap();
+    let toml = std::fs::read_to_string(sample.join("plugin.toml")).unwrap().replace("id = \"sample\"", "id = \"shown-only\"").replace("kinds = [\"web\", \"blocks\"]", "");
+    std::fs::write(t.0.join("plugin.toml"), toml).unwrap();
+    let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+    wasm.extend_from_slice(&[0, 2, 1, b'd']);
+    std::fs::write(t.0.join("sample.wasm"), &wasm).unwrap();
+    let pkg = Package::read(&t.0).unwrap();
+    pkg.load().unwrap();
+    let prefix = format!("{}-", hex(&Sha256::digest(&wasm)));
+    let kept = || cache_dir().entries().iter().any(|(n, ..)| n.starts_with(&prefix));
+    assert!(kept());
+    drop(pkg);
+    assert!(!kept());
 }
 
 /// Two plugins with the same entry share its compiled code: removing one keeps it for the other.

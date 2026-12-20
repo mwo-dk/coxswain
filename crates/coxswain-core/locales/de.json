@@ -5353,6 +5353,7 @@
  "plugin.replace_ask": "{id} {old} ist installiert. Durch {new} ersetzen?",
  "plugin.installed": "Installiert in {path}",
  "plugin.cancelled": "Es wurde nichts installiert.",
+ "plugin.busy": "Eine andere Installation oder Entfernung eines Plugins läuft gerade: Versuchen Sie es noch einmal.",
  "plugin.removed": "{id} entfernt",
  "plugin.none_installed": "Es sind keine Plugins installiert. Sie werden in {path} gespeichert",
  "plugin.test_here": "Läuft auf diesem System",

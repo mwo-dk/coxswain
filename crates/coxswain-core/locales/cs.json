@@ -5447,6 +5447,7 @@
  "plugin.replace_ask": "{id} {old} je nainstalován. Nahradit jej verzí {new}?",
  "plugin.installed": "Nainstalováno do {path}",
  "plugin.cancelled": "Nic nebylo nainstalováno.",
+ "plugin.busy": "Právě probíhá jiná instalace nebo odebrání modulu: zkuste to znovu.",
  "plugin.removed": "{id} odebrán",
  "plugin.none_installed": "Nejsou nainstalovány žádné zásuvné moduly. Ukládají se do {path}",
  "plugin.test_here": "Běží na tomto systému",
