@@ -4076,6 +4076,7 @@
  "status.open_failed": "Ezin izan da ireki: {error}",
  "status.opened": "Irekia: {name}",
  "status.quit_job": "Fitxategi-eragiketa bat abian dago oraindik: Coxswain amaitzean itxiko da. {key} berriro sakatuta orain itxiko da, eragiketa erdizka utzita.",
+ "status.quit_save": "Aldaketa bat gordetzen ari da oraindik: Coxswain amaitzean itxiko da. {key} berriro sakatuta orain itxiko da, eta fitxategia zegoen bezala edo gordeta geratuko da.",
  "status.refreshed": "Freskatuta",
  "status.renamed": "Berrizendatua: {what}",
  "status.showing": "Erakusten: {name}",

@@ -4076,6 +4076,7 @@
  "status.open_failed": "Öffnen fehlgeschlagen: {error}",
  "status.opened": "{name} geöffnet",
  "status.quit_job": "Ein Dateivorgang läuft noch: Coxswain beendet sich, wenn er fertig ist. Erneut {key} beendet sofort und lässt ihn halb fertig.",
+ "status.quit_save": "Eine Änderung wird noch gespeichert: Coxswain beendet sich, wenn sie gespeichert ist. Erneut {key} beendet sofort, und die Datei bleibt, wie sie war, oder wie gespeichert.",
  "status.refreshed": "Aktualisiert",
  "status.renamed": "{what} umbenannt",
  "status.showing": "{name} wird angezeigt",

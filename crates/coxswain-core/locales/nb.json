@@ -4076,6 +4076,7 @@
  "status.open_failed": "Kunne ikke åpne: {error}",
  "status.opened": "Åpnet {name}",
  "status.quit_job": "En filoperasjon kjører fortsatt: Coxswain avslutter når den er ferdig. {key} igjen avslutter nå og lar den være halvferdig.",
+ "status.quit_save": "En endring lagres fortsatt: Coxswain avslutter når den er ferdig. {key} igjen avslutter nå, og filen blir som den var, eller som lagret.",
  "status.refreshed": "Oppdatert",
  "status.renamed": "Ga nytt navn til {what}",
  "status.showing": "Viser {name}",

@@ -4218,6 +4218,7 @@
  "status.open_failed": "Nie można otworzyć: {error}",
  "status.opened": "Otwarto {name}",
  "status.quit_job": "Operacja na plikach wciąż trwa: Coxswain zamknie się, gdy się skończy. Ponowne {key} zamyka od razu i zostawia ją w połowie.",
+ "status.quit_save": "Zmiana wciąż się zapisuje: Coxswain zamknie się, gdy to się skończy. Ponowne {key} zamyka od razu, a plik zostaje taki, jaki był, albo zapisany.",
  "status.refreshed": "Odświeżono",
  "status.renamed": "Zmieniono nazwę: {what}",
  "status.showing": "Wyświetlanie {name}",

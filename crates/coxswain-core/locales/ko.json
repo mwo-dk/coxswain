@@ -4005,6 +4005,7 @@
  "status.open_failed": "열 수 없습니다: {error}",
  "status.opened": "{name}을(를) 열었습니다",
  "status.quit_job": "파일 작업이 아직 진행 중입니다. 끝나면 Coxswain이 종료됩니다. {key}를 한 번 더 누르면 지금 종료하고 작업은 중간에 남습니다.",
+ "status.quit_save": "변경 내용을 아직 저장하는 중입니다. 끝나면 Coxswain이 종료됩니다. {key}를 한 번 더 누르면 지금 종료하고, 파일은 원래대로이거나 저장된 대로 남습니다.",
  "status.refreshed": "새로 고침됨",
  "status.renamed": "{what}의 이름을 바꿨습니다",
  "status.showing": "{name} 표시 중",
