@@ -633,8 +633,9 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 /// Undo: the content of `from` back into the file at `path`, in the folder it was written in,
 /// and only while it is still the very file written then, unchanged since. `any_file` (a
 /// preview's saved change): another file there with the very content written counts too.
-/// Which file it is now.
-pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<Id, Refused> {
+/// Which file it is now, and whether the one written over was the very file written then (with
+/// `any_file`, another may have been).
+pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<(Id, bool), Refused> {
     let passing = |why| Refused { why, passes: true };
     let done_with = || Refused { why: pinned::changed(), passes: false };
     // Its folder not there, or another in its place: a disk taken out, a folder moved.
@@ -654,7 +655,7 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
         Ok(from)
     };
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(()))).map_err(|why| {
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_file(&pin.file)))).map_err(|why| {
         // Changed: for good when it is another file or has other content, looked at once more, not
         // when only its permissions changed while it was written.
         let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
@@ -674,11 +675,13 @@ pub(crate) struct Refused {
 /// exactly `seen`; where its ctime moved since (by itself, `same_content`, or touched), also while
 /// it was being written, still when it has the content `sum` and the permissions it had. Tried
 /// twice more at most, as both can happen in one go: its ctime moves by itself before the first
-/// write, and another program touches it during the second. The later writes no longer ask for its
-/// ctime, nor the first where that moves by itself. `may`: as `pinned::Place::rewrite_from` asks it.
+/// write, and another program touches it during the second. Every write asks for its ctime too,
+/// but where that moves by itself: there the file's size, time of last write, bits, group and
+/// flags tell. `may`: as `pinned::Place::rewrite_from` asks it.
 pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    let mut e = match p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path), may) {
+    let exact = !pinned::settles_ctime(path);
+    let mut e = match p.rewrite_from(seen.id, &mut from()?, exact, may) {
         Err(e) if is_changed(&e) => e,
         done => return done,
     };
@@ -688,7 +691,7 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
         if now.mode != seen.mode {
             break;
         }
-        match p.rewrite_from(now.id, &mut from()?, false, may) {
+        match p.rewrite_from(now.id, &mut from()?, exact, may) {
             Err(again) if is_changed(&again) => e = again,
             done => return done,
         }
@@ -1154,6 +1157,19 @@ pub(crate) mod tests {
         write(&seen, b"new").unwrap();
         assert!(pinned::MEANWHILE.take().is_none(), "touched");
         assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        std::fs::write(&a, "x").unwrap();
+        // Written meanwhile with the same size, its time of last write put back, at the next try:
+        // not written over.
+        let seen = p.stat().unwrap();
+        let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
+        ctime_moves(&a);
+        let theirs = a.clone();
+        pinned::MEANWHILE.set(Some(("rename", Box::new(move || {
+            std::fs::write(&theirs, "z").unwrap();
+            std::fs::File::options().write(true).open(&theirs).unwrap().set_modified(modified).unwrap();
+        }))));
+        assert!(write(&seen, b"lost").is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), b"z");
         std::fs::write(&a, "x").unwrap();
         let seen = p.stat().unwrap();
         let modified = std::fs::metadata(&a).unwrap().modified().unwrap();

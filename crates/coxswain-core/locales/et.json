@@ -4067,6 +4067,7 @@
  "status.open_failed": "Ei saanud avada: {error}",
  "status.opened": "Avatud: {name}",
  "status.quit_job": "Failitoiming on veel pooleli: Coxswain sulgub, kui see lõpeb. Uuesti {key} sulgeb kohe ja jätab selle pooleli.",
+ "status.quit_save": "Muudatust alles salvestatakse: Coxswain sulgub, kui see lõpeb. Uuesti {key} sulgeb kohe ja fail jääb selliseks, nagu see oli või nagu salvestati.",
  "status.refreshed": "Värskendatud",
  "status.renamed": "Ümber nimetatud: {what}",
  "status.showing": "Kuvatakse: {name}",

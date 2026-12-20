@@ -1607,6 +1607,22 @@ fn a_key_typed_during_a_save_confirms_no_later_change() {
     app.tick(&mut state);
     assert!(app.held.is_empty() && app.saving.is_none() && shown(&mut app).modal(), "still asked");
     assert!(!d.join("line.txt").exists());
+    // Nor a button's own question: held keys are not typed into its answer.
+    let (mut app, _, tx, r) = app_saving(&p);
+    for k in [KeyCode::Tab, KeyCode::Char('9'), KeyCode::Char('9')] {
+        app.key_typed(key(k));
+    }
+    tx.send(r).unwrap();
+    app.tick(&mut state);
+    let v = shown(&mut app);
+    v.focus = Some(102);
+    v.key(key(KeyCode::Right), None);
+    v.key(key(KeyCode::Enter), None);
+    assert!(screen(v, 100, 30).contains("Move: e2"));
+    app.tick(&mut state);
+    app.tick(&mut state);
+    let s = screen(shown(&mut app), 100, 30);
+    assert!(app.held.is_empty() && s.contains("Move: e2") && !s.contains("Move: e29"), "{s}");
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -1631,14 +1647,14 @@ fn esc_stops_a_save_and_only_the_third_quit_leaves_it() {
 
     for quits in [2, 3] {
         std::fs::write(&p, "hello\n").unwrap();
-        let (mut app, _, tx, r) = app_saving(&p);
+        let (mut app, stop, tx, r) = app_saving(&p);
         for _ in 0..quits {
             assert!(!app.quit && app.saving.is_some());
             app.key_typed(key(KeyCode::F(10)));
         }
-        assert_eq!((app.quit, app.saving.is_none()), (quits == 3, quits == 3));
+        assert_eq!((app.quit, app.saving.is_none(), stop.load(Ordering::Relaxed)), (quits == 3, quits == 3, quits == 3), "the third stops it");
         if quits == 2 {
-            assert!(screen(shown(&mut app), 200, 30).contains(&t!("status.quit_job", "key" => "F10")));
+            assert!(screen(shown(&mut app), 200, 30).contains(&t!("status.quit_save", "key" => "F10")));
             tx.send(r).unwrap();
             app.tick(&mut state);
             assert!(app.dialog.is_none() && !app.quit);

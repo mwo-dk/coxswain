@@ -510,7 +510,8 @@ impl Record {
             for (i, item) in self.items.iter().enumerate().rev() {
                 at(self.items.len() - 1 - i);
                 let r = if kept {
-                    self.write_back(item).map(|now| renewed.extend(took(item).map(|t| (t, now))))
+                    // Handed on only when it went over the very file this change wrote.
+                    self.write_back(item).map(|(now, own)| renewed.extend(took(item).filter(|_| own).map(|t| (t, now))))
                 } else {
                     self.undo_one(item).map_err(|why| (why, false))
                 };
@@ -641,8 +642,9 @@ impl Record {
     }
 
     /// The file as it was, written back over it. Refused: why, and whether that can pass, so that
-    /// its copy is kept for another try. Done: which file it is now.
-    fn write_back(&self, item: &Item) -> Result<Id, (String, bool)> {
+    /// its copy is kept for another try. Done: which file it is now, and whether the one written
+    /// over was the very file the change wrote (`replace::write_back`).
+    fn write_back(&self, item: &Item) -> Result<(Id, bool), (String, bool)> {
         let err = |p: &Path, e: io::Error| format!("{}: {e}", p.display());
         let pin = item.pin.clone().ok_or_else(|| (format!("{}: {}", item.to.display(), t!("undo.changed")), false))?;
         // The copy itself gone: nothing to try again with.
@@ -1563,6 +1565,23 @@ mod tests {
         h.undone(&mut u);
         let now: Vec<u128> = h.list.iter().map(|r| r.items[0].pin.as_ref().unwrap().file.ino).collect();
         assert_eq!(now, [1, 2, 7, 1]);
+    }
+
+    /// A preview's change goes back over a file with its content that someone else put there; the
+    /// older find and replace does not take that file for its own.
+    #[test]
+    fn a_change_undone_over_another_file_hands_it_to_no_older_one() {
+        let d = tmp("edit-over");
+        let a = d.join("a");
+        fs::write(&a, "v").unwrap();
+        let mut h = History::default();
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        h.list.back_mut().unwrap().kind = Kind::Edit;
+        fs::rename(&a, d.join("away")).unwrap();
+        fs::write(&a, "vxx").unwrap();
+        assert_eq!([press(&mut h), press(&mut h)], [1, 0]);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "vx");
     }
 
     /// A replace made while an older one is out of the history to be undone: the older one finds the

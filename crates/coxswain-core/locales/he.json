@@ -4138,6 +4138,7 @@
  "status.open_failed": "לא ניתן לפתוח: {error}",
  "status.opened": "{name} נפתח",
  "status.quit_job": "פעולת קבצים עדיין רצה: Coxswain ייסגר כשתסתיים. {key} שוב סוגר עכשיו ומשאיר אותה חצי גמורה.",
+ "status.quit_save": "שינוי עדיין נשמר: Coxswain ייסגר כשהשמירה תסתיים. {key} שוב סוגר עכשיו, והקובץ נשאר כפי שהיה או כפי שנשמר.",
  "status.refreshed": "רוענן",
  "status.renamed": "השם של {what} שונה",
  "status.showing": "{name} מוצג",

@@ -1062,9 +1062,15 @@ impl Viewer {
         self.proposal.is_some() || self.staging || self.saving.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
     }
 
-    /// A change proposed, or on its way, or a link: only a press made while it is shown says yes.
-    pub fn confirming(&self) -> bool {
-        self.proposal.is_some() || self.staging || self.link.is_some()
+    /// A question: a change proposed or on its way, a link, a line a button or Save asks for, or the
+    /// view's own. Only keys pressed while it is shown answer it.
+    pub fn asking(&self) -> bool {
+        self.proposal.is_some()
+            || self.staging
+            || self.link.is_some()
+            || matches!(self.typing, Some(Typing::Prompt { .. } | Typing::File { .. }))
+            || self.asking_where.is_some()
+            || (self.view.ask.is_some() && self.capped().is_none())
     }
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,

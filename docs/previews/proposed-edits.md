@@ -65,7 +65,7 @@ a.pgn… · Esc stops*:
 | Key while it saves | What happens |
 |---|---|
 | **Esc** | Stops it, as long as the new file has not taken the old one's place: the file stays as it was, what was written is removed, the change is gone as after Discard, and the line says *Discarded: nothing changed*. Pressed later than that, the change is saved, and **Ctrl+Z** undoes it |
-| Any other key, **F2** and a second **Esc** too | Waits, and goes to the preview when the save has ended, in the order typed. When one of them makes the preview propose another change, the rest are dropped: they were typed before it was shown, so they cannot save it |
+| Any other key, **F2** and a second **Esc** too | Waits, and goes to the preview when the save has ended, in the order typed. When one of them makes the preview ask something (another change, a link, a line to type, a question of its own), the rest are dropped: they were typed before it was shown, so they cannot answer it |
 | **F10** | Waits as well: the preview closes after the save. A second **F10** then leaves Coxswain, and the line says so. A third leaves at once, for a disk that no longer answers: the file is whole, either as it was or as saved |
 
 The desktop app saves in the background too, so its window goes on; there **Esc** does not stop it.

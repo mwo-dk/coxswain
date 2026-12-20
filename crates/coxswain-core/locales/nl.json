@@ -4067,6 +4067,7 @@
  "status.open_failed": "Kan niet openen: {error}",
  "status.opened": "{name} geopend",
  "status.quit_job": "Er loopt nog een bestandsbewerking: Coxswain sluit af als die klaar is. Nogmaals {key} sluit nu af en laat hem half af.",
+ "status.quit_save": "Er wordt nog een wijziging opgeslagen: Coxswain sluit af als die klaar is. Nogmaals {key} sluit nu af, en het bestand blijft zoals het was of zoals opgeslagen.",
  "status.refreshed": "Vernieuwd",
  "status.renamed": "{what} hernoemd",
  "status.showing": "{name} wordt getoond",

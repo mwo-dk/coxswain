@@ -4138,6 +4138,7 @@
  "status.open_failed": "Nepavyko atidaryti: {error}",
  "status.opened": "Atidaryta: {name}",
  "status.quit_job": "Failų operacija dar vyksta: Coxswain užsidarys, kai ji baigsis. Dar kartą {key} uždaro dabar ir palieka ją nebaigtą.",
+ "status.quit_save": "Pakeitimas dar įrašomas: Coxswain užsidarys, kai jis baigsis. Dar kartą {key} uždaro dabar, o failas lieka toks, koks buvo, arba įrašytas.",
  "status.refreshed": "Atnaujinta",
  "status.renamed": "Pervardyta: {what}",
  "status.showing": "Rodoma: {name}",

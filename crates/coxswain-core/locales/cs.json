@@ -4138,6 +4138,7 @@
  "status.open_failed": "Nelze otevřít: {error}",
  "status.opened": "Otevřeno: {name}",
  "status.quit_job": "Souborová operace stále běží: Coxswain se ukončí, až skončí. Další {key} ukončí hned a nechá ji napůl hotovou.",
+ "status.quit_save": "Změna se stále ukládá: Coxswain se ukončí, až to skončí. Další {key} ukončí hned a soubor zůstane, jak byl, nebo jak byl uložen.",
  "status.refreshed": "Obnoveno",
  "status.renamed": "Přejmenováno: {what}",
  "status.showing": "Zobrazuje se {name}",

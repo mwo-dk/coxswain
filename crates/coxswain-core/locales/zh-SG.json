@@ -3996,6 +3996,7 @@
  "status.open_failed": "无法打开：{error}",
  "status.opened": "已打开 {name}",
  "status.quit_job": "仍有文件操作在运行：完成后 Coxswain 才会退出。再按一次 {key} 会立即退出，操作将只完成一半。",
+ "status.quit_save": "仍在保存一项更改：完成后 Coxswain 才会退出。再按一次 {key} 会立即退出，文件保持原样或已保存的样子。",
  "status.refreshed": "已刷新",
  "status.renamed": "已重命名 {what}",
  "status.showing": "正在显示 {name}",

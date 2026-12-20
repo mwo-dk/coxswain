@@ -4138,6 +4138,7 @@
  "status.open_failed": "Neizdevās atvērt: {error}",
  "status.opened": "Atvērts: {name}",
  "status.quit_job": "Failu darbība vēl notiek: Coxswain aizvērsies, kad tā beigsies. Vēlreiz {key} aizver tagad un atstāj to pusratā.",
+ "status.quit_save": "Izmaiņas vēl tiek saglabātas: Coxswain aizvērsies, kad tas beigsies. Vēlreiz {key} aizver tagad, un fails paliek tāds, kāds bija, vai saglabāts.",
  "status.refreshed": "Atsvaidzināts",
  "status.renamed": "Pārdēvēts: {what}",
  "status.showing": "Rāda: {name}",

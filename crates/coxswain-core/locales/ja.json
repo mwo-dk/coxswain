@@ -3996,6 +3996,7 @@
  "status.open_failed": "開けませんでした: {error}",
  "status.opened": "{name} を開きました",
  "status.quit_job": "ファイル操作がまだ実行中です。終わると Coxswain は終了します。もう一度 {key} で今すぐ終了し、操作は途中のままになります。",
+ "status.quit_save": "変更をまだ保存中です。終わると Coxswain は終了します。もう一度 {key} で今すぐ終了し、ファイルは元のままか保存後のままになります。",
  "status.refreshed": "再読み込みしました",
  "status.renamed": "{what} の名前を変更しました",
  "status.showing": "{name} を表示中",

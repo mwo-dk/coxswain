@@ -2627,6 +2627,7 @@ impl App {
                 return self.say_saving();
             }
             if quit(&key) && self.held.iter().filter(|k| quit(k)).count() >= 2 {
+                s.stop();
                 (self.saving, self.dialog, self.quit) = (None, None, true);
                 return self.held.clear();
             }
@@ -2643,7 +2644,7 @@ impl App {
     fn say_saving(&mut self) {
         let Some(s) = &self.saving else { return };
         let quits = self.held.iter().filter(|k| self.keymap.get(k) == Some(&Action::Quit)).count();
-        let line = if quits >= 2 { t!("status.quit_job", "key" => self.key_label(Action::Quit)) } else { s.line() };
+        let line = if quits >= 2 { t!("status.quit_save", "key" => self.key_label(Action::Quit)) } else { s.line() };
         if let Some(Dialog::Preview(v)) = &mut self.dialog
             && v.is_saving()
         {
@@ -2677,9 +2678,9 @@ impl App {
                 self.reload();
             }
         }
-        // One of them made the preview propose a change or ask to open a link: the rest were typed
-        // before that was shown, and answer nothing.
-        if self.saving.is_none() && matches!(&self.dialog, Some(Dialog::Preview(v)) if v.confirming()) {
+        // One of them made the preview ask something (a change, a link, a line, a question): the rest
+        // were typed before that was shown, and answer nothing.
+        if self.saving.is_none() && matches!(&self.dialog, Some(Dialog::Preview(v)) if v.asking()) {
             self.held.clear();
         }
         if self.saving.is_none()

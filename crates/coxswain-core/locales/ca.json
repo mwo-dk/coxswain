@@ -4138,6 +4138,7 @@
  "status.open_failed": "No s'ha pogut obrir: {error}",
  "status.opened": "S'ha obert {name}",
  "status.quit_job": "Encara hi ha una operació de fitxers en curs: Coxswain es tanca quan acabi. {key} un altre cop tanca ara i la deixa a mitges.",
+ "status.quit_save": "Encara s’està desant un canvi: Coxswain es tanca quan acabi. {key} un altre cop tanca ara, i el fitxer queda com era o com s’ha desat.",
  "status.refreshed": "S'ha actualitzat",
  "status.renamed": "S'ha canviat el nom de {what}",
  "status.showing": "Es mostra {name}",
