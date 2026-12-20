@@ -5,7 +5,7 @@
   // only. Pictures are not built in: each is a link to it on GitHub. *Translate this page* has
   // Ask's model put it into the app's language (asked first for a server elsewhere), marked as
   // a machine translation, English a click away.
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { ui } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
@@ -42,8 +42,8 @@
   let run = 0;
 
   /** Translate the page shown: kept from before, or made now and shown as it comes. `sure`:
-   *  the user said yes to sending it to a server elsewhere. */
-  async function translate(sure = false) {
+   *  the server elsewhere the user said yes to sending it to; another one by now is asked anew. */
+  async function translate(sure = null) {
     asking = false;
     trError = "";
     const [path, me] = [m.path, ++run];
@@ -54,7 +54,7 @@
     const kept = await invoke("manual_cached", { path });
     if (me !== run) return;
     if (kept != null) return void (translated = kept);
-    if (tr.who.kind === "away" && !sure) return void (asking = true);
+    if (tr.who.kind === "away" && sure !== tr.who.host) return void (asking = true);
     const on = new Channel();
     on.onmessage = (text) => me === run && (translated = text);
     [translating, translated] = [true, ""];
@@ -76,6 +76,9 @@
     run++;
     [translated, translating, asking, trError] = [null, false, false, ""];
   }
+
+  // Left another way (F1 opens Features over it): the page is no longer sent to the model.
+  onDestroy(english);
 
   /** Close; a translation on its way stops. */
   function close() {
@@ -223,7 +226,7 @@
     </header>
     {#if tr.off}<p class="note">{tr.off}</p>{/if}
     {#if asking}
-      <p class="ask">{t(unsure() ? "manual.translate_maybe" : "manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(true)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
+      <p class="ask">{t(unsure() ? "manual.translate_maybe" : "manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(tr.who.host)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
     {/if}
     {#if translated != null}
       <p class="machine">{translating ? t("manual.translating", { model: tr.who.model }) : t("manual.machine", { model: tr.who.model })} <button onclick={english}>{t("manual.show_english")}</button></p>
