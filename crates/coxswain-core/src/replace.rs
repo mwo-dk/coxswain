@@ -672,17 +672,28 @@ pub(crate) struct Refused {
 
 /// The file at `p` written anew with what `from` gives (from its start at each call), while it is
 /// exactly `seen`; where its ctime moved since (by itself, `same_content`, or touched), also while
-/// it was being written, still when it has the content `sum` and the permissions it had. The second
-/// write no longer asks for its ctime, nor the first where that moves by itself: one more write at
-/// most, and never refused for it.
+/// it was being written, still when it has the content `sum` and the permissions it had. Tried
+/// twice more at most, as both can happen in one go: its ctime moves by itself before the first
+/// write, and another program touches it during the second. The later writes no longer ask for its
+/// ctime, nor the first where that moves by itself.
 pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>) -> std::io::Result<Id> {
-    p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path)).or_else(|e| {
-        if e.to_string() != t!("pinned.changed") {
-            return Err(e);
+    let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
+    let mut e = match p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path)) {
+        Err(e) if is_changed(&e) => e,
+        done => return done,
+    };
+    let sum = sum()?;
+    for _ in 0..2 {
+        let now = same_content(p, &seen.id, &sum)?;
+        if now.mode != seen.mode {
+            break;
         }
-        let now = same_content(p, &seen.id, &sum()?)?;
-        if now.mode == seen.mode { p.rewrite_from(now.id, &mut from()?, false) } else { Err(e) }
-    })
+        match p.rewrite_from(now.id, &mut from()?, false) {
+            Err(again) if is_changed(&again) => e = again,
+            done => return done,
+        }
+    }
+    Err(e)
 }
 
 /// The file at `p` opened to read, while it is still `file` (device and inode), whatever its
@@ -1135,6 +1146,15 @@ pub(crate) mod tests {
         std::io::copy(&mut kept, &mut std::io::sink()).unwrap();
         write_back(&a, &kept, Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) }, false).map_err(|r| r.why).unwrap();
         assert_eq!(std::fs::read(&a).unwrap(), b"x");
+        // It moved before the write, and the file is touched during the next one: still written.
+        let seen = p.stat().unwrap();
+        ctime_moves(&a);
+        let touched = a.clone();
+        pinned::MEANWHILE.set(Some(("rename", Box::new(move || pinned::written_in_place(&touched, "x")))));
+        write(&seen, b"new").unwrap();
+        assert!(pinned::MEANWHILE.take().is_none(), "touched");
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        std::fs::write(&a, "x").unwrap();
         let seen = p.stat().unwrap();
         let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
         std::fs::write(&a, "y").unwrap();
