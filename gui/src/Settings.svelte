@@ -1413,6 +1413,7 @@
         {@render text("icon_font")}
         {@render num("font_size", 9, 28)}
         {@render num("line_height", 1.2, 3, 0.1)}
+        {@render check("age_colours")}
       {:else if area === "behaviour"}
         <!-- ------------------------------------------------ Behaviour -->
         <h3>{t("settings.area.behaviour")}</h3>
