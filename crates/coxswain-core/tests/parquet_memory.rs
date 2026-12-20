@@ -95,7 +95,15 @@ fn page(dictionary: bool, unpacked: i32, body: &[u8], values: i32, encoding: u8)
 fn crafted(name: &str, kind: &str, codec: Compression, chunks: &[(&[u8], bool)], rows: i64) -> PathBuf {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
     let (kind, text) = kind.split_once(' ').unwrap_or((kind, ""));
-    let fields: String = (0..chunks.len()).map(|i| format!("{} {kind} c{i} {text}; ", if name.starts_with("list") { "repeated" } else if name.starts_with("optional") { "optional" } else { "required" })).collect();
+    let fields: String = (0..chunks.len())
+        .map(|i| match name.split('-').next() {
+            // A list of groups: the same levels, and a group with no fields beside the column.
+            Some("groups") => format!("repeated group g{i} {{ required {kind} c{i} {text}; optional group none {{ }} }} "),
+            Some("list") => format!("repeated {kind} c{i} {text}; "),
+            Some("optional") => format!("optional {kind} c{i} {text}; "),
+            _ => format!("required {kind} c{i} {text}; "),
+        })
+        .collect();
     let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ {fields} }}")).unwrap());
     let props = Arc::new(WriterProperties::builder().set_compression(codec).build());
     let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
@@ -317,6 +325,9 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     for (rows, pages) in [(1000, 1), (10, 100)] {
         check(dictionary("list-window", rows, 10_000, 0, pages), format!("a thousand lists over {pages} pages"), true);
     }
+    // The crate copies the names of a group's fields for each of its values: a long one, in a
+    // list of 20,000 in one row.
+    check(long_names(), "a name of 100,000 characters in a list of 20,000 groups".into(), false);
     assert!(wrong.is_empty(), "{wrong:#?}");
     lists_are_read_as_ever();
     texts_and_rows();
@@ -324,6 +335,26 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     files_of_random_lies();
     damaged_files();
     assert_eq!(HOOKED.load(Relaxed), 0, "panics that reached the hook");
+}
+
+/// One row: a list of 20,000 groups of a text and a number whose name is 100,000 characters.
+fn long_names() -> PathBuf {
+    let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-names.parquet", std::process::id()));
+    let name = "n".repeat(100_000);
+    let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ optional group values (LIST) {{ repeated group list {{ optional group element {{ optional binary s (UTF8); optional int32 {name}; }} }} }} }}")).unwrap());
+    let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, Arc::new(WriterProperties::builder().build())).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    let n = 20_000;
+    let repeated: Vec<i16> = (0..n).map(|i| (i > 0) as i16).collect();
+    let mut c = group.next_column().unwrap().unwrap();
+    c.typed::<ByteArrayType>().write_batch(&[], Some(&vec![3; n]), Some(&repeated)).unwrap();
+    c.close().unwrap();
+    let mut c = group.next_column().unwrap().unwrap();
+    c.typed::<Int32Type>().write_batch(&vec![7; n], Some(&vec![4; n]), Some(&repeated)).unwrap();
+    c.close().unwrap();
+    group.close().unwrap();
+    w.close().unwrap();
+    p
 }
 
 /// How often the panic hook was called.
@@ -431,7 +462,7 @@ fn files_of_random_lies() {
             }
         }
         let dictionary = said[0].contains("dictionary true");
-        let (rows, peak) = read(&crafted(if listed { "list-random" } else if optional { "optional-random" } else { "random" }, kind, codec, &[(&chunk, dictionary)], 300), MOST);
+        let (rows, peak) = read(&crafted(if listed && dice.below(2) == 0 { "groups-random" } else if listed { "list-random" } else if optional { "optional-random" } else { "random" }, kind, codec, &[(&chunk, dictionary)], 300), MOST);
         assert!(peak <= bound(MOST), "{turn}: {} MB for {kind} {listed} {codec}: {said:#?} {rows:?}", peak / MB);
         match rows {
             Ok(_) => shown += 1,

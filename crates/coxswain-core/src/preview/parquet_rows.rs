@@ -33,7 +33,8 @@ use parquet::schema::types::{ColumnDescPtr, SchemaDescriptor, Type as SchemaType
 /// The most that reading a field may hold at once.
 pub const MOST: usize = 1 << 30;
 /// What a value takes in a row and in the crate's lists of values and levels, which double as
-/// they grow; and more for every name above it, which a group in a list holds for each.
+/// they grow; and more for every name on its path below the top level, its own too, which a
+/// group in a list holds for each of its values.
 const VALUE: usize = 128;
 const NAME: usize = 32;
 /// The precision a text is given, told to the crate as a decimal so that it is held as bytes and
@@ -234,10 +235,12 @@ fn bytes(t: &TypePtr) -> Result<TypePtr> {
             if t.get_physical_type() != Type::BYTE_ARRAY || !matches!(info.converted_type(), ConvertedType::UTF8 | ConvertedType::ENUM | ConvertedType::JSON) {
                 return Ok(t.clone());
             }
-            SchemaType::primitive_type_builder(info.name(), Type::BYTE_ARRAY).with_repetition(repetition).with_converted_type(ConvertedType::DECIMAL).with_precision(TEXT).with_scale(0).build()?
+            let plain = || SchemaType::primitive_type_builder(info.name(), Type::BYTE_ARRAY).with_repetition(repetition);
+            // Should a later crate refuse those digits, the text shows as its bytes, not as damage.
+            plain().with_converted_type(ConvertedType::DECIMAL).with_precision(TEXT).with_scale(0).build().or_else(|_| plain().build())?
         }
         SchemaType::GroupType { fields, .. } => {
-            let fields = fields.iter().map(|f| bytes(f)).collect::<Result<_>>()?;
+            let fields = fields.iter().map(bytes).collect::<Result<_>>()?;
             SchemaType::group_type_builder(info.name()).with_repetition(repetition).with_logical_type(info.logical_type_ref().cloned()).with_converted_type(info.converted_type()).with_fields(fields).build()?
         }
     }))
@@ -256,7 +259,8 @@ impl RowGroupReader for Group {
         let pages = SerializedPageReader::new(chunk.clone(), column, self.meta.num_rows().max(0) as usize, None)?;
         let descr = column.column_descr_ptr();
         let parts = descr.path().parts();
-        let value = VALUE + parts[..parts.len() - 1].iter().map(|name| name.len() + NAME).sum::<usize>();
+        // The crate copies a group's field names for each of its values: all below the top level.
+        let value = VALUE + parts[1..].iter().map(|name| name.len() + NAME).sum::<usize>();
         Ok(Box::new(Pages { pages, chunk, codec: self.codecs[i], descr, value, dictionary: None, fixed: None, row: 0, longest: None }))
     }
     fn get_column_bloom_filter(&self, _: usize) -> Option<&parquet::bloom_filter::Sbbf> {
