@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Funktioner viser alle funktioner med deres taster og svar på de almindelige spørgsmål.",
  "guide.find_intro": "Hvor langt skal Find ({key}) lede? Navne findes med det samme; ord og betydning læses i baggrunden og bliver på denne maskine.",
  "guide.find_setup": "Betydning og Spørg kræver en model: når du vælger en, åbner opsætningsguiden, som vender tilbage hertil.",
+ "guide.icons_embedded": "Ingen Nerd Font er installeret: ikonerne tegnes med den symbolskrifttype, der følger med Coxswain.",
  "guide.icons_found": "Der er installeret en Nerd Font: filer og mapper viser deres ikoner.",
  "guide.icons_install": "Installér en:",
  "guide.icons_nerd": "Brug Nerd Font-ikoner",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Start med min session er slået til, men systemd startede ikke søgehjælperen, så Coxswain startede den indtil du logger ud. Hvorfor den ikke startede: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Start med min session er slået til, men macOS startede ikke søgehjælperen, så Coxswain startede den indtil du logger ud. Lad macOS starte den ved login: Systemindstillinger → Generelt → Login-emner og udvidelser → Coxswain → Tillad i baggrunden. Hvorfor den ikke startede: helper.log i ~/Library/Caches/coxswain og launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Nyt: {key} på en fil eller mappe i et git-repository viser dens historik, commit for commit",
+ "notice.icons_check": "Ikoner: kan du se en mappe og en fil ({glyphs})? Vises der firkanter, så vælg almindelige tegn under {where}, eller installer en Nerd Font og brug den som terminalens skrifttype.",
  "notice.right_click_menu": "Højreklik åbner nu handlingsmenuen; Ctrl+klik eller {mark} markerer. For at markere med højreklik igen: Indstillinger → Adfærd → Højreklik.",
  "notice.typing_jumps": "Tastede bogstaver hopper nu til det første navn, der begynder med dem; kommandolinjen er på {key}. For at skrive på kommandolinjen igen: Indstillinger → Adfærd → Tastede bogstaver.",
  "notice.hg_missing": "Dette repository holdes af Mercurial, men hg er ikke installeret: installér Mercurial for at se dets ændringer, historik og bogmærker.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Et plugins web/-mappe rummer højst {files} filer, {size} i alt, fire mapper dybt",
  "plugins.no_pick_here": "Pluginet beder om en fil mere, som indtil videre kun terminalprogrammet kan give det",
  "plugins.web_not_here": "Dette plugin viser kun sin egen webside, som Coxswain endnu ikke giver plugins på dette system",
- "guide.icons_embedded": "Ingen Nerd Font er installeret: ikonerne tegnes med den symbolskrifttype, der følger med Coxswain.",
- "notice.icons_check": "Ikoner: kan du se en mappe og en fil ({glyphs})? Vises der firkanter, så vælg almindelige tegn under {where}, eller installer en Nerd Font og brug den som terminalens skrifttype.",
  "bom.more": {
   "one": "{n} mere",
   "other": "{n} mere"

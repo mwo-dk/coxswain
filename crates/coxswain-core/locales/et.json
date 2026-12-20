@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Võimalused loetleb kõik võimalused koos klahvide ja vastustega levinud küsimustele.",
  "guide.find_intro": "Kui kaugele peaks Otsi ({key}) vaatama? Nimed leitakse kohe; sõnu ja tähendust loetakse taustal ja need jäävad sellesse masinasse.",
  "guide.find_setup": "Tähendus ja Küsi vajavad mudelit: kui selle valid, avaneb seadistusjuhend, mis toob sind siia tagasi.",
+ "guide.icons_embedded": "Ühtegi Nerd Fonti pole paigaldatud: ikoonid joonistatakse Coxswainiga kaasas oleva sümbolifondiga.",
  "guide.icons_found": "Nerd Font on paigaldatud: failid ja kaustad näitavad oma ikoone.",
  "guide.icons_install": "Paigalda üks:",
  "guide.icons_nerd": "Kasuta Nerd Fondi ikoone",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "„Käivita koos minu seansiga“ on sees, kuid systemd ei käivitanud otsinguabilist, seega käivitas Coxswain selle väljalogimiseni. Miks see ei käivitunud: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "„Käivita koos minu seansiga“ on sees, kuid macOS ei käivitanud otsinguabilist, seega käivitas Coxswain selle väljalogimiseni. Et macOS käivitaks selle sisselogimisel: Süsteemiseaded → Üldine → Sisselogimisüksused ja laiendused → Coxswain → Luba taustal. Miks see ei käivitunud: helper.log kaustas ~/Library/Caches/coxswain ja launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Uus: {key} giti hoidla faili või kausta peal näitab selle ajalugu commiti kaupa",
+ "notice.icons_check": "Ikoonid: kas näed kausta ja faili ({glyphs})? Kui kuvatakse kastikesi, vali tavalised märgid kohas {where} või paigalda Nerd Font ja määra see terminali fondiks.",
  "notice.right_click_menu": "Paremklõps avab nüüd toimingute menüü; Ctrl+klõps või {mark} märgib. Et märkida jälle paremklõpsuga: Sätted → Käitumine → Paremklõps.",
  "notice.typing_jumps": "Tähtede tippimine hüppab nüüd esimesele nimele, mis nendega algab; käsurida on klahvil {key}. Et tippida jälle käsureale: Sätted → Käitumine → Tähtede tippimine.",
  "notice.hg_missing": "Seda hoidlat haldab Mercurial, kuid hg pole paigaldatud: paigalda Mercurial, et näha selle muudatusi, ajalugu ja järjehoidjaid.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Plugina kaustas web/ on kuni {files} faili, kokku {size}, neli kausta sügavuti",
  "plugins.no_pick_here": "Plugin küsib veel üht faili, mida praegu saab talle anda ainult terminalirakendus",
  "plugins.web_not_here": "See plugin näitab ainult oma veebilehte, mida Coxswain selles süsteemis pluginatele veel ei anna",
- "guide.icons_embedded": "Ühtegi Nerd Fonti pole paigaldatud: ikoonid joonistatakse Coxswainiga kaasas oleva sümbolifondiga.",
- "notice.icons_check": "Ikoonid: kas näed kausta ja faili ({glyphs})? Kui kuvatakse kastikesi, vali tavalised märgid kohas {where} või paigalda Nerd Font ja määra see terminali fondiks.",
  "bom.more": {
   "one": "veel {n}",
   "other": "veel {n}"

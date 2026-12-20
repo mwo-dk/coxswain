@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Functies toont elke functie met haar toetsen en antwoorden op de gangbare vragen.",
  "guide.find_intro": "Hoe ver moet Zoeken ({key}) kijken? Namen worden meteen gevonden; woorden en betekenis worden op de achtergrond gelezen en blijven op deze machine.",
  "guide.find_setup": "Betekenis en Vragen hebben een model nodig: als je er een kiest, opent de installatiehulp, die hierheen terugkeert.",
+ "guide.icons_embedded": "Er is geen Nerd Font geïnstalleerd: de pictogrammen worden getekend met het symbolenlettertype dat bij Coxswain hoort.",
  "guide.icons_found": "Er is een Nerd Font geïnstalleerd: bestanden en mappen tonen hun pictogrammen.",
  "guide.icons_install": "Installeer er een:",
  "guide.icons_nerd": "Nerd Font-pictogrammen gebruiken",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "De zoekhulp met mijn sessie starten staat aan, maar systemd heeft de zoekhulp niet gestart, dus Coxswain heeft hem gestart tot je uitlogt. Waarom hij niet startte: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "De zoekhulp met mijn sessie starten staat aan, maar macOS heeft de zoekhulp niet gestart, dus Coxswain heeft hem gestart tot je uitlogt. Laat macOS hem bij het inloggen starten: Systeeminstellingen → Algemeen → Inlogonderdelen en extensies → Coxswain → Sta toe op achtergrond. Waarom hij niet startte: helper.log in ~/Library/Caches/coxswain, en launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Nieuw: {key} op een bestand of map in een git-repository toont de geschiedenis, commit voor commit",
+ "notice.icons_check": "Pictogrammen: zie je een map en een bestand ({glyphs})? Zie je vakjes, kies dan gewone tekens bij {where}, of installeer een Nerd Font en stel die in als lettertype van de terminal.",
  "notice.right_click_menu": "Rechtsklikken opent nu het actiemenu; Ctrl+klik of {mark} markeert. Om weer met rechtsklik te markeren: Instellingen → Gedrag → Rechtsklik.",
  "notice.typing_jumps": "Letters typen springt nu naar de eerste naam die ermee begint; de opdrachtregel zit op {key}. Om weer in de opdrachtregel te typen: Instellingen → Gedrag → Letters typen.",
  "notice.hg_missing": "Deze repository wordt door Mercurial bijgehouden, maar hg is niet geïnstalleerd: installeer Mercurial om de wijzigingen, geschiedenis en bookmarks te zien.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "De map web/ van een plug-in bevat hoogstens {files} bestanden, {size} in totaal, vier mappen diep",
  "plugins.no_pick_here": "De plug-in vraagt om nog een bestand, dat voorlopig alleen de terminal-app kan geven",
  "plugins.web_not_here": "Deze plug-in toont alleen zijn eigen webpagina, die Coxswain plug-ins op dit systeem nog niet geeft",
- "guide.icons_embedded": "Er is geen Nerd Font geïnstalleerd: de pictogrammen worden getekend met het symbolenlettertype dat bij Coxswain hoort.",
- "notice.icons_check": "Pictogrammen: zie je een map en een bestand ({glyphs})? Zie je vakjes, kies dan gewone tekens bij {where}, of installeer een Nerd Font en stel die in als lettertype van de terminal.",
  "bom.more": {
   "one": "nog {n}",
   "other": "nog {n}"

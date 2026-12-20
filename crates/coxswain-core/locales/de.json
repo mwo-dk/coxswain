@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Funktionen listet jede Funktion mit ihren Tasten und Antworten auf die häufigen Fragen.",
  "guide.find_intro": "Wie weit soll Suchen ({key}) schauen? Namen werden sofort gefunden; Wörter und Bedeutung werden im Hintergrund gelesen und bleiben auf diesem Rechner.",
  "guide.find_setup": "Bedeutung und Fragen brauchen ein Modell: Wenn Sie eines wählen, öffnet sich der Einrichtungsassistent, der hierher zurückkehrt.",
+ "guide.icons_embedded": "Es ist keine Nerd Font installiert: Die Symbole werden mit der Symbolschrift gezeichnet, die zu Coxswain gehört.",
  "guide.icons_found": "Eine Nerd Font ist installiert: Dateien und Ordner zeigen ihre Symbole.",
  "guide.icons_install": "Eine installieren:",
  "guide.icons_nerd": "Symbole der Nerd Font verwenden",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Mit meiner Sitzung starten ist an, aber systemd hat den Suchhelfer nicht gestartet, also hat Coxswain ihn bis zum Abmelden gestartet. Warum er nicht startete: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Mit meiner Sitzung starten ist an, aber macOS hat den Suchhelfer nicht gestartet, also hat Coxswain ihn bis zum Abmelden gestartet. Damit macOS ihn bei der Anmeldung startet: Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Coxswain → Im Hintergrund erlauben. Warum er nicht startete: helper.log in ~/Library/Caches/coxswain und launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Neu: {key} auf einer Datei oder einem Ordner in einem Git-Repository zeigt den Verlauf, Commit für Commit",
+ "notice.icons_check": "Symbole: Sehen Sie einen Ordner und eine Datei ({glyphs})? Erscheinen Kästchen, wählen Sie unter {where} einfache Zeichen, oder installieren Sie eine Nerd Font und stellen Sie sie als Schrift des Terminals ein.",
  "notice.right_click_menu": "Ein Rechtsklick öffnet jetzt das Aktionsmenü; Strg+Klick oder {mark} markiert. Um wieder mit Rechtsklick zu markieren: Einstellungen → Verhalten → Rechtsklick.",
  "notice.typing_jumps": "Buchstaben tippen springt jetzt zum ersten Namen, der damit beginnt; die Befehlszeile liegt auf {key}. Um wieder in die Befehlszeile zu tippen: Einstellungen → Verhalten → Buchstaben tippen.",
  "notice.hg_missing": "Dieses Repository wird von Mercurial verwaltet, aber hg ist nicht installiert: Installieren Sie Mercurial, um seine Änderungen, seinen Verlauf und seine Bookmarks zu sehen.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Der Ordner web/ eines Plugins enthält höchstens {files} Dateien, insgesamt {size}, vier Ordner tief",
  "plugins.no_pick_here": "Das Plugin bittet um eine weitere Datei, die ihm bisher nur die Terminal-App geben kann",
  "plugins.web_not_here": "Dieses Plugin zeigt nur seine eigene Webseite, die Coxswain Plugins auf diesem System noch nicht gibt",
- "guide.icons_embedded": "Es ist keine Nerd Font installiert: Die Symbole werden mit der Symbolschrift gezeichnet, die zu Coxswain gehört.",
- "notice.icons_check": "Symbole: Sehen Sie einen Ordner und eine Datei ({glyphs})? Erscheinen Kästchen, wählen Sie unter {where} einfache Zeichen, oder installieren Sie eine Nerd Font und stellen Sie sie als Schrift des Terminals ein.",
  "bom.more": {
   "one": "{n} weiteres",
   "other": "{n} weitere"

@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Eginbideak: eginbide guztiak beren teklekin eta ohiko galderen erantzunekin.",
  "guide.find_intro": "Noraino begiratu behar du Bilatu-k ({key})? Izenak berehala aurkitzen dira; hitzak eta esanahia atzeko planoan irakurtzen dira eta makina honetan geratzen dira.",
  "guide.find_setup": "Esanahiak eta Galdetu-k eredu bat behar dute: bat aukeratzean konfigurazio-gida irekitzen da, eta gero hona itzultzen da.",
+ "guide.icons_embedded": "Ez dago Nerd Font-ik instalatuta: ikonoak Coxswainekin datorren sinbolo-letra-tipoarekin marrazten dira.",
  "guide.icons_found": "Nerd Font bat instalatuta dago: fitxategiek eta karpetek beren ikonoak erakusten dituzte.",
  "guide.icons_install": "Instalatu bat:",
  "guide.icons_nerd": "Erabili Nerd Font ikonoak",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "«Abiarazi bilaketa-laguntzailea nire saioarekin» aktibatuta dago, baina systemd-k ez du bilaketa-laguntzailea abiarazi; beraz, Coxswain-ek abiarazi du saioa itxi arte. Zergatik ez den abiarazi: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "«Abiarazi bilaketa-laguntzailea nire saioarekin» aktibatuta dago, baina macOS-ek ez du bilaketa-laguntzailea abiarazi; beraz, Coxswain-ek abiarazi du saioa itxi arte. macOS-ek saioa hastean abiaraz dezan: Sistemaren ezarpenak → Orokorra → Saio-hasierako elementuak eta luzapenak → Coxswain → Baimendu atzeko planoan. Zergatik ez den abiarazi: helper.log ~/Library/Caches/coxswain karpetan, eta launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Berria: {key} git biltegi bateko fitxategi edo karpeta batean haren historia erakusten du, commitez commit",
+ "notice.icons_check": "Ikonoak: karpeta bat eta fitxategi bat ({glyphs}) ikusten dituzu? Laukitxoak ageri badira, aukeratu karaktere arruntak hemen: {where}, edo instalatu Nerd Font bat eta ezarri terminalaren letra-tipo gisa.",
  "notice.right_click_menu": "Eskuineko klikak ekintzen menua irekitzen du orain; Ctrl+klik edo {mark} tekla markatzeko. Eskuineko klikarekin berriro markatzeko: Ezarpenak → Portaera → Eskuineko klika.",
  "notice.typing_jumps": "Letrak idazteak orain haiekin hasten den lehen izenera egiten du jauzi; komando-lerroa {key} teklan dago. Komando-lerroan berriro idazteko: Ezarpenak → Portaera → Letrak idaztea.",
  "notice.hg_missing": "Biltegi hau Mercurialek darama, baina hg ez dago instalatuta: instalatu Mercurial haren aldaketak, historia eta laster-markak ikusteko.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Plugin baten web/ karpetak gehienez {files} fitxategi ditu, guztira {size}, lau karpeta sakon",
  "plugins.no_pick_here": "Pluginak beste fitxategi bat eskatzen du, eta oraingoz terminal-aplikazioak bakarrik eman diezaioke",
  "plugins.web_not_here": "Plugin honek bere web-orria bakarrik erakusten du, eta Coxswainek oraindik ez die pluginei ematen sistema honetan",
- "guide.icons_embedded": "Ez dago Nerd Font-ik instalatuta: ikonoak Coxswainekin datorren sinbolo-letra-tipoarekin marrazten dira.",
- "notice.icons_check": "Ikonoak: karpeta bat eta fitxategi bat ({glyphs}) ikusten dituzu? Laukitxoak ageri badira, aukeratu karaktere arruntak hemen: {where}, edo instalatu Nerd Font bat eta ezarri terminalaren letra-tipo gisa.",
  "bom.more": {
   "one": "{n} gehiago",
   "other": "{n} gehiago"

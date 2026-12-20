@@ -2804,6 +2804,7 @@
  "guide.features_line": "{key} → 功能：列出每項功能及其按鍵，並解答常見問題。",
  "guide.find_intro": "搜尋（{key}）要找多廣？名稱會立即找到；文字和語意會在背景讀取，且只留在這台電腦上。",
  "guide.find_setup": "語意和提問需要模型：選擇模型會開啟設定精靈，完成後回到這裡。",
+ "guide.icons_embedded": "未安裝任何 Nerd Font：圖示以 Coxswain 隨附的符號字型繪製。",
  "guide.icons_found": "已安裝 Nerd Font：檔案和資料夾會顯示圖示。",
  "guide.icons_install": "安裝一個：",
  "guide.icons_nerd": "使用 Nerd Font 圖示",
@@ -3117,6 +3118,7 @@
  "notice.helper_unstarted": "已開啟「隨工作階段啟動」，但 systemd 沒有啟動搜尋輔助程式，因此 Coxswain 自行啟動它，直到你登出。未啟動的原因：systemctl --user status coxswain-index。",
  "notice.helper_unstarted_macos": "已開啟「隨工作階段啟動」，但 macOS 沒有啟動搜尋輔助程式，因此 Coxswain 自行啟動它，直到你登出。若要讓 macOS 在登入時啟動它：系統設定 → 一般 → 登入項目與延伸功能 → Coxswain → 允許在背景執行。未啟動的原因：~/Library/Caches/coxswain 中的 helper.log，以及 launchctl print gui/$(id -u)/dk.mwo.coxswain.index。",
  "notice.history": "新功能：在 Git 儲存庫中的檔案或資料夾上按 {key}，可逐一提交查看其歷史",
+ "notice.icons_check": "圖示：您看得到資料夾和檔案（{glyphs}）嗎？若顯示為方框，請在「{where}」選擇一般字元，或安裝 Nerd Font 並設為終端機字型。",
  "notice.right_click_menu": "按右鍵現在會開啟動作選單；Ctrl+按一下或 {mark} 標記。要再用右鍵標記：設定 → 行為 → 按右鍵。",
  "notice.typing_jumps": "輸入字母現在會跳到第一個以它們開頭的名稱；命令列在 {key}。要再往命令列輸入：設定 → 行為 → 輸入字母。",
  "notice.hg_missing": "此儲存庫由 Mercurial 管理，但未安裝 hg：請安裝 Mercurial 以查看其變更、歷史和書籤。",
@@ -5604,8 +5606,6 @@
  "plugin.web_too_many": "外掛程式的 web/ 資料夾最多包含 {files} 個檔案，共 {size}，深四層資料夾",
  "plugins.no_pick_here": "外掛程式要求另一個檔案，目前只有終端應用程式能提供",
  "plugins.web_not_here": "此外掛程式只顯示其自己的網頁，而 Coxswain 在此系統上尚未向外掛程式提供網頁",
- "guide.icons_embedded": "未安裝任何 Nerd Font：圖示以 Coxswain 隨附的符號字型繪製。",
- "notice.icons_check": "圖示：您看得到資料夾和檔案（{glyphs}）嗎？若顯示為方框，請在「{where}」選擇一般字元，或安裝 Nerd Font 並設為終端機字型。",
  "bom.more": {
   "other": "還有 {n} 個"
  }

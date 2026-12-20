@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Funksjoner viser alle funksjonene med tastene sine og svar på de vanligste spørsmålene.",
  "guide.find_intro": "Hvor langt skal Søk ({key}) lete? Navn finnes med en gang; ord og mening leses i bakgrunnen og blir på denne maskinen.",
  "guide.find_setup": "Mening og Spør trenger en modell: når du velger en, åpnes oppsettsveiviseren, som kommer tilbake hit.",
+ "guide.icons_embedded": "Ingen Nerd Font er installert: ikonene tegnes med symbolskrifttypen som følger med Coxswain.",
  "guide.icons_found": "En Nerd Font er installert: filer og mapper viser ikonene sine.",
  "guide.icons_install": "Installer en:",
  "guide.icons_nerd": "Bruk Nerd Font-ikoner",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Start med økten min er på, men systemd startet ikke søkehjelperen, så Coxswain startet den til du logger ut. Hvorfor den ikke startet: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Start med økten min er på, men macOS startet ikke søkehjelperen, så Coxswain startet den til du logger ut. Slik lar du macOS starte den ved pålogging: Systeminnstillinger → Generelt → Påloggingsobjekter og utvidelser → Coxswain → Tillat i bakgrunnen. Hvorfor den ikke startet: helper.log i ~/Library/Caches/coxswain, og launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Nytt: {key} på en fil eller mappe i et Git-repo viser historikken, commit for commit",
+ "notice.icons_check": "Ikoner: ser du en mappe og en fil ({glyphs})? Hvis det vises firkanter, velg vanlige tegn under {where}, eller installer en Nerd Font og bruk den som terminalens skrifttype.",
  "notice.right_click_menu": "Høyreklikk åpner nå handlingsmenyen; Ctrl+klikk eller {mark} merker. For å merke med høyreklikk igjen: Innstillinger → Virkemåte → Høyreklikk.",
  "notice.typing_jumps": "Å skrive bokstaver hopper nå til det første navnet som begynner med dem; kommandolinjen ligger på {key}. For å skrive på kommandolinjen igjen: Innstillinger → Virkemåte → Skrive bokstaver.",
  "notice.hg_missing": "Dette repositoriet holdes av Mercurial, men hg er ikke installert: installer Mercurial for å se endringene, historikken og bokmerkene.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Et programtilleggs web/-mappe har høyst {files} filer, {size} i alt, fire mapper dypt",
  "plugins.no_pick_here": "Programtillegget ber om enda en fil, som foreløpig bare terminalappen kan gi det",
  "plugins.web_not_here": "Dette programtillegget viser bare sin egen nettside, som Coxswain ennå ikke gir programtillegg på dette systemet",
- "guide.icons_embedded": "Ingen Nerd Font er installert: ikonene tegnes med symbolskrifttypen som følger med Coxswain.",
- "notice.icons_check": "Ikoner: ser du en mappe og en fil ({glyphs})? Hvis det vises firkanter, velg vanlige tegn under {where}, eller installer en Nerd Font og bruk den som terminalens skrifttype.",
  "bom.more": {
   "one": "{n} til",
   "other": "{n} til"

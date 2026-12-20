@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Funksjonar viser alle funksjonane med tastane sine og svar på dei vanlegaste spørsmåla.",
  "guide.find_intro": "Kor langt skal Søk ({key}) leite? Namn blir funne med ein gong; ord og meining blir lesne i bakgrunnen og blir verande på denne maskinen.",
  "guide.find_setup": "Meining og Spør treng ein modell: når du vel ein, blir oppsettsrettleiaren opna, og han kjem tilbake hit.",
+ "guide.icons_embedded": "Ingen Nerd Font er installert: ikona blir teikna med symbolskrifttypen som følgjer med Coxswain.",
  "guide.icons_found": "Ein Nerd Font er installert: filer og mapper viser ikona sine.",
  "guide.icons_install": "Installer ein:",
  "guide.icons_nerd": "Bruk Nerd Font-ikon",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Start med økta mi er på, men systemd starta ikkje søkjehjelparen, så Coxswain starta han til du loggar ut. Kvifor han ikkje starta: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Start med økta mi er på, men macOS starta ikkje søkjehjelparen, så Coxswain starta han til du loggar ut. Slik lèt du macOS starte han ved pålogging: Systeminnstillinger → Generelt → Påloggingsobjekter og utvidelser → Coxswain → Tillat i bakgrunnen. Kvifor han ikkje starta: helper.log i ~/Library/Caches/coxswain, og launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Nytt: {key} på ei fil eller mappe i eit Git-repo viser historikken, commit for commit",
+ "notice.icons_check": "Ikon: ser du ei mappe og ei fil ({glyphs})? Viss det kjem firkantar, vel vanlege teikn under {where}, eller installer ein Nerd Font og bruk han som skrifttype i terminalen.",
  "notice.right_click_menu": "Høgreklikk opnar no handlingsmenyen; Ctrl+klikk eller {mark} merkjer. For å merkje med høgreklikk igjen: Innstillingar → Åtferd → Høgreklikk.",
  "notice.typing_jumps": "Å skrive bokstavar hoppar no til det første namnet som byrjar med dei; kommandolinja ligg på {key}. For å skrive på kommandolinja igjen: Innstillingar → Åtferd → Skrive bokstavar.",
  "notice.hg_missing": "Dette repositoriet blir halde av Mercurial, men hg er ikkje installert: installer Mercurial for å sjå endringane, historikken og bokmerka.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Web/-mappa til eit programtillegg har høgst {files} filer, {size} i alt, fire mapper djupt",
  "plugins.no_pick_here": "Programtillegget ber om endå ei fil, som førebels berre terminalappen kan gje det",
  "plugins.web_not_here": "Dette programtillegget viser berre si eiga nettside, som Coxswain enno ikkje gjev programtillegg på dette systemet",
- "guide.icons_embedded": "Ingen Nerd Font er installert: ikona blir teikna med symbolskrifttypen som følgjer med Coxswain.",
- "notice.icons_check": "Ikon: ser du ei mappe og ei fil ({glyphs})? Viss det kjem firkantar, vel vanlege teikn under {where}, eller installer ein Nerd Font og bruk han som skrifttype i terminalen.",
  "bom.more": {
   "one": "{n} til",
   "other": "{n} til"

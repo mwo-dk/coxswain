@@ -2804,6 +2804,7 @@
  "guide.features_line": "{key} → 機能 に、すべての機能とそのキー、よくある質問への答えがあります。",
  "guide.find_intro": "検索 ({key}) の範囲は? 名前はすぐ見つかります。言葉と意味はバックグラウンドで読み取り、このコンピューターから出ません。",
  "guide.find_setup": "意味と質問にはモデルが必要です。選ぶと設定ガイドが開き、終わるとここに戻ります。",
+ "guide.icons_embedded": "Nerd Font がインストールされていません。アイコンは Coxswain に付属するシンボルフォントで描かれます。",
  "guide.icons_found": "Nerd Font がインストール済み: ファイルとフォルダーにアイコンが出ます。",
  "guide.icons_install": "インストール:",
  "guide.icons_nerd": "Nerd Font のアイコンを使う",
@@ -3117,6 +3118,7 @@
  "notice.helper_unstarted": "「ログイン時に起動」がオンですが、systemd が検索ヘルパーを起動しなかったため、ログアウトまで Coxswain が起動しました。起動しなかった理由:systemctl --user status coxswain-index。",
  "notice.helper_unstarted_macos": "「ログイン時に起動」がオンですが、macOS が検索ヘルパーを起動しなかったため、ログアウトまで Coxswain が起動しました。ログイン時に macOS が起動できるようにするには:システム設定 → 一般 → ログイン項目と機能拡張 → Coxswain → バックグラウンドでの実行を許可。起動しなかった理由:~/Library/Caches/coxswain の helper.log と launchctl print gui/$(id -u)/dk.mwo.coxswain.index。",
  "notice.history": "新機能: git リポジトリ内のファイルやフォルダーで {key} を押すと、コミットごとの履歴を表示します",
+ "notice.icons_check": "アイコン: フォルダーとファイル（{glyphs}）が見えますか。四角が表示される場合は、{where} で通常の文字を選ぶか、Nerd Font をインストールしてターミナルのフォントに設定してください。",
  "notice.right_click_menu": "右クリックは操作メニューを開くようになりました。Ctrl+クリックか {mark} でマークします。右クリックでマークするには: 設定 → 動作 → 右クリック。",
  "notice.typing_jumps": "文字を入力すると、その文字で始まる最初の名前へ移動するようになりました。コマンドラインは {key} です。コマンドラインに入力するには: 設定 → 動作 → 文字の入力。",
  "notice.hg_missing": "このリポジトリは Mercurial で管理されていますが、hg がインストールされていません。変更・履歴・ブックマークを見るには Mercurial をインストールしてください。",
@@ -5593,8 +5595,6 @@
  "plugin.web_too_many": "プラグインの web/ フォルダーに入れられるのは {files} ファイル、合計 {size}、深さ 4 フォルダーまでです",
  "plugins.no_pick_here": "プラグインが別のファイルを求めていますが、今のところ渡せるのは端末アプリだけです",
  "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません",
- "guide.icons_embedded": "Nerd Font がインストールされていません。アイコンは Coxswain に付属するシンボルフォントで描かれます。",
- "notice.icons_check": "アイコン: フォルダーとファイル（{glyphs}）が見えますか。四角が表示される場合は、{where} で通常の文字を選ぶか、Nerd Font をインストールしてターミナルのフォントに設定してください。",
  "bom.more": {
   "other": "他 {n} 件"
  }

@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Funktioner listar alla funktioner med sina tangenter och svar på de vanliga frågorna.",
  "guide.find_intro": "Hur långt ska Hitta ({key}) leta? Namn hittas direkt; ord och betydelse läses i bakgrunden och stannar på den här datorn.",
  "guide.find_setup": "Betydelse och Fråga behöver en modell: väljer du en öppnas inställningsguiden, som sedan kommer tillbaka hit.",
+ "guide.icons_embedded": "Ingen Nerd Font är installerad: ikonerna ritas med det symboltypsnitt som följer med Coxswain.",
  "guide.icons_found": "Ett Nerd Font är installerat: filer och mappar visar sina ikoner.",
  "guide.icons_install": "Installera ett:",
  "guide.icons_nerd": "Använd Nerd Font-ikoner",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Starta med min session är på, men systemd startade inte sökhjälparen, så Coxswain startade den tills du loggar ut. Varför den inte startade: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Starta med min session är på, men macOS startade inte sökhjälparen, så Coxswain startade den tills du loggar ut. Låt macOS starta den vid inloggning: Systeminställningar → Allmänt → Inloggningsobjekt och tillägg → Coxswain → Tillåt i bakgrunden. Varför den inte startade: helper.log i ~/Library/Caches/coxswain och launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Nytt: {key} på en fil eller mapp i ett git-repo visar dess historik, commit för commit",
+ "notice.icons_check": "Ikoner: ser du en mapp och en fil ({glyphs})? Om rutor visas, välj vanliga tecken under {where}, eller installera en Nerd Font och använd den som terminalens typsnitt.",
  "notice.right_click_menu": "Högerklick öppnar nu åtgärdsmenyn; Ctrl+klick eller {mark} markerar. För att markera med högerklick igen: Inställningar → Beteende → Högerklick.",
  "notice.typing_jumps": "Att skriva bokstäver hoppar nu till det första namnet som börjar med dem; kommandoraden ligger på {key}. För att skriva på kommandoraden igen: Inställningar → Beteende → Skriva bokstäver.",
  "notice.hg_missing": "Det här förrådet hålls av Mercurial, men hg är inte installerat: installera Mercurial för att se dess ändringar, historik och bokmärken.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Ett tilläggs web/-mapp rymmer högst {files} filer, {size} totalt, fyra mappar djupt",
  "plugins.no_pick_here": "Tillägget ber om en fil till, som än så länge bara terminalappen kan ge det",
  "plugins.web_not_here": "Det här tillägget visar bara sin egen webbsida, som Coxswain ännu inte ger tillägg på det här systemet",
- "guide.icons_embedded": "Ingen Nerd Font är installerad: ikonerna ritas med det symboltypsnitt som följer med Coxswain.",
- "notice.icons_check": "Ikoner: ser du en mapp och en fil ({glyphs})? Om rutor visas, välj vanliga tecken under {where}, eller installera en Nerd Font och använd den som terminalens typsnitt.",
  "bom.more": {
   "one": "{n} till",
   "other": "{n} till"

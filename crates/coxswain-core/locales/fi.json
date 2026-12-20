@@ -2853,6 +2853,7 @@
  "guide.features_line": "{key} → Ominaisuudet luettelee jokaisen ominaisuuden näppäimineen ja vastaukset yleisiin kysymyksiin.",
  "guide.find_intro": "Kuinka laajalti Etsi ({key}) hakee? Nimet löytyvät heti; sanat ja merkitys luetaan taustalla ja pysyvät tällä koneella.",
  "guide.find_setup": "Merkitys ja Kysy tarvitsevat mallin: kun valitset sellaisen, käyttöönotto-opas avautuu ja palaa sitten tänne.",
+ "guide.icons_embedded": "Nerd Fontia ei ole asennettu: kuvakkeet piirretään Coxswainin mukana tulevalla symbolifontilla.",
  "guide.icons_found": "Nerd Font on asennettu: tiedostot ja kansiot näyttävät kuvakkeensa.",
  "guide.icons_install": "Asenna sellainen:",
  "guide.icons_nerd": "Käytä Nerd Font -kuvakkeita",
@@ -3167,6 +3168,7 @@
  "notice.helper_unstarted": "Käynnistä istunnon mukana on päällä, mutta systemd ei käynnistänyt hakuapuria, joten Coxswain käynnisti sen uloskirjautumiseen asti. Miksi se ei käynnistynyt: systemctl --user status coxswain-index.",
  "notice.helper_unstarted_macos": "Käynnistä istunnon mukana on päällä, mutta macOS ei käynnistänyt hakuapuria, joten Coxswain käynnisti sen uloskirjautumiseen asti. Salli macOS:n käynnistää se kirjautuessa: Järjestelmäasetukset → Yleiset → Kirjautumiskohteet ja laajennukset → Coxswain → Salli taustalla. Miksi se ei käynnistynyt: helper.log kansiossa ~/Library/Caches/coxswain ja launchctl print gui/$(id -u)/dk.mwo.coxswain.index.",
  "notice.history": "Uutta: {key} git-repositorion tiedoston tai kansion kohdalla näyttää sen historian commit kerrallaan",
+ "notice.icons_check": "Kuvakkeet: näetkö kansion ja tiedoston ({glyphs})? Jos näkyy ruutuja, valitse tavalliset merkit kohdassa {where} tai asenna Nerd Font ja ota se päätteen fontiksi.",
  "notice.right_click_menu": "Hiiren kakkospainike avaa nyt toimintovalikon; Ctrl+napsautus tai {mark} merkitsee. Jos haluat taas merkitä kakkospainikkeella: Asetukset → Toiminta → Hiiren kakkospainike.",
  "notice.typing_jumps": "Kirjainten kirjoittaminen hyppää nyt ensimmäiseen nimeen, joka alkaa niillä; komentorivi on näppäimellä {key}. Jos haluat taas kirjoittaa komentoriville: Asetukset → Toiminta → Kirjainten kirjoittaminen.",
  "notice.hg_missing": "Tätä repositoriota ylläpitää Mercurial, mutta hg ei ole asennettuna: asenna Mercurial nähdäksesi sen muutokset, historian ja kirjanmerkit.",
@@ -5686,8 +5688,6 @@
  "plugin.web_too_many": "Laajennuksen web/-kansiossa on enintään {files} tiedostoa, yhteensä {size}, neljä kansiota syvä",
  "plugins.no_pick_here": "Laajennus pyytää toista tiedostoa, jonka toistaiseksi vain päätesovellus voi antaa",
  "plugins.web_not_here": "Tämä laajennus näyttää vain oman verkkosivunsa, jota Coxswain ei vielä anna laajennuksille tässä järjestelmässä",
- "guide.icons_embedded": "Nerd Fontia ei ole asennettu: kuvakkeet piirretään Coxswainin mukana tulevalla symbolifontilla.",
- "notice.icons_check": "Kuvakkeet: näetkö kansion ja tiedoston ({glyphs})? Jos näkyy ruutuja, valitse tavalliset merkit kohdassa {where} tai asenna Nerd Font ja ota se päätteen fontiksi.",
  "bom.more": {
   "one": "{n} lisää",
   "other": "{n} lisää"
