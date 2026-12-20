@@ -821,6 +821,7 @@
  "disk.image.cost": "下次預覽需要時重新下載（設定 → 預覽 → 拉取）",
  "disk.image.what": "{tool} 預覽用的容器映像，位於 {runtime}。",
  "disk.image.former": "{tool} 預覽以前的預設映像，Coxswain 已不再使用。",
+ "disk.image.older": "{tool} 預覽所用容器映像檔的較舊版本，Coxswain 已不再使用。",
  "disk.image.former_cost": "沒有代價：已沒有預覽需要它",
  "disk.index.cost": "會自行重建；依名稱搜尋需等幾分鐘",
  "disk.index.what": "名稱索引，存起來讓輔助程式一啟動，搜尋就能立即找到所有名稱。",

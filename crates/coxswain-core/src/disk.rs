@@ -273,16 +273,26 @@ fn yours() -> Vec<Item> {
 /// The container images of `[preview] images` that podman or docker has, by their exact names;
 /// and a former default no tool is set to any more (`images::FORMER`), said as such, to clear.
 fn image_items(cfg: &PreviewConfig) -> Vec<Item> {
-    crate::tools::container_runtime(cfg).map_or_else(Vec::new, |(name, rt)| images_in(cfg, name, &rt))
+    crate::tools::container_runtime(cfg).map_or_else(Vec::new, |(name, rt)| {
+        let older = crate::images::superseded(cfg, &crate::state::AppState::load());
+        images_in(cfg, name, &rt, &older)
+    })
 }
 
-fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path) -> Vec<Item> {
+/// `older` is `images::superseded`: (an older pin of a default, the default now). Its copy is
+/// listed, as an older build, unless it is the very copy the default is (only the digest moved).
+fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path, older: &[(String, String)]) -> Vec<Item> {
     let mut seen = std::collections::HashSet::new();
     let former = crate::images::FORMER.iter().map(|(image, tool)| (tool.to_string(), image.to_string(), true));
+    let older = older.iter().filter(|(old, new)| crate::images::id(rt, old) != crate::images::id(rt, new)).map(|(old, new)| {
+        let tool = cfg.images.iter().find(|(_, i)| *i == new).map(|(k, _)| k.clone()).unwrap_or_default();
+        (tool, old.clone(), true)
+    });
     cfg.images
         .iter()
         .map(|(tool, image)| (tool.clone(), image.clone(), false))
         .chain(former)
+        .chain(older)
         .filter(|(_, image, _)| !image.is_empty() && seen.insert(image.to_string()))
         .filter_map(|(tool, image, former)| {
             let bytes = crate::tools::image_size(rt, &image)?;
@@ -290,7 +300,7 @@ fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path) -> Vec<Item>
                 id: format!("image:{image}"),
                 name: image.clone(),
                 what: if former {
-                    t!("disk.image.former", "tool" => tool)
+                    t!(if crate::images::former(&image).is_some() { "disk.image.former" } else { "disk.image.older" }, "tool" => tool)
                 } else {
                     crate::images::about(&tool, &image)
                         .unwrap_or_else(|| t!("disk.image.what", "tool" => tool, "runtime" => name))
@@ -1015,13 +1025,40 @@ mod tests {
         std::fs::write(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(d.join("has"), format!("{now}\ndocker.io/dstmodders/imagemagick:latest\n")).unwrap();
-        let items = images_in(&cfg, "podman", &rt);
+        let items = images_in(&cfg, "podman", &rt, &[]);
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, [now.as_str(), "docker.io/dstmodders/imagemagick:latest"]);
         assert_eq!((items[1].id.as_str(), &items[1].what, &items[1].cost), ("image:docker.io/dstmodders/imagemagick:latest", &t!("disk.image.former", "tool" => "imagemagick"), &t!("disk.image.former_cost")));
         // Not there: no row.
         std::fs::write(d.join("has"), format!("{now}\n")).unwrap();
-        assert_eq!(images_in(&cfg, "podman", &rt).len(), 1);
+        assert_eq!(images_in(&cfg, "podman", &rt, &[]).len(), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// An older pin of a default, pulled and never run, is listed with its size as an older
+    /// build; one that is the very copy of today's pin is not.
+    #[cfg(unix)]
+    #[test]
+    fn an_older_pin_is_listed_as_an_older_build() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("coxswain-disk-older-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let cfg = PreviewConfig::default();
+        let new = cfg.images["calibre"].clone();
+        let old = crate::images::EARLIER.iter().find(|(_, k)| *k == "calibre").unwrap().0.to_string();
+        let rt = d.join("podman");
+        // `image inspect --format F image`: the id is the image's own name, the size 3600 for the old one.
+        std::fs::write(&rt, format!("#!/bin/sh\ngrep -qxF \"$5\" {0}/has || exit 1\ncase \"$4\" in '{{{{.Id}}}}') echo \"$(cat {0}/id_$5 2>/dev/null || echo \"$5\")\";; *) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac\n", d.display(), old)).unwrap();
+        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(d.join("has"), format!("{new}\n{old}\n")).unwrap();
+        let older = vec![(old.clone(), new.clone())];
+        let items = images_in(&cfg, "podman", &rt, &older);
+        let row = items.iter().find(|i| i.name == old).expect("the older pin is listed");
+        assert_eq!((row.bytes, &row.what, row.clear), (3600, &t!("disk.image.older", "tool" => "calibre"), true));
+        assert_eq!(row.id, format!("image:{old}"));
+        // Not there: no row.
+        std::fs::write(d.join("has"), format!("{new}\n")).unwrap();
+        assert!(images_in(&cfg, "podman", &rt, &older).iter().all(|i| i.name != old));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

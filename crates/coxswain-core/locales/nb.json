@@ -878,6 +878,7 @@
  "disk.image.cost": "lastes ned på nytt neste gang en forhåndsvisning trenger det (Innstillinger → Forhåndsvisninger → Hent)",
  "disk.image.what": "Container-imaget for forhåndsvisninger med {tool}, i {runtime}.",
  "disk.image.former": "Et tidligere standard-image for {tool}-forhåndsvisninger, som Coxswain ikke lenger bruker.",
+ "disk.image.older": "En eldre versjon av containerbildet for {tool}-forhåndsvisninger, som Coxswain ikke lenger bruker.",
  "disk.image.former_cost": "koster ingenting: ingen forhåndsvisning trenger det lenger",
  "disk.index.cost": "bygges på nytt av seg selv; Søk etter navn venter noen minutter",
  "disk.index.what": "Navneindeksen, lagret slik at Søk har alle navn med en gang når hjelperen starter.",

@@ -878,6 +878,7 @@
  "disk.image.cost": "hentes igen, næste gang en forhåndsvisning har brug for det (Indstillinger → Forhåndsvisninger → Hent)",
  "disk.image.what": "Container-imaget til {tool}-forhåndsvisninger, i {runtime}.",
  "disk.image.former": "Et tidligere standard-image til {tool}-forhåndsvisninger, som Coxswain ikke længere bruger.",
+ "disk.image.older": "En ældre version af containerbilledet til {tool}-forhåndsvisninger, som Coxswain ikke længere bruger.",
  "disk.image.former_cost": "koster intet: ingen forhåndsvisning har brug for det mere",
  "disk.index.cost": "bygges igen af sig selv; Find på navn venter et par minutter",
  "disk.index.what": "Navneindekset, gemt så Find har alle navne med det samme, når hjælperen starter.",

@@ -934,6 +934,7 @@
  "disk.image.cost": "pobierany ponownie, gdy podgląd będzie go następnym razem potrzebował (Ustawienia → Podglądy → Pobierz)",
  "disk.image.what": "Obraz kontenera dla podglądów {tool}, w {runtime}.",
  "disk.image.former": "Dawny domyślny obraz dla podglądów {tool}, którego Coxswain już nie używa.",
+ "disk.image.older": "Starsza wersja obrazu kontenera dla podglądów {tool}, której Coxswain już nie używa.",
  "disk.image.former_cost": "nic nie kosztuje: żaden podgląd go już nie potrzebuje",
  "disk.index.cost": "budowany ponownie sam; Znajdź po nazwie czeka kilka minut",
  "disk.index.what": "Indeks nazw, zapisany, aby Znajdź miał każdą nazwę od razu, gdy pomocnik się uruchamia.",

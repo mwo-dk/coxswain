@@ -1072,6 +1072,14 @@ pub fn pulled(cfg: &PreviewConfig, rt: &Path) -> Vec<String> {
 /// the `[preview.images]` key it was for). `superseded` replaces them, and Disk use lists them.
 pub const FORMER: &[(&str, &str)] = &[("docker.io/dstmodders/imagemagick:latest", "imagemagick")];
 
+/// Pins Coxswain shipped as a default and has since moved, pulled in Settings perhaps and never
+/// run, so `images_used` does not name them: (the old pin, the `[preview.images]` key). Only
+/// digest pins: a bare tag may be the user's own pull.
+pub const EARLIER: &[(&str, &str)] = &[
+    ("docker.io/linuxserver/calibre:9.16.0@sha256:48c8a5ba2a20c303012b1d4b2815a2b99b362a634a571fbec101b85bfa203ba3", "calibre"),
+    ("docker.io/apache/tika:4.1.0@sha256:06bcdbd09aca073293e5a171ad161418cc93c91d58d9e4e205064eade84889d4", "tika"),
+];
+
 /// The `[preview.images]` key `image` was once the default for, under any tag or digest.
 pub fn former(image: &str) -> Option<&'static str> {
     let name = |i: &str| {
@@ -1093,7 +1101,7 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
     let set: Vec<&String> = cfg.images.values().filter(|i| !i.is_empty() && defaults.values().any(|d| d == *i)).collect();
     let all: Vec<&String> = cfg.images.values().collect();
     let mut olds: Vec<&str> = st.images_used.keys().map(String::as_str).collect();
-    olds.extend(FORMER.iter().map(|(old, _)| *old).filter(|old| !st.images_used.contains_key(*old)));
+    olds.extend(FORMER.iter().chain(EARLIER).map(|(old, _)| *old).filter(|old| !st.images_used.contains_key(*old)));
     olds.into_iter()
         .filter(|old| !all.iter().any(|i| i.as_str() == *old))
         .filter_map(|old| {
@@ -1717,10 +1725,14 @@ def456 coxswain-media-20-500-1 exited
         let mut got = superseded(&cfg, &st);
         got.sort();
         let magick = cfg.images["imagemagick"].clone();
+        // The earlier pins (`EARLIER`) are always looked for too, like a former default.
+        let mut want: Vec<(String, String)> = EARLIER.iter().map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
+        want.extend([("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)]);
+        want.sort();
         assert_eq!(
             got,
-            [("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)],
-            "another tag, the one in use, the user's own and a default the user replaced stay; a former default is always looked for"
+            want,
+            "another tag, the one in use, the user's own and a default the user replaced stay; a former default and an earlier pin are always looked for"
         );
         // The former ImageMagick default, under another tag too, makes way for today's; not
         // when ImageMagick is set to an image of the user's own, nor when it is set to it.
