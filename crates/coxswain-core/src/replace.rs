@@ -201,7 +201,8 @@ fn hash(bytes: &[u8]) -> String {
 /// big ones and, where it is written, files with permissions beyond their bits.
 fn read(node: &Node) -> Result<(Vec<u8>, pinned::Stat), String> {
     use std::io::Read as _;
-    let (f, s) = node.open().map_err(|e| e.to_string())?;
+    // Whatever its ctime: FreeBSD's UFS moves that by itself between the listing and the open too.
+    let (f, s) = open_same(&node.place, &node.stat.id).map_err(|e| e.to_string())?;
     if s.kind != Entry::File {
         return Err(t!("replace.binary"));
     }

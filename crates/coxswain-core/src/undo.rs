@@ -1429,7 +1429,7 @@ mod tests {
         let (stop, q) = (AtomicBool::new(false), Query { find: find.into(), with: with.into(), case: true, ..Default::default() });
         let plan = plan(files, &q, &stop, &Default::default()).unwrap();
         let mut done = apply(&plan, &picks(&plan), &stop, &Default::default()).unwrap();
-        assert_eq!(done.files, files.len(), "{:?}", done.failed);
+        assert_eq!(done.files, files.len(), "{:?} {:?}", done.failed, plan.skipped);
         done.record.kind = Kind::Edit;
         assert!(h.push(done.record));
     }
