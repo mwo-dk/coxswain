@@ -296,18 +296,14 @@ impl Record {
         let on_disk = |p: &Path| fs::symlink_metadata(p).is_ok();
         match self.kind {
             Kind::Copy => {
-                let target = cfs::target(src, dst);
-                let fresh = !on_disk(&target);
-                match cfs::copy_locked(src, dst, password) {
-                    Ok(to) if fresh && on_disk(&to) => self.done(src, &to),
-                    Ok(_) => {}
-                    Err(e) => {
-                        if fresh && crate::stop::asked() && on_disk(&target) {
-                            self.done(src, &target);
-                        }
-                        return Err(e);
-                    }
+                // Only what the copy says it made: a folder that was there, or that another
+                // program made meanwhile, is not the copy's (#1331).
+                let mut made = None;
+                let r = cfs::copy_locked_noting(src, dst, password, &mut made);
+                if let Some(to) = made {
+                    self.done(src, &to);
                 }
+                r?;
             }
             Kind::Move | Kind::Rename => {
                 let real = on_disk(src);
@@ -325,18 +321,12 @@ impl Record {
                 }
             }
             Kind::Extract => {
-                let to = crate::archive::extract_target(src, dst);
-                // A folder of that name that was there is the user's, never the extract's.
-                let fresh = !on_disk(&to);
-                match crate::archive::extract_locked(src, dst, password) {
-                    Ok(to) => self.done(src, &to),
-                    Err(e) => {
-                        if fresh && crate::stop::asked() && on_disk(&to) {
-                            self.done(src, &to);
-                        }
-                        return Err(e);
-                    }
+                let mut made = None;
+                let r = crate::archive::extract_locked_noting(src, dst, password, &mut made);
+                if let Some(to) = made {
+                    self.done(src, &to);
                 }
+                r?;
             }
             Kind::Trash => {
                 let real = on_disk(src);
@@ -1604,6 +1594,68 @@ mod tests {
                 assert_eq!(r.rec.items.len(), usize::from(to.join("tree").exists()), "{name} {k}: undo has it");
                 r.stopped.is_some()
             });
+        }
+    }
+
+    /// `run`, with the folder `at` (and a file in it) made by another program at the `k`th look
+    /// at Stop.
+    fn another_makes(at: &Path, k: u64, run: impl FnOnce() -> Ran) -> Ran {
+        let (at, n) = (at.to_path_buf(), std::cell::Cell::new(0));
+        crate::stop::LOOK.set(Some(Box::new(move || {
+            n.set(n.get() + 1);
+            if n.get() == k && fs::create_dir(&at).is_ok() {
+                fs::write(at.join("theirs.txt"), "theirs").unwrap();
+            }
+        })));
+        let r = run();
+        crate::stop::LOOK.set(None);
+        r
+    }
+
+    /// Another program makes a folder at the name that was free as the extract began, and Stop is
+    /// pressed: Undo has the folder the extract made, never that one (#1331).
+    #[test]
+    fn a_stopped_extract_never_records_a_folder_another_program_made() {
+        let d = tmp("stop-extract-race");
+        let items = stop_tree(&d);
+        let archive = d.join("tree.zip");
+        crate::archive::create(&archive, &items).unwrap();
+        for k in 2..6 {
+            let to = d.join(format!("out-{k}"));
+            fs::create_dir(&to).unwrap();
+            crate::archive::STARTS.set(Some(|at| {
+                fs::create_dir(at).unwrap();
+                fs::write(at.join("theirs.txt"), "theirs").unwrap();
+            }));
+            let r = stopped_at(k, Op::Extract, std::slice::from_ref(&archive), &to);
+            crate::archive::STARTS.set(None);
+            let theirs = to.join("tree");
+            assert!(r.stopped.is_some());
+            let has: Vec<_> = r.rec.items.iter().map(|i| i.to.clone()).collect();
+            assert_eq!(has, [to.join("tree (2)")], "{k}: only the folder the extract made");
+            assert_eq!(fs::read_to_string(theirs.join("theirs.txt")).unwrap(), "theirs", "{k}");
+        }
+    }
+
+    /// A folder another program makes at a copy's target while it runs is not the copy's: Undo
+    /// does not have it, stopped or not, from a folder and out of an archive, and a copy that
+    /// fails does not remove it (#1331).
+    #[test]
+    fn a_copy_never_records_a_folder_another_program_made() {
+        let d = tmp("copy-race");
+        let items = stop_tree(&d);
+        let sub = d.join("src/sub");
+        let archive = d.join("tree.zip");
+        crate::archive::create(&archive, &items).unwrap();
+        for (i, src) in [sub, archive.join("sub")].iter().enumerate() {
+            for (made, stop) in [(1, 0), (2, 0), (3, 0), (1, 3), (2, 3), (3, 4), (3, 6)] {
+                let to = d.join(format!("to-{i}-{made}-{stop}"));
+                fs::create_dir(&to).unwrap();
+                let theirs = to.join("sub");
+                let r = another_makes(&theirs, made, || stopped_at(stop, Op::Copy, std::slice::from_ref(src), &to));
+                assert!(theirs.join("theirs.txt").exists(), "{i} {made} {stop}: removed");
+                assert!(r.rec.items.is_empty(), "{i} {made} {stop}: undo has the other program's folder");
+            }
         }
     }
 

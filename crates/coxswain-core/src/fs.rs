@@ -752,21 +752,28 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
 /// archive it is added; from one archive to another it goes through a folder of its own. Out
 /// of a history it is the file or folder as it was at that commit.
 pub fn copy_locked(src: &Path, dst: &Path, password: Option<&str>) -> io::Result<PathBuf> {
-    copy_out_or_in(src, dst, password, false)
+    copy_locked_noting(src, dst, password, &mut None)
 }
 
-/// `copy_locked`; `whole`: out of an archive everything comes, or nothing (for a move).
+/// `copy_locked`; `made`: what it made on the disk, also when it failed or was stopped, for
+/// undo. Nothing for what went into an archive or was merged into a folder that was there.
+pub(crate) fn copy_locked_noting(src: &Path, dst: &Path, password: Option<&str>, made: &mut Option<PathBuf>) -> io::Result<PathBuf> {
+    copy_out_or_in(src, dst, password, false, made)
+}
+
+/// `copy_locked_noting`; `whole`: out of an archive everything comes, or nothing (for a move).
 fn copy_out_or_in(
     src: &Path,
     dst: &Path,
     password: Option<&str>,
     whole: bool,
+    made: &mut Option<PathBuf>,
 ) -> io::Result<PathBuf> {
     writable(dst)?;
     if !src.exists()
         && let Some(at) = crate::history::split(src)
     {
-        return crate::history::copy_out(&at, dst);
+        return crate::history::copy_out(&at, dst).inspect(|to| *made = Some(to.clone()));
     }
     if let Some((archive, inner)) = into_archive(dst) {
         if crate::archive::read_only(&archive) {
@@ -815,7 +822,7 @@ fn copy_out_or_in(
         return Ok(to);
     }
     if let Some((archive, inner)) = out_of_archive(src) {
-        return crate::archive::copy_out(&archive, &inner, dst, password, whole);
+        return crate::archive::copy_out_noting(&archive, &inner, dst, password, whole, made);
     }
     let to = target(src, dst);
     if src.is_dir() && inside(&to, src) {
@@ -824,7 +831,7 @@ fn copy_out_or_in(
             crate::t!("err.copy_into_itself"),
         ));
     }
-    copy_tree(src, &to)?;
+    copy_tree(src, &to, made)?;
     Ok(to)
 }
 
@@ -841,10 +848,15 @@ fn inside(to: &Path, dir: &Path) -> bool {
 /// `src` to `to`. A folder that is not there yet is made under a passing name beside it and
 /// gets its name when complete, so a copy that fails half way leaves nothing and can be tried
 /// again; one that is there is merged into, file by file. Stopped (`stop`), the folder gets its
-/// name with what was copied so far: the file it was on is removed, the rest stays.
-fn copy_tree(src: &Path, to: &Path) -> io::Result<()> {
-    if !fs::symlink_metadata(src)?.is_dir() || fs::symlink_metadata(to).is_ok() {
-        return copy_entry(src, to);
+/// name with what was copied so far: the file it was on is removed, the rest stays. `made`: `to`
+/// when this made it, not merged into it.
+fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()> {
+    let folder = fs::symlink_metadata(src)?.is_dir();
+    if !folder || fs::symlink_metadata(to).is_ok() {
+        copy_entry(src, to)?;
+        // A file or a link is only ever made new.
+        *made = (!folder).then(|| to.to_path_buf());
+        return Ok(());
     }
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
@@ -871,20 +883,12 @@ fn copy_tree(src: &Path, to: &Path) -> io::Result<()> {
             let de = de?;
             copy_entry(&de.path(), &tmp.join(de.file_name()))?;
         }
-        // Never onto one that came meanwhile: rename would take an empty folder's place.
-        if fs::symlink_metadata(to).is_ok() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                crate::t!("err.exists", "path" => to.display()),
-            ));
-        }
-        fs::rename(&tmp, to)
+        put(&tmp, to)
     })();
-    if r.is_err() {
-        // Never onto one that came meanwhile, as above.
-        if !(crate::stop::asked() && fs::symlink_metadata(to).is_err() && fs::rename(&tmp, to).is_ok()) {
-            let _ = fs::remove_dir_all(&tmp);
-        }
+    if r.is_ok() || (crate::stop::asked() && put(&tmp, to).is_ok()) {
+        *made = Some(to.to_path_buf());
+    } else {
+        let _ = fs::remove_dir_all(&tmp);
     }
     r
 }
@@ -1684,7 +1688,7 @@ pub(crate) fn rename_locked_logged(
         }
         (Some((a, from)), _) => {
             // Taken out of the archive only when all of it came out.
-            let to = copy_out_or_in(src, dst, password, true)?;
+            let to = copy_out_or_in(src, dst, password, true, &mut None)?;
             sync_tree(&to);
             // Once out whole it is taken out of the archive, Stop or not: never in two places.
             crate::stop::during(&Default::default(), || {
@@ -1694,7 +1698,7 @@ pub(crate) fn rename_locked_logged(
         }
         (None, Some(_)) => {
             packable(src)?;
-            let to = copy_out_or_in(src, dst, password, true)?;
+            let to = copy_out_or_in(src, dst, password, true, &mut None)?;
             delete(src)?;
             Ok(to)
         }
