@@ -83,7 +83,9 @@ and Ask* there; or `coxswain --setup-search`). By hand:
 5. **Up** / **Down** move through the sources of the last answer. **Enter** with the field empty
    goes to that file: the active panel opens its folder with the cursor on it. In the desktop
    app a click on a source or on a **[n]** in the answer does the same. **F4** edits the source,
-   and **F3** views it in the terminal app.
+   and **F3** views it in the terminal app. **Down** past the last source goes on to the links in
+   the answer, framed or highlighted there, and **Enter** on one asks before it opens
+   ([Formulas and formatting](#formulas-and-formatting)).
 6. **Esc** goes back to the list (the conversation stays until Find closes); **Esc** there closes
    Find and forgets the questions. An answer still being written stops when Find closes,
    also while the server is still loading the model and has not said a word.
@@ -96,8 +98,8 @@ and Ask* there; or `coxswain --setup-search`). By hand:
 | **Ctrl+Enter** / **Alt+Enter** | **Ctrl+Enter**: ask what is typed, from any row | **Alt+Enter** (**Ctrl+Enter** where the terminal reports it) |
 | **Ctrl+F7** | Open Find at *Ask*; inside Find, ask what is typed | The same |
 | **Enter** on the *Ask* row, or with a question typed in the answer | Ask it | The same |
-| **Enter** with the field empty, in the answer | Go to the source under the cursor | The same |
-| **Up** / **Down** | Move through the last answer's sources | The same |
+| **Enter** with the field empty, in the answer | Go to the source under the cursor; on a link, ask whether to open it | The same |
+| **Up** / **Down** | Move through the last answer's sources, then its links | The same |
 | **Ctrl+F** / **Alt+F7** | Switch the scope: everywhere or the panel's folder | The same |
 | **Ctrl+C**, in the answer | Copy the last answer as the model wrote it; with text marked, that text | Copy the last answer as the model wrote it |
 | **F3** | Nothing: the preview pane is under Find | View the source |
@@ -214,7 +216,8 @@ anywhere: it is read on this machine, as the rest.
 - **Errors** show in red under the question: the server's own message, such as *model "qwen3:8b"
   not found*, or *Nothing in your files is close to the question.*
 - **The footer**: *Enter ask, or go to the source · ↑↓ sources · F4 edit · Esc back to the list*
-  (the terminal app adds *F3 view*). Once there is an answer it begins with *Ctrl+C Copy*.
+  (the terminal app adds *F3 view*). Once there is an answer it begins with
+  *Ctrl+C Copy*, and with *↑↓ links, after the sources* when the answer has links.
 
 ## Formulas and formatting
 
@@ -222,19 +225,21 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 
 | In the answer | Desktop app | Terminal app |
 |---|---|---|
-| Formulas: `$…$` and `\(…\)` in a line, `$$…$$` and `\[…\]` on a line of their own | Drawn, as in the [Markdown preview](../previews/documents.md) | In Unicode: `x² ≤ √n`, `∑ᵢ₌₁ⁿ i`, `(a+b)/2`. One that Unicode cannot write (a matrix, an index with no small letter) is its LaTeX without the `$`, in the colour of code |
+| Formulas: `$…$` and `\(…\)` in a line, `$$…$$` and `\[…\]` on a line of their own | Drawn, as in the [Markdown preview](../previews/documents.md) | In Unicode: `x² ≤ √n`, `∑ᵢ₌₁ⁿ i`, `(a+b)/2`, `(1/2)mv²`. One that Unicode cannot write (a matrix, an index with no small letter) is its LaTeX without the `$`, in the colour of code |
 | Bold, italics, headings | In that style | Bold, italics; a heading is bold |
 | Lists, quotes, tables | As such | The same; a table wider than the window wraps |
 | Code | In the font for code, a block in a frame | In the colour of code |
-| A link | Underlined. A click shows the whole address, its host on a line of its own, and asks *Open this address in your browser?* | Underlined, its address after it; it does not open |
+| A link | Underlined. A click, or **Down** to it past the sources and **Enter**, shows the whole address, its host on a line of its own, and asks *Open this address in your browser?*: **Enter** opens it, **Esc** goes back to the answer | Underlined, its address after it. **Down** and **Enter** as in the desktop app; where no browser opens (over ssh), the address is on the clipboard |
 | A picture | A link to it, never loaded | The same |
 
 ![The desktop app: the question what is the rocket equation, and what do the stage masses add up to?, and the answer with its formulas drawn in the line, Δv = vₑ ln m₀/m₁ with the fraction stacked and the sum over the stages with its limits, the source number [1] underlined, the link Copy under it and the sources rocket-equation.md and architecture.md](../screenshots/ask-formulas.png)
 
-![The terminal app with the same question: the formulas in Unicode, Δv = vₑ ln m₀/m₁ and m₀ = ∑ᵢ₌₁ⁿ mᵢ, the source numbers [1] in yellow, and the key line Ctrl+C Copy · Enter ask, or go to the source](../screenshots/tui-ask-formulas.png)
+![The terminal app with the same question: the formulas in Unicode, Δv = vₑ ln (m₀/m₁) and m₀ = ∑ᵢ₌₁ⁿ mᵢ, the source numbers [1] in yellow, and the key line Ctrl+C Copy · Enter ask, or go to the source](../screenshots/tui-ask-formulas.png)
 
 - A `$` that is money or a variable stays a `$`: `$5 and $10`, `$HOME`. A **[1]** in code or in a
-  formula is part of it, not a source.
+  formula is part of it, not a source; in a link it is the link's text.
+- A formula that defines commands of its own (`\def`, `\newcommand`) shows as its LaTeX: a short
+  one could keep the app busy for minutes.
 - While the answer is written, a formula on a line of its own stays as text until its end has
   come, and what stands above the last paragraph is not drawn again.
 - **Copying** gives the model's own text, Markdown and LaTeX as it wrote them: *Copy* under the
@@ -435,8 +440,8 @@ its error, if any, shows under *Chat model*.
 #### Why is a formula shown as LaTeX?
 
 In the terminal app, because Unicode has no way to write it: `x_b` has no small b to use, a
-matrix takes more than one line. In the desktop app, because it is not valid LaTeX: the model
-wrote it wrong, and its source shows in the font for code.
+matrix takes more than one line. In the desktop app, because it is not valid LaTeX (the model
+wrote it wrong) or defines commands of its own; its source shows in the font for code.
 
 #### Can a file trick Ask?
 
@@ -462,7 +467,7 @@ or in invisible characters. Coxswain makes such words weaker, not powerless:
   are left out in both apps.
 - Nothing in an answer loads. The model read your files, so the address of a picture could carry
   their words out: a picture is only a link, and HTML shows as it is written. A link opens
-  nothing by itself: the desktop app shows its whole address first, by the rules of
+  nothing by itself: both apps show its whole address first, by the rules of
   [the previews](../previews/blocks.md), and one that cannot be shown safely is plain text.
 - An answer stops after its room (see [How much it reads](#how-much-it-reads)), however long a
   file asks it to go on.

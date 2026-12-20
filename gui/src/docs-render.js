@@ -50,9 +50,14 @@ const FORMULA = {
   FORBID_TAGS: ["style", "img", "image", "picture", "source", "video", "audio", "a", "use", "input", "form", "filter", "feimage"],
   FORBID_ATTR: ["src", "srcset", "href", "xlink:href", "poster", "background", "action"],
 };
-/** How KaTeX reads one: no `\includegraphics`, `\href` or `\html…`, no macro that grows without
- *  end, no size that covers the window. */
-const FORMULA_OPTIONS = { throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 200 };
+/** How KaTeX reads one: no `\includegraphics`, `\href` or `\html…`, no endless macro, no size
+ *  that covers the window. */
+const FORMULA_OPTIONS = { throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 1000 };
+/** A formula that defines a command: `maxExpand` counts uses of one, not how much each brings, so
+ *  `\def\a{xxx…}\a\a…` of a few KB holds the window for minutes. KaTeX's own commands with `@` can
+ *  do the same (`\bra@ket`, `\df@tag`). None of KaTeX's other commands multiplies what it is given
+ *  (`answer.test.js` looks for new ones that define). */
+const DEFINES = /\\(?:(?:[egx]?def|let|futurelet|global|long|(?:new|renew|provide)command)(?![a-zA-Z])|[a-zA-Z]*@)/;
 let formulaReady;
 /** Loads KaTeX, for `(tex, display) => sanitized HTML`; null for one KaTeX cannot read. */
 export function formulas() {
@@ -65,6 +70,7 @@ export function formulas() {
         if (drawn.size >= 500) drawn.clear();
         let html = null;
         try {
+          if (DEFINES.test(tex)) throw new Error("defines a command");
           html = DOMPurify.sanitize(katex.renderToString(tex, { ...FORMULA_OPTIONS, displayMode }), FORMULA);
         } catch {
           // Shown as its source.

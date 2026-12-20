@@ -4,7 +4,7 @@
   // (`formulas`). Nothing in an answer loads: a picture came as a link to it.
   import { formulas } from "./renderers.js";
 
-  let { blocks, sources, typing = false, onsource, onlink } = $props();
+  let { blocks, sources, typing = false, at = null, onsource, onlink } = $props();
 
   // KaTeX, loaded for the first formula; its source shows until then.
   let draw = $state.raw(null);
@@ -39,7 +39,7 @@
 
 {#snippet words(s)}{#if s.k === "break"}<br />{:else if s.k === "code"}<code>{s.text}</code>{:else if s.k === "math" || s.k === "display"}{@render formula(s)}{:else if s.k === "cite"}[{s.text}]{:else}{s.text}{/if}{/snippet}
 
-{#snippet line(spans)}{#each spans as s, i (i)}<span class:b={s.bold} class:i={s.italic} class:s={s.strike}>{#if s.href}<button class="to" title={s.href} onclick={() => onlink(s.href)}>{@render words(s)}</button>{:else if s.k === "cite" && sources[s.text - 1]}<button class="cite" title={sources[s.text - 1]} onclick={() => onsource(s.text - 1)}>[{s.text}]</button>{:else}{@render words(s)}{/if}</span>{/each}{/snippet}
+{#snippet line(spans)}{#each spans as s, i (i)}<span class:b={s.bold} class:i={s.italic} class:s={s.strike}>{#if s.href}<button class="to" class:cursor={s.href === at} title={s.href} onclick={() => onlink(s.href)}>{@render words(s)}</button>{:else if s.k === "cite" && sources[s.text - 1]}<button class="cite" title={sources[s.text - 1]} onclick={() => onsource(s.text - 1)}>[{s.text}]</button>{:else}{@render words(s)}{/if}</span>{/each}{/snippet}
 
 {#snippet all(list)}
   {#each list as b, i (i)}
@@ -79,13 +79,15 @@
   .wide { overflow-x: auto; }
   table { border-collapse: collapse; overflow-wrap: normal; }
   th, td { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); padding: 2px 8px; text-align: start; }
-  .math { white-space: nowrap; }
+  /* What a formula moves out of its place (`\hspace{-9em}`) covers no other text. */
+  .math { display: inline-block; white-space: nowrap; clip-path: inset(-0.15em); }
   .display { display: block; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
   /* The line after one begins by itself. */
   span:has(> .display) + span > br { display: none; }
   .display :global(.katex-display) { margin: 0.2em 0; }
   .cite, .to { all: unset; cursor: pointer; color: var(--accent, currentColor); text-decoration: underline; }
   .cite:focus-visible, .to:focus-visible { outline: 1px solid currentColor; }
+  .to.cursor { outline: 1px solid currentColor; outline-offset: 1px; }
   .typing > p:last-child::after { content: "▍"; animation: blink 1s steps(2) infinite; }
   @keyframes blink { to { opacity: 0; } }
 </style>

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, serial, lineLink } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, serial, lineLink, linksOf } from "./blocks.js";
+
+test("the links of an answer, each once, in their order", () => {
+  const s = (href) => ({ k: "text", text: "x", href });
+  const blocks = [
+    { k: "para", spans: [{ k: "text", text: "a" }, s("https://a/"), s("https://b/")] },
+    { k: "code", lang: "", text: "https://no/" },
+    { k: "list", start: null, items: [[{ k: "quote", blocks: [{ k: "head", level: 1, spans: [s("https://c/"), s("https://a/")] }] }]] },
+    { k: "table", rows: [[[s("https://d/")]]] },
+  ];
+  assert.deepEqual(linksOf(blocks), ["https://a/", "https://b/", "https://c/", "https://d/"]);
+  assert.deepEqual(linksOf([]), []);
+});
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);

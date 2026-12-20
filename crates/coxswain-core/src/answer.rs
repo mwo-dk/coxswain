@@ -117,6 +117,30 @@ pub fn apply(all: &mut Vec<Block>, (from, new): (usize, Vec<Block>)) {
     all.extend(new);
 }
 
+/// Where the links of an answer go, each address once, in their order (`linksOf` in
+/// `gui/src/blocks.js` is its twin for the desktop app's page).
+pub fn links(blocks: &[Block]) -> Vec<&str> {
+    fn spans<'a>(v: &'a [Span], out: &mut Vec<&'a str>) {
+        out.extend(v.iter().filter_map(|s| s.href.as_deref()));
+    }
+    fn all<'a>(v: &'a [Block], out: &mut Vec<&'a str>) {
+        for b in v {
+            match b {
+                Block::Para { spans: s } | Block::Head { spans: s, .. } => spans(s, out),
+                Block::Quote { blocks } => all(blocks, out),
+                Block::List { items, .. } => items.iter().for_each(|i| all(i, out)),
+                Block::Table { rows } => rows.iter().flatten().for_each(|c| spans(c, out)),
+                Block::Code { .. } | Block::Rule => {}
+            }
+        }
+    }
+    let mut out = vec![];
+    all(blocks, &mut out);
+    let mut seen = HashSet::new();
+    out.retain(|l| seen.insert(*l));
+    out
+}
+
 // ------------------------------------------------------------ what Markdown must not read
 
 /// Around the number of a piece kept from the Markdown reader: code points that are no
@@ -173,7 +197,8 @@ impl<'a> Scan<'a> {
         let last = src.rfind('\n').map_or(0, |i| i + 1);
         let marks = src[last..].chars().all(|c| c.is_whitespace() || c.is_ascii_digit() || "-=*+#>`~.|:".contains(c));
         let src = if open && marks { &src[..last] } else { src };
-        let (mut i, mut list) = (0, false);
+        // `begun`: more than blank lines so far.
+        let (mut i, mut list, mut begun) = (0, false, false);
         while i < src.len() {
             // A paragraph's start, or a line right after a code block.
             let line = &src[i..src[i..].find('\n').map_or(src.len(), |n| i + n + 1)];
@@ -182,12 +207,13 @@ impl<'a> Scan<'a> {
                 i += line.len();
                 // What follows begins a block of its own, unless it belongs to the list above.
                 let next = &src[i..];
-                if !s.marked.trim().is_empty() && next.contains('\n') && !next.starts_with([' ', '\t', '\n', '\r']) && !(list && item(next).is_some()) {
+                if begun && next.contains('\n') && !next.starts_with([' ', '\t', '\n', '\r']) && !(list && item(next).is_some()) {
                     s.cut = Some(i);
                     return s;
                 }
                 continue;
             }
+            begun = true;
             // The paragraph: to the next blank line or code block.
             let (mut to, mut fence) = (i, None);
             for line in src[i..].split_inclusive('\n') {
@@ -443,7 +469,12 @@ impl Build<'_, '_> {
         for (i, part) in t.split(OPEN).enumerate() {
             let (n, after) = if i == 0 { ("", part) } else { part.split_once(CLOSE).unwrap_or(("", part)) };
             if let Some(h) = n.parse::<usize>().ok().and_then(|n| held.get(n)) {
-                if h.kind == Kind::Text { self.lines(h.raw) } else { self.span(h.kind, h.text) }
+                match h.kind {
+                    Kind::Text => self.lines(h.raw),
+                    // In a link it is the link's text, and leads where the link does.
+                    Kind::Cite if !self.links.is_empty() => self.span(Kind::Text, &format!("[{}]", h.text)),
+                    k => self.span(k, h.text),
+                }
             }
             self.lines(after);
         }
@@ -674,6 +705,11 @@ mod tests {
         let cites = |s: &str| line(s).iter().filter(|x| x.k == Kind::Cite).map(|x| x.text.clone()).collect::<Vec<_>>();
         assert!(cites("`v[1]` and ``a ` [2]`` and $x[3]$ and \\(y[4]\\)").is_empty());
         assert_eq!(cites("so [1], \\[2\\] and [3](https://example.org)"), ["1", "2", "3"]);
+        // In a link, it is the link's text.
+        let to = |text: &str| Span { href: Some("https://example.org/".into()), ..t(text) };
+        assert_eq!(line("see [[1]](https://example.org)"), [t("see "), to("[1]")]);
+        assert_eq!(line("[as \\[1\\] says](https://example.org)"), [to("as [1] says")]);
+        assert_eq!(line("[[1]](javascript:x)"), [t("[1]")]);
         assert_eq!(read("```\n[1]\n```"), [Block::Code { lang: String::new(), text: "[1]".into() }]);
         assert_eq!(read("    $x$ [1]"), [Block::Code { lang: String::new(), text: "$x$ [1]".into() }]);
     }
@@ -703,6 +739,12 @@ mod tests {
         let b = format!("{:?}", read("a&#27;]52;c;eA==&#7;b &#x202e;c `x` [&#27;](https://example.org) &#xFDD0;0&#xFDD1;"));
         assert!(!b.contains("\\u{1b}") && !b.contains("\\u{7}") && !b.contains("202e"), "{b}");
         assert_eq!(line("\u{fdd0}0\u{fdd1} $x$"), [t("0 "), k(Kind::Math, "x")]);
+    }
+
+    #[test]
+    fn the_links_of_an_answer_each_once() {
+        let b = read("# [h](https://h.example)\n\n[a **b**](https://a.example) ![p](https://p.example/x.png)\n\n- > [c](https://c.example)\n- [a](https://a.example)\n\n| [t](https://t.example) |\n|---|\n| [x](javascript:x) `[y](https://y.example)` |\n");
+        assert_eq!(links(&b), ["https://h.example/", "https://a.example/", "https://p.example/x.png", "https://c.example/", "https://t.example/"]);
     }
 
     #[test]
@@ -746,6 +788,12 @@ mod tests {
         let one = |n| "```\n".to_string() + &"let x = 1;\n".repeat(n);
         let (small, large) = (work(&one(3_000)), work(&one(24_000)));
         assert!(large <= 9 * small, "{small} {large}");
+        // Nor is the text looked through again for each blank line of it.
+        let blank = |n| "\n".repeat(n);
+        let after = |n| format!("- a\n{}", blank(n));
+        for text in [(blank(4_000), blank(32_000)), (after(4_000), after(32_000))] {
+            crate::assert_costs_at_most(20, || drop(read(&text.0)), || drop(read(&text.1)));
+        }
     }
 
     #[test]

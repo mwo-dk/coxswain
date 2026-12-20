@@ -11,7 +11,7 @@
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
   import Answer from "./Answer.svelte";
-  import { webLink } from "./blocks.js";
+  import { linksOf, webLink } from "./blocks.js";
 
   let input = $state();
   let listEl = $state();
@@ -21,7 +21,10 @@
     if (ui.modal) tick().then(() => {
       input?.focus();
       // Back from a link's question: at the answer's end, where it was.
-      if (ui.modal?.kind === "search" && ui.modal.chat?.length) listEl?.lastElementChild?.scrollIntoView({ block: "end" });
+      if (ui.modal?.kind === "search" && ui.modal.chat?.length) {
+        listEl?.lastElementChild?.scrollIntoView({ block: "end" });
+        listEl?.querySelector(".cursor")?.scrollIntoView({ block: "nearest" });
+      }
       if (["input", "pack"].includes(ui.modal?.kind)) input?.select?.();
     });
   });
@@ -193,6 +196,8 @@
   /** An answer as the model wrote it, formulas as LaTeX. */
   const copyAnswer = (c) => invoke("copy_text", { text: c.a }).then(() => (ui.status = t("common.copied")), (e) => (ui.status = String(e)));
   const lastSources = (m) => m.chat?.at(-1)?.sources ?? [];
+  /** The last answer's links: the cursor goes on to them from its sources. */
+  const lastLinks = (m) => linksOf(m.chat?.at(-1)?.blocks ?? []);
 
   /** The step of a row that says what is missing. */
   async function findStep(m, off) {
@@ -569,6 +574,7 @@
     } else if (k === "Enter" && answer) {
       if (question) askNow(m);
       else if (src[m.cursor]) goToHit(sourceHit(m.chat.at(-1), m.cursor));
+      else if (lastLinks(m)[m.cursor - src.length]) askLink(m, lastLinks(m)[m.cursor - src.length]);
     } else if (k === "Enter") enterRow(m, rows[m.cursor]);
     else if (answer && act === "clip_copy") {
       // Text marked is copied as it is marked.
@@ -577,7 +583,7 @@
       copyAnswer(c);
     }
     else if (answer && k === "Up") m.cursor = Math.max(0, m.cursor - 1);
-    else if (answer && k === "Down") m.cursor = Math.min(src.length - 1, m.cursor + 1);
+    else if (answer && k === "Down") m.cursor = Math.max(0, Math.min(src.length + lastLinks(m).length - 1, m.cursor + 1));
     else if (k === "Up" || k === "Down" || k === "PageUp" || k === "PageDown") m.cursor = step(rows, m.cursor, { Up: -1, Down: 1, PageUp: -15, PageDown: 15 }[k]);
     else if (act === "edit" || act === "edit_here") {
       const h = answer ? (src[m.cursor] ? sourceHit(m.chat.at(-1), m.cursor) : null) : rows[m.cursor]?.row === "hit" && !rows[m.cursor].hit.is_dir ? rows[m.cursor].hit : null;
@@ -989,7 +995,7 @@
           <div class="list chat" bind:this={listEl}>
             {#each m.chat ?? [] as c, ci (ci)}
               <p class="question" dir="auto">{c.q}</p>
-              <Answer blocks={c.blocks} sources={c.sources} typing={m.asking && ci === m.chat.length - 1} onsource={(i) => goToHit(sourceHit(c, i))} onlink={(href) => askLink(m, href)} />
+              <Answer blocks={c.blocks} sources={c.sources} typing={m.asking && ci === m.chat.length - 1} at={ci === m.chat.length - 1 && m.cursor >= c.sources.length ? lastLinks(m)[m.cursor - c.sources.length] : null} onsource={(i) => goToHit(sourceHit(c, i))} onlink={(href) => askLink(m, href)} />
               {#if c.a && !(m.asking && ci === m.chat.length - 1)}<button class="link copy" title={keysOf("clip_copy")[0] ?? ""} onclick={() => copyAnswer(c)}>{t("common.copy")}</button>{/if}
               {#if m.asking && ci === m.chat.length - 1 && !c.a && c.sources.length}<p class="meta">{t("dialogs.ask_waiting", { model: ui.cfg.ask_name })}</p>{/if}
               {#if c.error}<p class="err">{c.error}</p>{/if}
@@ -1060,7 +1066,7 @@
           </ul>
         {/if}
         <p class="meta">{m.out?.footer ?? ""}</p>
-        <p class="meta">{answer ? (m.chat?.at(-1)?.a ? `${keysOf("clip_copy")[0] ?? ""} ${t("common.copy")} · ` : "") + t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
+        <p class="meta">{answer ? (m.chat?.at(-1)?.a ? `${keysOf("clip_copy")[0] ?? ""} ${t("common.copy")} · ` : "") + (lastLinks(m).length ? `${t("find.keys_answer_links")} · ` : "") + t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
       {:else if m.kind === "attrs"}
         <h2>{m.title}</h2>
         <div class="grid2">
