@@ -98,7 +98,7 @@ pub struct Record {
     since: i64,
     /// For `Sync`: the folder made like `items[0].from`, and how to undo it.
     sync: Option<std::sync::Arc<crate::compare::sync::Undo>>,
-    /// How many undos in a row were refused something in it and undid nothing more.
+    /// How many undos in a row were refused something in it.
     tried: u32,
     /// Its place in the history: `History::pushed` when it came.
     at: u64,
@@ -542,11 +542,9 @@ impl Record {
                 }
             }
             if !dead.last {
-                let tried = match (later.is_empty(), done) {
-                    (true, _) => 0,
-                    (false, 0) => self.tried + 1,
-                    (false, _) => 1,
-                };
+                // Counted also when some went back: a file that stays refused must not take every
+                // other turn before the older ones (#1547).
+                let tried = if later.is_empty() { 0 } else { self.tried + 1 };
                 later.extend(self.waiting.iter().cloned());
                 again = Some(Record { items: later, waiting: vec![], made: self.made.clone(), sync: None, tried, ..*self });
             }
@@ -1064,12 +1062,27 @@ impl History {
 
     /// Whose turn it is, and which of its items wait: the newest record with one that does not,
     /// refused at most once so far (so it is tried again at once); else the one refused least.
+    ///
+    /// A move, rename, copy, pack, extract or new folder waits whole while a newer kept change's
+    /// file that is there lies in what its undo would take away, or lies around it: undone, it
+    /// would leave that change without its file (#1547). What it took away is held so in turn,
+    /// for the older ones in it.
     fn turn(&self) -> Option<(usize, Vec<bool>)> {
         let mut newer = HashSet::new();
+        // shortcut: paths as recorded, so another spelling of a folder (a link to it) holds nothing.
+        let mut held: Vec<&Path> = vec![];
         let mut turn: Option<(u32, usize, Vec<bool>)> = None;
         for (n, r) in self.list.iter().enumerate().rev() {
             let keeps = matches!(r.kind, Kind::Replace | Kind::Edit);
-            let waits: Vec<bool> = r.items.iter().map(|i| keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
+            let holds = !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Sync | Kind::Trash)
+                && r.items.iter().any(|i| held.iter().any(|h| h.starts_with(&i.to) || i.to.starts_with(h)));
+            if holds {
+                held.extend(r.items.iter().map(|i| i.to.as_path()));
+            }
+            if keeps {
+                held.extend(r.items.iter().filter(|i| fs::symlink_metadata(&i.to).is_ok()).map(|i| i.to.as_path()));
+            }
+            let waits: Vec<bool> = r.items.iter().map(|i| holds || keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
             let tried = r.tried.max(1);
             if waits.contains(&false) && turn.as_ref().is_none_or(|t| tried < t.0) {
                 turn = Some((tried, n, waits));
@@ -1674,11 +1687,9 @@ mod tests {
         assert_eq!(fs::read_to_string(&lower).unwrap(), "1");
     }
 
-    /// A folder moved back while a change in it is kept: refused at each try, its copy kept, the
-    /// file that has its name by now left alone, older ones reached; done once its folder is back.
-    #[test]
-    fn a_kept_change_whose_folder_was_moved_back_waits_for_it_and_writes_nowhere_else() {
-        let d = tmp("moved-back");
+    /// A history of a replace, a move of the folder `from/sub` to `to/sub`, and a replace of a file
+    /// in it, `to/sub/in/a`.
+    fn replace_move_replace(d: &Path) -> History {
         for f in ["old", "from/sub/in/a"] {
             fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
             fs::write(d.join(f), "1").unwrap();
@@ -1689,11 +1700,38 @@ mod tests {
         let mut r = Record::new(Kind::Move);
         r.run(&d.join("from/sub"), &d.join("to/sub"), None).unwrap();
         h.push(r);
+        replaced(&mut h, &[d.join("to/sub/in/a")], "1", "2");
+        h
+    }
+
+    /// A kept change whose file is there holds back the older move of its folder (#1547): the move
+    /// is not undone, the one before it is, and once the block goes the change goes back, then the
+    /// move. Without the wait the move would take the file away from the change for good.
+    #[test]
+    fn a_kept_change_holds_back_the_older_move_of_its_folder() {
+        let d = tmp("held-move");
+        let mut h = replace_move_replace(&d);
         let a = d.join("to/sub/in/a");
-        replaced(&mut h, std::slice::from_ref(&a), "1", "2");
         fs::hard_link(&a, d.join("other")).unwrap();
-        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1], "the move goes back");
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1, 0], "the older one, not the move");
+        assert!(h.next().unwrap().contains("\"a\""), "{:?}", h.next());
         fs::remove_file(d.join("other")).unwrap();
+        assert_eq!([press(&mut h), press(&mut h)], [1, 1], "the change, then the move");
+        let text = |p: &str| fs::read_to_string(d.join(p)).unwrap();
+        assert_eq!((text("old"), text("from/sub/in/a"), h.list.len()), ("1".into(), "1".into(), 0));
+    }
+
+    /// A folder moved back while a change in it is kept, its file taken away meanwhile: refused at
+    /// each try, its copy kept, the file that has its name by now left alone, older ones reached;
+    /// done once its file and folder are back.
+    #[test]
+    fn a_kept_change_whose_folder_was_moved_back_waits_for_it_and_writes_nowhere_else() {
+        let d = tmp("moved-back");
+        let mut h = replace_move_replace(&d);
+        let a = d.join("to/sub/in/a");
+        fs::rename(&a, d.join("aside")).unwrap();
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1], "the move goes back");
+        fs::rename(d.join("aside"), d.join("from/sub/in/a")).unwrap();
         // Another folder and file there now, with the very content the change wrote.
         fs::create_dir_all(a.parent().unwrap()).unwrap();
         fs::write(&a, "2").unwrap();
@@ -1838,8 +1876,16 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         // The four found by a wider run: a move, a rename, a new folder or a delete that waited for a
         // file that could not go back (307 by the number its draws go on from now).
-        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222];
-        for (seed, attrs) in (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).map(|s| (s, true))) {
+        // Then a blocked replace whose folder an older rename took away (5510), and replaces of
+        // deleted files that kept taking turns before an older one (5811; #1547).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811];
+        // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
+        let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
+        let seeds: Vec<(u32, bool)> = match wide {
+            Some(r) => r.clone().map(|s| (s, false)).chain(r.filter(|_| cfg!(unix)).map(|s| (s, true))).collect(),
+            None => (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).map(|s| (s, true))).collect(),
+        };
+        for (seed, attrs) in seeds {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
