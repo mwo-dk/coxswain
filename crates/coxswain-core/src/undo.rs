@@ -1065,8 +1065,8 @@ impl History {
     ///
     /// A move, rename, copy, pack, extract or new folder waits whole while a newer kept change's
     /// file that is there lies in what its undo would take away, or lies around it: undone, it
-    /// would leave that change without its file (#1547). What it took away is held so in turn,
-    /// for the older ones in it.
+    /// would leave that change without its file (#1547). Where it came from and what it left are
+    /// held so in turn, for the older ones in them.
     fn turn(&self) -> Option<(usize, Vec<bool>)> {
         let mut newer = HashSet::new();
         // shortcut: paths as recorded, so another spelling of a folder (a link to it) holds nothing.
@@ -1077,7 +1077,7 @@ impl History {
             let holds = !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Sync | Kind::Trash)
                 && r.items.iter().any(|i| held.iter().any(|h| h.starts_with(&i.to) || i.to.starts_with(h)));
             if holds {
-                held.extend(r.items.iter().map(|i| i.to.as_path()));
+                held.extend(r.items.iter().flat_map(|i| [i.from.as_path(), i.to.as_path()]));
             }
             // Only one refused so far: one not tried yet is newer, so its turn comes first anyway.
             if keeps && r.tried > 0 {
@@ -1877,9 +1877,10 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         // The four found by a wider run: a move, a rename, a new folder or a delete that waited for a
         // file that could not go back (307 by the number its draws go on from now).
-        // Then a blocked replace whose folder an older rename took away (5510), and replaces of
-        // deleted files that kept taking turns before an older one (5811; #1547).
-        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811];
+        // Then a blocked replace whose folder an older rename took away (5510), replaces of deleted
+        // files that kept taking turns before an older one (5811), and a new folder in a folder
+        // whose rename waits for such a replace (12311, 18629; #1547).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629];
         // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
         let seeds: Vec<(u32, bool)> = match wide {

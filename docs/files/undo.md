@@ -184,8 +184,8 @@ file has a second name now, and before it you renamed `Work` to `Projects`: **Ct
 rename `Projects` back. Once the replace has been tried twice it goes on to the operations before
 the rename, and the status line names each one before it is undone. When the second name is gone,
 the **Ctrl+Z** that comes back to the replace puts `report.txt` back as it was, and the next one
-renames `Projects` back to `Work`. What sits in a folder held so waits with it; the bin, a sync and
-changed permissions and dates never wait.
+renames `Projects` back to `Work`. An older operation inside a folder held so, under its old name or
+its new one, waits with it; the bin, a sync and changed permissions and dates never wait.
 
 When the change's file is already gone (you moved or deleted it yourself), nothing waits for it,
 and a folder can be moved back while that change is still kept. It stays in the history with its
