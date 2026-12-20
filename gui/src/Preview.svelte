@@ -2,16 +2,18 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
+  import { frameFocus, usedInside, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
   /** Set by App when the command output should show here instead of the file. */
   let { output = null, onclearoutput, notesFocus = false, onnotesfocused } = $props();
+  const chip = (m) => (ui.cfg.gui.age_colours ? ageStyle(m, ui.cfg.themes[ui.theme]) : "");
 
   const pane = $derived(tab());
   // The entry under the cursor, kept as the same object while a new listing of the folder (a
@@ -164,25 +166,44 @@
   /** The plugin web frame: its box, and whether the pointer is over it. A message from its own script counts as input only while the user is in it (focus or pointer), else as `heard` (#1426). */
   let frameBox = $state(null);
   let overFrame = $state(false);
-  /** The frame took the focus by a user act (the pointer over it, or Tab): a script that calls `focus()` itself does not count. */
+  /** The frame took the focus by a user act (`frameFocus`): a script that calls `focus()` itself does not count. */
   let userFocus = false;
   let tabAt = 0;
-  /** Whether the user is in the plugin frame now: the pointer over it, or the focus given to it by a user act. */
-  const inFrame = () => overFrame || (userFocus && document.hasFocus() && !!frameBox?.contains(document.activeElement));
+  /** When the user last did something in the frame, as far as the app can tell: entered it with the
+   *  pointer or by Tab, or clicked or typed there; and when last in the app around it, the
+   *  press or the key that opened this preview included. */
+  let actedAt = 0;
+  let aroundAt = Date.now();
+  /** A click or a key in the frame is seen here only as the page having been used (`usedInside`). */
+  const acted = () => usedInside(!!navigator.userActivation?.isActive, Date.now() - aroundAt);
+  const focusInside = () => !!frameBox?.contains(document.activeElement);
+  /** Whether the user is in the plugin frame now (`userIn`): the pointer over it, or the focus given to it by a user act, and something done there lately. */
+  const inFrame = () => {
+    if (acted()) {
+      actedAt = Date.now();
+      userFocus = focusInside();
+    }
+    return userIn(overFrame, userFocus && focusInside(), document.hasFocus(), Date.now() - actedAt);
+  };
   $effect(() => {
-    const key = (ev) => ev.key === "Tab" && (tabAt = Date.now());
-    const blur = () => (userFocus = !!frameBox?.contains(document.activeElement) && (overFrame || Date.now() - tabAt < 1000));
-    const focus = () => frameBox?.contains(document.activeElement) || (userFocus = false);
+    const around = () => (aroundAt = Date.now());
+    const key = (ev) => (around(), ev.key === "Tab" && (tabAt = Date.now()));
+    const blur = () => (userFocus = frameFocus(focusInside(), Date.now() - tabAt, acted())) && (actedAt = Date.now());
+    const focus = () => focusInside() || (userFocus = false);
     window.addEventListener("keydown", key, true);
+    const acts = ["pointerdown", "pointerup", "keyup"];
+    for (const name of acts) window.addEventListener(name, around, true);
     window.addEventListener("blur", blur);
     window.addEventListener("focus", focus);
-    return () => (window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
+    return () => (acts.forEach((name) => window.removeEventListener(name, around, true)), window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
   });
   // A new session: no pointer or focus carried over from the last frame.
   $effect(() => {
     opened?.id;
     overFrame = false;
     userFocus = false;
+    actedAt = 0;
+    aroundAt = Date.now();
   });
   let bodyW = $state(0);
   let bodyH = $state(0);
@@ -808,7 +829,7 @@
         <b title={e.name}>{e.name}</b>
         <small>
           {#if e.is_dir}{pane.sizes[e.path] !== undefined ? size(pane.sizes[e.path]) : t("preview.folder")}{:else}{size(e.size)}{/if}
-          · <span class="age" style:background={ageColor(e.modified, ui.cfg.looks[ui.theme])}>{age(e.modified)}</span>
+          · <span class="age" class:chip={chip(e.modified)} style={chip(e.modified)}>{age(e.modified)}</span>
           <span class="when">{date(e.modified)}</span>
         </small>
       </div>
@@ -859,7 +880,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => (overFrame = true)} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => ((overFrame = true), (actedAt = Date.now()))} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
@@ -1119,10 +1140,11 @@
     color: var(--hidden-fg);
   }
   .age {
+    font-size: 0.9em;
+  }
+  .age.chip {
     border-radius: var(--r-sm);
     padding: 0 5px;
-    color: #fff;
-    font-size: 0.9em;
   }
   header.bare {
     justify-content: flex-end;

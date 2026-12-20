@@ -137,6 +137,18 @@ pub struct Read {
     pub companions: Vec<String>,
 }
 
+impl Read {
+    /// Whether one file could be taken by both: their first bytes do not rule it out.
+    pub(super) fn may_share(&self, other: &Read) -> bool {
+        let clash = |a: &Magic, b: &Magic| {
+            let at = |m: &Magic, i: u64| i.checked_sub(u64::from(m.offset)).and_then(|i| m.bytes.get(i as usize).copied());
+            let from = u64::from(a.offset);
+            (from..from + a.bytes.len() as u64).any(|i| at(b, i).is_some_and(|y| at(a, i) != Some(y)))
+        };
+        self.magic.is_empty() || other.magic.is_empty() || self.magic.iter().any(|a| other.magic.iter().any(|b| !clash(a, b)))
+    }
+}
+
 /// Bytes the file has at an offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Magic {

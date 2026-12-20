@@ -11,6 +11,7 @@ pub mod cache;
 /// No engine, so nothing compiled to keep (#1198).
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
 pub mod cache {
+    pub static UNUSABLE: std::sync::Mutex<Option<(std::path::PathBuf, String)>> = std::sync::Mutex::new(None);
     pub fn forget(_wasm: &[u8]) {}
 }
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]

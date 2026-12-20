@@ -254,6 +254,22 @@ fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
     assert!(m.contains("1000000 strings"), "{m}");
 }
 
+/// #1512: a session's opening has one deadline in all, set when its start begins: the call that
+/// opens it does not get a new one. Each call after has one of its own.
+#[test]
+fn the_start_and_the_open_share_one_deadline() {
+    let mut i = sample().instance(Files::default(), &Limits::default()).unwrap();
+    let end = i.opening.expect("the start's deadline, kept for the open");
+    i.call(true, |_, _| Ok(())).unwrap();
+    assert_eq!(i.opening, Some(end), "not moved by a call");
+    i.deadline(Limits::default().deadline);
+    assert_eq!(i.opening, None, "open: each call its own");
+    i.call(true, |_, _| Ok(())).unwrap();
+    // The start took all of it: nothing is left for the open.
+    i.opening = Some(std::time::Instant::now());
+    assert_eq!(i.call(true, |_, _| Ok(())).unwrap_err(), super::Error::TimedOut);
+}
+
 /// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and
 /// fails its call.
 #[test]
@@ -395,6 +411,23 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
         l.fetch(1, 0, Want::Tile(0, c, 0)).unwrap();
     }
     assert!(l.fetch(1, 0, Want::Tile(0, 4, 0)).is_err());
+}
+
+/// #1508: a page's text headers (1 MiB each) count, so paging through them ends at what is kept.
+#[test]
+fn a_pagers_pages_cannot_pass_what_is_kept() {
+    let (_f, mut l) = live("big-pages");
+    // Each page: 24 headers of 1 MiB.
+    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
+    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused");
+}
+
+/// #1508: counted as it is kept. Control characters are replaced by ones three times as long.
+#[test]
+fn what_is_kept_is_counted_as_it_is_shown() {
+    let (_f, mut l) = live("control-pages");
+    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
+    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused");
 }
 
 /// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
@@ -917,7 +950,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
     let pkg = install::Package::read(&wasm.with_file_name("sample-plugin")).expect("the sample's package beside it");
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
     let dir = std::env::temp_dir().join(format!("coxswain-plugin-claim-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("numbers.smp");
@@ -1056,7 +1089,7 @@ Lift	4
     std::fs::copy(pkg_dir.join("sample.wasm"), raised.join("sample.wasm")).unwrap();
     let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2").replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(raised.join("plugin.toml"), toml).unwrap();
-    install::Package::read(&raised).unwrap().install(true).unwrap();
+    install::Package::read(&raised).unwrap().install(true, None).unwrap();
     store.plugin_readers(&registry::readers().unwrap()).unwrap();
     assert_eq!((store.chunks_of(&launches), store.read_state(&launches)), (0, None), "dropped and waiting to be read");
     scan(&store, &scfg, &go).unwrap();

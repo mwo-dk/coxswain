@@ -95,11 +95,18 @@ pub fn is_esc(key: &Key) -> bool {
     key.code == KeyCode::Esc && !key.ctrl && !key.alt && !key.shift
 }
 
-/// Whether a button may have `key`: none the preview always keeps, except Esc for a built-in
+/// Ctrl+S, which saves a change a preview proposes (as F2 does, which no button has either): no
+/// button's, or the press that proposes a change and one more, or a key held, would save it
+/// unread (#1510). Not [`reserved`]: the preview itself does nothing with it.
+pub fn saves(key: &Key) -> bool {
+    key.ctrl && !key.alt && matches!(key.code, KeyCode::Char('s' | 'S'))
+}
+
+/// Whether a button may have `key`: none the preview always keeps, nor Ctrl+S ([`saves`]), except Esc for a built-in
 /// session's button (`built_in`), which Esc then presses instead of closing (*Games*, back to
 /// the table). A plugin's button never has Esc: a plugin cannot keep the user in its view.
 pub fn usable(key: &Key, built_in: bool) -> bool {
-    !reserved(key) || (built_in && is_esc(key))
+    !(reserved(key) || saves(key)) || (built_in && is_esc(key))
 }
 
 /// A button's label as both apps show it: with the plugin's name first, so a plugin's button
@@ -161,5 +168,11 @@ mod tests {
         // Esc only for a built-in preview's button.
         assert!(usable(&k("esc"), true) && !usable(&k("esc"), false) && !usable(&k("shift+esc"), true));
         assert!(!usable(&k("tab"), true) && !usable(&k("f1"), true));
+        // Ctrl+S saves a proposed change: no button has it, so none proposes with the key that
+        // saves (#1510). The app's own use of it is as it was: it is not the preview's.
+        for b in [true, false] {
+            assert!(!usable(&k("ctrl+s"), b) && !usable(&k("Ctrl+Shift+S"), b) && usable(&k("ctrl+alt+s"), b));
+        }
+        assert!(!taken_by(&text, &k("ctrl+s")));
     }
 }

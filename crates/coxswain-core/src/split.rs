@@ -198,7 +198,12 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
             })?;
         }
         out.sync_all()?;
-        fs::rename(&tmp, &target)
+        if replace {
+            fs::rename(&tmp, &target)
+        } else {
+            // Looked for before the parts were read, which may take minutes.
+            crate::fs::put(&tmp, &target).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { taken(&target) } else { e })
+        }
     })();
     if let Err(e) = r {
         let _ = fs::remove_file(&tmp);
@@ -263,6 +268,26 @@ mod tests {
         fs::write(&h, vec![7u8; 100_001]).unwrap();
         assert_eq!(split(&h, 1, &no, |_| {}).unwrap_err().to_string(), crate::t!("split.too_many", "parts" => crate::settings::count(100_001), "most" => crate::settings::count(100_000)));
         assert_eq!(fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("small")).count(), 1);
+    }
+
+    /// A file another program makes at the joined file's name while the parts are joined stays
+    /// (#1526); it is written over only when that was asked for.
+    #[test]
+    fn a_join_never_replaces_a_file_made_meanwhile() {
+        let d = crate::fs::Scratch::named("join-meanwhile");
+        let f = d.join("big.bin");
+        fs::write(&f, "0123456789").unwrap();
+        let no = AtomicBool::new(false);
+        let s = split(&f, 4, &no, |_| {}).unwrap();
+        fs::remove_file(&f).unwrap();
+        crate::fs::MEANWHILE.set(Some(|to| fs::write(to, "theirs").unwrap()));
+        let r = join(&s.parts[0], false, &no, |_| {});
+        crate::fs::MEANWHILE.set(None);
+        assert_eq!(r.unwrap_err().to_string(), taken(&f).to_string());
+        assert_eq!(fs::read_to_string(&f).unwrap(), "theirs");
+        assert!(fs::read_dir(&*d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
+        join(&s.parts[0], true, &no, |_| {}).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "0123456789");
     }
 
     #[test]

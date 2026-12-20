@@ -581,6 +581,9 @@ pub enum Dialog {
     /// what was found, the cursor (on a row of `find::rows`, or on a source of the answer), the
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
+    /// Open a link of an answer in the browser? Its host and whole address; `fits`: all of it has
+    /// been on screen. `back`: Find, where it stands.
+    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, back: Box<Dialog> },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
     /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
     /// opened from (the guide's viewer), shown again on Esc.
@@ -696,6 +699,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
+        Dialog::Link { .. } => "ask",
         Dialog::GitConfig(_) => "git_config",
         Dialog::Replace(_) => "find_replace",
         Dialog::Attrs(_) => "permissions_and_dates",
@@ -763,7 +767,34 @@ pub struct Turn {
     /// For each source, its disk when that is not plugged in.
     pub away: Vec<Option<coxswain_core::store::Away>>,
     pub answer: String,
+    /// The answer as it is drawn, read as it comes.
+    reading: coxswain_core::answer::Answer,
+    pub blocks: Vec<coxswain_core::answer::Block>,
     pub error: Option<String>,
+}
+
+impl Turn {
+    fn piece(&mut self, text: &str) {
+        self.answer.push_str(text);
+        if let Some(new) = self.reading.push(text) {
+            coxswain_core::answer::apply(&mut self.blocks, new);
+        }
+    }
+
+    /// The link under the cursor, which goes on from the sources to the answer's links.
+    fn link(&self, cursor: usize) -> Option<&str> {
+        coxswain_core::answer::links(&self.blocks).get(cursor.checked_sub(self.sources.len())?).copied()
+    }
+
+    fn has_links(&self) -> bool {
+        self.link(self.sources.len()).is_some()
+    }
+
+    /// No more comes: what was held back shows.
+    fn end(&mut self) {
+        let new = self.reading.finish();
+        coxswain_core::answer::apply(&mut self.blocks, new);
+    }
 }
 
 /// What a guide page's translation thread sends: a section's number and its text so far, then
@@ -867,6 +898,8 @@ pub struct App {
     slow: (Option<Instant>, Option<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
+    /// The notice `tell` put on the status line, until it is drawn (`draw`): its id.
+    notice: Option<String>,
     /// The stop flag of each panel's measuring.
     measuring: [Arc<std::sync::atomic::AtomicBool>; 2],
     run: Option<Run>,
@@ -1263,6 +1296,7 @@ impl App {
             find_dismissed: vec![],
             slow: (None, None),
             told: Instant::now(),
+            notice: None,
             measuring: Default::default(),
             run: None,
             job: None,
@@ -4776,9 +4810,20 @@ impl App {
         }
     }
 
+    /// Draw the screen. A notice `tell` put on the status line counts as seen from here: the
+    /// terminal app has no dismiss button.
+    fn draw<B: ratatui::backend::Backend>(&mut self, term: &mut ratatui::Terminal<B>) -> Result<(), B::Error> {
+        term.draw(|f| ui::draw(f, self))?;
+        if let Some(id) = self.notice.take() {
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id));
+        }
+        Ok(())
+    }
+
     /// Every few seconds: the terminal's title (the version), and
-    /// once, a notice of what can be turned on, in the status line. The terminal app has no
-    /// dismiss button: a notice shown once counts as seen.
+    /// once, a notice of what can be turned on, in the status line (seen once it is drawn:
+    /// `draw`). Never in pick mode, whose status line says what is asked for, nor while a line
+    /// is typed or a quick search hides the status.
     fn tell(&mut self) {
         if self.told.elapsed() < Duration::from_secs(5) {
             return;
@@ -4787,7 +4832,8 @@ impl App {
         let now = self.index.status();
         let title = t!("title.window", "version" => coxswain_core::update::VERSION);
         let _ = execute!(std::io::stdout(), terminal::SetTitle(title));
-        if self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
+        let hidden = self.quick.is_some() || self.cmd_open || !self.cmdline.is_empty();
+        if self.pick.is_some() || hidden || self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
             return;
         }
         // The desktop app shares the state file: it is written only when something changed.
@@ -4799,15 +4845,11 @@ impl App {
                     changed |= st.touch_repo(&g.root);
                 }
             }
-            let n = coxswain_core::notices::next(&self.cfg, &now, st, true);
-            if let Some(n) = &n {
-                coxswain_core::notices::dismiss(st, &n.id);
-                changed = true;
-            }
-            (n, changed)
+            (coxswain_core::notices::next(&self.cfg, &now, st, true), changed)
         });
         if let Some(n) = shown {
             self.status = Some(n.text);
+            self.notice = Some(n.id);
         }
     }
 
@@ -4911,6 +4953,9 @@ impl App {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.ask_stop = stop.clone();
         let earlier: Vec<coxswain_core::meaning::Turn> = self.chat.iter().filter(|t| t.error.is_none() && !t.answer.is_empty()).map(|t| (t.question.clone(), t.answer.clone())).collect();
+        if let Some(t) = self.chat.last_mut() {
+            t.end();
+        }
         self.chat.push(Turn { question: question.clone(), ..Turn::default() });
         let (tx, rx) = mpsc::channel();
         self.ask_rx = Some(rx);
@@ -5073,9 +5118,19 @@ impl App {
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Server { title, text, server, to, feature }),
             },
+            Dialog::Link { link, fits, back } => match (key.code, ch) {
+                // Only once the whole address has been on screen.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => {
+                    self.status = Some(Self::show_me(&link.href));
+                    self.dialog = Some(*back);
+                }
+                _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
+                _ => self.dialog = Some(Dialog::Link { link, fits, back }),
+            },
             Dialog::Search { mut query, mut chip, mut here, found, mut cursor, mut offset, mut show } => {
                 let rows = self.find_rows(&query, chip, &found);
-                let sources = self.chat.last().map(|t| t.sources.clone()).unwrap_or_default();
+                // Ask's cursor: on the last answer's sources, then on its links.
+                let stops = self.chat.last().map_or(0, |t| t.sources.len() + coxswain_core::answer::links(&t.blocks).len());
                 let (prefix, question) = find::parse(&query);
                 let question = question.trim().to_string();
                 let answer = show == Show::Answer || prefix == Some(Kind::Ask);
@@ -5143,6 +5198,9 @@ impl App {
                             && let Some(path) = self.hit_place(&hit)
                         {
                             return self.go_to_hit(&path);
+                        } else if let Some(link) = self.chat.last().and_then(|t| t.link(cursor)).and_then(coxswain_core::preview::weblink::web_link) {
+                            let back = Box::new(Dialog::Search { query, chip, here, found, cursor, offset, show });
+                            return self.dialog = Some(Dialog::Link { link, fits: false, back });
                         }
                     }
                     (KeyCode::Enter, _) => match rows.get(cursor) {
@@ -5229,8 +5287,15 @@ impl App {
                             return;
                         }
                     }
+                    // The last answer as the model wrote it, formulas as LaTeX.
+                    _ if action == Some(Action::ClipCopy) && answer => {
+                        if let Some(t) = self.chat.last().filter(|t| !t.answer.is_empty()) {
+                            guide::copy(&t.answer);
+                            self.status = Some(t!("common.copied"));
+                        }
+                    }
                     (KeyCode::Up, _) if answer => cursor = cursor.saturating_sub(1),
-                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(sources.len().saturating_sub(1)),
+                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(stops.saturating_sub(1)),
                     (KeyCode::Up, _) => cursor = find::step(&rows, cursor, -1),
                     (KeyCode::Down, _) => cursor = find::step(&rows, cursor, 1),
                     (KeyCode::PageUp, _) => cursor = find::step(&rows, cursor, -10),
@@ -5881,8 +5946,9 @@ impl App {
             let Some(turn) = self.chat.last_mut() else { break };
             match msg {
                 AskMsg::Sources(paths, similar, read, away) => (turn.sources, turn.similar, turn.read, turn.away) = (paths, similar, read, away),
-                AskMsg::Piece(text) => turn.answer.push_str(&text),
+                AskMsg::Piece(text) => turn.piece(&text),
                 AskMsg::Done(done) => {
+                    turn.end();
                     turn.error = done.err();
                     self.ask_rx = None;
                 }
@@ -6126,7 +6192,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
                 app.status = Some(p);
             }
         }
-        term.draw(|f| ui::draw(f, app))?;
+        app.draw(term)?;
         match app.run.take() {
             Some(Run::Shell { line, typed, dir, wait }) => {
                 suspended(term, || run_shell(&line, typed, &dir, wait))?;
@@ -6327,15 +6393,22 @@ fn plugin(rest: &[String]) {
         ("install", [path]) => {
             let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
             pkg.load().unwrap_or_else(|e| fail(e, 1));
-            let shown = pkg.shown();
-            let width = shown.iter().map(|(_, k, _)| k.chars().count()).max().unwrap_or(0);
-            for (_, k, v) in &shown {
-                println!("{k:<width$}  {}", isolate(v));
-            }
             let m = &pkg.manifest;
-            let present = install::installed(&m.id);
-            let question = match &present {
-                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old.as_ref().map_or("?".into(), |(o, _)| o.version.clone()), "new" => m.version),
+            let cfg = Config::load().unwrap_or_default();
+            let asked = pkg.asked(&cfg.plugins);
+            let width = asked.fields.iter().map(|f| f.1.chars().count()).max().unwrap_or(0);
+            for (_, k, v, was) in &asked.fields {
+                println!("{k:<width$}  {}", isolate(v));
+                // What the installed version says, where this one says otherwise (#1509).
+                if let Some(old) = was {
+                    println!("{:<width$}  {}", "", t!("plugin.was", "old" => isolate(old)));
+                }
+            }
+            for w in &asked.warnings {
+                println!("! {w}");
+            }
+            let question = match &asked.old {
+                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old, "new" => m.version),
                 None => t!("plugin.install_ask"),
             };
             print!("{question} [y/N] ");
@@ -6348,7 +6421,7 @@ fn plugin(rest: &[String]) {
                 println!("{}", t!("plugin.cancelled"));
                 std::process::exit(1);
             }
-            match pkg.install(present.is_some()) {
+            match pkg.install(asked.old.is_some(), Config::path().as_deref()) {
                 Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
                 Err(e) => fail(e, 1),
             }
@@ -7077,6 +7150,52 @@ mod tests {
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
     }
 
+    /// The question whether icons show is asked where it is seen, and counts as seen only once
+    /// it was drawn: not in pick mode, not over a line being typed or a quick search. Its own
+    /// words keep their place there.
+    #[test]
+    fn a_notice_counts_as_seen_only_once_it_was_drawn() {
+        use coxswain_core::state::AppState;
+        let d = crate::test_dir("notice-drawn");
+        let mut app = app(d.clone(), d);
+        app.cfg.glyphs_unset = true;
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        while app.index.status().state != State::Ready && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The tests' home outlives a run: what an earlier one saw is asked again.
+        let _ = AppState::edit(|st| st.notices_dismissed.retain(|d| d != "icons-check"));
+        let seen = || AppState::load().notices_dismissed.contains(&"icons-check".to_string());
+        // A turn of the main loop's `tell` and drawing: the screen's text.
+        let turn = |app: &mut App| {
+            app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+            app.tell();
+            let told = app.status.is_some();
+            assert!(!seen(), "seen before it was drawn");
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 24)).unwrap();
+            app.draw(&mut term).unwrap();
+            let shown = term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains('\u{f15b}');
+            (told, shown)
+        };
+        app.pick = Some(coxswain_core::pick::Request::default());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "pick mode");
+        app.pick = None;
+        app.cmdline = "ls".into();
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "a line being typed");
+        app.cmdline.clear();
+        app.cmd_open = true;
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "the command line open");
+        app.cmd_open = false;
+        app.quick = Some("a".into());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "quick search");
+        app.quick = None;
+        assert_eq!((turn(&mut app), seen()), ((true, true), true), "asked, once");
+        app.status = None;
+        app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+        app.tell();
+        assert_ne!(app.notice.as_deref(), Some("icons-check"));
+    }
+
     /// `--save`: Enter asks for the name; a file that is there is chosen only after a yes, and
     /// nothing is written to it. Alt+E lifts the filter.
     #[test]
@@ -7389,6 +7508,39 @@ mod tests {
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query == "a"), "back at Find");
         app.dialog_key(k(KeyCode::Char('u'), true));
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query.is_empty()));
+        // Ask: the cursor goes on from the sources to the answer's links, and Enter on one asks
+        // with its whole address; Esc is back at the same link.
+        let mut turn = Turn { sources: vec![d.join("a.txt"), d.join("b.txt")], ..Default::default() };
+        turn.piece("See [this](https://b\u{fc}cher.example/a) [1] and [that](https://example.org/b).");
+        turn.end();
+        app.chat = vec![turn];
+        app.dialog = Some(Dialog::Search { query: String::new(), chip: Kind::Ask, here: false, found: Found::default(), cursor: 0, offset: 0, show: Show::Answer });
+        let at = |app: &App| match &app.dialog { Some(Dialog::Search { cursor, .. }) => *cursor, _ => panic!("not in Find") };
+        let mut seen = vec![];
+        for _ in 0..5 {
+            app.dialog_key(k(KeyCode::Down, false));
+            seen.push(at(&app));
+        }
+        assert_eq!(seen, [1, 2, 3, 3, 3]);
+        app.dialog_key(k(KeyCode::Up, false));
+        app.dialog_key(k(KeyCode::Enter, false));
+        let draw = |app: &mut App, h| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..h).map(|y| (0..60).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        // Too low for all of it: Enter opens nothing yet.
+        draw(&mut app, 6);
+        app.dialog_key(k(KeyCode::Enter, false));
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: false, .. })), "asked, not opened");
+        let screen = draw(&mut app, 24);
+        assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
+        app.dialog_key(k(KeyCode::Esc, false));
+        assert_eq!(at(&app), 2);
+        assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));
+        app.chat.clear();
         app.dialog = None;
         // `?` is one letter, also outside ASCII.
         app.submit(Prompt::Mark(true), "?.txt".into());

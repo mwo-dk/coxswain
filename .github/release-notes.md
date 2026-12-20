@@ -58,4 +58,4 @@ powershell -ExecutionPolicy Bypass -File install\install.ps1
 
 The script offers to install Rust and Node.js if they are missing, and it asks before it does. See [INSTALL.md](https://github.com/mwo-dk/coxswain/blob/master/install/INSTALL.md) for details.
 
-Git glyphs and file icons need a [Nerd Font](https://www.nerdfonts.com).
+In the terminal app, git glyphs and file icons need a [Nerd Font](https://www.nerdfonts.com) as the terminal's font. The desktop app brings its own.

@@ -59,6 +59,14 @@ pub fn folder() -> Option<PathBuf> {
     crate::helper::folder().map(|d| d.join("plugins"))
 }
 
+/// The cache folder that could not be used at the last load, and why: for the notice. None once
+/// it can be again.
+pub static UNUSABLE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+
+pub(super) fn unusable(why: Option<(PathBuf, String)>) {
+    *UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()) = why;
+}
+
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -782,6 +790,9 @@ pub(super) fn run_child(
         ))),
         Some(s) if s.success() => Ok(()),
         Some(s) => {
+            // The child says why it gives up. One that ended with an exit code and no word did not
+            // (Task Manager ends a program with code 1, the child's own): may pass (#1338).
+            let mute = said.trim().is_empty() && s.code().is_some();
             let said = super::content::plain_error(
                 said.lines()
                     .next()
@@ -796,7 +807,7 @@ pub(super) fn run_child(
             );
             #[cfg(not(unix))]
             let killed = false;
-            Err(if killed || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
+            Err(if killed || mute || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
         }
     }
 }

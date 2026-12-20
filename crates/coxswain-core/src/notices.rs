@@ -88,6 +88,19 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if !terminal && cfg.gui_theme_unset && before_3 {
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
     }
+    // The terminal draws in its own font, which Coxswain cannot see: whoever never chose icons
+    // is asked once whether they show, with what to do when they are boxes.
+    if terminal && cfg.glyphs_unset && !cfg.plain_glyphs() {
+        let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
+        let place = format!("{} ({key}) → {} → {}", t!("settings.title"), t!("settings.area.looks"), t!("setting.glyphs"));
+        let text = t!("notice.icons_check", "glyphs" => "\u{f07b} \u{f15b}", "where" => place);
+        let copy = crate::tools::install("nerd-font");
+        let text = match &copy {
+            Some(line) => format!("{text} {line}"),
+            None => text,
+        };
+        all.push(Notice { copy, ..Notice::new("icons-check", text, Some("glyphs")) });
+    }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {
         let changes = state.migrated.join(", ");
@@ -268,6 +281,12 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     // are not listed, put back or emptied. Once.
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
+    }
+    // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
+    // Once, whatever the reason.
+    #[cfg(feature = "plugins")]
+    if let Some((p, why)) = crate::plugins::cache::UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("plugin-cache:{}", p.display()), t!("notice.plugin_cache", "path" => p.display(), "why" => why), None));
     }
     // A real folder named @bin in the home (another program made it): it hides the bin. Once.
     if let Some(p) = crate::bin::shadowed() {
@@ -628,6 +647,16 @@ mod tests {
         assert_eq!(links, ["Chess", "Bin"]);
         assert_eq!(got[0].0, "One. A [%eval] shows. ");
         assert_eq!(got[2].0, "\n\nTwo. More [x] ");
+    }
+
+    #[test]
+    fn the_icon_question_is_asked_of_the_terminal_app_that_never_chose_icons() {
+        let ids = |cfg: &Config, terminal| all(cfg, &Status::default(), &AppState::default(), terminal).into_iter().map(|n| n.id).collect::<Vec<_>>();
+        let unset = Config { glyphs_unset: true, ..Config::default() };
+        assert!(ids(&unset, true).contains(&"icons-check".to_string()));
+        assert!(!ids(&unset, false).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config::default(), true).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config { glyphs: "ascii".into(), ..unset }, true).contains(&"icons-check".to_string()));
     }
 
     #[test]
