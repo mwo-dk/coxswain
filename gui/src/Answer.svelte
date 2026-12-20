@@ -81,6 +81,8 @@
   th, td { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); padding: 2px 8px; text-align: start; }
   /* What a formula moves out of its place (`\hspace{-9em}`) covers no other text. */
   .math { display: inline-block; white-space: nowrap; clip-path: inset(-0.15em); }
+  /* Its source instead wraps as text does. */
+  .math:has(> code) { display: inline; white-space: normal; clip-path: none; }
   .display { display: block; overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
   /* The line after one begins by itself. */
   span:has(> .display) + span > br { display: none; }
