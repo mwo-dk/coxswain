@@ -199,7 +199,7 @@
         <p class="hint">{t("setup.builtin_hint")}</p>
         {#if meaning?.downloading}<p class="hint">{t("setup.downloading", { percent: pct(meaning.downloading[0], meaning.downloading[1]) })}</p>
         {:else if s.search_meaning && s.meaning_engine === "builtin" && meaning?.installed}<p class="ok">{t("setup.builtin_on")}</p>
-        {:else}<button class="primary" onclick={useBuiltin}>{meaning?.installed ? t("setup.use_builtin") : t("setup.download_builtin", { size: size(meaning?.size ?? 0) })}</button>{/if}
+        {:else}<button class="primary" onclick={useBuiltin}>{meaning?.installed ? t("setup.use_builtin") : t("setup.download_builtin", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>{/if}
         {#if meaning?.error}<p class="err">{meaning.error}</p>{/if}
       {:else if server}
         <p class="hint">{t("setup.embed_hint", { model: suggestEmbed || "bge-m3" })}</p>
@@ -237,7 +237,7 @@
               {#each builtinList as m (m.key)}<option value={m.key}>{t("setup.ask_builtin", { model: m.name, size: size(m.size), where: chatBuiltin.runs })}{mark(m.key)}</option>{/each}
             </optgroup>
           </select>
-          <button class="primary" disabled={!askPick || !!chatBuiltin.downloading || trial?.busy} onclick={useAsk}>{!builtinChosen || builtinChosen.installed ? t("setup.use_try") : t("setup.download_chat", { model: builtinChosen.name, size: size(builtinChosen.size) })}</button>
+          <button class="primary" disabled={!askPick || !!chatBuiltin.downloading || trial?.busy} onclick={useAsk}>{!builtinChosen || builtinChosen.installed ? t("setup.use_try") : t("setup.download_chat", { model: builtinChosen.name, size: size(builtinChosen.size), host: ui.cfg.hub_host })}</button>
           {#if askServer && suggestChat && !chatModels.some((m) => m.startsWith(suggestChat))}<button disabled={!!meaning?.downloading} onclick={() => pull(suggestChat)}>{t("setup.pull", { model: suggestChat })}</button>{/if}
         </div>
         {#if builtinChosen?.estimate}<p class="hint">{builtinChosen.estimate}</p>{/if}

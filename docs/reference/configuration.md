@@ -242,7 +242,7 @@ flags start a new one.
 | `names_only` | list of paths | `[]` | Folders found by name and counted in sizes, never read |
 | `cloud` | string | `"local-only"` | Files only in OneDrive, Dropbox, Google Drive, Proton Drive, iCloud or a cloud mount: `"local-only"` finds them by name and never reads (downloads) them; `"all"` reads them ([Cloud files](../search/cloud-files.md)) |
 | `cloud_read` | list of paths | `[]` | Cloud folders whose online-only files are read anyway |
-| `whisper` | bool | `false` | Transcribe the speech of recordings and videos you choose with Whisper, in the background; the model is downloaded from Hugging Face when turned on ([Transcripts of speech](../search/transcripts.md)) |
+| `whisper` | bool | `false` | Transcribe the speech of recordings and videos you choose with Whisper, in the background; the model is downloaded from Hugging Face, or your `model_mirror`, when turned on ([Transcripts of speech](../search/transcripts.md)) |
 | `whisper_model` | string | `""` | The Whisper model: `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"`; empty: the one this machine runs well |
 | `tika` | bool | `false` | Read OneNote, XPS, CHM, Outlook data files and other formats no reader here knows with Apache Tika, in a container without network; pulls `images.tika` (about 190 MB) when turned on ([Other formats with Apache Tika](../search/tika.md)) |
 | `text_max_size` | number (bytes) | `20971520` (20 MB) | Larger files are not read, except plain text, code, CSV and logs, which are read line by line up to 4 MB of text whatever their size (up to 256 MB with `long_files = "everything"`) ([Documents it reads](../search/documents.md)); a PGN, PDN, KIF, CSA or PBN file is, up to 4 MB of lines of its games ([Chess games](../previews/chess.md#finding-games), [Draughts games](../previews/draughts.md#finding-games)); an SGF file only within this limit ([Go games](../previews/go.md#finding-games)) |
@@ -256,6 +256,7 @@ flags start a new one.
 | `long_files` | string | `"sample"` | What search keeps of a long file: `"sample"` (its first 4 MB of text for words, 256 passages spread over all of it for meaning) or `"everything"` (all its text, up to 256 MB, and a passage for every part of it) ([Long files](../search/long-files.md)) |
 | `long_files_everything` | list of paths | `[]` | Folders whose long files are kept whole, whatever `long_files` says; the deepest folder listed in this list or the next decides ([Long files](../search/long-files.md#one-folder)) |
 | `long_files_sample` | list of paths | `[]` | Folders whose long files are sampled, whatever `long_files` says |
+| `model_mirror` | string | `""` | Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the address of your organisation's Hugging Face mirror or proxy (for example Artifactory or Nexus). Empty: the `HF_ENDPOINT` environment variable when it is set, else `https://huggingface.co`. Every file is checked against its SHA-256 whatever the source ([Where models come from](../search/models.md#where-models-come-from)) |
 | `meaning_device` | string | `"auto"` | Where the built-in model runs: `"auto"` (a Mac's GPU through Metal when it has one whose results match the CPU's, the CPU elsewhere) or `"cpu"` (the CPU only). Only Macs have a choice ([Search by meaning](../search/meaning.md#on-a-macs-gpu)) |
 | `ask_model` | string | `""` | The chat model that answers in [Ask](../search/ask.md), on the server above (Ollama on this machine with the built-in model), e.g. `qwen3:8b`; or a built-in one, `builtin:qwen3-1.7b`, `builtin:qwen3-4b` or `builtin:qwen3-14b` ([Ask without a server](../search/ask-builtin.md)). Empty: Ask is not set up |
 | `ask_code_model` | string | `""` | The chat model for questions about code, on the same server, e.g. `qwen3-coder:30b`. Empty: Ask's own ([A model for code questions](../search/ask-code.md#a-model-for-code-questions)) |
@@ -503,6 +504,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Viewer (terminal app)* | `viewer` | `viewer` |
 | | *Terminal* | `terminal` | `terminal` |
 | *Privacy and updates* | *Check for a new version* | `check_updates` | `check_updates` |
+| *Privacy and updates* | *Model mirror* | `model_mirror` | `[search] model_mirror` |
 
 *Keys* lists every action and its keys, read-only, with **Open config.toml**. Every other key
 (`[keys]`, `glyph_set`, `[themes.*]`, `[[user_menu]]`, the other images) has no

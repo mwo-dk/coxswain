@@ -161,9 +161,12 @@ the two would be replaced:
 
 | System | What could be replaced |
 |---|---|
-| FreeBSD, the other BSDs, illumos, Android | An empty folder, by a copied folder; a file only on a disk without hard links, such as a USB stick |
-| Linux, macOS | The same, only on a disk that has no rename that refuses to replace (some network disks) |
-| Windows | A file |
+| FreeBSD before 15.1, the other BSDs, illumos, Android before 11 | An empty folder, by a copied folder; a file only on a disk without hard links, such as a USB stick |
+| FreeBSD 15.1 and later, Linux, Android 11 and later, macOS | The same, only on a disk that has no rename that refuses to replace (some network disks) |
+| Windows | Nothing |
+
+An extract has the same rule, a whole disk image's too. A move or a rename has it as well, with one difference
+([Move and rename](move-and-rename.md#what-if-another-program-makes-a-file-of-that-name-meanwhile)).
 
 #### I copied a folder onto a folder of the same name, and got errors.
 

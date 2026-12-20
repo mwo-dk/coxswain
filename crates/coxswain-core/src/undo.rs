@@ -1137,6 +1137,25 @@ mod tests {
         assert!(d.join("a.txt").exists() && !d.join("b.txt").exists());
     }
 
+    /// A file another program makes at the old name right before undo's rename stays, the undo is
+    /// refused and the file keeps its new name (#1526); so for a batch.
+    #[test]
+    fn undo_of_a_rename_never_replaces_a_file_made_meanwhile() {
+        let d = tmp("rename-meanwhile");
+        for batch in [false, true] {
+            fs::write(d.join("b.txt"), "ours").unwrap();
+            let mut r = Record::new(if batch { Kind::Rename } else { Kind::Move });
+            r.done(&d.join("a.txt"), &d.join("b.txt"));
+            cfs::MEANWHILE.set(Some(|to| if to.ends_with("a.txt") { fs::write(to, "theirs").unwrap() }));
+            let u = r.undo(|_| {});
+            cfs::MEANWHILE.set(None);
+            assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+            assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "theirs");
+            assert_eq!(fs::read_to_string(d.join("b.txt")).unwrap(), "ours");
+            fs::remove_file(d.join("a.txt")).unwrap();
+        }
+    }
+
     #[test]
     fn undo_batch_rename_swaps_back() {
         let d = tmp("batch");
