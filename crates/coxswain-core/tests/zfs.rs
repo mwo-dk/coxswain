@@ -1,6 +1,6 @@
 //! ZFS from end to end, on a pool of its own in a file: a dataset, two snapshots, the list of
 //! snapshots, a file as a snapshot has it, its diff against now, a copy restored out of it, and
-//! the refusals to write there. Needs root and ZFS, so it runs only when COXSWAIN_ZFS_E2E=1
+//! the refusals to write there; moves and copies that want one name at once. Needs root and ZFS, so it runs only when COXSWAIN_ZFS_E2E=1
 //! (the FreeBSD and illumos jobs in CI set it); otherwise it passes at once.
 
 use coxswain_core::{flags, fs as cfs, zfs};
@@ -119,6 +119,8 @@ fn zfs_snapshots_end_to_end() {
     }
     assert!(zfs::is_read_only(&zfs::path(&docs)));
 
+    moved_at_once(&home);
+
     // File flags, where the system has them.
     if cfg!(any(target_os = "freebsd", target_os = "macos")) {
         let live = home.join("docs/note.md");
@@ -139,4 +141,57 @@ fn zfs_snapshots_end_to_end() {
     }
     drop(pool);
     let _ = std::fs::remove_dir_all(Path::new(&base));
+}
+
+/// Two moves, and two copies of a folder, to one free name at the same moment, over and over: all
+/// end (ZFS's rename that replaces nothing once hung on an error), and on FreeBSD 15.1, which has
+/// that rename, one wins each time and the other is refused, its source whole (#1526). That the
+/// system's own rename refuses is `the_systems_no_replace_is_used`'s to prove: here the look before
+/// it may have.
+fn moved_at_once(home: &Path) {
+    let kernel = Command::new("uname").arg("-K").output().unwrap().stdout;
+    let kernel: u32 = String::from_utf8_lossy(&kernel).trim().parse().unwrap_or(0);
+    let sure = cfg!(target_os = "freebsd") && kernel >= 1_501_000;
+    let dir = home.join("race");
+    let mut refused = 0;
+    for n in 0..500 {
+        std::fs::create_dir(&dir).unwrap();
+        // A file, a folder, and a folder's copy, whose last rename is its passing name's.
+        let (folder, copied) = (n % 3 > 0, n % 3 == 2);
+        let from = ["a", "b"].map(|who| dir.join(who));
+        for f in &from {
+            let who = f.file_name().unwrap();
+            if folder {
+                std::fs::create_dir(f).unwrap();
+                std::fs::write(f.join("who"), who.as_encoded_bytes()).unwrap();
+            } else {
+                std::fs::write(f, who.as_encoded_bytes()).unwrap();
+            }
+        }
+        let to = dir.join("to");
+        let start = std::sync::Barrier::new(2);
+        let won = std::thread::scope(|s| {
+            let go = from.each_ref().map(|f| {
+                let (start, to) = (&start, &to);
+                s.spawn(move || {
+                    start.wait();
+                    if copied { cfs::copy(f, to) } else { cfs::rename(f, to) }
+                })
+            });
+            go.map(|t| t.join().unwrap())
+        });
+        // A folder moved or copied onto one that is there goes into it: no race was met.
+        let into = won.iter().flatten().any(|at| *at != to);
+        if sure && !into {
+            assert_eq!(won.iter().filter(|r| r.is_ok()).count(), 1, "{won:?}");
+            for (f, r) in from.iter().zip(&won) {
+                let at = if r.is_ok() { &to } else { f };
+                let at = if folder { at.join("who") } else { at.clone() };
+                assert_eq!(std::fs::read(at).unwrap(), f.file_name().unwrap().as_encoded_bytes());
+                refused += usize::from(r.is_err());
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    assert!(!sure || refused > 0, "none was refused");
 }

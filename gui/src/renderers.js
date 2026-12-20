@@ -9,7 +9,7 @@ import { clean, setTexts } from "./docs-render.js";
 
 export { clean };
 // The manual renders Markdown (with Mermaid) on the app's page.
-export { renderMarkdown } from "./docs-render.js";
+export { renderMarkdown, formulas } from "./docs-render.js";
 setTexts({ get not_built() { return t("modules.not_built"); } });
 
 /** A library of a module left out of this web build (vite.config.js): behind its module's

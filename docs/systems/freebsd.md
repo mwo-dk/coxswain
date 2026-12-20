@@ -119,7 +119,7 @@ The terminal app needs no packages: it links only against the base system's libr
 | `libsoup3` | WebKitGTK's network layer | Desktop app, required (comes with `webkit2-gtk_41`) |
 | `xdg-utils` | `xdg-open`, which opens a file in its program (**Enter** on a file the app does not show itself) | Desktop app; the terminal app uses it for the same |
 | `gstreamer1-plugins-good` | Video and sound in the preview pane | Desktop app; without it a notice says what to install |
-| `nerd-fonts` | The file icons and git glyphs in both apps | Optional; or set `glyphs = "ascii"` ([Glyphs and fonts](../customise/glyphs-and-fonts.md)) |
+| `nerd-fonts` | The terminal app's file icons and git glyphs (the desktop app brings its own) | Optional; or set `glyphs = "ascii"` ([Glyphs and fonts](../customise/glyphs-and-fonts.md)) |
 | `noto-sans-jp`, `noto-sans-kr`, `noto-sans-sc`, `noto-sans-tc` | Chinese, Japanese and Korean letters in the desktop app | Optional; a notice says so when the language is in use and no font is there |
 | `tesseract` | Search the words in scans, screenshots and pictures | Optional ([Scans and pictures](../search/scans.md)) |
 | `poppler-utils` | The same for scanned PDFs: `pdftoppm` makes pictures of their pages | Optional, with `tesseract` |
@@ -407,8 +407,8 @@ that use.
 
 #### The icons are empty boxes
 
-No Nerd Font is installed. `doas pkg install nerd-fonts`, then
-restart the app; or choose plain characters: the [first-run guide](../panels/first-run.md)'s
+The terminal app's font is not a Nerd Font (the desktop app brings its own symbols). `doas pkg install nerd-fonts`, then
+set it as the terminal's font; or choose plain characters: the [first-run guide](../panels/first-run.md)'s
 *Looks* step offers both (*Use plain characters*), or Settings (**Ctrl+,**; **F12** in the terminal app) → *Looks* → *Icons
 and git glyphs* → *Plain characters (ASCII)*, or `glyphs = "ascii"`
 in `config.toml` ([Glyphs and fonts](../customise/glyphs-and-fonts.md)).

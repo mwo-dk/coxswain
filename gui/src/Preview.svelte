@@ -2,7 +2,7 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageColor, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
@@ -13,6 +13,7 @@
 
   /** Set by App when the command output should show here instead of the file. */
   let { output = null, onclearoutput, notesFocus = false, onnotesfocused } = $props();
+  const chip = (m) => (ui.cfg.gui.age_colours ? ageStyle(m, ui.cfg.themes[ui.theme]) : "");
 
   const pane = $derived(tab());
   // The entry under the cursor, kept as the same object while a new listing of the folder (a
@@ -828,7 +829,7 @@
         <b title={e.name}>{e.name}</b>
         <small>
           {#if e.is_dir}{pane.sizes[e.path] !== undefined ? size(pane.sizes[e.path]) : t("preview.folder")}{:else}{size(e.size)}{/if}
-          · <span class="age" style:background={ageColor(e.modified, ui.cfg.looks[ui.theme])}>{age(e.modified)}</span>
+          · <span class="age" class:chip={chip(e.modified)} style={chip(e.modified)}>{age(e.modified)}</span>
           <span class="when">{date(e.modified)}</span>
         </small>
       </div>
@@ -1139,10 +1140,11 @@
     color: var(--hidden-fg);
   }
   .age {
+    font-size: 0.9em;
+  }
+  .age.chip {
     border-radius: var(--r-sm);
     padding: 0 5px;
-    color: #fff;
-    font-size: 0.9em;
   }
   header.bare {
     justify-content: flex-end;

@@ -149,4 +149,4 @@ if (($userPath -split ";") -notcontains $Dest) {
 Write-Host ""
 Say "Done."
 Info "Terminal app: coxswain (or cox)        Desktop app: Coxswain in the Start Menu"
-Info "Git glyphs look best with a Nerd Font: https://www.nerdfonts.com"
+Info "In the terminal app, file icons and git glyphs need a Nerd Font: https://www.nerdfonts.com"

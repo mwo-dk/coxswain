@@ -104,10 +104,10 @@ The desktop app uses WebView2, which is already part of Windows 10 and 11.
 
 ## Afterwards
 
-- **Nerd Font.** File icons and git symbols need a [Nerd Font](https://www.nerdfonts.com),
-  such as "JetBrainsMono Nerd Font". In the terminal, set it as your terminal's font. The
-  desktop app picks it up automatically once it's installed. Without one, add
-  `glyphs = "ascii"` to the config.
+- **Nerd Font.** In the terminal app, file icons and git symbols need a
+  [Nerd Font](https://www.nerdfonts.com), such as "JetBrainsMono Nerd Font", set as your
+  terminal's font. Without one, add `glyphs = "ascii"` to the config. The desktop app brings
+  its own symbol font and needs none.
 - **Settings.** `coxswain --config-path` shows where the config file goes.
   `coxswain --dump-config` prints every option, including keys, colours and fonts.
 - **Keys.** Norton Commander's: F3 view, F5 copy, F6 move, F7 new folder, F8 delete, F10
