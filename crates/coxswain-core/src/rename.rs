@@ -200,31 +200,45 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
             ));
         }
     }
+    let taken = |e: std::io::Error| if e.kind() == std::io::ErrorKind::AlreadyExists { crate::t!("rename.conflict_taken") } else { e.to_string() };
     let tmp = |i: usize| dir.join(format!(".coxswain-rename-{}-{i}", std::process::id()));
-    let back = |from: usize, to: usize| {
-        (from..to).for_each(|j| drop(std::fs::rename(tmp(j), dir.join(&moves[j].from))))
+    // Back under their old names. One taken by another program meanwhile is not replaced: the file
+    // gets a free name beside it, and what it is called now is said.
+    let back = |aside: &[usize]| -> String {
+        let mut said = String::new();
+        for &j in aside {
+            let old = &moves[j].from;
+            let Err(e) = crate::fs::rename_new(&tmp(j), &dir.join(old)) else { continue };
+            if std::fs::symlink_metadata(tmp(j)).is_err() {
+                continue;
+            }
+            let free = crate::fs::free_name(dir, old);
+            let now = if crate::fs::rename_new(&tmp(j), &free).is_ok() { free } else { tmp(j) };
+            said += &format!("; {old} -> {}: {}", now.file_name().unwrap_or_default().to_string_lossy(), taken(e));
+        }
+        said
     };
     for (i, p) in moves.iter().enumerate() {
-        if let Err(e) = std::fs::rename(dir.join(&p.from), tmp(i)) {
-            back(0, i);
-            return Err(format!("{}: {e}", p.from));
+        if let Err(e) = crate::fs::rename_new(&dir.join(&p.from), &tmp(i)) {
+            return Err(format!("{}: {e}{}", p.from, back(&(0..i).collect::<Vec<_>>())));
         }
     }
     for (i, p) in moves.iter().enumerate() {
         let to = dir.join(&p.to);
         // Every file of the batch is under a passing name now, so what stands at `to` is a real
         // clash: a name this batch just gave, in another case on a disk that does not mind it,
-        // or a file another program made since the check above. A rename would replace it.
-        let done = if std::fs::symlink_metadata(&to).is_ok() {
-            Err(crate::t!("rename.conflict_taken"))
-        } else {
-            std::fs::rename(tmp(i), &to).map_err(|e| e.to_string())
-        };
-        if let Err(e) = done {
-            // The ones already under their new names go back through their temporary ones.
-            (0..i).for_each(|j| drop(std::fs::rename(dir.join(&moves[j].to), tmp(j))));
-            back(0, moves.len());
-            return Err(format!("{} -> {}: {e}", p.from, p.to));
+        // or a file another program made since the check above. It is never replaced.
+        if let Err(e) = crate::fs::rename_new(&tmp(i), &to) {
+            // The ones already under their new names go back through their temporary ones; one that
+            // cannot keeps its new name, and that is said.
+            let (mut aside, mut kept) = (vec![], String::new());
+            for (j, q) in moves.iter().enumerate() {
+                match if j < i { crate::fs::rename_new(&dir.join(&q.to), &tmp(j)) } else { Ok(()) } {
+                    Ok(()) => aside.push(j),
+                    Err(e) => kept += &format!("; {} -> {}: {e}", q.from, q.to),
+                }
+            }
+            return Err(format!("{} -> {}: {}{kept}{}", p.from, p.to, taken(e), back(&aside)));
         }
     }
     Ok(())
@@ -452,6 +466,54 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("c")).unwrap(), "C");
         assert!(d.join("a").exists());
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A file another program makes at a new name after the last look at it stays, and the batch
+    /// is taken back (#1526). One made at an old name meanwhile stays too: that file of the batch
+    /// comes back beside it as `name (2)`, said in the error, never left under a passing name.
+    #[test]
+    fn rename_never_replaces_a_file_made_meanwhile() {
+        let d = crate::fs::Scratch::named("rename-meanwhile");
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(d.join(n), n).unwrap();
+        }
+        let plan = [("a.txt", "c.txt"), ("b.txt", "d.txt")].map(|(f, t)| Planned { from: f.into(), to: t.into(), conflict: None });
+        let read = |n: &str| std::fs::read_to_string(d.join(n)).unwrap();
+        let names = || {
+            let mut v = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
+            v.sort();
+            v
+        };
+        let with = |came: fn(&Path)| {
+            crate::fs::MEANWHILE.set(Some(came));
+            let r = apply(&d, &plan);
+            crate::fs::MEANWHILE.set(None);
+            r.unwrap_err()
+        };
+        let e = with(|to| if to.ends_with("d.txt") { std::fs::write(to, "theirs").unwrap() });
+        assert_eq!(e, format!("b.txt -> d.txt: {}", crate::t!("rename.conflict_taken")));
+        assert_eq!(names(), ["a.txt", "b.txt", "d.txt"]);
+        assert_eq!((read("a.txt"), read("b.txt"), read("d.txt")), ("a.txt".into(), "b.txt".into(), "theirs".into()));
+        std::fs::remove_file(d.join("d.txt")).unwrap();
+        let e = with(|to| if to.ends_with("d.txt") || to.ends_with("a.txt") { std::fs::write(to, "theirs").unwrap() });
+        assert_eq!(names(), ["a (2).txt", "a.txt", "b.txt", "d.txt"], "{e}");
+        assert_eq!((read("a (2).txt"), read("a.txt"), read("b.txt")), ("a.txt".into(), "theirs".into(), "b.txt".into()));
+        assert!(e.contains("a.txt -> a (2).txt"), "{e}");
+        // One that cannot leave its new name keeps it, and the error says so (what is at its
+        // passing name, another program's, is not touched).
+        for n in ["a (2).txt", "d.txt"] {
+            std::fs::remove_file(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join("a.txt"), "a.txt").unwrap();
+        let e = with(|to| {
+            if to.ends_with("d.txt") {
+                std::fs::write(to, "theirs").unwrap();
+                std::fs::write(to.with_file_name(format!(".coxswain-rename-{}-0", std::process::id())), "theirs").unwrap();
+            }
+        });
+        assert_eq!(names()[1..], ["b.txt", "c.txt", "d.txt"], "{e}");
+        assert_eq!((read("b.txt"), read("c.txt"), read(&names()[0])), ("b.txt".into(), "a.txt".into(), "theirs".into()));
+        assert!(e.contains("; a.txt -> c.txt: "), "{e}");
     }
 
     /// Two new names that are one name to the disk (only their case differs, on a disk that

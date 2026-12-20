@@ -36,10 +36,12 @@ pkg install coxswain
 ```
 
 Until then, build it in Termux with Rust's package manager. It takes a few minutes on a phone.
-`clang` and `binutils` are needed too: SQLite and BLAKE3 are compiled from C. These are the
-packages CI installs before the same `cargo install`:
+`clang` and `binutils` are needed too: SQLite and BLAKE3 are compiled from C. Upgrade first: a
+new Rust does not start on older Termux libraries. These are the packages CI installs before the
+same `cargo install`:
 
 ```sh
+pkg upgrade
 pkg install rust clang binutils git
 cargo install --locked coxswain
 ```
@@ -229,6 +231,12 @@ desktop. Android has neither; the terminal app needs only a terminal, and Termux
 The package is not in Termux's
 repository yet. Use `cargo install --locked coxswain` meanwhile ([Installing](#installing)); `pkg` takes
 over later, and `cargo uninstall coxswain` then removes the cargo copy.
+
+#### `cargo` says *CANNOT LINK EXECUTABLE … library "libssl.so.4" not found*
+
+Rust is newer than the rest of your Termux packages, which Termux does not support. Run
+`pkg upgrade`, then the same `cargo install --locked coxswain` again. Coxswain has not been
+started at that point: the message is Android's, about `cargo`.
 
 #### I see only Termux's own files, not my Downloads
 
