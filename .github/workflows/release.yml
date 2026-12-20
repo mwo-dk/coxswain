@@ -14,9 +14,9 @@ name: Release
 # Saturdays (and by hand with `rehearsal`), when changelog.d/ has rows: a rehearsal of
 # tomorrow's release. The draft job makes the release pull request's changes
 # (packaging/release-pr.py) on a branch of their own, rehearsal/vX.Y.Z, and everything runs as
-# for a release, to the draft checked against every file; then the crates packed and built and
-# `brew audit` of the formula and cask, and nothing is published: the draft and the branch are
-# deleted, no tag is made. A release of the same version meanwhile (a patch made by hand) stops
+# for a release, to the draft checked against every file; then the crates packed and built,
+# `brew audit` of the formula and cask and the FreeBSD port built from the branch's commit, and
+# nothing is published: the draft and the branch are deleted, no tag is made. A release of the same version meanwhile (a patch made by hand) stops
 # the rehearsal and goes ahead.
 #
 #   version ─┬─ test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos,
@@ -26,7 +26,7 @@ name: Release
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
 #            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
 #                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
-#                                                              (rehearsal) rehearse ─┤     │  freebsd-port ── freebsd-bugzilla
+#                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
 #
 # Tokens and build code never share a job. A job that runs build code (every dependency's build
@@ -1371,6 +1371,7 @@ jobs:
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
       freebsd, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
+      freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
     ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
@@ -1389,7 +1390,7 @@ jobs:
             if [ -n "$failed" ]; then
               echo "::error title=Rehearsal failed::$TAG would not be released: $failed."
             else
-              echo "::notice title=Rehearsal passed::$TAG: every file built and checked, the crates and the tap ready. Nothing was published."
+              echo "::notice title=Rehearsal passed::$TAG: every file built and checked, the crates, the tap and the FreeBSD port ready. Nothing was published."
             fi
             gh api -X DELETE "repos/$REPO/git/refs/heads/rehearsal/$TAG" 2>/dev/null || true
           else
@@ -1410,8 +1411,12 @@ jobs:
   # (packaging/freebsd/update-port.sh); the result is this run's artifact. Once the port is in the
   # tree and FREEBSD_BUGZILLA_KEY is set, the update is filed in Bugzilla with its diff and
   # maintainer-approval (packaging/freebsd/README.md). Before that, a notice.
+  # A rehearsal builds it too, the same way but from the archive of the rehearsal's commit, as
+  # there is no tag; it keeps no artifact, so nothing can be filed from it. The one job does both,
+  # so what the rehearsal proves is what the release runs.
   freebsd-port:
-    needs: [draft, publish]
+    needs: [version, draft, publish]
+    if: ${{ !cancelled() && needs.draft.outputs.id != '' && (needs.publish.result == 'success' || needs.version.outputs.rehearsal == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -1427,21 +1432,18 @@ jobs:
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         env:
           TAG: ${{ needs.draft.outputs.tag }}
+          COMMIT: ${{ needs.version.outputs.rehearsal == 'true' && needs.draft.outputs.sha || '' }}
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "14.5"
           usesh: true
-          envs: TAG
+          envs: TAG COMMIT
           mem: 12288 # two LTO links at once outgrow the default 6 GB (rustc was killed in the 3.0.0 release)
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
-          # Three tries: the ports tree and the distfiles come from far away. About 15 minutes each.
-          run: |
-            for i in 1 2 3; do
-              sh packaging/freebsd/update-port.sh "$TAG" && exit 0
-              echo "update-port.sh failed (try $i of 3)"; sleep 60
-            done
-            exit 1
+          # It tries each fetch from far away three times itself, and the build once.
+          run: sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.version.outputs.rehearsal != 'true'
         with:
           name: freebsd-port
           path: |
@@ -1450,12 +1452,14 @@ jobs:
       - if: failure()
         env:
           TAG: ${{ needs.draft.outputs.tag }}
-        run: echo "::error title=Channel failed::FreeBSD port, $TAG"
+          WHAT: ${{ needs.version.outputs.rehearsal == 'true' && 'Rehearsal' || 'Channel' }}
+        run: echo "::error title=$WHAT failed::FreeBSD port, $TAG"
 
   # The port's update filed, from freebsd-port's artifact: in a fresh job, since the port was
   # built in a virtual machine whose files came back to that job's runner.
   freebsd-bugzilla:
-    needs: [draft, freebsd-port]
+    needs: [draft, publish, freebsd-port]
+    if: needs.publish.result == 'success' # never in a rehearsal, which runs freebsd-port too
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

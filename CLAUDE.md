@@ -75,8 +75,10 @@ These rules hold for every contributor and every Claude session in this reposito
   on a branch `rehearsal/vX.Y.Z`, tests every system, builds every file into a draft, checks it
   against `packaging/release-assets.sh`, runs the crates job's steps for the three crates (coxswain-core, coxswain, coxswain-plugin) short of
   publishing (`cargo package`, which builds them, then a second pack without building whose
-  hashes must match) and `brew audit` on the formula and cask, then deletes the draft and the
-  branch; nothing is published and no tag made. A red rehearsal gives a day to fix. Sunday 06:17 UTC `release-pr.yml`
+  hashes must match), `brew audit` on the formula and cask and the `freebsd-port` job (the port
+  built and checked as the release does, but from GitHub's archive of the branch's commit, as no
+  tag exists; what that leaves unproven is in `packaging/freebsd/README.md`), then deletes the
+  draft and the branch; nothing is published and no tag made. A red rehearsal gives a day to fix. Sunday 06:17 UTC `release-pr.yml`
   opens the release pull request with auto-merge on; it needs the secret `RELEASE_PR_TOKEN` (a
   fine-grained token for this repository with Contents and Pull requests read and write: a pull
   request made with `GITHUB_TOKEN` starts no checks) and fails naming it when missing. The Monday
@@ -129,10 +131,10 @@ These rules hold for every contributor and every Claude session in this reposito
   fix what fails without being asked.**
   A failure that is GitHub's or a mirror's (a cancelled job, HTTP 5xx, a hung download) is rerun
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
-  between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`) has had
+  between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
   its draft deleted, so it is
   rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
-  upload (`.github/draft-check.sh`). A workflow-only PR whose checks
+  upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have
   passed on it, not on auto-merge alone.
 - **A green job is not proof that a channel published.** After a release, check each channel
