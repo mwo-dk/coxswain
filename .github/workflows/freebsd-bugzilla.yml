@@ -2,8 +2,10 @@ name: FreeBSD Bugzilla
 
 # By hand: file "sysutils/coxswain: Update to X.Y.Z" in FreeBSD's Bugzilla from a Release run's
 # freebsd-port artifact, with master's packaging/freebsd/file-bugzilla.py. For a release whose
-# filing step failed on a fault of ours: rerunning that job would run the release's own, old
-# script. The script files nothing twice (an update already filed with its diff is left alone).
+# port or filing step failed on a fault of ours: rerunning that job would run the release's own,
+# old workflow and script. A port that failed is first built by hand (freebsd.yml, its `tag`), and
+# that run's id given here. The script files nothing twice (an update already filed with its
+# diff is left alone).
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +14,7 @@ on:
         required: true
         type: string
       run:
-        description: The id of the Release run whose freebsd-port artifact holds port.diff
+        description: The id of the Release run, or of the FreeBSD run by hand, whose freebsd-port artifact holds port.diff
         required: true
         type: string
 
@@ -35,7 +37,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
-        run: gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n freebsd-port -D port
+          TAG: ${{ inputs.tag }}
+        # A Release run's port, or the one the FreeBSD workflow built by hand for the tag.
+        run: |
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n freebsd-port -D port ||
+            gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "freebsd-port-$TAG-14.5" -D port
       - name: File the update in Bugzilla
         env:
           FREEBSD_BUGZILLA_KEY: ${{ secrets.FREEBSD_BUGZILLA_KEY }}
