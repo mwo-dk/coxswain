@@ -16,6 +16,10 @@ fn root() -> PathBuf {
     r
 }
 
+fn install_in(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
+    super::install_in(root, p, replace, |_| Ok(()))
+}
+
 fn toml(version: &str) -> String {
     format!(
         "[plugin]\nid = \"foo\"\nname = \"Foo\"\npublisher = \"Me\"\nversion = \"{version}\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"foo.wasm\"\n\n[[reads]]\nid = \"foo\"\nname = \"Foo files\"\nextensions = [\"foo\"]\n"
@@ -52,7 +56,7 @@ fn a_package_installs_lists_replaces_and_removes() {
     );
     assert!(!root.join("foo").join("1.0.0").exists());
     // Nothing of the work left beside it.
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    assert_eq!(left(&root), ["foo"]);
     remove_in(&root, "foo").unwrap();
     assert!(list_in(&root).is_empty());
     assert!(remove_in(&root, "foo").is_err());
@@ -139,6 +143,196 @@ fn an_install_stopped_halfway_is_mended_by_the_next() {
     assert!(install_in(&root, &two, false).is_err());
     assert_eq!(fs::read(root.join("foo/1.0.0/foo.wasm")).unwrap(), b"one");
     assert!(!root.join(".old-foo").exists());
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// #1337: both apps installing the same plugin at once. Each install that says it is done was
+/// whole when it said so, and what is left is one of them, whole.
+#[test]
+fn two_installs_at_once_leave_a_whole_one() {
+    let (src, root) = (root(), root());
+    let big = |b: u8| vec![b; 3 << 20];
+    let pkgs = [("1.0.0", b'1'), ("2.0.0", b'2')].map(|(v, b)| Package::read(&package(&src, v, &big(b))).unwrap());
+    for _ in 0..20 {
+        let done: Vec<Result<PathBuf, String>> = std::thread::scope(|s| {
+            let all: Vec<_> = pkgs.iter().map(|p| s.spawn(|| install_in(&root, p, true))).collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        for d in done {
+            d.expect("the second waits for the first");
+        }
+        let all = list_in(&root);
+        assert_eq!(all.len(), 1, "{all:?}");
+        let (m, dir) = all[0].as_ref().unwrap();
+        assert_eq!(fs::read(dir.join("foo.wasm")).unwrap(), big(m.version.as_bytes()[0]));
+        assert_eq!(left(&root), ["foo"]);
+    }
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Held for good by another program (a stopped app): said, nothing touched.
+#[test]
+fn an_install_under_way_elsewhere_is_waited_for_then_said() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    let held = alone(&root, Duration::ZERO).unwrap();
+    assert_eq!(alone(&root, Duration::ZERO).unwrap_err(), t!("plugin.busy"));
+    drop(held);
+    assert!(alone(&root, Duration::ZERO).is_ok(), "let go");
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn manifest(name: &str, publisher: &str, version: &str, extensions: &str) -> Manifest {
+    let toml = format!(
+        "[plugin]\nid = \"foo\"\nname = \"{name}\"\npublisher = \"{publisher}\"\nversion = \"{version}\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"foo.wasm\"\n\n[[reads]]\nid = \"foo\"\nname = \"Foo files\"\nextensions = [{extensions}]\n"
+    );
+    manifest::parse(toml.as_bytes()).unwrap()
+}
+
+fn chosen() -> PluginsConfig {
+    PluginsConfig { types: [("foo".to_string(), "foo/foo".to_string())].into(), text: vec!["foo/foo".into()], off: vec!["foo/old".into()] }
+}
+
+/// #1512: a file's name in a package reaches a message, and so the terminal, plain: no escape
+/// codes, no direction characters.
+#[cfg(unix)]
+#[test]
+fn a_hostile_file_name_is_shown_plain() {
+    let src = root();
+    let p = package(&src, "1.0.0", b"one");
+    let toml = toml("1.0.0").replace("entry =", "kinds = [\"web\", \"blocks\"]\nentry =");
+    fs::write(p.join("plugin.toml"), toml).unwrap();
+    fs::create_dir_all(p.join("web")).unwrap();
+    fs::write(p.join("web").join("\u{1b}]0;owned\u{7}\u{202e}"), b"x").unwrap();
+    let e = Package::read(&p).err().unwrap();
+    assert!(e.contains("owned") && !e.chars().any(|c| c.is_control() || c == '\u{202e}'), "{e:?}");
+    let e = Package::read(&p.join("no\u{1b}[31m")).err().unwrap();
+    assert!(!e.contains('\u{1b}'), "{e:?}");
+    let _ = fs::remove_dir_all(&src);
+}
+
+/// #1509: what a replacement changes is shown with what it was, and that the user's choices go.
+#[test]
+fn a_replacement_shows_what_it_changes() {
+    let old = manifest("Foo", "Me", "1.0.0", "\"foo\"");
+    let ask = |new: &Manifest| asked(new, Some(Ok((old.clone(), PathBuf::new()))), &chosen());
+    let was = |a: &Asked| a.fields.iter().filter_map(|f| Some((f.0, f.3.clone()?))).collect::<Vec<_>>();
+    let a = ask(&manifest("Foo", "Me", "1.1.0", "\"foo\""));
+    assert_eq!((a.old.as_deref(), was(&a), a.warnings.len()), (Some("1.0.0"), vec![("version", "1.0.0".to_string())], 0), "an update as it should be");
+    let a = ask(&manifest("Foo", "Another", "1.1.0", "\"foo\", \"key\""));
+    let reads = "Foo files (.foo)".to_string();
+    assert_eq!(was(&a), [("publisher", "Me".to_string()), ("version", "1.0.0".into()), ("reads", reads)]);
+    assert_eq!(a.warnings, [t!("plugin.choices_go")]);
+    // Nothing chosen: nothing to say. An installed one that cannot be read: the choices go.
+    assert!(asked(&manifest("Bar", "Me", "1.0.0", "\"foo\""), Some(Ok((old.clone(), PathBuf::new()))), &PluginsConfig::default()).warnings.is_empty());
+    let a = asked(&old, Some(Err("broken".into())), &chosen());
+    assert_eq!((a.old.as_deref(), a.warnings), (Some("?"), vec![t!("plugin.choices_go")]));
+}
+
+/// #1509: an install stopped halfway left the plugin only in `.old-foo`: it is put back before
+/// the dialog, which then asks to replace it, as the install will.
+#[test]
+fn a_plugin_left_aside_is_put_back_before_the_question() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    fs::rename(root.join("foo"), root.join(".old-foo")).unwrap();
+    let a = two.asked_in(&root, &PluginsConfig::default());
+    assert_eq!(a.old.as_deref(), Some("1.0.0"));
+    assert_eq!(left(&root), ["foo"]);
+    install_in(&root, &two, a.old.is_some()).unwrap();
+    // Both there: the one in place is the plugin, the other is the next install's to clear.
+    fs::create_dir_all(root.join(".old-foo/1.0.0")).unwrap();
+    assert_eq!(two.asked_in(&root, &PluginsConfig::default()).old.as_deref(), Some("2.0.0"));
+    for d in [src, root] {
+        let _ = fs::remove_dir_all(d);
+    }
+}
+
+/// #1512: a plugin that calls itself Coxswain is said not to be.
+#[test]
+fn a_plugin_naming_coxswain_is_said_not_to_be_it() {
+    for name in ["Coxswain", "COXSWAIN tools", "C0xsw4in".replace('4', "a").as_str(), "\u{441}\u{43e}xswain", "Cox swain", "Ｃｏｘｓｗａｉｎ"] {
+        assert!(names_coxswain(name), "{name}");
+    }
+    assert!(!names_coxswain("Cox files") && !names_coxswain("Swain"));
+    let a = asked(&manifest("Foo", "Coxswain", "1.0.0", "\"foo\""), None, &PluginsConfig::default());
+    assert_eq!((a.old, a.warnings), (None, vec![t!("plugin.not_coxswain")]));
+}
+
+/// #1509: the choices are dropped before the new version is in place, a part turned off stays
+/// off, and a config.toml that cannot be changed stops the install.
+#[test]
+fn choices_go_before_another_plugin_takes_the_id() {
+    let dir = root();
+    let config = dir.join("config.toml");
+    let text = "[plugins]\ntext = [\"foo/foo\", \"bar/x\"]\noff = [\"foo/old\"]\n\n[plugins.types]\nfoo = \"foo/foo\"\nbar = \"bar/x\"\n";
+    fs::write(&config, text).unwrap();
+    let (cfg, dropped) = registry::drop_choices(&config, "foo", false).unwrap();
+    assert!(dropped);
+    assert_eq!((cfg.plugins.text, cfg.plugins.off), (vec!["bar/x".to_string()], vec!["foo/old".to_string()]));
+    assert_eq!(cfg.plugins.types.into_iter().collect::<Vec<_>>(), [("bar".to_string(), "bar/x".to_string())]);
+    assert!(!registry::drop_choices(&config, "foo", false).unwrap().1, "nothing left to drop");
+
+    let (src, plugins) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
+    install_in(&plugins, &one, false).unwrap();
+    let e = super::install_in(&plugins, &two, true, |old| {
+        assert_eq!(old.unwrap().version, "1.0.0");
+        assert!(plugins.join("foo/1.0.0").exists(), "the old one is still in place");
+        Err("no".into())
+    });
+    assert_eq!(e.unwrap_err(), "no");
+    assert_eq!(left(&plugins), ["foo"]);
+    assert!(plugins.join("foo/1.0.0/foo.wasm").exists());
+    for d in [dir, src, plugins] {
+        let _ = fs::remove_dir_all(d);
+    }
+}
+
+/// What is in the plugins folder but its lock.
+fn left(root: &Path) -> Vec<String> {
+    let mut all: Vec<String> = fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n != LOCK).collect();
+    all.sort();
+    all
+}
+
+/// A replace whose old copy could not be deleted (a reader holding a file of it) leaves it
+/// aside; removing the plugin takes that too, so a fresh install later does not bring it back.
+#[test]
+fn a_removed_plugin_does_not_come_back_from_an_old_copy() {
+    let (src, root) = (root(), root());
+    let one = Package::read(&package(&src, "1.0.0", b"one")).unwrap();
+    install_in(&root, &one, false).unwrap();
+    fs::create_dir_all(root.join(".old-foo/1.0.0")).unwrap();
+    fs::create_dir_all(root.join(".new-foo")).unwrap();
+    remove_in(&root, "foo").unwrap();
+    assert_eq!(left(&root), [""; 0]);
+    let two = Package::read(&package(&src, "2.0.0", b"two")).unwrap();
+    install_in(&root, &two, false).unwrap();
+    assert_eq!(fs::read(root.join("foo/2.0.0/foo.wasm")).unwrap(), b"two");
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A file a system or a tool leaves in the plugins folder (`desktop.ini`, `.DS_Store`) is no
+/// plugin and no broken one: listing it as an error would keep Find from learning what
+/// plugins read (`registry::readers`).
+#[test]
+fn a_stray_file_in_the_plugins_folder_is_not_listed() {
+    let (src, root) = (root(), root());
+    install_in(&root, &Package::read(&package(&src, "1.0.0", b"one")).unwrap(), false).unwrap();
+    fs::write(root.join("desktop.ini"), b"").unwrap();
+    fs::write(root.join("Thumbs.db"), b"").unwrap();
+    let all = list_in(&root);
+    assert_eq!(all.len(), 1);
+    assert!(all[0].is_ok());
     let _ = fs::remove_dir_all(&src);
     let _ = fs::remove_dir_all(&root);
 }

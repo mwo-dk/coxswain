@@ -293,8 +293,9 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     let cfg = ctx.cfg();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
+    // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
-    coxswain_core::plugins::registry::set(&cfg.plugins);
+    coxswain_core::plugins::registry::now();
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
