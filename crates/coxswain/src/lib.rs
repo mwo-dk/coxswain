@@ -7161,6 +7161,8 @@ pub fn main() {
     } else if app.pick.is_none() && coxswain_core::state::AppState::load().guide_due() {
         app.dialog = Some(Dialog::Guide(Box::default()));
     }
+    // Before the first preview: a Parquet preview catches the panics of a damaged file and keeps
+    // them from the hook set before its first read (preview::parquet_rows), so these must be set.
     let mut term = ratatui::init();
     // ratatui's panic hook restores the screen but not the mouse: turn it off first, or the
     // shell gets mouse escapes after a panic.

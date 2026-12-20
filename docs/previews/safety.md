@@ -187,6 +187,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
 | Tables (spreadsheets, CSV, databases, dBase, Parquet) | None: every row, read where the screen is ([Data files](data.md#tables-every-row)) | – |
+| A Parquet file | 1 GB of memory for a column, whatever the file says of itself | The table says what was too much. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
@@ -254,7 +255,7 @@ lines and rows on screen, and a hex dump only the bytes on screen.
 
 #### A spreadsheet or document says "Too large to preview".
 
-Files over 25 MB are not rendered as documents or spreadsheets (Parquet: 500 MB). Open it with
+Files over 25 MB are not rendered as documents or spreadsheets. Open it with
 **Enter**.
 
 #### Why does a PDF show as text?
