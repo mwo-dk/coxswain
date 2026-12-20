@@ -1,1 +1,0 @@
-| **A spoiled Parquet file cannot fill the memory.** A zstd page that unpacks to more than it says is refused as soon as it does, instead of being unpacked whole. | [Data files](previews/data.md#tables-every-row) |

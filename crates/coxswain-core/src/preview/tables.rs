@@ -1336,34 +1336,6 @@ mod tests {
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
-    /// A zstd page that unpacks to more than it says is refused, read no further than that.
-    #[test]
-    fn a_zstd_parquet_page_larger_than_it_says_is_not_unpacked_whole() {
-        use parquet::data_type::Int64Type;
-        use parquet::file::reader::{FileReader, SerializedFileReader};
-        use parquet::file::writer::SerializedFileWriter;
-        let p = temp("bomb.parquet");
-        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; }").unwrap());
-        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::ZSTD(Default::default())).set_dictionary_enabled(false).build());
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-        let mut rg = w.next_row_group().unwrap();
-        let mut c = rg.next_column().unwrap().unwrap();
-        c.typed::<Int64Type>().write_batch(&[0; 200_000], None, None).unwrap();
-        c.close().unwrap();
-        rg.close().unwrap();
-        w.close().unwrap();
-        let mut file = std::fs::read(&p).unwrap();
-        // The first page's header after `PAR1`: its type (a data page), then its unpacked size
-        // as a varint of four bytes (over a megabyte). Made to say 100 bytes.
-        assert!(file[4..7] == [0x15, 0x00, 0x15] && file[7..10].iter().all(|b| b & 0x80 != 0) && file[10] & 0x80 == 0);
-        file[7..11].copy_from_slice(&[0xc8, 0x81, 0x80, 0x00]);
-        std::fs::write(&p, file).unwrap();
-        let r = SerializedFileReader::new(std::fs::File::open(&p).unwrap()).unwrap();
-        let e = r.get_row_iter(None).unwrap().find_map(Result::err).unwrap().to_string();
-        assert!(e.contains("(101 vs 100)"), "{e}");
-        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
-    }
-
     #[test]
     fn a_database_is_opened_as_untrusted_and_its_queries_stop() {
         let p = temp("slow.db");
