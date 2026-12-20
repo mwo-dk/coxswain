@@ -35,6 +35,10 @@ import websocket
 
 HERE = Path(__file__).resolve().parent
 SANDBOX = HERE / "sandbox.sh"
+# A deep TMPDIR breaks every socket path made under it (Chromium's singleton socket aborts the
+# browser at ~100 characters): past 40, everything here, Chromium and Playwright too, uses /tmp.
+if len(tempfile.gettempdir()) > 40:
+    tempfile.tempdir = os.environ["TMPDIR"] = "/tmp"
 RUNTIME = Path(tempfile.gettempdir()) / f"coxswain-cap-{os.getuid()}"
 # Chromium talks only to this machine: no host name resolves but 127.0.0.1, and its own
 # background calls (sync, updates, push messaging, metrics) are off.
