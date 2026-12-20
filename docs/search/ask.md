@@ -20,7 +20,7 @@ listed under the answer, numbered the same way, under a line that says how much 
 The answer opens in place of the list; **Esc** goes back to the list. Nothing is kept: the
 questions and answers exist only while Find is open, and closing it forgets them.
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/ask.png"><img src="../screenshots/ask.gif" alt="Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], with the dim line 2 excerpts from 2 files, about 50 words over the numbered sources budget.txt and budget-da.txt and the line Enter ask, or go to the source; Esc goes back to the list"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/ask.png"><img src="../screenshots/ask.gif" alt="Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], with the dim line 2 excerpts from 2 files, about 50 words over the numbered sources budget.txt and budget-da.txt and the line Ctrl+C Copy · Enter ask, or go to the source; Esc goes back to the list"></picture>
 
 *`qwen3:8b` on Ollama on the same machine, the model already loaded.*
 
@@ -228,6 +228,10 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 | Code | In the font for code, a block in a frame | In the colour of code |
 | A link | Underlined. A click shows the whole address, its host on a line of its own, and asks *Open this address in your browser?* | Underlined, its address after it; it does not open |
 | A picture | A link to it, never loaded | The same |
+
+![The desktop app: the question what is the rocket equation, and what do the stage masses add up to?, and the answer with its formulas drawn in the line, Δv = vₑ ln m₀/m₁ with the fraction stacked and the sum over the stages with its limits, the source number [1] underlined, the link Copy under it and the sources rocket-equation.md and architecture.md](../screenshots/ask-formulas.png)
+
+![The terminal app with the same question: the formulas in Unicode, Δv = vₑ ln m₀/m₁ and m₀ = ∑ᵢ₌₁ⁿ mᵢ, the source numbers [1] in yellow, and the key line Ctrl+C Copy · Enter ask, or go to the source](../screenshots/tui-ask-formulas.png)
 
 - A `$` that is money or a variable stays a `$`: `$5 and $10`, `$HOME`. A **[1]** in code or in a
   formula is part of it, not a source.

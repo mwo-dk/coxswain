@@ -1311,10 +1311,9 @@ fn answer_cells(spans: &[coxswain_core::answer::Span], sources: usize, t: &confi
                 st = st.add_modifier(m);
             }
         }
-        let mut text = s.text.replace('\t', "    ");
+        let text = s.text.replace('\t', "    ");
         if std::mem::take(&mut own) && s.k != Kind::Break {
             out.push(('\n', base));
-            text = text.trim_start().to_string();
         }
         match s.k {
             Kind::Text => out.extend(text.chars().map(|c| (c, st))),

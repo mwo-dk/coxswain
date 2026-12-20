@@ -409,7 +409,9 @@ impl Build<'_, '_> {
     }
 
     fn span(&mut self, k: Kind, text: &str) {
-        let text = crate::meaning::printable(text);
+        // What follows a formula on a line of its own begins a line.
+        let after = k == Kind::Text && self.line.last().is_some_and(|s| s.k == Kind::Display);
+        let text = crate::meaning::printable(if after { text.trim_start() } else { text });
         let s = Span { k, text, bold: self.bold > 0, italic: self.italic > 0, strike: self.strike > 0, href: self.links.last().and_then(|l| l.0.clone()) };
         if k == Kind::Text {
             if s.text.is_empty() {
@@ -650,7 +652,7 @@ mod tests {
         assert_eq!(b[4], para(&[k(Kind::Display, "\\sum_{i=1}^n\n= 3")]));
         assert_eq!(b[5], Block::Table { rows: vec![vec![vec![t("a")], vec![t("b")]], vec![vec![k(Kind::Math, "|x|")], vec![k(Kind::Cite, "2")]]] });
         assert_eq!(b[6], Block::Quote { blocks: vec![para(&[t("quoted")])] });
-        assert_eq!(b[7], para(&[k(Kind::Display, "a_1"), t(" and $5 to $10.")]));
+        assert_eq!(b[7], para(&[k(Kind::Display, "a_1"), t("and $5 to $10.")]));
         assert_eq!(b[8], Block::Rule);
         // A list of sources at the end is no link definition: [1] stays a source.
         assert_eq!(b[9], para(&[k(Kind::Cite, "1"), t(": budget.txt")]));

@@ -202,6 +202,7 @@ The masses of the $n$ stages add up: $m_0 = \sum_{i=1}^{n} m_i$. In Python:
 fuel = m1 * (math.exp(dv / ve) - 1)
 ```
 """)
+        os.utime(f, (f.stat().st_mtime - 86400,) * 2)     # one just written waits for its vectors
         return lambda: f.unlink(missing_ok=True)
     return run
 
@@ -436,7 +437,7 @@ scene("tui-search.png", keys=START + ["M-F7", "type:*.rs|*.toml src/", "wait:3"]
 # Needs a disk that was read and is gone: DEMO_HOME with /run/media/demo/BACKUP1 read (bound in for a first run), then run without it.
 scene("search-away-find-tui.png", keys=START + ["wait:20", "C-f", "type:orbit", "wait:5"])
 scene("tui-ask-formulas.png", setup=mk_equation(), config=ASK, needs=ask_here,
-      keys=["wait:30", "C-f", "type:how much fuel does the rocket equation give, as a formula and in Python?", "wait:3", "M-Enter", "wait:45"])
+      keys=["wait:75", "C-f", "type:what is the rocket equation, and what do the stage masses add up to?", "wait:3", "M-Enter", "wait:45"])
 scene("tui-text-search.png", keys=START + ["M-F7", "type:engine", "Tab", "wait:3"])
 
 scene("tui-git-facts.png", args=["/home/demo/projects", "/home/demo/projects/rocket"], size=(200, 18),
