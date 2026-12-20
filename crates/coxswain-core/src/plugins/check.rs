@@ -124,28 +124,43 @@ fn sorted(p: &mut Problems, s: &Option<(u32, bool)>, columns: usize) {
     }
 }
 
-/// Every string a view holds, for the cap on strings.
+fn line_strings(l: &w::Line) -> usize {
+    l.len() + l.iter().filter(|s| s.link.is_some()).count()
+}
+
+/// Every string a view holds, empty ones too, for the cap on strings. What lifting the answer may
+/// allocate is bounded before this, by its bytes (`MAX_RESULT`, a string counted at its record's
+/// size at least).
 fn strings(v: &w::View) -> usize {
-    let line = |l: &w::Line| l.len() + l.iter().filter(|s| s.link.is_some()).count();
     let mut n = 2 + v.ask.as_ref().map_or(0, |a| 1 + a.options.len());
     for b in &v.blocks {
         n += match &b.block {
-            w::Block::Note(ls) => ls.iter().map(line).sum(),
+            w::Block::Note(ls) => ls.iter().map(line_strings).sum(),
             w::Block::Fields(f) => 2 * f.len(),
-            w::Block::Text(_) => 1,
-            w::Block::Table(t) => t.columns.len(),
+            w::Block::Text(t) => 1 + usize::from(t.header.is_some()),
+            w::Block::Table(t) => t.columns.len() + usize::from(t.query.is_some()),
             w::Block::Tree(t) => t.columns.len(),
             w::Block::Picture(pic) => 1 + pic.regions.len() + usize::from(matches!(pic.source, w::PictureSource::File(_))),
             w::Block::Grid(g) => g.cells.len() + g.column_labels.len() + g.row_labels.len(),
-            w::Block::Buttons(b) => 4 * b.buttons.len(),
+            w::Block::Buttons(b) => 6 * b.buttons.len(),
             w::Block::Choice(c) => 2 + c.options.len(),
             w::Block::Media(_) => 2,
             w::Block::Tabs(t) => t.labels.len(),
             w::Block::Web(_) => 1,
-            _ => 0,
+            w::Block::Bytes(_) | w::Block::Pager(_) | w::Block::Timeline(_) | w::Block::Split(_) => 0,
         };
     }
     n
+}
+
+/// Every string a fetch's answer holds; a page's are counted as a view's (`view_into`).
+fn chunk_strings(c: &w::Chunk) -> usize {
+    match &c.got {
+        w::Got::Lines(ls) => ls.iter().map(line_strings).sum(),
+        w::Got::Rows(rows) => rows.iter().flatten().map(line_strings).sum(),
+        w::Got::Nodes(ns) => ns.iter().map(|n| line_strings(&n.label) + n.cells.len()).sum(),
+        w::Got::Tile(_) | w::Got::Page(_) | w::Got::Hits(_) => 0,
+    }
 }
 
 /// A view (or a page of a pager, `page`), against the contract.
@@ -384,6 +399,9 @@ pub fn web_entry(e: &str) -> bool {
 /// A fetch's answer for `want` of `block` (none: a block the last view does not have).
 pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx: &Ctx) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
+    if chunk_strings(c) > MAX_STRINGS {
+        p.add(|| format!("more than {MAX_STRINGS} strings"));
+    }
     p.count("marks", &c.marks, MAX_MARKS);
     if !c.numbers.is_empty() && !matches!(c.got, w::Got::Lines(_)) {
         p.add(|| "line numbers for what are no lines".into());
@@ -569,6 +587,19 @@ mod tests {
         assert!(broken(&b("app:copy:rm -rf ~"))[0].contains("app:"));
         assert!(!broken(&b("")).is_empty());
         super::view(&b("flip"), &CTX, false).unwrap();
+    }
+
+    /// #1512: every string counts, in a view and in what is fetched.
+    #[test]
+    fn strings_are_counted_whole() {
+        let button = || w::Button { id: "b".into(), label: "l".into(), key: String::new(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() };
+        assert_eq!(strings(&view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![button(), button()] }))])), 2 + 2 * 6);
+        let text = w::Block::Text(w::TextBlock { lines: w::Count::Exact(1), language: String::new(), wrap: false, header: Some("h".into()) });
+        assert_eq!(strings(&view(vec![placed(0, text.clone())])), 2 + 2);
+        let span = || w::Span { text: String::new(), role: w::Role::Plain, link: None };
+        let many = w::Chunk { got: w::Got::Lines(vec![vec![span(); 2001]; 500]), marks: vec![], numbers: vec![] };
+        let e = chunk(&many, &w::Want::Lines(w::Range { start: 0, end: 500 }), Some(&text), &CTX).unwrap_err();
+        assert!(e.iter().any(|m| m.contains("strings")), "{e:?}");
     }
 
     #[test]

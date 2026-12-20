@@ -350,6 +350,7 @@ impl Live {
         let handle = instance
             .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
             .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
+        instance.deadline(limits.deadline);
         Ok(Live {
             name: c.manifest.name.clone(),
             kinds: c.manifest.kinds.clone(),

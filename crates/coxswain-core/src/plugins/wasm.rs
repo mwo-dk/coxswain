@@ -16,7 +16,7 @@ use super::wasi::{self, Wasi};
 use super::{Error, Limits, Usage};
 use crate::preview::Files;
 use std::io::{Read, Seek, SeekFrom};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wasmtime::component::{Component, Linker, ResourceAny};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap};
 
@@ -501,14 +501,19 @@ fn ticking() -> std::sync::MutexGuard<'static, (Vec<Engine>, bool)> {
 struct Ticked(Engine);
 
 impl Ticked {
-    fn start(engine: &Engine) -> Ticked {
+    /// An error, and no call, when the thread cannot be started: without it no deadline passes,
+    /// and a call could hold a core for as long as its fuel lasts (#1512).
+    fn start(engine: &Engine) -> Result<Ticked, Error> {
         let mut t = ticking();
-        t.0.push(engine.clone());
         if !t.1 {
-            // Without the thread no deadline passes; fuel still ends every call.
-            t.1 = std::thread::Builder::new().name("plugin-ticks".into()).spawn(ticks).is_ok();
+            std::thread::Builder::new()
+                .name("plugin-ticks".into())
+                .spawn(ticks)
+                .map_err(|e| Error::Again(format!("no thread can be started to time it: {e}")))?;
+            t.1 = true;
         }
-        Ticked(engine.clone())
+        t.0.push(engine.clone());
+        Ok(Ticked(engine.clone()))
     }
 }
 
@@ -701,10 +706,14 @@ pub(super) struct Instance {
     dead: bool,
     /// The least the next call takes from the fuel store, whatever it used (`floor`).
     floor: u64,
+    /// While the session opens: when all of it must be done, its start and the call that opens
+    /// it together (#1512). None once it is open (`deadline`).
+    opening: Option<Instant>,
 }
 
 impl Plugin {
-    /// A new instance on `files`, its start run under `limits` like any call.
+    /// A new instance on `files`, its start run under `limits` like any call; the deadline is for
+    /// it and the calls after it together, until `Instance::deadline` is set.
     pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
         let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
         store.limiter(|s| s as &mut dyn ResourceLimiter);
@@ -717,6 +726,7 @@ impl Plugin {
             usage: Usage::default(),
             dead: false,
             floor: 0,
+            opening: Some(Instant::now() + limits.deadline),
         };
         let pre = self.pre.clone();
         let p = i.run(true, true, move |store, _| pre.instantiate(store))?;
@@ -732,8 +742,9 @@ impl Instance {
         self.floor = self.limits.fuel / 20;
     }
 
-    /// Each call from now on ends at `d`.
+    /// The session is open: each call from now on ends at `d`.
     pub(super) fn deadline(&mut self, d: Duration) {
+        self.opening = None;
         self.limits.deadline = d;
     }
 
@@ -770,6 +781,13 @@ impl Instance {
             self.dead = true;
             return Err(Error::OutOfFuel);
         }
+        let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now()));
+        if time.is_zero() {
+            self.dead = true;
+            return Err(Error::TimedOut);
+        }
+        // Before the plugin runs: without it no deadline would pass.
+        let ticked = Ticked::start(&self.engine)?;
         let store = &mut self.store;
         store.set_fuel(fuel).map_err(|e| Error::Load(e.to_string()))?;
         store.data_mut().wasi.renew(fuel);
@@ -778,10 +796,9 @@ impl Instance {
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
         // it copies them out, so an answer past it costs no more than this.
         store.set_hostcall_fuel(MAX_RESULT);
-        let ticks = self.limits.deadline.as_millis().div_ceil(TICK.as_millis()).max(1);
+        let ticks = time.as_millis().div_ceil(TICK.as_millis()).max(1);
         store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
         store.epoch_deadline_trap();
-        let ticked = Ticked::start(&self.engine);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("plugin-call".into())

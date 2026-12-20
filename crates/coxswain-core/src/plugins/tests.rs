@@ -254,6 +254,22 @@ fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
     assert!(m.contains("1000000 strings"), "{m}");
 }
 
+/// #1512: a session's opening has one deadline in all: what its start (the instance made) took is
+/// gone from the call that opens it.
+#[test]
+fn the_start_and_the_open_share_one_deadline() {
+    let limits = Limits { deadline: std::time::Duration::from_millis(500), ..Limits::default() };
+    let made = std::time::Instant::now();
+    let mut i = sample().instance(Files::default(), &limits).unwrap();
+    std::thread::sleep((made + limits.deadline).saturating_duration_since(std::time::Instant::now()));
+    assert_eq!(i.call(true, |_, _| Ok(())).unwrap_err(), super::Error::TimedOut);
+    // Opened: each call after has a deadline of its own.
+    let mut i = sample().instance(Files::default(), &limits).unwrap();
+    i.deadline(limits.deadline);
+    std::thread::sleep(limits.deadline);
+    i.call(true, |_, _| Ok(())).unwrap();
+}
+
 /// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and
 /// fails its call.
 #[test]
