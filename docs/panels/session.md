@@ -39,6 +39,7 @@ To start in given folders instead, name them on the command line
 | Notices dismissed or shown, the version last started, the last update check | `state.json`, shared by both apps ([Notices](notices.md)) |
 | The engine picked in a preview's *Render with* for each tool (`preview_engines`) | `state.json`, shared by both apps ([Previews made by tools](../previews/tools.md)) |
 | Whether the [first-run guide](first-run.md) was gone through or skipped (`guide_seen`), and which keys 2.0 renamed in `config.toml` (`migrated`, for its notice) | `state.json`, shared by both apps |
+| Which actions you have run at least once, by key or from a menu, and how often each hint and when each [feature tip](tips.md) was shown (`hints_shown`) | `state.json`, shared by both apps. *Settings → Behaviour → Show the hints again* or `coxswain --hints reset` clears it ([What is noted](tips.md#what-is-noted)) |
 | The theme picked in **F9** or Settings, and every other setting | `config.toml` |
 
 ### Forgotten on purpose
@@ -63,7 +64,7 @@ or run `coxswain --paths`.
 It remembers no session: every start opens the folders you name, or the current folder in
 both panels, with name order and `show_hidden` from the config. A terminal app is started
 from a shell in a folder, so that folder is the natural place to begin. It does read and
-write `state.json` for the notices and the versions read, so a notice shown in one app is not
+write `state.json` for the notices, the hints, the tips and the versions read, so a notice shown in one app is not
 shown again in the other, and `coxswain --whats-new` counts as reading them in both.
 
 ## Questions
@@ -110,4 +111,4 @@ The session is one per user. The window that saves last wins, so the next start 
 the way that window was.
 
 ---
-[← Previous: What can I do with this?](action-menu.md) · [Next: Every default key →](keys.md)
+[← Previous: Feature tips](tips.md) · [Next: Every default key →](keys.md)

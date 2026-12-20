@@ -573,16 +573,22 @@ pub fn ran_in(a: Action, via_menu: bool, can_show: bool, cfg: &Config, shown: &m
     (Some(text), true)
 }
 
-/// `ran_in`, with the counts kept in state.json, written only when one changed.
-pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<String> {
-    if !cfg.hints {
-        return None;
-    }
-    counted(|shown| ran_in(a, via_menu, can_show, cfg, shown))
+/// Whether `a` has run, by its key or from a menu, as `ran_in` counts it.
+pub fn was_run(a: Action, shown: &BTreeMap<String, u32>) -> bool {
+    ["key_used", "menu_runs"].iter().any(|k| shown.contains_key(&format!("{k}.{}", a.name())))
 }
 
-/// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour). An app that keeps
-/// the state in memory clears its `hints_shown` instead and saves that.
+/// `ran_in`, with the counts kept in state.json, written only when one changed. The feature
+/// tips go by them too (`was_run`), so with the hints off they are kept and nothing is said.
+pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<String> {
+    if !cfg.hints && !cfg.tips {
+        return None;
+    }
+    counted(|shown| ran_in(a, via_menu, can_show && cfg.hints, cfg, shown))
+}
+
+/// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour), and what was run is
+/// forgotten. An app that keeps the state in memory clears its `hints_shown` instead and saves that.
 pub fn reset() -> std::io::Result<()> {
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     crate::state::AppState::edit(|st| st.hints_shown.clear()).1

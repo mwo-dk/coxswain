@@ -121,8 +121,8 @@ sight: the count on the button drops, and the *new* marks go next time.
 **Problems in the status line.** The first two, a problem with search, also show in the desktop
 app as a button at the right of the command line row, before *⚙ Settings*, with **×** beside it:
 a click opens the Settings area. While an [update is available](../reference/updates.md), its
-button takes that place and the problem waits. The other tips are never in the status line of the
-desktop app.
+button takes that place and the problem waits. The other tips here are never in the status line of the
+desktop app; a [feature tip](tips.md), once a day at most, is, when nothing else is.
 
 **Terminal app:** one tip at a time in the status line, once, when no dialog is open and the index
 is ready. A tip waits while you type on the command line or use quick search, and counts as seen
@@ -150,7 +150,7 @@ read. `coxswain --whats-new all` prints every version, newest first.
 
 ## Settings and config.toml
 
-None. Tips cannot be turned off; each is shown until it is dismissed or acted on in the desktop
+None. These tips cannot be turned off ([feature tips](tips.md) can); each is shown until it is dismissed or acted on in the desktop
 app, once in the terminal app. The title cannot be changed. *Settings → Overview → What's new* only shows them.
 
 ## In the terminal app

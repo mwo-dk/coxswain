@@ -551,6 +551,21 @@
   const loadServers = () => invoke("get_state").then((st) => (servers = st.history_servers ?? []), () => {});
   const forgetServer = (server) => invoke("history_forget", { server }).then(loadServers, (e) => (ui.status = String(e)));
 
+  // ------------------------------------------------------------ feature tips
+
+  /** The latest tip, whole under Overview, and those said "Don't show again" to: [id, title]. */
+  let tip = $state(null);
+  let tipsSilenced = $state([]);
+  const loadTips = () => {
+    invoke("tip_latest").then((v) => (tip = v), () => {});
+    invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
+  };
+  loadTips();
+  // Read here, so it need not stand on the status line any more.
+  ui.tip = null;
+  const silenceTip = (id) => invoke("dismiss_notice", { id }).then(loadTips, (e) => (error = String(e)));
+  const showTipAgain = (id) => invoke("show_tip_again", { id }).then(loadTips, (e) => (error = String(e)));
+
   // ------------------------------------------------------------ privacy: disk use
 
   // Every place Coxswain keeps things: at once, then again with the container images, which
@@ -794,6 +809,20 @@
         <div class="buttons"><button class="primary" onclick={openSetup}>{t("setup.open")}</button> <span class="hint">{t("setup.open_hint")}</span></div>
         <div class="buttons"><button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button> <span class="hint">{t("guide.show_again_hint")}</span></div>
 
+        {#if tip && s.tips}
+          <section id="opt-tip">
+            <h3>{t("tip.heading")}</h3>
+            <div class="change">
+              <p class="label">{tip.title} <small class="hint">{tip.how}</small></p>
+              <p class="what">{tip.what}</p>
+            </div>
+            <div class="buttons">
+              <button onclick={() => (ui.modal = { kind: "help", tab: "features", filter: tip.title })}>{t("features.read_more")}</button>
+              <button onclick={() => silenceTip(tip.id)}>{t("tip.silence")}</button>
+              <button onclick={() => set("tips", false)}>{t("tip.none")}</button>
+            </div>
+          </section>
+        {/if}
         <section id="opt-news" use:seen>
           <h3>{t("news.title")}</h3>
           {#if ui.news.notices.length}
@@ -1442,6 +1471,19 @@
           {@render choice("right_click", [["mark", t("settings.right_click_mark")], ["menu", t("settings.right_click_menu")]])}
           {@render choice("typing", [["find", t("settings.typing_find")], ["command", t("settings.typing_command")]])}
           {@render check("hints")}
+          {@render check("tips")}
+          <div class="opt" id="opt-tips_silenced">
+            <span class="lab">{t("settings.tips_silenced")}</span>
+            <div class="keys">
+              {#each tipsSilenced as [id, title] (id)}
+                <span>{title}</span>
+                <span><button class="link" onclick={() => showTipAgain(id)}>{t("tip.show_again")}</button></span>
+              {:else}
+                <span class="hint">{t("settings.tips_silenced_none")}</span>
+              {/each}
+            </div>
+            <small class="hint">{t("settings.tips_hint")}</small>
+          </div>
           <div class="buttons sub"><button onclick={() => invoke("hints_reset").then(() => (hintsReset = true), (e) => (error = String(e)))}>{t("settings.hints_reset")}</button>{#if hintsReset} <span class="hint">{t("settings.hints_reset_done")}</span>{/if}</div>
           {@render check("folder_sizes")}
           {@render check("disk_images")}
