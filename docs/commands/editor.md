@@ -164,7 +164,9 @@ those is set.
 Saving asks first: **o** saves over it, **r** reads it again (your changes are lost), **Esc**
 goes back to editing (the desktop app: *Save over it*, *Read it again*, *Cancel*). Nothing is
 written until you choose. Coxswain notices by the file's size and time of change, taken when it
-was opened.
+was opened. A file that was deleted meanwhile asks the same, and **o** makes it anew; should
+another program make one of that name in that very moment, it stays, the save says *… exists*, and
+your text stays in the editor to save again.
 
 #### Does saving change the file's encoding or line endings?
 

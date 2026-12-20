@@ -204,10 +204,10 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
     let tmp = |i: usize| dir.join(format!(".coxswain-rename-{}-{i}", std::process::id()));
     // Back under their old names. One taken by another program meanwhile is not replaced: the file
     // gets a free name beside it, and what it is called now is said.
-    let back = |from: usize, to: usize| -> String {
+    let back = |aside: &[usize]| -> String {
         let mut said = String::new();
-        for (j, p) in moves.iter().enumerate().take(to).skip(from) {
-            let old = &p.from;
+        for &j in aside {
+            let old = &moves[j].from;
             let Err(e) = crate::fs::rename_new(&tmp(j), &dir.join(old)) else { continue };
             if std::fs::symlink_metadata(tmp(j)).is_err() {
                 continue;
@@ -220,7 +220,7 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
     };
     for (i, p) in moves.iter().enumerate() {
         if let Err(e) = crate::fs::rename_new(&dir.join(&p.from), &tmp(i)) {
-            return Err(format!("{}: {e}{}", p.from, back(0, i)));
+            return Err(format!("{}: {e}{}", p.from, back(&(0..i).collect::<Vec<_>>())));
         }
     }
     for (i, p) in moves.iter().enumerate() {
@@ -229,9 +229,16 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
         // clash: a name this batch just gave, in another case on a disk that does not mind it,
         // or a file another program made since the check above. It is never replaced.
         if let Err(e) = crate::fs::rename_new(&tmp(i), &to) {
-            // The ones already under their new names go back through their temporary ones.
-            (0..i).for_each(|j| drop(crate::fs::rename_new(&dir.join(&moves[j].to), &tmp(j))));
-            return Err(format!("{} -> {}: {}{}", p.from, p.to, taken(e), back(0, moves.len())));
+            // The ones already under their new names go back through their temporary ones; one that
+            // cannot keeps its new name, and that is said.
+            let (mut aside, mut kept) = (vec![], String::new());
+            for (j, q) in moves.iter().enumerate() {
+                match if j < i { crate::fs::rename_new(&dir.join(&q.to), &tmp(j)) } else { Ok(()) } {
+                    Ok(()) => aside.push(j),
+                    Err(e) => kept += &format!("; {} -> {}: {e}", q.from, q.to),
+                }
+            }
+            return Err(format!("{} -> {}: {}{kept}{}", p.from, p.to, taken(e), back(&aside)));
         }
     }
     Ok(())
@@ -492,6 +499,21 @@ mod tests {
         assert_eq!(names(), ["a (2).txt", "a.txt", "b.txt", "d.txt"], "{e}");
         assert_eq!((read("a (2).txt"), read("a.txt"), read("b.txt")), ("a.txt".into(), "theirs".into(), "b.txt".into()));
         assert!(e.contains("a.txt -> a (2).txt"), "{e}");
+        // One that cannot leave its new name keeps it, and the error says so (what is at its
+        // passing name, another program's, is not touched).
+        for n in ["a (2).txt", "d.txt"] {
+            std::fs::remove_file(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join("a.txt"), "a.txt").unwrap();
+        let e = with(|to| {
+            if to.ends_with("d.txt") {
+                std::fs::write(to, "theirs").unwrap();
+                std::fs::write(to.with_file_name(format!(".coxswain-rename-{}-0", std::process::id())), "theirs").unwrap();
+            }
+        });
+        assert_eq!(names()[1..], ["b.txt", "c.txt", "d.txt"], "{e}");
+        assert_eq!((read("b.txt"), read("c.txt"), read(&names()[0])), ("b.txt".into(), "a.txt".into(), "theirs".into()));
+        assert!(e.contains("; a.txt -> c.txt: "), "{e}");
     }
 
     /// Two new names that are one name to the disk (only their case differs, on a disk that

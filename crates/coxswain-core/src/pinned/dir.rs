@@ -421,6 +421,20 @@ pub(crate) fn no_replace(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> Option<l
         // Asked of the C library, never called by number: an older system ends a program that
         // makes a system call it does not know, or (Android) does not allow.
         static FOUND: std::sync::LazyLock<Option<Renameat2>> = std::sync::LazyLock::new(|| {
+            // FreeBSD: the C library may be newer than the kernel (a jail's). Every kernel that has
+            // the call and its ZFS part has the fix of ZFS's clean-up on errors too, which could
+            // hang a disk: in releng/15.1 0b0bbdac18d1 (main: ed87040311b8) comes before the call,
+            // 522dbeb9f259, and ZFS's part, 72cf8b9e680b.
+            #[cfg(target_os = "freebsd")]
+            {
+                unsafe extern "C" {
+                    fn getosreldate() -> libc::c_int;
+                }
+                // SAFETY: no arguments; the running kernel's version.
+                if !matches!(unsafe { getosreldate() }, 1_501_000..1_600_000 | 1_600_013..) {
+                    return None;
+                }
+            }
             // SAFETY: a NUL-terminated name; the function, when there is one, has this type.
             unsafe { std::mem::transmute(libc::dlsym(libc::RTLD_DEFAULT, c"renameat2".as_ptr())) }
         });

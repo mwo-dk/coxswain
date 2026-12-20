@@ -4886,12 +4886,19 @@ mod tests {
         assert!(!d.join("a.txt").exists() && d.join("c.txt").exists() && d.join("sub2/in").exists());
     }
 
-    /// Linux and macOS do have a rename that replaces nothing, and it is the one called: were it
-    /// not, the look before a rename would hide that from every other test.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    /// Linux, macOS and FreeBSD 15.1 do have a rename that replaces nothing, and it is the one
+    /// called: were it not, the look before a rename would hide that from every other test.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
     #[test]
     fn the_systems_no_replace_is_used() {
         use std::os::unix::ffi::OsStrExt;
+        #[cfg(target_os = "freebsd")]
+        {
+            let out = std::process::Command::new("uname").arg("-K").output().unwrap().stdout;
+            if String::from_utf8(out).unwrap().trim().parse::<u32>().unwrap() < 1_501_000 {
+                return;
+            }
+        }
         let d = Scratch::named("move-flag");
         fs::write(d.join("a"), "").unwrap();
         fs::write(d.join("b"), "").unwrap();

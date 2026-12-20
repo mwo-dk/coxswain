@@ -102,7 +102,8 @@ share, or a file another program made since the list was shown) is refused the s
 already taken*: no file is written over ([how surely, by
 system](move-and-rename.md#what-if-another-program-makes-a-file-of-that-name-meanwhile)). Only when
 another program took an *old* name meanwhile can a file not go back to it: it is put beside it as
-`name (2).ext`, and the error names it: *a.txt -> a (2).txt: name already taken*.
+`name (2).ext`, and the error names it: *a.txt -> a (2).txt: name already taken*. The error also
+names a file that could not leave its new name again.
 
 #### How do I take newlines out of names?
 
