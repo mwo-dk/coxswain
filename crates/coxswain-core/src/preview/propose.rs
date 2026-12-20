@@ -24,6 +24,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Change, Error, Files, Proposal, Source, MAX_CHUNK, place};
 use crate::pinned::{self, Kind as Entry};
@@ -82,13 +83,13 @@ impl Seen {
     /// itself (FreeBSD's UFS does that up to seconds after a file is renamed into its name): a
     /// file Save wrote is then read whole and compared. Of any other file the content was not
     /// kept, so it is taken on FreeBSD alone (not on ZFS), with the owner, group, bits and flags it had.
-    fn open(&self, s: &pinned::Stat) -> std::io::Result<std::fs::File> {
+    fn open(&self, s: &pinned::Stat, stop: &AtomicBool) -> std::io::Result<std::fs::File> {
         let (mut f, now) = crate::replace::open_same(&pinned::place(&self.path)?, &s.id)?;
         let same = self.still(&now)
             && (now.id == s.id
                 || match &self.sum {
                     Some(sum) => {
-                        let same = crate::replace::sum_of(&mut f)? == *sum;
+                        let same = crate::replace::sum_of(&mut Until(&mut f, stop))? == *sum;
                         std::io::Seek::rewind(&mut f)?;
                         same
                     }
@@ -245,6 +246,21 @@ impl<R: Read> Read for In<R> {
     }
 }
 
+/// A reader that ends with an error once `stop` is set: a copy of a very large file left at once.
+struct Until<'a, R>(R, &'a AtomicBool);
+
+impl<R: Read> Read for Until<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        going(self.1).map_err(std::io::Error::other)?;
+        self.0.read(buf)
+    }
+}
+
+/// An error once `stop` is set.
+fn going(stop: &AtomicBool) -> Result<(), String> {
+    if stop.load(Ordering::Relaxed) { Err(Error::Stopped.to_string()) } else { Ok(()) }
+}
+
 /// Where proposed changes and Undo's copies of them are kept: `proposed/` in Coxswain's cache
 /// folder, on disk (the temporary folder is often a small RAM disk, and gone after a crash),
 /// for this user alone. Copies of runs that ended (a crash) are swept on the way.
@@ -305,8 +321,8 @@ fn private_file(path: &Path) -> std::io::Result<std::fs::File> {
     o.open(path)
 }
 
-/// A proposal being staged a chunk at a time, so an app can draw between the chunks.
-pub struct Staging {
+/// A proposal being staged, a chunk at a time.
+struct Staging {
     proposal: Proposal,
     seen: Seen,
     old: PathBuf,
@@ -323,19 +339,23 @@ pub struct Staging {
 /// Fetches the proposal's new bytes from `fetch` (the session's `proposed`, at most
 /// [`MAX_CHUNK`] a call) and writes the file as it would be after Save into a folder of this
 /// run's own, with file 0's other bytes around them for an append or a splice. Refused before
-/// anything is fetched when the change cannot be made here.
-pub fn stage(seen: &Seen, proposal: &Proposal, mut fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
-    let mut st = Staging::begin(seen, proposal)?;
+/// anything is fetched when the change cannot be made here. `stop`, set from another thread, ends
+/// it between two reads or chunks, with nothing left behind. It copies as much as file 0 holds:
+/// never on a thread that draws.
+pub fn stage(seen: &Seen, proposal: &Proposal, stop: &AtomicBool, mut fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+    let mut st = begin(seen, proposal, stop)?;
     let mut buf = Vec::with_capacity(MAX_CHUNK);
     while let Some(at) = st.next() {
+        going(stop)?;
         buf.clear();
         fetch(at, &mut buf).map_err(|e| e.to_string())?;
         st.feed(&buf)?;
     }
-    st.finish()
+    st.finish(stop)
 }
 
-fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
+/// The checks, the folder and file 0's bytes before the change.
+fn begin(seen: &Seen, proposal: &Proposal, stop: &AtomicBool) -> Result<Staging, String> {
     let (len, target) = match &proposal.change {
         Change::NewFile(name, len) => {
             if !plain_name(name) {
@@ -397,7 +417,7 @@ fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
             private_file(&old).map_err(|e| e.to_string())?;
         }
         let mut out = Out(std::io::BufWriter::new(private_file(&new).map_err(|e| e.to_string())?));
-        let rest = write_before(seen, &proposal.change, &mut out)?;
+        let rest = write_before(seen, &proposal.change, &mut out, stop)?;
         Ok((out, rest))
     })();
     match started {
@@ -407,20 +427,15 @@ fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
 }
 
 impl Staging {
-    /// The checks, the folder and file 0's bytes before the change.
-    pub fn begin(seen: &Seen, proposal: &Proposal) -> Result<Staging, String> {
-        begin(seen, proposal)
-    }
-
     /// The offset of the next chunk to fetch, or none when every byte has come.
-    pub fn next(&self) -> Option<u64> {
+    fn next(&self) -> Option<u64> {
         (self.at < self.len).then_some(self.at)
     }
 
     /// The chunk fetched at [`next`](Self::next). Each call gives a whole chunk (the last what is
     /// left): less or more, and the session does not give what it proposed (nor ties the app up
     /// a byte at a time).
-    pub fn feed(&mut self, chunk: &[u8]) -> Result<(), String> {
+    fn feed(&mut self, chunk: &[u8]) -> Result<(), String> {
         let want = (self.len - self.at).min(MAX_CHUNK as u64) as usize;
         let r = if chunk.len() != want {
             Err(no("propose.short"))
@@ -432,20 +447,21 @@ impl Staging {
     }
 
     /// File 0's bytes after the change, then the file synced and kept.
-    pub fn finish(mut self) -> Result<Staged, String> {
+    fn finish(mut self, stop: &AtomicBool) -> Result<Staged, String> {
         let done = (|| {
             let mut out = self.out.take().ok_or_else(|| no("propose.short"))?;
             if let Some((mut f, skip, rest)) = self.rest.take() {
                 let io = |e: std::io::Error| e.to_string();
-                std::io::copy(&mut (&mut f).take(skip), &mut std::io::sink()).map_err(io)?;
-                let n = std::io::copy(&mut f.take(rest), &mut out).map_err(io)?;
+                std::io::copy(&mut Until((&mut f).take(skip), stop), &mut std::io::sink()).map_err(io)?;
+                let n = std::io::copy(&mut Until(f.take(rest), stop), &mut out).map_err(io)?;
                 if n != rest {
                     return Err(no("propose.changed"));
                 }
             }
             out.flush().map_err(|e| e.to_string())?;
             let f = out.0.into_inner().map_err(|e| e.error().to_string())?;
-            f.sync_all().map_err(|e| e.to_string())
+            f.sync_all().map_err(|e| e.to_string())?;
+            going(stop)
         })();
         match done {
             Ok(()) => {
@@ -469,7 +485,7 @@ impl Staging {
     }
 }
 
-/// A staging left (Esc, the preview closed) removes what it kept aside.
+/// A staging left (a fault, Esc, the preview closed) removes what it kept aside.
 impl Drop for Staging {
     fn drop(&mut self) {
         self.gone(String::new());
@@ -490,7 +506,7 @@ impl Drop for Staged {
 
 /// File 0's bytes before the change into `out`; for an append or a splice, file 0 held open at
 /// the end of the range replaced, with the bytes to skip and to copy after it.
-fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Option<(std::fs::File, u64, u64)>, String> {
+fn write_before(seen: &Seen, change: &Change, out: &mut impl Write, stop: &AtomicBool) -> Result<Option<(std::fs::File, u64, u64)>, String> {
     let keep = match change {
         Change::Append(_) => Some((seen.size(), seen.size())),
         Change::Splice(r, _) => Some((r.start, r.end)),
@@ -498,8 +514,8 @@ fn write_before(seen: &Seen, change: &Change, out: &mut impl Write) -> Result<Op
     };
     let Some((before, after)) = keep else { return Ok(None) };
     let s = changeable(seen)?;
-    let mut f = seen.open(&s).map_err(|_| no("propose.changed"))?;
-    let n = std::io::copy(&mut (&mut f).take(before), out).map_err(|e| e.to_string())?;
+    let mut f = seen.open(&s, stop).map_err(|_| no("propose.changed"))?;
+    let n = std::io::copy(&mut Until((&mut f).take(before), stop), out).map_err(|e| e.to_string())?;
     if n != before {
         return Err(no("propose.changed"));
     }

@@ -1,6 +1,11 @@
 use super::*;
 use std::path::PathBuf;
 
+/// As `stage`, never stopped.
+fn stage(seen: &Seen, p: &Proposal, fetch: impl FnMut(u64, &mut Vec<u8>) -> Result<(), Error>) -> Result<Staged, String> {
+    super::stage(seen, p, &AtomicBool::new(false), fetch)
+}
+
 /// A folder for one test; `home`: on the disk of the build's `target` (another disk than the
 /// temporary folder where it is a RAM disk), else in the temporary folder.
 struct Dir(PathBuf);
@@ -192,6 +197,37 @@ fn a_write_made_during_save_or_its_undo_is_not_lost() {
     let u = saved.record.undo(|_| {});
     assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
     assert_eq!((read(&p), d.names()), (b"XYZ".to_vec(), vec!["a.txt".to_string()]));
+}
+
+/// Left (Esc) at any point: before the copy of file 0 starts, while the bytes come, and once they
+/// all have: nothing is staged, and the folder of its copies goes.
+#[test]
+fn a_staging_left_part_way_leaves_nothing_behind() {
+    let d = Dir::new("left", false);
+    // A size no other test's copy has, to know this one's by.
+    let text = vec![b'l'; 70_001];
+    let (p, seen) = file(&d, "a.txt", &text);
+    let left = || {
+        let held = |e: std::fs::DirEntry| std::fs::metadata(e.path().join("new")).is_ok_and(|m| m.len() >= 70_001 && m.len() < 70_100);
+        std::fs::read_dir(kept_folder().unwrap()).unwrap().flatten().any(held)
+    };
+    let change = proposal(Change::Splice(70_001..70_001, 3));
+    for already in [true, false] {
+        let stop = AtomicBool::new(already);
+        let r = super::stage(&seen, &change, &stop, |_, out| {
+            assert!(!already, "nothing is fetched once it is left");
+            out.extend_from_slice(b"new");
+            stop.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert_eq!(r.unwrap_err(), Error::Stopped.to_string());
+        assert!(!left());
+    }
+    let s = stage(&seen, &change, giving(b"new")).unwrap();
+    assert!(left(), "what it looks for is what a staging makes");
+    drop(s);
+    assert!(!left());
+    assert_eq!((read(&p), d.names()), (text, vec!["a.txt".to_string()]));
 }
 
 #[test]
