@@ -6327,15 +6327,22 @@ fn plugin(rest: &[String]) {
         ("install", [path]) => {
             let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
             pkg.load().unwrap_or_else(|e| fail(e, 1));
-            let shown = pkg.shown();
-            let width = shown.iter().map(|(_, k, _)| k.chars().count()).max().unwrap_or(0);
-            for (_, k, v) in &shown {
-                println!("{k:<width$}  {}", isolate(v));
-            }
             let m = &pkg.manifest;
-            let present = install::installed(&m.id);
-            let question = match &present {
-                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old.as_ref().map_or("?".into(), |(o, _)| o.version.clone()), "new" => m.version),
+            let cfg = Config::load().unwrap_or_default();
+            let asked = pkg.asked(&cfg.plugins);
+            let width = asked.fields.iter().map(|f| f.1.chars().count()).max().unwrap_or(0);
+            for (_, k, v, was) in &asked.fields {
+                println!("{k:<width$}  {}", isolate(v));
+                // What the installed version says, where this one says otherwise (#1509).
+                if let Some(old) = was {
+                    println!("{:<width$}  {}", "", t!("plugin.was", "old" => isolate(old)));
+                }
+            }
+            for w in &asked.warnings {
+                println!("! {w}");
+            }
+            let question = match &asked.old {
+                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old, "new" => m.version),
                 None => t!("plugin.install_ask"),
             };
             print!("{question} [y/N] ");
@@ -6348,7 +6355,7 @@ fn plugin(rest: &[String]) {
                 println!("{}", t!("plugin.cancelled"));
                 std::process::exit(1);
             }
-            match pkg.install(present.is_some()) {
+            match pkg.install(asked.old.is_some(), Config::path().as_deref()) {
                 Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
                 Err(e) => fail(e, 1),
             }

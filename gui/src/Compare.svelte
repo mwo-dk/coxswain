@@ -9,7 +9,7 @@
   import { invoke, convertFileSrc, basename, isOldPicture } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
-  import { whereChoices, placeFor } from "./blocks.js";
+  import { whereChoices, placeFor, meant } from "./blocks.js";
 
   const m = ui.modal;
   const ROW = 20;
@@ -193,6 +193,7 @@
   /** A new file from a file inside an archive: where it goes, "beside", "folder" or "inside". */
   let where = $state("beside");
   let folder = $state("");
+  const saveClick = (e) => meant(e.detail) && decide(true);
   async function decide(save) {
     if (deciding) return;
     if (save && pr.archived && where === "folder" && !folder.trim()) return void (said = t("chess.save_folder_bad"));
@@ -211,7 +212,8 @@
       // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
       if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
       if (k === "Esc" || act === "quit") return decide(false), true;
-      if (k === "F2" || k === "Ctrl+s") return decide(true), true;
+      // Not by a key held since before it was shown.
+      if (k === "F2" || k === "Ctrl+s") return e?.repeat || decide(true), true;
       // Read only: nothing taken over, undone or saved from here.
       if (k === "Alt+Right" || k === "Alt+Left" || k === "Ctrl+z") return true;
     }
@@ -290,7 +292,7 @@
         {/each}
       {/if}
       {#if pr}
-        <button class="primary" onclick={() => decide(true)}>{t("preview.save")} <kbd>F2</kbd></button>
+        <button class="primary" onclick={saveClick}>{t("preview.save")} <kbd>F2</kbd></button>
         <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} <kbd>Esc</kbd></button>
       {:else}
         <button onclick={() => tryClose()}>{t("common.close")} <kbd>Esc</kbd></button>
@@ -368,7 +370,7 @@
           {#if w === "folder" && where === "folder"}<input type="text" bind:value={folder} aria-label={t("chess.save_ask_folder")} placeholder="~/" />{/if}
         {/each}
       {/if}
-      <button class="primary" onclick={() => decide(true)}>{t("preview.save")}</button>
+      <button class="primary" onclick={saveClick}>{t("preview.save")}</button>
       <button class="danger" onclick={() => decide(false)}>{t("preview.discard")}</button>
     </div>
   {:else if asking === "close"}

@@ -1432,6 +1432,7 @@ jobs:
           release: "14.5"
           usesh: true
           envs: TAG
+          mem: 12288 # two LTO links at once outgrow the default 6 GB (rustc was killed in the 3.0.0 release)
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
           # Three tries: the ports tree and the distfiles come from far away. About 15 minutes each.
           run: |
