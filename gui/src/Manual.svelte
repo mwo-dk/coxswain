@@ -78,7 +78,7 @@
   }
 
   // Left another way (F1 opens Features over it): the page is no longer sent to the model.
-  onDestroy(() => translating && invoke("manual_translate_stop"));
+  onDestroy(english);
 
   /** Close; a translation on its way stops. */
   function close() {
