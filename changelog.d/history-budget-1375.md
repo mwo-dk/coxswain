@@ -1,1 +1,0 @@
-| **A history git does not answer in time says so.** On a huge repository or a very busy machine, a history whose git walk gave nothing within its four seconds now shows "Took too long" instead of an empty list. | [Why do I not see all commits?](panels/git-history.md#why-do-i-not-see-all-commits) |
