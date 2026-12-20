@@ -90,8 +90,8 @@ case "$OS" in
     PKG_INSTALL="pkgin -y install" PKG_HINT="pkgin install"
     SERVICE=coxswain_index SERVICE_AT=/etc/rc.d/coxswain_index
     DESKTOP_PKGS="webkit-gtk41"
-    GOOD_PKGS="xdg-utils gst-plugins1-good nerd-fonts-Symbols"
-    OPTIONAL="tesseract poppler-utils libreoffice"
+    GOOD_PKGS="xdg-utils gst-plugins1-good"
+    OPTIONAL="nerd-fonts-Symbols tesseract poppler-utils libreoffice"
     installed() { pkg_info -q -e "$1" 2>/dev/null; }
     ;;
   OpenBSD)
@@ -99,8 +99,8 @@ case "$OS" in
     PKG_INSTALL="pkg_add" PKG_HINT="pkg_add"
     SERVICE=coxswain_index SERVICE_AT=/etc/rc.d/coxswain_index
     DESKTOP_PKGS="webkitgtk41"
-    GOOD_PKGS="xdg-utils gst-plugins-good symbolsonly-nerd-fonts"
-    OPTIONAL="tesseract poppler-utils libreoffice"
+    GOOD_PKGS="xdg-utils gst-plugins-good"
+    OPTIONAL="symbolsonly-nerd-fonts tesseract poppler-utils libreoffice"
     installed() { pkg_info -q -e "$1-*" 2>/dev/null; }
     ;;
   SunOS)
@@ -279,7 +279,7 @@ if [ "$TERMINAL_ONLY" = 0 ] && [ -n "$DESKTOP_PKGS" ]; then
   echo
   bold "The desktop app (experimental on $OS)"
   info "It draws its window with WebKitGTK. From packages it needs: $DESKTOP_PKGS"
-  info "and, recommended (opening files, video and sound, icons): $GOOD_PKGS"
+  info "and, recommended (opening files, video and sound): $GOOD_PKGS"
   # shellcheck disable=SC2086
   LACK=$(missing $DESKTOP_PKGS $GOOD_PKGS)
   if [ -n "$LACK" ]; then
@@ -314,6 +314,7 @@ fi
 if [ -n "$OPTIONAL" ]; then
   echo
   bold "Optional packages"
+  info "  ${OPTIONAL%% *}   the terminal app's file icons and git glyphs (else choose plain characters in Settings)"
   info "  tesseract       search the words in scans, screenshots and pictures"
   info "  poppler-utils   the same for scanned PDFs (pdftoppm makes pictures of their pages)"
   info "  libreoffice     search older Office files: .doc, .ppt, Visio and others"

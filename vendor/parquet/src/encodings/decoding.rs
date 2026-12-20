@@ -11,7 +11,6 @@ use std::{cmp, marker::PhantomData, mem};
 use super::rle::{MAX_RLE_DICTIONARY_BIT_WIDTH, RleDecoder};
 
 use crate::basic::*;
-use crate::compression::bounds::Held;
 use crate::data_type::private::ParquetValueType;
 use crate::data_type::*;
 pub use crate::encodings::decoding::alp_decoder::AlpDecoder;
@@ -342,9 +341,6 @@ pub struct DictDecoder<T: DataType> {
 
     // Number of values left in the data stream
     num_values: usize,
-
-    // coxswain: the memory of `dictionary`, counted
-    _held: Held,
 }
 
 impl<T: DataType> Default for DictDecoder<T> {
@@ -361,14 +357,12 @@ impl<T: DataType> DictDecoder<T> {
             has_dictionary: false,
             rle_decoder: None,
             num_values: 0,
-            _held: Held::default(),
         }
     }
 
     /// Decodes and sets values for dictionary using `decoder` decoder.
     pub fn set_dict(&mut self, mut decoder: Box<dyn Decoder<T>>) -> Result<()> {
         let num_values = decoder.values_left();
-        self._held = Held::values(num_values, std::mem::size_of::<T::T>())?;
         self.dictionary.resize(num_values, T::T::default());
         let _ = decoder.get(&mut self.dictionary)?;
         self.has_dictionary = true;
@@ -948,9 +942,6 @@ pub struct DeltaLengthByteArrayDecoder<T: DataType> {
     // Number of values left in this decoder stream
     num_values: usize,
 
-    // coxswain: the memory of `lengths`, counted
-    _held: Held,
-
     // Placeholder to allow `T` as generic parameter
     _phantom: PhantomData<T>,
 }
@@ -970,7 +961,6 @@ impl<T: DataType> DeltaLengthByteArrayDecoder<T> {
             data: None,
             offset: 0,
             num_values: 0,
-            _held: Held::default(),
             _phantom: PhantomData,
         }
     }
@@ -983,7 +973,6 @@ impl<T: DataType> Decoder<T> for DeltaLengthByteArrayDecoder<T> {
                 let mut len_decoder = DeltaBitPackDecoder::<Int32Type>::new();
                 len_decoder.set_data(data.clone(), num_values)?;
                 let num_lengths = len_decoder.values_left();
-                self._held = Held::values(num_lengths, 4)?;
                 self.lengths.resize(num_lengths, 0);
                 len_decoder.get(&mut self.lengths[..])?;
 
@@ -1084,9 +1073,6 @@ pub struct DeltaByteArrayDecoder<T: DataType> {
     // Number of values left
     num_values: usize,
 
-    // coxswain: the memory of `prefix_lengths`, counted
-    _held: Held,
-
     // Placeholder to allow `T` as generic parameter
     _phantom: PhantomData<T>,
 }
@@ -1106,7 +1092,6 @@ impl<T: DataType> DeltaByteArrayDecoder<T> {
             suffix_decoder: None,
             previous_value: Bytes::new(),
             num_values: 0,
-            _held: Held::default(),
             _phantom: PhantomData,
         }
     }
@@ -1119,7 +1104,6 @@ impl<T: DataType> Decoder<T> for DeltaByteArrayDecoder<T> {
                 let mut prefix_len_decoder = DeltaBitPackDecoder::<Int32Type>::new();
                 prefix_len_decoder.set_data(data.clone(), num_values)?;
                 let num_prefixes = prefix_len_decoder.values_left();
-                self._held = Held::values(num_prefixes, 4)?;
                 self.prefix_lengths.resize(num_prefixes, 0);
                 prefix_len_decoder.get(&mut self.prefix_lengths[..])?;
 

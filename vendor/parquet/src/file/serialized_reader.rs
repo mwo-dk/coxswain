@@ -8,7 +8,7 @@
 use crate::basic::{PageType, Type};
 use crate::bloom_filter::Sbbf;
 use crate::column::page::{Page, PageMetadata, PageReader};
-use crate::compression::{Codec, bounds, create_codec};
+use crate::compression::{Codec, create_codec};
 #[cfg(feature = "encryption")]
 use crate::encryption::decrypt::{CryptoContext, read_and_decrypt};
 use crate::errors::{ParquetError, Result};
@@ -442,17 +442,8 @@ pub(crate) fn decode_page(
             if offset > buffer.len() || offset > uncompressed_page_size {
                 return Err(general_err!("Invalid page header"));
             }
-            // coxswain: the size is the file's word: see `compression::bounds`.
-            if uncompressed_page_size > bounds::PAGE {
-                return Err(general_err!(
-                    "A page says it unpacks to {} MB: more than the {} MB read",
-                    uncompressed_page_size >> 20,
-                    bounds::PAGE >> 20
-                ));
-            }
             let decompressed_size = uncompressed_page_size - offset;
-            let mut decompressed =
-                Vec::with_capacity(bounds::reserve(uncompressed_page_size, buffer.len()));
+            let mut decompressed = Vec::with_capacity(uncompressed_page_size);
             decompressed.extend_from_slice(&buffer[..offset]);
             // decompressed size of zero corresponds to a page with no non-null values
             // see https://github.com/apache/parquet-format/blob/master/README.md#data-pages
@@ -469,8 +460,7 @@ pub(crate) fn decode_page(
                 ));
             }
 
-            let _held = bounds::Held::new(decompressed.capacity())?;
-            Bytes::from_owner(bounds::HeldPage { page: decompressed, _held })
+            Bytes::from(decompressed)
         }
         _ => buffer,
     };

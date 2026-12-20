@@ -18,6 +18,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Ask your files** a question in your own words, and get an answer with numbered sources, from a model on your machine.
 - **Archives, git history, branches and ZFS snapshots open like folders:** go in, look, copy out.
 - **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
+- **Icons that always show:** the desktop app carries its own symbol font, so file icons need no Nerd Font; the terminal app asks once whether you see them.
 - **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
 
 ## Highlights
@@ -43,7 +44,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Jujutsu and Mercurial too:** in a jj repository the line names the change and its bookmark, and **Ctrl+G** and **Alt+B** show jj's history and bookmarks, read-only apart from a fetch; in a Mercurial one the same through hg, with **Alt+S** to switch; Subversion and CVS working copies show their status, read from their own records, and **Alt+D** updates them. [Jujutsu](docs/panels/jujutsu.md) · [Mercurial](docs/panels/mercurial.md) · [Subversion](docs/panels/subversion.md) · [CVS](docs/panels/cvs.md)
 - **Folder sizes without asking,** instant in your home folder. [Folder sizes](docs/panels/folder-sizes.md)
 - **Finds duplicates** by content across folders and disks, and marks the extra copies by rule. [Duplicates](docs/files/duplicates.md)
-- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
+- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. In the desktop app the age chips take each theme's colours, or none. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
 - **Nothing leaves your machine** unless you ask for it. [Privacy](docs/reference/privacy.md)
 
 | | |
@@ -117,7 +118,7 @@ winget install mwo-dk.Coxswain.Terminal                                         
 | Linux, Flatpak | Not in it: the line above | Not on Flathub yet: build it with `flatpak-builder` ([Flatpak](docs/systems/flatpak.md)) |
 | Linux on ARM64 (Raspberry Pi OS 64-bit, Asahi, ARM servers) | The static `aarch64-unknown-linux-musl` binary, or `brew` as above | `_arm64.deb`, `.aarch64.rpm`, `_aarch64.AppImage` ([Linux on ARM](docs/systems/linux-arm.md)) |
 | Nix (Linux, macOS) | `nix run github:mwo-dk/coxswain`, or `nix profile install github:mwo-dk/coxswain` ([Nix](docs/systems/nix.md)) | `nix run github:mwo-dk/coxswain#coxswain-gui` (Linux) |
-| Android (Termux) | `pkg install coxswain` once it is in Termux's repository; until then `pkg install rust git && cargo install --locked coxswain` ([Termux](docs/systems/termux.md)) | Not on Android |
+| Android (Termux) | `pkg install coxswain` once it is in Termux's repository; until then `pkg upgrade && pkg install rust clang binutils git && cargo install --locked coxswain` ([Termux](docs/systems/termux.md)) | Not on Android |
 | ChromeOS | The Linux binary for its processor, in the Linux terminal | The `.deb` for its processor, in Linux ([ChromeOS](docs/systems/chromeos.md)) |
 | Any | `cargo install --locked coxswain` | `./install/install.sh` (or `install\install.ps1`) from a clone |
 | macOS | `brew install mwo-dk/coxswain/coxswain` | `brew install --cask mwo-dk/coxswain/coxswain-gui`, or the `.dmg` |
@@ -130,8 +131,8 @@ Downloads are on the [releases page](https://github.com/mwo-dk/coxswain/releases
 *More info* and *Run anyway*. Why macOS may ask about your folders again after an update: [macOS](docs/systems/macos.md#why-a-new-version-may-ask-again).
 Both apps check for a newer release when they start, then once a day while open, and give the exact update command
 ([Update checks](docs/reference/updates.md)). Every way to install and update, and building
-from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
-[Nerd Font](https://www.nerdfonts.com/); without one set `glyphs = "ascii"`
+from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs want a
+[Nerd Font](https://www.nerdfonts.com/) as the terminal's font; without one set `glyphs = "ascii"`
 ([Glyphs and fonts](docs/customise/glyphs-and-fonts.md)).
 
 ## First steps

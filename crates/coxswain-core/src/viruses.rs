@@ -716,7 +716,7 @@ fn quarantine(f: &Finding, was: Ident, dir: &Path) -> Result<PathBuf, String> {
         // ponytail: by path, checked again just before: Windows has no rename relative to an
         // open folder in the standard library; the window is the instant between the two.
         same(f, was)?;
-        std::fs::rename(&f.path, &to).map_err(err)?;
+        crate::fs::rename_new(&f.path, &to).map_err(err)?;
     }
     use std::io::Write;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("quarantine.log"));
@@ -727,7 +727,7 @@ fn quarantine(f: &Finding, was: Ident, dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// The quarantine's moves on Unix, relative to the folders' own handles (opened without
-/// following a link), so the name checked is the name moved: `renameat`, `unlinkat`, and the
+/// following a link), so the name checked is the name moved: `rename_new`, `unlinkat`, and the
 /// file opened with `O_NOFOLLOW` from its folder. A file that is not the one found is an
 /// `InvalidData` error.
 #[cfg(unix)]
@@ -795,18 +795,17 @@ mod at {
     }
 
     fn moved(file: &File, src: &OwnedFd, name: &CString, dst: &OwnedFd, new: &CString, was: Ident, to: &Path) -> io::Result<()> {
-        // SAFETY: open folders and valid C strings.
-        let r = unsafe { libc::renameat(src.as_raw_fd(), name.as_ptr(), dst.as_raw_fd(), new.as_ptr()) };
-        if r == 0 {
+        use crate::pinned::dir::rename_new;
+        let r = rename_new(src.as_raw_fd(), name, dst.as_raw_fd(), new);
+        let Err(e) = r else {
             // What was moved is the file found (a rename changes only its inode's time); else
             // it goes back where it was.
             if !open(dst, new).and_then(|m| m.metadata()).is_ok_and(|m| Ident::from(&m).same_inode(&was)) {
-                unsafe { libc::renameat(dst.as_raw_fd(), new.as_ptr(), src.as_raw_fd(), name.as_ptr()) };
+                let _ = rename_new(dst.as_raw_fd(), new, src.as_raw_fd(), name);
                 return Err(ErrorKind::InvalidData.into());
             }
             return Ok(());
-        }
-        let e = Error::last_os_error();
+        };
         if e.raw_os_error() != Some(libc::EXDEV) {
             return Err(e);
         }

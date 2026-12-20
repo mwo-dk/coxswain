@@ -231,3 +231,44 @@ test("the columns view's other folders are watched with the tab's, and only thos
   tab.columns = ["/", "/p"];
   assert.ok(!watchList([tab], git, []).includes("/p/a/new"));
 });
+
+test("applyTheme: the icon fonts in order, the user's own first and the one the app carries last", async () => {
+  const { applyTheme } = await pick("applyTheme");
+  const set = new Map();
+  const root = { dataset: {}, toggleAttribute() {}, style: { setProperty: (k, v) => set.set(k, v), removeProperty() {} } };
+  globalThis.document = { documentElement: root };
+  try {
+    applyTheme({}, { icon_font: "'Hack Nerd Font', monospace" });
+    assert.equal(set.get("--icon-font"), `'Hack Nerd Font', monospace, "Coxswain Nerd Symbols"`);
+    applyTheme({}, { icon_font: "" });
+    assert.equal(set.get("--icon-font"), '"Coxswain Nerd Symbols"');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("ageStyle: the accent fading with age, letters readable on every chip, a theme's own colours win", async () => {
+  const { ageStyle, contrast } = await pick("H", "D", "rgb", "lin", "lum", "contrast", "mix", "isHex", "ageStyle");
+  const now = Date.now() / 1000;
+  const bgOf = (css) => css.match(/background:(#[0-9a-f]{6})/)[1];
+  const fgOf = (css) => css.match(/color:(#[0-9a-f]{6})/)[1];
+  const nord = { panel: { fg: "#d8dee9", bg: "#2e3440" }, accent: { fg: "#2e3440", bg: "#88c0d0" } };
+  assert.equal(bgOf(ageStyle(now - 60, nord)), "#88c0d0", "new is the accent");
+  assert.notEqual(bgOf(ageStyle(now - 400 * 86400, nord)), "#88c0d0", "old has faded");
+  assert.equal(ageStyle(0, nord), "");
+  assert.equal(ageStyle(now, {}), "");
+  // An accent that is the panel's own colour (the file managers' blue) gives its text colour.
+  const nc = { panel: { fg: "#55ffff", bg: "#0000aa" }, accent: { fg: "#ffff55", bg: "#0000aa" } };
+  assert.equal(bgOf(ageStyle(now - 60, nc)), "#ffff55");
+  // The theme's own colours.
+  const own = { ...nord, age_new: { bg: "#ff0000" }, age_old: { bg: "#0000ff" } };
+  assert.equal(bgOf(ageStyle(now - 60, own)), "#ff0000");
+  assert.equal(bgOf(ageStyle(now - 4000 * 86400, own)), "#0000ff");
+  // Black or white letters: at least 4.5 : 1 on whatever colour the chip has.
+  for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51)
+    for (const days of [0.01, 1, 20, 400]) {
+      const hex = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+      const css = ageStyle(now - days * 86400, { panel: { bg: "#202020" }, accent: { bg: hex } });
+      assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
+    }
+});

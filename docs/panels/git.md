@@ -372,9 +372,9 @@ build output from sources.
 
 #### I see boxes or question marks instead of glyphs.
 
-The font has no Nerd Font glyphs. In the terminal, use a Nerd Font as the terminal's font. In
-the desktop app, install one of the fonts listed in `[gui] icon_font` (for example *Symbols
-Nerd Font Mono*), or set *Settings → Looks → Icons and git glyphs* to *Plain characters
+The font has no Nerd Font glyphs. In the terminal, use a Nerd Font as the terminal's font. The desktop
+app draws them with a symbol font of its own after the fonts listed in `[gui] icon_font`, so
+this is the terminal's font; or set *Settings → Looks → Icons and git glyphs* to *Plain characters
 (ASCII)*. The config key is `glyphs = "ascii"`, for both apps.
 
 #### I committed in a terminal and the git line did not change.

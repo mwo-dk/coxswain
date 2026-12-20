@@ -19,27 +19,6 @@ use crate::schema::types::{ColumnPath, SchemaDescPtr, SchemaDescriptor, Type, Ty
 /// Default batch size for a reader
 const DEFAULT_BATCH_SIZE: usize = 1024;
 
-thread_local! {
-    /// coxswain: the bytes the row being read takes so far.
-    static ROW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// coxswain: counts a field of the row being read, its name `name` bytes long. A few bytes of a
-/// page can say one row is a list of two billion values, or of one long text again and again.
-fn weigh(name: usize, field: &Field) -> Result<()> {
-    let text = match field {
-        Field::Str(s) => s.len(),
-        Field::Bytes(b) => b.len(),
-        _ => 0,
-    };
-    let taken = ROW.get() + name + text + std::mem::size_of::<(String, Field)>();
-    ROW.set(taken);
-    if taken > crate::compression::bounds::PAGE {
-        return Err(general_err!("A row takes more than {} bytes", crate::compression::bounds::PAGE));
-    }
-    Ok(())
-}
-
 /// Tree builder for `Reader` enum.
 /// Serves as a container of options for building a reader tree and a builder, and
 /// accessing a records iterator [`RowIter`].
@@ -427,11 +406,8 @@ impl Reader {
         match *self {
             Reader::GroupReader(_, _, ref mut readers) => {
                 let mut fields = Vec::new();
-                ROW.set(0);
                 for reader in readers {
-                    let field = reader.read_field()?;
-                    weigh(reader.field_name().len(), &field)?;
-                    fields.push((String::from(reader.field_name()), field));
+                    fields.push((String::from(reader.field_name()), reader.read_field()?));
                 }
                 Ok(Row::new(fields))
             }
@@ -468,12 +444,9 @@ impl Reader {
                     if reader.repetition() != Repetition::OPTIONAL
                         || reader.current_def_level() > def_level
                     {
-                        let field = reader.read_field()?;
-                        weigh(reader.field_name().len(), &field)?;
-                        fields.push((String::from(reader.field_name()), field));
+                        fields.push((String::from(reader.field_name()), reader.read_field()?));
                     } else {
                         reader.advance_columns()?;
-                        weigh(reader.field_name().len(), &Field::Null)?;
                         fields.push((String::from(reader.field_name()), Field::Null));
                     }
                 }
@@ -487,9 +460,7 @@ impl Reader {
                 let mut elements = Vec::new();
                 loop {
                     if reader.current_def_level() > def_level {
-                        let element = reader.read_field()?;
-                        weigh(0, &element)?;
-                        elements.push(element);
+                        elements.push(reader.read_field()?);
                     } else {
                         reader.advance_columns()?;
                         // If the current definition level is equal to the definition
@@ -515,10 +486,7 @@ impl Reader {
                 let mut pairs = Vec::new();
                 loop {
                     if keys.current_def_level() > def_level {
-                        let pair = (keys.read_field()?, values.read_field()?);
-                        weigh(0, &pair.0)?;
-                        weigh(0, &pair.1)?;
-                        pairs.push(pair);
+                        pairs.push((keys.read_field()?, values.read_field()?));
                     } else {
                         keys.advance_columns()?;
                         values.advance_columns()?;
