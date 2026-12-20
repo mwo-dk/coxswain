@@ -21,6 +21,7 @@
 //! | `files` | file 0 whole as bytes, a picture and media, which the apps read themselves |
 //! | `text-forever`, `text-stuck` | text for Find and Ask that never ends: an empty one with a cursor one on each time, or the same cursor |
 //! | `nag`, `pick`, `bidi`, `big-tiles` | a proposal on every tick; a file asked for; direction characters; tiles past what is kept |
+//! | `big-pages`, `control-pages` | pages of 24 text headers of 1 MiB each: letters, or control characters |
 //! | `wide-lines`, `links`, `bad-link` | 1 MiB lines fetched again and by other kinds; links to encode; a link with a direction character |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
 //!
@@ -130,6 +131,10 @@ impl Plugin for Sample {
             }
             "pager" => {
                 v.block(1, 0, Block::Pager(PagerBlock { pages: exact(3), current: 0 }));
+            }
+            // A thousand pages of 24 headers of 1 MiB each, plain or of control characters.
+            "big-pages" | "control-pages" => {
+                v.block(1, 0, Block::Pager(PagerBlock { pages: exact(1000), current: 0 }));
             }
             "grid" => {
                 let root = v.block(1, 0, split(true));
@@ -306,6 +311,13 @@ impl Plugin for Sample {
                 v.child(root, "", 20 + n as u32, 0, note(&format!("page {}", n + 1)));
                 v.child(root, "", 30 + n as u32, 0, text(exact(1), ""));
                 chunk(Got::Page(v.finish()))
+            }
+            ("big-pages" | "control-pages", Want::Page(_)) => {
+                let c = if self.what == "big-pages" { "h" } else { "\u{1}" };
+                let place = |id, block| Placed { id, revision: 0, block };
+                let mut blocks = vec![place(10, Block::Tabs(TabsBlock { labels: vec![String::new(); 24], children: (1..=24).collect(), shown: 0 }))];
+                blocks.extend((1..=24).map(|i| place(10 + i, Block::Text(TextBlock { lines: exact(0), language: String::new(), wrap: false, header: Some(c.repeat(1 << 20)) }))));
+                chunk(Got::Page(View { title: String::new(), blocks, focus: None, busy: false, ask: None, status: String::new(), state: vec![] }))
             }
             ("pager", Want::Lines(_)) => chunk(Got::Lines(vec![plain("a line of a page")])),
             ("big-tiles", Want::Tile(_)) => {
