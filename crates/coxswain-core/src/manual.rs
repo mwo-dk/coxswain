@@ -579,7 +579,11 @@ fn by_section(
             if !go {
                 return Ok(None);
             }
-            let out = unfenced(&out, &piece);
+            let mut out = unfenced(&out, &piece);
+            // A heading alone, which the model dropped: the English one.
+            if out.trim().is_empty() && piece.trim().lines().count() == 1 {
+                out = piece.clone();
+            }
             // Cut off where the model must stop (`chat::ANSWER`), or nothing: not a translation.
             if out.trim().is_empty() || out.ends_with(" …") {
                 return Err(crate::t!("manual.translate_cut"));
@@ -746,6 +750,15 @@ mod tests {
         let want = ["Top.\n\n", "En uden overskrift.\n\n", "## B1\n\nTo\n\n## B2\n\nmere.\n\n", "```sh\nx\n```\n", "## C\n\nTre.\n"];
         assert_eq!(done.unwrap().unwrap(), want);
         assert_eq!(now, want, "what was shown last is the whole of it");
+    }
+
+    /// A heading with another right under it is a section of one line: a model that drops it
+    /// answers nothing. Its English stays; the page does not fail for it.
+    #[test]
+    fn a_heading_alone_that_the_model_drops_stays_in_english() {
+        let page = ["## A\n\n", "### B\n\nOne.\n"];
+        let done = by_section(&page, |p, word| words(if p.starts_with("## A") { "\n" } else { "### B\n\nEn." }, word), |_, _| true);
+        assert_eq!(done.unwrap().unwrap(), ["## A\n\n", "### B\n\nEn.\n"]);
     }
 
     /// The work counted: a word redraws its section, never the page, and a section is drawn some

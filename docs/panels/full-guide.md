@@ -86,6 +86,8 @@ by the English page's text and the model: the next time it shows at once, and a 
 version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
 A translation stopped half-way, or one the model cut short or left empty, is not kept: the page
 shows in English again with *The translation came back cut short or empty, so it was not kept.*
+Only a heading with nothing under it that the model left out does not stop it: that one stays in
+English.
 Each section of a translated page keeps the English one's anchor, so a search hit and a link to a
 part of the page land there, while the translation comes and after it, also when the model left a
 heading out or made two of one. The section you are reading stays on the screen while those above

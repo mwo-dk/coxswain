@@ -6,11 +6,12 @@
 export const draw = (before, texts, render) =>
   Promise.all(texts.map(async (text, i) => (before[i]?.text === text ? before[i] : { text, html: await render(text) })));
 
-/** The section at the top of `article` (its children), and how far into it that is. */
+/** The section at the top of `article` (its children), and how far into it that is. Scrolling
+ *  goes by whole pixels, so a section jumped to can begin a fraction of one below the top. */
 export function place(article) {
   const top = article.getBoundingClientRect().top;
   const tops = [...article.children].map((s) => s.getBoundingClientRect().top);
-  const i = Math.max(0, tops.filter((y) => y <= top).length - 1);
+  const i = Math.max(0, tops.filter((y) => y < top + 1).length - 1);
   return { i, into: top - tops[i] };
 }
 

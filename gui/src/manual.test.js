@@ -52,6 +52,16 @@ test("the place on the page is kept by section", () => {
   keep(article([]), at);
 });
 
+test("a jump that stops a fraction of a pixel short is still at its section", () => {
+  const a = article([100.4, 200, 300]);
+  a.scrollTop = 100;
+  const at = place(a);
+  assert.equal(at.i, 1);
+  a.heights = [50, 200, 300];
+  keep(a, at);
+  assert.ok(Math.abs(a.scrollTop - 50) < 1, `${a.scrollTop}`);
+});
+
 test("an anchor is found in the English sections, whatever the translation kept", () => {
   const s = [{ anchor: "", text: "id" }, { anchor: "limits", text: '## Limits\n- <a id="cpio"></a>cpio' }, { anchor: "cpio-more", text: "#" }];
   assert.equal(sectionOf(s, "limits"), 1);
