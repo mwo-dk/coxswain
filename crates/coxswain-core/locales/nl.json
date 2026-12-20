@@ -879,6 +879,7 @@
  "disk.image.what": "De container-image voor {tool}-voorvertoningen, in {runtime}.",
  "disk.image.former": "Een eerdere standaardimage voor {tool}-voorbeelden, die Coxswain niet meer gebruikt.",
  "disk.image.older": "Een oudere versie van de containerimage voor {tool}-voorvertoningen, die Coxswain niet meer gebruikt.",
+ "disk.image.older_kept": "Niet verwijderd: een andere naam van jou wijst naar deze kopie.",
  "disk.image.former_cost": "kost niets: geen voorbeeld heeft hem nog nodig",
  "disk.index.cost": "vanzelf opnieuw gebouwd; Zoeken op naam wacht een paar minuten",
  "disk.index.what": "De naamindex, opgeslagen zodat Zoeken meteen elke naam heeft als de zoekhulp start.",

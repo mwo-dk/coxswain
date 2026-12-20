@@ -879,6 +879,7 @@
  "disk.image.what": "Konteineritõmmis {tool} eelvaadete jaoks, keskkonnas {runtime}.",
  "disk.image.former": "Varasem vaikimisi tõmmis {tool} eelvaadete jaoks, mida Coxswain enam ei kasuta.",
  "disk.image.older": "Konteineri tõmmise vanem versioon {tool} eelvaadete jaoks, mida Coxswain enam ei kasuta.",
+ "disk.image.older_kept": "Ei eemaldatud: sinu antud teine nimi viitab sellele koopiale.",
  "disk.image.former_cost": "ei maksa midagi: ükski eelvaade seda enam ei vaja",
  "disk.index.cost": "koostatakse ise uuesti; Otsi nime järgi ootab mõne minuti",
  "disk.index.what": "Nimeindeks, salvestatud, et Otsi saaks kõik nimed kohe, kui abiline käivitub.",

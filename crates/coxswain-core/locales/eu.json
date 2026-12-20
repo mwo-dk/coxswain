@@ -879,6 +879,7 @@
  "disk.image.what": "{tool} aurrebistetarako edukiontzi-irudia, {runtime}-(e)n.",
  "disk.image.former": "{tool} aurrebistetarako lehengo irudi lehenetsia, Coxswain-ek jada erabiltzen ez duena.",
  "disk.image.older": "{tool} aurrebistetarako edukiontzi-irudiaren bertsio zaharrago bat, Coxswain-ek jada erabiltzen ez duena.",
+ "disk.image.older_kept": "Ez da kendu: zure beste izen batek kopia honetara darama.",
  "disk.image.former_cost": "ez du ezer kostatzen: ez du aurrebista batek ere behar",
  "disk.index.cost": "berez eraikitzen da berriro; izenez Bilatu-k minutu batzuk itxaroten ditu",
  "disk.index.what": "Izen-indizea, gordea Bilatu-k izen guztiak berehala izan ditzan laguntzailea abiatzen denean.",

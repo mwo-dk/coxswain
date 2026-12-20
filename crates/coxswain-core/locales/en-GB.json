@@ -849,6 +849,7 @@
  "disk.image.what": "The container image for {tool} previews, in {runtime}.",
  "disk.image.former": "A former default image for {tool} previews, which Coxswain no longer uses.",
  "disk.image.older": "An older build of the {tool} preview image, which Coxswain no longer uses.",
+ "disk.image.older_kept": "Not removed: another name of yours points at this copy.",
  "disk.image.former_cost": "costs nothing: no preview needs it any more",
  "disk.index.cost": "built again on its own; Find by name waits a few minutes",
  "disk.index.what": "The name index, saved so Find has every name at once when the helper starts.",

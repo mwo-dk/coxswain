@@ -879,6 +879,7 @@
  "disk.image.what": "Das Container-Image für {tool}-Vorschauen, in {runtime}.",
  "disk.image.former": "Ein früheres Standard-Image für {tool}-Vorschauen, das Coxswain nicht mehr verwendet.",
  "disk.image.older": "Ein älterer Stand des Container-Images für {tool}-Vorschauen, den Coxswain nicht mehr verwendet.",
+ "disk.image.older_kept": "Nicht entfernt: ein anderer Name von dir verweist auf diese Kopie.",
  "disk.image.former_cost": "kostet nichts: keine Vorschau braucht es mehr",
  "disk.index.cost": "wird von selbst neu erstellt; Suchen nach Namen wartet einige Minuten",
  "disk.index.what": "Der Namensindex, gespeichert, damit Suchen jeden Namen sofort hat, wenn der Suchhelfer startet.",

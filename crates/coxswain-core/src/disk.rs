@@ -280,11 +280,12 @@ fn image_items(cfg: &PreviewConfig) -> Vec<Item> {
 }
 
 /// `older` is `images::superseded`: (an older pin of a default, the default now). Its copy is
-/// listed, as an older build, unless it is the very copy the default is (only the digest moved).
+/// listed, as an older build, only when it would go (`images::leaves`): not the very copy the
+/// default is (only the digest moved), and no name of the user's own points at it.
 fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path, older: &[(String, String)]) -> Vec<Item> {
     let mut seen = std::collections::HashSet::new();
     let former = crate::images::FORMER.iter().map(|(image, tool)| (tool.to_string(), image.to_string(), true));
-    let older = older.iter().filter(|(old, new)| crate::images::id(rt, old) != crate::images::id(rt, new)).map(|(old, new)| {
+    let older = older.iter().filter(|(old, new)| crate::images::leaves(rt, old, new)).map(|(old, new)| {
         let tool = cfg.images.iter().find(|(_, i)| *i == new).map(|(k, _)| k.clone()).unwrap_or_default();
         (tool, old.clone(), true)
     });
@@ -466,8 +467,12 @@ pub fn clear(item: &Item, cfg: &Config, helper: &Client) -> Result<u64, String> 
             let image = item.id.trim_start_matches("image:");
             let (_, rt) = crate::tools::container_runtime(&cfg.preview)
                 .ok_or_else(crate::tools::no_runtime)?;
-            // Only what no other image shares is freed.
-            return Ok(crate::images::remove_freeing(&rt, image)?.unwrap_or(item.bytes));
+            // An older pin of a default goes as the automatic path takes it (a name of the
+            // user's own keeps the copy); the rest by their exact names. Only what no other
+            // image shares is freed.
+            let older = crate::images::superseded(&cfg.preview, &crate::state::AppState::load()).iter().any(|(old, _)| old == image);
+            let freed = if older { crate::images::clear_older(&rt, image)? } else { crate::images::remove_freeing(&rt, image)? };
+            return Ok(freed.unwrap_or(item.bytes));
         }
     }
     Ok(item.bytes.saturating_sub(size(&item.paths)))
@@ -1006,7 +1011,7 @@ mod tests {
     /// A cleared image is named without its digest: the size freed is what must show.
     #[test]
     fn a_cleared_image_is_named_short() {
-        let said = cleared("docker.io/texlive/texlive:latest@sha256:e8148b126545105c4aeeaa212f8a7bd02d05b500351372881055e1e59ae67d33", 1 << 30);
+        let said = cleared("docker.io/texlive/texlive:latest@sha256:24face11dc1c64a6e650356a90ea8624d28ebabd83c2d5d7e4f611816d204b68", 1 << 30);
         assert!(said.starts_with("docker.io/texlive/texlive:latest ") && !said.contains("sha256"), "{said}");
         assert!(cleared("search.db", 1).starts_with("search.db "));
     }
@@ -1036,29 +1041,79 @@ mod tests {
     }
 
     /// An older pin of a default, pulled and never run, is listed with its size as an older
-    /// build; one that is the very copy of today's pin is not.
+    /// build, only when it would go: not when it is the very copy of today's pin (same id), and
+    /// not when a name of the user's own points at it. A kept copy is never removed, even by a
+    /// clear that was offered before the user named it.
     #[cfg(unix)]
     #[test]
-    fn an_older_pin_is_listed_as_an_older_build() {
+    fn an_older_pin_is_listed_and_cleared_only_when_it_would_go() {
         use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-disk-older-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let cfg = PreviewConfig::default();
         let new = cfg.images["calibre"].clone();
         let old = crate::images::EARLIER.iter().find(|(_, k)| *k == "calibre").unwrap().0.to_string();
+        let own = old.split('@').next().unwrap().to_string(); // docker.io/linuxserver/calibre:9.16.0
+        let mine = "docker.io/linuxserver/calibre:latest";
         let rt = d.join("podman");
-        // `image inspect --format F image`: the id is the image's own name, the size 3600 for the old one.
-        std::fs::write(&rt, format!("#!/bin/sh\ngrep -qxF \"$5\" {0}/has || exit 1\ncase \"$4\" in '{{{{.Id}}}}') echo \"$(cat {0}/id_$5 2>/dev/null || echo \"$5\")\";; *) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac\n", d.display(), old)).unwrap();
+        // `image inspect --format F image` and `image rm name`: what each image says is in the
+        // files `id_<n>`, `tags_<n>` of the test's folder; `has` lists the names the runtime knows.
+        std::fs::write(&rt, format!("#!/bin/sh\nf=$(echo \"$5\" | tr '/:@' '___')\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in\n*Id*) cat {0}/id_$f 2>/dev/null || echo \"$5\";;\n*RepoTags*) cat {0}/tags_$f;;\n*) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), old)).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(d.join("has"), format!("{new}\n{old}\n")).unwrap();
+        let slug = |i: &str| i.replace(['/', ':', '@'], "_");
+        let setup = |tags: &str, id_old: Option<&str>| {
+            std::fs::write(d.join("has"), format!("{new}\n{old}\n")).unwrap();
+            std::fs::write(d.join(format!("tags_{}", slug(&old))), tags).unwrap();
+            let _ = std::fs::remove_file(d.join(format!("id_{}", slug(&old))));
+            let _ = std::fs::remove_file(d.join("rm.log"));
+            if let Some(i) = id_old {
+                std::fs::write(d.join(format!("id_{}", slug(&old))), i).unwrap();
+                std::fs::write(d.join(format!("id_{}", slug(&new))), i).unwrap();
+            }
+        };
         let older = vec![(old.clone(), new.clone())];
-        let items = images_in(&cfg, "podman", &rt, &older);
-        let row = items.iter().find(|i| i.name == old).expect("the older pin is listed");
-        assert_eq!((row.bytes, &row.what, row.clear), (3600, &t!("disk.image.older", "tool" => "calibre"), true));
-        assert_eq!(row.id, format!("image:{old}"));
-        // Not there: no row.
+        let listed = |rt: &std::path::Path| images_in(&cfg, "podman", rt, &older).into_iter().find(|i| i.name == old);
+
+        // No names left, or only Coxswain's own name of it: listed, with its size.
+        for tags in ["[]".to_string(), format!("[\"{own}\"]")] {
+            setup(&tags, None);
+            let row = listed(&rt).expect("the older pin is listed");
+            assert_eq!((row.bytes, &row.what, row.clear), (3600, &t!("disk.image.older", "tool" => "calibre"), true));
+            assert_eq!(row.id, format!("image:{old}"));
+        }
+        // A name of the user's own (alone, or beside Coxswain's): not listed.
+        for tags in [format!("[\"{mine}\"]"), format!("[\"{own}\",\"{mine}\"]")] {
+            setup(&tags, None);
+            assert!(listed(&rt).is_none(), "{tags}");
+        }
+        // The very copy of today's pin (only the digest moved): not listed.
+        setup("[]", Some("sha256:same"));
+        assert!(listed(&rt).is_none());
+        // Different ids: listed again. Not there: no row.
+        setup("[]", None);
+        std::fs::write(d.join(format!("id_{}", slug(&new))), "sha256:new").unwrap();
+        assert!(listed(&rt).is_some());
         std::fs::write(d.join("has"), format!("{new}\n")).unwrap();
-        assert!(images_in(&cfg, "podman", &rt, &older).iter().all(|i| i.name != old));
+        assert!(listed(&rt).is_none());
+
+        // A kept copy is forgotten, and no round pulls the new pin for it again.
+        setup(&format!("[\"{own}\",\"{mine}\"]"), None);
+        let pulled = std::cell::Cell::new(false);
+        let done = crate::images::move_pins(&rt, &older, |_| { pulled.set(true); Ok(()) });
+        assert!((!pulled.get(), done) == (true, vec![old.clone()]));
+
+        // Clearing goes as the automatic path does: a copy with Coxswain's name only goes by
+        // that name, with no name by its id, and one the user named is kept and said so.
+        setup(&format!("[\"{own}\"]"), None);
+        crate::images::clear_older(&rt, &old).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("rm.log")).unwrap().trim(), own);
+        setup("[]", None);
+        crate::images::clear_older(&rt, &old).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("rm.log")).unwrap().trim(), old);
+        setup(&format!("[\"{own}\",\"{mine}\"]"), None);
+        assert_eq!(crate::images::clear_older(&rt, &old), Err(t!("disk.image.older_kept")));
+        assert!(!d.join("rm.log").exists(), "nothing removed");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

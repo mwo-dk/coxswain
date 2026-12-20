@@ -907,6 +907,7 @@
  "disk.image.what": "La imagen del contenedor para las vistas previas de {tool}, en {runtime}.",
  "disk.image.former": "Una imagen que antes era la predeterminada para las vistas previas de {tool} y que Coxswain ya no usa.",
  "disk.image.older": "Una versión anterior de la imagen de contenedor para las vistas previas de {tool}, que Coxswain ya no usa.",
+ "disk.image.older_kept": "No se quitó: otro nombre tuyo apunta a esta copia.",
  "disk.image.former_cost": "no cuesta nada: ninguna vista previa la necesita",
  "disk.index.cost": "se vuelve a armar solo; Buscar por nombre espera unos minutos",
  "disk.index.what": "El índice de nombres, guardado para que Buscar tenga todos los nombres de una vez cuando arranca el asistente de búsqueda.",

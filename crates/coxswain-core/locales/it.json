@@ -907,6 +907,7 @@
  "disk.image.what": "L’immagine del container per le anteprime {tool}, in {runtime}.",
  "disk.image.former": "Un’immagine che era quella predefinita per le anteprime {tool} e che Coxswain non usa più.",
  "disk.image.older": "Una versione precedente dell’immagine del container per le anteprime {tool}, che Coxswain non usa più.",
+ "disk.image.older_kept": "Non rimossa: un altro tuo nome punta a questa copia.",
  "disk.image.former_cost": "non costa nulla: nessuna anteprima ne ha più bisogno",
  "disk.index.cost": "ricostruito da solo; Trova per nome aspetta qualche minuto",
  "disk.index.what": "L’indice dei nomi, salvato perché Trova abbia subito ogni nome quando l’assistente di ricerca si avvia.",

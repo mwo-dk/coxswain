@@ -879,6 +879,7 @@
  "disk.image.what": "Konttikuva {tool}-esikatseluja varten, ympäristössä {runtime}.",
  "disk.image.former": "Aiempi oletuskonttikuva {tool}-esikatseluille, jota Coxswain ei enää käytä.",
  "disk.image.older": "Vanhempi versio {tool}-esikatseluiden konttikuvasta, jota Coxswain ei enää käytä.",
+ "disk.image.older_kept": "Ei poistettu: toinen sinun antamasi nimi viittaa tähän kopioon.",
  "disk.image.former_cost": "ei maksa mitään: mikään esikatselu ei enää tarvitse sitä",
  "disk.index.cost": "rakennetaan uudelleen itsestään; Etsi nimellä odottaa muutaman minuutin",
  "disk.index.what": "Nimi-indeksi, tallennettu, jotta Etsi saa kaikki nimet heti, kun apuri käynnistyy.",

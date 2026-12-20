@@ -25,6 +25,9 @@ HOLDS_PINS = re.compile(r"crates/coxswain-core/src/.+\.rs|packaging/images/[^/]+
 # Pages that name pins, whole or cut short (`@sha256:2b93…`); not the changelog, which keeps old ones.
 DOCS = re.compile(r"(?!docs/changelog\.md$)docs/.+\.md|README\.md")
 PINNED = re.compile(r"\b((?:[a-z0-9.-]+\.[a-z]{2,}/)?[a-z0-9._/-]+):([\w.-]+)@(sha256:[0-9a-f]{64})")
+# `images::EARLIER` lists the pins that were defaults once, so Disk use can find their copies:
+# they are old on purpose, and are never moved.
+EARLIER = re.compile(r"pub const EARLIER:.*?\n\];\n", re.S)
 ACCEPT = ", ".join(
     [
         "application/vnd.oci.image.index.v1+json",
@@ -98,10 +101,16 @@ def pins(ref):
     return found
 
 
+def outside_earlier(text, change):
+    """`change` applied to `text` except the `images::EARLIER` list."""
+    m = EARLIER.search(text)
+    return change(text) if not m else change(text[: m.start()]) + m[0] + change(text[m.end() :])
+
+
 def main():
     check = "--check" in sys.argv
     texts = {f: open(f, encoding="utf-8").read() for f in files(docs=True)}
-    found = sorted({m.groups() for f, t in texts.items() if not DOCS.fullmatch(f) for m in PINNED.finditer(t)})
+    found = sorted({m.groups() for f, t in texts.items() if not DOCS.fullmatch(f) for m in PINNED.finditer(EARLIER.sub("", t))})
     changed, failed = [], []
     for name, tag, old in found:
         try:
@@ -111,11 +120,15 @@ def main():
             continue
         if new and new != old:
             changed.append((name, tag, old, new))
-            for f in texts:
-                texts[f] = texts[f].replace(f"{name}:{tag}@{old}", f"{name}:{tag}@{new}")
+            short = re.compile(re.escape(f"{name}:{tag}@sha256:") + r"([0-9a-f]{4,63})…")
+
+            def move(t):
+                t = t.replace(f"{name}:{tag}@{old}", f"{name}:{tag}@{new}")
                 # A pin the docs cut short keeps its length.
-                short = re.compile(re.escape(f"{name}:{tag}@sha256:") + r"([0-9a-f]{4,63})…")
-                texts[f] = short.sub(lambda m: f"{name}:{tag}@{new[:7 + len(m[1])]}…" if old[7:].startswith(m[1]) else m[0], texts[f])
+                return short.sub(lambda m: f"{name}:{tag}@{new[:7 + len(m[1])]}…" if old[7:].startswith(m[1]) else m[0], t)
+
+            for f in texts:
+                texts[f] = outside_earlier(texts[f], move)
     if not check:
         for f, t in texts.items():
             if t != open(f, encoding="utf-8").read():
@@ -124,6 +137,10 @@ def main():
         print("| Image | Old digest | New digest |\n|---|---|---|")
         for name, tag, old, new in changed:
             print(f"| `{name}:{tag}` | `{old[:19]}…` | `{new[:19]}…` |")
+        print(
+            "\nA moved pin that a release shipped as a default: add its old pin to `EARLIER` in "
+            "`crates/coxswain-core/src/images.rs`, so Disk use lists the copy it leaves on disk."
+        )
     for f in failed:
         print(f"::warning title=Digest not read::{f}", file=sys.stderr)
     # Every image failing is the network, not the images: say so with a failure.
