@@ -850,6 +850,8 @@
  "disk.image.cost": "次にプレビューで必要になったときにダウンロードし直します (設定 → プレビュー → プル)",
  "disk.image.what": "{tool} プレビュー用のコンテナーイメージ ({runtime})。",
  "disk.image.former": "以前 {tool} プレビューの既定だったイメージで、Coxswain はもう使いません。",
+ "disk.image.older": "{tool} プレビュー用コンテナイメージの古いビルドです。Coxswain はもう使っていません。",
+ "disk.image.older_kept": "削除しませんでした: あなたが付けた別の名前がこのコピーを指しています。",
  "disk.image.former_cost": "何も失いません: もうどのプレビューも使いません",
  "disk.index.cost": "自動で作り直します。名前でのファイル検索は数分待ちます",
  "disk.index.what": "名前インデックス。ヘルパーの起動時にファイル検索がすぐすべての名前を使えるよう保存したものです。",

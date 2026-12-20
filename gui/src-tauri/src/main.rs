@@ -2160,6 +2160,10 @@ fn rename_apply(dir: PathBuf, plan: Vec<Planned>, ctx: tauri::State<Ctx>) -> Res
 /// what is back where it was (the cursor goes there).
 #[tauri::command]
 async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
+    // One after the other, from before the pop: what this one is refused goes back before the next
+    // looks, which may be an older change of the same file.
+    static UNDOING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _one = UNDOING.lock().await;
     let rec = ctx.undo.lock().map_err(|e| e.to_string())?.pop().ok_or_else(|| coxswain_core::t!("undo.nothing"))?;
     // In turn with the file operations: never under a copy or a move that runs.
     let _turn = ctx.job_turn.lock().await;
@@ -2168,7 +2172,12 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: 1, name: rec.label(), stop: stop.clone(), ..Default::default() });
     let u = blocking(move || Ok(rec.undo_until(&stop, |_| {}))).await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let u = u?;
+    let mut u = u?;
+    if let Some(r) = u.again.take() {
+        let mut h = ctx.undo.lock().map_err(|e| e.to_string())?;
+        h.keep(r);
+        u.next = h.next();
+    }
     ctx.changed(&u.touched);
     Ok(u)
 }
@@ -2177,7 +2186,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
 /// how to undo it).
 #[tauri::command]
 fn undo_next(ctx: tauri::State<Ctx>) -> (u64, Option<String>) {
-    ctx.undo.lock().map(|h| (h.pushed, h.next().map(Record::label))).unwrap_or_default()
+    ctx.undo.lock().map(|h| (h.pushed, h.next())).unwrap_or_default()
 }
 
 /// The opener is watched for a moment, so "no application" comes back as an error.
