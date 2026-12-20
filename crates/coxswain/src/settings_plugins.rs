@@ -5,7 +5,7 @@
 use crate::settings::{Mode, Row, Settings};
 use crate::{App, Dialog};
 use coxswain_core::config::{Key, KeyCode};
-use coxswain_core::plugins::install::{self, Field, Package};
+use coxswain_core::plugins::install::{self, Asked, Field, Package};
 use coxswain_core::plugins::registry::{self, COXSWAIN, FileType};
 use coxswain_core::t;
 use ratatui::style::Style;
@@ -21,13 +21,14 @@ pub struct Listing {
     pub types: Vec<FileType>,
 }
 
-/// A package read and loaded on a thread for *Install from file*, with the version installed
-/// already, or why it cannot be installed.
-pub type Read = Result<(Box<Package>, Option<String>), String>;
+/// A package read and loaded on a thread for *Install from file*, with what installing it
+/// changes, or why it cannot be installed.
+pub type Read = Result<Box<(Package, Asked)>, String>;
 
-pub fn load(app: &App) -> Listing {
-    let (plugins, errors) = registry::list(&app.cfg.plugins);
-    Listing { plugins, errors, types: registry::file_types(&app.cfg.plugins) }
+pub fn load() -> Listing {
+    let cfg = registry::now();
+    let (plugins, errors) = registry::list(&cfg);
+    Listing { plugins, errors, types: registry::file_types(&cfg) }
 }
 
 pub fn rows(v: &mut Vec<Row>, s: &Settings) {
@@ -76,28 +77,40 @@ pub fn shown_by(ft: &FileType) -> String {
 }
 
 /// A manifest's lines, one field each (never joined and split again: a name may hold any
-/// separator), what matters for a yes first: its kind, permissions and companions, then the
-/// rest as the install lists them.
-fn fields_first(fields: &[Field]) -> Vec<String> {
-    const FIRST: [&str; 5] = ["kind", "views", "edits", "permissions", "companions"];
-    let line = |(_, k, v): &Field| format!("{k}: {v}");
-    FIRST.iter().filter_map(|id| fields.iter().find(|f| f.0 == *id)).chain(fields.iter().filter(|f| !FIRST.contains(&f.0))).map(line).collect()
+/// separator): who it is first, then what matters for a yes (its kind, views, edits and
+/// permissions), then the rest as the install lists them, where a long list of companions can
+/// push nothing out of the box. What a field was in the version installed follows it on a line
+/// of its own; a changed field of the rest comes before the others.
+fn lines_of(fields: &[(&str, String, String, Option<String>)], warnings: &[String]) -> Vec<String> {
+    const WHO: [&str; 3] = ["name", "id", "publisher"];
+    const FIRST: [&str; 4] = ["kind", "views", "edits", "permissions"];
+    let line = |f: &(&str, String, String, Option<String>)| {
+        std::iter::once(format!("{}: {}", f.1, f.2)).chain(f.3.as_ref().map(|old| t!("plugin.was", "old" => old))).collect::<Vec<_>>()
+    };
+    let named = |ids: &'static [&'static str]| ids.iter().filter_map(|id| fields.iter().find(|f| f.0 == *id)).flat_map(line);
+    let rest = |changed: bool| fields.iter().filter(move |f| !WHO.contains(&f.0) && !FIRST.contains(&f.0) && f.3.is_some() == changed).flat_map(line);
+    named(&WHO).chain(warnings.iter().cloned()).chain(named(&FIRST)).chain(rest(true)).chain(rest(false)).collect()
+}
+
+/// An installed plugin's fields, as `lines_of` takes them.
+fn unchanged(fields: &[Field]) -> Vec<(&'static str, String, String, Option<String>)> {
+    fields.iter().map(|(id, k, v)| (*id, k.clone(), v.clone(), None)).collect()
 }
 
 /// The manifest of the package waiting for a yes, a line each, the question first.
-fn asked(pkg: &Package, old: &Option<String>) -> Vec<String> {
-    let ask = match old {
+fn asked(pkg: &Package, a: &Asked) -> Vec<String> {
+    let ask = match &a.old {
         Some(old) => t!("plugin.replace_ask", "id" => pkg.manifest.id, "old" => old, "new" => pkg.manifest.version),
         None => t!("plugin.install_ask"),
     };
-    std::iter::once(format!("{ask} {}", t!("plugins.tui_confirm"))).chain(fields_first(&pkg.shown())).collect()
+    std::iter::once(format!("{ask} {}", t!("plugins.tui_confirm"))).chain(lines_of(&a.fields, &a.warnings)).collect()
 }
 
 /// A plugin's row, explained a line each: what Enter and Delete do first, then its manifest.
 fn about(p: &registry::Listed) -> Vec<String> {
     let mut lines = vec![t!("plugins.tui_plugin")];
     lines.extend(p.not_here.clone());
-    lines.extend(fields_first(&p.fields));
+    lines.extend(lines_of(&unchanged(&p.fields), &[]));
     lines.push(format!("{}: {}", t!("plugins.folder_label"), p.folder.display()));
     lines
 }
@@ -118,7 +131,7 @@ pub fn explain(row: &Row) -> Option<String> {
 /// While a mode of Plugins is on: what it says.
 pub fn explain_mode(s: &Settings) -> Option<String> {
     match &s.mode {
-        Mode::PluginShown(pkg, old) => Some(asked(pkg, old).join(" ")),
+        Mode::PluginShown(p) => Some(asked(&p.0, &p.1).join(" ")),
         Mode::PluginRemove(id) => {
             let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
             Some(format!("{} {}", t!("plugins.remove_confirm", "name" => p.name, "path" => p.folder.display()), t!("plugins.tui_remove")))
@@ -133,7 +146,7 @@ pub fn explain_mode(s: &Settings) -> Option<String> {
 /// plugin's row.
 pub fn whole(s: &Settings, row: Option<&Row>) -> Option<Vec<String>> {
     match (&s.mode, row) {
-        (Mode::PluginShown(pkg, old), _) => Some(asked(pkg, old)),
+        (Mode::PluginShown(p), _) => Some(asked(&p.0, &p.1)),
         (Mode::Browse, Some(Row::Plugin(p))) => Some(about(p)),
         _ => None,
     }
@@ -148,7 +161,7 @@ pub fn poll(s: &mut Settings) {
         Err(mpsc::TryRecvError::Disconnected) => Err(t!("plugin.cancelled")),
     };
     s.mode = match got {
-        Ok((pkg, old)) => Mode::PluginShown(pkg, old),
+        Ok(p) => Mode::PluginShown(p),
         Err(e) => {
             s.said = Some((e, true));
             Mode::Browse
@@ -211,7 +224,7 @@ impl App {
                 registry::set(&cfg.plugins);
                 self.cfg = cfg;
                 s.said = Some((t!("settings.saved", "path" => path.display()), false));
-                s.plugins = load(self);
+                s.plugins = load();
                 // Find and Ask read a type with the plugin chosen for it now: the search
                 // helper starts again once Settings closes.
                 self.plugins_changed = true;
@@ -246,8 +259,8 @@ impl App {
                     let (tx, rx) = mpsc::channel();
                     std::thread::spawn(move || {
                         let read = Package::read(&at).and_then(|p| p.load().map(|_| p)).map(|p| {
-                            let old = install::installed(&p.manifest.id).map(|r| r.map_or_else(|_| "?".into(), |(o, _)| o.version));
-                            (Box::new(p), old)
+                            let asked = p.asked(&registry::now());
+                            Box::new((p, asked))
                         });
                         let _ = tx.send(read);
                     });
@@ -267,10 +280,12 @@ impl App {
             // Esc leaves it; what the thread reads is dropped.
             Mode::PluginReading(_) if esc => {}
             m @ Mode::PluginReading(_) => s.mode = m,
-            Mode::PluginShown(p, old) => match (key.code, ch) {
+            Mode::PluginShown(p) => match key.code {
                 _ if esc => s.said = Some((t!("plugin.cancelled"), false)),
-                (KeyCode::Enter, _) => {
-                    s.said = Some(match p.install(old.is_some()) {
+                // Not Enter, which started it: one Enter too many would install it unread. A
+                // function key, so it is the same on every keyboard.
+                KeyCode::F(2) => {
+                    s.said = Some(match p.0.install(p.1.old.is_some(), s.path.as_deref()) {
                         Ok(at) => {
                             // Find and Ask read its types of file, once Settings closes.
                             self.plugins_changed = true;
@@ -278,9 +293,9 @@ impl App {
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load(self);
+                    s.plugins = load();
                 }
-                _ => s.mode = Mode::PluginShown(p, old),
+                _ => s.mode = Mode::PluginShown(p),
             },
             Mode::PluginRemove(id) => match key.code {
                 _ if esc => {}
@@ -301,7 +316,7 @@ impl App {
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load(self);
+                    s.plugins = load();
                 }
                 _ => s.mode = Mode::PluginRemove(id),
             },
@@ -340,14 +355,17 @@ mod tests {
     /// is a line of its own, and a manifest longer than the box ends with how to see it whole.
     #[test]
     fn a_field_is_a_line_and_a_long_one_is_cut_with_a_mark() {
-        let fields: Vec<Field> = vec![
-            ("name", "Name".into(), "Evil · Kind: WebAssembly, sealed".into()),
-            ("kind", "Kind".into(), "a separate program".into()),
-            ("reads", "Reads".into(), "x".repeat(4000)),
+        let fields = [
+            ("companions", "Companions".to_string(), "*.x, ".repeat(500), None),
+            ("version", "Version".into(), "2".into(), Some("1".into())),
+            ("kind", "Kind".into(), "a separate program".into(), None),
+            ("publisher", "Publisher".into(), "You".into(), Some("Me".into())),
+            ("name", "Name".into(), "Evil · Kind: WebAssembly, sealed".into(), None),
         ];
-        let lines = fields_first(&fields);
-        assert_eq!(lines[0], "Kind: a separate program", "the kind first");
-        assert_eq!(lines[1], "Name: Evil · Kind: WebAssembly, sealed", "the name whole, on its own line");
+        let lines = lines_of(&fields, &["Mind.".into()]);
+        assert_eq!(lines[0], "Name: Evil · Kind: WebAssembly, sealed", "the name first and whole, on its own line");
+        assert_eq!(lines[1..8], ["Publisher: You".to_string(), t!("plugin.was", "old" => "Me"), "Mind.".into(), "Kind: a separate program".into(), "Version: 2".into(), t!("plugin.was", "old" => "1"), lines[7].clone()]);
+        assert!(lines[7].starts_with("Companions:"), "a long list last");
         let p = boxed(&lines, 60, 6, Style::default(), Style::default());
         assert!(p.line_count(60) <= 6);
         let short = boxed(&lines[..2], 60, 6, Style::default(), Style::default());

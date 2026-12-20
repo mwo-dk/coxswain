@@ -66,10 +66,10 @@
   const inOrder = serial();
   /** A session stopped while idle answers ticks with `asleep`: no more ticks until the user acts. */
   let asleep = $state(false);
-  /** The user did something in the preview (a pointer pressed, a key) since a redraw last woke
-   *  the session: only then may a redraw that found it stopped wake it, so a view that redraws by
-   *  itself never undoes the idle stop. */
-  let gesture = false;
+  /** When the user last did something in the preview (a pointer pressed, a key), 0 once a redraw
+   *  woke the session for it: only right after may a redraw that found it stopped wake it, so a
+   *  view that redraws by itself never undoes the idle stop (`wakes`). */
+  let gesture = 0;
   /** Fetched parts of large blocks, by id, for one revision at a time (`blocks.js` `store`). */
   const stores = new Map();
   let storesGen = 0;
@@ -118,6 +118,7 @@
     },
     /** `redraw`: no user asked (a count grew): it keeps no session alive. */
     fetch(block, revision, want, redraw = false) {
+      const since = Date.now() - gesture;
       return new Promise((done) => {
         queue.push(() => {
           flying++;
@@ -125,8 +126,8 @@
             .then(done, (e) => {
               // A redraw a session stopped while idle refused (a tab shown, a pane resized: the
               // user's doing, with no event): asked again as the user's, which wakes it.
-              if (wakes(redraw, e, gesture)) {
-                gesture = false;
+              if (gesture && wakes(redraw, e, since)) {
+                gesture = 0;
                 return ctx.fetch(block, revision, want, false).then(done);
               }
               // A stale block or a stopped session: take the view again (it says why).
@@ -444,7 +445,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = true)} onkeydowncapture={() => (gesture = true)} onkeyup={() => link && (linkArmed = true)}>
+<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = Date.now())} onkeydowncapture={() => (gesture = Date.now())} onkeyup={() => link && (linkArmed = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
