@@ -7,7 +7,7 @@ search you could turn on and of the git history once you are in a repository, an
 upgrade you can read what the new version brought. The desktop app counts all of this on its
 *Settings* button and lists it under *Settings → Overview → What's new*; the terminal app says one thing at
 a time in its status line, lists the same under *Settings → Overview* (**F12**), and has
-`coxswain --whats-new`. Nothing is shown twice.
+`coxswain --whats-new`. Nothing is listed there twice.
 
 ## Contents
 
@@ -36,7 +36,9 @@ the title also said before 1.41.0, is now the first footer line of
    *Overview* in the list on the left shows the same count. `coxswain-gui --settings=overview`
    starts there.
 3. Under *For you*, click **Show me** on a tip to go to the Settings area that does it, or
-   **Dismiss** to not see it again. Both take it off the list for good.
+   **Dismiss** to not see it again. Both take it off the list for good. A tip about a faster or
+   better model has a second place, Find and *Finding files*: **Show me** leaves it there,
+   **Dismiss** silences it there too ([below](#i-dismissed-a-tip-by-mistake-can-i-get-it-back)).
 4. Read the versions below, each change of a version in a paragraph of its own. Click a page name
    in them to open that page of these docs on GitHub, in your browser.
 5. **Esc** or **Close** closes Settings.
@@ -103,7 +105,7 @@ sight: the count on the button drops, and the *new* marks go next time.
 | *Video and sound need GStreamer's good plugins to play here. Install them with: …* (the line for this system; without one, the package names). In an AppImage: *This AppImage plays video and sound only with GStreamer plugins where Debian and Ubuntu keep them, and there are none. …* | Desktop app on the BSDs and Linux, when GStreamer's good plugins are not found | Nothing: **Dismiss** only ([Media](../previews/media.md)) |
 | *No Chinese, Japanese or Korean font is installed, so their letters may show as boxes. Install one with: …* | Desktop app on the BSDs and Linux, in Chinese, Japanese or Korean, when `fc-list` finds no font for the language | Nothing: **Dismiss** only ([Chinese, Japanese and Korean](../customise/languages.md#chinese-japanese-and-korean)) |
 | *No font for this language is installed, so its letters may show as boxes. Install one, for example …*, in Persian, Armenian or Georgian (*هیچ قلمی برای فارسی نصب نیست…*) | Desktop app on the BSDs and Linux, in Persian, Armenian or Georgian, when `fc-list` finds no font for the language | Nothing: **Dismiss** only ([Persian, Armenian and Georgian](../customise/languages.md#persian-armenian-and-georgian)) |
-| *This machine has NVIDIA GeForce RTX 4070, but no model server answers, so search by meaning and Ask run the built-in models on the processor. A local Ollama would run them on the graphics card with CUDA, much faster: … Install: curl -fsSL https://ollama.com/install.sh \| sh* | Search by meaning or Ask uses a built-in model, the machine has a graphics card (not a Mac) and no model server answers. The desktop app adds **Copy** for the command; Coxswain never runs it | *Settings → Finding files → Details → Meaning* ([A graphics card and no server](../search/setup.md#a-graphics-card-and-no-server)) |
+| *This machine has NVIDIA GeForce RTX 4070, but no model server answers, so search by meaning and Ask run the built-in models on the processor. A local Ollama would run them on the graphics card with CUDA, much faster: … Install: curl -fsSL https://ollama.com/install.sh \| sh* | Search by meaning or Ask uses a built-in model, the machine has a graphics card (not a Mac) and no model server answers. The desktop app adds **Copy** for the command; Coxswain never runs it | *Settings → Finding files → Details → Ask*, or *Meaning* when Ask has no built-in model ([A graphics card and no server](../search/setup.md#a-graphics-card-and-no-server)) |
 | *Found OneDrive, Dropbox: files that are only online are found by name only, so nothing is downloaded. Change in Settings* | The helper found files only in the cloud, and `cloud` is not `"all"`. Terminal app: *… cloud = "all" in config.toml reads them* | *Settings → Finding files* ([Cloud files](../search/cloud-files.md)) |
 | *To look inside it, install 7-Zip: pkg install 7-zip* (the line for this system; without one, *… install 7-Zip from 7-zip.org and put it on PATH.*) | *Open disk images, CHM and CBR like folders* is on and no 7-Zip (`7zz` or `7z`) is installed. The desktop app adds **Copy** | *Settings → Behaviour* ([Disk images](../files/disk-images.md#what-it-needs)) |
 | *Install tesseract to search the words in scans, screenshots and pictures: sudo apt install tesseract-ocr* (the line for this system; without one, the text ends at *pictures*) | Text search is on and the helper found no tesseract. The desktop app adds **Copy** for the line; Coxswain never runs it | *Settings → Finding files* ([Installing what is missing](../search/scans.md#installing-what-is-missing)) |
@@ -124,8 +126,10 @@ desktop app.
 **Terminal app:** one tip at a time in the status line, once, when no dialog is open and the index
 is ready.
 
-A tip dismissed, acted on or (in the terminal app) shown is not shown again, in either app; the
-versions read are read in both. Both apps keep this in the shared state file
+A tip dismissed, acted on or (in the terminal app) shown is not listed again, in either app; the
+versions read are read in both. Only **Dismiss** silences a tip about a faster or better model:
+after **Show me**, or once the terminal app's status line has shown it, it still stands in Find
+and in *Settings → Finding files*. Both apps keep this in the shared state file
 ([What the apps remember](session.md)).
 
 ### `coxswain --whats-new`
@@ -195,8 +199,11 @@ GitHub. The [update check](../reference/updates.md) is separate.
 
 #### I dismissed a tip by mistake. Can I get it back?
 
-Not from the app: dismissed tips are remembered in the state file. Each one's action is still
-there: *Settings → Finding files → Details → Meaning*, `coxswain --meaning on`, and so on.
+A tip about a faster or better model (Ollama on your graphics card, a larger model on a Mac, a
+model for code), yes: *Settings → Finding files* keeps it listed as *(Silenced)*, with *Show
+again* (terminal app: **Delete** on its row)
+([how](../search/servers.md#why-does-it-say-a-server-would-be-faster-and-how-do-i-stop-it)). The
+others not from the app: they are remembered in the state file. Each one's action is still there: *Settings → Finding files → Details → Meaning*, `coxswain --meaning on`, and so on.
 
 #### I use both apps. Will I see each tip twice?
 
@@ -215,9 +222,10 @@ too, so the version shows on Linux as on macOS and Windows.
 
 #### Why did the Ollama tip appear?
 
-Search by meaning runs on the built-in model on your CPU, and Ollama answered on
-`http://localhost:11434`. It could make the vectors on its GPU, much faster: see
-[servers](../search/servers.md).
+The built-in models run on your processor, the machine has a graphics card and no model server
+answers. A local Ollama would run them on the card, much faster: see
+[A graphics card and no server](../search/setup.md#a-graphics-card-and-no-server), and
+[how to silence it](../search/servers.md#why-does-it-say-a-server-would-be-faster-and-how-do-i-stop-it).
 
 ---
 [← Previous: The screen](the-screen.md) · [Next: Moving around and going to a folder →](moving.md)

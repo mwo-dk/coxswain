@@ -1379,13 +1379,33 @@ pub fn poor(cfg: &crate::config::SearchConfig, wait: bool) -> Vec<Poor> {
     }
     let mut out = look(wait).map(|l| poor_in(cfg, &l)).unwrap_or_default();
     if out.iter().any(|p| p.id.is_some()) {
-        let off = crate::state::AppState::load().notices_dismissed;
-        for p in &mut out {
-            p.silenced = p.id.as_ref().is_some_and(|id| crate::notices::silenced(&off, id));
-        }
+        mark_silenced(&mut out, &cfg.ask_model, &crate::state::AppState::load().notices_dismissed);
     }
     out
 }
+
+/// Says of each tip whether it is among the `dismissed` ones. A tip dismissed before tips had ids
+/// of their own (`old_id`) keeps that id for as long as it is there: it stays silenced, and Show
+/// again takes away what silences it.
+fn mark_silenced(tips: &mut [Poor], ask_model: &str, dismissed: &[String]) {
+    for p in tips {
+        let Some(id) = &mut p.id else { continue };
+        let old = old_id(p.ask, ask_model);
+        if !id.starts_with(OLLAMA_TIP) && dismissed.contains(&old) {
+            *id = old;
+        }
+        p.silenced = crate::notices::silenced(dismissed, id);
+    }
+}
+
+/// The id of the notice of a poor choice before 3.1.0, a tip's too. Nothing new is dismissed
+/// under it.
+pub fn old_id(ask: bool, ask_model: &str) -> String {
+    if ask { format!("poor-ask:{ask_model}") } else { "poor-meaning".into() }
+}
+
+/// The start of the id of the tip that Ollama would use the graphics card, whose name follows.
+pub const OLLAMA_TIP: &str = "tip:ollama:";
 
 /// `poor` for what `look` found.
 pub fn poor_in(cfg: &crate::config::SearchConfig, look: &Look) -> Vec<Poor> {
@@ -1557,10 +1577,10 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
         let gpu = look.machine.gpu.as_ref().map_or("", |g| g.1.as_str());
         out.push(Poor {
             ask: crate::chat::of(&cfg.ask_model).is_some(),
-            short: f.text.clone(),
+            short: t!("find.tip_ollama", "gpu" => gpu),
             text: f.text + &f.how,
             tip: true,
-            id: Some(format!("tip:ollama:{gpu}")),
+            id: Some(format!("{OLLAMA_TIP}{gpu}")),
             copy: f.copy,
             ..Default::default()
         });
@@ -3070,6 +3090,52 @@ mod tests {
             ..cfg
         };
         assert!(poor_at(&cfg, &look, false).iter().all(|p| !p.ask));
+    }
+
+    /// A built-in model too large for the processor, a graphics card and no server: the tip that
+    /// Ollama would use the card is there beside the slow model, in Settings and in Find.
+    #[test]
+    fn the_ollama_tip_is_not_hidden_by_a_slow_model() {
+        let cfg = crate::config::SearchConfig {
+            ask_model: "builtin:qwen3-14b".into(),
+            meaning: true,
+            text: true,
+            ..Default::default()
+        };
+        let slow = Poor { ask: true, text: "slow".into(), short: "slow".into(), ..Default::default() };
+        let tip = Poor { ask: true, tip: true, id: Some(format!("{OLLAMA_TIP}RTX 4070")), ..slow.clone() };
+        let both = [slow, Poor { silenced: true, ..tip.clone() }];
+        let lines = crate::settings::status(&cfg, &Default::default(), true, &both, &crate::preview_tools::default_images());
+        let ask = lines.iter().find(|l| l.part == crate::settings::Part::Ask).unwrap();
+        assert_eq!(ask.poor, both, "Settings: every one, a silenced tip too");
+        // Ask cannot be asked (no meaning): a tip is still listed, so it can be shown again.
+        let off = crate::config::SearchConfig { meaning: false, ..cfg };
+        let lines = crate::settings::status(&off, &Default::default(), true, &both, &crate::preview_tools::default_images());
+        assert_eq!(lines.iter().find(|l| l.part == crate::settings::Part::Ask).unwrap().poor, both[1..]);
+    }
+
+    /// Dismissed before the update, under the one id all of Ask's lines had: a tip stays away,
+    /// and Show again brings it back. The Ollama tip had an id of its own.
+    #[test]
+    fn tips_dismissed_under_their_old_ids_stay_dismissed() {
+        let tip = |ask, id: &str| Poor { ask, tip: true, id: Some(id.into()), ..Default::default() };
+        let tips = [tip(true, "tip:code:m"), tip(false, "tip:meaning-metal:m"), tip(true, "tip:ollama:A")];
+        let mut st = crate::state::AppState { notices_dismissed: vec!["poor-ask:qwen3:8b".into(), "poor-meaning".into()], ..Default::default() };
+        let silenced = |st: &crate::state::AppState, model: &str| {
+            let mut t = tips.clone();
+            mark_silenced(&mut t, model, &st.notices_dismissed);
+            t.map(|p| (p.id.unwrap(), p.silenced))
+        };
+        assert_eq!(silenced(&st, "qwen3:8b").map(|t| t.1), [true, true, false]);
+        assert_eq!(silenced(&st, "another").map(|t| t.1), [false, true, false], "it was about one model");
+        for (id, off) in silenced(&st, "qwen3:8b") {
+            if off {
+                crate::notices::unsilence(&mut st, &id);
+            }
+        }
+        assert_eq!(silenced(&st, "qwen3:8b").map(|t| t.1), [false; 3]);
+        crate::notices::dismiss(&mut st, "tip:code:m");
+        assert_eq!(silenced(&st, "qwen3:8b").map(|t| t.1), [true, false, false]);
     }
 
     /// Sizes from names: the weights, and those each word goes through in a mixture of experts.

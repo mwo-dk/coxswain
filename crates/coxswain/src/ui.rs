@@ -1072,9 +1072,13 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
             match row {
                 Row::Ask { off: None } => vec![Line::from(Span::styled(fit(&format!(" ? {}", t!("find.ask_row", "query" => question.trim())), width), base.patch(hit_style).bg(base.bg.unwrap_or(Color::Reset))))],
                 Row::Slow { poor } => {
-                    let step = poor.button.clone().unwrap_or_else(|| t!("find.step_settings"));
+                    let step = poor.button.clone().unwrap_or_else(|| t!(if poor.copy.is_some() { "common.copy" } else { "find.step_settings" }));
                     let hint = if poor.id.is_some() { format!(" · {}", t!("find.dismiss")) } else { String::new() };
-                    vec![Line::from(Span::styled(fit(&format!("   {} · Enter: {step}{hint}", poor.short), width), if i == cursor { base } else { dim }))]
+                    // The keys stay whole; a long text gives way.
+                    let keys = format!(" · Enter: {step}{hint}");
+                    let text = format!("   {}", poor.short);
+                    let text = fit(&text, text.width().min(width.saturating_sub(keys.width())));
+                    vec![Line::from(Span::styled(fit(&format!("{text}{keys}"), width), if i == cursor { base } else { dim }))]
                 }
                 Row::Ask { off: Some(off) } => vec![Line::from(Span::styled(fit(&format!(" ? {}{}", off.text(), step_hint(off)), width), if i == cursor { base } else { dim }))],
                 Row::Head { group, shown, total } => {

@@ -544,7 +544,7 @@ pub enum Row {
     Ask {
         off: Option<Off>,
     },
-    /// Ask's chat model is slow here: what to say, and the better one (Enter takes it).
+    /// A model is slow here, or a tip about one: what to say, and the better one (Enter takes it).
     Slow {
         poor: crate::setup::Poor,
     },
@@ -618,14 +618,15 @@ pub const ALL_ROWS: usize = 5;
 
 /// The rows for `query` under the kind `chip` (a prefix in the query wins): the Ask row, then
 /// each group with hits or a reason, in the order of the query's shape. `ask`: whether Ask can
-/// be asked; `slow`: Ask's chat model is a poor choice here (`setup::poor`), said under the
-/// Ask row; `dismissed`: the tips the user sent away.
+/// be asked; `poor`: what `setup::poor` says, but the silenced tips: about Ask's chat model under
+/// the Ask row, a tip about search by meaning at the head of what it found; `dismissed`: the tips
+/// the user sent away.
 pub fn rows(
     query: &str,
     chip: Kind,
     found: &Found,
     ask: Result<(), Off>,
-    slow: Option<&crate::setup::Poor>,
+    poor: &[crate::setup::Poor],
     dismissed: impl Fn(&str) -> bool,
 ) -> Vec<Row> {
     let (prefix, q) = parse(query);
@@ -642,9 +643,7 @@ pub fn rows(
             // Said when a model is chosen: one that cannot answer yet too (not downloaded).
             let ready = !matches!(off, Some(Off::AskNeedsMeaning | Off::AskNoModel));
             out.push(Row::Ask { off });
-            if let Some(poor) = slow.filter(|_| ready) {
-                out.push(Row::Slow { poor: poor.clone() });
-            }
+            out.extend(poor.iter().filter(|p| ready && p.ask && !p.silenced).map(|p| Row::Slow { poor: p.clone() }));
         }
     }
     let wanted = |g: GroupId| match kind {
@@ -695,6 +694,11 @@ pub fn rows(
             shown,
             total: group.total.max(group.hits.len()),
         });
+        // Only what can be silenced: a warning would stand here at every search. Its step is
+        // Settings, which says what another model's vectors cost before it is taken.
+        if g == GroupId::About {
+            out.extend(poor.iter().filter(|p| !p.ask && !p.silenced && p.id.is_some()).map(|p| Row::Slow { poor: crate::setup::Poor { button: None, ..p.clone() } }));
+        }
         out.extend(hits.by_ref().take(n).map(|h| Row::Hit {
             group: g,
             hit: h.clone(),
@@ -916,7 +920,7 @@ mod tests {
             ..Found::default()
         };
         let hits = |r: &[Row]| r.iter().filter(|r| matches!(r, Row::Hit { .. })).count();
-        let shown = rows("rocket", Kind::All, &found, Ok(()), None, |_| false);
+        let shown = rows("rocket", Kind::All, &found, Ok(()), &[], |_| false);
         assert_eq!(hits(&shown), 4);
         assert_eq!(shown.last(), Some(&Row::Away { disks: vec!["BACKUP1".into(), "OLD".into()], hidden: false }));
         // Hidden, the store left them out (`run`'s `away`) and named the disks away.
@@ -925,7 +929,7 @@ mod tests {
             away: vec!["BACKUP1".into(), "OLD".into()],
             ..Found::default()
         };
-        let hidden = rows("rocket", Kind::All, &left_out, Ok(()), None, |_| false);
+        let hidden = rows("rocket", Kind::All, &left_out, Ok(()), &[], |_| false);
         assert_eq!(hits(&hidden), 1, "only the hit on disk");
         assert_eq!(hidden.last(), Some(&Row::Away { disks: vec!["BACKUP1".into(), "OLD".into()], hidden: true }));
         assert!(away_shown(&[]) && !away_shown(&[AWAY_HIDDEN.to_string()]));
@@ -953,7 +957,7 @@ mod tests {
             ..Found::default()
         };
         let none = |_: &str| false;
-        let r = rows("rocket", Kind::All, &found, Ok(()), None, none);
+        let r = rows("rocket", Kind::All, &found, Ok(()), &[], none);
         assert!(
             matches!(
                 r[0],
@@ -996,7 +1000,7 @@ mod tests {
             Kind::All,
             &found,
             Err(Off::AskNoModel),
-            None,
+            &[],
             none,
         );
         assert_eq!(
@@ -1016,7 +1020,7 @@ mod tests {
         assert_eq!(
             start(
                 "rocket fuel cost?",
-                &rows("rocket fuel cost?", Kind::All, &found, Ok(()), None, none)
+                &rows("rocket fuel cost?", Kind::All, &found, Ok(()), &[], none)
             ),
             0
         );
@@ -1030,29 +1034,35 @@ mod tests {
             tip: false,
             ..Default::default()
         };
+        let tip = |ask, id: &str, silenced| crate::setup::Poor { ask, tip: true, id: Some(id.into()), silenced, ..Default::default() };
+        let all = [poor, tip(true, "tip:ollama:A", false), tip(false, "tip:meaning-metal:m", false), tip(true, "tip:code:m", true)];
         let r = rows(
             "rocket fuel cost",
             Kind::All,
             &found,
             Ok(()),
-            Some(&poor),
+            &all,
             none,
         );
-        assert_eq!(
-            (&r[0], &r[1]),
-            (&Row::Ask { off: None }, &Row::Slow { poor: poor.clone() })
-        );
+        assert_eq!(r[..3], [Row::Ask { off: None }, Row::Slow { poor: all[0].clone() }, Row::Slow { poor: all[1].clone() }], "the warning does not hide the tip");
+        // The tip about search by meaning is at the head of what it found, a silenced one nowhere.
+        let by_meaning = Found { about: found.in_files.clone(), ..found.clone() };
+        let r = rows("rocket fuel cost", Kind::All, &by_meaning, Ok(()), &all, none);
+        let about = r.iter().position(|r| matches!(r, Row::Head { group: GroupId::About, .. })).unwrap();
+        assert_eq!(r[about + 1], Row::Slow { poor: all[2].clone() });
+        assert_eq!(r.iter().filter(|r| matches!(r, Row::Slow { .. })).count(), 3);
+        assert!(matches!(r[start("rocket fuel cost", &r)], Row::Hit { .. }));
         assert!(
             !rows(
                 "rocket fuel cost",
                 Kind::All,
                 &found,
                 Err(Off::AskNoModel),
-                Some(&poor),
+                &all,
                 none
             )
             .iter()
-            .any(|r| matches!(r, Row::Slow { .. }))
+            .any(|r| matches!(r, Row::Slow { poor } if poor.ask))
         );
         // Dismissed tips go, in All.
         let r = rows(
@@ -1060,7 +1070,7 @@ mod tests {
             Kind::All,
             &found,
             Err(Off::AskNoModel),
-            None,
+            &[],
             |id| id == "find-ask" || id == "find-about",
         );
         assert!(
@@ -1069,14 +1079,14 @@ mod tests {
             "{r:?}"
         );
         // One chip: its group alone, all of it; the Names chip never asks.
-        let r = rows("rocket fuel", Kind::Names, &found, Ok(()), None, none);
+        let r = rows("rocket fuel", Kind::Names, &found, Ok(()), &[], none);
         assert_eq!(r.iter().filter(|r| matches!(r, Row::Hit { .. })).count(), 7);
         assert!(
             !r.iter()
                 .any(|r| matches!(r, Row::Ask { .. } | Row::More { .. }))
         );
         // A prefix wins over the chip.
-        let r = rows("text: rocket", Kind::Names, &found, Ok(()), None, none);
+        let r = rows("text: rocket", Kind::Names, &found, Ok(()), &[], none);
         assert!(r.iter().all(|r| !matches!(
             r,
             Row::Hit {
@@ -1085,7 +1095,7 @@ mod tests {
             }
         )));
         // The cursor steps over headings.
-        let r = rows("rocket", Kind::All, &found, Ok(()), None, none);
+        let r = rows("rocket", Kind::All, &found, Ok(()), &[], none);
         let after_names = r
             .iter()
             .position(|r| matches!(r, Row::More { .. }))

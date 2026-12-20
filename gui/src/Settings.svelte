@@ -370,11 +370,17 @@
     else setAskModel(value);
   }
   // A model chosen that is slow here, with the better one: said on its line until it changes.
-  const askPoor = $derived(lines.find((l) => l.part === "ask")?.poor ?? null);
-  const meaningPoor = $derived(lines.find((l) => l.part === "meaning")?.poor ?? null);
+  // With it the tips about it, the silenced ones too.
+  const poorOf = (part) => lines.find((l) => l.part === part)?.poor ?? [];
   /** Don't show a tip again, or show it again: Find and What's new follow. */
   async function tipSilence(p) {
-    await invoke(p.silenced ? "show_tip_again" : "dismiss_notice", { id: p.id }).catch(() => {});
+    error = "";
+    try {
+      await invoke(p.silenced ? "show_tip_again" : "dismiss_notice", { id: p.id });
+      ui.news.notices = (await invoke("notices")).notices;
+    } catch (e) {
+      error = String(e);
+    }
     loadIndex();
   }
   async function usePoor(p) {
@@ -646,7 +652,8 @@
     updating = "";
   }
   function actOnNotice(n) {
-    invoke("dismiss_notice", { id: n.id }).catch(() => {});
+    // Show me has seen it: that does not silence a tip.
+    invoke("dismiss_notice", { id: n.id, seen: !!n.settings }).catch((e) => (error = String(e)));
     ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id);
     if (n.settings) go(n.settings);
   }
@@ -814,6 +821,8 @@
       {:else if area === "search"}
         <!-- ------------------------------------------------ Finding files -->
         <h3>{t("settings.area.search")}</h3>
+        <!-- What a tip ends with: its line to copy, and Don't show again or Show again. -->
+        {#snippet tipEnd(p)}{#if p.copy}{" "}<CopyLine line={p.copy} />{/if}{#if p.id}{#if p.silenced}{" "}<small class="hint">({t("tip.silenced")})</small>{/if}{" "}<button class="link" onclick={() => tipSilence(p)}>{t(p.silenced ? "tip.show_again" : "tip.silence")}</button>{/if}{/snippet}
         <div class="status">
           {#each lines as l (l.part)}
             <strong>{l.label}</strong>
@@ -822,7 +831,7 @@
               {#if l.note}<br /><small class="hint" class:err={l.bad}>{l.note}</small>{/if}
               {#if l.details && details[l.part]}<br /><small class="hint err"><code class="details">{l.details}</code></small>{/if}
               {#if l.part === "meaning" && index?.meaning_runs_text && s.meaning_engine === "builtin"}<br /><small class="hint">{index.meaning_runs_text}</small>{/if}
-              {#if l.poor}<br /><small class={l.poor.tip ? "hint" : "err"}>{l.poor.text}</small>{#if l.poor.button}{" "}<button class="link" onclick={() => usePoor(l.poor)}>{l.poor.button}</button>{/if}{#if l.poor.copy}{" "}<CopyLine line={l.poor.copy} />{/if}{#if l.poor.id}{" "}<button class="link" onclick={() => tipSilence(l.poor)}>{t(l.poor.silenced ? "tip.show_again" : "tip.silence")}</button>{/if}{/if}
+              {#each l.poor as p (p.text)}<br /><small class={p.tip ? "hint" : "err"}>{p.text}</small>{#if p.button}{" "}<button class="link" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}{/each}
               {#if l.part === "ask" && trial}<br /><small class="hint" class:err={trial.error}>{trial.busy ? t("common.loading") : trial.error ?? t("setup.try_done", { seconds: (trial.ms / 1000).toFixed(1) })}</small>{/if}
               {#if l.part === "meaning" && bench}<br /><small class="hint" class:err={bench.error}>{bench.busy ? t("common.loading") : bench.error ?? bench.text}</small>{/if}
             </span>
@@ -966,10 +975,10 @@
                 <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t("settings.meaning_change_keep")}</button>
               </div>
             {/if}
-            {#if meaningPoor}
-              <p class={meaningPoor.tip ? "hint" : "err"}>{meaningPoor.text}</p>
-              <div class="buttons"><button class="primary" onclick={() => usePoor(meaningPoor)}>{meaningPoor.button}</button></div>
-            {/if}
+            {#each poorOf("meaning") as p (p.text)}
+              <p class={p.tip ? "hint" : "err"}>{p.text}</p>
+              <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}</div>
+            {/each}
             <!-- Only on a Mac, where the built-in model can run on the GPU. -->
             {#if !server && (index?.meaning_runs?.metal || index?.meaning_runs?.cpu_why)}
               {@render check("meaning_device", s.meaning_device === "cpu", (v) => set("meaning_device", v ? "cpu" : "auto"))}
@@ -1007,10 +1016,10 @@
               {#if askOther || !askListed}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
               {#if !s.ask_model && askPreselected}<div class="buttons"><button class="primary" disabled={!!chat?.downloading} onclick={useAskPreselected}>{t("settings.use_model", { model: askName(askPreselected) })}</button></div>{/if}
               {#if chat?.groups?.some((g) => g.server && g.missing && !g.loading)}<div class="buttons"><button onclick={openSetup}>{t("settings.ask_set_up_server")}</button></div>{/if}
-              {#if askPoor}
-                <p class={askPoor.tip ? "hint" : "err"}>{askPoor.text}</p>
-                <div class="buttons">{#if askPoor.button}<button class="primary" onclick={() => usePoor(askPoor)}>{askPoor.button}</button>{:else}<button onclick={openSetup}>{t("setup.open")}</button>{/if}</div>
-              {/if}
+              {#each poorOf("ask") as p (p.text)}
+                <p class={p.tip ? "hint" : "err"}>{p.text}</p>
+                <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{:else}<button onclick={openSetup}>{t("setup.open")}</button>{/if}{@render tipEnd(p)}</div>
+              {/each}
               {#if chat?.downloading}
                 <p class="hint">{t("settings.meaning_downloading", { done: size(chat.downloading[1]), total: size(chat.downloading[2]) })}</p>
                 <progress max={chat.downloading[2] || 1} value={chat.downloading[1]}></progress>

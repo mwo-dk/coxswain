@@ -1168,7 +1168,11 @@ struct Notices {
 async fn notices(ctx: tauri::State<'_, Ctx>) -> Res<Notices> {
     let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     let status = tauri::async_runtime::spawn_blocking(move || index.status()).await.map_err(|e| e.to_string())?;
-    let st = ctx.state.lock().map_err(|e| e.to_string())?;
+    let st = ctx.edit_if(|st| {
+        let changed = coxswain_core::notices::name_old_tip(st);
+        (st.clone(), changed)
+    });
+    let st = st.or_else(|_| ctx.fresh())?;
     Ok(Notices {
         notices: coxswain_core::notices::all(&cfg, &status, &st, false),
         unread: coxswain_core::notices::unread(&st).into_iter().map(|c| c.version).collect(),
@@ -1257,7 +1261,9 @@ fn show_tip_again(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
 }
 
 #[tauri::command(async)]
-fn dismiss_notice(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
+fn dismiss_notice(id: String, seen: Option<bool>, ctx: tauri::State<Ctx>) -> Res<()> {
+    // Show me (`seen`) puts a tip's notice away, and leaves the tip.
+    let id = if seen == Some(true) { coxswain_core::notices::seen_id(&id) } else { id };
     ctx.edit(|st| coxswain_core::notices::dismiss(st, &id))
 }
 
@@ -1824,8 +1830,8 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
         let rows = if kind == Kind::All { find::ALL_ROWS } else { cfg.max_results.min(GUI_MAX_HITS) };
         let found = index.find(&query, scope.as_deref(), chip, rows, find::away_shown(&dismissed));
         let ask = find::ask_ready(&cfg).and_then(|_| ask_problem.map_or(Ok(()), |p| Err(Off::AskModel(p))));
-        let slow = coxswain_core::setup::poor(&cfg, false).into_iter().find(|p| p.ask && !p.silenced);
-        let rows = find::rows(&query, chip, &found, ask.clone(), slow.as_ref(), |id| dismissed.iter().any(|d| d == id));
+        let poor = coxswain_core::setup::poor(&cfg, false);
+        let rows = find::rows(&query, chip, &found, ask.clone(), &poor, |id| dismissed.iter().any(|d| d == id));
         let status = index.status();
         let start = find::start(&query, &rows);
         let rows = rows
@@ -1838,6 +1844,7 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
                         v["step"] = off.step().into();
                         v["dismiss"] = off.dismiss_id().into();
                     }
+                    find::Row::Slow { poor } => v["dismiss"] = poor.id.clone().into(),
                     find::Row::Away { disks, hidden } => v["text"] = find::away_text(disks, *hidden).into(),
                     find::Row::Hit { hit, .. } => {
                         if let Some(away) = &hit.away {
