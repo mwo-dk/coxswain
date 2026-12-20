@@ -600,6 +600,20 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     }
 }
 
+/// The id the Ollama tip had before a tip's id said what it advises: it silences that tip for
+/// every card.
+const OLD_OLLAMA_TIP: &str = "gpu-ollama";
+
+/// Whether the notice or tip `id` is among the `dismissed` ones.
+pub fn silenced(dismissed: &[String], id: &str) -> bool {
+    dismissed.iter().any(|d| d == id || (d == OLD_OLLAMA_TIP && id.starts_with("tip:ollama:")))
+}
+
+/// The reverse of `dismiss`: `id` (a feature tip, model advice, a notice) is shown again.
+pub fn unsilence(state: &mut AppState, id: &str) {
+    state.notices_dismissed.retain(|d| !silenced(std::slice::from_ref(d), id));
+}
+
 /// The first start of this version: remembered, so the next update is told of.
 pub fn started(state: &mut AppState) -> bool {
     if state.seen_version.is_empty() {
@@ -624,6 +638,19 @@ mod tests {
         assert_eq!(links, ["Chess", "Bin"]);
         assert_eq!(got[0].0, "One. A [%eval] shows. ");
         assert_eq!(got[2].0, "\n\nTwo. More [x] ");
+    }
+
+    #[test]
+    fn a_silenced_tip_is_shown_again_alone() {
+        let mut st = AppState::default();
+        st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:ollama:B"]);
+        // Silenced under the id it had before: that counts for every card, and is taken back too.
+        st.notices_dismissed = vec!["gpu-ollama".into(), "tip:feature:bin".into()];
+        assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:feature:bin"]);
     }
 
     #[test]

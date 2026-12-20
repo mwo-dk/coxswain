@@ -1369,7 +1369,7 @@ impl App {
                 let id = p.id.clone().unwrap_or_default();
                 let (dismissed, _) = coxswain_core::state::AppState::edit(|st| {
                     if p.silenced {
-                        coxswain_core::setup::show_tip_again(st, &id);
+                        coxswain_core::notices::unsilence(st, &id);
                     } else {
                         coxswain_core::notices::dismiss(st, &id);
                     }

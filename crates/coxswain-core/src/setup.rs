@@ -1381,23 +1381,10 @@ pub fn poor(cfg: &crate::config::SearchConfig, wait: bool) -> Vec<Poor> {
     if out.iter().any(|p| p.id.is_some()) {
         let off = crate::state::AppState::load().notices_dismissed;
         for p in &mut out {
-            p.silenced = p.id.as_ref().is_some_and(|id| silenced(&off, id));
+            p.silenced = p.id.as_ref().is_some_and(|id| crate::notices::silenced(&off, id));
         }
     }
     out
-}
-
-/// This tip's id before tips had ids of their own: it silences the Ollama tip of any card.
-const OLD_OLLAMA_TIP: &str = "gpu-ollama";
-
-/// Whether the tip `id` was silenced.
-fn silenced(dismissed: &[String], id: &str) -> bool {
-    dismissed.iter().any(|d| d == id || (d == OLD_OLLAMA_TIP && id.starts_with("tip:ollama:")))
-}
-
-/// Show a silenced tip again.
-pub fn show_tip_again(state: &mut crate::state::AppState, id: &str) {
-    state.notices_dismissed.retain(|d| !silenced(std::slice::from_ref(d), id));
 }
 
 /// `poor` for what `look` found.
@@ -2017,19 +2004,6 @@ pub fn try_ask(cfg: &crate::config::SearchConfig) -> Result<Duration, String> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_silenced_tip_is_shown_again_alone() {
-        let mut st = crate::state::AppState::default();
-        st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
-        show_tip_again(&mut st, "tip:ollama:A");
-        assert_eq!(st.notices_dismissed, ["tip:ollama:B"]);
-        // Silenced under the id it had before: shown again too.
-        st.notices_dismissed = vec!["gpu-ollama".into(), "tip:code:m".into()];
-        assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
-        show_tip_again(&mut st, "tip:ollama:A");
-        assert_eq!(st.notices_dismissed, ["tip:code:m"]);
-    }
-
     use super::*;
     use std::io::{Read, Write};
 

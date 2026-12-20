@@ -1249,10 +1249,10 @@ fn copy_text(text: String) -> Res<()> {
     os_clipboard().ok_or_else(|| coxswain_core::t!("err.no_clipboard"))?.set_text(text).map_err(|e| e.to_string())
 }
 
-/// A tip silenced with Don't show again is shown again (Settings).
+/// What was silenced (a feature tip, model advice) is shown again (Settings).
 #[tauri::command(async)]
 fn show_tip_again(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| coxswain_core::setup::show_tip_again(st, &id))
+    ctx.edit(|st| coxswain_core::notices::unsilence(st, &id))
 }
 
 #[tauri::command(async)]
