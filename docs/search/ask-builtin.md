@@ -52,16 +52,16 @@ is checked against its SHA-256 before it is used; a file that does not match is 
 
 - [Search by meaning](meaning.md) on, with the built-in model or a server. Ask finds its
   passages by meaning, as with any chat model.
-- The download, once, from `huggingface.co`.
+- The download, once, from `huggingface.co` or your [model mirror](models.md#where-models-come-from).
 - The memory in the table, while it answers and for five minutes after.
 
 ## Turning it on
 
 | App | How |
 |---|---|
-| Desktop app, the guide | **Ctrl+,** → **Set up…** → step 4 *Ask: the chat model*: choose *Qwen3 1.7B, built in (1.0 GB download, on the CPU; nothing leaves the machine)* in the list and press **Download Qwen3 1.7B (1.0 GB) and use it**. It is marked **recommended** (and its button is the main one) when no server answers and it suits the machine: on a Mac's GPU always, on a processor only when [the estimate](#the-estimate-for-this-processor) is under 10 s to the first word. Under the list: *On this processor: about 74 s to the first word, then 7.4 words a second (too slow to recommend; a model server answers more quickly)*. When the download is done, Ask is set to it and a test question follows: *It answered: the first word came after 8.6 s.* |
+| Desktop app, the guide | **Ctrl+,** → **Set up…** → step 4 *Ask: the chat model*: choose *Qwen3 1.7B, built in (1.0 GB download, on the CPU; nothing leaves the machine)* in the list and press **Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it**. It is marked **recommended** (and its button is the main one) when no server answers and it suits the machine: on a Mac's GPU always, on a processor only when [the estimate](#the-estimate-for-this-processor) is under 10 s to the first word. Under the list: *On this processor: about 74 s to the first word, then 7.4 words a second (too slow to recommend; a model server answers more quickly)*. When the download is done, Ask is set to it and a test question follows: *It answered: the first word came after 8.6 s.* |
 | Desktop app, Settings | **Ctrl+,** → *Finding files* → *Details* → *Ask* → *Chat model*: one list with the server's chat models under *On Ollama at localhost:11434 · on the graphics card (…)* and the built-in ones under *Built in · on the CPU*, each with its size and, on a processor, *about 74 s to the first word*; one not downloaded yet says *downloaded from huggingface.co when chosen*. Picking it downloads it (*Downloading the model: 312 MB of 1.0 GB*, **Cancel**) and makes it Ask's. The recommended one says *recommended*, one that is slow here *slow here*. Deleting is under [Built-in models](models.md) |
-| Terminal app, the guide | `coxswain --setup-search`, step 4: the built-in models come first in the list (`1  Qwen3 1.7B, built in (…)`), each with the estimate on the line below; the last number is *Skip Ask for now*, which turns Ask off. The default (`*`) is never the skip: Ask's model as set, else the server's suggestion, else the built-in model for this machine. Type its number, answer **y** to *Download Qwen3 1.7B (1.0 GB) and use it*; a test question follows |
+| Terminal app, the guide | `coxswain --setup-search`, step 4: the built-in models come first in the list (`1  Qwen3 1.7B, built in (…)`), each with the estimate on the line below; the last number is *Skip Ask for now*, which turns Ask off. The default (`*`) is never the skip: Ask's model as set, else the server's suggestion, else the built-in model for this machine. Type its number, answer **y** to *Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it*; a test question follows |
 | Terminal app, Settings | **F12** (or *Settings* in **F9**) → *Finding files* → *Ask* (or `coxswain --settings=ask_model`): **Enter** or **Space** on *Chat model* opens one list: the server's models under its heading, the built-in ones under *Built in · on the CPU* with their size and estimate (it shows a moment after Settings opens, the first time), then *Another model…* (type a name) and *Off*. **↑ ↓** and **Enter** take one; a built-in one not downloaded yet is downloaded on the plain terminal first (`coxswain --meaning ask builtin:…`). With Ask off the cursor starts on the recommended one |
 | Desktop app, Settings, Ask off | *Chat model* shows *Off*, with **Use qwen3:8b** (or the built-in one for this machine) under it: the recommended one, a server's on the graphics card first, downloading a built-in one first |
 | Terminal app, a flag | `coxswain --meaning ask builtin:qwen3-1.7b` downloads it (*Downloading: 42 %*) and sets it; `coxswain --meaning ask off` turns Ask off again; `coxswain --meaning ask delete` deletes the built-in chat models |
@@ -73,8 +73,10 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
 
 - **While it downloads**: Settings shows *Downloading the model: 312 MB of 1.0 GB* with a bar and
   **Cancel**; the guide shows *Downloading: 31 %*. A download that fails says why in red, for
-  example *huggingface.co: …* with the cause (no network, a proxy that blocks huggingface.co, a
-  full disk); press the button again to try again. Files already done are kept.
+  example *Could not download from huggingface.co: …* with the cause (no network, a proxy that blocks
+  huggingface.co) and, for a blocked network, where to set a [model
+  mirror](models.md#where-models-come-from); press the button again to try again. Files already done
+  are kept.
 - **In Find**: *Qwen3 1.7B, built in answers from the passages of your files closest to the
   question, citing them as [1], [2]. Nothing is kept.* Until the first word: *Waiting for Qwen3
   1.7B, built in to answer: a model that is not loaded yet takes a while…*
@@ -82,7 +84,7 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
   *Qwen3 1.7B is not downloaded yet: download it in Settings under Ask, or in Set up…*
 - **Settings → Finding files**: the *Ask* line of the status reads *Qwen3 1.7B, built in*, with
   **Try it**. Under *Privacy and updates*, *The built-in chat model, downloaded once* →
-  *huggingface.co* is listed until it is downloaded.
+  *huggingface.co*, or your model mirror's host, is listed until it is downloaded.
 - **When it is slow here**: a red line in *Settings → Finding files* (on the *Ask* line of the
   status) and under *Ask*, and a row under Find's Ask row ([below](#when-it-is-a-poor-choice-here)).
 - **The guide, step 5**: *The built-in chat model runs on the GPU (Metal) when it can* on a Mac,
@@ -272,7 +274,7 @@ The models are kept next to the embedding model, in the cache folder's `models` 
 
 #### Is anything sent anywhere?
 
-Only the download, once, from huggingface.co, when you press the button or answer **y**. The
+Only the download, once, from huggingface.co or your model mirror, when you press the button or answer **y**. The
 questions and the passages stay on this machine. See [Privacy](../reference/privacy.md).
 
 #### Which one should I take?
