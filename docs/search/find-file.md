@@ -158,7 +158,7 @@ list closes Find and forgets the conversation.
 Ask keeps to the scope: *In rocket* asks from the files in that folder only. When nothing there
 is close: *Nothing in the files in rocket is close to the question.*
 
-![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
+![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt with Copy over them, and the line Ctrl+C Copy · Enter ask, or go to the source](../screenshots/search-ask.png)
 
 ## Keys
 

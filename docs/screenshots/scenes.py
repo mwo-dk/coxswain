@@ -171,6 +171,42 @@ sys.exit(r.returncode)
 '''.replace("EICAR_TEXT", EICAR.replace("\\", "\\\\"))
 
 
+ASK = ('check_updates = false\n\n[search]\nname_roots = ["/home/demo"]\ntext = true\ntext_roots = ["/home/demo/Documents"]\n'
+       'meaning = true\nmeaning_engine = "ollama"\nmeaning_model = "bge-m3"\nask_model = "qwen3:8b"\n')
+
+
+def ask_here():
+    """Ollama on this machine, with the two models; it is asked, never told to pull one."""
+    import json, urllib.request
+    try:
+        names = [m["name"] for m in json.load(urllib.request.urlopen("http://localhost:11434/api/tags", timeout=3))["models"]]
+    except OSError:
+        return "no Ollama on this machine"
+    return None if {"qwen3:8b", "bge-m3:latest"} <= set(names) else "Ollama lacks qwen3:8b or bge-m3"
+
+
+def mk_equation():
+    """Notes with formulas, for Ask to answer from."""
+    def run():
+        f = demo("Documents", "rocket-equation.md")
+        f.write_text(r"""# The rocket equation
+
+The change of speed is $\Delta v = v_e \ln\frac{m_0}{m_1}$, with the exhaust speed $v_e$, the mass at
+ignition $m_0$ and the mass at burnout $m_1$. Solved for the fuel:
+
+$$m_f = m_1 \left(e^{\Delta v / v_e} - 1\right)$$
+
+The masses of the $n$ stages add up: $m_0 = \sum_{i=1}^{n} m_i$. In Python:
+
+```python
+fuel = m1 * (math.exp(dv / ve) - 1)
+```
+""")
+        os.utime(f, (f.stat().st_mtime - 86400,) * 2)     # one just written waits for its vectors
+        return lambda: f.unlink(missing_ok=True)
+    return run
+
+
 def mk_viruses():
     """The EICAR file and a zip holding it in Downloads, a virus database said to be fresh, and
     the stand-in podman."""
@@ -400,6 +436,8 @@ scene("tui-settings-modules.png", keys=START + ["F12", "wait:1", "Right", "Right
 scene("tui-search.png", keys=START + ["M-F7", "type:*.rs|*.toml src/", "wait:3"])
 # Needs a disk that was read and is gone: DEMO_HOME with /run/media/demo/BACKUP1 read (bound in for a first run), then run without it.
 scene("search-away-find-tui.png", keys=START + ["wait:20", "C-f", "type:orbit", "wait:5"])
+scene("tui-ask-formulas.png", setup=mk_equation(), config=ASK, needs=ask_here,
+      keys=["wait:75", "C-f", "type:what is the rocket equation, and what do the stage masses add up to?", "wait:3", "M-Enter", "wait:45"])
 scene("tui-text-search.png", keys=START + ["M-F7", "type:engine", "Tab", "wait:3"])
 
 scene("tui-git-facts.png", args=["/home/demo/projects", "/home/demo/projects/rocket"], size=(200, 18),

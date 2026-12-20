@@ -87,6 +87,18 @@ export function buttonFor(view, key) {
   return null;
 }
 
+/** Where the links of an answer of Ask go, each address once, in their order
+ *  (`coxswain_core::answer::links`). */
+export function linksOf(blocks) {
+  const to = new Set();
+  const all = (v) => {
+    if (v?.href) to.add(v.href);
+    else if (v && typeof v === "object") Object.values(v).forEach(all);
+  };
+  all(blocks);
+  return [...to];
+}
+
 /** Every button of a view, for the action menu, F9 and F1. */
 export function buttonsOf(view) {
   return (view?.blocks ?? []).flatMap((b) => (b?.type === "buttons" ? b.buttons : []));

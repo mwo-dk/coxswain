@@ -581,6 +581,9 @@ pub enum Dialog {
     /// what was found, the cursor (on a row of `find::rows`, or on a source of the answer), the
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
+    /// Open a link of an answer in the browser? Its host and whole address; `fits`: all of it has
+    /// been on screen. `back`: Find, where it stands.
+    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, back: Box<Dialog> },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
     /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
     /// opened from (the guide's viewer), shown again on Esc.
@@ -696,6 +699,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
+        Dialog::Link { .. } => "ask",
         Dialog::GitConfig(_) => "git_config",
         Dialog::Replace(_) => "find_replace",
         Dialog::Attrs(_) => "permissions_and_dates",
@@ -763,7 +767,34 @@ pub struct Turn {
     /// For each source, its disk when that is not plugged in.
     pub away: Vec<Option<coxswain_core::store::Away>>,
     pub answer: String,
+    /// The answer as it is drawn, read as it comes.
+    reading: coxswain_core::answer::Answer,
+    pub blocks: Vec<coxswain_core::answer::Block>,
     pub error: Option<String>,
+}
+
+impl Turn {
+    fn piece(&mut self, text: &str) {
+        self.answer.push_str(text);
+        if let Some(new) = self.reading.push(text) {
+            coxswain_core::answer::apply(&mut self.blocks, new);
+        }
+    }
+
+    /// The link under the cursor, which goes on from the sources to the answer's links.
+    fn link(&self, cursor: usize) -> Option<&str> {
+        coxswain_core::answer::links(&self.blocks).get(cursor.checked_sub(self.sources.len())?).copied()
+    }
+
+    fn has_links(&self) -> bool {
+        self.link(self.sources.len()).is_some()
+    }
+
+    /// No more comes: what was held back shows.
+    fn end(&mut self) {
+        let new = self.reading.finish();
+        coxswain_core::answer::apply(&mut self.blocks, new);
+    }
 }
 
 /// What a guide page's translation thread sends: a section's number and its text so far, then
@@ -4911,6 +4942,9 @@ impl App {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.ask_stop = stop.clone();
         let earlier: Vec<coxswain_core::meaning::Turn> = self.chat.iter().filter(|t| t.error.is_none() && !t.answer.is_empty()).map(|t| (t.question.clone(), t.answer.clone())).collect();
+        if let Some(t) = self.chat.last_mut() {
+            t.end();
+        }
         self.chat.push(Turn { question: question.clone(), ..Turn::default() });
         let (tx, rx) = mpsc::channel();
         self.ask_rx = Some(rx);
@@ -5073,9 +5107,19 @@ impl App {
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Server { title, text, server, to, feature }),
             },
+            Dialog::Link { link, fits, back } => match (key.code, ch) {
+                // Only once the whole address has been on screen.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => {
+                    self.status = Some(Self::show_me(&link.href));
+                    self.dialog = Some(*back);
+                }
+                _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
+                _ => self.dialog = Some(Dialog::Link { link, fits, back }),
+            },
             Dialog::Search { mut query, mut chip, mut here, found, mut cursor, mut offset, mut show } => {
                 let rows = self.find_rows(&query, chip, &found);
-                let sources = self.chat.last().map(|t| t.sources.clone()).unwrap_or_default();
+                // Ask's cursor: on the last answer's sources, then on its links.
+                let stops = self.chat.last().map_or(0, |t| t.sources.len() + coxswain_core::answer::links(&t.blocks).len());
                 let (prefix, question) = find::parse(&query);
                 let question = question.trim().to_string();
                 let answer = show == Show::Answer || prefix == Some(Kind::Ask);
@@ -5143,6 +5187,9 @@ impl App {
                             && let Some(path) = self.hit_place(&hit)
                         {
                             return self.go_to_hit(&path);
+                        } else if let Some(link) = self.chat.last().and_then(|t| t.link(cursor)).and_then(coxswain_core::preview::weblink::web_link) {
+                            let back = Box::new(Dialog::Search { query, chip, here, found, cursor, offset, show });
+                            return self.dialog = Some(Dialog::Link { link, fits: false, back });
                         }
                     }
                     (KeyCode::Enter, _) => match rows.get(cursor) {
@@ -5229,8 +5276,15 @@ impl App {
                             return;
                         }
                     }
+                    // The last answer as the model wrote it, formulas as LaTeX.
+                    _ if action == Some(Action::ClipCopy) && answer => {
+                        if let Some(t) = self.chat.last().filter(|t| !t.answer.is_empty()) {
+                            guide::copy(&t.answer);
+                            self.status = Some(t!("common.copied"));
+                        }
+                    }
                     (KeyCode::Up, _) if answer => cursor = cursor.saturating_sub(1),
-                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(sources.len().saturating_sub(1)),
+                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(stops.saturating_sub(1)),
                     (KeyCode::Up, _) => cursor = find::step(&rows, cursor, -1),
                     (KeyCode::Down, _) => cursor = find::step(&rows, cursor, 1),
                     (KeyCode::PageUp, _) => cursor = find::step(&rows, cursor, -10),
@@ -5881,8 +5935,9 @@ impl App {
             let Some(turn) = self.chat.last_mut() else { break };
             match msg {
                 AskMsg::Sources(paths, similar, read, away) => (turn.sources, turn.similar, turn.read, turn.away) = (paths, similar, read, away),
-                AskMsg::Piece(text) => turn.answer.push_str(&text),
+                AskMsg::Piece(text) => turn.piece(&text),
                 AskMsg::Done(done) => {
+                    turn.end();
                     turn.error = done.err();
                     self.ask_rx = None;
                 }
@@ -7396,6 +7451,39 @@ mod tests {
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query == "a"), "back at Find");
         app.dialog_key(k(KeyCode::Char('u'), true));
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query.is_empty()));
+        // Ask: the cursor goes on from the sources to the answer's links, and Enter on one asks
+        // with its whole address; Esc is back at the same link.
+        let mut turn = Turn { sources: vec![d.join("a.txt"), d.join("b.txt")], ..Default::default() };
+        turn.piece("See [this](https://b\u{fc}cher.example/a) [1] and [that](https://example.org/b).");
+        turn.end();
+        app.chat = vec![turn];
+        app.dialog = Some(Dialog::Search { query: String::new(), chip: Kind::Ask, here: false, found: Found::default(), cursor: 0, offset: 0, show: Show::Answer });
+        let at = |app: &App| match &app.dialog { Some(Dialog::Search { cursor, .. }) => *cursor, _ => panic!("not in Find") };
+        let mut seen = vec![];
+        for _ in 0..5 {
+            app.dialog_key(k(KeyCode::Down, false));
+            seen.push(at(&app));
+        }
+        assert_eq!(seen, [1, 2, 3, 3, 3]);
+        app.dialog_key(k(KeyCode::Up, false));
+        app.dialog_key(k(KeyCode::Enter, false));
+        let draw = |app: &mut App, h| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..h).map(|y| (0..60).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        // Too low for all of it: Enter opens nothing yet.
+        draw(&mut app, 6);
+        app.dialog_key(k(KeyCode::Enter, false));
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: false, .. })), "asked, not opened");
+        let screen = draw(&mut app, 24);
+        assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
+        app.dialog_key(k(KeyCode::Esc, false));
+        assert_eq!(at(&app), 2);
+        assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));
+        app.chat.clear();
         app.dialog = None;
         // `?` is one letter, also outside ASCII.
         app.submit(Prompt::Mark(true), "?.txt".into());
