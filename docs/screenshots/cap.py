@@ -35,6 +35,10 @@ import websocket
 
 HERE = Path(__file__).resolve().parent
 SANDBOX = HERE / "sandbox.sh"
+# A deep TMPDIR breaks every socket path made under it (Chromium's singleton socket aborts the
+# browser at ~100 characters): past 40, everything here, Chromium and Playwright too, uses /tmp.
+if len(tempfile.gettempdir()) > 40:
+    tempfile.tempdir = os.environ["TMPDIR"] = "/tmp"
 RUNTIME = Path(tempfile.gettempdir()) / f"coxswain-cap-{os.getuid()}"
 # Chromium talks only to this machine: no host name resolves but 127.0.0.1, and its own
 # background calls (sync, updates, push messaging, metrics) are off.
@@ -307,7 +311,13 @@ class Terminal:
 
     def __init__(self, args=(), lang="en_GB.UTF-8", cols=140, rows=36):
         self.args, self.lang, self.cols, self.rows = list(args), lang, cols, rows
-        self.sock = str(RUNTIME / f"tmux-{os.getpid()}-{id(self)}.sock")  # its own, also when two runs overlap
+        # Its own, also when two runs overlap. Under /tmp whatever TMPDIR is: a socket path
+        # over ~100 bytes fails and the pictures come out blank.
+        # A private folder (0700, random name): nobody else can take the path first.
+        self.dir = tempfile.mkdtemp(prefix="cx-", dir="/tmp")
+        self.sock = f"{self.dir}/s"
+        if len(self.sock) > 100:
+            raise RuntimeError(f"tmux socket path too long: {self.sock}")
 
     def tmux(self, *a):
         return subprocess.run(["tmux", "-f", "/dev/null", "-S", self.sock, *a], capture_output=True, text=True, env=_env()).stdout
@@ -322,7 +332,7 @@ class Terminal:
 
     def __exit__(self, *_):
         self.tmux("kill-server")
-        Path(self.sock).unlink(missing_ok=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def wait(self, secs):
         time.sleep(secs)

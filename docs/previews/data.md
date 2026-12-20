@@ -6,7 +6,6 @@ Structured files are shown by their structure: JSON, YAML and TOML as a collapsi
 Lines, CSV and workbooks as tables, SQLite, Parquet and DuckDB as their tables and schema, and
 certificates as the facts that matter, with expiry coloured.
 
-<!-- screenshot: gui-previews-data.png: mission.yaml as a tree on the preview blocks (keys in the file's order, ▸ and ▾), launches.db with its tables, a certificate's fields with its expiry in yellow, retaken in the desktop app (Cyber) -->
 ![Four previews: mission.yaml as a tree with counts per level, launches.db with its tables as tabs, each with its row count, a certificate expiring in 20 days shown in yellow, and an e-mail](../screenshots/gui-previews-data.png)
 *A YAML tree (**Tree** on), a SQLite database, a certificate chain's facts.*
 
@@ -45,7 +44,7 @@ certificates as the facts that matter, with expiry coloured.
 | `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it; the first row as the header, or the columns named A, B, C … ([below](#tables-every-row)); the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
 | `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
 | `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
-| `.parquet`, `.pq` | [Every row](#tables-every-row) and **Schema** (column, type, repetition) | [parquet](https://crates.io/crates/parquet), with Snappy, Gzip, Zstd, Brotli and LZ4 (read only) |
+| `.parquet`, `.pq` | [Every row](#tables-every-row) and **Schema**: each column's type | [parquet](https://crates.io/crates/parquet), with Snappy, Gzip, Zstd, Brotli and LZ4 |
 | `.duckdb`, `.ddb` | Schema, table, estimated rows and column count per table | DuckDB, installed or in a container ([Previews made by tools](tools.md)) |
 | `.pem`, `.crt`, `.cer`, `.der` | Each certificate in the file (a chain shows all): *Subject*, *Issuer* (*(CA)* for an authority), *Valid*, *Expires*, *Names*, *Serial* | Read in Rust |
 | `.plist` | Binary or XML property lists, as highlighted XML | [plist](https://crates.io/crates/plist) |
@@ -55,8 +54,9 @@ certificates as the facts that matter, with expiry coloured.
 
 - **Trees:** keys in one colour, values in the colour of their type.
 - **Tables:** a header row, then the rows.
-- **Certificates:** *Expires* says *in 20 days* or *expired 3 days ago*; yellow within 30
-  days, red once expired.
+- **Certificates:** one scrolling list of *name: value* lines, a blank line between two
+  certificates, so a bundle of hundreds (a system's CA file) reads to its end. *Expires* says
+  *in 20 days* or *expired 3 days ago*; yellow within 30 days, red once expired.
 - **DuckDB:** the **Read tables** button when it cannot run by itself (an image to pull), the
   table otherwise.
 - A workbook is read
@@ -160,7 +160,7 @@ opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.x
 `.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
 [what they hold](#coxswains-own-index-and-store).
 
-<!-- screenshot: tui-data-tree.png: the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py) --> A workbook (`.xlsx`, `.xlsm`,
+![the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py)](../screenshots/tui-data-tree.png)
 
 ## Questions
 
@@ -236,8 +236,10 @@ certificate in it, the server's first.
 
 #### Which compressions can Parquet files use?
 
-Snappy, Gzip, Zstd, Brotli and LZ4 are all read, in both apps; nothing to install. Coxswain only
-reads Parquet files, it never writes them.
+Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install. Only a terminal app built
+from crates.io (`cargo install coxswain`) reads no Zstd: such a file shows its columns and row
+count, and its rows say *Its rows are compressed with zstd, which this build of Coxswain does not
+read.*
 
 #### Can I edit a cell in the table?
 

@@ -71,10 +71,11 @@ export async function loadFont(path, inside = false) {
   return { family, face };
 }
 
-// ------------------------------------------------------------ Graphviz, AsciiDoc
+// ------------------------------------------------------------ Graphviz, AsciiDoc, Parquet
 
 /** The names of a draw.io diagram's pages, in order; "" for one without a name. */
 export function drawioPages(xml) {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
   return [...doc.getElementsByTagName("diagram")].map((d) => d.getAttribute("name") ?? "");
 }
+

@@ -95,7 +95,7 @@ variant_experimental = [
     "parquet-variant",
     "parquet-variant-compute",
 ]
-zstd = ["dep:ruzstd"]
+zstd = ["dep:zstd"]
 
 [lib]
 name = "parquet"
@@ -335,9 +335,14 @@ version = "2.0"
 features = ["xxhash64"]
 default-features = false
 
+# coxswain: Zstandard without C (`compression::ruzstd_codec`).
 [dependencies.ruzstd]
-version = "0.9.1"
+version = "0.9.0"
+
+[dependencies.zstd]
+version = "0.14"
 optional = true
+default-features = false
 
 [dev-dependencies.arrow]
 version = "60.2.0"

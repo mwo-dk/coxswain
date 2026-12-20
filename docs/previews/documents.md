@@ -55,7 +55,6 @@ Other document formats have their own pages: [HTML pages](html.md), [PowerPoint 
 Office files](office.md) (`.doc`, `.odt`, `.rtf` go through LibreOffice), and
 [LaTeX](latex.md).
 
-<!-- screenshot: gui-previews-data.png: the same four previews retaken on the preview blocks: the e-mail's fields, its text and the attachments table -->
 ![A YAML tree, a SQLite database, a certificate and an e-mail with its subject, sender, recipients, date and attachment](../screenshots/gui-previews-data.png)
 *The e-mail preview (right): the header facts, the attachment with its size, then the text.*
 

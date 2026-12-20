@@ -75,19 +75,23 @@ model on your server. Nothing else is used, and nothing is downloaded for it.
 | | Desktop app | Terminal app |
 |---|---|---|
 | Start | *Translate into <language>* at the top of the guide | **t** in the viewer of a page (the key line names it), or *Translate into <language>* in its action menu (**Shift+F10**) |
-| While it comes | The page fills in as it is translated, under *Translating with <model>… Esc stops* | The text fills in, the line under it says *Translating with <model>… Esc stops* |
+| While it comes | Section by section from the top, the English turns into your language as it is written, under *Translating with <model>… Esc stops*; what is still to come stays in English, so the whole page can be read | The same; the line under the text says *Translating with <model>… Esc stops* |
 | Marked | *Machine translation by <model>: it may be wrong. The English page is the guide.* above the page | The viewer's title ends *— machine translation by <model>* |
 | English again | *Show the English page* | **t** again, or *Show the English page* in its action menu |
 
-A page goes to the model in pieces of a few paragraphs; code blocks are kept as they are and not
-sent. A whole translation is kept in Coxswain's cache, under `previews/guide/<language>/`, named
+A page goes to the model a section (a heading and what is under it) at a time, a long one in
+pieces of a few paragraphs; code blocks, and the lines of links
+to the pages around, are kept as they are and not sent. A whole translation is kept in Coxswain's cache, under `previews/guide-sections/<language>/`, named
 by the English page's text and the model: the next time it shows at once, and a page that changed in a newer
 version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
 A translation stopped half-way, or one the model cut short or left empty, is not kept: the page
 shows in English again with *The translation came back cut short or empty, so it was not kept.*
-A translated page keeps the English page's anchors on its headings, in order, so the contents and
-links to a part of the page land there in the translation too (as long as the model kept every
-heading).
+Only a heading with nothing under it that the model left out does not stop it: that one stays in
+English.
+Each section of a translated page keeps the English one's anchor, so a search hit and a link to a
+part of the page land there, while the translation comes and after it, also when the model left a
+heading out or made two of one. The section you are reading stays on the screen while those above
+it change, and when you go back to English.
 
 **Nothing leaves the machine** with the built-in chat model or a model on a server on this
 machine (`localhost`, `127.0.0.1`, `::1`). With a server elsewhere, or an Ollama cloud model
@@ -98,7 +102,7 @@ not list this model yet: any model under a plain name may be made from a cloud m
 host is then *perhaps ollama.com*. The question: *This page
 goes to <host> to be translated, the only thing that leaves this machine. Send it?* (desktop
 app: **Send** or **Cancel**; terminal app: press **t** again to send it). It asks again for every
-page; a page translated before shows at once, without asking, since nothing is sent for it.
+page, and when the server is another one by the time you say yes; a page translated before shows at once, without asking, since nothing is sent for it.
 Settings → *Privacy and updates* lists it under what can leave, with the server: *Pages of the
 full guide you translate, after you say yes to each*.
 
@@ -129,6 +133,12 @@ back to the list with **Esc**, or search for the page's name. **D** in Help open
 With Ask set up, yes: *Translate into <language>* (terminal app: **t** or **Shift+F10** on a page) has your own
 model translate the page, marked as a machine translation, the English one a click away. Without
 it the guide is in English; the features and their questions in F1 are in your language.
+
+#### Why is part of the page still in English while it is translated?
+
+The model writes one section at a time, from the top, and the rest stays in English until its
+turn, so you can read on or follow a link at once. Stopped or failed, the whole page is in
+English again.
 
 #### Does the guide need the internet?
 

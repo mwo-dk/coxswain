@@ -351,8 +351,9 @@ pub struct Head<'s> {
     pub reveal: u32,
     /// A tree's cursor, applied with `reveal`: the tree's block id, the node's parent and index.
     pub cursor: Option<(u32, Option<u64>, u64)>,
-    /// The app sends [`super::Event::Point`] when a tree's or a table's cursor moves (after a
-    /// short pause): the details follow the cursor (#1358).
+    /// The app sends [`super::Event::Point`] when the user moves a tree's, a table's or a text's
+    /// cursor (after a short pause): the details follow the cursor (#1358), a log keeps its place
+    /// (#1452).
     pub follow: bool,
 }
 

@@ -20,6 +20,21 @@ test("a file beside the document is named by its path in the document's folder",
   }
 });
 
+// An undo refused for a reason that can pass: the status line names what the next Ctrl+Z undoes,
+// which is another operation once this one has stepped back.
+test("after a refused undo the status line names the next one", async () => {
+  const src = read("./App.svelte");
+  const at = src.indexOf("undo: async () => {");
+  const undo = src.slice(at + "undo: ".length, src.indexOf("\n    },\n", at) + 6);
+  const make = new Function("ui", "t", "invoke", "refreshUndo", "failure", "visibleTabs", "load", "parent", `return ${undo}`);
+  for (const [next, status] of [["replace in b", "undo.menu replace in b · undo.hint"], [null, "undo.done replace in a"]]) {
+    const ui = { undo: "replace in a", cfg: { actions: {} } };
+    const t = (key, { what } = {}) => (what ? `${key} ${what}` : key);
+    await make(ui, t, async () => ({ label: "replace in a", refused: next ? ["a: no"] : [], kept: !!next, next, back: [] }), async () => {}, () => ({}), () => [])();
+    assert.equal(ui.status, status);
+  }
+});
+
 // A file's <style> would restyle the whole window: clean() forbids it unless asked to keep it.
 // No DOM here, so DOMPurify is a stand-in that tells what clean() asks of it.
 test("sanitized HTML keeps no style sheet", async () => {
@@ -29,4 +44,7 @@ test("sanitized HTML keeps no style sheet", async () => {
   const { clean } = await import("data:text/javascript," + encodeURIComponent(`const DOMPurify = { sanitize: (_, o) => o };\n${decl}\nexport { clean };`));
   assert.deepEqual(clean("<style>body{display:none}</style>").FORBID_TAGS, ["style"]);
   assert.deepEqual(clean("<svg><style></style></svg>", { styles: true }).FORBID_TAGS, []);
+  // The guide, where a model's translation shows: no form that could ask for anything.
+  for (const tag of ["form", "input", "button", "select", "textarea"])
+    assert.ok(clean("<form>", { styles: true, forms: false }).FORBID_TAGS.includes(tag), tag);
 });

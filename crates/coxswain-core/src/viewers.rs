@@ -237,8 +237,8 @@ pub fn reads(kind: &str) -> Read {
     match kind {
         "text" | "markdown" | "data" | "log" | "jsonl" | "bom" | "provenance" => Read::Stream,
         // Documents and notebooks: their page reader takes at most 25 MB (`docs-render.js`); an
-        // old picture is decoded by the core (`pictures`). Workbooks, CSV and Parquet are read by the
-        // core's tables (`preview::tables`), from a copy.
+        // old picture is decoded by the core (`pictures`). Workbooks, CSV and Parquet are read by
+        // the core's tables (`preview::tables`), from a copy.
         "image" | "picture" | "pdf" | "audio" | "video" | "font" | "docx" | "notebook" => Read::Whole,
         _ => Read::Copy,
     }

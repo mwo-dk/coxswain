@@ -716,9 +716,7 @@ fn prepare(cfg: &Config, stop: &AtomicBool) -> Result<(Engine, PathBuf), String>
         }
     }
     if let Engine::Container { image, .. } = &engine {
-        let mut st = crate::state::AppState::load();
-        crate::images::used(&mut st, image, crate::fs::now());
-        let _ = st.save();
+        let _ = crate::state::AppState::edit(|st| crate::images::used(st, image, crate::fs::now()));
     }
     Ok((engine, m.path().ok_or("no cache folder")?))
 }

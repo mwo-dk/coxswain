@@ -5,31 +5,32 @@
   // only. Pictures are not built in: each is a link to it on GitHub. *Translate this page* has
   // Ask's model put it into the app's language (asked first for a server elsewhere), marked as
   // a machine translation, English a click away.
-  import { tick } from "svelte";
+  import { flushSync, onDestroy, tick } from "svelte";
   import { ui } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
-  import { renderMarkdown } from "./renderers.js";
+  import { clean, renderMarkdown } from "./renderers.js";
+  import { draw, keep, place, sectionOf } from "./manual.js";
   import { Channel } from "@tauri-apps/api/core";
 
   const m = $derived(ui.modal);
   let contents = $state([]);
   let hits = $state(null);
   let query = $state("");
-  let html = $state("");
-  let title = $state("");
+  // The page shown: its title, its English sections and each of them drawn (`draw`).
+  let shown = $state.raw({ path: "", anchor: "", title: "", sections: [], parts: [] });
   let error = $state("");
   let article = $state();
   let field = $state();
-  // The page drawn last (and in which language), so a move to an anchor on it is no new drawing.
-  let drawn = "";
   // The page last read, so a translation growing piece by piece does not read it again.
   let page = null;
+  // The reader's place as last kept, and where that scrolled to: the same one until they scroll.
+  let held = null;
   // Who translates (`manual::Translator`), and why there is none (said once).
   let tr = $state({ who: { kind: "off" }, off: null });
-  // The page's translation shown (so far, while it comes), and whether it is still coming; a
-  // server elsewhere waiting for the user's yes.
-  let translated = $state(null);
+  // The page's translation shown, by section (English where it has not come yet), and whether
+  // it is still coming; a server elsewhere waiting for the user's yes.
+  let translated = $state.raw(null);
   let translating = $state(false);
   let asking = $state(false);
   let trError = $state("");
@@ -42,8 +43,8 @@
   let run = 0;
 
   /** Translate the page shown: kept from before, or made now and shown as it comes. `sure`:
-   *  the user said yes to sending it to a server elsewhere. */
-  async function translate(sure = false) {
+   *  the server elsewhere the user said yes to sending it to; another one by now is asked anew. */
+  async function translate(sure = null) {
     asking = false;
     trError = "";
     const [path, me] = [m.path, ++run];
@@ -54,11 +55,13 @@
     const kept = await invoke("manual_cached", { path });
     if (me !== run) return;
     if (kept != null) return void (translated = kept);
-    if (tr.who.kind === "away" && !sure) return void (asking = true);
-    const on = new Channel();
-    on.onmessage = (text) => me === run && (translated = text);
-    [translating, translated] = [true, ""];
+    if (tr.who.kind === "away" && sure !== tr.who.host) return void (asking = true);
     try {
+      const english = (await read(path)).sections.map((s) => s.text);
+      if (me !== run) return;
+      const on = new Channel();
+      on.onmessage = ([i, text]) => me === run && (translated = translated?.map((x, n) => (n === i ? text : x)) ?? null);
+      [translating, translated] = [true, english];
       const whole = await invoke("manual_translate", { path, sure, onText: on });
       if (me === run && whole != null) translated = whole;
     } catch (e) {
@@ -76,6 +79,9 @@
     run++;
     [translated, translating, asking, trError] = [null, false, false, ""];
   }
+
+  // Left another way (F1 opens Features over it): the page is no longer sent to the model.
+  onDestroy(english);
 
   /** Close; a translation on its way stops. */
   function close() {
@@ -99,29 +105,16 @@
     m.anchor = h[h.length - 1].anchor;
   }
 
-  /** GitHub's anchor for a heading's text, as `manual::slug` makes it from the Markdown. */
-  const slug = (s) => [...s.toLowerCase()].filter((c) => /[\p{L}\p{N}_ -]/u.test(c)).join("").replaceAll(" ", "-");
-
-  const HEADINGS = "h1, h2, h3, h4, h5, h6";
-  /** The anchors of a page's headings as GitHub has them: each made from its own text, a
-   *  repeated one `-1`, `-2` … */
-  function anchors(doc) {
-    const seen = {};
-    return [...doc.querySelectorAll(HEADINGS)].map((h) => {
-      const s = slug(h.textContent.trim());
-      const n = (seen[s] = (seen[s] ?? -1) + 1);
-      return n ? `${s}-${n}` : s;
-    });
+  /** The page at `path`: its title and its sections, read once. */
+  async function read(path) {
+    if (page?.path !== path) page = await invoke("manual_page", { path });
+    return page;
   }
 
-  /** The page's HTML with its headings' anchors, and each picture a link. A translation's
-   *  headings take the English page's anchors (`english`, its HTML) in order, so the contents
-   *  and links to `#anchor` land on it too. */
-  function prepare(raw, english = null) {
-    const doc = new DOMParser().parseFromString(raw, "text/html");
-    const own = anchors(doc);
-    const ids = english == null ? own : anchors(new DOMParser().parseFromString(english, "text/html"));
-    doc.querySelectorAll(HEADINGS).forEach((h, i) => (h.id = ids[i] ?? own[i]));
+  /** A section's HTML, each picture a link. No forms: the guide has none, so one is the
+   *  translating model's. (Sanitized already, so a diagram keeps its styles.) */
+  async function section(text) {
+    const doc = new DOMParser().parseFromString(clean(await renderMarkdown(text), { styles: true, forms: false }), "text/html");
     for (const p of doc.querySelectorAll("picture, img")) {
       if (!p.isConnected) continue;
       const img = p.tagName === "IMG" ? p : p.querySelector("img");
@@ -135,25 +128,21 @@
   }
   const basename = (s) => s.split("/").pop();
 
-  // Draw the page (or its translation, as it grows) when it changes; then show its anchor.
+  // Draw the page (or its translation, as it grows) when it changes, and show its anchor when
+  // that is another one; else the reader stays where they are.
   $effect(() => {
-    const [path, anchor, text] = [m.path, m.anchor, translated];
-    const key = `${path}\n${text}`;
+    const [path, anchor, texts] = [m.path, m.anchor ?? "", translated];
     (async () => {
       try {
-        if (key !== drawn) {
-          if (page?.path !== path) page = await invoke("manual_page", { path });
-          const p = page;
-          if (text != null) p.html ??= await renderMarkdown(p.text);
-          const out = prepare(await renderMarkdown(text ?? p.text), text == null ? null : p.html);
-          if (m.path !== path || translated !== text) return;
-          const moved = drawn.split("\n")[0] !== path;
-          [html, title, error, drawn] = [out, p.title, "", key];
-          // A translation growing keeps the place.
-          if (!moved) return;
-        }
-        await tick();
-        show(anchor);
+        const p = await read(path);
+        const parts = await draw(shown.path === path ? shown.parts : [], texts ?? p.sections.map((s) => s.text), section);
+        if (m.path !== path || translated !== texts) return;
+        const moved = shown.path !== path || shown.anchor !== anchor;
+        const at = moved || !article ? null : held?.top === article.scrollTop ? held.at : place(article);
+        flushSync(() => ([shown, error] = [{ ...p, anchor, parts }, ""]));
+        if (!at) return show(anchor);
+        keep(article, at);
+        held = { at, top: article.scrollTop };
       } catch (e) {
         error = String(e);
       }
@@ -162,8 +151,9 @@
 
   /** The page at `anchor`, or its top. */
   function show(anchor) {
-    const at = anchor && article?.querySelector(`[id="${CSS.escape(anchor)}"], a[name="${CSS.escape(anchor)}"]`);
-    if (at) at.scrollIntoView({ block: "start" });
+    held = null;
+    const at = anchor && article?.children[sectionOf(shown.sections, anchor)];
+    if (at) (at.querySelector(`[id="${CSS.escape(anchor)}"], a[name="${CSS.escape(anchor)}"]`) ?? at).scrollIntoView({ block: "start" });
     else article?.scrollTo({ top: 0 });
   }
 
@@ -223,7 +213,7 @@
     </header>
     {#if tr.off}<p class="note">{tr.off}</p>{/if}
     {#if asking}
-      <p class="ask">{t(unsure() ? "manual.translate_maybe" : "manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(true)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
+      <p class="ask">{t(unsure() ? "manual.translate_maybe" : "manual.translate_away", { host: tr.who.host })} <button class="primary" onclick={() => translate(tr.who.host)}>{t("manual.send")}</button> <button onclick={english}>{t("common.cancel")}</button></p>
     {/if}
     {#if translated != null}
       <p class="machine">{translating ? t("manual.translating", { model: tr.who.model }) : t("manual.machine", { model: tr.who.model })} <button onclick={english}>{t("manual.show_english")}</button></p>
@@ -247,8 +237,12 @@
         </ul>
       </nav>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <article bind:this={article} class="markdown" lang={translated == null ? "en" : ui.cfg.language} aria-label={title} onclick={click}>
-        {#if error}<p class="err">{error}</p>{:else}{@html html}{/if}
+      <article bind:this={article} class="markdown" lang="en" aria-label={shown.title} onclick={click}>
+        {#if error}<p class="err">{error}</p>{:else}
+          {#each shown.parts as p, i (i)}
+            <section lang={p.text === shown.sections[i].text ? "en" : ui.cfg.language}>{@html p.html}</section>
+          {/each}
+        {/if}
       </article>
     </div>
     <p class="keys">{t("manual.keys")}</p>
@@ -334,6 +328,10 @@
     padding: 0 8px;
     line-height: 1.5;
     user-select: text;
+    /* The place is kept by `keep`, the same in every web view. */
+    overflow-anchor: none;
+    /* What a translating model styles as position: fixed stays inside the page. */
+    contain: paint;
   }
   article :global(pre),
   article :global(code) {

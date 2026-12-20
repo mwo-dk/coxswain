@@ -9,7 +9,8 @@
                                       has open issues (the owner's decision only)
     packaging/release-pr.py           make the release: print the version, then
         bump [workspace.package] and coxswain-core's `=X.Y.Z` in Cargo.toml and the plugin SDK's
-        version (plugins/sdk/Cargo.toml) and the `coxswain-plugin = "~X.Y"` lines in its README, lib docs and the first-plugin page, both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
+        version (plugins/sdk/Cargo.toml, and the JavaScript SDK's plugins/sdk-js/package.json and its
+        entry in plugins/package-lock.json) and the `coxswain-plugin = "~X.Y"` lines in its README, lib docs and the first-plugin page, both Cargo.locks with them (cargo update --workspace), every changelog.d/ row moved into one row for the version in
         docs/changelog.md and README.md (which keeps ten), and the changelog.d/ files deleted.
 
 A major release when any row ends with `<!-- major -->` (a break for users or for plugin and crate
@@ -132,6 +133,30 @@ def bump(cargo: str, sdk: str, was: str, new: str) -> tuple[str, str]:
     return cargo, sdk
 
 
+# The JavaScript SDK, released in step too: its package.json and its entry in the workspace's lock.
+JS_SDK = ["plugins/sdk-js/package.json", "plugins/package-lock.json"]
+# The Python SDK's version, in step too.
+PY_SDK = "plugins/sdk-python/pyproject.toml"
+
+
+def bump_py(text: str, was: str, new: str) -> str:
+    """The Python SDK's version set to `new`; exits, changing nothing, when it is not `was`."""
+    text, n = re.subn(r'^(version = ")' + re.escape(was) + '"', rf'\g<1>{new}"', text, count=1, flags=re.M)
+    if n != 1:
+        sys.exit(f"release-pr.py: {PY_SDK} is not at {was}: the Python SDK is released in step with the app")
+    return text
+
+
+def bump_js(text: str, path: str, was: str, new: str) -> str:
+    """The JavaScript SDK's version in `path` set to `new`; exits, changing nothing, when it is not `was`."""
+    # package.json's own version (the first at two spaces), or the lock's entry for the sdk-js folder.
+    pattern = r'^(  "version": ")' if path == JS_SDK[0] else r'(^    "sdk-js": \{\n      "name": "coxswain-plugin",\n      "version": ")'
+    text, n = re.subn(pattern + re.escape(was) + '"', rf'\g<1>{new}"', text, count=1, flags=re.M)
+    if n != 1:
+        sys.exit(f"release-pr.py: {path} is not at {was}: the JavaScript SDK is released in step with the app")
+    return text
+
+
 # Files that show the dependency line `coxswain-plugin = "~X.Y"` by hand.
 SDK_DOCS = ["plugins/sdk/README.md", "plugins/sdk/src/lib.rs", "docs/plugins/first-plugin-rust.md"]
 
@@ -192,6 +217,8 @@ def main() -> int:
 
     cargo, sdk = bump(cargo, Path(SDK).read_text(encoding="utf-8"), was, new)
     docs = {f: doc_lines(Path(f).read_text(encoding="utf-8"), new) for f in SDK_DOCS}  # read before any write
+    docs |= {f: bump_js(Path(f).read_text(encoding="utf-8"), f, was, new) for f in JS_SDK}
+    docs[PY_SDK] = bump_py(Path(PY_SDK).read_text(encoding="utf-8"), was, new)
     Path("Cargo.toml").write_text(cargo, encoding="utf-8")
     Path(SDK).write_text(sdk, encoding="utf-8")
     for f, text in docs.items():

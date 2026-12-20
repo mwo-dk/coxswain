@@ -76,6 +76,8 @@ sys-locale = "0.3.2"
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform", "tzdb-concatenated"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 quick-xml = "0.42.0"
+# A preview's web link parsed and shown as it opens (`preview::weblink`). Pure Rust.
+url = "2"
 mail-parser = { version = "0.11.9", optional = true }
 encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
@@ -108,9 +110,10 @@ miniz_oxide = { version = "0.9.1", features = ["block-boundary"] }
 # Windows cabinets (.cab), read only: our own reader (MSZIP, LZX from this crate, Quantum).
 lzxd = "0.2.7"
 sevenz-rust2 = { version = "0.25", features = ["aes256"] }
-# F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
-# (snappy, gzip, lz4, brotli, and zstd through vendor/parquet's ruzstd codec: reads only).
-parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli", "zstd"] }
+# A Parquet file's preview in both apps: its columns and rows. Pure Rust codecs only (snappy,
+# gzip, lz4, brotli, and zstd by ruzstd in the workspace's patched copy); built from crates.io, a
+# zstd file shows its columns and row count.
+parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
 bragd-gamefiles = { version = "=0.2.2", optional = true }

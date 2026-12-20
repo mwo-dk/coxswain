@@ -3,15 +3,17 @@
 # The plugin design
 
 > **A design, built in part.** Both apps built with `--features plugins` install plugins and
-> preview files through them ([Plugins in the apps](using.md)); the terminal app also tests them ([Installing and testing a
-> plugin](install-and-test.md)), and where that page and this one differ, that page is how it is. This page records the decisions
-> made in [#863](https://github.com/mwo-dk/coxswain/issues/863), for publishers and
-> contributors. The spike, [#1024](https://github.com/mwo-dk/coxswain/issues/1024), checks the
-> riskiest parts first; what it finds may change the details below. The examples show screens
-> and keys as designed, not as they are.
+> preview files through them ([Plugins in the apps](using.md)); the terminal app also tests them
+> ([Installing and testing a plugin](install-and-test.md)). Where those pages and this one
+> differ, they are how it is. This page records the decisions made in
+> [#863](https://github.com/mwo-dk/coxswain/issues/863), as [Interactive previews, one
+> contract](interactive.md) (#1325) changed them, for publishers and contributors. Trusted
+> programs, services, the private cache and SDKs for other languages are not built; the examples
+> for them show screens and keys as designed, not as they are.
 
-A plugin teaches Coxswain a file format. It reads a file it is handed and returns what Coxswain
-shows, searches and asks about. The aim is that Coxswain itself knows nothing about chess or any
+A plugin teaches Coxswain a file format. It opens a session on a file it is handed, shows a view
+of it in both apps, answers what the user does in it, and gives the text Coxswain searches and
+asks about. The aim is that Coxswain itself knows nothing about chess or any
 other game in the end: plugins bring that knowledge, and Coxswain hosts them.
 
 ## Contents
@@ -20,7 +22,7 @@ other game in the end: plugins bring that knowledge, and Coxswain hosts them.
 - [What a plugin may read](#what-a-plugin-may-read)
 - [What a plugin shows](#what-a-plugin-shows)
 - [Theming](#theming)
-- [Heavy work on several threads](#heavy-work-on-several-threads)
+- [Large files](#large-files)
 - [Trusted programs and services](#trusted-programs-and-services)
 - [Installing](#installing)
 - [File types and choosing a plugin](#file-types-and-choosing-a-plugin)
@@ -30,7 +32,7 @@ other game in the end: plugins bring that knowledge, and Coxswain hosts them.
 - [The list of plugins](#the-list-of-plugins)
 - [Open points](#open-points)
 - [Examples for users](#examples-for-users)
-- [Example for authors: a minimal plugin](#example-for-authors-a-minimal-plugin)
+- [For authors](#for-authors)
 
 ## Two kinds, one contract
 
@@ -43,8 +45,11 @@ other game in the end: plugins bring that knowledge, and Coxswain hosts them.
 | For | Rust, C/C++, Go (TinyGo), JavaScript/TypeScript, Python, C# | Languages that do not target WebAssembly well (Java, Julia), and existing programs such as UCI chess engines |
 | When installed | The manifest is shown | The manifest is shown, with a clear trust warning |
 
-Both kinds have **one contract**: a single `.wit` interface. The SDKs are generated from it, and a
-separate program speaks the same calls as JSON messages, so one SDK design serves both kinds.
+Both kinds have **one contract**: a single `.wit` interface,
+[`preview.wit`](contract.md) (`coxswain:preview@0.2.0`). Coxswain's own previews speak it too, as
+a Rust trait, so a plugin's preview works like theirs. The SDKs are generated from it, and a
+separate program will speak the same calls as JSON messages, so one SDK design serves both kinds.
+Only WebAssembly components are installed today.
 
 No plugin is ever loaded into Coxswain's own process: there are no DLLs or shared libraries. A
 plugin that crashes ends only itself.
@@ -66,49 +71,50 @@ has chosen to give full rights ([below](#trusted-programs-and-services)).
 
 ## What a plugin shows
 
-> **Being replaced.** Previews become interactive sessions for any file type: building blocks Coxswain draws in both apps, or a sealed web view in the desktop app; the terminal grid a plugin draws into and the interactive picture below give way to them. [Interactive previews, one contract](interactive.md) (#1325) is the newer design.
+A preview is a *session*: the plugin opens the file, answers with a view, and answers each thing
+the user does (a pick, a step, a button, a sort, a query) with the next view
+([The contract](contract.md#a-session)). A view is one of two kinds, which the manifest names
+(`kinds`) and the app chooses from:
 
-A plugin brings its own UI; Coxswain only hosts it. (This replaces an earlier decision that
-plugins return typed content only and draw nothing.)
+| Kind | What the plugin gives | Where | What Coxswain does |
+|---|---|---|---|
+| Blocks | Building blocks: notes, fields, text, bytes, a table, a tree, a picture, pages, steps, a grid, buttons, choices, media, tabs, splits | Both apps | Draws them in its own theme, with its own keys and menus, as it draws its own previews ([Previews in blocks](../previews/blocks.md)); fetches the part of a large block that is on screen |
+| Web | Its own page: HTML, JavaScript, CSS from its package's `web/` folder | Desktop app | Runs it in a sealed frame with a strict content security policy: no network, no Tauri API, no access to Coxswain's page; files only as ranges its view serves; messages to and from its own session ([What a web view can reach](security.md#what-a-web-view-can-reach)) |
 
-| Where | What the plugin gives | What Coxswain does |
-|---|---|---|
-| Desktop app | A web bundle: HTML, JavaScript, CSS | Runs it in a sealed, cross-origin frame with a strict content security policy: no network, no Tauri API, no access to Coxswain's page or to files. The frame's only channel is messages to and from its own plugin, through Coxswain |
-| Terminal app | Characters and colours drawn into a grid Coxswain hands it | Gives it the keys while it has focus |
-| Both, always | Plain text and a title | Uses them for Find and Ask, so search works without the UI |
-| Both, as a fallback | An interactive picture: a PNG (SVG later, drawn in a process of its own: [#1289](https://github.com/mwo-dk/coxswain/issues/1289)), plus named regions with their tooltips | Handles the mouse and keys, sends the plugin events (clicked region X, back, zoom) and shows the next picture it returns. Hover and tooltips need no round trip |
+A plugin with a web view gives blocks too, for the terminal app, unless it is made for the desktop
+app only. Every plugin gives plain text for Find and Ask through calls of its own, so search works
+without drawing anything.
 
-The **interactive picture** is for plugins that ship no web bundle, and for drawings no other kind
-fits, such as a company format drawn as a sunburst. In the terminal app it is shown where the
-terminal can show pictures (kitty or sixel); elsewhere the terminal app shows a text or tree
-version the plugin also returns.
+History, in short: contract 0.1 had one call, `read-file`, that returned a finished preview
+(text, a table, a tree, a picture, a game) for Coxswain to draw once; the terminal app flattened
+it to text. Before that, the design had the plugin draw into a terminal grid, and an
+"interactive picture" as a fallback. Contract 0.2 replaces both: no block lets a plugin paint the
+terminal itself, and a picture block's regions do what the interactive picture would have done.
+Plugins built for 0.1 must be built again.
 
 ## Theming
 
-- **Desktop app:** Coxswain puts the theme's CSS variables and fonts into the plugin's frame, so a
-  plugin follows the theme the user picked, and changes with it.
-- **Terminal app:** the plugin draws with named colours (such as text, background, selection),
-  which Coxswain maps to the theme.
+- **Blocks:** a plugin names no colour. Text comes in named roles (`heading`, `link`, `added`,
+  `warning` and the others) and things in marks (`selected`, `target`, `hit` …), which each app
+  maps to the user's theme. A grid's pieces of a family an app knows (`chess:wN`, `go:b`) are drawn
+  in the app's own art.
+- **Web view:** the frame is told whether the theme is light or dark (its colour scheme); the rest
+  is the plugin's own.
 
-The variable names and the colour names become a **versioned public contract**: a plugin written
-against one version keeps working when Coxswain's own themes change.
+The role and mark names are a **versioned part of the contract**: a plugin written against one
+version keeps working when Coxswain's own themes change.
 
-## Heavy work on several threads
+## Large files
 
-A large file (a SCID base of millions of games, a PGN of several gigabytes) is read on several
-threads. A plugin may export three functions:
+A large file (a log of gigabytes, a table of millions of rows, an archive's tree) is never sent
+whole. A view says how many lines, rows or nodes a block has, exactly or *at least* while the
+plugin is still counting; Coxswain fetches what is on screen and a screen around it, and keeps it
+while the block's revision stays. A plugin still at work says `busy`, and Coxswain sends it ticks
+until it is done. A session keeps what it read between calls, so a plugin can index a file once
+and answer each fetch from the index.
 
-| Function | Takes | Returns |
-|---|---|---|
-| *split* | The file | Chunks: byte ranges, ranges of games |
-| *work* | One chunk | A partial result |
-| *merge* | Partial results | One result |
-
-Coxswain compiles the plugin once and runs one sealed instance per thread, each on its own
-chunks, then merges, the way the chess position index merges its sorted runs today
-([#938](https://github.com/mwo-dk/coxswain/issues/938)). Each instance
-has its own memory, so the sandbox holds across threads. The spike measures this against today's
-built-in readers on a large SCID or PGN file.
+The draft of 0.1 for heavy work on several threads (split, work and merge, each in an instance
+of its own) is not in 0.2.
 
 ## Trusted programs and services
 
@@ -150,6 +156,8 @@ installing, Coxswain shows the plugin's manifest:
 | Name, publisher, version | bragd games, bragd |
 | The formats it reads | `.pgn`, `.si4`, `.sgf`, … |
 | Its kind | Sealed WebAssembly, or a separate program with a trust warning |
+| Its views | Blocks in both apps, its own web page in the desktop app, or the desktop app only |
+| Changes to files | Whether it may propose any |
 | The companion files it may open | `.sg4`, `.sn4` beside a `.si4` |
 
 There is no online catalogue in version one, because nothing leaves the machine unless the user
@@ -171,8 +179,8 @@ asks. A catalogue and signed packages may come later, opt-in.
 
 Search, meaning and caches stay Coxswain's.
 
-- **Text:** a plugin returns text passages. Coxswain indexes and embeds them in its own store, as
-  it does for its built-in readers.
+- **Text:** a plugin gives a file's text through a text session of its own, in pieces from a
+  cursor. Coxswain indexes and embeds it in its own store, as it does for its built-in readers.
 - **Content version:** each plugin is a reader with its own content version, as `readers` in the
   store works today. Only a raised content version reads that plugin's formats again. A bug-fix
   release of a plugin that keeps its content version redoes no vectors.
@@ -202,7 +210,7 @@ Other publishers may publish game plugins too.
 | What | Plan |
 |---|---|
 | SDKs | Rust, C/C++, Go, JavaScript/TypeScript, Python and C# for WebAssembly components; Java for separate programs. All generated from the one `.wit` |
-| Guides in `docs/plugins/` | A first plugin in 15 minutes for each language; the contract reference, generated from the `.wit`; the security model; theming; the UI frame and the terminal grid; threads; services; publishing |
+| Guides in `docs/plugins/` | A first plugin in 15 minutes for each language; the contract reference, generated from the `.wit`; the security model; theming; the blocks and the web view; services; publishing |
 | Samples | A sample plugin per language |
 | `coxswain --plugin test <plugin> <files>` | Runs a plugin without the UI and checks its output against the contract |
 | Conformance suite | Run by `coxswain --plugin test`, and in an author's own CI: contract tests, malformed and fuzzed inputs, limits on time and memory, theming checks, and the UI frame's content security policy |
@@ -231,15 +239,16 @@ Coxswain builds, tests, hosts and vouches for nothing on the list, and the apps 
 - **The spike's checks** ([#1024](https://github.com/mwo-dk/coxswain/issues/1024)):
   - wasmtime builds and runs on FreeBSD, NetBSD, OpenBSD and illumos with each system's packaged
     Rust; if not, an interpreter such as `wasmi` covers those systems;
-  - a plugin's speed, with split, work and merge on several threads, against today's built-in
-    readers on a large SCID or PGN file.
+  - a plugin's speed against today's built-in readers on a large SCID or PGN file.
 
 Related: removable disks, [#1010](https://github.com/mwo-dk/coxswain/issues/1010).
 
 ## Examples for users
 
 > **As designed, not yet built.** The screens and keys below show how the design is meant to
-> work. Names of buttons and settings may change before it ships.
+> work. Names of buttons and settings may change before it ships. Games now come from bragd's
+> crates compiled in, not from a plugin ([Games move to bragd's plugin](#games-move-to-bragds-plugin)),
+> so the first two examples show only how installing and choosing work.
 
 Settings opens with **Ctrl+,** or **F12** in the desktop app, and **F12** in the terminal app.
 
@@ -257,10 +266,10 @@ Bragd's plugin comes preinstalled. These steps show installing it, or a newer co
    - **May also open:** the companion files of a base, such as `.cbg` and `.cba` beside a
      `.cbh`, and `.sg4` and `.sn4` beside a `.si4`.
 3. Press **Install**. The plugin appears in the list, marked *sealed*.
-4. In a panel, move the cursor to `games.pgn`. The preview pane shows the plugin's own view in its
-   frame: the board, in the theme's colours, and the list of games.
-5. In the terminal app the same file shows the board drawn in the character grid; it takes the
-   keys while it has focus.
+4. In a panel, move the cursor to `games.pgn`. The preview pane shows the plugin's view: the board,
+   in the theme's colours, and the list of games.
+5. In the terminal app **F3** on the same file shows the same board and list in blocks, full
+   screen; it takes the keys while it is open.
 6. Find with the words of a player's name finds the file: the plugin returned the games' text.
 
 ### Bragd for chess and Go, another publisher for shogi
@@ -275,17 +284,17 @@ Bragd's plugin comes preinstalled. These steps show installing it, or a newer co
 
 ### A company format drawn as a sunburst
 
-A company's in-house format has a plugin that ships no web bundle. It returns an interactive
-picture: a sunburst, each ring a level, each segment a named region with a tooltip.
+A company's in-house format has a plugin that ships no web page. Its view is a picture block: a
+sunburst, each ring a level, each segment a region with a tip, beside a tree of the same levels.
 
-1. Move the cursor to the file. The preview shows the sunburst.
-2. Hover over a segment. Its tooltip shows at once: Coxswain has the regions, so this needs no
-   call to the plugin.
-3. Click a ring segment. Coxswain sends the plugin "clicked region X"; the plugin returns the
-   next picture, with that segment at the centre.
-4. Go back to the level above with the back event (the keys for back and zoom are not settled).
-5. In a terminal that shows pictures (kitty or sixel), the terminal app shows the same picture.
-   In another terminal, it shows the tree the plugin returns as well.
+1. Move the cursor to the file. The preview shows the sunburst and the tree.
+2. Hover over a segment. Its tip shows at once: Coxswain has the regions, so this needs no call
+   to the plugin.
+3. Click a ring segment. Coxswain sends the plugin a pick of that region; the plugin answers with
+   the next view, that segment at the centre.
+4. Go back to the level above with the plugin's *Back* button (also in **Shift+F10**).
+5. In the terminal app the picture is drawn in half blocks, coarse; the tree beside it carries the
+   detail, and **Enter** on a node picks it.
 
 ### A trusted program for your own Java tool
 
@@ -323,166 +332,22 @@ picture: a sunburst, each ring a level, each segment a named region with a toolt
    vectors.
 5. The plugin's private cache is its own to keep or rebuild; it shows in Settings → Disk use.
 
-## Example for authors: a minimal plugin
+## For authors
 
-> **Sketches of the planned SDKs.** The Rust SDK, the manifest and `coxswain --plugin test` now
-> exist, and differ from their sketches here (field names, ids, the test's output): see [A first
-> plugin in Rust](first-plugin-rust.md), [the manifest](manifest.md), [the contract](contract.md)
-> and [Installing and testing a plugin](install-and-test.md). The other languages' sketches are placeholders until their SDKs come
-> ([#1205](https://github.com/mwo-dk/coxswain/issues/1205)).
+What exists today:
 
-Each sketch is the same plugin: a reader for `.note` files. It returns the first line as the
-title and the whole file as text. Every language has the same shape: read the file's bytes,
-return a title and a text.
+- [A first plugin in Rust](first-plugin-rust.md), [in Python](first-plugin-python.md), [in JavaScript](first-plugin-javascript.md) and [in Go](first-plugin-go.md): a CSV preview with each SDK
+  (`coxswain-plugin` on crates.io), built for `wasm32-unknown-unknown`, tested and installed.
+- `plugins/sample/` in the repository: every block, a web view, a proposal, and each way a plugin
+  can break the contract, as the host's tests use it.
+- `plugins/samples/tinygo/`: a TSV preview in Go, built with TinyGo and `wit-bindgen-go`.
+- [The manifest](manifest.md), [the contract](contract.md) and [`coxswain --plugin
+  test`](install-and-test.md#testing-a-plugin-on-files).
 
-### The manifest
-
-```toml
-# coxswain-plugin.toml
-id = "example.notes"
-name = "Notes"
-publisher = "Example"
-version = "0.1.0"
-kind = "wasm"            # "program" for a separate program
-content-version = 1      # raise it when the returned text changes
-
-[[reads]]
-extensions = ["note"]
-first-bytes = "NOTE"     # optional
-companions = []          # patterns of files opened alongside, such as "*.sg4"
-```
-
-### Testing it
-
-```
-$ coxswain --plugin test notes/ samples/*.note
-notes.wasm: contract ok
-samples/shopping.note: title "Shopping", 112 bytes of text
-samples/empty.note: title "", 0 bytes of text
-conformance: malformed inputs ok, time and memory within limits
-```
-
-### Rust
-
-```rust
-use coxswain_plugin::{export, Content, File, Reader};
-
-struct Notes;
-
-impl Reader for Notes {
-    fn read(file: File) -> Result<Content, String> {
-        let text = String::from_utf8_lossy(&file.bytes()).into_owned();
-        let title = text.lines().next().unwrap_or("").to_string();
-        Ok(Content { title, text })
-    }
-}
-
-export!(Notes);
-```
-
-### C
-
-```c
-#include <coxswain_plugin.h>
-#include <string.h>
-
-bool reader_read(cx_file_t file, cx_content_t *out, cx_string_t *err) {
-    cx_bytes_t bytes = cx_file_bytes(file);
-    const char *end = memchr(bytes.ptr, '\n', bytes.len);
-    size_t first = end ? (size_t)(end - (const char *)bytes.ptr) : bytes.len;
-    cx_string_set(&out->title, (const char *)bytes.ptr, first);
-    cx_string_set(&out->text, (const char *)bytes.ptr, bytes.len);
-    return true;
-}
-```
-
-### Go (TinyGo)
-
-```go
-package main
-
-import (
-	"strings"
-
-	cx "github.com/example/coxswain-plugin-go"
-)
-
-func init() {
-	cx.Reader(func(file cx.File) (cx.Content, error) {
-		text := string(file.Bytes())
-		title, _, _ := strings.Cut(text, "\n")
-		return cx.Content{Title: title, Text: text}, nil
-	})
-}
-
-func main() {}
-```
-
-### TypeScript
-
-```ts
-import { File, Content } from "coxswain:plugin/reader";
-
-export function read(file: File): Content {
-  const text = new TextDecoder().decode(file.bytes());
-  const title = text.split("\n", 1)[0];
-  return { title, text };
-}
-```
-
-### Python
-
-```python
-from coxswain_plugin import File, Content, reader
-
-@reader
-def read(file: File) -> Content:
-    text = file.bytes().decode("utf-8", errors="replace")
-    title = text.split("\n", 1)[0]
-    return Content(title=title, text=text)
-```
-
-### C#
-
-```csharp
-using Coxswain.Plugin;
-
-public class Notes : IReader
-{
-    public Content Read(File file)
-    {
-        var text = System.Text.Encoding.UTF8.GetString(file.Bytes());
-        var title = text.Split('\n', 2)[0];
-        return new Content(title, text);
-    }
-}
-```
-
-### Java (a separate program)
-
-Java runs as a separate program: `kind = "program"` in the manifest, with the command that starts
-it. The SDK reads the JSON messages on stdin and writes the answers on stdout; the plugin sees only
-the same calls.
-
-```java
-import coxswain.plugin.*;
-import java.nio.charset.StandardCharsets;
-
-public class Notes implements Reader {
-    public Content read(PluginFile file) {
-        String text = new String(file.bytes(), StandardCharsets.UTF_8);
-        String title = text.split("\n", 2)[0];
-        return new Content(title, text);
-    }
-
-    public static void main(String[] args) {
-        Program.serve(new Notes()); // JSON messages over stdin and stdout
-    }
-}
-```
-
-`coxswain --plugin test` runs a program plugin the same way: `coxswain --plugin test
-coxswain-plugin.toml samples/*.note`.
+SDKs for C/C++, JavaScript/TypeScript, Python and C#, and Java for separate programs, are planned
+([#1205](https://github.com/mwo-dk/coxswain/issues/1205)); until then, those languages use the
+`.wit` with their own component toolchains ([Which languages can implement
+it?](contract.md#which-languages-can-implement-it)).
 
 ---
 [← Previous: Plugins](README.md) · [Next: A first plugin in Rust →](first-plugin-rust.md)

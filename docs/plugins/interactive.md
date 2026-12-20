@@ -2,13 +2,14 @@
 
 # Interactive previews, one contract
 
-> **A design, not built.** This page records how previews will work after
-> [#1325](https://github.com/mwo-dk/coxswain/issues/1325), for the owner to read before any code is
-> written. It follows the ten decisions taken in the design interview of 10 December 2026, which
-> are binding. Where it differs from [The plugin design](design.md) or [The contract,
-> plugin.wit](contract.md), this page is the newer word. The draft contract is
-> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit); a build
-> with `--features plugins` parses it, and nothing binds it yet.
+> **A design, being built.** This page records how previews work after
+> [#1325](https://github.com/mwo-dk/coxswain/issues/1325). It follows the ten decisions taken in
+> the design interview of 10 December 2026, which are binding. Where it differs from [The plugin
+> design](design.md), this page is the newer word. The contract,
+> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit), is built
+> for plugins: both apps built with `--features plugins` run plugins on it
+> ([The contract, preview.wit](contract.md) says how it is today). The parts of #1325 for
+> Coxswain's own previews are built one by one.
 
 A preview is interactive, for any file type. It opens a session on a file, shows a view, and
 answers each thing the user does (a step, a pick, a click, a move) with the next view. One
@@ -107,7 +108,7 @@ content is the plugins' `plugins::content::Content`.
 | 7 | Calendar, contacts | none | Text | Cards | Scroll | 512 KiB |
 | 8 | Office documents and notebooks (docx, pptx, ipynb) and converted ones (LibreOffice, LaTeX, Typst, PostScript, XPS, diagram tools) | `preview_tools.rs`, `media.rs` | Text copies (sheets, EPUB, MSG) | `renderers.js`; `convert.rs` 1,780 | Scroll, slide or page tabs, engine picker, Render | 25 MB to the web view; converted results cached on disk |
 | 9 | Spreadsheets | `extract/sheet.rs` | TSV text copy | `xlsx` in JS, 200 rows | Sheet tabs | 25 MB, 200 rows |
-| 10 | SQLite, Parquet, dBase, DuckDB | `tables.rs` 542, `dbf.rs` | Text copy, 20 rows | `sqlite_info` | Expand schema | 20 rows, cells 60 characters, 2.5 s |
+| 10 | SQLite, Parquet, dBase, DuckDB | `tables.rs` 542, `dbf.rs` | Text copy, 20 rows | `sqlite_info`, `hyparquet` | Expand schema | 20 rows, cells 60 characters, 2.5 s |
 | 11 | PDF | `extract/pdf.rs` (search text only) | Hex | The platform's PDF viewer in a frame | The viewer's own page, zoom, search | Range requests to the file (1000 KiB answers) |
 | 12 | Images | none | Hex | `<img>` | None | The web view loads it |
 | 13 | Old pictures (TIFF, PSD, JXL, …) | `pictures/` 1,301 | Facts as text | PNG made by core | Pages (TIFF) | 256 MB, 64 megapixels, 2048 px a side, cached |
@@ -286,7 +287,7 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 | Event | When |
 |---|---|
 | `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
-| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
+| `point(block, target)` | A tree's, table's or text's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor, a log's place kept over a filter |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -300,8 +301,8 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
-line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+older BOM to compare with, which comes as `picked` with a new file number: the terminal app asks for its
+path on a line, the desktop app does not give a plugin one yet); `show` (a file or folder the panel
 shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
 an event: it only fetches.
 
@@ -345,13 +346,14 @@ scroll's fetch included, reopens the session with it, so the user comes back whe
 without noticing; every block then counts as a new revision. A session stopped by a cap does not
 reopen by itself: the preview says why, with an **Open again** button.
 
-Plugins run as today's 0.1 plugins do, in the apps' child process with its deadline and memory
-limit (`plugins/run.rs`), one instance a session.
+Plugins run in the app's process, one sealed instance a session, each call on a thread of its
+own; they are compiled once, in a child process with its deadline and memory limit
+(`plugins/cache.rs`).
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | As 0.1 (`limits.fuel`), reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each call made for the user's input (an event or a scroll's fetch): normal use never empties it; a plugin busy for ever on ticks does |
-| Time | The 0.1 deadline | 5 minutes with no user event |
+| Fuel | `limits.fuel`, reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each user event and each open, not by ticks or fetches: normal use never empties it; a plugin busy for ever on ticks does |
+| Time | `limits.deadline`, 10 seconds | 5 minutes with no user event |
 | Memory | | The instance's memory, at most 256 MiB; at most 4 preview sessions of one plugin at once, and text sessions for Find and Ask counted apart, one a search thread |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's limit in the `.wit` | |
 
@@ -918,4 +920,4 @@ A built-in preview replaces code people use today, so it must not be slower. A p
 its caps hold it instead.
 
 ---
-[← Previous: The contract, plugin.wit](contract.md) · [Next: The security model →](security.md)
+[← Previous: The contract, preview.wit](contract.md) · [Next: The security model →](security.md)

@@ -193,6 +193,9 @@ pub fn create_codec(codec: CodecType, _options: &CodecOptions) -> Result<Option<
         CodecType::ZSTD(level) => {
             #[cfg(any(feature = "zstd", test))]
             return Ok(Some(Box::new(ZSTDCodec::new(level))));
+            // coxswain: without the C zstd, ruzstd (pure Rust) reads and writes it.
+            #[cfg(not(any(feature = "zstd", test)))]
+            return Ok(Some(Box::new(ruzstd_codec::RuzstdCodec)));
             Err(ParquetError::General(
                 "Disabled feature at compile time: zstd".into(),
             ))
@@ -517,17 +520,29 @@ pub use lz4_codec::*;
 #[cfg(any(feature = "zstd", test))]
 mod zstd_codec {
     use crate::compression::{Codec, ZstdLevel};
-    use crate::errors::{ParquetError, Result};
-    use std::io::Read;
+    use crate::errors::Result;
+    use std::io::Cursor;
 
-    /// Codec for Zstandard. Coxswain change: reads only, in pure Rust (ruzstd), so no C zstd
-    /// is built; parquet's own codec binds C zstd.
-    pub struct ZSTDCodec;
+    /// Codec for Zstandard compression algorithm.
+    ///
+    /// Uses `zstd::bulk` API with reusable compressor/decompressor contexts
+    /// to avoid the overhead of reinitializing contexts for each operation.
+    pub struct ZSTDCodec {
+        level: ZstdLevel,
+        // Created on first use, because writers only compress and readers only
+        // decompress.
+        compressor: Option<zstd::bulk::Compressor<'static>>,
+        decompressor: Option<zstd::bulk::Decompressor<'static>>,
+    }
 
     impl ZSTDCodec {
         /// Creates new Zstandard compression codec.
-        pub(crate) fn new(_level: ZstdLevel) -> Self {
-            Self
+        pub(crate) fn new(level: ZstdLevel) -> Self {
+            Self {
+                level,
+                compressor: None,
+                decompressor: None,
+            }
         }
     }
 
@@ -538,24 +553,90 @@ mod zstd_codec {
             output_buf: &mut Vec<u8>,
             uncompress_size: Option<usize>,
         ) -> Result<usize> {
-            let mut dec = ruzstd::decoding::StreamingDecoder::new(input_buf)
-                .map_err(|e| ParquetError::General(format!("zstd: {e}")))?;
-            let before = output_buf.len();
-            // The page says how large it unpacks to; a frame holding more is corrupt.
-            let limit = uncompress_size.map_or(1 << 30, |n| n as u64 + 1);
-            (&mut dec).take(limit).read_to_end(output_buf)?;
-            Ok(output_buf.len() - before)
+            let offset = output_buf.len();
+            let len = uncompress_size
+                .or_else(|| {
+                    // Get the decompressed size from the zstd frame header
+                    zstd::zstd_safe::get_frame_content_size(input_buf)
+                        .ok()
+                        .flatten()
+                        .map(|size| size as usize)
+                })
+                .unwrap_or_else(|| input_buf.len().saturating_mul(4));
+            output_buf.reserve(len);
+
+            let mut cursor = Cursor::new(output_buf);
+            cursor.set_position(offset as u64);
+            let len = self
+                .decompressor
+                .get_or_insert_with(|| {
+                    zstd::bulk::Decompressor::new().expect("can create zstd decompressor")
+                })
+                .decompress_to_buffer(input_buf, &mut cursor)?;
+            Ok(len)
         }
 
-        fn compress(&mut self, _input_buf: &[u8], _output_buf: &mut Vec<u8>) -> Result<()> {
-            Err(ParquetError::General(
-                "zstd writing is not supported in this build".into(),
-            ))
+        fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
+            let offset = output_buf.len();
+            let len = zstd::zstd_safe::compress_bound(input_buf.len());
+            output_buf.reserve(len);
+
+            let mut cursor = Cursor::new(output_buf);
+            cursor.set_position(offset as u64);
+            let _written = self
+                .compressor
+                .get_or_insert_with(|| {
+                    zstd::bulk::Compressor::new(self.level.compression_level())
+                        .expect("valid zstd compression level")
+                })
+                .compress_to_buffer(input_buf, &mut cursor)?;
+            Ok(())
         }
     }
 }
 #[cfg(any(feature = "zstd", test))]
 pub use zstd_codec::*;
+
+/// coxswain: Zstandard by ruzstd, pure Rust, so a build for musl compiles no C for it.
+#[cfg(not(any(feature = "zstd", test)))]
+mod ruzstd_codec {
+    use crate::compression::Codec;
+    use crate::errors::{ParquetError, Result};
+    use std::io::Read;
+
+    pub struct RuzstdCodec;
+
+    impl Codec for RuzstdCodec {
+        fn decompress(
+            &mut self,
+            input_buf: &[u8],
+            output_buf: &mut Vec<u8>,
+            uncompress_size: Option<usize>,
+        ) -> Result<usize> {
+            let offset = output_buf.len();
+            if let Some(n) = uncompress_size {
+                output_buf.reserve(n);
+            }
+            // The page says how large it unpacks to: one that holds more is corrupt, and read no
+            // further than the byte that shows it, so a small file cannot fill the memory.
+            let limit = offset as u64 + uncompress_size.map_or(1 << 30, |n| n as u64) + 1;
+            // Every frame, as the C zstd reads a page of several.
+            let mut input = input_buf;
+            while !input.is_empty() && (output_buf.len() as u64) < limit {
+                ruzstd::decoding::StreamingDecoder::new(&mut input)
+                    .map_err(|e| ParquetError::External(Box::new(e)))?
+                    .take(limit - output_buf.len() as u64)
+                    .read_to_end(output_buf)?;
+            }
+            Ok(output_buf.len() - offset)
+        }
+
+        fn compress(&mut self, input_buf: &[u8], output_buf: &mut Vec<u8>) -> Result<()> {
+            ruzstd::encoding::compress(input_buf, &mut *output_buf, ruzstd::encoding::CompressionLevel::Fastest);
+            Ok(())
+        }
+    }
+}
 
 /// Represents a valid zstd compression level.
 #[derive(Debug, Eq, PartialEq, Hash, Clone, Copy)]

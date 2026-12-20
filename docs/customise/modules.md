@@ -41,8 +41,6 @@ in as much as by the next file.
 
 ![The terminal app's Settings at Modules, Classic blue: Modules chosen on the left; on the right the heading Viewers and every module with [x], the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, cozy-chess and stockfish, and docs/previews/chess.md](../screenshots/tui-settings-modules.png)
 
-<!-- screenshot: tui-settings-modules.png: the terminal app's Settings at Modules (Classic blue), the cursor on [ ] Chess games; at the bottom its endings, uses bragd-gamefiles, the rules crates, bragd-boards and stockfish, and docs/previews/chess.md -->
-
 ## The modules
 
 | Module | `[modules] off` name | Shows | Uses |

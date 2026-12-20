@@ -1,10 +1,11 @@
 //! The host against a real component: plugins/sample, built by plugins/build.sh, its path in
 //! COXSWAIN_SAMPLE_PLUGIN (the CI job *Plugins* builds it). Each test hands it a file whose first
-//! line picks what the sample does.
+//! line picks what the sample does, and opens a session on it as the apps do.
 
-use super::content::{Content, PictureFormat};
+use super::session::Live;
 use super::*;
-use std::fs::File;
+use crate::preview::{Arena, Block as B, Error as PE, Event, Files, Kind, Next, Offer, Preview, Want};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,187 +13,467 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// plugins folder and the compiled cache.
 pub(super) static INSTALLS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn sample_path() -> PathBuf {
+    std::env::var_os("COXSWAIN_SAMPLE_PLUGIN")
+        .expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh and set it to the path it prints")
+        .into()
+}
+
 fn sample() -> &'static Plugin {
     static P: OnceLock<Plugin> = OnceLock::new();
-    P.get_or_init(|| {
-        let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN")
-            .expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh and set it to the path it prints");
-        Plugin::load(&std::fs::read(path).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin")
-    })
+    P.get_or_init(|| Plugin::load(&std::fs::read(sample_path()).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin"))
 }
 
-/// A file holding `body`, already deleted from its folder: nothing is left behind.
-fn file(name: &str, body: &str) -> File {
+/// The sample's claim on a file, as the registry would make it: its own manifest, its package
+/// folder beside the component (with its `web/`), the read `sample`; `edits` as given.
+fn claim(edits: bool) -> registry::Claim {
+    let dir = sample_path().with_file_name("sample-plugin");
+    let mut manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
+    manifest.edits = edits;
+    registry::Claim { manifest, dir, read: "sample".into() }
+}
+
+/// A file holding `body`, deleted when dropped: nothing is left behind.
+struct Temp(PathBuf);
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn file(name: &str, body: &str) -> Temp {
     static N: AtomicUsize = AtomicUsize::new(0);
     let n = N.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "coxswain-plugin-test-{}-{n}-{name}",
-        std::process::id()
-    ));
+    let path = std::env::temp_dir().join(format!("coxswain-plugin-test-{}-{n}-{name}", std::process::id()));
     std::fs::write(&path, body).unwrap();
-    let mut open = std::fs::OpenOptions::new();
-    open.read(true);
-    // Windows deletes an open file only when it was opened to allow that.
-    #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 7);
-    let f = open.open(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    f
+    Temp(path)
 }
 
-fn run_with(what: &str, limits: &Limits) -> Result<Preview, Error> {
-    sample().preview(
-        "sample",
-        vec![file(what, &format!("SAMPLE1 {what}\na\tb\n1\t2\n"))],
-        limits,
-    )
+fn terminal() -> Offer {
+    Offer::terminal("en-GB", 80, 24)
 }
 
-fn run(what: &str) -> Result<Preview, Error> {
-    run_with(what, &Limits::default())
+/// A session of the sample on a file whose first line asks for `what`.
+fn open_with(what: &str, offer: &Offer, limits: &Limits, edits: bool) -> (Temp, Result<(Live, Kind), PE>) {
+    let f = file(what, &format!("SAMPLE1 {what}\na\tb\n1\t2\n3\t4\n"));
+    let r = Live::start(sample(), &claim(edits), Files::path(&f.0), offer, None, limits, None);
+    (f, r)
+}
+
+fn open(what: &str) -> (Temp, Result<(Live, Kind), PE>) {
+    open_with(what, &terminal(), &Limits::default(), false)
+}
+
+fn live(what: &str) -> (Temp, Live) {
+    let (f, r) = open(what);
+    (f, r.unwrap_or_else(|e| panic!("{what}: {e}")).0)
+}
+
+/// What a view or chunk holds, as plain strings: its blocks' kinds and its texts.
+fn texts(a: &Arena<'_>) -> Vec<String> {
+    a.texts.iter().map(|t| a.str(t).to_string()).chain(a.spans.iter().map(|s| a.str(&s.text).to_string())).chain(a.pairs.iter().flat_map(|(n, v)| [a.str(n).to_string(), a.str(v).to_string()])).collect()
+}
+
+fn failed(r: Result<(Live, Kind), PE>) -> String {
+    match r {
+        Err(PE::Failed(m)) => m,
+        Err(e) => panic!("not a failed call: {e:?}"),
+        Ok(_) => panic!("opened"),
+    }
+}
+
+fn capped(r: Result<(Live, Kind), PE>) -> String {
+    match r {
+        Err(PE::Capped(m)) => m,
+        Err(e) => panic!("not a cap: {e:?}"),
+        Ok(_) => panic!("opened"),
+    }
 }
 
 #[test]
-fn a_table_comes_back_typed() {
-    let p = run("table").unwrap();
-    assert_eq!(p.title, "sample");
-    assert_eq!(p.text, "sample text");
-    let Content::Table(t) = p.content else {
-        panic!("{:?}", p.content)
-    };
-    assert_eq!(t.columns, vec!["a", "b"]);
-    assert_eq!(t.rows, vec![vec!["1".to_string(), "2".to_string()]]);
-    assert_eq!(t.total, Some(1));
+fn a_table_opens_and_its_rows_are_fetched() {
+    let (_f, mut l) = live("table");
+    assert_eq!(l.plugin(), "Sample reader", "the name the apps put before its buttons");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let table = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
+    assert!(matches!(a.blocks[0].block, B::Split { .. }));
+    assert_eq!(a.str(&a.head.title), "table");
+    drop(a);
+    l.fetch(table.0, table.1, Want::Rows(0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(a.rows.len(), 2);
+    assert_eq!(texts(&a), ["1", "2", "3", "4"]);
+    drop(a);
+    // Reverse: a new revision, and a fetch of the old one is stale.
+    assert_eq!(l.event(Event::Press("reverse", None)).unwrap(), Next::View);
+    assert!(matches!(l.fetch(table.0, table.1, Want::Rows(0..10)), Err(PE::Stale)));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let rev = a.blocks.iter().find(|b| b.id == table.0).unwrap().revision;
+    drop(a);
+    l.fetch(table.0, rev, Want::Rows(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["3", "4"]);
 }
 
 #[test]
-fn every_kind_comes_back_typed() {
-    assert!(matches!(run("text").unwrap().content, Content::Text(t) if t == "a\tb\n1\t2"));
-    let Content::Tree(n) = run("tree").unwrap().content else {
-        panic!()
-    };
-    assert_eq!((n.len(), n[1].depth, n[1].detail.as_str()), (2, 1, "1 KiB"));
-    let Content::Picture(p) = run("picture").unwrap().content else {
-        panic!()
-    };
-    assert_eq!((p.format, p.alt.as_str()), (PictureFormat::Png, "four squares"));
-    // An SVG: refused, for now, with a plain line.
-    let Err(Error::Contract(why)) = run("svg") else { panic!("an SVG passed") };
-    assert!(why.iter().any(|w| w == content::SVG_REFUSED), "{why:?}");
-    let Content::Game(g) = run("game").unwrap().content else {
-        panic!()
-    };
-    assert_eq!(g.positions.len(), g.moves.len() + 1);
-    assert_eq!(
-        (g.pieces.as_slice(), g.positions[1].squares.as_slice()),
-        (&["wK".to_string()][..], &[0u8, 1][..])
-    );
+fn every_block_comes_through_drawn_by_the_app() {
+    let (_f, mut l) = live("text");
+    l.fetch(1, 0, Want::Lines(0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a\tb", "1\t2", "3\t4"].map(String::from).to_vec()[1..].to_vec());
+    drop(a);
+    let (_f, mut l) = live("tree");
+    l.fetch(1, 0, Want::Children(None, 0..10)).unwrap();
+    l.fetch(1, 0, Want::Children(Some(1), 0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!((a.nodes.len(), a.nodes[0].id), (1, 2));
+    drop(a);
+    let (_f, mut l) = live("picture");
+    l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert!(matches!(a.got, crate::preview::Got::Tile(t) if t.starts_with(b"\x89PNG")));
+    drop(a);
+    let (_f, mut l) = live("pager");
+    l.fetch(1, 0, Want::Page(1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert!(texts(&a).contains(&"page 2".to_string()));
+    drop(a);
+    let (_f, l) = live("grid");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert_eq!(a.cells.len(), 2);
+    assert!(a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
+}
+
+#[test]
+fn a_reopened_session_comes_back_where_it_was() {
+    let f = file("state", "SAMPLE1 state\n");
+    let (_f, mut l) = live("state");
+    l.event(Event::Press("count", None)).unwrap();
+    l.event(Event::Press("count", None)).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let state = a.state.clone();
+    drop(a);
+    let again = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), Some(&state), &Limits::default(), None).unwrap().0;
+    let mut a = Arena::default();
+    again.view(&mut a);
+    assert_eq!(texts(&a), ["count 2"]);
 }
 
 #[test]
 fn a_plugins_error_is_one_plain_line() {
-    let Err(Error::Plugin(m)) = run("error") else {
-        panic!()
-    };
-    assert!(
-        m.starts_with("cannot") && !m.contains('\n') && !m.contains('\u{202E}'),
-        "{m:?}"
-    );
+    let m = failed(open("error").1);
+    assert_eq!(m, "cannot\u{FFFD}read \u{FFFD}this");
 }
 
 #[test]
-fn a_loop_runs_out_of_fuel() {
-    let limits = Limits {
-        fuel: 50_000_000,
-        ..Limits::default()
-    };
-    assert_eq!(run_with("loop", &limits), Err(Error::OutOfFuel));
+fn a_loop_runs_out_of_fuel_and_stops_the_session() {
+    let limits = Limits { fuel: 50_000_000, ..Limits::default() };
+    assert_eq!(capped(open_with("loop", &terminal(), &limits, false).1), Error::OutOfFuel.to_string());
 }
 
 #[test]
-fn growing_memory_stops_at_the_cap_and_the_next_call_starts_afresh() {
-    let limits = Limits {
-        memory: 16 * 1024 * 1024,
-        ..Limits::default()
-    };
-    assert_eq!(run_with("grow", &limits), Err(Error::OutOfMemory));
-    // A fresh instance: the same plugin reads the next file as if nothing happened.
-    assert!(run_with("table", &limits).is_ok());
+fn growing_memory_stops_at_the_cap_and_the_next_session_starts_afresh() {
+    let limits = Limits { memory: 16 * 1024 * 1024, ..Limits::default() };
+    assert_eq!(capped(open_with("grow", &terminal(), &limits, false).1), Error::OutOfMemory.to_string());
+    assert!(open_with("table", &terminal(), &limits, false).1.is_ok());
 }
 
 #[test]
-fn a_panic_is_an_error_not_a_crash() {
-    assert!(
-        matches!(run("panic"), Err(Error::Trap(_))),
-        "{:?}",
-        run("panic")
-    );
-}
-
-#[test]
-fn too_many_rows_break_the_contract() {
-    let Err(Error::Contract(m)) = run("rows") else {
-        panic!()
-    };
-    assert!(m.iter().any(|m| m.contains("1000 rows")), "{m:?}");
-}
-
-#[test]
-fn a_result_past_its_budget_is_refused_while_it_is_lifted() {
-    for what in ["wide", "tiny", "long"] {
-        let r = run(what);
-        assert_eq!(
-            r,
-            Err(Error::Contract(vec!["the result, or what the plugin handed the host, is larger than 64 MiB".into()])),
-            "{what}"
-        );
-    }
-}
-
-/// Windows opens no folder as a `File`; elsewhere one can be handed in by mistake.
-#[cfg(unix)]
-#[test]
-fn only_regular_files_are_handed_in() {
-    let r = sample().preview(
-        "sample",
-        vec![File::open(std::env::temp_dir()).unwrap()],
-        &Limits::default(),
-    );
-    assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+fn a_panic_stops_the_session_not_the_app() {
+    assert!(capped(open("panic").1).contains("the plugin stopped"));
 }
 
 #[test]
 fn a_deep_plugin_traps_without_overflowing_the_thread() {
-    let Err(Error::Trap(m)) = run("deep") else {
-        panic!("{:?}", run("deep"))
-    };
-    assert!(m.contains("stack"), "{m}");
-    // The same from a thread with a small stack: the call runs on a thread of its own.
-    let r = std::thread::Builder::new()
-        .stack_size(256 * 1024)
-        .spawn(|| run("deep"))
-        .unwrap()
-        .join()
-        .unwrap();
-    assert!(matches!(r, Err(Error::Trap(_))), "{r:?}");
+    assert!(capped(open("deep").1).contains("stack"));
+    // The same from a thread with a small stack: each call runs on a thread of its own.
+    let r = std::thread::Builder::new().stack_size(256 * 1024).spawn(|| capped(open("deep").1)).unwrap().join().unwrap();
+    assert!(r.contains("stack"), "{r}");
 }
 
 #[test]
 fn a_call_past_its_deadline_is_stopped() {
     // Fuel for minutes, so only the deadline can end the loop.
-    let limits = Limits {
-        fuel: 1_000_000_000_000,
-        deadline: std::time::Duration::from_millis(300),
-        ..Limits::default()
-    };
-    assert_eq!(run_with("loop", &limits), Err(Error::TimedOut));
+    let limits = Limits { fuel: 1_000_000_000_000, deadline: std::time::Duration::from_millis(300), ..Limits::default() };
+    assert_eq!(capped(open_with("loop", &terminal(), &limits, false).1), Error::TimedOut.to_string());
     // A plugin of its own (the sample is shared by tests running at once): the ticker counts its
     // calls while they run, and none once they are done.
-    let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap();
-    let own = Plugin::load(&std::fs::read(path).unwrap(), &Limits::default()).unwrap();
+    let own = Plugin::load(&std::fs::read(sample_path()).unwrap(), &Limits::default()).unwrap();
     assert_eq!(own.calls_in_flight(), 0, "loaded, no call: nothing ticks for it");
-    let looped = own.preview("sample", vec![file("loop", "SAMPLE1 loop\n")], &limits);
-    assert_eq!((looped, own.calls_in_flight()), (Err(Error::TimedOut), 0));
+    let f = file("loop", "SAMPLE1 loop\n");
+    let r = Live::start(&own, &claim(false), Files::path(&f.0), &terminal(), None, &limits, None);
+    assert!(matches!(r, Err(PE::Capped(_))));
+    assert_eq!(own.calls_in_flight(), 0);
+}
+
+/// A plugin busy for ever on ticks empties its session's store of fuel, which only the user's
+/// input fills: counted, a session given input halfway takes about half as many ticks again.
+#[test]
+fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
+    let limits = Limits { fuel: 20_000_000, ..Limits::default() };
+    let ticks = |input_at: Option<usize>| {
+        let (_f, r) = open_with("busy", &terminal(), &limits, false);
+        let mut l = r.unwrap().0;
+        let mut n = 0;
+        loop {
+            if Some(n) == input_at {
+                l.event(Event::Press("anything", None)).unwrap();
+            }
+            match l.event(Event::Tick) {
+                Ok(_) => n += 1,
+                Err(e) => {
+                    assert!(matches!(e, PE::Capped(_)), "{e:?}");
+                    return n;
+                }
+            }
+            assert!(n < 100_000, "never stopped");
+        }
+    };
+    let alone = ticks(None);
+    assert!(alone > 100, "a tick costs less than a call may: {alone}");
+    let fed = ticks(Some(alone / 2));
+    assert!(fed > alone + alone / 3, "{fed} with input halfway, {alone} without");
+}
+
+#[test]
+fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
+    let m = failed(open("wide").1);
+    assert!(m.contains("larger than 64 MiB"), "{m}");
+    let m = failed(open("strings").1);
+    assert!(m.contains("1000000 strings"), "{m}");
+}
+
+/// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and
+/// fails its call.
+#[test]
+fn a_hostile_plugins_views_are_refused() {
+    assert!(failed(open("app-button").1).contains("app:"), "a button that would run the app's own action");
+    assert!(failed(open("far").1).contains("not handed in"), "a file it was never given");
+    assert!(failed(open("nest").1).contains("not a later block"), "a view that is no tree");
+    let (_f, mut cycle) = live("cycle");
+    let e = cycle.fetch(1, 0, Want::Children(Some(1), 0..10)).unwrap_err();
+    assert!(e.to_string().contains("child of itself"), "{e}");
+    let (_f, mut tile) = live("huge-tile");
+    let e = tile.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap_err();
+    assert!(e.to_string().contains("20000 by 1"), "{e}");
+    // A fetch of what the view does not hold, or of another revision: stale, never sent on.
+    let (_f, mut t) = live("table");
+    assert!(matches!(t.fetch(99, 0, Want::Rows(0..1)), Err(PE::Stale)));
+    // Rows asked of a table, lines answered: refused.
+    assert!(t.fetch(3, 0, Want::Lines(0..1)).is_err());
+}
+
+#[test]
+fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
+    // The sample gives web and blocks: the terminal app gets blocks, the desktop app its page.
+    let (_f, r) = open_with("web", &terminal(), &Limits::default(), false);
+    assert_eq!(r.unwrap().1, Kind::Blocks);
+    let (_f, r) = open_with("web", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    if !super::session::SEALED_WEB {
+        // Where the web view is not sealed (macOS), the desktop app gets blocks too.
+        assert_eq!(r.unwrap().1, Kind::Blocks);
+        return;
+    }
+    let (mut l, k) = r.unwrap();
+    assert_eq!(k, Kind::Web);
+    assert!(l.web_folder().ends_with("web"));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, B::Web { .. }) && a.blocks.len() == 1);
+    assert_eq!(a.serves, [(0, 0..u64::MAX)]);
+    drop(a);
+    assert_eq!(l.event(Event::Message("hello")).unwrap(), Next::Reply("HELLO".into()));
+    // A manifest that names blocks only: its web view is refused.
+    let mut c = claim(false);
+    c.manifest.kinds = vec![Kind::Blocks];
+    let f = file("web", "SAMPLE1 web\n");
+    let r = Live::start(sample(), &c, Files::path(&f.0), &Offer::desktop("en-GB", 800, 600), None, &Limits::default(), None);
+    assert!(failed(r).contains("manifest"));
+    // Web alone: the terminal app opens no session.
+    c.manifest.kinds = vec![Kind::Web];
+    let r = Live::start(sample(), &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None);
+    assert_eq!(failed(r), crate::preview::Label::DesktopOnly.text());
+}
+
+/// A proposal only from a plugin whose manifest says `edits = true`, and then under the host's
+/// rule: one at a time, nothing else reaches the session until it is decided, decided once.
+#[test]
+fn a_proposal_needs_edits_and_waits_for_the_user() {
+    let (_f, mut l) = live("table");
+    let m = l.event(Event::Press("add", None)).unwrap_err().to_string();
+    assert!(m.contains("Sample reader"), "{m}");
+    let (_f, r) = open_with("table", &terminal(), &Limits::default(), true);
+    let mut l = r.unwrap().0;
+    let Next::Propose(p) = l.event(Event::Press("add", None)).unwrap() else { panic!() };
+    assert_eq!(p.change, crate::preview::Change::Append(6));
+    let mut bytes = Vec::new();
+    l.proposed(0, &mut bytes).unwrap();
+    assert_eq!(bytes, b"x\ty\n\n!");
+}
+
+/// Security review of the 0.2 sessions: what a plugin may not do without the user.
+#[test]
+fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
+    let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
+    let mut l = r.unwrap().0;
+    assert_eq!(l.event(Event::Tick).unwrap(), Next::Same, "no proposal on a tick");
+    assert!(!Event::Tick.is_input(), "a tick keeps no session alive");
+}
+
+#[test]
+fn a_cheap_tick_still_empties_the_fuel_store() {
+    let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
+    let mut l = r.unwrap().0;
+    let mut n = 0;
+    while l.event(Event::Tick).is_ok() {
+        n += 1;
+        assert!(n <= 2001, "a tick takes at least a twentieth of a call's fuel");
+    }
+    assert!(n >= 1900, "{n}");
+}
+
+#[test]
+fn a_file_is_asked_for_only_where_it_can_be_picked_and_in_the_plugins_name() {
+    let (_f, r) = open_with("pick", &terminal(), &Limits::default(), false);
+    let mut l = r.unwrap().0;
+    let Next::PickFile(p) = l.event(Event::Press("pick", None)).unwrap() else { panic!() };
+    assert!(p.starts_with("Sample reader"), "{p}");
+    let (_f, r) = open_with("pick", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    let mut l = r.unwrap().0;
+    assert!(matches!(l.event(Event::Press("pick", None)), Err(PE::Failed(_))), "the desktop app has no picker for it yet");
+}
+
+#[test]
+fn direction_characters_never_reach_the_apps_and_a_question_names_the_plugin() {
+    let (_f, l) = live("bidi");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    for t in texts(&a) {
+        assert!(!t.chars().any(content::unsafe_char), "{t:?}");
+    }
+    let q = a.head.ask.as_ref().unwrap();
+    assert!(a.str(&q.question).starts_with("Sample reader"), "{}", a.str(&q.question));
+    assert!(a.str(&a.head.status).starts_with("Sample reader"));
+}
+
+#[test]
+fn what_the_apps_keep_of_one_block_is_bounded() {
+    let (_f, mut l) = live("big-tiles");
+    let fetched = (0..5).take_while(|i| l.fetch(1, 0, Want::Tile(0, *i, 0)).is_ok()).count();
+    assert_eq!(fetched, 4, "64 MiB kept: the fourth 20 MiB tile passes it, the fifth is refused");
+}
+
+#[test]
+fn a_pages_own_blocks_are_fetched() {
+    let (_f, mut l) = live("pager");
+    l.fetch(1, 0, Want::Page(0)).unwrap();
+    l.fetch(30, 0, Want::Lines(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a line of a page"]);
+}
+
+#[test]
+fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
+    let (_f, mut l) = live("big-tiles");
+    for _ in 0..10 {
+        l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+    }
+    // The same tile again and again: kept once, so three more still fit.
+    for c in 1..4 {
+        l.fetch(1, 0, Want::Tile(0, c, 0)).unwrap();
+    }
+    assert!(l.fetch(1, 0, Want::Tile(0, 4, 0)).is_err());
+}
+
+/// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
+/// is still held to what the apps keep.
+#[test]
+fn refetching_and_mixing_kinds_cannot_pass_what_is_kept() {
+    let (_f, mut l) = live("wide-lines");
+    let mut fetched = 0;
+    for round in 0..200u64 {
+        // Lines and hits by turns, the same range again and further ones.
+        let want = if round % 2 == 0 { Want::Lines(0..1) } else { Want::Lines(round..round + 1) };
+        match l.fetch(1, 0, want) {
+            Ok(()) => fetched += 1,
+            Err(_) => break,
+        }
+        let _ = l.fetch(1, 0, Want::Hits(0..1));
+    }
+    // Each line is 1 MiB: at most 64 distinct ones before the cap, however they were asked; half
+    // the fetches ask for line 0 again, which counts once.
+    assert!((120..=135).contains(&fetched), "{fetched} fetches");
+}
+
+#[test]
+fn a_link_comes_back_as_it_was_shown() {
+    let (_f, l) = live("links");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let links: Vec<String> = a.spans.iter().filter_map(|s| s.link.as_ref().map(|t| a.str(t).to_string())).collect();
+    assert_eq!(links, ["#Gr%C3%B6%C3%9Fe%2025%25", "https://example.org/%C3%A5"]);
+    drop(a);
+    // A control or direction character in a link: refused whole.
+    assert!(failed(open("bad-link").1).contains("link"));
+}
+
+#[test]
+fn a_pages_blocks_last_while_its_pager_does() {
+    let (_f, mut l) = live("pager");
+    l.fetch(1, 0, Want::Page(0)).unwrap();
+    // A view that keeps the pager's revision keeps its pages.
+    assert_eq!(l.event(Event::Press("redraw", None)).unwrap(), Next::View);
+    l.fetch(30, 0, Want::Lines(0..1)).unwrap();
+}
+
+#[test]
+fn a_call_after_open_ends_at_two_seconds() {
+    // Fuel for minutes: only the shorter deadline ends the loop.
+    let limits = Limits { fuel: 1_000_000_000_000, ..Limits::default() };
+    let (_f, r) = open_with("table", &terminal(), &limits, false);
+    let mut l = r.unwrap().0;
+    let e = l.event(Event::Press("slow", None)).unwrap_err();
+    assert_eq!(e.to_string(), Error::TimedOut.to_string());
+}
+
+#[test]
+fn at_most_four_preview_sessions_of_a_plugin_at_once() {
+    let slots: Vec<_> = (0..MAX_SESSIONS).map(|_| session::Slot::take("four-only").unwrap()).collect();
+    assert!(session::Slot::take("four-only").is_err());
+    assert!(session::Slot::take("another").is_ok(), "counted per plugin");
+    drop(slots);
+    assert!(session::Slot::take("four-only").is_ok(), "a closed preview frees its place");
+}
+
+/// A plugin whose text never ends (empty text with a cursor one on each time, or the same
+/// cursor) is stopped: the walk is bounded by its calls, its cursor and the one fuel store.
+#[test]
+fn text_that_never_ends_is_stopped() {
+    for what in ["text-forever", "text-stuck"] {
+        let f = file(what, &format!("SAMPLE1 {what}\n"));
+        let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &run::helper_limits()).unwrap();
+        let e = l.all_text().unwrap_err();
+        assert!(matches!(e, Error::Contract(_)), "{what}: {e:?}");
+    }
+}
+
+#[test]
+fn text_for_find_and_ask_comes_by_cursor() {
+    let f = file("text", "SAMPLE1 text\nhead\nhello\tworld\n");
+    let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &run::helper_limits()).unwrap();
+    assert_eq!(l.all_text().unwrap(), "hello\tworld\nsample text");
 }
 
 pub(super) fn leb(mut n: usize, out: &mut Vec<u8>) {
@@ -246,52 +527,40 @@ fn a_function_too_large_to_compile_quickly_is_refused_before_compiling() {
     else {
         panic!()
     };
-    assert!(m.contains("coxswain:plugin/reader"), "{m}");
+    assert!(m.contains("coxswain:preview/preview"), "{m}");
 }
 
 #[test]
 fn reads_stay_inside_the_files_handed_in() {
-    let body = "SAMPLE1 far\n";
-    let files = vec![file("far", body), file("far.idx", "companion")];
-    let p = sample()
-        .preview("sample", files, &Limits::default())
-        .unwrap();
-    let Content::Text(t) = p.content else {
-        panic!()
-    };
-    assert_eq!(
-        t,
-        "at end Some(0), past end None, near end Some(3), file 7 None None, file 1 Some(\"companion\")"
-    );
+    let f = file("reads", "SAMPLE1 reads\n");
+    let idx = file("reads.idx", "companion");
+    let files = Files::path(&f.0);
+    files.add(crate::preview::Source::Path(idx.0.clone()));
+    let (l, _) = Live::start(sample(), &claim(false), files, &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert_eq!(texts(&a), ["at end Some(0), past end None, near end Some(3), file 7 None None, file 1 Some(\"companion\")"]);
+    drop(a);
     // Handed no companion, file 1 is not there.
-    let p = sample()
-        .preview("sample", vec![file("far2", body)], &Limits::default())
-        .unwrap();
-    let Content::Text(t) = p.content else {
-        panic!()
-    };
-    assert!(t.ends_with("file 1 None"), "{t}");
+    let (_f, l) = live("reads");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(texts(&a)[0].ends_with("file 1 None"), "{:?}", texts(&a));
 }
 
 #[test]
 fn a_read_larger_than_the_contract_allows_stops_the_plugin() {
-    let Err(Error::Trap(m)) = run("huge") else {
-        panic!("{:?}", run("huge"))
-    };
-    assert!(m.contains("at most 1048576"), "{m}");
+    assert!(capped(open("huge-read").1).contains("at most 1048576"));
 }
 
 #[test]
 fn reads_cost_fuel() {
-    // Enough fuel for the sample's own work on a small file, not for 64 KiB reads of a large one.
-    let limits = Limits {
-        fuel: 2_000_000,
-        ..Limits::default()
-    };
-    assert!(run_with("table", &limits).is_ok());
-    let big = format!("SAMPLE1 text\n{}", "x".repeat(32 * 1024 * 1024));
-    let r = sample().preview("sample", vec![file("big", &big)], &limits);
-    assert_eq!(r, Err(Error::OutOfFuel));
+    // Enough fuel for the sample's own work on a small file, not for 1 MiB reads of a large one.
+    let limits = Limits { fuel: 2_000_000, ..Limits::default() };
+    assert!(open_with("table", &terminal(), &limits, false).1.is_ok());
+    let big = file("big", &format!("SAMPLE1 text\n{}", "x".repeat(32 * 1024 * 1024)));
+    let r = Live::start(sample(), &claim(false), Files::path(&big.0), &terminal(), None, &limits, None);
+    assert_eq!(capped(r), Error::OutOfFuel.to_string());
 }
 
 /// A component whose only content is an import of `name`: an instance with one function `f`
@@ -320,7 +589,8 @@ fn a_component_importing_anything_else_is_refused_when_loaded() {
         "wasi:cli/environment@0.2.0",
         "wasi:filesystem/preopens@0.2.0",
         "wasi:sockets/tcp@0.2.0",
-        "coxswain:plugin/secret@0.1.0",
+        "coxswain:preview/secret@0.2.0",
+        "coxswain:plugin/host@0.1.0",
     ] {
         let Err(Error::Load(m)) = Plugin::load(&component_importing(name), &Limits::default())
         else {
@@ -366,68 +636,33 @@ fn what_is_no_component_or_too_large_is_refused() {
     assert_eq!(Plugin::load(&[0; 11], &small).err(), Some(Error::TooLarge));
 }
 
-/// The SDK's builders (plugins/sdk) keep within the limits the host checks: the sample pushes far
-/// more than fits through them, and the host takes what they kept.
-#[test]
-fn what_the_sdk_builds_passes_the_host() {
-    let Content::Table(t) = run("full-table").unwrap().content else {
-        panic!()
-    };
-    assert_eq!(t.columns.len(), content::MAX_COLUMNS);
-    assert_eq!(t.rows[0][0].len(), content::MAX_CELL);
-    assert!(t.rows.len() > 1 && t.rows.len() < content::MAX_ROWS);
-    assert_eq!(t.total, Some(1501));
-    let Content::Tree(n) = run("full-tree").unwrap().content else {
-        panic!()
-    };
-    assert!(n.len() > 1000 && n.len() < 10_000);
-    assert!(n.iter().all(|n| n.label.len() == content::MAX_LABEL));
-}
-
 /// `coxswain --plugin test`'s run of one file: the sample's own manifest picks the read by its
-/// magic, hands in the companion beside it, and says what the call used.
+/// magic, hands in the companion beside it, opens a session for each app, fetches, and says what
+/// the calls used.
 #[test]
 fn a_file_is_tried_as_coxswain_would_read_it() {
-    let toml = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/sample/plugin.toml"),
-    )
-    .unwrap();
-    let m = manifest::parse(&toml).unwrap();
+    let c = claim(false);
     let dir = std::env::temp_dir().join(format!("coxswain-plugin-try-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("a.any");
-    std::fs::write(&f, "SAMPLE1 far\n").unwrap();
+    std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
     let limits = Limits::default();
-    // No companion: said, and the plugin gets file 0 only.
-    let t = install::try_file(&m, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
     assert_eq!(t.read.as_deref(), Some("sample"));
     assert_eq!(t.missing, vec!["a.idx".to_string()]);
-    let Content::Text(text) = t.result.unwrap().content else {
-        panic!()
-    };
-    assert!(text.ends_with("file 1 None"), "{text}");
+    assert!(t.failed.is_empty(), "{:?}", t.failed);
+    assert!(t.shown.iter().any(|l| l.contains("table, 2 columns, 1 rows")), "{:?}", t.shown);
+    assert!(t.shown.iter().any(|l| l.starts_with("text for Find and Ask")), "{:?}", t.shown);
     assert!(t.usage.fuel > 0 && t.usage.fuel < limits.fuel);
     assert!(t.usage.memory > 0 && t.usage.memory <= limits.memory);
-    std::fs::write(dir.join("a.idx"), "companion").unwrap();
-    let t = install::try_file(&m, sample(), &f, &limits);
-    assert!(t.missing.is_empty());
-    let Content::Text(text) = t.result.unwrap().content else {
-        panic!()
-    };
-    assert!(text.ends_with("Some(\"companion\")"), "{text}");
     // A file no read takes is not handed to the plugin.
     std::fs::write(&f, "NOT A SAMPLE").unwrap();
-    let t = install::try_file(&m, sample(), &f, &limits);
-    assert!(t.read.is_none() && t.result.is_err() && t.usage.fuel == 0);
-    // What breaks the contract comes back as the contract's error, with what it used.
-    std::fs::write(&f, "SAMPLE1 rows\n").unwrap();
-    let t = install::try_file(&m, sample(), &f, &limits);
-    assert!(
-        matches!(t.result, Err(Error::Contract(_))),
-        "{:?}",
-        t.result.err()
-    );
-    assert!(t.usage.fuel > 0);
+    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    assert!(t.read.is_none() && !t.failed.is_empty() && t.usage.fuel == 0);
+    // What breaks the contract is named, for each app.
+    std::fs::write(&f, "SAMPLE1 app-button\n").unwrap();
+    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    assert!(t.failed.iter().filter(|m| m.contains("app:")).count() == 2, "{:?}", t.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -448,28 +683,156 @@ fn tinygo() -> Option<&'static Plugin> {
     .as_ref()
 }
 
-fn tinygo_run(kind: &str, body: &str) -> Option<(Result<Preview, Error>, Usage)> {
-    Some(tinygo()?.preview_measured(kind, vec![file("a.tsv", body)], &Limits::default()))
+fn tinygo_claim() -> registry::Claim {
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/tinygo/plugin.toml")).unwrap();
+    let manifest = manifest::parse(&toml).unwrap();
+    registry::Claim { manifest, dir: std::env::temp_dir(), read: "tsv".into() }
 }
 
-fn text_of(p: Result<Preview, Error>) -> String {
-    match p.unwrap().content {
-        Content::Text(t) => t,
-        c => panic!("{c:?}"),
+/// The TinyGo sample's session on a file: its kind of what to do as the read's id; the first
+/// view's texts, or the failure, and what the call used.
+fn tinygo_run(kind: &str, body: &str) -> Option<(Result<Vec<String>, PE>, Usage)> {
+    tinygo_with(kind, body, &Limits::default())
+}
+
+fn tinygo_with(kind: &str, body: &str, limits: &Limits) -> Option<(Result<Vec<String>, PE>, Usage)> {
+    let t = tinygo()?;
+    let f = file("a.tsv", body);
+    let mut c = tinygo_claim();
+    c.read = kind.into();
+    match Live::start(t, &c, Files::path(&f.0), &terminal(), None, limits, None) {
+        Ok((l, _)) => {
+            let mut a = Arena::default();
+            l.view(&mut a);
+            let got = texts(&a);
+            drop(a);
+            Some((Ok(got), l.usage().clone()))
+        }
+        Err(e) => Some((Err(e), Usage::default())),
     }
+}
+
+fn text_of(p: Result<Vec<String>, PE>) -> String {
+    p.unwrap().join("\n")
 }
 
 #[test]
 fn a_tinygo_component_previews_a_file() {
-    let Some((p, _)) = tinygo_run("tsv", "name\tsize\na\t1\nb\t2\n") else {
-        return;
-    };
-    let Content::Table(t) = p.unwrap().content else {
-        panic!()
-    };
-    assert_eq!(t.columns, vec!["name", "size"]);
-    assert_eq!(t.rows, vec![vec!["a", "1"], vec!["b", "2"]]);
-    assert_eq!(t.total, Some(2));
+    let Some(t) = tinygo() else { return };
+    let f = file("a.tsv", "name\tsize\na\t1\nb\t2\n");
+    let (mut l, _) = Live::start(t, &tinygo_claim(), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert_eq!(texts(&a), ["name", "size"]);
+    let (id, revision) = (a.blocks[0].id, a.blocks[0].revision);
+    drop(a);
+    l.fetch(id, revision, Want::Rows(0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a", "1", "b", "2"]);
+}
+
+/// plugins/samples/python, built by its build.sh with componentize-py, its path in
+/// COXSWAIN_PYTHON_PLUGIN: a component with a whole Python inside (#1324), too large to compile
+/// under `load`'s caps, so compiled as the child process would. CI builds it on Linux only, so
+/// elsewhere, and locally without it, this test passes without it.
+fn python() -> Option<&'static Plugin> {
+    static P: OnceLock<Option<Plugin>> = OnceLock::new();
+    P.get_or_init(|| {
+        let Some(path) = std::env::var_os("COXSWAIN_PYTHON_PLUGIN") else {
+            if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+                panic!("COXSWAIN_PYTHON_PLUGIN: build plugins/samples/python/build.sh and set it to the path it prints");
+            }
+            return None;
+        };
+        Some(Plugin::load_as_child(&std::fs::read(path).expect("read the Python sample")).expect("compile the Python sample"))
+    })
+    .as_ref()
+}
+
+/// plugins/samples/js, built by its build.sh, its path in COXSWAIN_JS_PLUGIN: a componentize-js
+/// (StarlingMonkey) component on the JavaScript SDK, which imports WASI for its runtime and is
+/// past the in-process caps, so it is compiled under the child's. CI builds it on Linux only, so
+/// elsewhere these tests pass without it.
+fn js() -> Option<&'static Plugin> {
+    static P: OnceLock<Option<Plugin>> = OnceLock::new();
+    P.get_or_init(|| {
+        let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else {
+            if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+                panic!("COXSWAIN_JS_PLUGIN: build plugins/samples/js/build.sh and set it to the path it prints");
+            }
+            return None;
+        };
+        Some(Plugin::load_as_child(&std::fs::read(path).expect("read the JavaScript sample")).expect("load the JavaScript sample"))
+    })
+    .as_ref()
+}
+
+#[test]
+fn a_python_component_previews_a_file() {
+    let Some(p) = python() else { return };
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/python/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let f = file("a.csv", "name,size\na,1\n\"b, c\",2\n");
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let table = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
+    drop(a);
+    l.fetch(table.0, table.1, Want::Rows(0..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["a", "1", "b, c", "2"]);
+    drop(a);
+    // Reverse: a new revision, and a fetch of the old one is stale.
+    assert_eq!(l.event(Event::Press("reverse", None)).unwrap(), Next::View);
+    assert!(matches!(l.fetch(table.0, table.1, Want::Rows(0..10)), Err(PE::Stale)));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let rev = a.blocks.iter().find(|b| b.id == table.0).unwrap().revision;
+    drop(a);
+    l.fetch(table.0, rev, Want::Rows(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["b, c", "2"]);
+    drop(a);
+    // Text for Find and Ask.
+    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &run::helper_limits()).unwrap();
+    assert_eq!(l.all_text().unwrap(), "a\t1\nb, c\t2\n");
+}
+
+#[test]
+fn a_javascript_component_previews_a_file() {
+    let Some(p) = js() else { return };
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let f = file("a.csv", "name,size\na,1\nb,2\nc,3\n");
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let (id, revision) = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
+    assert!(texts(&a).contains(&"size".to_string()), "{:?}", texts(&a));
+    drop(a);
+    l.fetch(id, revision, Want::Rows(1..10)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["b", "2", "c", "3"]);
+    drop(a);
+    // Reverse: a new revision, and a fetch of the old one is stale.
+    assert_eq!(l.event(Event::Press("reverse", None)).unwrap(), Next::View);
+    assert!(matches!(l.fetch(id, revision, Want::Rows(0..10)), Err(PE::Stale)));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    let rev = a.blocks.iter().find(|b| b.id == id).unwrap().revision;
+    drop(a);
+    l.fetch(id, rev, Want::Rows(0..1)).unwrap();
+    let mut a = Arena::default();
+    l.chunk(&mut a);
+    assert_eq!(texts(&a), ["c", "3"]);
+    drop(a);
+    // Its text for Find and Ask.
+    let mut t = Live::open_text_with(p, &c, Files::path(&f.0), &Limits::default()).unwrap();
+    assert_eq!(t.all_text().unwrap(), "name\tsize\na\t1\nb\t2\nc\t3\n");
 }
 
 #[test]
@@ -529,7 +892,7 @@ fn the_sealed_wasi_keeps_its_limits() {
         let Some((p, _)) = tinygo_run(kind, "") else {
             return;
         };
-        let Err(Error::Trap(m)) = p else {
+        let Err(PE::Capped(m)) = p else {
             panic!("{kind}: {p:?}")
         };
         assert!(m.contains(why), "{kind}: {m}");
@@ -538,14 +901,12 @@ fn the_sealed_wasi_keeps_its_limits() {
     trap("random", "random bytes asked for");
     trap("exit", "the plugin exited");
     // WASI calls cost fuel: a loop of them ends as a loop in WebAssembly does.
-    let Some(t) = tinygo() else { return };
     let limits = Limits {
         fuel: 50_000_000,
         ..Limits::default()
     };
-    let (p, usage) = t.preview_measured("spin", vec![file("a.tsv", "")], &limits);
-    assert_eq!(p, Err(Error::OutOfFuel));
-    assert!(usage.fuel >= limits.fuel, "{usage:?}");
+    let Some((p, _)) = tinygo_with("spin", "", &limits) else { return };
+    assert!(matches!(p, Err(PE::Capped(m)) if m == Error::OutOfFuel.to_string()));
 }
 
 /// #1199: the sample installed (in the tests' own home) shows a sample file once its type is
@@ -567,12 +928,25 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let mut cfg = crate::config::PluginsConfig::default();
     cfg.types.insert("smp".into(), "sample/smp".into());
     registry::set(&cfg);
-    let c = registry::claim(&f).expect("the sample claims it, chosen for .smp");
+    registry::claim(&f).expect("the sample claims it, chosen for .smp");
     assert!(registry::claim(&other).is_none(), "not its bytes");
-    let p = run::preview(&f, &c).unwrap();
-    assert!(matches!(p.content, Content::Table(_)), "{p:?}");
-    assert!(content::lines(&p).contains("a │ b\n──┼──\n1 │ 2"), "{}", content::lines(&p));
-    assert_eq!(p.text, "smp text", "the read the type was given to");
+    // The door's kind opens the session through the claim, as both apps do.
+    let (s, _) = crate::preview::Session::open(Files::path(&f), &kind_of("sample"), &terminal(), None).unwrap();
+    // #12: a session named for another plugin (the user chose another since) is refused, never
+    // handed to the one that claims the file now.
+    assert!(crate::preview::Session::open(Files::path(&f), &kind_of("another"), &terminal(), None).is_err());
+    let crate::preview::Session::Plugin(mut l) = s else { panic!("{s:?}") };
+    assert_eq!(l.plugin(), "Sample reader");
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(a.blocks.iter().any(|b| matches!(b.block, B::Table { .. })));
+    drop(a);
+    let mut text = String::new();
+    let mut at = Some(0);
+    while let Some(c) = at {
+        at = l.text(c, &mut text).unwrap();
+    }
+    assert!(text.ends_with("smp text"), "the read the type was given to: {text}");
     // The part turned off: the choice no longer stands.
     cfg.off.push("sample/smp".into());
     registry::set(&cfg);
@@ -680,7 +1054,7 @@ Lift	4
     std::fs::create_dir_all(&raised).unwrap();
     let pkg_dir = wasm.with_file_name("sample-plugin");
     std::fs::copy(pkg_dir.join("sample.wasm"), raised.join("sample.wasm")).unwrap();
-    let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2");
+    let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2").replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(raised.join("plugin.toml"), toml).unwrap();
     install::Package::read(&raised).unwrap().install(true).unwrap();
     store.plugin_readers(&registry::readers().unwrap()).unwrap();

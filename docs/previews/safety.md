@@ -41,6 +41,10 @@ open it outside the pane:
   pages](html.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
   its own), and what it draws stays inside the preview: nothing it places "fixed" can cover the
   window.
+- **Follow a link to a second file.** A file a preview reads besides the one shown (a file picked
+  to compare a BOM with, a plugin's companion file) is opened without following a link and only
+  when it is a plain file, so one swapped for a link after it was handed in is not read. Pick the
+  file the link points to instead.
 - **Serve a file as a web page.** PDFs, pictures, video and fonts reach the page through the
   app's own file protocol. It answers as HTML only for the preview of an `.html`, `.htm` or
   `.xhtml` file, asked for as a page: under a sandbox that runs no script and a policy that
@@ -143,9 +147,8 @@ draw.io diagrams as it did before.
 
 **On macOS** WKWebView lets a page's `preconnect` and WebRTC connect past the policy, and Coxswain
 puts no proxy in front of it (that needs macOS 14). Netron and draw.io's viewer, Coxswain's own
-code that makes no such connection, keep their sealed views there; a plugin's page gets none on
-macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)). Closing the
-gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
+code that makes no such connection, keep their sealed views there; a plugin's page, in a build with
+plugins, gets none on macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)).
 
 **On Windows** WebView2 sends WebRTC's STUN requests over UDP, past the proxy that holds the rest
 of its traffic; neither the policy's `webrtc 'block'` nor Chromium's switch that keeps WebRTC to
@@ -181,6 +184,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
+| Tables (spreadsheets, CSV, databases, dBase, Parquet) | None: every row, read where the screen is ([Data files](data.md#tables-every-row)) | – |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
@@ -242,9 +246,9 @@ settings decide about links.
 #### Why does the preview only show the start of a big file?
 
 Reading a whole large file would make the pane slow as you move through a folder. Markdown and
-data files show their first 512 KB, tables their first 200 rows. Press **F4** or
-**Enter** for the whole file. Plain text, code and logs are not cut: the preview reads only the
-lines on screen, and a hex dump only the bytes on screen.
+data files show their first 512 KB. Press **F4** or
+**Enter** for the whole file. Plain text, code, logs and tables are not cut: the preview reads only the
+lines and rows on screen, and a hex dump only the bytes on screen.
 
 #### A spreadsheet or document says "Too large to preview".
 
