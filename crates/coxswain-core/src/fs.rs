@@ -2140,18 +2140,38 @@ pub fn close_on_way(paths: &[PathBuf]) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
     }
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    for o in &open {
-        close_held(o)?;
-    }
+    close_all(&open)?;
     #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     let _ = open;
     Ok(())
 }
 
-/// `o`'s folder reached from its top through held folders (`O_NOFOLLOW`, same device), then
-/// `go-w` on it while it is the folder looked at (device, inode) and this user's.
+/// Each of `open` closed (`close_held`), or none: when one cannot be, those closed before it get
+/// their modes back, and one that cannot get it back is named in the error.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn close_held(o: &OpenFolder) -> io::Result<()> {
+fn close_all(open: &[OpenFolder]) -> io::Result<()> {
+    let mut closed: Vec<(&OpenFolder, fs::File, fs::Permissions)> = vec![];
+    for o in open {
+        match close_held(o) {
+            Ok((held, was)) => closed.push((o, held, was)),
+            Err(mut e) => {
+                for (o, held, was) in closed.iter().rev() {
+                    if let Err(left) = set_held(held, was.clone()) {
+                        e = io::Error::new(e.kind(), format!("{e}; {}: {left}", o.folder.display()));
+                    }
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `o`'s folder reached from its top through held folders (`O_NOFOLLOW`, same device), then
+/// `go-w` on it while it is the folder looked at (device, inode) and this user's. The folder,
+/// held, and its mode before.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn close_held(o: &OpenFolder) -> io::Result<(fs::File, fs::Permissions)> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -2193,29 +2213,38 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    let closed = fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022);
+    let mode = m.mode() & 0o7777;
+    set_held(&held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&at, e))?;
+    Ok((held, fs::Permissions::from_mode(mode)))
+}
+
+/// The mode of the folder `held` set, through its handle.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn set_held(held: &fs::File, to: fs::Permissions) -> io::Result<()> {
     // `fchmod` takes no `O_PATH` handle: the folder held, through its handle's name in a real
     // /proc, which leads to it and nowhere else. Without one (or refused there), a folder this
     // user may read is opened from its handle and changed through that, as before.
     #[cfg(target_os = "linux")]
-    let held = {
-        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed.clone()).is_ok() {
+    let held = &{
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::unix::fs::MetadataExt;
+        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), to.clone()).is_ok() {
             return Ok(());
         }
         // SAFETY: a held folder and a valid C string.
-        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), flags | libc::O_RDONLY) };
+        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_RDONLY) };
         if fd < 0 {
-            return Err(named(&at, io::Error::last_os_error()));
+            return Err(io::Error::last_os_error());
         }
         // SAFETY: a descriptor just opened, owned here alone.
         let read = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        let r = read.metadata()?;
+        let (r, m) = (read.metadata()?, held.metadata()?);
         if (r.dev(), r.ino()) != (m.dev(), m.ino()) {
-            return Err(refused());
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
         read
     };
-    held.set_permissions(closed).map_err(|e| named(&at, e))
+    held.set_permissions(to)
 }
 
 /// Where `path` really is: its folder with every link in it resolved, so a pane's folder that
@@ -4022,6 +4051,32 @@ mod tests {
             crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner)
         };
         assert_eq!((why, fix), (said, None));
+    }
+
+    /// When a later folder cannot be closed (swapped since it was looked at), the ones closed
+    /// before it are open again as they were, so a refused F8 changes nothing (#1334).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn folders_closed_before_one_that_cannot_be_are_open_again() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("close-all");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        let folder = |name: &str, mode: u32| {
+            let folder = top.join(name);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            let m = std::fs::metadata(&folder).unwrap();
+            super::OpenFolder { folder, owner: m.uid(), gid: m.gid(), closable: true, top: top.clone(), dev: m.dev(), ino: m.ino() }
+        };
+        let mode = |o: &super::OpenFolder| std::fs::metadata(&o.folder).unwrap().mode() & 0o7777;
+        let mut open = vec![folder("a", 0o1777), folder("b", 0o775), folder("c", 0o777)];
+        // Another folder by now.
+        open[2].ino += 1;
+        assert_eq!(super::close_all(&open).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(open.iter().map(mode).collect::<Vec<_>>(), [0o1777, 0o775, 0o777]);
+        open[2].ino -= 1;
+        super::close_all(&open).unwrap();
+        assert_eq!(open.iter().map(mode).collect::<Vec<_>>(), [0o1755, 0o755, 0o755]);
     }
 
     /// A put of many items off the home bin's disk reads the mount table once for the whole
