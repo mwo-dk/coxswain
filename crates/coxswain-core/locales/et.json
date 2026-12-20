@@ -3314,7 +3314,6 @@
  "preview.online_download": "Laadi alla ja eelvaata",
  "preview.online_hint": "Vajuta {key}, et see alla laadida ja avada, või:",
  "preview.page_of": "Leht {n}/{count}",
- "preview.parquet_zstd": "Selle read on pakitud zstd-ga, mida see Coxswaini versioon ei loe.",
  "preview.not_a_database": "Pole loetav SQLite'i andmebaas",
  "preview.sqlite_wal": "Muudatusi, mis on veel selle eelkirjutuslogis (-wal), ei näidata.",
  "preview.count_stopped": "Loendamine peatus enne lõppu: ridu on vähemalt nii palju.",

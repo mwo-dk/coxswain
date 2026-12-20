@@ -3428,7 +3428,6 @@
  "preview.online_download": "Завантажити й переглянути",
  "preview.online_hint": "Натисніть {key}, щоб завантажити й відкрити, або:",
  "preview.page_of": "Сторінка {n} з {count}",
- "preview.parquet_zstd": "Його рядки стиснуто за допомогою zstd, який ця збірка Coxswain не читає.",
  "preview.not_a_database": "Це не база даних SQLite, яку можна прочитати",
  "preview.sqlite_wal": "Зміни, що ще лишаються в журналі попереднього запису (-wal), не показано.",
  "preview.count_stopped": "Підрахунок зупинився до кінця: рядків щонайменше стільки.",

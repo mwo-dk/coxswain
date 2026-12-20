@@ -3301,7 +3301,6 @@
  "preview.online_download": "ჩამოტვირთვა და გადახედვა",
  "preview.online_hint": "დააჭირეთ {key}-ს ჩამოსატვირთად და გასახსნელად, ან:",
  "preview.page_of": "გვერდი {n} {count}-დან",
- "preview.parquet_zstd": "მისი სტრიქონები შეკუმშულია zstd-ით, რომელსაც Coxswain-ის ეს ვერსია ვერ კითხულობს.",
  "preview.not_a_database": "ეს არ არის წაკითხვადი SQLite მონაცემთა ბაზა",
  "preview.sqlite_wal": "წინასწარი ჩაწერის ჟურნალში (-wal) დარჩენილი ცვლილებები არ ჩანს.",
  "preview.count_stopped": "დათვლა დასრულებამდე შეჩერდა: მწკრივები სულ მცირე ამდენია.",

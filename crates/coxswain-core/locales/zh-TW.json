@@ -3257,7 +3257,6 @@
  "preview.online_download": "下載並預覽",
  "preview.online_hint": "按 {key} 下載並開啟，或：",
  "preview.page_of": "第 {n} 頁，共 {count} 頁",
- "preview.parquet_zstd": "其列以 zstd 壓縮，此版本的 Coxswain 無法讀取。",
  "preview.not_a_database": "不是可讀取的 SQLite 資料庫",
  "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
  "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",

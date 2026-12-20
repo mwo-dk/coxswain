@@ -3314,7 +3314,6 @@
  "preview.online_download": "Hent og vis",
  "preview.online_hint": "Tryk {key} for at hente og åbne den, eller:",
  "preview.page_of": "Side {n} af {count}",
- "preview.parquet_zstd": "Rækkerne er komprimeret med zstd, som denne udgave af Coxswain ikke kan læse.",
  "preview.not_a_database": "Ikke en SQLite-database, der kan læses",
  "preview.sqlite_wal": "Ændringer, der stadig ligger i dens write-ahead-log (-wal), vises ikke.",
  "preview.count_stopped": "Optællingen stoppede før slutningen: der er mindst så mange rækker.",

@@ -3314,7 +3314,6 @@
  "preview.online_download": "Herunterladen und anzeigen",
  "preview.online_hint": "Drücken Sie {key}, um sie herunterzuladen und zu öffnen, oder:",
  "preview.page_of": "Seite {n} von {count}",
- "preview.parquet_zstd": "Die Zeilen sind mit zstd komprimiert, das dieser Build von Coxswain nicht liest.",
  "preview.not_a_database": "Keine lesbare SQLite-Datenbank",
  "preview.sqlite_wal": "Änderungen, die noch in seinem Write-Ahead-Log (-wal) stehen, werden nicht gezeigt.",
  "preview.count_stopped": "Das Zählen stoppte vor dem Ende: Es sind mindestens so viele Zeilen.",

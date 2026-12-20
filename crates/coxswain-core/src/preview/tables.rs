@@ -118,7 +118,7 @@ enum Data {
     /// One connection, shared with the counting thread, so the pages it read are in its cache.
     Sqlite(Arc<Mutex<Db>>),
     Dbf(std::fs::File, crate::dbf::Table),
-    Parquet(parquet::file::reader::SerializedFileReader<std::fs::File>),
+    Parquet(parquet::file::metadata::ParquetMetaData, Arc<std::fs::File>),
     /// A workbook's sheets, read whole at open: each its cells (row, column, text) in order.
     Workbook(Vec<Vec<(u32, u32, String)>>),
     /// `next`: the row the reader is at and its offset, so the next screen reads on.
@@ -187,11 +187,10 @@ fn sqlite_value(v: rusqlite::types::ValueRef<'_>) -> String {
     }
 }
 
-fn parquet_value(v: &parquet::record::Field) -> String {
-    cell(&match v {
-        parquet::record::Field::Str(s) => s.clone(),
-        v => v.to_string(),
-    })
+fn parquet_cells(file: &Arc<std::fs::File>, group: &parquet::file::metadata::RowGroupMetaData, rows: &[u64]) -> Result<Vec<Vec<String>>, Error> {
+    use super::parquet_rows::{MOST, cells};
+    let rows = cells(file, group, rows, CELL + 1, MOST).map_err(|e| Error::Failed(e.to_string()))?;
+    Ok(rows.iter().map(|row| row.iter().map(|c| cell(c)).collect()).collect())
 }
 
 /// A database opened as any file from anywhere is (`wc::untrusted_sqlite`), whose queries stop
@@ -396,8 +395,9 @@ impl Tables {
             }
             Format::Parquet => {
                 use parquet::file::reader::{FileReader, SerializedFileReader};
-                let r = SerializedFileReader::new(std::fs::File::open(&path)?).map_err(|e| Error::Failed(e.to_string()))?;
-                let meta = r.metadata().file_metadata();
+                let file = Arc::new(std::fs::File::open(&path)?);
+                let all = SerializedFileReader::new(file.try_clone()?).map_err(|e| Error::Failed(e.to_string()))?.metadata().clone();
+                let meta = all.file_metadata();
                 // A row gives the top-level fields: a nested one is one column.
                 let fields = meta.schema_descr().root_schema().get_fields();
                 let columns = fields.iter().map(|f| f.name().to_string()).collect();
@@ -405,7 +405,7 @@ impl Tables {
                 let types = meta.schema_descr().columns().iter().map(|c| format!("{} {}", c.path().string(), c.physical_type())).collect();
                 index.push(Index { rows: meta.num_rows().max(0) as u64, done: true, ..Index::default() });
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Data::Parquet(r), vec![table(name, columns, types, None)])
+                (Data::Parquet(all, file), vec![table(name, columns, types, None)])
             }
             Format::Workbook => {
                 // shortcut: a workbook is read whole at open, as today's preview read it (cell
@@ -664,18 +664,14 @@ impl Tables {
                     out.push(shown);
                 }
             }
-            Data::Parquet(r) => {
-                use parquet::file::reader::FileReader;
+            Data::Parquet(all, file) => {
                 let mut first = 0u64;
-                for g in 0..r.num_row_groups() {
-                    let rows = r.metadata().row_group(g).num_rows().max(0) as u64;
+                for g in 0..all.num_row_groups() {
+                    let rows = all.row_group(g).num_rows().max(0) as u64;
                     if first.saturating_add(rows) > from && out.len() < want {
-                        let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
-                        let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
-                        for row in it.skip(from.saturating_sub(first) as usize).take(want - out.len()) {
-                            let row = row.map_err(|e| Error::Failed(zstd(e.to_string())))?;
-                            out.push(row.get_column_iter().map(|(_, v)| parquet_value(v)).collect());
-                        }
+                        let start = from.saturating_sub(first);
+                        let of: Vec<u64> = (start..rows.min(start.saturating_add((want - out.len()) as u64))).collect();
+                        out.extend(parquet_cells(file, all.row_group(g), &of)?);
                     }
                     first = first.saturating_add(rows);
                     if out.len() >= want {
@@ -721,27 +717,18 @@ impl Tables {
                 let mut by: Vec<(u64, usize)> = nums.iter().enumerate().map(|(i, &n)| (n, i)).collect();
                 by.sort_unstable();
                 let mut got: Vec<Vec<String>> = vec![vec![]; by.len()];
-                if let Data::Parquet(r) = &self.data {
-                    use parquet::file::reader::FileReader;
+                if let Data::Parquet(all, file) = &self.data {
                     let (mut first, mut k) = (0u64, 0);
-                    for g in 0..r.num_row_groups() {
-                        let rows = r.metadata().row_group(g).num_rows().max(0) as u64;
+                    for g in 0..all.num_row_groups() {
+                        let rows = all.row_group(g).num_rows().max(0) as u64;
                         let end = first.saturating_add(rows);
                         if k < by.len() && by[k].0 < end {
-                            let group = r.get_row_group(g).map_err(|e| Error::Failed(e.to_string()))?;
-                            let it = group.get_row_iter(None).map_err(|e| Error::Failed(zstd(e.to_string())))?;
-                            for (n, row) in (first..end).zip(it) {
-                                if k >= by.len() || by[k].0 >= end {
-                                    break;
-                                }
-                                if n == by[k].0 {
-                                    let row: Vec<String> = row.map_err(|e| Error::Failed(zstd(e.to_string())))?.get_column_iter().map(|(_, v)| parquet_value(v)).collect();
-                                    while k < by.len() && by[k].0 == n {
-                                        got[by[k].1] = row.clone();
-                                        k += 1;
-                                    }
-                                }
+                            let j = k + by[k..].partition_point(|&(n, _)| n < end);
+                            let of: Vec<u64> = by[k..j].iter().map(|&(n, _)| n - first).collect();
+                            for (row, &(_, i)) in parquet_cells(file, all.row_group(g), &of)?.into_iter().zip(&by[k..j]) {
+                                got[i] = row;
                             }
+                            k = j;
                         }
                         first = end;
                     }
@@ -883,10 +870,6 @@ impl Tables {
         let t = block.checked_sub(1).map(|t| t as usize).filter(|&t| t < self.tables.len());
         t.ok_or_else(|| Error::Failed(format!("no block {block}")))
     }
-}
-
-fn zstd(e: String) -> String {
-    if e.contains("zstd") || e.contains("ZSTD") { crate::t!("preview.parquet_zstd") } else { e }
 }
 
 /// A spreadsheet's name of column `n` (from 0): A, B, … Z, AA, AB.
@@ -1340,7 +1323,6 @@ mod tests {
     #[test]
     fn a_zstd_parquet_page_larger_than_it_says_is_not_unpacked_whole() {
         use parquet::data_type::Int64Type;
-        use parquet::file::reader::{FileReader, SerializedFileReader};
         use parquet::file::writer::SerializedFileWriter;
         let p = temp("bomb.parquet");
         let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; }").unwrap());
@@ -1358,9 +1340,10 @@ mod tests {
         assert!(file[4..7] == [0x15, 0x00, 0x15] && file[7..10].iter().all(|b| b & 0x80 != 0) && file[10] & 0x80 == 0);
         file[7..11].copy_from_slice(&[0xc8, 0x81, 0x80, 0x00]);
         std::fs::write(&p, file).unwrap();
-        let r = SerializedFileReader::new(std::fs::File::open(&p).unwrap()).unwrap();
-        let e = r.get_row_iter(None).unwrap().find_map(Result::err).unwrap().to_string();
-        assert!(e.contains("more than the 100 bytes"), "{e}");
+        let s = open(&p, "parquet");
+        let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
+        let e = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap_err().to_string();
+        assert!(e.contains("more than it says"), "{e}");
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

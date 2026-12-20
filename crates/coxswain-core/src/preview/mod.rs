@@ -21,6 +21,8 @@ pub mod go;
 mod host;
 mod models;
 #[cfg(feature = "data")]
+pub mod parquet_rows;
+#[cfg(feature = "data")]
 pub mod tables;
 pub mod text;
 #[cfg(feature = "documents")]

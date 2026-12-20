@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use coxswain_core::preview::parquet_rows::{MOST, cells};
 use parquet::basic::{Compression, Encoding};
 use parquet::column::writer::ColumnCloseResult;
-use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
+use parquet::data_type::{ByteArray, ByteArrayType, Int32Type, Int64Type};
 use parquet::file::metadata::ColumnChunkMetaData;
 use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
@@ -92,7 +93,8 @@ fn page(dictionary: bool, unpacked: i32, body: &[u8], values: i32, encoding: u8)
 /// A file of one required column for each of `chunks`: its bytes as they are.
 fn crafted(name: &str, kind: &str, codec: Compression, chunks: &[(&[u8], bool)], rows: i64) -> PathBuf {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
-    let fields: String = (0..chunks.len()).map(|i| format!("{} {kind} c{i}; ", if name == "list" { "repeated" } else { "required" })).collect();
+    let (kind, text) = kind.split_once(' ').unwrap_or((kind, ""));
+    let fields: String = (0..chunks.len()).map(|i| format!("{} {kind} c{i} {text}; ", if name.starts_with("list") { "repeated" } else { "required" })).collect();
     let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ {fields} }}")).unwrap());
     let props = Arc::new(WriterProperties::builder().set_compression(codec).build());
     let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
@@ -119,6 +121,48 @@ fn crafted(name: &str, kind: &str, codec: Compression, chunks: &[(&[u8], bool)],
     p
 }
 
+/// Numbers packed by their differences, in blocks of 128 in 4 parts.
+fn differences(of: &[i64]) -> Vec<u8> {
+    let zigzag = |n: i64| (n << 1 ^ n >> 63) as u64;
+    let mut out = [varint_of(128), varint_of(4), varint_of(of.len() as u64), varint_of(zigzag(of[0]))].concat();
+    for block in of.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>().chunks(128) {
+        let least = *block.iter().min().unwrap();
+        varint(zigzag(least), &mut out);
+        let parts: Vec<Vec<u64>> = block.chunks(32).map(|p| p.iter().map(|d| (d - least) as u64).collect()).collect();
+        let width = |p: &Vec<u64>| 64 - p.iter().max().unwrap().leading_zeros() as usize;
+        out.extend((0..4).map(|i| parts.get(i).map_or(0, width) as u8));
+        for p in &parts {
+            let start = out.len();
+            out.resize(start + 4 * width(p), 0);
+            for (i, n) in p.iter().enumerate() {
+                for b in (0..width(p)).filter(|b| n >> b & 1 == 1) {
+                    let at = i * width(p) + b;
+                    out[start + at / 8] |= 1 << (at % 8);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A run of `n` of the one number `level` (or of a dictionary's index, under eight bits wide).
+fn run(n: usize, level: u8) -> Vec<u8> {
+    [varint_of((n as u64) << 1), vec![level]].concat()
+}
+
+/// A page's body in a column of lists of `each` values, for every row one: its levels, then
+/// `values`.
+fn lists(rows: usize, each: usize, values: &[u8]) -> Vec<u8> {
+    let repeated = [run(1, 0), run(each - 1, 1)].concat().repeat(rows);
+    let mut body = vec![];
+    for levels in [repeated, run(rows * each, 1)] {
+        body.extend((levels.len() as u32).to_le_bytes());
+        body.extend(levels);
+    }
+    body.extend(values);
+    body
+}
+
 /// `n` zeros of eight bytes packed by `codec`: the page's body alone.
 fn zeros(codec: Compression, n: usize) -> Vec<u8> {
     let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 c0; }").unwrap());
@@ -143,16 +187,17 @@ fn zeros(codec: Compression, n: usize) -> Vec<u8> {
     chunk[chunk.len() - packed..].to_vec()
 }
 
-/// Every row of the file, or the first error; and the most memory that took.
-fn read(p: &Path) -> (Result<usize, String>, usize) {
+/// How many rows the file has when all its cells are read with at most `most` held for a column,
+/// or the first error; and the most memory that took.
+fn read(p: &Path, most: usize) -> (Result<usize, String>, usize) {
     let before = NOW.load(Relaxed);
     PEAK.store(before, Relaxed);
     let rows = (|| {
-        let r = SerializedFileReader::new(std::fs::File::open(p)?)?;
+        let file = Arc::new(std::fs::File::open(p)?);
+        let all = SerializedFileReader::new(file.try_clone()?)?.metadata().clone();
         let mut n = 0;
-        for row in r.get_row_iter(None)? {
-            row?;
-            n += 1;
+        for g in all.row_groups() {
+            n += cells(&file, g, &(0..g.num_rows() as u64).collect::<Vec<_>>(), 200, most)?.len();
         }
         Ok(n)
     })();
@@ -161,76 +206,248 @@ fn read(p: &Path) -> (Result<usize, String>, usize) {
     (rows.map_err(|e: parquet::errors::ParquetError| e.to_string()), peak)
 }
 
+/// What reading may take at most when a column may hold `most`: the codecs' own windows and the
+/// cells beside it.
+fn bound(most: usize) -> usize {
+    most + most / 4 + 24 * MB
+}
+
 /// One test: the allocator counts for the whole program.
 #[test]
 fn a_crafted_parquet_file_does_not_take_the_memory() {
+    const MOST: usize = 64 * MB;
     let mut wrong = vec![];
-    let mut check = |ok: bool, what: String| if !ok { wrong.push(what) };
-    const N: usize = 2 * MB; // 16 MB of zeros
+    let mut check = |p: PathBuf, what: String, shown: bool| {
+        let (rows, peak) = read(&p, MOST);
+        if rows.is_ok() != shown {
+            wrong.push(format!("{what}: {rows:?}"));
+        }
+        if peak > bound(MOST) {
+            wrong.push(format!("{what}: {} MB", peak / MB));
+        }
+    };
     for codec in codecs() {
-        let body = zeros(codec, N);
-        assert!(body.len() < MB, "{codec}: {}", body.len());
-        let (rows, peak) = read(&crafted("whole", "int64", codec, &[(&page(false, 16 * MB as i32, &body, 8, 0), false)], 8));
-        assert_eq!(rows, Ok(8), "{codec}: a large page that says its size is read");
-        check(peak < 50 * MB, format!("{codec}: {peak}"));
-
-        // It says 100 bytes.
-        let (rows, peak) = read(&crafted("past", "int64", codec, &[(&page(false, 100, &body, 8, 0), false)], 8));
-        check(rows.is_err(), format!("{codec}: more than it says"));
-        check(peak < 6 * MB + 3 * body.len(), format!("{codec}: stopped at its size: {peak}"));
-
-        // The same over several frames, none of them past its size alone.
+        let body = zeros(codec, 2 * MB);
         let some = zeros(codec, 100);
-        let (rows, peak) = read(&crafted("frames", "int64", codec, &[(&page(false, 1000, &some.repeat(20_000), 8, 0), false)], 8));
-        check(rows.is_err(), format!("{codec}: frames past the size"));
-        check(peak < 8 * MB + 3 * 20_000 * some.len(), format!("{codec}: {peak}"));
-
-        // A few bytes that say they unpack to 2 GB or to 400 MB; a dictionary's page too.
-        for (size, dictionary) in [(i32::MAX, false), (400 * MB as i32, false), (i32::MAX, true), (400 * MB as i32, true)] {
-            let (rows, peak) = read(&crafted("says", "int64", codec, &[(&page(dictionary, size, &some, 100, 0), dictionary)], 8));
-            check(rows.is_err(), format!("{codec} {size} {dictionary}"));
-            check(peak < 8 * MB, format!("{codec} {size} {dictionary}: {peak}"));
+        check(crafted("whole", "int64", codec, &[(&page(false, 16 * MB as i32, &body, 8, 0), false)], 8), format!("{codec}: a large page that says its size"), true);
+        check(crafted("past", "int64", codec, &[(&page(false, 100, &body, 8, 0), false)], 8), format!("{codec}: more than it says"), false);
+        check(crafted("frames", "int64", codec, &[(&page(false, 1000, &some.repeat(20_000), 8, 0), false)], 8), format!("{codec}: frames past the size"), false);
+        for (size, dictionary) in [(i32::MAX, false), (40 * MB as i32, false), (i32::MAX, true), (40 * MB as i32, true)] {
+            check(crafted("says", "int64", codec, &[(&page(dictionary, size, &some, 100, 0), dictionary)], 8), format!("{codec}: {size} from a few bytes, {dictionary}"), false);
         }
     }
-
-    // A dictionary that says it has two billion values, and lengths of as many, in a few bytes.
     let none = Compression::UNCOMPRESSED;
-    let (rows, peak) = read(&crafted("dictionary", "binary", none, &[(&page(true, 8, &[0; 8], i32::MAX, 0), true)], 8));
-    check(rows.is_err(), "a count past the data is taken".to_string());
-    check(peak < 8 * MB, format!("a dictionary's count: {peak}"));
-    for encoding in [6, 7] {
-        // A block of 128 values in 4 parts, 2^31 - 1 values in all, the first 0.
+    check(crafted("dictionary", "binary", none, &[(&page(true, 8, &[0; 8], i32::MAX, 0), true)], 8), "a dictionary of two billion values".into(), false);
+    for (encoding, shared) in [(6, None), (7, None), (7, Some(300))] {
+        // Blocks of 128 values in 4 parts, 2^31 - 1 values in all, each 0; after 300 of the
+        // lengths shared with the text before, or alone.
         let mut lengths = vec![];
-        for n in [128, 4, i32::MAX as u64, 0] {
-            varint(n, &mut lengths);
+        for count in shared.into_iter().chain([i32::MAX as u64]) {
+            for n in [128, 4, count, 0] {
+                varint(n, &mut lengths);
+            }
+            lengths.extend([0; 15]);
         }
-        lengths.extend([0; 5]);
-        let (rows, peak) = read(&crafted("lengths", "binary", none, &[(&page(false, lengths.len() as i32, &lengths, 8, encoding), false)], 8));
-        check(rows.is_err(), "a count past the data is taken".to_string());
-        check(peak < 8 * MB, format!("the count of lengths, encoding {encoding}: {peak}"));
+        check(crafted("lengths", "binary", none, &[(&page(false, lengths.len() as i32, &lengths, 8, encoding), false)], 8), format!("two billion lengths, encoding {encoding}"), false);
     }
-    // One row: a list of 20 million texts of a kilobyte, each the dictionary's only one.
-    let mut pages = page(true, 1028, &[&1024u32.to_le_bytes()[..], &[b'x'; 1024]].concat(), 1, 0);
-    let many = 20_000_000;
-    let run = |n: u64, level: u8| [&varint_of(n << 1)[..], &[level]].concat();
-    let repeated = [run(1, 0), run(many - 1, 1)].concat();
-    let defined = run(many, 1);
-    let mut body = vec![];
-    for levels in [repeated, defined] {
-        body.extend((levels.len() as u32).to_le_bytes());
-        body.extend(levels);
+    for dictionary in [false, true] {
+        let mut says = page(dictionary, 100, &[0; 100], 8, 0);
+        // The size in the file, after the type and the size unpacked (200 by then: two bytes).
+        assert_eq!(says[5..8], [0x15, 0xc8, 1]);
+        says.splice(6..8, varint_of(i32::MAX as u64 * 2));
+        check(crafted("takes", "int64", none, &[(&says, dictionary)], 8), "a page larger than the file".into(), false);
     }
-    // The indices: no bits each, one run of them all.
-    body.push(0);
-    varint(many << 1, &mut body);
-    pages.extend(page(false, body.len() as i32, &body, many as i32, 8));
-    let p = crafted("list", "binary", none, &[(&pages, true)], 1);
-    let (rows, peak) = read(&p);
-    check(rows.is_err(), format!("a row of 20 GB: {rows:?}"));
-    check(peak < 900 * MB, format!("a row of 20 GB: {peak}"));
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    // Brotli's extension: its marker, then a window of 2^30.
+    check(crafted("window", "int64", Compression::BROTLI(Default::default()), &[(&page(false, 800, &[0x11, 30, 0xff, 0xff, 0xff, 0xff, 0, 0, 0], 100, 0), false)], 100), "Brotli's large window".into(), false);
 
-    // An ordinary file with large pages and a large dictionary still shows.
+    // Texts of 256 KB, each all of the one before.
+    let text = vec![b'x'; MB / 4];
+    let alike = |n: usize| {
+        let (mut of, mut own) = (vec![text.len() as i64; n], vec![0; n]);
+        (of[0], own[0]) = (0, text.len() as i64);
+        [differences(&of), differences(&own), text.clone()].concat()
+    };
+    for (kind, listed) in [("binary", false), ("binary (UTF8)", false), ("fixed_len_byte_array(262144)", false), ("binary", true), ("binary (UTF8)", true)] {
+        // `n` in a page: 50 MB, 500 MB.
+        for n in [200, 2000] {
+            let body = if listed { lists(1, n, &alike(n)) } else { alike(n) };
+            let name = if listed { "list-alike" } else { "alike" };
+            check(crafted(name, kind, none, &[(&page(false, body.len() as i32, &body, n as i32, 7), false)], if listed { 1 } else { n as i64 }), format!("{n} {kind} {listed}"), n == 200);
+        }
+        // No page is large, all that a thousand rows need at once are; nor any of one row's.
+        let (body, rows) = if listed { (lists(1, 100, &alike(100)), 1) } else { (alike(100), 2000) };
+        let first = page(false, body.len() as i32, &body, 100, 7);
+        let more = [&[4, 0, 0, 0][..], &run(100, 1), &[0, 0], &body[4 + 2 * run(1, 0).len()..]].concat();
+        let more = if listed { page(false, more.len() as i32, &more, 100, 7) } else { first.clone() };
+        check(crafted(if listed { "list-pages" } else { "pages" }, kind, none, &[(&[first, more.repeat(19)].concat(), false)], rows), format!("{kind} {listed}, over its pages"), !listed);
+    }
+
+    // Lists by a dictionary of one value: every index is a run of no bits.
+    let dictionary = |name: &str, rows: usize, each: usize, text: usize, pages: usize| {
+        let one = if text == 0 { vec![0; 8] } else { [&(text as u32).to_le_bytes()[..], &vec![b'x'; text]].concat() };
+        let indices = [vec![0], varint_of((rows * each) as u64 * 2)].concat();
+        let body = lists(rows, each, &indices);
+        let data = page(false, body.len() as i32, &body, (rows * each) as i32, 8);
+        let mut all = page(true, one.len() as i32, &one, 1, 0);
+        // Of one list over all pages, only the first starts a row.
+        let (next, rows) = if rows == 1 {
+            let level = run(each, 1);
+            let level = [&(level.len() as u32).to_le_bytes()[..], &level].concat();
+            let body = [&level[..], &level, &indices].concat();
+            (page(false, body.len() as i32, &body, each as i32, 8), 1)
+        } else {
+            (data.clone(), rows * pages)
+        };
+        all.extend(data);
+        all.extend(next.repeat(pages - 1));
+        crafted(name, if text == 0 { "int64" } else { "binary" }, none, &[(&all, true)], rows as i64)
+    };
+    for (each, pages) in [(20_000_000, 1), (50_000, 400)] {
+        check(dictionary("list", 1, each, 1024, pages), format!("a row of 20 GB over {pages} pages"), false);
+    }
+    for (rows, pages) in [(1000, 1), (10, 100)] {
+        check(dictionary("list-window", rows, 10_000, 0, pages), format!("a thousand lists over {pages} pages"), true);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    lists_are_read_as_ever();
+    ordinary_files_show();
+    files_of_random_lies();
+}
+
+/// A small generator of numbers, the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as usize % n
+    }
+    fn of<T: Clone>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())].clone()
+    }
+    /// A count or a size: small, around a limit, or the largest there is.
+    fn number(&mut self) -> usize {
+        let n = self.of(&[0, 1, 8, 100, 1000, 70_000, MB, 8 * MB, 17 * MB, i32::MAX as usize]);
+        n.saturating_sub(self.below(3))
+    }
+}
+
+/// Files whose pages are hostile at random, over every codec, encoding, kind of column and page
+/// version: whatever they say, they take no more than they may.
+fn files_of_random_lies() {
+    const MOST: usize = 16 * MB;
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    let (mut shown, mut refused) = (0, std::collections::BTreeMap::<String, usize>::new());
+    // The panics of the crate on them are caught, and not to be printed.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| ()));
+    for turn in 0..(if cfg!(debug_assertions) { 200 } else { 6000 }) {
+        let codec = dice.of(&[&codecs()[..], &[Compression::UNCOMPRESSED]].concat());
+        let kind = dice.of(&["boolean", "int32", "int64", "int96", "double", "binary", "binary (UTF8)", "fixed_len_byte_array(1000)"]);
+        let listed = dice.below(2) == 0;
+        let fixed = kind.starts_with("fixed");
+        let mut chunk = vec![];
+        let mut said = vec![];
+        for nth in 0..1 + dice.below(6) {
+            let dictionary = nth == 0 && dice.below(2) == 0;
+            let v2 = !dictionary && dice.below(2) == 0;
+            let count = dice.number();
+            let encoding = if dictionary { 0 } else { dice.of(&[0, 2, 3, 5, 6, 7, 8, 9]) };
+            let (mut repeated, mut defined) = (vec![], vec![]);
+            if listed && !dictionary {
+                for _ in 0..1 + dice.below(3) {
+                    repeated.extend(run(dice.number(), dice.below(2) as u8));
+                }
+                defined = run(dice.number().max(count), 1);
+            }
+            let text = vec![b'x'; dice.of(&[0, 3, 1000, 300_000])];
+            let some = dice.of(&[1, 10, 300]);
+            let mut values = match encoding {
+                2 | 8 => [vec![dice.below(3) as u8], run(dice.number(), 0)].concat(),
+                6 | 7 => {
+                    let own = [vec![text.len() as i64], vec![0; some - 1]].concat();
+                    let of = own.iter().map(|n| text.len() as i64 - n).collect::<Vec<_>>();
+                    let mut lengths = if encoding == 7 { [differences(&of), differences(&own)].concat() } else { differences(&own) };
+                    if dice.below(4) == 0 {
+                        // As many as it likes.
+                        lengths = [varint_of(128), varint_of(4), varint_of(dice.number() as u64), vec![0; 400]].concat();
+                    }
+                    [lengths, text].concat()
+                }
+                5 => differences(&vec![dice.number() as i64; some]),
+                _ if kind.starts_with("binary") => [&(text.len() as u32).to_le_bytes()[..], &text].concat().repeat(1 + dice.below(40)),
+                _ => vec![0; if fixed { 1000 * some } else { dice.number().min(8 * MB) }],
+            };
+            if dice.below(8) == 0 && !values.is_empty() {
+                let at = dice.below(values.len());
+                values[at] = dice.below(256) as u8;
+            }
+            let levels = if v2 { [&repeated[..], &defined].concat() } else { vec![] };
+            let mut body = vec![];
+            if !v2 && listed && !dictionary {
+                for l in [&repeated, &defined] {
+                    body.extend((l.len() as u32).to_le_bytes());
+                    body.extend(l);
+                }
+            }
+            body.extend(values);
+            let unpacked = if dice.below(4) == 0 { dice.number() } else { levels.len() + body.len() };
+            let body = [levels, pack(codec, &body)].concat();
+            said.push(format!("{count} values, encoding {encoding}, v2 {v2}, dictionary {dictionary}, {unpacked} from {}", body.len()));
+            if v2 {
+                for (head, n) in [(0x15, 3), (0x15, unpacked), (0x15, body.len())] {
+                    chunk.push(head);
+                    varint(n as u64 * 2, &mut chunk);
+                }
+                chunk.push(0x5c);
+                for n in [count, 0, count.min(100), encoding, defined.len(), repeated.len()] {
+                    chunk.push(0x15);
+                    varint(n as u64 * 2, &mut chunk);
+                }
+                chunk.extend([0x11, 0, 0]);
+                chunk.extend(body);
+            } else {
+                chunk.extend(page(dictionary, unpacked as i32, &body, count as i32, encoding as u8));
+            }
+        }
+        let dictionary = said[0].contains("dictionary true");
+        let (rows, peak) = read(&crafted(if listed { "list-random" } else { "random" }, kind, codec, &[(&chunk, dictionary)], 300), MOST);
+        assert!(peak <= bound(MOST), "{turn}: {} MB for {kind} {listed} {codec}: {said:#?} {rows:?}", peak / MB);
+        match rows {
+            Ok(_) => shown += 1,
+            Err(e) => *refused.entry(e.chars().take(60).collect()).or_default() += 1,
+        }
+    }
+    std::panic::set_hook(hook);
+    println!("{shown} shown, {refused:#?}");
+    // It is the limits that are tried, not only how files are broken.
+    assert!(shown > 4 && refused.iter().any(|(e, n)| e.contains("needs more than") && *n > 30), "{shown} shown, {refused:#?}");
+}
+
+fn pack(codec: Compression, data: &[u8]) -> Vec<u8> {
+    use std::io::{Read, Write};
+    match codec {
+        Compression::ZSTD(_) => ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest),
+        Compression::GZIP(_) => {
+            let mut w = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+            w.write_all(data).unwrap();
+            w.finish().unwrap()
+        }
+        Compression::BROTLI(_) => {
+            let mut out = vec![];
+            brotli::CompressorReader::new(data, 4096, 1, 20).read_to_end(&mut out).unwrap();
+            out
+        }
+        Compression::SNAPPY => snap::raw::Encoder::new().compress_vec(data).unwrap(),
+        Compression::LZ4 | Compression::LZ4_RAW => lz4_flex::block::compress(data),
+        _ => data.to_vec(),
+    }
+}
+
+/// Ordinary files with large pages, a large dictionary or large values still show.
+fn ordinary_files_show() {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-ordinary.parquet", std::process::id()));
     let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required binary c0 (UTF8); }").unwrap());
     for encoding in [None, Some(Encoding::DELTA_BYTE_ARRAY), Some(Encoding::DELTA_LENGTH_BYTE_ARRAY)] {
@@ -247,18 +464,77 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
         c.close().unwrap();
         group.close().unwrap();
         w.close().unwrap();
-        assert_eq!(read(&p).0, Ok(200_000), "{encoding:?}");
+        assert_eq!(read(&p, MOST).0, Ok(200_000), "{encoding:?}");
     }
+    // Pictures, say: rows of 3 MB, more than is held at once in a thousand of them.
+    let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, Arc::new(WriterProperties::builder().set_compression(Compression::SNAPPY).set_dictionary_enabled(false).build())).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    let mut c = group.next_column().unwrap().unwrap();
+    let one = ByteArray::from(vec![b'x'; 3 * MB]);
+    for _ in 0..800 {
+        c.typed::<ByteArrayType>().write_batch(std::slice::from_ref(&one), None, None).unwrap();
+    }
+    c.close().unwrap();
+    group.close().unwrap();
+    w.close().unwrap();
+    let (rows, peak) = read(&p, MOST);
+    assert_eq!(rows, Ok(800));
+    assert!(peak < 40 * MB, "large rows: {peak}");
 }
 
-/// Pages of their honest size, one column beside the other: each is held while a row is read.
-#[test]
-#[ignore = "takes 2.5 GB of memory: run it alone, with --ignored"]
-fn many_columns_of_large_pages_stop_at_what_all_pages_may_take() {
-    let zstd = Compression::ZSTD(Default::default());
-    let body = zeros(zstd, 8 * MB).repeat(8);
-    let honest = page(false, 512 * MB as i32, &body, 8, 0);
-    let (rows, peak) = read(&crafted("columns", "int64", zstd, &vec![(&honest[..], false); 12], 8));
-    assert!(rows.is_err(), "6 GB from {} KB", honest.len() * 12 / 1024);
-    assert!(peak < 3500 * MB, "{peak}");
+/// Lists, empty ones and texts of every codec and page version, as the crate itself reads them.
+fn lists_are_read_as_ever() {
+    use parquet::file::properties::WriterVersion::{PARQUET_1_0, PARQUET_2_0};
+    let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; optional group names (LIST) { repeated group list { optional binary element (UTF8); } } optional group ages (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } required group both { required binary text (UTF8); required binary raw; } }").unwrap());
+    let codecs = codecs().into_iter().chain([Compression::UNCOMPRESSED]);
+    for (codec, version, dictionary) in codecs.flat_map(|c| [(c, PARQUET_1_0, true), (c, PARQUET_2_0, true), (c, PARQUET_1_0, false), (c, PARQUET_2_0, false)]) {
+        let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-lists.parquet", std::process::id()));
+        let props = WriterProperties::builder().set_compression(codec).set_writer_version(version).set_dictionary_enabled(dictionary).set_data_page_row_count_limit(700);
+        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema.clone(), Arc::new(props.build())).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int64Type>().write_batch(&(0..3000).collect::<Vec<_>>(), None, None).unwrap();
+        c.close().unwrap();
+        // Row i: no list, an empty one, or i % 11 texts, every fifth of them none.
+        let (mut texts, mut defined, mut repeated) = (vec![], vec![], vec![]);
+        for i in 0..3000 {
+            match i % 11 {
+                n @ (0 | 1) => (defined.push(n as i16), repeated.push(0)).0,
+                n => (0..n).for_each(|k| {
+                    defined.push(if k % 5 == 4 { 2 } else { 3 });
+                    repeated.push((k > 0) as i16);
+                    if k % 5 != 4 {
+                        texts.push(ByteArray::from(format!("text {}", (i * k) % 90).into_bytes()));
+                    }
+                }),
+            }
+        }
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<ByteArrayType>().write_batch(&texts, Some(&defined), Some(&repeated)).unwrap();
+        c.close().unwrap();
+        // The same as a map: a key for each, and a number for those that were a text.
+        let keyed: Vec<i16> = defined.iter().map(|&d| d.min(2)).collect();
+        let keys: Vec<ByteArray> = (0..keyed.iter().filter(|&&d| d == 2).count()).map(|i| ByteArray::from(format!("key {i}").into_bytes())).collect();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<ByteArrayType>().write_batch(&keys, Some(&keyed), Some(&repeated)).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int32Type>().write_batch(&(0..texts.len() as i32).collect::<Vec<_>>(), Some(&defined), Some(&repeated)).unwrap();
+        c.close().unwrap();
+        // A text with a line's end, and bytes that are no text.
+        for bytes in [&b"a \xc3\xa6\nb"[..], &[0xff, 0, 200]] {
+            let mut c = group.next_column().unwrap().unwrap();
+            c.typed::<ByteArrayType>().write_batch(&vec![ByteArray::from(bytes.to_vec()); 3000], None, None).unwrap();
+            c.close().unwrap();
+        }
+        group.close().unwrap();
+        w.close().unwrap();
+        let file = Arc::new(std::fs::File::open(&p).unwrap());
+        let reader = SerializedFileReader::new(file.try_clone().unwrap()).unwrap();
+        let theirs: Vec<Vec<String>> = reader.get_row_iter(None).unwrap().map(|r| r.unwrap().get_column_iter().map(|(_, v)| v.to_string()).collect()).collect();
+        let ours = cells(&file, reader.metadata().row_group(0), &(0..3000).collect::<Vec<_>>(), usize::MAX, MOST).unwrap_or_else(|e| panic!("{codec} {version:?} {dictionary}: {e}"));
+        assert_eq!(theirs.len(), 3000);
+        assert!(ours == theirs, "{codec} {version:?} {dictionary}");
+        std::fs::remove_file(&p).unwrap();
+    }
 }

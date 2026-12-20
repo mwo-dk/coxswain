@@ -3371,7 +3371,6 @@
  "preview.online_download": "Télécharger et prévisualiser",
  "preview.online_hint": "Appuyez sur {key} pour le télécharger et l’ouvrir, ou :",
  "preview.page_of": "Page {n} sur {count}",
- "preview.parquet_zstd": "Ses lignes sont compressées avec zstd, que cette version de Coxswain ne lit pas.",
  "preview.not_a_database": "Pas une base de données SQLite lisible",
  "preview.sqlite_wal": "Les modifications encore dans son journal d'écriture anticipée (-wal) ne sont pas affichées.",
  "preview.count_stopped": "Le comptage s'est arrêté avant la fin : il y a au moins autant de lignes.",

@@ -3371,7 +3371,6 @@
  "preview.online_download": "Descargar y ver",
  "preview.online_hint": "Apretá {key} para descargarlo y abrirlo, o:",
  "preview.page_of": "Página {n} de {count}",
- "preview.parquet_zstd": "Sus filas están comprimidas con zstd, que esta compilación de Coxswain no lee.",
  "preview.not_a_database": "No es una base de datos SQLite que se pueda leer",
  "preview.sqlite_wal": "Los cambios que siguen en su registro de escritura anticipada (-wal) no se muestran.",
  "preview.count_stopped": "El conteo se detuvo antes del final: hay al menos esa cantidad de filas.",

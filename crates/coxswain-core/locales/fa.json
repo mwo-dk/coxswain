@@ -3301,7 +3301,6 @@
  "preview.online_download": "دانلود و پیش‌نمایش",
  "preview.online_hint": "برای دانلود و باز کردن آن {key} را بزنید، یا:",
  "preview.page_of": "صفحه‌ی {n} از {count}",
- "preview.parquet_zstd": "ردیف‌های آن با zstd فشرده شده‌اند که این نسخهٔ Coxswain آن را نمی‌خواند.",
  "preview.not_a_database": "پایگاه داده SQLite خواندنی نیست",
  "preview.sqlite_wal": "تغییراتی که هنوز در گزارش پیش‌نویس آن (‎-wal) هستند نمایش داده نمی‌شوند.",
  "preview.count_stopped": "شمارش پیش از پایان متوقف شد: دست‌کم همین تعداد ردیف هست.",

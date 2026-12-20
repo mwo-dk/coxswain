@@ -3314,7 +3314,6 @@
  "preview.online_download": "Deskargatu eta aurrebista",
  "preview.online_hint": "Sakatu {key} deskargatu eta irekitzeko, edo:",
  "preview.page_of": "{n}. orria / {count}",
- "preview.parquet_zstd": "Bere errenkadak zstd-rekin konprimituta daude, eta Coxswain-en konpilazio honek ez du hori irakurtzen.",
  "preview.not_a_database": "Ez da irakur daitekeen SQLite datu-base bat",
  "preview.sqlite_wal": "Aurretiko idazketa-erregistroan (-wal) dauden aldaketak ez dira erakusten.",
  "preview.count_stopped": "Zenbaketa amaieraren aurretik gelditu da: gutxienez hainbat errenkada daude.",

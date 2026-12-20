@@ -3371,7 +3371,6 @@
  "preview.online_download": "Atsisiųsti ir peržiūrėti",
  "preview.online_hint": "Paspauskite {key}, kad atsisiųstumėte ir atidarytumėte, arba:",
  "preview.page_of": "{n} puslapis iš {count}",
- "preview.parquet_zstd": "Jo eilutės suglaudintos zstd, kurio šis Coxswain leidinys neskaito.",
  "preview.not_a_database": "Tai ne skaitoma SQLite duomenų bazė",
  "preview.sqlite_wal": "Pakeitimai, vis dar esantys jos išankstinio rašymo žurnale (-wal), nerodomi.",
  "preview.count_stopped": "Skaičiavimas sustojo nepasiekęs galo: eilučių yra bent tiek.",

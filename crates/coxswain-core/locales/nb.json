@@ -3314,7 +3314,6 @@
  "preview.online_download": "Last ned og forhåndsvis",
  "preview.online_hint": "Trykk {key} for å laste ned og åpne den, eller:",
  "preview.page_of": "Side {n} av {count}",
- "preview.parquet_zstd": "Radene er komprimert med zstd, som denne utgaven av Coxswain ikke leser.",
  "preview.not_a_database": "Ikke en SQLite-database som kan leses",
  "preview.sqlite_wal": "Endringer som fortsatt ligger i loggen (-wal), vises ikke.",
  "preview.count_stopped": "Tellingen stoppet før slutten: det er minst så mange rader.",

@@ -3371,7 +3371,6 @@
  "preview.online_download": "Lejupielādēt un priekšskatīt",
  "preview.online_hint": "Nospiediet {key}, lai to lejupielādētu un atvērtu, vai:",
  "preview.page_of": "Lappuse {n} no {count}",
- "preview.parquet_zstd": "Tā rindas ir saspiestas ar zstd, ko šī Coxswain versija nelasa.",
  "preview.not_a_database": "Nav nolasāma SQLite datubāze",
  "preview.sqlite_wal": "Izmaiņas, kas vēl ir tās priekšrakstīšanas žurnālā (-wal), netiek rādītas.",
  "preview.count_stopped": "Skaitīšana apstājās pirms beigām: rindu ir vismaz tik daudz.",

@@ -236,10 +236,14 @@ certificate in it, the server's first.
 
 #### Which compressions can Parquet files use?
 
-Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install. Only a terminal app built
-from crates.io (`cargo install coxswain`) reads no Zstd: such a file shows its columns and row
-count, and its rows say *Its rows are compressed with zstd, which this build of Coxswain does not
-read.*
+Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install.
+
+#### A Parquet file's table says it needs more than 1024 MB. Why?
+
+A Parquet file says itself how large its parts are, and a few bytes can ask for all the memory. So
+a preview counts what it holds of a column, and stops at 1 GB ([Limits](safety.md#limits)). Ordinary
+files stay far below: their pages are about a megabyte each. Only a column whose single page, or
+whose list in one row, is hundreds of megabytes large comes near it.
 
 #### Can I edit a cell in the table?
 

@@ -3314,7 +3314,6 @@
  "preview.online_download": "Downloaden en tonen",
  "preview.online_hint": "Druk op {key} om het te downloaden en te openen, of:",
  "preview.page_of": "Pagina {n} van {count}",
- "preview.parquet_zstd": "De rijen zijn gecomprimeerd met zstd, dat deze build van Coxswain niet leest.",
  "preview.not_a_database": "Geen leesbare SQLite-database",
  "preview.sqlite_wal": "Wijzigingen die nog in het write-ahead-log (-wal) staan, worden niet getoond.",
  "preview.count_stopped": "Het tellen stopte voor het einde: er zijn minstens zoveel rijen.",

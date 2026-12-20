@@ -3428,7 +3428,6 @@
  "preview.online_download": "Pobierz i pokaż podgląd",
  "preview.online_hint": "Naciśnij {key}, aby pobrać i otworzyć, albo:",
  "preview.page_of": "Strona {n} z {count}",
- "preview.parquet_zstd": "Jego wiersze są skompresowane za pomocą zstd, którego ta kompilacja Coxswaina nie odczytuje.",
  "preview.not_a_database": "To nie jest czytelna baza danych SQLite",
  "preview.sqlite_wal": "Zmiany wciąż zapisane w dzienniku zapisu z wyprzedzeniem (-wal) nie są pokazywane.",
  "preview.count_stopped": "Liczenie zatrzymało się przed końcem: wierszy jest co najmniej tyle.",
