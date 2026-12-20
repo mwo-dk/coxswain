@@ -708,7 +708,7 @@ pub(super) struct Instance {
     floor: u64,
     /// While the session opens: when all of it must be done, its start and the call that opens
     /// it together (#1512). None once it is open (`deadline`).
-    opening: Option<Instant>,
+    pub(super) opening: Option<Instant>,
 }
 
 impl Plugin {
