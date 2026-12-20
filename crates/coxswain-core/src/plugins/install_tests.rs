@@ -194,7 +194,7 @@ fn manifest(name: &str, publisher: &str, version: &str, extensions: &str) -> Man
 }
 
 fn chosen() -> PluginsConfig {
-    PluginsConfig { types: [("foo".to_string(), "foo/foo".to_string())].into(), text: vec!["foo/foo".into()], off: vec!["foo/old".into()], ..Default::default() }
+    PluginsConfig { types: [("foo".to_string(), "foo/foo".to_string())].into(), text: vec!["foo/foo".into()], off: vec!["foo/old".into()] }
 }
 
 /// #1512: a file's name in a package reaches a message, and so the terminal, plain: no escape
