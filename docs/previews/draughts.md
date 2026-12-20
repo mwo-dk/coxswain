@@ -137,7 +137,7 @@ In the terminal app the arrows step through the game, so a move is typed with **
 
 The `GameType` tag may give more: `20,W,10,10,N2,0` names who starts (`W` or `B`) and the
 board's width and height, even, from 4 to 12. A capture the rules of a variant other than
-international and English draughts do not find takes the pieces of the other side between the
+international, English and Brazilian draughts do not find takes the pieces of the other side between the
 squares written. A file without the tag is read by its `FEN` tag when it has one (English
 draughts when it names no square past 32); else as English draughts when its first move starts
 on a square up to 20 (Black's men in English draughts), else as international draughts.
