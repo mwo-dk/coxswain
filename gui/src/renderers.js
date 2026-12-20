@@ -79,14 +79,3 @@ export function drawioPages(xml) {
   return [...doc.getElementsByTagName("diagram")].map((d) => d.getAttribute("name") ?? "");
 }
 
-/** A Parquet file: its column schema, row count and the first 200 rows as a table. */
-export async function readParquet(path, inside = false) {
-  const [{ parquetMetadata, parquetReadObjects }, { compressors }] = await (__MODULE_DATA__ ? Promise.all([import("hyparquet"), import("hyparquet-compressors")]) : notBuilt());
-  const file = await bytes(path, 500 * 1024 * 1024, inside);
-  const meta = parquetMetadata(file);
-  const objs = await parquetReadObjects({ file, rowEnd: 200, compressors });
-  const cols = objs.length ? Object.keys(objs[0]) : meta.schema.slice(1).map((s) => s.name);
-  const cell = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v, (_, x) => (typeof x === "bigint" ? x.toString() : x)) : String(v));
-  const schema = meta.schema.slice(1).map((s) => [s.name, s.type ?? "group", s.repetition_type ?? ""]);
-  return { rows: Number(meta.num_rows), schema, table: [cols, ...objs.map((o) => cols.map((c) => cell(o[c])))] };
-}

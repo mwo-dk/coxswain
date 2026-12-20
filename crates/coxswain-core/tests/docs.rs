@@ -282,10 +282,54 @@ fn the_preview_tools_tables_are_the_cores() {
     }
 }
 
-/// The plugin contract's page holds `plugin.wit` word for word, so the two never differ.
+/// A pull the docs give for a default image names its whole pin (`name:tag@sha256:…`), as
+/// Coxswain pulls and looks for it: the tag alone may bring a newer build, which Coxswain does
+/// not run and keeps asking to pull (#1500). And every pin in the docs, whole or cut short
+/// (`@sha256:2b93…`), is a current default's, so moving a pin leaves none behind. The pages are
+/// read as running text, so a pull wrapped onto the next line counts too.
+#[test]
+fn the_docs_pull_default_images_by_their_pin() {
+    let defaults: Vec<&str> = coxswain_core::preview_tools::IMAGES.iter().map(|i| i.default).filter(|d| !d.is_empty()).collect();
+    // As a pull reads a name: `apache/tika` is `docker.io/apache/tika`, `alpine` `docker.io/library/alpine`.
+    let full = |name: &str| {
+        let name = match name.split_once('/') {
+            Some((host, _)) if host.contains('.') || host.contains(':') => name.to_string(),
+            Some(_) => format!("docker.io/{name}"),
+            None => format!("docker.io/library/{name}"),
+        };
+        name.replacen("index.docker.io/", "docker.io/", 1)
+    };
+    let repo = |i: &str| {
+        let i = i.split('@').next().unwrap_or(i);
+        let slash = i.rfind('/').map_or(0, |s| s + 1);
+        full(&i[..i[slash..].find(':').map_or(i.len(), |c| slash + c)])
+    };
+    let pin = regex::Regex::new(r"([a-z0-9._/-]+:[\w.-]+)@sha256:([0-9a-f]{4,64})").unwrap();
+    let pull = regex::Regex::new(r"\b(?:podman|docker)(?:\s+image)?\s+pull\s+(?:-\S+\s+)*([^\s`)]+)").unwrap();
+    let mut pages = vec![root().join("README.md")];
+    markdown(&root().join("docs"), &mut pages);
+    // The changelog keeps what older versions said.
+    pages.retain(|p| !p.ends_with("docs/changelog.md"));
+    for page in pages {
+        let text = read(&page).replace('`', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+        let at = page.strip_prefix(root()).unwrap().display().to_string();
+        for c in pin.captures_iter(&text) {
+            let named = format!("{}@sha256:{}", full(&c[1]), &c[2]);
+            assert!(defaults.iter().any(|d| d.starts_with(&named)), "{at} pins {} which is no default in preview_tools::IMAGES: run tools/images-pin.py", &c[0]);
+        }
+        for c in pull.captures_iter(&text) {
+            let image = &c[1];
+            if let Some(d) = defaults.iter().find(|d| repo(d) == repo(image)) {
+                assert!(full(image) == *d, "{at} says `{}`: pull the whole pin, {d}", &c[0]);
+            }
+        }
+    }
+}
+
+/// The plugin contract's page holds `preview.wit` word for word, so the two never differ.
 #[test]
 fn the_contract_page_holds_the_wit_as_it_is() {
-    let wit = read(root().join("crates/coxswain-core/wit/plugin.wit"));
+    let wit = read(root().join("crates/coxswain-core/wit/preview.wit"));
     let page = read(root().join("docs/plugins/contract.md"));
-    assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/plugin.wit word for word under The whole file");
+    assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/preview.wit word for word under The whole file");
 }

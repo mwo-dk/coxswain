@@ -638,7 +638,9 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
         let toml = std::fs::read_to_string(sample.join("plugin.toml"))
             .unwrap()
             .replace("id = \"sample\"", "id = \"sample-replaced\"")
-            .replace("version = \"0.1.0\"", &format!("version = \"{version}\""));
+            .replace("version = \"0.2.0\"", &format!("version = \"{version}\""))
+            // Blocks only: no web/ folder to copy.
+            .replace("kinds = [\"web\", \"blocks\"]", "");
         std::fs::write(d.join("plugin.toml"), toml).unwrap();
         let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
         wasm.extend_from_slice(extra);
@@ -676,7 +678,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
 #[test]
 fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
-    use super::super::{install, registry, run};
+    use super::super::{install, registry};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
         .parent()
         .unwrap()
@@ -686,7 +688,8 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     std::fs::create_dir_all(&d).unwrap();
     let toml = std::fs::read_to_string(sample.join("plugin.toml"))
         .unwrap()
-        .replace("id = \"sample\"", "id = \"sample-large\"");
+        .replace("id = \"sample\"", "id = \"sample-large\"")
+        .replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(d.join("plugin.toml"), toml).unwrap();
     // The sample with a custom section of 9 MiB: id 0, its size, a name of length 1, "p", zeros.
     let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
@@ -713,7 +716,10 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     let mut cfg = crate::config::PluginsConfig::default();
     cfg.types.insert("smp".into(), "sample-large/smp".into());
     registry::set(&cfg);
-    let shown = registry::claim(&f).map(|c| run::preview(&f, &c));
+    let shown = registry::claim(&f).map(|c| {
+        let offer = crate::preview::Offer::terminal("en-GB", 80, 24);
+        super::super::session::Live::open_claimed(&c, crate::preview::Files::path(&f), &offer, None, &Limits::default()).map(|_| ())
+    });
     registry::set(&crate::config::PluginsConfig::default());
     install::remove("sample-large").unwrap();
     let p = shown.expect("claimed by the large plugin, chosen for .smp");

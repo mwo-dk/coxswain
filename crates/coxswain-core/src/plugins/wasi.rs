@@ -9,7 +9,7 @@
 //! | `cli/stdout`, `cli/stderr` | streams into one buffer: the first [`OUTPUT_KEPT`] bytes are kept (`--plugin test` shows them), the rest counted and dropped |
 //! | `cli/terminal-*` | no terminal |
 //! | `cli/exit` | the call ends, as a trap |
-//! | `clocks/monotonic-clock` | a clock of the plugin's own: 0 when the call starts, one microsecond more at each reading, and a wait passes at once, moving it on by the wait. No real time, so nothing can be timed |
+//! | `clocks/monotonic-clock` | a clock of the plugin's own: 0 when the session starts, one microsecond more at each reading, and a wait passes at once, moving it on by the wait. No real time, so nothing can be timed |
 //! | `clocks/wall-clock` | 1 January 2000, 00:00 UTC, plus that clock |
 //! | `random/*` | the system's randomness, at most [`MAX_RANDOM`] bytes a call. TinyGo's runtime imports `random`, so without it its components do not load |
 //! | `filesystem/preopens` | no folders; with no folder, no file can be opened |
@@ -92,6 +92,15 @@ impl Wasi {
             output: Vec::new(),
             dropped: 0,
         }
+    }
+}
+
+impl Wasi {
+    /// A new call of a session's: its own budget, as large as the call's fuel. What the session
+    /// holds (its handles, its clock) stays.
+    pub fn renew(&mut self, fuel: u64) {
+        self.fuel = fuel;
+        self.spent = 0;
     }
 }
 

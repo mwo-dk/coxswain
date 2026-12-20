@@ -330,7 +330,14 @@ impl Preview for Media {
             }
             "picture" => {
                 let page = state.and_then(|s| s.try_into().ok()).map(u64::from_le_bytes).unwrap_or(0);
-                let (pages, image) = old_page(&path, page, files.work());
+                let (mut pages, mut image) = old_page(&path, page, files.work());
+                // A page kept from a file that has fewer now: its first page.
+                let page = if image.is_err() && page > 0 {
+                    (pages, image) = old_page(&path, 0, files.work());
+                    0
+                } else {
+                    page
+                };
                 // A GeoTIFF of heights the picture reader cannot draw: GDAL's map, the old preview.
                 #[cfg(feature = "geodata")]
                 if image.is_err() && crate::geo::is_geotiff(&path) {
@@ -634,11 +641,11 @@ mod tests {
         let mut h = open(&png, "image", terminal());
         assert!(matches!(blocks(&mut h).last().unwrap().1, Block::Bytes { file: 0, .. }));
 
-        // Not what its name says: the old preview.
+        // Not what its name says: its text.
         let not = d.join("not.mod");
         std::fs::write(&not, "MODULE Hello;\nEND Hello.\n").unwrap();
         let h = Host::<Session>::open(Files::path(&not), "tracker", desktop(), Instant::now()).unwrap();
-        assert!(matches!(h.session(), Some(Session::Legacy(_))));
+        assert!(matches!(h.session(), Some(Session::Text(_))));
         std::fs::remove_dir_all(d).unwrap();
     }
 

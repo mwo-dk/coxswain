@@ -350,7 +350,7 @@ fn the_session_opens_games_files_and_leaves_the_rest() {
     let (_d2, sgf) = Dir::new("a.sgf", "(;GM[1]SZ[9];B[ee])");
     let (s, _) = Session::open(Files::path(&sgf), "go", &Offer::desktop("en-GB", 800, 600), None).unwrap();
     assert!(matches!(s, Session::Go(_)), "Go is a session of its own (#1351)");
-    // Xiangqi too: its tree's moves played by Coxswain's own rules (`xiangqi`).
+    // Xiangqi too.
     let (_d3, xq) = Dir::new("xq.pgn", "[Game \"Chinese Chess\"]\n[Red \"Hu\"]\n[Black \"Lin\"]\n\n1. h2e2 h9g7 *\n");
     let (s, _) = Session::open(Files::path(&xq), "chess", &Offer::desktop("en-GB", 800, 600), None).unwrap();
     assert!(matches!(s, Session::Games(_)));
@@ -704,6 +704,13 @@ fn a_xiangqi_tree_move_is_played_by_the_rules() {
     // Left goes back to the game's position.
     g.event(Event::Step(MOVES, Step::By(-1))).unwrap();
     with_view(&g, |a| assert_eq!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before));
+    // #1440: the board turned with Flip stays turned as your moves are played and stepped.
+    let flipped = |g: &Games| g.shown.as_ref().unwrap().game.view().flipped;
+    g.event(Event::Press("flip", None)).unwrap();
+    g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
+    assert!(flipped(&g), "a tree move played");
+    g.event(Event::Step(BOARD, Step::By(-1))).unwrap();
+    assert!(flipped(&g), "stepped back");
     crate::chess::positions::remove(&p);
 }
 
@@ -1347,4 +1354,101 @@ fn a_shogi_piece_in_hand_is_picked() {
     assert!(lit(&g) > 0);
     // Past the hand's pieces: nothing.
     assert_eq!(g.event(Event::Pick(HANDS_BOTTOM, Target::Cell(8, 0))).unwrap(), Next::Same);
+}
+
+const THREE: &str = "[White \"A\"]\n[Black \"B\"]\n\n1.e4 e5 *\n\n[White \"C\"]\n[Black \"D\"]\n\n1.d4 d5 *\n\n[White \"E\"]\n[Black \"F\"]\n\n1.c4 c5 *\n";
+
+/// #1460: Flip stays at the next game, as the old views kept it.
+#[test]
+fn flip_stays_from_game_to_game() {
+    let (_d, p) = Dir::new("three.pgn", THREE);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    g.event(Event::Press("flip", None)).unwrap();
+    g.event(Event::Press("next", None)).unwrap();
+    settle(&mut g);
+    assert_eq!(g.shown.as_ref().map(|s| (s.number, s.game.view().flipped)), Some((1, true)));
+    // Back to the table and another game: still flipped; flipped again, not.
+    g.event(Event::Press("back", None)).unwrap();
+    g.event(Event::Pick(TABLE, Target::Row(2))).unwrap();
+    settle(&mut g);
+    assert!(g.shown.as_ref().unwrap().game.view().flipped);
+    g.event(Event::Press("flip", None)).unwrap();
+    g.event(Event::Press("prev", None)).unwrap();
+    settle(&mut g);
+    assert!(!g.shown.as_ref().unwrap().game.view().flipped);
+}
+
+/// #1442: Page Down pressed again while a game is read goes on from that game and starts no
+/// second reader; the one wanted last is shown.
+#[test]
+fn page_down_while_a_game_is_read_goes_on_from_it() {
+    let (_d, p) = Dir::new("three.pgn", THREE);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    g.event(Event::Press("next", None)).unwrap();
+    let first = g.loading.as_ref().map(|l| (l.reading, l.number));
+    g.event(Event::Press("next", None)).unwrap();
+    assert_eq!(first, Some((1, 1)));
+    assert_eq!(g.loading.as_ref().map(|l| (l.reading, l.number, l.row)), Some((1, 2, 2)), "the same reader, the next game wanted");
+    settle(&mut g);
+    assert_eq!(g.shown.as_ref().map(|s| (s.number, s.row)), Some((2, 2)));
+}
+
+/// #1443: a large step past the last position onto lines with none stops on the last one.
+#[test]
+fn a_large_step_stops_on_the_last_position() {
+    let (_d, p) = Dir::new("tail.epd", "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - bm e5;\n8/8/8/8/8/8/8/K6k w - -\nno position here\nnor here\n");
+    let mut g = open(&p, None);
+    let status = |g: &Games| with_view(g, |a| a.str(&a.head.status).to_string());
+    assert!(matches!(&g.listing, Listing::Positions(p) if p.len() >= 3), "the lines with no position are listed");
+    assert_eq!(g.event(Event::Step(BOARD, Step::By(10))).unwrap(), Next::View);
+    assert!(status(&g).starts_with("Position 2 of"), "{}", status(&g));
+    assert_eq!(g.event(Event::Step(BOARD, Step::By(10))).unwrap(), Next::Same);
+    assert_eq!(g.event(Event::Step(BOARD, Step::Last)).unwrap(), Next::Same);
+}
+
+/// #1456: Esc from a game puts the table's cursor back on its row.
+#[test]
+fn esc_from_a_game_keeps_the_tables_cursor() {
+    let (_d, p) = Dir::new("three.pgn", THREE);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(2))).unwrap();
+    settle(&mut g);
+    g.event(Event::Press("back", None)).unwrap();
+    with_view(&g, |a| {
+        let (b, target) = a.head.focus.unwrap();
+        assert_eq!((a.blocks[b as usize].id, target), (TABLE, Target::Row(2)));
+    });
+}
+
+/// #1460: Best move and List these games say why when there is nothing; filters only where the
+/// games have them; the save buttons have tips; an empty table says so.
+#[test]
+fn the_games_views_smaller_losses_are_back() {
+    let (_d, p) = Dir::new("three.pgn", THREE);
+    let mut g = open(&p, None);
+    g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
+    settle(&mut g);
+    let button = |g: &Games, id: &str| with_view(g, |a| a.buttons.iter().find(|b| a.str(&b.id) == id).map(|b| (b.enabled, a.str(&b.tip).to_string())));
+    assert!(button(&g, "best").unwrap().0, "Best move can be pressed");
+    g.event(Event::Press("best", None)).unwrap();
+    assert!(with_view(&g, |a| a.str(&a.head.status).starts_with(&crate::t!("chess.engine_no_best"))));
+    assert!(!button(&g, "save").unwrap().1.is_empty(), "Save has its tip");
+    g.event(Event::Press("tree", None)).unwrap();
+    assert!(button(&g, "list").unwrap().0, "List these games can be pressed");
+    g.event(Event::Press("list", None)).unwrap();
+    assert!(g.shown.is_some(), "nothing to list: the game stays");
+    assert!(g.said.is_some());
+    // A filter that lets none through: said.
+    g.event(Event::Press("back", None)).unwrap();
+    g.event(Event::Press("back", None)).unwrap();
+    g.event(Event::Press("opening", Some("no such opening"))).unwrap();
+    assert!(with_view(&g, |a| a.str(&a.head.status).starts_with(&crate::t!("chess.no_games"))));
+    // Draughts games name no opening: no opening filter.
+    let (_d2, p2) = Dir::new("two.pdn", "[White \"A\"]\n\n1. 32-28 19-23 *\n\n[White \"B\"]\n\n1. 31-27 *\n");
+    let g = open(&p2, None);
+    assert!(button(&g, "opening").is_none() && button(&g, "elo").is_some());
 }

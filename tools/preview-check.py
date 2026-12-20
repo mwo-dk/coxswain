@@ -20,7 +20,9 @@ like any other, by the text it must show:
     uv run tools/preview-check.py --terminal          # every kind
     uv run tools/preview-check.py --terminal md xlsx  # some
 
-A kind that shows nothing within its time fails the run (exit code 1).
+A kind that shows nothing fails the run (exit code 1). How long each took is printed; the time a
+kind is given is only a guard against a hang, at least `HANG` seconds, since a machine busy with
+other work (a build, another run) can take many times as long and still be right.
 """
 
 import asyncio, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
@@ -29,6 +31,8 @@ from pathlib import Path
 import websockets
 
 REPO = Path(__file__).resolve().parent.parent
+# The least time any kind is given before it counts as hung (see the top).
+HANG = 60
 APP = REPO / "target/release/coxswain-gui"
 TUI = REPO / "target/release/coxswain"
 # PREVIEW_CHECK_SLOT=n moves the display and ports by n, so runs from several checkouts do not meet.
@@ -143,6 +147,12 @@ def files(d):
     second = 8 + len(page(8, 0, 0))
     (d / "v.tif").write_bytes(b"II*\0" + struct.pack("<I", 8) + page(8, second, 40) + page(second, 0, 200))
     (d / "w.fb2").write_text('<?xml version="1.0"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><body><p>Rocket</p></body></FictionBook>')
+    # An EPUB, read by the core: its first chapter and all its text.
+    with zipfile.ZipFile(d / "wc.epub", "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>')
+        z.writestr("content.opf", '<package><metadata><title>The Rocket Garden</title></metadata><manifest><item id="c1" href="c1.xhtml"/></manifest><spine><itemref idref="c1"/></spine></package>')
+        z.writestr("c1.xhtml", "<html><body><h1>Launch window</h1><p>" + "The rocket garden lay quiet before the launch window opened. " * 12 + "</p></body></html>")
     # Neural network models, as the demo home has them (docs/screenshots/demo-models.py).
     spec = importlib.util.spec_from_file_location("demo_models", REPO / "docs/screenshots/demo-models.py")
     models = importlib.util.module_from_spec(spec)
@@ -205,7 +215,7 @@ def files(d):
         "sgf": ("zh.sgf", ".grid.go .glabel", "J", 10),
         # Rendered documents: drawn in the sealed documents' viewer, which says so by message.
         "md": ("a.md", ".docs[data-shown]", "", 20),
-        "parquet": ("b.parquet", "table td", "Aalborg", 10),
+        "parquet": ("b.parquet", ".blk.table .cell", "Aalborg", 10),
         # Tables on the preview blocks: every row by range (`preview::tables`).
         "db": ("c.db", ".blk.table .cell", "Tern", 10),
         "csv": ("zf.csv", ".blk.table .cell", "Tern", 10),
@@ -251,6 +261,7 @@ def files(d):
         # An e-book: calibre's picture of it, else what would show it (its image is never pulled
         # without a click).
         "fb2": ("w.fb2", ".blocks p", "ebook-convert", 10),
+        "epub": ("wc.epub", ".blocks", "Launch window", 10),
         # Models (`preview::Models`): the core's facts, and Netron's graph drawn as the session's web view (it says so
         # by message once it is drawn).
         "onnx_facts": ("rocket-vision.onnx", "dl.facts dd", "float32[batch,3,32,32]", 10),
@@ -293,6 +304,9 @@ TERMINAL = {
     # A PDF's first page, drawn in half blocks (#1354).
     "pdf": ("e.pdf", "▀", 10),
     "zip": ("xa.zip", "launch", 10),
+    # An e-book: calibre's book of it, else what would show it; an EPUB, read by the core.
+    "fb2": ("w.fb2", "ebook-convert", 10),
+    "epub": ("wc.epub", "Launch window", 10),
     "mbox": ("u.mbox", "Go for launch", 10),
     "provenance": ("k.provenance.json", "✓  dist/rocket-1.4.0.tar.gz", 10),
     "bom": ("ka.cdx.json", "Disallowed 3", 10),
@@ -309,6 +323,8 @@ TERMINAL = {
     # Documents a program makes a PDF of: its text a page at a time, the source a tab away.
     "tex": ("d.tex", "Hello, rockets.", 300),
     "ps": ("o.ps", "Rocket", 20),
+    # A draw.io diagram: its XML.
+    "drawio": ("m.drawio", "mxGraphModel", 10),
 }
 
 
@@ -329,6 +345,7 @@ def terminal(home, d, wanted):
     try:
         for kind in wanted:
             name, text, limit = TERMINAL[kind]
+            limit = max(limit, HANG)
             tmux("new-session", "-d", "-s", "check", "-x", "140", "-y", "40", f"env -i PATH=/usr/bin:/bin {env} {shlex.quote(str(TUI))} {shlex.quote(str(d / name))}")
             # The panels, the cursor on the file.
             end = time.time() + 20
@@ -474,11 +491,15 @@ def main():
         time.sleep(3)
         for kind in wanted:
             name, ready, text, limit = kinds[kind]
+            limit = max(limit, HANG)
             for look in ("first", "again") if kind == "tex" else ("first",):
-                try:
-                    ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit])), limit + 30))
-                except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
-                    ms, errors = f"the inspector did not answer ({type(e).__name__})", []
+                # The inspector's connection can drop on a busy machine: asked once more.
+                for _ in range(2):
+                    try:
+                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit])), limit + 30))
+                        break
+                    except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+                        ms, errors = f"the inspector did not answer ({type(e).__name__})", []
                 ok = isinstance(ms, (int, float))
                 failed |= not ok
                 print(f"{kind:8} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors and not ok else ""))

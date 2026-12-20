@@ -1,0 +1,17 @@
+{
+  "name": "coxswain-js-sample",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "./build.sh"
+  },
+  "dependencies": {
+    "coxswain-plugin": "file:../../sdk-js"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "0.23.0",
+    "@bytecodealliance/jco": "1.43.0"
+  }
+}

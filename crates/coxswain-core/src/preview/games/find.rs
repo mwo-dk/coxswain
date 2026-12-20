@@ -75,14 +75,17 @@ impl Games {
 
     /// The games found, as a table under the game: file and game, and for a game of this file
     /// its players, result and date.
-    pub(super) fn found_blocks<'s>(&'s self, out: &mut Arena<'s>, kids: &mut Vec<u32>, shares: &mut Vec<u8>) {
-        let Some(found) = &self.finder.found else { return };
+    /// Its table, which takes the keys, as the found list did.
+    pub(super) fn found_blocks<'s>(&'s self, out: &mut Arena<'s>, kids: &mut Vec<u32>, shares: &mut Vec<u8>) -> Option<u32> {
+        let found = self.finder.found.as_ref()?;
         let title = out.make(format_args!("{}", crate::t!("chess.position_title", "n" => found.len())));
         let line = out.line([Span { text: title, ..Span::default() }]);
         kids.push(out.block(FOUND_NOTE, 0, Block::Note { lines: line..line + 1 }));
         let columns = out.texts([Text::Borrowed(""), Text::Borrowed("")]);
-        kids.push(out.block(FOUND, self.finder.rev, Block::Table { columns, rows: Count::Exact(found.len() as u64), sorted: None, query: None }));
+        let table = out.block(FOUND, self.finder.rev, Block::Table { columns, rows: Count::Exact(found.len() as u64), sorted: None, query: None });
+        kids.push(table);
         shares.extend([3, 15]);
+        Some(table)
     }
 
     pub(super) fn found_rows(&self, rows: std::ops::Range<u64>) -> std::ops::Range<u64> {

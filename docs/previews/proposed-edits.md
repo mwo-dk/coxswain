@@ -28,17 +28,17 @@ difference in [Compare](../files/compare-files.md), and writes only when you cho
 | The whole file | The file's whole new content | The file written anew, whole |
 
 A change is at most 64 MiB, or four times the file's size when that is more. Previews made of
-[blocks](blocks.md) use this way: Coxswain's own, bragd's games and
-[plugins](../plugins/README.md) whose manifest says they may propose changes (Settings → Plugins
-says *May propose changes to files* for such a plugin).
+[blocks](blocks.md) use this way: Coxswain's own, bragd's games and,
+in a build with them, [plugins](../plugins/README.md) whose manifest says they may propose changes
+(Settings → Plugins says *May propose changes to files* for such a plugin).
 
 ## Save or Discard
 
 When a preview proposes a change, **Compare** opens over the preview, read only:
 
-<!-- screenshot: tui-proposed-edit.png: the terminal app (Classic blue): Compare over a games preview, a.pgn on the left and the saved line on the right marked (new file), the line Rocket: Save the line played. Save this change? and the key line F2 save · Esc discard -->
+![the terminal app (Classic blue): Compare over a games preview, a.pgn on the left and the saved line on the right marked (new file), the line Rocket: Save the line played. Save this change? and the key line F2 save · Esc discard](../screenshots/tui-proposed-edit.png)
 
-<!-- screenshot: proposed-edit.png: the desktop app (Cyber): Compare over the preview pane with a proposed change, the Save and Discard buttons in the header and the question bar at the bottom -->
+![the desktop app (Nord): Compare over the preview pane with a proposed change, the Save and Discard buttons in the header and the question bar at the bottom](../screenshots/proposed-edit.png)
 
 - The left side is the file as it is; the right side is the file as it would be, its name
   marked **✎**. A new file is compared with nothing: every line is added, its name marked
@@ -52,6 +52,8 @@ When a preview proposes a change, **Compare** opens over the preview, read only:
 |---|---|---|
 | Save | **F2** or **Ctrl+S** | **F2**, **Ctrl+S**, or the **Save** button |
 | Discard | **Esc** | **Esc**, or the **Discard** button |
+
+In the terminal app, while a proposed change is still being fetched and the copy of a large file is made, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it at once: nothing is written, and what was copied so far is removed.
 
 Copying a change from one side to the other, its undo and Compare's own saving are off here: the
 change is the preview's, whole or not at all. After Save the status line says *Saved a.pgn* or
@@ -82,7 +84,9 @@ changes). A taken name gets the next free one, inside the archive too.
 - **The file is the one the preview read.** Save writes only over the very file the preview
   read when it opened, with the same size and the same time of last change. A file changed
   meanwhile by another program (an editor, a sync) is left as it is now, and the status line
-  says *The file changed since the preview read it: nothing saved*.
+  says *The file changed since the preview read it: nothing saved*. Save looks again right before
+  the new file takes the old one's place, so a write made while a large file is being saved is
+  kept too ([what is not caught](#what-if-another-program-writes-the-file-while-save-is-at-work)).
 - **All or nothing.** The new content is kept aside while you read it in `proposed/` in
   Coxswain's cache folder (`~/.cache/coxswain/` on the BSDs, illumos and Linux), on disk and
   readable by you alone, never in your folder. On Save it is written beside your file under a passing name, synced,
@@ -102,7 +106,10 @@ A saved change goes into [Undo](../files/undo.md) like a copy or a move: press *
 the preview is closed, or choose *Undo: change a.pgn* in the command list (**F9**).
 
 - A changed file is written back as it was, through the same checks: only while it is still the
-  file Save wrote, unchanged since.
+  file Save wrote, unchanged since, up to the moment it is replaced.
+- Refused for a reason that can pass (another program has the file open on Windows, its disk was
+  taken out), it keeps its copy, and **Ctrl+Z** tries it again
+  ([what is tried again](../files/undo.md#what-is-tried-again)).
 - A new file goes to the bin, only while it is unchanged since.
 
 The copy of the file as it was is kept in the same `proposed/` folder until Undo can no longer
@@ -112,7 +119,8 @@ reach it (it is pushed out of the history, or the app ends).
 
 | The status line says | Why |
 |---|---|
-| *The file changed since the preview read it: nothing saved* | Another program wrote the file while you read the difference |
+| *The file changed since the preview read it: nothing saved* | Another program wrote the file while you read the difference, or while Save was writing the new one |
+| On Windows, that another process is using the file (Windows' own words) | Another program holds the file open to write: close it there, then make the change again |
 | *Not a name a new file may have* | The preview named a folder, `..`, or a name with control characters |
 | *No file can be made in this folder* | You may not write in the file's folder |
 | *Not enough room on the disk for the change* | The change does not fit, on the file's disk or where it is kept aside |
@@ -134,6 +142,27 @@ Save is refused and the file stays as it is now. Coxswain saves only over the ve
 preview read, with the same size and time of last change; the status line says so. Open the
 preview again to see the file as it is now.
 
+#### What if another program writes the file while Save is at work?
+
+Its write is kept: Save looks at the file once more when the new one is whole and only has to take
+its place, and leaves the file as it is when its size, time of last write, permissions,
+ACL, extended attributes or owner are not what they were. Undo, and [Find and replace](../files/find-and-replace.md#how-a-file-is-written),
+do the same. Not caught:
+
+- a write in the very moment between that last look and the rename. No system offers a rename that
+  happens only if the file is unchanged, so this moment can be made short, not closed;
+- a write that leaves both the size and the time of last write as they were: the program put the old
+  time back, or the disk keeps coarse times (a FAT stick: two seconds) and the file was written just
+  before too;
+- a program that writes through the file mapped into its memory, whose time of last write the system
+  may bring up to date only later; and on a network folder, a write from another machine this one
+  has not heard of yet.
+
+Windows brings the time of last write up to date late while a program has the file open, so there
+Save also asks that no program has it open to write: one that does stops it, and none can open it
+to write until the new file is in place (where Windows or the disk cannot replace an open file, Save
+looks once more and lets go of it, which leaves the same short moment as above).
+
 #### How do I undo a saved change?
 
 Close the preview and press **Ctrl+Z**: a changed file goes back to how it was, and a new file
@@ -144,8 +173,8 @@ goes to the bin. Undo refuses, with a reason, when the file changed after Save.
 In `proposed/` in Coxswain's cache folder, readable by you alone, never beside your file. It is
 on disk, not in the temporary folder, which is often a small RAM disk: a large change still has
 room there. Its disk must have room for the change and the file as it was. Discard, closing the
-preview or quitting the app removes it; one left by a crash is removed at the next start or the
-next proposal.
+preview or quitting the app removes it; one left by a crash, or by quitting while it was still being
+fetched, is removed at the next start or the next proposal.
 
 #### Why does saving a game line make a new file?
 

@@ -11,8 +11,7 @@ next to the original. calibre runs as installed, else from a container image wit
 The image is large, so it is downloaded only when you ask. Both apps; the cover is the desktop
 app's.
 
-<!-- screenshot: ebook-preview.png: the-rocket-garden.fb2 in the desktop app on the preview blocks: the Render with list, the cover, title, author, Convert e-book, the tabs First chapter and All the text (needs calibre or its pulled image) -->
-![The desktop app with the-rocket-garden.fb2 under the cursor in Documents/Books: the preview pane shows its cover, the title The Rocket Garden, the author Ada Lovelace, a Convert e-book button and the first chapter, Chapter 1: Launch window; the engine buttons ebook-convert and container are at the top of the pane](../screenshots/ebook-preview.png)
+![The desktop app with the-rocket-garden.fb2 under the cursor in Documents/Books: the preview pane shows Render with podman calibre:9.16.0, the cover, the title The Rocket Garden, the author Ada Lovelace, a Convert e-book button, and the tabs First chapter and All the text with Chapter 1: Launch window](../screenshots/ebook-preview.png)
 
 ## Contents
 
@@ -173,7 +172,7 @@ stopped and its container killed.
 |---|---|---|
 | *Modules* → *E-books* (previews only) | `[modules] off` without `"ebooks"` | On |
 | *Preview tools* → *E-books (calibre)*, else *How previews are made* | `[preview.tools] ebooks` (`"local"`, `"container"`, `"off"`), `[preview] prefer` | `"auto"`: installed first, else the container |
-| *Preview tools* → *E-books (calibre)* (Pull, Remove) | `[preview.images] calibre` | `"docker.io/linuxserver/calibre:9.16.0@sha256:48c8a5ba…"`; `""` never uses a container. An image you set must have `sh`, `ebook-convert`, `ebook-meta` and `tar` on its `PATH` |
+| *Preview tools* → *E-books (calibre)* (Pull, Remove) | `[preview.images] calibre` | `"docker.io/linuxserver/calibre:9.16.0@sha256:2b931709…"`; `""` never uses a container. An image you set must have `sh`, `ebook-convert`, `ebook-meta` and `tar` on its `PATH` |
 | *Keep images up to date*, *Remove images not used for 90 days* | `[preview] image_updates`, `image_prune` | Off. The default image is pinned by its digest, so an update keeps it; a newer Coxswain moves the pin |
 | *Timeout (seconds)* | `[preview] timeout` | `120` |
 | *Keys* | `[keys] convert_ebook` | none |
@@ -188,8 +187,7 @@ and *All the text*; the facts and a *Bytes* tab beside them. While calibre works
 its size and pulls only when pressed. *Convert e-book* is the same as in the desktop app: the
 format from a menu, the question, the status line, **F9 → Convert e-book** again to stop.
 
-<!-- screenshot: ebook-terminal.png: the terminal app (Classic blue) with the-rocket-garden.fb2 full screen after F3 on the preview blocks: the cover in half blocks, The Rocket Garden, Ada Lovelace, Convert e-book, the tab First chapter with Chapter 1: Launch window (needs calibre or its pulled image) -->
-![The terminal app's viewer on the-rocket-garden.fb2, titled the-rocket-garden.fb2 · FB2 e-book: the title The Rocket Garden, the author Ada Lovelace, then Chapter 1: Launch window with its text, Chapter 2: Orbit and Chapter 3: Return](../screenshots/ebook-terminal.png)
+![The terminal app full screen on the-rocket-garden.fb2 after F3: Render with ebook-convert or podman calibre:9.16.0, the cover in half blocks, the title The Rocket Garden, the author Ada Lovelace, Convert e-book, and the tabs First chapter and All the text with Chapter 1: Launch window](../screenshots/ebook-terminal.png)
 
 ## Questions
 

@@ -68,6 +68,25 @@ impl<P: Preview> Host<P> {
         })
     }
 
+    /// A host for a session opened already (`--plugin test`, a plugin's package not installed;
+    /// tests), as `open` would have made it.
+    pub fn with(files: Files, kind: &str, offer: Offer, session: P, chosen: Kind, now: Instant) -> Self {
+        Host {
+            files,
+            kind: kind.to_string(),
+            offer,
+            session: Some(session),
+            stop: None,
+            chosen,
+            arena: Arena::default(),
+            state: Vec::new(),
+            used: now,
+            generation: 0,
+            waiting: false,
+            proposing: false,
+        }
+    }
+
     /// The kind of view the session chose.
     pub fn view_kind(&self) -> Kind {
         self.chosen
@@ -337,6 +356,8 @@ impl<P: Preview> Host<P> {
         if let Err(Error::Capped(why)) = &r {
             self.session = None;
             self.stop = Some(Stop::Capped(why.clone()));
+            // Nothing waits on a session that is gone: a reopened one starts afresh.
+            (self.waiting, self.proposing) = (false, false);
         }
         r
     }
@@ -474,6 +495,14 @@ mod tests {
     }
 
     #[test]
+    fn a_message_heard_while_the_user_is_not_in_the_frame_is_no_input() {
+        let t0 = Instant::now();
+        let mut h = host(t0);
+        h.event(Event::Heard("x"), t0 + IDLE - Duration::from_secs(1)).unwrap();
+        assert!(h.idle(t0 + IDLE), "heard messages kept it alive");
+    }
+
+    #[test]
     fn idle_stops_after_five_minutes_without_input_and_ticks_are_no_input() {
         let t0 = Instant::now();
         let mut h = host(t0);
@@ -488,6 +517,8 @@ mod tests {
         assert!(h.view(|_| ()).is_none());
         // A tick on a stopped session wakes nothing.
         assert_eq!(h.event(Event::Tick, t0 + IDLE * 2).unwrap(), Next::Same);
+        // Nor does a message heard from a frame the user is not in (#1426).
+        assert_eq!(h.event(Event::Heard("x"), t0 + IDLE * 2).unwrap(), Next::Same);
         assert!(h.session().is_none());
 
         let mut h = host(t0);
