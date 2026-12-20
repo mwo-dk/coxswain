@@ -9,7 +9,7 @@
   import { ui } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
-  import { renderMarkdown } from "./renderers.js";
+  import { clean, renderMarkdown } from "./renderers.js";
   import { draw, keep, place, sectionOf } from "./manual.js";
   import { Channel } from "@tauri-apps/api/core";
 
@@ -60,7 +60,7 @@
       const english = (await read(path)).sections.map((s) => s.text);
       if (me !== run) return;
       const on = new Channel();
-      on.onmessage = ([i, text]) => me === run && (translated = translated.map((x, n) => (n === i ? text : x)));
+      on.onmessage = ([i, text]) => me === run && (translated = translated?.map((x, n) => (n === i ? text : x)) ?? null);
       [translating, translated] = [true, english];
       const whole = await invoke("manual_translate", { path, sure, onText: on });
       if (me === run && whole != null) translated = whole;
@@ -111,9 +111,10 @@
     return page;
   }
 
-  /** A section's HTML, each picture a link. */
+  /** A section's HTML, each picture a link. No forms: the guide has none, so one is the
+   *  translating model's. (Sanitized already, so a diagram keeps its styles.) */
   async function section(text) {
-    const doc = new DOMParser().parseFromString(await renderMarkdown(text), "text/html");
+    const doc = new DOMParser().parseFromString(clean(await renderMarkdown(text), { styles: true, forms: false }), "text/html");
     for (const p of doc.querySelectorAll("picture, img")) {
       if (!p.isConnected) continue;
       const img = p.tagName === "IMG" ? p : p.querySelector("img");
@@ -329,6 +330,8 @@
     user-select: text;
     /* The place is kept by `keep`, the same in every web view. */
     overflow-anchor: none;
+    /* What a translating model styles as position: fixed stays inside the page. */
+    contain: paint;
   }
   article :global(pre),
   article :global(code) {

@@ -80,8 +80,8 @@ model on your server. Nothing else is used, and nothing is downloaded for it.
 | English again | *Show the English page* | **t** again, or *Show the English page* in its action menu |
 
 A page goes to the model a section (a heading and what is under it) at a time, a long one in
-pieces of a few paragraphs; code blocks are kept as they are and not
-sent. A whole translation is kept in Coxswain's cache, under `previews/guide-sections/<language>/`, named
+pieces of a few paragraphs; code blocks, and the lines of links
+to the pages around, are kept as they are and not sent. A whole translation is kept in Coxswain's cache, under `previews/guide-sections/<language>/`, named
 by the English page's text and the model: the next time it shows at once, and a page that changed in a newer
 version is translated anew. Clear it with the previews in [Disk use](../reference/disk-use.md).
 A translation stopped half-way, or one the model cut short or left empty, is not kept: the page

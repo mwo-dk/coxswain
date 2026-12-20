@@ -265,9 +265,9 @@ pub struct Viewer {
     pub(crate) translated: bool,
     /// The lines of each section of that page: what its place is kept by.
     sections: Vec<usize>,
-    /// The row its top was left at by the last change of them, and the place meant: a section
-    /// written anew is short at first, and the place in it comes back with its lines.
-    held: Option<(usize, (usize, usize))>,
+    /// The rows its top and its hit were left at by the last change of them, and the places
+    /// meant: a section written anew is short at first, and a place in it comes back with its lines.
+    held: [Option<(usize, (usize, usize))>; 2],
 }
 
 impl Viewer {
@@ -431,7 +431,7 @@ impl Viewer {
             guide: None,
             translated: false,
             sections: vec![],
-            held: None,
+            held: [None; 2],
         }
     }
 
@@ -494,12 +494,12 @@ impl Viewer {
             v.sections.iter().position(|n| { from += n; row < from }).map(|i| (i, row + v.sections[i] - from))
         };
         let row = |v: &Viewer, (i, into): (usize, usize)| v.sections.iter().take(i).sum::<usize>() + into.min(v.sections.get(i).map_or(0, |n| n.saturating_sub(1)));
-        let top = self.held.filter(|h| h.0 == self.top).map(|h| h.1).or_else(|| place(self, self.top));
-        let found = self.found.and_then(|f| place(self, f));
+        let held = |v: &Viewer, k: usize, at: usize| v.held[k].filter(|h| h.0 == at).map(|h| h.1).or_else(|| place(v, at));
+        let (top, found) = (held(self, 0, self.top), self.found.and_then(|f| held(self, 1, f)));
         change(self);
-        self.top = top.map_or(self.top, |p| row(self, p));
-        self.held = top.map(|p| (self.top, p));
-        self.found = found.map(|p| row(self, p));
+        self.held = [top, found].map(|p| p.map(|p| (row(self, p), p)));
+        self.top = self.held[0].map_or(self.top, |h| h.0);
+        self.found = self.held[1].map(|h| h.0);
         self.shown = None;
         self.era += 1;
     }
@@ -1392,8 +1392,6 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// A text with no file behind it (a plugin's manifest): F4 edits nothing and p pages
-    /// nothing, so no file of that name in the current folder is opened.
     /// A translation coming in section by section: the reader stays in the section on the
     /// screen, whatever grows or shrinks above it, and English again is the same place.
     #[test]
@@ -1424,6 +1422,31 @@ mod tests {
         assert_eq!(v.count().0, 300);
     }
 
+    /// The hit stays on its line while its own section is written anew, so `n` and `N` go on
+    /// from it, and not from the section's heading; also when the screen was scrolled away.
+    #[test]
+    fn a_hit_keeps_its_line_while_its_section_is_written() {
+        let part = |name: &str, lines: usize| (0..lines).map(|i| format!("{name} {i}\n")).collect::<String>();
+        let page: Vec<String> = ["a", "b", "c"].map(|n| part(n, 100)).to_vec();
+        let mut v = Viewer::guide("p", "T".into(), &page, 150);
+        v.top = 20;
+        for n in [1, 30, 100] {
+            v.swap_section(1, &part("B", n));
+            assert_eq!(v.found, Some(100 + (n - 1).min(50)), "{n}");
+        }
+        assert_eq!(v.top, 20);
+        v.query = "b".into();
+        v.key(key(KeyCode::Char('n')), None);
+        assert_eq!(v.found, Some(151));
+        // Found anew meanwhile: that is the place from then on.
+        v.swap_section(1, &part("B", 1));
+        v.found = Some(230 - 99);
+        v.swap_section(1, &part("B", 100));
+        assert_eq!(v.found, Some(230));
+    }
+
+    /// A text with no file behind it (a plugin's manifest): F4 edits nothing and p pages
+    /// nothing, so no file of that name in the current folder is opened.
     #[test]
     fn plain_text_has_no_file_to_edit_or_page() {
         let mut v = Viewer::plain("plugin.toml".into(), "Name: x\nKind: y");
