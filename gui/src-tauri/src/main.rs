@@ -2166,7 +2166,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     if let Some(r) = u.again.take() {
         let mut h = ctx.undo.lock().map_err(|e| e.to_string())?;
         h.keep(r);
-        u.next = h.next().map(Record::label);
+        u.next = h.next();
     }
     ctx.changed(&u.touched);
     Ok(u)
@@ -2176,7 +2176,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
 /// how to undo it).
 #[tauri::command]
 fn undo_next(ctx: tauri::State<Ctx>) -> (u64, Option<String>) {
-    ctx.undo.lock().map(|h| (h.pushed, h.next().map(Record::label))).unwrap_or_default()
+    ctx.undo.lock().map(|h| (h.pushed, h.next())).unwrap_or_default()
 }
 
 /// The opener is watched for a moment, so "no application" comes back as an error.

@@ -1337,9 +1337,9 @@ impl App {
 
     /// The action's name in F1 and F9: Undo says what it would undo.
     pub fn action_label(&self, a: Action) -> String {
-        match self.undo.next() {
-            Some(r) if a == Action::Undo => t!("undo.menu", "what" => r.label()),
-            _ => a.label(),
+        match (a == Action::Undo).then(|| self.undo.next()).flatten() {
+            Some(what) => t!("undo.menu", "what" => what),
+            None => a.label(),
         }
     }
 
@@ -4526,7 +4526,7 @@ impl App {
             // before it now.
             if let Some(r) = u.again.take() {
                 self.undo.keep(r);
-                let next = self.undo.next().map(Record::label).unwrap_or_default();
+                let next = self.undo.next().unwrap_or_default();
                 self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.

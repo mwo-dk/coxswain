@@ -163,14 +163,24 @@ line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z 
 | The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
 | The copy kept aside is gone | no |
 
-The first time it is refused, the next **Ctrl+Z** tries it again. Refused a second time, it lets an
-older operation on other files go first: the status line names that one, the next **Ctrl+Z** undoes
-it, and the one after that tries again. So a file that is gone for good does not bar the older
-operations on other files. Older operations on the same files wait for it; a file counts as the same
-through a link to its folder too. (An older find and replace of a file that a newer one changed as
-well is refused even after the newer one is undone, and not kept: undoing the newer one wrote the
-file anew, so it is no longer the very file the older one wrote.) What you do while an
-undo runs is newer, and is undone first. Quitting the app ends this, as it ends the history.
+The first time something is refused, the next **Ctrl+Z** tries it again at once. When that undoes
+nothing either, the one after goes on to the next older operation, and comes back to what was kept
+once the older ones are through. The status line always names the operation the next **Ctrl+Z**
+works on, and how many of its files are ready.
+
+The order is kept file by file. Until a newer change of a file is undone, an older change of the
+same file waits: it is not tried, and keeps its copy. The other files of that older operation go
+back all the same, so a file that is gone for good holds back only its own changes. This goes for
+find and replace, a preview's saved change, and changed permissions and dates. Any other operation
+(a move, a rename, a copy, a delete) is undone as one whole: it waits as long as a newer change of
+any file in it does. A file counts as the same through a link to its folder too, and on Windows and
+macOS with other capitals in its name.
+
+Of two find and replaces on the same file only the newer can be undone. Undoing it writes the file
+anew, so it is no longer the very file the older one wrote, and that one is refused and not kept.
+
+What you do while an undo runs is newer, and is undone first. Quitting the app ends all this, as it
+ends the history.
 
 The other operations keep no copy: the files are where the operation put them, and what was refused
 is done by hand.
