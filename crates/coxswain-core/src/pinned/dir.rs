@@ -430,7 +430,8 @@ pub(crate) fn no_replace(a: RawFd, from: &CStr, b: RawFd, to: &CStr) -> Option<l
                 unsafe extern "C" {
                     fn getosreldate() -> libc::c_int;
                 }
-                // SAFETY: no arguments; the running kernel's version.
+                // The kernel's version, unless OSVERSION or a jail's own setting says another.
+                // SAFETY: no arguments.
                 if !matches!(unsafe { getosreldate() }, 1_501_000..1_600_000 | 1_600_013..) {
                     return None;
                 }

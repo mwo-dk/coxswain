@@ -145,7 +145,9 @@ fn zfs_snapshots_end_to_end() {
 
 /// Two moves, and two copies of a folder, to one free name at the same moment, over and over: all
 /// end (ZFS's rename that replaces nothing once hung on an error), and on FreeBSD 15.1, which has
-/// that rename, one wins each time and the other is refused, its source whole (#1526).
+/// that rename, one wins each time and the other is refused, its source whole (#1526). That the
+/// system's own rename refuses is `the_systems_no_replace_is_used`'s to prove: here the look before
+/// it may have.
 fn moved_at_once(home: &Path) {
     let kernel = Command::new("uname").arg("-K").output().unwrap().stdout;
     let kernel: u32 = String::from_utf8_lossy(&kernel).trim().parse().unwrap_or(0);
@@ -191,5 +193,5 @@ fn moved_at_once(home: &Path) {
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    assert!(!sure || refused > 0, "no two met");
+    assert!(!sure || refused > 0, "none was refused");
 }

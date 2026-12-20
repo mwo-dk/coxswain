@@ -4895,7 +4895,8 @@ mod tests {
         #[cfg(target_os = "freebsd")]
         {
             let out = std::process::Command::new("uname").arg("-K").output().unwrap().stdout;
-            if String::from_utf8(out).unwrap().trim().parse::<u32>().unwrap() < 1_501_000 {
+            // As `no_replace` asks.
+            if !matches!(String::from_utf8(out).unwrap().trim().parse::<u32>().unwrap(), 1_501_000..1_600_000 | 1_600_013..) {
                 return;
             }
         }
