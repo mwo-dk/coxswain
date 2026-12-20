@@ -118,8 +118,7 @@ impl Viewer {
 
     /// A preview's proposed change (`coxswain_core::preview::propose`): `old` beside `new` (the
     /// file as it would be, shown under `name`), read only, with `ask` saying whose change it is.
-    /// F2 is Save, Esc is Discard. Not Ctrl+S, which a preview may have for the button that
-    /// proposes: pressed twice, or held, it would save a change nobody has read (#1510).
+    /// F2 or Ctrl+S is Save, Esc is Discard.
     pub fn proposal(old: &Path, new: &Path, name: String, ask: String) -> Viewer {
         let mut v = Viewer::open(old, new);
         v.names[1] = crate::ui::printable(&name).into_owned();
@@ -251,9 +250,9 @@ impl Viewer {
         if self.ask.is_some() {
             match key.code {
                 _ if key.code == KeyCode::Esc || action == Some(Action::Quit) => return Outcome::Close,
-                KeyCode::F(2) => return Outcome::Save,
+                _ if ctrl('s') || key.code == KeyCode::F(2) => return Outcome::Save,
                 // Read only: nothing taken over, undone or saved from here.
-                _ if matches!(ch, Some('>' | '<')) || ctrl('s') || ctrl('z') || key.alt && matches!(key.code, KeyCode::Right | KeyCode::Left) => return Outcome::Stay,
+                _ if matches!(ch, Some('>' | '<')) || ctrl('z') || key.alt && matches!(key.code, KeyCode::Right | KeyCode::Left) => return Outcome::Stay,
                 _ => {}
             }
         }

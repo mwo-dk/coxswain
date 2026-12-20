@@ -50,12 +50,11 @@ When a preview proposes a change, **Compare** opens over the preview, read only:
 
 | | Terminal app | Desktop app |
 |---|---|---|
-| Save | **F2** | **F2**, or the **Save** button |
+| Save | **F2** or **Ctrl+S** | **F2**, **Ctrl+S**, or the **Save** button |
 | Discard | **Esc** | **Esc**, or the **Discard** button |
 
-**Ctrl+S** does nothing here, though it saves in [Compare](../files/compare-files.md): a preview may
-use it for the button that proposes a change, and pressed twice, or held, it would save a change you
-have not read.
+Save takes a press of its own: in the desktop app a key held down since before the change was shown
+does nothing, nor does the second click of a double click on the button that proposed it.
 
 In the terminal app, while a plugin's proposed change is still being fetched, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it without writing anything.
 

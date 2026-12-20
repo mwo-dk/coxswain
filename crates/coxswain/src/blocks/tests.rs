@@ -1277,13 +1277,8 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     assert!(!v.modal() && v.said().is_some());
     assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
     assert!(events().contains(&"decided(false)".to_string()));
-    // Save: written, the session told, a record for Undo. By F2 only: Ctrl+S, which may have
-    // proposed it, does nothing however often it comes.
+    // Save: written, the session told, a record for Undo.
     v.send(Event::Press("edit", None));
-    for _ in 0..3 {
-        assert_eq!(v.key(Key { ctrl: true, ..key(KeyCode::Char('s')) }, None), Outcome::Stay);
-    }
-    assert!(v.modal() && std::fs::read(&p).unwrap() == b"hello\n");
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
     assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
     assert!(events().contains(&"decided(true)".to_string()));
@@ -1293,7 +1288,8 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     // A new file: beside the file, read only in the compare (> takes nothing over).
     v.send(Event::Press("line", None));
     assert_eq!(v.key(ch('>'), None), Outcome::Stay);
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    // By Ctrl+S, as everywhere else.
+    assert_eq!(v.key(Key { ctrl: true, ..key(KeyCode::Char('s')) }, None), Outcome::Saved);
     assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
     assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
     // Changed under the open difference: refused, said, the session hears it was not saved.

@@ -243,7 +243,8 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
 cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
 preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
-Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+Esc, the function keys and the menu key, `preview_keys::reserved`); Ctrl+S, which saves a proposed
+change, no button may have (`preview_keys::saves`), and a plugin's view that suggests it is refused. Keys a block has only where
 it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
 button's too: a press goes to the focused block when it uses the key, else to the button. The
 key is shown beside the label and in a "This preview" part of F1, which lists the session's

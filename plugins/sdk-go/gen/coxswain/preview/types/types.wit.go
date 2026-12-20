@@ -872,6 +872,7 @@ type Button struct {
 	// A key the plugin suggests ("n", "ctrl+right"); used only when it is free in the
 	// preview, and then shown beside the label and in F1's "This preview" part. May be
 	// empty.
+	// Never Ctrl+S, which saves a proposed change: the call fails.
 	Key     string `json:"key"`
 	Enabled bool   `json:"enabled"`
 

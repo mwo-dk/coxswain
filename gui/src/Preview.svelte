@@ -7,7 +7,7 @@
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
-  import { userIn } from "./blocks.js";
+  import { frameFocus, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -165,25 +165,30 @@
   /** The plugin web frame: its box, and whether the pointer is over it. A message from its own script counts as input only while the user is in it (focus or pointer), else as `heard` (#1426). */
   let frameBox = $state(null);
   let overFrame = $state(false);
-  /** The frame took the focus by a user act (the pointer over it, or Tab): a script that calls `focus()` itself does not count. */
+  /** The frame took the focus by a user act (`frameFocus`): a script that calls `focus()` itself does not count. */
   let userFocus = false;
   let tabAt = 0;
   /** When the user last did something in the frame, as far as the app can tell: entered it with the
-   *  pointer or the focus, or clicked or typed there; and when last in the app around it. */
+   *  pointer or by Tab, or clicked or typed there; and when last in the app around it. */
   let actedAt = 0;
   let aroundAt = 0;
+  /** A click or a key in the frame is seen here only as the page having been used just now (which
+   *  lasts some five seconds), also when it was the app around it that was. */
+  const acted = () => !!navigator.userActivation?.isActive && Date.now() - aroundAt > 5000;
+  const focusInside = () => !!frameBox?.contains(document.activeElement);
   /** Whether the user is in the plugin frame now (`userIn`): the pointer over it, or the focus given to it by a user act, and something done there lately. */
   const inFrame = () => {
-    // A click or a key in the frame is seen here only as the page having been used just now
-    // (which lasts some five seconds), also when it was the app around it that was.
-    if (navigator.userActivation?.isActive && Date.now() - aroundAt > 5000) actedAt = Date.now();
-    return userIn(overFrame, userFocus && !!frameBox?.contains(document.activeElement), document.hasFocus(), Date.now() - actedAt);
+    if (acted()) {
+      actedAt = Date.now();
+      userFocus = focusInside();
+    }
+    return userIn(overFrame, userFocus && focusInside(), document.hasFocus(), Date.now() - actedAt);
   };
   $effect(() => {
     const around = () => (aroundAt = Date.now());
     const key = (ev) => (around(), ev.key === "Tab" && (tabAt = Date.now()));
-    const blur = () => (userFocus = !!frameBox?.contains(document.activeElement) && (overFrame || Date.now() - tabAt < 1000)) && (actedAt = Date.now());
-    const focus = () => frameBox?.contains(document.activeElement) || (userFocus = false);
+    const blur = () => (userFocus = frameFocus(focusInside(), Date.now() - tabAt, acted())) && (actedAt = Date.now());
+    const focus = () => focusInside() || (userFocus = false);
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerdown", around, true);
     window.addEventListener("blur", blur);

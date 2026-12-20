@@ -187,7 +187,9 @@ filter keeps the file's line numbers. A span of a fetched line marked `pickable`
 
 Buttons are pressed by a click, by their key, from the action menu (**Shift+F10**) or from F9's
 command list. A button's id may not start with `app:`, the prefix of the app's own actions. A key
-a button suggests is used only when it is free in the preview. In the menus and before a link's
+a button suggests is used only when it is free in the preview. **Ctrl+S** is refused, and the call
+fails: it saves a [proposed change](#proposed-changes), and the key that proposes one must not be the
+key that saves it. In the menus and before a link's
 question Coxswain puts the plugin's name first (*Sample reader: Reverse*), so nothing a plugin
 gives passes for Coxswain's own.
 
@@ -623,6 +625,7 @@ interface types {
     label: string,
     /// A key the plugin suggests ("n", "ctrl+right"); used only when it is free in the
     /// preview, and then shown beside the label and in F1's "This preview" part. May be empty.
+    /// Never Ctrl+S, which saves a proposed change: the call fails.
     key: string,
     enabled: bool,
     /// Non-empty: Coxswain asks the user for a line of text first, with this prompt (go to a

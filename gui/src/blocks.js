@@ -372,6 +372,16 @@ export const IN_FRAME = 60_000;
  *  another window in front, is nobody. */
 export const userIn = (over, focused, window, since) => window && (over || focused) && since < IN_FRAME;
 
+/** Whether the focus that came into a plugin's web page (`inside`) was brought by the user: by Tab
+ *  (`sinceTab`, ms) or a press or a key in the page (`acted`). Its own script can take it at any
+ *  time, also while the pointer rests over it. */
+export const frameFocus = (inside, sinceTab, acted) => inside && (sinceTab < 1000 || acted);
+
+/** Whether a click on Save is meant for it (`detail`, the event's count of clicks; `pressed`, its
+ *  press began on Save since that was shown): not the second click of a double click on the button
+ *  that proposed the change. No count: by a key or a screen reader. */
+export const meant = (detail, pressed) => detail === 0 || (detail === 1 && pressed);
+
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which
  *  keep no session alive. */

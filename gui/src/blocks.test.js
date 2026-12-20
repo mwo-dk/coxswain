@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, serial, lineLink } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, meant, serial, lineLink } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -254,6 +254,20 @@ test("a pointer resting over a plugin's page is nobody (#1510)", () => {
   assert.equal(userIn(true, true, true, IN_FRAME), false, "nothing done there for a minute");
   assert.equal(userIn(true, true, false, 0), false, "another window in front");
   assert.equal(userIn(false, false, true, 0), false, "elsewhere in the app");
+});
+
+test("focus that a plugin's page takes by itself is nobody's, the pointer resting over it or not", () => {
+  assert.equal(frameFocus(true, Infinity, false), false, "its script called focus()");
+  assert.equal(frameFocus(true, 20, false), true, "Tab went into it");
+  assert.equal(frameFocus(true, Infinity, true), true, "a press or a key in it");
+  assert.equal(frameFocus(false, 20, true), false, "the focus went elsewhere");
+});
+
+test("Save needs a press of its own", () => {
+  assert.equal(meant(1, true), true, "pressed and let go on Save");
+  assert.equal(meant(2, true), false, "the second click of a double click that opened the compare");
+  assert.equal(meant(1, false), false, "a press begun before it was shown");
+  assert.equal(meant(0, false), true, "Enter, Space or a screen reader");
 });
 
 test("a session's events are answered in the order they were sent (#1454)", async () => {

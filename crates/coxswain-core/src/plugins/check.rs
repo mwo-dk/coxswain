@@ -342,6 +342,9 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
                 p.len("a button's id", &x.id, MAX_NAME);
                 p.len("a button's label", &x.label, MAX_NAME);
                 p.len("a button's key", &x.key, MAX_NAME);
+                if x.key.parse().is_ok_and(|k| crate::preview_keys::saves(&k)) {
+                    p.add(|| "a button's key is Ctrl+S, which is Coxswain's: it saves a proposed change".into());
+                }
                 p.len("a button's prompt", &x.prompt, MAX_NAME);
                 p.len("a button's value", &x.value, MAX_NAME);
                 p.len("a button's tip", &x.tip, MAX_NAME);
@@ -484,6 +487,18 @@ fn tile_size(d: &[u8]) -> Result<(u32, u32), &'static str> {
     if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
         return Err("a PNG tile without its header");
     }
+    // An animation would play in the web view for as long as it is shown, outside the ticks and
+    // the fuel. Its chunk is looked for chunk by chunk: the word may stand in another's bytes.
+    let mut at = PNG.len();
+    while let Some(&[a, b, c, e, ref name @ ..]) = d.get(at..at + 8) {
+        if name == b"acTL" {
+            return Err("a tile that is an animated PNG");
+        }
+        at = at.saturating_add(12).saturating_add(u32::from_be_bytes([a, b, c, e]) as usize);
+        if at > d.len() {
+            break;
+        }
+    }
     let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
     Ok((side(16), side(20)))
 }
@@ -589,6 +604,19 @@ mod tests {
         super::view(&b("flip"), &CTX, false).unwrap();
     }
 
+    /// #1510: the key that saves a proposed change is no plugin's, however it is written.
+    #[test]
+    fn no_button_has_the_key_that_saves() {
+        let b = |key: &str| view(vec![placed(0, w::Block::Buttons(w::ButtonsBlock { buttons: vec![w::Button { id: "b".into(), label: "l".into(), key: key.into(), enabled: true, prompt: String::new(), value: String::new(), tip: String::new() }] }))]);
+        for key in ["ctrl+s", "Ctrl+S", " ctrl+shift+s"] {
+            let e = broken(&b(key));
+            assert!(e[0].contains("Ctrl+S") && e[0].contains("saves a proposed change"), "{e:?}");
+        }
+        for key in ["s", "ctrl+d", "alt+s", ""] {
+            super::view(&b(key), &CTX, false).unwrap();
+        }
+    }
+
     /// #1512: every string counts, in a view and in what is fetched.
     #[test]
     fn strings_are_counted_whole() {
@@ -665,6 +693,22 @@ mod tests {
             let tile = w::Chunk { got: w::Got::Tile(other.to_vec()), marks: vec![], numbers: vec![] };
             assert_eq!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).unwrap_err(), ["a tile that is no PNG"]);
         }
+    }
+
+    /// #1510: an animated PNG would play in the desktop app's web view for as long as it is
+    /// shown, outside the ticks and the fuel.
+    #[test]
+    fn a_tile_does_not_move() {
+        let pic = w::Block::Picture(w::PictureBlock { width: 1, height: 1, source: w::PictureSource::Tiles(None), alt: String::new(), regions: vec![] });
+        let part = |name: &[u8], body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], name, body, &[0; 4]].concat();
+        let png = |parts: &[Vec<u8>]| [PNG, &part(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]), &parts.concat()].concat();
+        let tile = |png: Vec<u8>| chunk(&w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] }, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX);
+        let (still, moves) = (part(b"IDAT", b"acTL"), part(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]));
+        tile(png(&[part(b"tEXt", b"acTL"), still.clone()])).expect("the word alone in a chunk's bytes is no animation");
+        assert_eq!(tile(png(&[part(b"tEXt", b"x"), moves.clone(), still.clone()])).unwrap_err(), ["a tile that is an animated PNG"]);
+        // Wherever it stands, and a length past the end ends the walk.
+        assert!(tile(png(&[still, moves])).is_err());
+        tile(png(&[b"\xFF\xFF\xFF\xFFIDAT".to_vec()])).unwrap();
     }
 
     #[test]
