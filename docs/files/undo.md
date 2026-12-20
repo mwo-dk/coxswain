@@ -51,7 +51,8 @@ Never undone:
   archive is written anew, and there is nothing to go back to. A copy *out* of an archive, or out
   of a [git history](../panels/git-history.md), can be undone like any copy.
 - A copy into a folder that was already there and got merged: undo would take away files that
-  were there before. Coxswain does not keep that copy in the history.
+  were there before. Coxswain does not keep that copy in the history. The same goes for a folder
+  another program makes at that place while the copy or the extract runs: it is never undone.
 - Changing permissions in Properties (**Alt+Enter**), tags and notes, git switches, scripts from the user menu.
 
 ## How to use it
