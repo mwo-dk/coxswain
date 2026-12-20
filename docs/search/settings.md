@@ -26,7 +26,7 @@ levels; then **Details**, with every switch on its own. Every option is also a k
 | To open | Desktop app | Terminal app |
 |---|---|---|
 | Settings at Finding files | **Ctrl+,** or **F12** (or the *Settings* button, or *Settings* in **Shift+F10** or **F9**), then *Finding files* on the left; or `coxswain-gui --settings=search`; or **Show me** on the tesseract or cloud tip | **F12** (*12 Settings* on the F-key bar), then **→** to *Finding files*; or `coxswain --settings=search` |
-| …at *Meaning* | `coxswain-gui --settings=search_meaning`, or **Show me** on the meaning or Ollama tip | `coxswain --settings=search_meaning` |
+| …at *Meaning* | `coxswain-gui --settings=search_meaning`, or **Show me** on the meaning tip | `coxswain --settings=search_meaning` |
 | …at *Ask* | `coxswain-gui --settings=ask_model` | `coxswain --settings=ask_model` |
 | The setup guide | **Set up…** in Finding files or Overview, or *Set up* in Find | *Set up…* in Settings (**Space**), *Set up* in Find, or `coxswain --setup-search` |
 
@@ -42,7 +42,7 @@ key: `name_exclude`, `archives`, `cloud`.
 | *Words* | *Files read: 31 208 · waiting: 412 · 1.1 GB on disk*; on battery *Paused while the machine runs on its battery.*; an error in red (*Reading stopped: …*). Off: *Find looks at names only.* No helper: *Not running* | **Read now** (the backlog at full speed, on battery too) · **Turn on** · **Start it** |
 | *Meaning* | *8 120 of 31 208 files · the built-in model on the CPU* or *· bge-m3 at localhost:11434*; *About 3 hours until every file is done.*; a server that does not answer: *The server at localhost:11434 does not answer. Is it running?* | **Set up…** when off or failing |
 | *Tika* (only while *Read other formats with Apache Tika* is on) | *Downloading docker.io/apache/tika:4.1.0…* with the progress line; *Reads OneNote, XPS, CHM, Outlook files and more*; *Off* with, in red, *Needs podman or docker, which run its Linux image; on FreeBSD, the other BSDs and illumos it cannot run.* or *It stopped: …*; no helper: *Not running* ([Other formats with Apache Tika](tika.md)) | |
-| *Speech* (only while *Transcribe speech with Whisper* is on) | *Transcribed: 3 · waiting: 11*; *Now: interview.m4a, 40 %. About 52 min left.*; *Downloading the model from Hugging Face: …* with a bar; *Paused: Go on carries on where it was.*; on battery *Paused while the machine runs on its battery.*; why it cannot run, in red ([Transcripts of speech](transcripts.md)) | **Pause** or **Go on**, with **Let the rest go** beside it while files wait (terminal app: **Enter** and **Delete**) |
+| *Speech* (only while *Transcribe speech with Whisper* is on) | *Transcribed: 3 · waiting: 11*; *Now: interview.m4a, 40 %. About 52 min left.*; *Downloading the model from huggingface.co: …* (or your model mirror's host) with a bar; *Paused: Go on carries on where it was.*; on battery *Paused while the machine runs on its battery.*; why it cannot run, in red ([Transcripts of speech](transcripts.md)) | **Pause** or **Go on**, with **Let the rest go** beside it while files wait (terminal app: **Enter** and **Delete**) |
 | *Ask* | *qwen3:8b at localhost:11434* or *Qwen3 1.7B, built in*, or *Ask needs meaning first.* / *No chat model chosen yet.* | **Try it**: *It answered: the first word came after 0.4 s.* · **Set up…** |
 
 ## The levels
@@ -79,7 +79,7 @@ Six groups: *What is read* (open at first), *Folders*, *Meaning*, *Ask*, *Built-
 | | *Read files that are only online* | `cloud` | `"local-only"` or `"all"`, `"local-only"` | Off: files only in OneDrive, Dropbox, Google Drive, Proton Drive or iCloud are found by name, never read or downloaded ([Cloud files](cloud-files.md)) |
 | | *Cloud folders read anyway* | `cloud_read` | list, `[]` | The clouds found, each with **Read its files**, and folders added ([Cloud files](cloud-files.md)) |
 | | *Read other formats with Apache Tika (container)* | `tika` | bool, `false` | OneNote, XPS, CHM, Outlook data files and more, read by Apache Tika in a container without network; pulls its image (about 190 MB) when ticked ([Other formats with Apache Tika](tika.md)) |
-| | *Transcribe speech with Whisper* | `whisper` | bool, `false` | Recordings and videos you choose are transcribed in the background; the model is downloaded from Hugging Face when ticked ([Transcripts of speech](transcripts.md)) |
+| | *Transcribe speech with Whisper* | `whisper` | bool, `false` | Recordings and videos you choose are transcribed in the background; the model is downloaded from Hugging Face, or your [model mirror](models.md#where-models-come-from), when ticked ([Transcripts of speech](transcripts.md)) |
 | | *Whisper model* (while the one above is on) | `whisper_model` | text, `""` = chosen for this machine | `tiny`, `base`, `small`, `large-v3-turbo`, each with its size, *recommended* or *slow here* |
 | | *Programs that read more* | | | tesseract, pdftoppm and LibreOffice, each ✓ or ✗ *not installed*; a missing one with the line that installs it and **Copy** ([Installing what is missing](scans.md#installing-what-is-missing)) |
 | | *Largest file read (MB)* | `text_max_size` | bytes, 20 MB | Larger files are found by name only; plain text, code, CSV and logs are read whatever their size, their first 4 MB of text (all of it with *Long files* → *Everything*) |
@@ -90,7 +90,7 @@ Six groups: *What is read* (open at first), *Folders*, *Meaning*, *Ask*, *Built-
 | | *Where names are found* | `name_roots` | list, `[]` = the whole machine | The [name index](names.md)'s folders |
 | | *Never indexed* | `name_exclude` | list, `/proc`, `/sys` … | Not found even by name |
 | | *Follow changes as they happen* | `watch` | bool, `true` | Off: names gathered again once an hour |
-| Meaning | *Meaning* | `meaning` | bool, `false` | **Download the model (465 MB) and turn on** (*Downloading the model: … of …*, a bar, **Cancel**), **Turn on** (words too), **Turn off**, **Delete the model**; the model's folder with **Show in panel** |
+| Meaning | *Meaning* | `meaning` | bool, `false` | **Download the model (465 MB, huggingface.co) and turn on** (*Downloading the model: … of …*, a bar, **Cancel**), **Turn on** (words too), **Turn off**, **Delete the model**; the model's folder with **Show in panel** |
 | | *Made by* | `meaning_engine` | `"builtin"` / `"ollama"` / `"openai"` | *Built-in model, on this machine (465 MB once)*, *Ollama*, or *A server with the OpenAI API (Lemonade, LM Studio, llama.cpp …)* ([servers](servers.md)). A change that makes every file's meaning again asks first: **Change and re-read** or **Keep the current model** |
 | | *Server* | `meaning_url` | string, `""` | The server's base URL; empty is Ollama on this machine |
 | | *Model* | `meaning_model` | string, `""` | The server's model; empty is `bge-m3` for Ollama. **Pull bge-m3 with Ollama** when Ollama lacks it |

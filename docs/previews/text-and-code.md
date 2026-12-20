@@ -96,7 +96,9 @@ reads the files with these endings again, once, and only those.
 
 The rendered view is the default; **Source** shows the Markdown itself, highlighted. Math is
 typeset only when the file holds a `$`, `\(` or `\[`, so plain notes load quickly. A mistake in
-a formula shows the formula in red instead of stopping the page. A Mermaid block that does not
+a formula shows the formula in red instead of stopping the page. A formula's own commands
+(`\def`, `\newcommand`) work inside that formula, up to
+[a limit](#why-does-my-formula-show-in-red-as-its-latex). A Mermaid block that does not
 parse shows Mermaid's error in its place. The diagrams take the theme's colours: green in
 Cyber, grey in Windows 95. The whole result is cleaned by DOMPurify, so no script in a
 Markdown file runs, and it is drawn in a [sealed web view](safety.md#sealed-web-views) that
@@ -186,6 +188,28 @@ A picture from the web (`![](https://…)`) is left out: the preview loads nothi
 so a file cannot report that it was opened. A picture given by a path next to the file
 (`![](figures/plot.png)`) shows, from the file's folder and below; one above it (`../img.png`)
 or in a hidden folder does not.
+
+#### Why does my formula show in red as its LaTeX?
+
+Hold the pointer over it to see why. One of three things:
+
+- **A mistake KaTeX cannot read past**, such as a brace that is never closed. A command it does
+  not know turns only that command red, with no reason given: `$y+\foo$` is drawn with `\foo` in
+  red. That is also what a command defined in another formula looks like. Each formula stands
+  alone, so put the `\newcommand` in the formula that uses it.
+- **Its own commands bring too much.** A long command used hundreds of times makes a formula of a
+  few lines into one of hundreds of thousands of symbols, which would freeze the window for
+  minutes. So each use of a command the formula defines is counted, with all it writes out and
+  its arguments: at most 10,000 letters and KaTeX commands in one formula, and 50,000 in all the
+  formulas of a document (or a notebook) together. What KaTeX's own commands bring is not
+  counted. Hundreds of formulas that each repeat five or ten short definitions stay below it.
+- **It is too long:** over 10,000 characters as written, or past the first 200,000 characters of
+  formulas in the document, its Mermaid labels among them. An accent counts as ten characters,
+  since KaTeX stacks it on the letter.
+
+The rest of the document is drawn as usual. The same limits hold in Mermaid's labels, where each
+formula counts more than once, because Mermaid draws a label more than once; Mermaid's error then
+stands in the diagram's place.
 
 #### Why is there no Diff button on a new file?
 

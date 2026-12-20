@@ -662,7 +662,7 @@ impl<P: Preview> Open<P> {
         }
         let Some((_, s)) = self.staged.take() else { return (json!({ "next": "same" }), None) };
         let (said, record) = if save {
-            match s.save_to(to) {
+            match s.save_to(to, &Default::default()) {
                 Ok(done) => {
                     // The session's own change is what it reads from now on.
                     if let Some(seen) = done.seen {

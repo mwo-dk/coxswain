@@ -199,6 +199,38 @@ fn a_write_made_during_save_or_its_undo_is_not_lost() {
     assert_eq!((read(&p), d.names()), (b"XYZ".to_vec(), vec!["a.txt".to_string()]));
 }
 
+/// Esc while Save is at work: up to the last rename the file is as it was and nothing is left beside
+/// it or kept aside, for a change and for a new file; after it the change is saved, and undone as any.
+#[test]
+fn a_save_stopped_before_the_rename_leaves_everything_as_it_was_and_after_it_is_done() {
+    let d = Dir::new("save-stop", false);
+    let stop_at = |step: &'static str| {
+        let stop = std::sync::Arc::new(AtomicBool::new(step == "start"));
+        let s = stop.clone();
+        pinned::MEANWHILE.set(Some((step, Box::new(move || s.store(true, Ordering::Relaxed)))));
+        stop
+    };
+    for (change, steps) in [(Change::Append(4), &["start", "kept", "rename"][..]), (Change::NewFile("b.txt".into(), 4), &["start", "put"])] {
+        for step in steps {
+            let (p, seen) = file(&d, "a.txt", b"one");
+            let s = stage(&seen, &proposal(change.clone()), giving(b"more")).unwrap();
+            let kept = s.dir.clone();
+            let e = s.save_to(&place::Place::Beside, &stop_at(step)).unwrap_err();
+            assert_eq!(e, t!("propose.discarded"), "{step}");
+            assert_eq!((read(&p), d.names()), (b"one".to_vec(), vec!["a.txt".to_string()]), "{step}");
+            assert!(!kept.exists(), "{step}");
+        }
+    }
+    let (p, seen) = file(&d, "a.txt", b"one");
+    let s = stage(&seen, &proposal(Change::Append(4)), giving(b"more")).unwrap();
+    let stop = stop_at("renamed");
+    let saved = s.save_to(&place::Place::Beside, &stop).unwrap();
+    assert!(stop.load(Ordering::Relaxed) && read(&p) == b"onemore");
+    assert_eq!(saved.record.undo(|_| {}).done, 1);
+    assert_eq!((read(&p), d.names()), (b"one".to_vec(), vec!["a.txt".to_string()]));
+    pinned::MEANWHILE.set(None);
+}
+
 /// Left (Esc) at any point: before the copy of file 0 starts, while the bytes come, and once they
 /// all have: nothing is staged, and the folder of its copies goes.
 #[test]
@@ -477,15 +509,28 @@ fn a_new_file_from_a_file_inside_an_archive_goes_where_the_user_says_and_the_arc
     let beside = line(&seen).save().unwrap();
     assert_eq!(beside.path, d.0.join("line.pgn"));
     assert_eq!(beside.record.kind(), Kind::New);
-    let folder = line(&seen).save_to(&place::Place::Folder(d.0.join("other"))).unwrap();
+    let folder = line(&seen).save_to(&place::Place::Folder(d.0.join("other")), &Default::default()).unwrap();
     assert_eq!(read(&folder.path), b"1. d4 *\n");
-    assert!(line(&seen).save_to(&place::Place::Folder("relative".into())).is_err());
-    let inside = line(&seen).save_to(&place::Place::Inside).unwrap();
+    assert!(line(&seen).save_to(&place::Place::Folder("relative".into()), &Default::default()).is_err());
+    let inside = line(&seen).save_to(&place::Place::Inside, &Default::default()).unwrap();
     assert!(inside.record.is_empty(), "an archive's change has no Undo here");
     // A taken name inside gets the same next name as beside: `name (2).ext`.
-    let again = line(&seen).save_to(&place::Place::Inside).unwrap();
+    let again = line(&seen).save_to(&place::Place::Inside, &Default::default()).unwrap();
     assert!(again.said.contains("line (2).pgn"), "{}", again.said);
     assert_eq!(line(&seen).save().unwrap().path, d.0.join("line (2).pgn"));
+    // Esc at each of its looks: the archive as it was, nothing beside it, until one comes too late.
+    let (was, names) = (read(&zip), d.names());
+    for at in 1.. {
+        crate::stop::TRIP.set(at);
+        let r = line(&seen).save_to(&place::Place::Inside, &Default::default());
+        let pressed = crate::stop::TRIP.replace(0) == 0;
+        if !pressed {
+            assert!(r.is_ok() && at > 2, "{at}: {r:?}");
+            break;
+        }
+        assert_eq!(r.unwrap_err(), t!("propose.discarded"), "{at}");
+        assert!(read(&zip) == was && d.names() == names, "{at}");
+    }
     assert_eq!(crate::archive::head(&zip.join("line.pgn"), 100).unwrap().0, b"1. d4 *\n");
     assert_eq!(crate::archive::head(&zip.join("games.pgn"), 100).unwrap().0, b"1. e4 *\n");
 }

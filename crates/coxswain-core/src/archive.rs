@@ -5509,6 +5509,8 @@ fn rewrite(
                         .and_then(|m| std::fs::set_permissions(&tmp, m.permissions()))
                         .or_else(|e| if exists { Err(e) } else { Ok(()) })
                 })
+                // Stopped while it was synced: the old one stays.
+                .and_then(|_| crate::stop::check())
                 // A new one never over what came at its name while it was written.
                 .and_then(|_| if exists { put_in_place(&tmp, archive) } else { crate::fs::put(&tmp, archive) })
                 .inspect_err(|_| drop(std::fs::remove_file(&tmp)))

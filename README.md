@@ -20,6 +20,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
 - **Icons that always show:** the desktop app carries its own symbol font, so file icons need no Nerd Font; the terminal app asks once whether you see them.
 - **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
+- **Behind a firewall:** the built-in models download from a Hugging Face mirror when huggingface.co is blocked, and every file is checked against its SHA-256.
 
 ## Highlights
 
@@ -29,7 +30,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **See where the space goes:** **Alt+U** on a folder or a drive shows every file as a rectangle by its size, inside its folder and coloured by its kind, with the bytes by type and the largest files beside it; zoom in, and delete what you do not need from there. Both apps. [Space](docs/panels/space.md)
 - **One Find for names, words, meaning and answers:** Ctrl+F and type; the hits come in groups (*Names*, *In files*, *About this*, *History*) ranked by words and meaning together, Ctrl+Enter asks, one key limits it to this folder, inside your zip, 7z and tar archives too; you choose what is read and what is left out (`*.log`, a folder). [Search](docs/search/README.md) · [Inside archives](docs/search/archives.md) · [Choosing the folders](docs/search/folders.md)
 - **Gentle with your cloud:** OneDrive, Dropbox, Google Drive, Proton Drive and iCloud files that are only online are found by name, marked with a cloud, and never downloaded unless you open one. Each cloud account is one entry in the sidebar and under **Alt+F1**, found on your machine, with no logins. [Cloud files](docs/search/cloud-files.md) · [Clouds](docs/organise/clouds.md)
-- **Ask your files:** a question in your own words, answered from the closest passages with numbered sources, by your own chat model or one built in that needs no server (on a Mac it uses the GPU). [Ask](docs/search/ask.md) · [Without a server](docs/search/ask-builtin.md) · [Set it up](docs/search/setup.md)
+- **Ask your files:** a question in your own words, answered from the closest passages with numbered sources, by your own chat model or one built in that needs no server (on a Mac it uses the GPU); when a graphics card could run it much faster, a tip says so, with the install line to copy, until you silence it. [Ask](docs/search/ask.md) · [Without a server](docs/search/ask-builtin.md) · [Set it up](docs/search/setup.md)
 - **Search by meaning, in any language:** a small model on your machine (on Apple Silicon it uses the GPU), or your own Ollama, Lemonade or OpenAI-style server. [Search by meaning](docs/search/meaning.md) · [Set it up](docs/search/setup.md)
 - **See before you open:** code in about 200 languages (COBOL, Fortran and Pascal too), Markdown, PDF, Word, PowerPoint, spreadsheets, SQLite and Parquet (in the terminal app F3 too, in its built-in viewer), HTML, fonts, video and more. [The preview pane](docs/previews/README.md) · [Data](docs/previews/data.md)
 - **Builds what needs building:** LaTeX, Office, PlantUML and Graphviz previews, PDFs of AsciiDoc and draw.io exports, videos and photos the player cannot show, MP4, MP3, smaller or location-free copies of your videos, songs and photos, maps of your geodata and pictures and STL files of your OpenSCAD models, and KiCad schematics, boards and Gerbers, with your tools or a sealed container. [LaTeX](docs/previews/latex.md) · [Tools](docs/previews/tools.md) · [Convert video or audio](docs/files/convert-media.md) · [Convert or edit pictures](docs/files/edit-pictures.md) · [Geodata](docs/previews/geodata.md) · [OpenSCAD](docs/previews/openscad.md) · [KiCad](docs/previews/kicad.md) · [AsciiDoc](docs/files/asciidoc-pdf.md) · [draw.io](docs/files/drawio-export.md)
@@ -158,6 +159,10 @@ from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs
    **F1** → *Full guide (English)* ([The full guide](docs/panels/full-guide.md)).
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
+
+## A model will not download
+
+If your network blocks huggingface.co, name a Hugging Face mirror in Settings → Privacy and updates → Model mirror (`model_mirror` in `config.toml`), or set the `HF_ENDPOINT` variable. Every file is still checked against its SHA-256 ([Where models come from](docs/search/models.md#where-models-come-from)).
 
 ## Documentation
 

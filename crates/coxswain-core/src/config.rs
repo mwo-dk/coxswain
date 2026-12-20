@@ -1685,6 +1685,11 @@ pub struct SearchConfig {
     /// Where the built-in model runs: "auto" (Apple's GPU through Metal on a Mac that has one,
     /// the CPU elsewhere) or "cpu".
     pub meaning_device: String,
+    /// Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the
+    /// address of your organisation's Hugging Face mirror or proxy (Artifactory, Nexus). Empty: the
+    /// `HF_ENDPOINT` variable, else huggingface.co. Every file is checked against its SHA-256
+    /// whatever the source.
+    pub model_mirror: String,
     /// Ask: the chat model that answers questions from the closest passages, on the server
     /// above (Ollama on this machine when the vectors are the built-in model's), e.g.
     /// `qwen3:8b`. Empty: Ask is not set up.
@@ -1771,6 +1776,7 @@ impl Default for SearchConfig {
             meaning_model: String::new(),
             meaning_key_env: String::new(),
             meaning_device: "auto".into(),
+            model_mirror: String::new(),
             ask_model: String::new(),
             ask_code_model: String::new(),
             ask_think: false,

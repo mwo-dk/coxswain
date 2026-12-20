@@ -222,6 +222,9 @@ struct UiConfig {
     ask_leaves: Option<String>,
     /// The server the update check asks, whether or not it is on.
     update_host: String,
+    /// The host the built-in models are downloaded from, and what to know beside *Model mirror*.
+    hub_host: String,
+    mirror_note: Option<String>,
     paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
@@ -339,6 +342,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
         update_host: coxswain_core::update::host(),
+        hub_host: coxswain_core::meaning::hub_host_of(&cfg.search),
+        mirror_note: coxswain_core::meaning::mirror_note(&cfg.search),
         paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
         levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
@@ -1140,15 +1145,18 @@ struct IndexStatus {
     service: bool,
     /// "Built-in model · on the GPU (Metal)", or on the CPU and why.
     meaning_runs_text: Option<String>,
+    /// What can leave the machine, with what the helper fetches now (`outbound_now`).
+    outbound: Vec<coxswain_core::settings::Out>,
 }
 
 #[tauri::command]
 async fn index_status(ctx: tauri::State<'_, Ctx>) -> Res<IndexStatus> {
-    let index = ctx.index.clone();
+    let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     tauri::async_runtime::spawn_blocking(move || {
         let status = index.status();
+        let outbound = coxswain_core::settings::outbound_now(&cfg, &status);
         let meaning_runs_text = status.meaning_runs.as_ref().map(|r| coxswain_core::t!("settings.meaning_runs", "where" => r.text()));
-        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text }
+        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text, outbound }
     })
     .await
     .map_err(|e| e.to_string())
@@ -1168,7 +1176,11 @@ struct Notices {
 async fn notices(ctx: tauri::State<'_, Ctx>) -> Res<Notices> {
     let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     let status = tauri::async_runtime::spawn_blocking(move || index.status()).await.map_err(|e| e.to_string())?;
-    let st = ctx.state.lock().map_err(|e| e.to_string())?;
+    let st = ctx.edit_if(|st| {
+        let changed = coxswain_core::notices::name_old_tip(st);
+        (st.clone(), changed)
+    });
+    let st = st.or_else(|_| ctx.fresh())?;
     Ok(Notices {
         notices: coxswain_core::notices::all(&cfg, &status, &st, false),
         unread: coxswain_core::notices::unread(&st).into_iter().map(|c| c.version).collect(),
@@ -1250,8 +1262,16 @@ fn copy_text(text: String) -> Res<()> {
     os_clipboard().ok_or_else(|| coxswain_core::t!("err.no_clipboard"))?.set_text(text).map_err(|e| e.to_string())
 }
 
+/// What was silenced (a feature tip, model advice) is shown again (Settings).
 #[tauri::command(async)]
-fn dismiss_notice(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
+fn show_tip_again(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
+    ctx.edit(|st| coxswain_core::notices::unsilence(st, &id))
+}
+
+#[tauri::command(async)]
+fn dismiss_notice(id: String, seen: Option<bool>, ctx: tauri::State<Ctx>) -> Res<()> {
+    // Show me (`seen`) puts a tip's notice away, and leaves the tip.
+    let id = if seen == Some(true) { coxswain_core::notices::seen_id(&id) } else { id };
     ctx.edit(|st| coxswain_core::notices::dismiss(st, &id))
 }
 
@@ -1818,8 +1838,8 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
         let rows = if kind == Kind::All { find::ALL_ROWS } else { cfg.max_results.min(GUI_MAX_HITS) };
         let found = index.find(&query, scope.as_deref(), chip, rows, find::away_shown(&dismissed));
         let ask = find::ask_ready(&cfg).and_then(|_| ask_problem.map_or(Ok(()), |p| Err(Off::AskModel(p))));
-        let slow = coxswain_core::setup::poor(&cfg, false).into_iter().find(|p| p.ask);
-        let rows = find::rows(&query, chip, &found, ask.clone(), slow.as_ref(), |id| dismissed.iter().any(|d| d == id));
+        let poor = coxswain_core::setup::poor(&cfg, false);
+        let rows = find::rows(&query, chip, &found, ask.clone(), &poor, |id| dismissed.iter().any(|d| d == id));
         let status = index.status();
         let start = find::start(&query, &rows);
         let rows = rows
@@ -1832,6 +1852,7 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
                         v["step"] = off.step().into();
                         v["dismiss"] = off.dismiss_id().into();
                     }
+                    find::Row::Slow { poor } => v["dismiss"] = poor.id.clone().into(),
                     find::Row::Away { disks, hidden } => v["text"] = find::away_text(disks, *hidden).into(),
                     find::Row::Hit { hit, .. } => {
                         if let Some(away) = &hit.away {
@@ -2174,11 +2195,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     let u = blocking(move || Ok(rec.undo_until(&stop, |_| {}))).await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let mut u = u?;
-    if let Some(r) = u.again.take() {
-        let mut h = ctx.undo.lock().map_err(|e| e.to_string())?;
-        h.keep(r);
-        u.next = h.next();
-    }
+    ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
     Ok(u)
 }
@@ -3300,7 +3317,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
