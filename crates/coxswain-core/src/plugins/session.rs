@@ -158,24 +158,36 @@ impl Kept {
 }
 
 /// The parts a chunk for `want` holds, each with what it costs the apps to keep: what the answer
-/// covered, from where it was asked, not what was asked for.
+/// covered, from where it was asked, not what was asked for. The chunk's marks and line numbers
+/// are a part of their own.
 fn parts(c: &w::Chunk, want: &Want) -> Vec<((u8, u64, u64, u64), usize)> {
-    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
     let start = |r: &std::ops::Range<u64>| r.start;
-    match (want, &c.got) {
-        (Want::Lines(r), w::Got::Lines(ls)) => ls.iter().enumerate().map(|(i, l)| ((0, start(r) + i as u64, 0, 0), line(l))).collect(),
-        (Want::Rows(r), w::Got::Rows(rows)) => rows.iter().enumerate().map(|(i, row)| ((1, start(r) + i as u64, 0, 0), 24 + row.iter().map(line).sum::<usize>())).collect(),
+    let mut out: Vec<_> = match (want, &c.got) {
+        (Want::Lines(r), w::Got::Lines(ls)) => ls.iter().enumerate().map(|(i, l)| ((0, start(r) + i as u64, 0, 0), line_bytes(l))).collect(),
+        (Want::Rows(r), w::Got::Rows(rows)) => rows.iter().enumerate().map(|(i, row)| ((1, start(r) + i as u64, 0, 0), lines_bytes(row))).collect(),
         (Want::Hits(r), w::Got::Hits(h)) => h.iter().enumerate().map(|(i, _)| ((2, start(r) + i as u64, 0, 0), 8)).collect(),
         (Want::Children(p, r), w::Got::Nodes(ns)) => ns
             .iter()
             .enumerate()
-            .map(|(i, n)| ((3, p.unwrap_or(u64::MAX), start(r) + i as u64, 0), 24 + line(&n.label) + n.cells.iter().map(|c| 24 + c.len()).sum::<usize>()))
+            .map(|(i, n)| ((3, p.unwrap_or(u64::MAX), start(r) + i as u64, 0), size_of::<w::Node>() + line_bytes(&n.label) + strings_bytes(&n.cells)))
             .collect(),
         (Want::Tile(l, col, row), w::Got::Tile(t)) => vec![((4, u64::from(*l), u64::from(*col), u64::from(*row)), t.len())],
         (Want::Page(n), w::Got::Page(v)) => vec![((5, *n, 0, 0), view_bytes(v))],
         // Anything else was refused by `check::chunk` before this.
         _ => vec![],
+    };
+    if !c.marks.is_empty() || !c.numbers.is_empty() {
+        let (kind, a, b, d) = match want {
+            Want::Lines(r) => (6, r.start, 0, 0),
+            Want::Rows(r) => (7, r.start, 0, 0),
+            Want::Hits(r) => (8, r.start, 0, 0),
+            Want::Children(p, r) => (9, p.unwrap_or(u64::MAX), r.start, 0),
+            Want::Tile(l, col, row) => (10, u64::from(*l), u64::from(*col), u64::from(*row)),
+            Want::Page(n) => (11, *n, 0, 0),
+        };
+        out.push(((kind, a, b, d), size_of_val(&c.marks[..]) + size_of_val(&c.numbers[..])));
     }
+    out
 }
 
 /// What the apps keep of one large block's revision at most (lines, rows, nodes, tiles): past
@@ -806,35 +818,61 @@ fn shown_chunk(c: &mut w::Chunk) {
     }
 }
 
-/// A page's texts as the apps keep them, about: what `parts` counts of it.
+fn line_bytes(l: &w::Line) -> usize {
+    size_of::<w::Line>() + size_of_val(&l[..]) + l.iter().map(|s| s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>()
+}
+
+fn lines_bytes(ls: &[w::Line]) -> usize {
+    size_of::<Vec<w::Line>>() + ls.iter().map(line_bytes).sum::<usize>()
+}
+
+fn strings_bytes(v: &[String]) -> usize {
+    size_of_val(v) + v.iter().map(String::len).sum::<usize>()
+}
+
+/// A page's bytes, every string and list it holds counted (#1508). The records are taken apart
+/// whole, without `..`: a field the contract gains does not compile here until it is counted.
 fn view_bytes(v: &w::View) -> usize {
-    let line = |l: &w::Line| 24 + l.iter().map(|s| 24 + s.text.len() + s.link.as_ref().map_or(0, String::len)).sum::<usize>();
-    let strs = |v: &[String]| v.iter().map(|s| 24 + s.len()).sum::<usize>();
-    v.title.len()
-        + v.status.len()
-        + v.state.len()
-        + v.ask.as_ref().map_or(0, |a| a.question.len() + strs(&a.options))
-        + v.blocks
-            .iter()
-            .map(|b| {
-                64 + match &b.block {
-                    w::Block::Note(ls) => ls.iter().map(line).sum(),
-                    w::Block::Fields(f) => f.iter().map(|f| 48 + f.name.len() + f.value.len()).sum(),
-                    w::Block::Text(t) => t.language.len(),
-                    w::Block::Table(t) => strs(&t.columns) + t.query.as_ref().map_or(0, String::len),
-                    w::Block::Tree(t) => strs(&t.columns),
-                    w::Block::Picture(p) => p.alt.len() + p.regions.iter().map(|r| 48 + r.tip.len()).sum::<usize>(),
-                    w::Block::Grid(g) => g.cells.iter().map(|c| 24 + c.symbol.len()).sum::<usize>() + strs(&g.column_labels) + strs(&g.row_labels) + 16 * g.arrows.len(),
-                    w::Block::Buttons(b) => b.buttons.iter().map(|b| 128 + b.id.len() + b.label.len() + b.key.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum(),
-                    w::Block::Choice(c) => c.id.len() + c.label.len() + strs(&c.options),
-                    w::Block::Media(m) => m.mime.len() + m.alt.len(),
-                    w::Block::Tabs(t) => strs(&t.labels) + 8 * t.children.len(),
-                    w::Block::Split(s) => 8 * s.children.len(),
-                    w::Block::Web(w) => w.entry.len() + 24 * w.serves.len(),
-                    _ => 0,
-                }
-            })
-            .sum::<usize>()
+    let w::View { title, blocks, focus: _, busy: _, ask, status, state } = v;
+    size_of::<w::View>()
+        + title.len()
+        + status.len()
+        + state.len()
+        + ask.as_ref().map_or(0, |w::Ask { question, options }| question.len() + strings_bytes(options))
+        + size_of_val(&blocks[..])
+        + blocks.iter().map(|b| block_bytes(&b.block)).sum::<usize>()
+}
+
+/// What a block holds beyond its own record.
+fn block_bytes(b: &w::Block) -> usize {
+    match b {
+        w::Block::Note(ls) => lines_bytes(ls),
+        w::Block::Fields(fs) => size_of_val(&fs[..]) + fs.iter().map(|w::Field { name, value, role: _ }| name.len() + value.len()).sum::<usize>(),
+        w::Block::Text(w::TextBlock { lines: _, language, wrap: _, header }) => language.len() + header.as_ref().map_or(0, String::len),
+        w::Block::Bytes(w::BytesBlock { file: _, range: _ }) => 0,
+        w::Block::Table(w::TableBlock { columns, rows: _, sorted: _, query }) => strings_bytes(columns) + query.as_ref().map_or(0, String::len),
+        w::Block::Tree(w::TreeBlock { columns, roots: _, sorted: _ }) => strings_bytes(columns),
+        w::Block::Picture(w::PictureBlock { width: _, height: _, source, alt, regions }) => {
+            let mime = match source {
+                w::PictureSource::Tiles(_) => 0,
+                w::PictureSource::File((_, _, mime)) => mime.len(),
+            };
+            mime + alt.len() + size_of_val(&regions[..]) + regions.iter().map(|w::Region { x: _, y: _, width: _, height: _, tip }| tip.len()).sum::<usize>()
+        }
+        w::Block::Pager(w::PagerBlock { pages: _, current: _ }) => 0,
+        w::Block::Timeline(w::TimelineBlock { steps: _, current: _ }) => 0,
+        w::Block::Grid(w::GridBlock { on: _, keys: _, columns: _, rows: _, cells, column_labels, row_labels, arrows }) => {
+            size_of_val(&cells[..]) + cells.iter().map(|w::Cell { symbol, marks: _ }| symbol.len()).sum::<usize>() + strings_bytes(column_labels) + strings_bytes(row_labels) + size_of_val(&arrows[..])
+        }
+        w::Block::Buttons(w::ButtonsBlock { buttons }) => {
+            size_of_val(&buttons[..]) + buttons.iter().map(|w::Button { id, label, key, enabled: _, prompt, value, tip }| [id, label, key, prompt, value, tip].iter().map(|s| s.len()).sum::<usize>()).sum::<usize>()
+        }
+        w::Block::Choice(w::ChoiceBlock { id, label, options, chosen: _ }) => id.len() + label.len() + strings_bytes(options),
+        w::Block::Media(w::MediaBlock { file: _, range: _, mime, alt }) => mime.len() + alt.len(),
+        w::Block::Tabs(w::TabsBlock { labels, children, shown: _ }) => strings_bytes(labels) + size_of_val(&children[..]),
+        w::Block::Split(w::SplitBlock { across: _, children, shares }) => size_of_val(&children[..]) + size_of_val(&shares[..]),
+        w::Block::Web(w::WebBlock { entry, serves }) => entry.len() + size_of_val(&serves[..]),
+    }
 }
 
 /// The block of the last view a fetch names, by id.
@@ -919,15 +957,19 @@ impl Preview for Live {
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
         let mut c = c;
         shown_chunk(&mut c);
+        if let w::Got::Page(p) = &mut c.got {
+            shown_view(p, &self.name);
+        }
+        // Counted as it is shown: a character replaced, or a link's address encoded, is longer
+        // than what the plugin sent.
         self.fetched.entry((block, revision)).or_default().add(parts(&c, &want));
-        if let (w::Got::Page(p), Want::Page(n)) = (&mut c.got, &want) {
+        if let (w::Got::Page(p), Want::Page(n)) = (&c.got, &want) {
             // A page's ids are the session's too: none may name a block of the view or of a page
             // of another pager.
             let taken = |id: u32| self.view.blocks.iter().any(|v| v.id == id) || self.pages.iter().filter(|(k, _)| k.0 != block).flat_map(|(_, ps)| ps.values()).any(|q| q.blocks.iter().any(|v| v.id == id));
             if p.blocks.iter().any(|b| taken(b.id)) {
                 return Err(broken(vec!["a page's block has the id of a block of the view or another page".into()]));
             }
-            shown_view(p, &self.name);
             let pages = self.pages.entry((block, revision)).or_default();
             pages.insert(*n, p.clone());
             // Only what the apps keep: the page shown and two either side (`PAGES_KEPT`).

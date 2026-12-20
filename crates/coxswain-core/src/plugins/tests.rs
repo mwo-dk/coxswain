@@ -397,6 +397,23 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
     assert!(l.fetch(1, 0, Want::Tile(0, 4, 0)).is_err());
 }
 
+/// #1508: a page's text headers (1 MiB each) count, so paging through them ends at what is kept.
+#[test]
+fn a_pagers_pages_cannot_pass_what_is_kept() {
+    let (_f, mut l) = live("big-pages");
+    // Each page: 24 headers of 1 MiB.
+    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
+    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused");
+}
+
+/// #1508: counted as it is kept. Control characters are replaced by ones three times as long.
+#[test]
+fn what_is_kept_is_counted_as_it_is_shown() {
+    let (_f, mut l) = live("control-pages");
+    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
+    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused");
+}
+
 /// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
 /// is still held to what the apps keep.
 #[test]
