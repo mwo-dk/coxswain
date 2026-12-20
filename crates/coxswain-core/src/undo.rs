@@ -3,8 +3,9 @@
 //! as the operation left it; what changed since is refused, with a reason, and the rest is
 //! undone. Nothing is overwritten, and what undo takes away goes to the trash.
 
+use crate::pinned::Id;
 use crate::{fs as cfs, t, tn};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -81,6 +82,8 @@ struct Item {
     /// Where a change in place was made (`pinned`): the folder, and the file as it was left.
     /// Undo goes back only in that folder, and only to that very file, unchanged since.
     pin: Option<crate::pinned::Pin>,
+    /// For a file written anew (`replace`, `preview::propose`): which file that took the place of.
+    took: Option<Id>,
 }
 
 /// One operation, as far as it can be undone.
@@ -253,6 +256,11 @@ impl Record {
         }
     }
 
+    /// It without its items.
+    fn bare(&self) -> Record {
+        Record { items: vec![], made: vec![], sync: None, tried: 0, waiting: vec![], ..*self }
+    }
+
     pub fn kind(&self) -> Kind {
         self.kind
     }
@@ -277,23 +285,25 @@ impl Record {
             stamp,
             was: None,
             pin: None,
+            took: None,
         });
     }
 
-    /// A file changed where it is (`replace`, `attrs`): `from` what undo takes back (the file
-    /// as it was, kept aside), `file` the file, `pin` where and what it is now.
-    pub fn done_pinned(&mut self, from: &Path, file: &Path, pin: crate::pinned::Pin) {
-        self.items.push(Item { from: from.to_path_buf(), to: file.to_path_buf(), stamp: None, was: None, pin: Some(pin) });
+    /// A file written anew (`replace`, `preview::propose`): `from` what undo takes back (the file
+    /// as it was, kept aside), `file` the file, `pin` where and what it is now, `took` which file
+    /// it was before.
+    pub fn done_pinned(&mut self, from: &Path, file: &Path, pin: crate::pinned::Pin, took: Id) {
+        self.items.push(Item { from: from.to_path_buf(), to: file.to_path_buf(), stamp: None, was: None, pin: Some(pin), took: Some(took) });
     }
 
     /// A file whose bits or times were changed (`attrs`), and what it had before.
     pub fn done_attrs(&mut self, path: &Path, before: crate::attrs::Was, after: crate::attrs::Was, pin: crate::pinned::Pin) {
-        self.items.push(Item { from: path.to_path_buf(), to: path.to_path_buf(), stamp: None, was: Some((before, after)), pin: Some(pin) });
+        self.items.push(Item { from: path.to_path_buf(), to: path.to_path_buf(), stamp: None, was: Some((before, after)), pin: Some(pin), took: None });
     }
 
     /// `to` made like `from` (`compare::sync`), and how to undo it.
     pub fn done_sync(&mut self, from: &Path, u: std::sync::Arc<crate::compare::sync::Undo>) {
-        self.items.push(Item { from: from.to_path_buf(), to: u.touched(), stamp: None, was: None, pin: None });
+        self.items.push(Item { from: from.to_path_buf(), to: u.touched(), stamp: None, was: None, pin: None, took: None });
         self.sync = Some(u);
     }
 
@@ -456,6 +466,7 @@ impl Record {
         // What came back where it was, for the apps to put the cursor on.
         let mut back = vec![];
         let mut again = None;
+        let (mut renewed, mut dead) = (HashMap::new(), Dead { rec: self.bare(), last: false });
         // Out of the bin: no other Coxswain deletes or empties between a listing and its move,
         // after which the name may hold another file. Taken once, waiting, so a busy bin
         // refuses nothing (the record is used up either way).
@@ -473,6 +484,8 @@ impl Record {
                     touched: self.touched(),
                     again: None,
                     next: None,
+                    renewed: HashMap::new(),
+                    dead: Dead { rec: self.bare(), last: false },
                 };
             }
             held => held,
@@ -496,11 +509,16 @@ impl Record {
             let (mut later, mut gone) = (vec![], vec![]);
             for (i, item) in self.items.iter().enumerate().rev() {
                 at(self.items.len() - 1 - i);
-                let r = if kept { self.write_back(item) } else { self.undo_one(item).map_err(|why| (why, false)) };
-                if matches!(r, Err((_, true))) {
-                    later.push(item.clone());
-                } else if kept {
-                    gone.push(&item.from);
+                let r = if kept {
+                    self.write_back(item).map(|now| renewed.extend(took(item).map(|t| (t, now))))
+                } else {
+                    self.undo_one(item).map_err(|why| (why, false))
+                };
+                match r {
+                    Err((_, true)) => later.push(item.clone()),
+                    Err(_) if kept => dead.rec.items.push(item.clone()),
+                    Ok(()) if kept => gone.push(&item.from),
+                    _ => {}
                 }
                 match r {
                     Ok(()) => {
@@ -513,13 +531,16 @@ impl Record {
                 }
             }
             later.reverse();
-            if later.is_empty() && self.waiting.is_empty() {
-                // Undone, or never to be: what it kept aside for that goes.
+            dead.last = later.is_empty() && self.waiting.is_empty();
+            if dead.last && dead.rec.items.is_empty() {
+                // Undone: what it kept aside for that goes.
                 self.forget();
             } else {
                 for copy in gone {
                     let _ = fs::remove_file(copy);
                 }
+            }
+            if !dead.last {
                 let tried = match (later.is_empty(), done) {
                     (true, _) => 0,
                     (false, 0) => self.tried + 1,
@@ -540,6 +561,8 @@ impl Record {
             touched: self.touched(),
             next: None,
             again,
+            renewed,
+            dead,
         }
     }
 
@@ -603,7 +626,7 @@ impl Record {
                 Self::free(&item.from)?;
                 restore(&item.from, &item.to, self.since).map_err(|e| err(&item.from, e))
             }
-            Kind::Replace | Kind::Edit => self.write_back(item).map_err(|(why, _)| why),
+            Kind::Replace | Kind::Edit => self.write_back(item).map(drop).map_err(|(why, _)| why),
             // The bits and times it had, given back: only what the change changed, and only to
             // the very entry it left, unchanged since.
             Kind::Attrs => {
@@ -618,8 +641,8 @@ impl Record {
     }
 
     /// The file as it was, written back over it. Refused: why, and whether that can pass, so that
-    /// its copy is kept for another try.
-    fn write_back(&self, item: &Item) -> Result<(), (String, bool)> {
+    /// its copy is kept for another try. Done: which file it is now.
+    fn write_back(&self, item: &Item) -> Result<Id, (String, bool)> {
         let err = |p: &Path, e: io::Error| format!("{}: {e}", p.display());
         let pin = item.pin.clone().ok_or_else(|| (format!("{}: {}", item.to.display(), t!("undo.changed")), false))?;
         // The copy itself gone: nothing to try again with.
@@ -672,6 +695,26 @@ impl Record {
                 refused.push(e);
                 (0, refused)
             }
+        }
+    }
+}
+
+/// Files that are no longer what a replace or a preview's change wrote. Their copies go with this,
+/// but for those `History::undone` finds a newer change of.
+#[derive(Debug)]
+struct Dead {
+    /// The record undone, with these of its items alone.
+    rec: Record,
+    /// Nothing else of their record is left: the folder of the copies goes too.
+    last: bool,
+}
+
+impl Drop for Dead {
+    fn drop(&mut self) {
+        if self.last {
+            self.rec.forget();
+        } else {
+            self.rec.items.iter().for_each(|i| drop(fs::remove_file(&i.from)));
         }
     }
 }
@@ -898,11 +941,17 @@ pub struct Undone {
     /// What it changed: `Record::touched`, for the sizes measured again.
     pub touched: Vec<PathBuf>,
     /// What was refused for a reason that can pass, its copies kept, and what waits for a newer
-    /// record: back into the history (`History::keep`).
+    /// record: back into the history (`History::undone`).
     #[serde(skip)]
     pub again: Option<Record>,
-    /// For the desktop's page, set when `again` went back: what the next undo takes.
+    /// Set when something of it went back into the history: what the next undo takes.
     pub next: Option<String>,
+    /// The files it wrote anew: which one each change had taken the place of, and which it is now.
+    #[serde(skip)]
+    renewed: HashMap<Took, Id>,
+    /// What can never be undone, as far as this undo could see.
+    #[serde(skip)]
+    dead: Dead,
 }
 
 /// The last operations, the newest last; for the app run only.
@@ -917,12 +966,26 @@ pub struct History {
     pub pushed: u64,
 }
 
+type Place = ((u64, u128), OsString);
+
 /// Where the file of a replace or a preview's change is: by the folder's own number, so a link to it
 /// is the same place, and the name in small letters where the system finds it in either.
-fn place(i: &Item) -> Option<((u64, u128), OsString)> {
+fn place(i: &Item) -> Option<Place> {
     let name = i.to.file_name()?;
     let either = cfg!(any(windows, target_os = "macos", target_os = "ios"));
     Some((i.pin.as_ref()?.dir, if either { name.to_string_lossy().to_lowercase().into() } else { name.to_owned() }))
+}
+
+/// Which file was where when a replace or a preview's change took its place.
+type Took = ((u64, u128), Place);
+
+fn took(i: &Item) -> Option<Took> {
+    i.took.map(|t| (t.dev, t.ino)).zip(place(i))
+}
+
+/// The file such a change wrote, as a newer change of it took it.
+fn wrote(i: &Item) -> Option<Took> {
+    i.pin.as_ref().map(|p| (p.file.dev, p.file.ino)).zip(place(i))
 }
 
 impl History {
@@ -942,8 +1005,38 @@ impl History {
         true
     }
 
-    /// What an undo left (`Undone::again`), back where it was, under what was done meanwhile.
-    pub fn keep(&mut self, r: Record) {
+    /// `u` has ended: what is left of its record goes back where it was, under what was done
+    /// meanwhile. Called for every undo, before the next `pop`.
+    ///
+    /// The files it wrote anew are still the ones the older records of them wrote, so those get
+    /// to know them by their new number (`Pin::file`): only a record whose file this one had taken,
+    /// so no other program's file becomes theirs.
+    pub fn undone(&mut self, u: &mut Undone) {
+        let older = self.list.iter_mut().chain(&mut u.again).filter(|r| matches!(r.kind, Kind::Replace | Kind::Edit));
+        for i in older.flat_map(|r| &mut r.items) {
+            if let Some(now) = wrote(i).and_then(|w| u.renewed.get(&w))
+                && let Some(pin) = &mut i.pin
+            {
+                pin.file = *now;
+            }
+        }
+        // Not what it wrote any more, and a newer change of the same file was made while this was
+        // out of the history: it waits for that one, as any older change does.
+        let gone = &mut u.dead;
+        let newer = self.list.iter().filter(|r| r.at > gone.rec.at && matches!(r.kind, Kind::Replace | Kind::Edit));
+        let newer: HashSet<Place> = newer.flat_map(|r| &r.items).filter_map(place).collect();
+        let waits: Vec<Item> = gone.rec.items.extract_if(.., |i| place(i).is_some_and(|p| newer.contains(&p))).collect();
+        if !waits.is_empty() {
+            gone.last = false;
+            u.again.get_or_insert_with(|| gone.rec.bare()).items.extend(waits);
+        }
+        if let Some(r) = u.again.take() {
+            self.keep(r);
+            u.next = self.next();
+        }
+    }
+
+    fn keep(&mut self, r: Record) {
         let i = self.list.partition_point(|o| o.at < r.at);
         self.list.insert(i, r);
     }
@@ -1390,7 +1483,7 @@ mod tests {
     fn a_kept_undo_is_next_and_then_lets_an_unrelated_one_by() {
         let pinned = |p: &str, at, tried| {
             let mut r = Record::new(Kind::Replace);
-            r.done_pinned(Path::new("/kept/0"), Path::new(p), crate::pinned::Pin { dir: (0, 0), file: Default::default(), sum: None });
+            r.done_pinned(Path::new("/kept/0"), Path::new(p), crate::pinned::Pin { dir: (0, 0), file: Default::default(), sum: None }, Id::default());
             Record { at, tried, ..r }
         };
         for (other, tried, next) in [("/d/b", 1, "a"), ("/d/b", 2, "b"), ("/d/a", 2, "a")] {
@@ -1402,25 +1495,84 @@ mod tests {
         }
     }
 
-    /// `find` replaced by `with` in `files`, kept in `h` as a preview's change: one of those can
-    /// be undone after a newer one on the same file was, a find and replace not (`write_back`).
+    /// `find` replaced by `with` in `files`, kept in `h`.
     fn replaced(h: &mut History, files: &[PathBuf], find: &str, with: &str) {
         use crate::replace::{Query, apply, picks, plan};
         let (stop, q) = (AtomicBool::new(false), Query { find: find.into(), with: with.into(), case: true, ..Default::default() });
         let plan = plan(files, &q, &stop, &Default::default()).unwrap();
-        let mut done = apply(&plan, &picks(&plan), &stop, &Default::default()).unwrap();
+        let done = apply(&plan, &picks(&plan), &stop, &Default::default()).unwrap();
         assert_eq!(done.files, files.len(), "{:?} {:?}", done.failed, plan.skipped);
-        done.record.kind = Kind::Edit;
         assert!(h.push(done.record));
     }
 
     /// Ctrl+Z, as the apps run it.
     fn press(h: &mut History) -> usize {
         let mut u = h.pop().expect("something to undo").undo(|_| {});
-        if let Some(r) = u.again.take() {
-            h.keep(r);
-        }
+        h.undone(&mut u);
         u.done
+    }
+
+    /// Of several find and replaces on one file each goes back, the newest first (#1527): an undo
+    /// writes the file anew, and the older ones know it as theirs. Not a file of that name someone
+    /// else put there, also one with the very content a replace wrote.
+    #[test]
+    fn every_replace_of_one_file_goes_back_but_never_over_another_file() {
+        let d = tmp("several");
+        let (a, b) = (d.join("a"), d.join("b"));
+        let text = |p: &Path| fs::read_to_string(p).unwrap();
+        for foreign in [None, Some(0), Some(1), Some(2)] {
+            for f in [&a, &b] {
+                fs::write(f, "v").unwrap();
+            }
+            let mut h = History::default();
+            for _ in 0..3 {
+                replaced(&mut h, &[a.clone(), b.clone()], "v", "vx");
+            }
+            for n in 0..3 {
+                // Another file with the content there now; the old one stays, so its number does too.
+                if foreign == Some(n) {
+                    fs::rename(&a, d.join("away")).unwrap();
+                    fs::write(&a, text(d.join("away").as_path())).unwrap();
+                }
+                let left = foreign.is_some_and(|f| f <= n);
+                let was = text(&a);
+                assert_eq!(press(&mut h), if left { 1 } else { 2 }, "{foreign:?} {n}");
+                assert_eq!(text(&a), if left { was } else { format!("v{}", "x".repeat(2 - n)) }, "{foreign:?} {n}");
+                assert_eq!(text(&b), format!("v{}", "x".repeat(2 - n)));
+            }
+        }
+    }
+
+    /// A replace made while an older one is out of the history to be undone: the older one finds the
+    /// file changed, and waits for the newer instead of being given up.
+    #[test]
+    fn a_replace_made_while_an_older_one_is_undone_makes_it_wait() {
+        let d = tmp("out");
+        let (a, b) = (d.join("a"), d.join("b"));
+        let text = |p: &Path| fs::read_to_string(p).unwrap();
+        for f in [&a, &b] {
+            fs::write(f, "v").unwrap();
+        }
+        let mut h = History::default();
+        replaced(&mut h, &[a.clone(), b.clone()], "v", "vx");
+        replaced(&mut h, &[a.clone(), b.clone()], "v", "vx");
+        let r = h.pop().unwrap();
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        let mut u = r.undo(|_| {});
+        h.undone(&mut u);
+        assert_eq!((u.done, u.refused.len(), text(&a), text(&b)), (1, 1, "vxxx".into(), "vx".into()));
+        assert!(u.next.unwrap().contains("\"a\""));
+        // The newest, then what is left of the one that waited, then the oldest whole.
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [1, 1, 2]);
+        assert_eq!((text(&a), text(&b), h.list.len()), ("v".into(), "v".into(), 0));
+        // The same, the newer one made after the undo wrote the file.
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        let mut u = h.pop().unwrap().undo(|_| {});
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        h.undone(&mut u);
+        assert_eq!([press(&mut h), press(&mut h)], [1, 1]);
+        assert_eq!(text(&a), "v");
     }
 
     /// A file that can never be undone holds back only itself: the other file of an older replace
@@ -1513,11 +1665,12 @@ mod tests {
         assert_eq!((press(&mut h), text("to/sub/in/a")), (1, "1".into()));
     }
 
-    /// Random histories of replaces over a few files, some deleted, written by someone else or
-    /// blocked for a while: no press writes over anything but what the newest change not undone
-    /// yet wrote, none is undone twice, and every file left alone is back within a bounded number
-    /// of presses: past the newest change for a find and replace (an older one of the same file is
-    /// refused then), past all of them for a preview's.
+    /// Random histories of find and replaces and of previews' changes over a few files, some deleted,
+    /// written by someone else, replaced by another file with the same content or blocked for a while,
+    /// and some changes made while an undo is out: no press writes over anything but what the newest
+    /// change not undone yet wrote (a find and replace never over another file, whatever is in it),
+    /// none is undone twice, and every file left alone is back, past all its changes, within a
+    /// bounded number of presses.
     #[test]
     fn random_histories_give_every_file_left_alone_back() {
         for seed in 0..400u32 {
@@ -1527,7 +1680,7 @@ mod tests {
                 (x >> 8) as usize % n
             };
             let d = tmp("random");
-            let kind = [Kind::Replace, Kind::Edit][rnd(2)];
+            let kinds = [&[Kind::Replace][..], &[Kind::Edit], &[Kind::Replace, Kind::Edit]][rnd(3)];
             let files: Vec<PathBuf> = (0..1 + rnd(7)).map(|i| d.join(format!("f{i}"))).collect();
             let text = |f: &PathBuf| fs::read_to_string(f).ok();
             for f in &files {
@@ -1543,40 +1696,61 @@ mod tests {
                     let was: Vec<String> = some.iter().map(|&i| text(&files[i]).unwrap()).collect();
                     let paths: Vec<PathBuf> = some.iter().map(|&i| files[i].clone()).collect();
                     replaced(&mut h, &paths, "v", "vx");
-                    h.list.back_mut().unwrap().kind = kind;
+                    h.list.back_mut().unwrap().kind = kinds[rnd(kinds.len())];
                     for (i, was) in some.into_iter().zip(was) {
                         took[i].push((was, text(&files[i]).unwrap()));
                     }
                 }
                 let i = rnd(files.len());
-                match rnd(6) {
+                match rnd(7) {
                     0 => drop(fs::remove_file(&files[i])),
                     1 if files[i].exists() => fs::write(&files[i], format!("mine{} v", rnd(1000))).unwrap(),
+                    // Another file with the very content there now; the one it replaces stays elsewhere,
+                    // so that its number is not given out again.
+                    2 if files[i].exists() && kinds.len() == 1 => {
+                        let away = d.join(format!("away{n}-{i}-{}", rnd(1 << 20)));
+                        fs::rename(&files[i], &away).unwrap();
+                        fs::write(&files[i], fs::read(&away).unwrap()).unwrap();
+                        if kinds[0] == Kind::Replace {
+                            took[i].clear();
+                        }
+                    }
                     _ => {}
                 }
             }
-            let changes: Vec<usize> = took.iter().map(Vec::len).collect();
             let blocked: Vec<usize> = (0..files.len()).filter(|&i| files[i].exists() && rnd(3) == 0).collect();
             for i in &blocked {
                 fs::hard_link(&files[*i], d.join(format!("other{i}"))).unwrap();
             }
-            // Presses until the block goes, then a bounded number more.
+            // Presses until the block goes, two more with changes made meanwhile, then a bounded number.
             let until = rnd(6);
-            for p in 0..until + 2 * n + 2 {
+            let mut late = rnd(3);
+            for p in 0..until + 2 + 2 * (n + late) + 4 {
                 if p == until {
                     blocked.iter().for_each(|i| fs::remove_file(d.join(format!("other{i}"))).unwrap());
                 }
                 let Some(next) = h.next() else { continue };
-                let before: Vec<_> = files.iter().map(text).collect();
+                let mut before: Vec<_> = files.iter().map(text).collect();
                 let r = h.pop().unwrap();
                 assert_eq!(r.label(), next, "seed {seed}");
-                let mut u = r.undo(|_| {});
-                if let Some(r) = u.again.take() {
-                    h.keep(r);
+                // While it is out, sometimes another change of one of the files, before or after it.
+                let i = rnd(files.len());
+                let meanwhile = (late > 0 && p < until + 2 && files[i].exists() && (p >= until || !blocked.contains(&i))).then(|| rnd(3));
+                let mut change = |h: &mut History, took: &mut Vec<(String, String)>| {
+                    late -= 1;
+                    let was = text(&files[i]).unwrap();
+                    replaced(h, std::slice::from_ref(&files[i]), "v", "vx");
+                    h.list.back_mut().unwrap().kind = kinds[late % kinds.len()];
+                    took.push((was, text(&files[i]).unwrap()));
+                };
+                if meanwhile == Some(0) {
+                    change(&mut h, &mut took[i]);
+                    before[i] = text(&files[i]);
                 }
+                let mut u = r.undo(|_| {});
+                let after: Vec<_> = files.iter().map(text).collect();
                 let mut undone = 0;
-                for (i, was) in before.into_iter().enumerate() {
-                    let now = text(&files[i]);
+                for (i, (was, now)) in before.into_iter().zip(after).enumerate() {
                     if now != was {
                         let top = took[i].pop().unwrap_or_else(|| panic!("seed {seed}: f{i} undone twice"));
                         assert_eq!((now, was), (Some(top.0), Some(top.1)), "seed {seed}: f{i}");
@@ -1584,10 +1758,14 @@ mod tests {
                     }
                 }
                 assert_eq!(undone, u.done, "seed {seed}");
+                if meanwhile == Some(1) {
+                    change(&mut h, &mut took[i]);
+                }
+                h.undone(&mut u);
             }
             for (i, f) in files.iter().enumerate() {
                 let left = took[i].last().filter(|t| text(f).as_ref() == Some(&t.1));
-                assert!(left.is_none() || kind == Kind::Replace && took[i].len() < changes[i], "seed {seed}: f{i} is not back");
+                assert!(left.is_none(), "seed {seed}: f{i} is not back");
             }
         }
     }
@@ -1670,8 +1848,6 @@ mod tests {
                         _ => {
                             let some: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(2) == 0).collect();
                             if !some.is_empty() {
-                                // As a preview's: a second find and replace of a file goes back only where
-                                // the disk gives the file its old number again (`write_back`).
                                 replaced(&mut h, &some, "v", "vx");
                             }
                         }
@@ -1697,7 +1873,11 @@ mod tests {
             let mut h = make(&plain).0;
             let mut one_by_one = std::collections::HashMap::new();
             while let Some(r) = h.list.pop_back() {
-                one_by_one.insert(r.at, r.undo_until(&stop, |_| {}).done);
+                let at = r.at;
+                let mut u = r.undo_until(&stop, |_| {});
+                one_by_one.insert(at, u.done);
+                u.again = None;
+                h.undone(&mut u);
             }
             let (mut h, theirs, blocked, until) = make(&ours);
             let n = h.list.len();
@@ -1713,9 +1893,7 @@ mod tests {
                 let at = r.at;
                 let mut u = r.undo_until(&stop, |_| {});
                 *done.entry(at).or_insert(0) += u.done;
-                if let Some(r) = u.again.take() {
-                    h.keep(r);
-                }
+                h.undone(&mut u);
             }
             for (at, plain) in one_by_one {
                 assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed} ({attrs}): operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));

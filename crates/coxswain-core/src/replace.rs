@@ -632,9 +632,9 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// Undo: the content of `from` back into the file at `path`, in the folder it was written in,
 /// and only while it is still the very file written then, unchanged since. `any_file` (a
-/// preview's saved change): another file there with the very content written counts too, as
-/// when a later change to the same file was undone first and wrote it anew.
-pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<(), Refused> {
+/// preview's saved change): another file there with the very content written counts too.
+/// Which file it is now.
+pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<Id, Refused> {
     let passing = |why| Refused { why, passes: true };
     let done_with = || Refused { why: pinned::changed(), passes: false };
     // Its folder not there, or another in its place: a disk taken out, a folder moved.
@@ -654,7 +654,7 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
         Ok(from)
     };
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from)).map(drop).map_err(|why| {
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(()))).map_err(|why| {
         // Changed: for good when it is another file or has other content, looked at once more, not
         // when only its permissions changed while it was written.
         let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
@@ -675,10 +675,10 @@ pub(crate) struct Refused {
 /// it was being written, still when it has the content `sum` and the permissions it had. Tried
 /// twice more at most, as both can happen in one go: its ctime moves by itself before the first
 /// write, and another program touches it during the second. The later writes no longer ask for its
-/// ctime, nor the first where that moves by itself.
-pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>) -> std::io::Result<Id> {
+/// ctime, nor the first where that moves by itself. `may`: as `pinned::Place::rewrite_from` asks it.
+pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    let mut e = match p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path)) {
+    let mut e = match p.rewrite_from(seen.id, &mut from()?, !pinned::settles_ctime(path), may) {
         Err(e) if is_changed(&e) => e,
         done => return done,
     };
@@ -688,7 +688,7 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
         if now.mode != seen.mode {
             break;
         }
-        match p.rewrite_from(now.id, &mut from()?, false) {
+        match p.rewrite_from(now.id, &mut from()?, false, may) {
             Err(again) if is_changed(&again) => e = again,
             done => return done,
         }
@@ -789,10 +789,10 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
                 .and_then(|_| {
                     // Its ctime moved by itself since it was read: written still when it is the
                     // same file with the content read.
-                    rewrite_same(&node.place, &node.path, &node.stat, || Ok(file.hash.clone()), || Ok(&bytes[..]))
+                    rewrite_same(&node.place, &node.path, &node.stat, || Ok(file.hash.clone()), || Ok(&bytes[..]), &|| Ok(()))
                 });
             match written {
-                Ok(id) => Ok(Some((n, was, Pin { dir: node.place.dir_id(), file: id, sum: Some(hash(&bytes)) }))),
+                Ok(id) => Ok(Some((n, was, node.stat.id, Pin { dir: node.place.dir_id(), file: id, sum: Some(hash(&bytes)) }))),
                 Err(e) => {
                     // Nothing half kept is left behind.
                     let _ = std::fs::remove_file(&was);
@@ -801,8 +801,8 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
             }
         })();
         match written {
-            Ok(Some((n, was, pin))) => {
-                done.record.done_pinned(&was, &node.path, pin);
+            Ok(Some((n, was, took, pin))) => {
+                done.record.done_pinned(&was, &node.path, pin, took);
                 done.replaced += n;
                 done.files += 1;
                 progress.changes.store(done.replaced, Ordering::Relaxed);
@@ -1134,7 +1134,7 @@ pub(crate) mod tests {
         let a = d.join("a");
         std::fs::write(&a, "x").unwrap();
         let p = pinned::place(&a).unwrap();
-        let write = |seen: &pinned::Stat, new: &'static [u8]| rewrite_same(&p, &a, seen, || Ok(hash(b"x")), || Ok(new));
+        let write = |seen: &pinned::Stat, new: &'static [u8]| rewrite_same(&p, &a, seen, || Ok(hash(b"x")), || Ok(new), &|| Ok(()));
         let seen = p.stat().unwrap();
         ctime_moves(&a);
         assert!(p.rewrite(seen.id, b"lost").is_err());

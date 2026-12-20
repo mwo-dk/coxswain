@@ -12,6 +12,9 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 thread_local! {
@@ -532,8 +535,52 @@ pub enum Outcome {
     Edit(std::path::PathBuf, Action),
     /// A file or folder the session asked to show in the panel (`Next::Show`).
     Show(std::path::PathBuf),
-    /// A proposed change saved: its record for the app's Undo is in `Viewer::take_saved`.
-    Saved,
+    /// Save of a proposed change, at work on a thread: `Viewer::take_saving`.
+    Save,
+}
+
+/// A proposed change being saved on a thread of its own (#1524): the copy kept for Undo and the new
+/// file are as large as the file is. The app holds it, so it also outlives its preview.
+pub struct Saving {
+    name: String,
+    stop: Arc<AtomicBool>,
+    done: mpsc::Receiver<Result<propose::Saved, String>>,
+}
+
+impl Saving {
+    fn start(s: propose::Staged, to: place::Place) -> Saving {
+        let (tx, done) = mpsc::channel();
+        let (name, stop) = (s.name(), Arc::new(AtomicBool::new(false)));
+        let flag = stop.clone();
+        std::thread::spawn(move || drop(tx.send(s.save_to(&to, &flag))));
+        Saving { name, stop, done }
+    }
+
+    /// Esc: before the new file takes its name everything stays as it was; later it is saved.
+    /// Whether this is the first.
+    pub fn stop(&self) -> bool {
+        !self.stop.swap(true, Ordering::Relaxed)
+    }
+
+    pub fn line(&self) -> String {
+        let how = if self.stop.load(Ordering::Relaxed) { t!("searchable.stopping") } else { t!("searchable.stop_key", "key" => "Esc") };
+        format!("{} · {how}", t!("status.busy", "what" => self.name))
+    }
+
+    /// What came of it, once it has ended.
+    pub fn ended(&self) -> Option<Result<propose::Saved, String>> {
+        match self.done.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => None,
+            // Its thread ended without a word (it panicked).
+            r => Some(r.unwrap_or_else(|_| Err(t!("error.job_stopped", "what" => self.name)))),
+        }
+    }
+
+    /// One at work until `tx` says what came of it.
+    #[cfg(test)]
+    pub(crate) fn fake(stop: Arc<AtomicBool>, done: mpsc::Receiver<Result<propose::Saved, String>>) -> Saving {
+        Saving { name: "a.txt".into(), stop, done }
+    }
 }
 
 pub struct Viewer {
@@ -593,8 +640,10 @@ pub struct Viewer {
     proposal: Option<(propose::Staged, Box<crate::compare::Viewer>)>,
     /// A proposal is being fetched and kept aside, off this thread; Esc leaves it.
     staging: bool,
-    /// The record of a change saved, until the app takes it for Undo.
-    saved: Option<coxswain_core::undo::Record>,
+    /// A save just started, until the app takes it.
+    save: Option<Saving>,
+    /// The line shown while a save is at work.
+    saving: Option<String>,
     /// A new file from a file inside an archive: Save asks where; `Some(text)` while a folder is
     /// typed.
     asking_where: Option<Option<String>>,
@@ -673,7 +722,8 @@ impl Viewer {
             seen,
             proposal: None,
             staging: false,
-            saved: None,
+            save: None,
+            saving: None,
             asking_where: None,
             hit_wanted: None,
             toggle_wanted: None,
@@ -1009,7 +1059,12 @@ impl Viewer {
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
-        self.proposal.is_some() || self.staging || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+        self.proposal.is_some() || self.staging || self.saving.is_some() || self.link.is_some() || self.typing.is_some() || (self.view.ask.is_some() && self.capped().is_none())
+    }
+
+    /// A change proposed, or on its way, or a link: only a press made while it is shown says yes.
+    pub fn confirming(&self) -> bool {
+        self.proposal.is_some() || self.staging || self.link.is_some()
     }
 
     /// The buttons of the view and of the page shown, as the action menu lists them: key shown,
@@ -1080,11 +1135,6 @@ impl Viewer {
         }
     }
 
-    /// The record of the change saved last, for the app's Undo.
-    pub fn take_saved(&mut self) -> Option<coxswain_core::undo::Record> {
-        self.saved.take()
-    }
-
     /// The line the preview says last, if any.
     pub fn said(&self) -> Option<String> {
         self.said.clone()
@@ -1108,6 +1158,10 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        // The app keeps the keys until the save has ended (`App::hold`).
+        if self.saving.is_some() {
+            return Outcome::Stay;
+        }
         if self.staging {
             // Nothing else is sent to a session while it proposes; Esc leaves, Quit too.
             if key.code == KeyCode::Esc || action == Some(Action::Quit) {
@@ -1686,7 +1740,7 @@ impl Viewer {
         match to {
             Some(to) => {
                 self.asking_where = None;
-                self.decide_to(true, &to)
+                self.decide_to(true, to)
             }
             None => {
                 self.ask_where();
@@ -1697,41 +1751,65 @@ impl Viewer {
 
     /// Save or Discard of the change proposed: written (or not), and the session told which.
     fn decide(&mut self, save: bool) -> Outcome {
-        self.decide_to(save, &place::Place::Beside)
+        self.decide_to(save, place::Place::Beside)
     }
 
-    /// As `decide`, a new file from a file inside an archive put `to` where the user chose.
-    fn decide_to(&mut self, save: bool, to: &place::Place) -> Outcome {
+    /// As `decide`, a new file from a file inside an archive put `to` where the user chose. Save is
+    /// made on a thread of its own, which the app takes (`take_saving`) and answers with `saved`.
+    fn decide_to(&mut self, save: bool, to: place::Place) -> Outcome {
         self.asking_where = None;
         let Some((s, _)) = self.proposal.take() else { return Outcome::Stay };
-        let mut out = Outcome::Stay;
-        let saved = if save {
-            match s.save_to(to) {
-                Ok(done) => {
-                    // The session's own change is what it reads from now on.
-                    if let Some(seen) = done.seen {
-                        self.seen = Some(seen);
-                    }
-                    self.said = Some(done.said);
-                    self.saved = Some(done.record);
-                    out = Outcome::Saved;
-                    true
-                }
-                Err(why) => {
-                    self.said = Some(why);
-                    false
-                }
-            }
-        } else {
-            s.discard();
-            self.said = Some(t!("propose.discarded"));
-            false
-        };
+        if save {
+            let saving = Saving::start(s, to);
+            self.saving = Some(saving.line());
+            self.save = Some(saving);
+            return Outcome::Save;
+        }
+        s.discard();
+        self.said = Some(t!("propose.discarded"));
+        self.told_decided(false);
+        Outcome::Stay
+    }
+
+    /// The session hears whether its change was saved; what was said stays.
+    fn told_decided(&mut self, saved: bool) {
         let r = self.driver.decided(saved, now());
         let said = self.said.take();
         self.answered(r);
         self.said = self.said.take().or(said);
-        out
+    }
+
+    /// The save the user asked for, at work, for the app to wait for.
+    pub fn take_saving(&mut self) -> Option<Saving> {
+        self.save.take()
+    }
+
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// The line shown while the save is at work.
+    pub fn say_saving(&mut self, line: String) {
+        self.saving = Some(line);
+    }
+
+    /// The save has ended: said, the session told, and its record for the app's Undo; none when
+    /// nothing was saved.
+    pub fn saved(&mut self, r: Result<propose::Saved, String>) -> Option<coxswain_core::undo::Record> {
+        self.saving = None;
+        let (said, record) = match r {
+            Ok(done) => {
+                // The session's own change is what it reads from now on.
+                if let Some(seen) = done.seen {
+                    self.seen = Some(seen);
+                }
+                (done.said, Some(done.record))
+            }
+            Err(why) => (why, None),
+        };
+        self.said = Some(said);
+        self.told_decided(record.is_some());
+        record
     }
 
     pub fn draw(&mut self, f: &mut Frame, theme: &Theme) {
@@ -1780,6 +1858,7 @@ impl Viewer {
         }
         // The focus is drawn after the order is known: the focused block's frame is marked.
         let info_text = match (&self.typing, &self.said) {
+            _ if self.saving.is_some() => self.saving.clone().unwrap_or_default(),
             (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}▏"),
             (Some(Typing::Query { value, .. }), _) => format!("{} {value}▏", t!("preview.filter")),
             (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),

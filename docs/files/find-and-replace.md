@@ -162,7 +162,8 @@ file, line, before and after, and you can untick any change or a whole file firs
 #### How do I undo a replace?
 
 Press **Ctrl+Z**. Every file of the batch goes back as it was, in one step. A file that changed
-again since is left as it is, and the list says so.
+again since is left as it is, and the list says so. After several replaces in one file, press it
+once for each: the newest goes back first.
 
 #### Why was a file not changed?
 
