@@ -7,7 +7,7 @@ use coxswain_core::plugins::install::{self, Package};
 use coxswain_core::plugins::registry::{self, FileType, Listed};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 #[derive(Serialize)]
 pub struct Plugins {
@@ -147,7 +147,7 @@ pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
     changed();
     let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
         Ok(cfg) => {
-            *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+            used(cfg, &ctx.cfg)?;
             None
         }
         Err(e) => Some(e),
@@ -155,8 +155,16 @@ pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
     Ok(Removed { cfg: crate::get_config(ctx)?, warning })
 }
 
+/// The config just saved, used from now on: the plugins' choices as they were saved, since
+/// `registry::now` takes none from a config.toml with a mistake in it.
+fn used(cfg: Config, held: &RwLock<Config>) -> Res<()> {
+    registry::set(&cfg.plugins);
+    *held.write().map_err(|e| e.to_string())? = cfg;
+    Ok(())
+}
+
 fn saved(cfg: Config, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+    used(cfg, &ctx.cfg)?;
     changed();
     crate::get_config(ctx)
 }
@@ -194,7 +202,29 @@ pub fn plugin_claims(path: PathBuf) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Pending;
+    use super::*;
+
+    /// A mistake elsewhere in config.toml does not keep a choice just saved from being used: a
+    /// part turned off is off at once, and a removed plugin's choices do not wait for the next
+    /// one of its id.
+    #[test]
+    fn a_choice_saved_beside_a_mistake_is_used() {
+        let path = config_path().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "folder_sizes = \"oops\"\n\n[plugins]\ntext = [\"foo/foo\"]\n\n[plugins.types]\nfoo = \"foo/foo\"\n").unwrap();
+        let start = Config::load().unwrap();
+        let held = RwLock::new(start.clone());
+        registry::set(&start.plugins);
+        let off = registry::set_part(&path, "foo/foo", false).map(|cfg| used(cfg, &held).map(|()| registry::now()));
+        let gone = registry::forget(&path, "foo").map(|cfg| used(cfg, &held).map(|()| registry::now()));
+        std::fs::remove_file(&path).unwrap();
+        registry::set(&Default::default());
+        assert!(!start.refused.is_empty() && start.plugins.types.len() == 1, "{:?}", start.refused);
+        let off = off.unwrap().unwrap();
+        assert_eq!((off.off, off.text), (vec!["foo/foo".to_string()], vec!["foo/foo".to_string()]));
+        let gone = gone.unwrap().unwrap();
+        assert!(gone.types.is_empty() && gone.text.is_empty() && gone.off.is_empty(), "{gone:?}");
+    }
 
     #[test]
     fn only_the_token_shown_last_installs_and_only_once() {
