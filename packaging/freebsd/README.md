@@ -64,6 +64,32 @@ workflow started by hand with the tag (`gh workflow run freebsd.yml -f tag=vX.Y.
 same port and leaves it as its `freebsd-port-vX.Y.Z-<release>` artifacts, which `release-check.yml`
 accepts too.
 
+When a step fails, the job's error names it, with its exit code, its last lines and any process
+the kernel killed for want of memory. What is fetched from far away (the ports tree, the
+distfiles, the dependencies) is tried three times, a minute apart; the build once.
+
+#### The rehearsal
+
+The Saturday rehearsal runs the same `freebsd-port` job for the coming version. Its tag does not
+exist yet, so the port's source is GitHub's archive of the rehearsal's commit
+(`update-port.sh vX.Y.Z <commit>` sets `GH_TAGNAME` in the port's Makefile for this try only).
+The crates come from crates.io as in a release: ours are not among them, as they are in the source.
+A failure turns the rehearsal red, naming `freebsd-port`. Nothing is kept or filed.
+
+It proves the build, the list of files, the package and `portlint` on FreeBSD 14.5, in the same
+virtual machine. It cannot prove:
+
+- the tag's own archive: it holds the same files, but has another name and folder, and so its sum
+  in `distinfo` is first made by the release;
+- the port against Sunday's ports tree, packages and mirrors, which move on (a new quarter's
+  branch most of all);
+- the update's filing in Bugzilla, and that its diff applies there.
+
+The same try by hand, on 14.5 and 15.1, from any pushed commit:
+`gh workflow run freebsd.yml --ref <branch> -f tag=vX.Y.Z -f commit=<full hash>`.
+
+#### Filing the update
+
 Then the `freebsd-bugzilla` job, a fresh one that builds nothing (the key never meets the VM's
 build), takes that artifact and `file-bugzilla.py` files *sysutils/coxswain: Update to X.Y.Z* (product *Ports & Packages*,
 component *Individual Port(s)*) with the diff attached, *maintainer-approval* set to `+`, and the

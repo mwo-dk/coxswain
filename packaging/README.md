@@ -63,7 +63,8 @@ desktop installers' ones). A new build target gets a job of its own, its line th
 does not match the list exactly, or a job's files whose bytes differ from the hashes in its output.
 
 `taps/generate.sh` writes the Homebrew formula and cask from a release's `SHA256SUMS`; the
-Saturday rehearsal audits both (`brew audit`).
+Saturday rehearsal audits both (`brew audit`), and builds the
+[FreeBSD port](freebsd/README.md#the-rehearsal).
 
 `release-pr.py` makes the release pull request's changes; `release-pr.yml` runs it on Sundays. It
 refuses (exit 3) while the version in `Cargo.toml` has no published release, so a failed release

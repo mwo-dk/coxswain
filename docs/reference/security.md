@@ -92,7 +92,7 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
 - **A rehearsal the day before.** On Saturdays, when changes wait for Sunday's release, the
   Release run builds that release in full from a branch of its own: every file, checked against
   the list below, the crates packaged and built as crates.io would, the Homebrew formula and cask
-  audited. It publishes nothing, makes no tag, and deletes its draft and branch.
+  audited, the FreeBSD port built. It publishes nothing, makes no tag, and deletes its draft and branch.
 - **Every file, or none.** Before publishing, the `verify` job checks the draft against the full
   list of files the build jobs make (`packaging/release-assets.sh`: every desktop installer
   for each system and processor, every terminal archive, the FreeBSD and OpenBSD desktop
