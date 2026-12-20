@@ -113,7 +113,7 @@ sevenz-rust2 = { version = "0.25", features = ["aes256"] }
 # A Parquet file's preview in both apps: its columns and rows. Its pages are unpacked here, within
 # bounds (`preview::parquet_rows`), with the pure Rust codecs the crate uses (zstd by ruzstd); the
 # crate's own are on for the tests, which write such files.
-parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+parquet = { version = "60.2", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
 bytes = { version = "1.9", optional = true }
 brotli = { version = "9", optional = true, default-features = false, features = ["std"] }
 lz4_flex = { version = "0.14", optional = true, default-features = false, features = ["std", "frame"] }
