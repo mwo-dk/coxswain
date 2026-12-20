@@ -3936,8 +3936,12 @@ pub(crate) fn copy_out_noting(
             whole,
             ..Copy::default()
         },
-    )
-    .and_then(|()| crate::fs::put(&tmp, &to));
+    );
+    // Nothing but links below it: they are left out, and nothing was made.
+    if r.is_ok() && std::fs::symlink_metadata(&tmp).is_err() {
+        return Ok(to);
+    }
+    let r = r.and_then(|()| crate::fs::put(&tmp, &to));
     if r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok()) {
         *made = Some(to.clone());
     } else if tmp.is_dir() {
