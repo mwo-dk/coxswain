@@ -511,9 +511,10 @@ fn poor(cfg: &coxswain_core::config::SearchConfig) -> Vec<coxswain_core::setup::
     coxswain_core::setup::poor(cfg, false)
 }
 
-/// What a status line says of its model, and offers with Enter: the first not silenced.
+/// What a status line says of its model, and offers with Enter. A tip with no model to take is
+/// said in its group alone: here it would stand in the place of *Try it*'s answer.
 fn offered(l: &cs::Line) -> Option<&coxswain_core::setup::Poor> {
-    l.poor.iter().find(|p| !p.silenced)
+    l.poor.iter().find(|p| !p.silenced && (p.button.is_some() || !p.tip))
 }
 
 /// The rows of the area shown.

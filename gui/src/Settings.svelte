@@ -372,6 +372,8 @@
   // A model chosen that is slow here, with the better one: said on its line until it changes.
   // With it the tips about it, the silenced ones too.
   const poorOf = (part) => lines.find((l) => l.part === part)?.poor ?? [];
+  /** What a tip says, up to its install line, which follows with Copy. */
+  const beforeLine = (p) => (p.copy ? p.text.replace(p.copy, "").trimEnd() : p.text);
   /** Don't show a tip again, or show it again: Find and What's new follow. */
   async function tipSilence(p) {
     error = "";
@@ -831,7 +833,7 @@
               {#if l.note}<br /><small class="hint" class:err={l.bad}>{l.note}</small>{/if}
               {#if l.details && details[l.part]}<br /><small class="hint err"><code class="details">{l.details}</code></small>{/if}
               {#if l.part === "meaning" && index?.meaning_runs_text && s.meaning_engine === "builtin"}<br /><small class="hint">{index.meaning_runs_text}</small>{/if}
-              {#each l.poor as p (p.text)}<br /><small class={p.tip ? "hint" : "err"}>{p.text}</small>{#if p.button}{" "}<button class="link" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}{/each}
+              {#each l.poor as p (p.text)}<br /><small class={p.tip ? "hint" : "err"}>{beforeLine(p)}</small>{#if p.button}{" "}<button class="link" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}{/each}
               {#if l.part === "ask" && trial}<br /><small class="hint" class:err={trial.error}>{trial.busy ? t("common.loading") : trial.error ?? t("setup.try_done", { seconds: (trial.ms / 1000).toFixed(1) })}</small>{/if}
               {#if l.part === "meaning" && bench}<br /><small class="hint" class:err={bench.error}>{bench.busy ? t("common.loading") : bench.error ?? bench.text}</small>{/if}
             </span>
@@ -976,7 +978,7 @@
               </div>
             {/if}
             {#each poorOf("meaning") as p (p.text)}
-              <p class={p.tip ? "hint" : "err"}>{p.text}</p>
+              <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
               <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}</div>
             {/each}
             <!-- Only on a Mac, where the built-in model can run on the GPU. -->
@@ -1017,7 +1019,7 @@
               {#if !s.ask_model && askPreselected}<div class="buttons"><button class="primary" disabled={!!chat?.downloading} onclick={useAskPreselected}>{t("settings.use_model", { model: askName(askPreselected) })}</button></div>{/if}
               {#if chat?.groups?.some((g) => g.server && g.missing && !g.loading)}<div class="buttons"><button onclick={openSetup}>{t("settings.ask_set_up_server")}</button></div>{/if}
               {#each poorOf("ask") as p (p.text)}
-                <p class={p.tip ? "hint" : "err"}>{p.text}</p>
+                <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
                 <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{:else}<button onclick={openSetup}>{t("setup.open")}</button>{/if}{@render tipEnd(p)}</div>
               {/each}
               {#if chat?.downloading}

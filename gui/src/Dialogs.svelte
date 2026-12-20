@@ -1698,6 +1698,8 @@
   .hits .x {
     background: none;
     border: 0;
+    /* Not a row's full-width button: that squeezed the text beside it to a word a line. */
+    width: auto;
     padding: 0 4px;
     cursor: pointer;
     font: inherit;
