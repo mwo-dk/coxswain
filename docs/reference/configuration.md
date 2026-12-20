@@ -140,6 +140,7 @@ its image to download after a click) ([E-books](../previews/ebooks.md#the-e-book
 | `confirm_delete` | bool | `true` | Ask before moving to the trash, deleting, or taking something out of an archive | Both |
 | `right_click` | string | unset | A right-click on a row: `"mark"` marks it (Norton Commander), `"menu"` opens the [action menu](../panels/action-menu.md); Ctrl+right-click does the other in the desktop app. Unset: the menu in the desktop app, marking in the terminal app | Both |
 | `typing` | string | unset | Letters typed in a panel: `"find"` jumps to the first name that starts with them ([Quick search](../panels/quick-search.md)) and the command line is on **Ctrl+K**; `"command"` types them on the command line (Norton Commander). Unset: `"find"` in the desktop app, `"command"` in the terminal app | Both |
+| `tips` | bool | `true` | Now and then, at most once a day when idle, a tip about a feature you have not used yet ([Feature tips](../panels/tips.md)) | Both |
 | `hints` | bool | `true` | One short hint on the status line that fits what is under the cursor, each shown three times ([Hints](../panels/action-menu.md#hints-on-the-status-line)) | Both |
 | `check_updates` | bool | `true` | Look for a newer release when the app starts, then once a day while it is open ([Update checks](updates.md)) | Both |
 
@@ -195,7 +196,7 @@ Keys inside dialogs (Enter, Esc, Tab and Shift+Tab in Find, the digits in *Colou
 
 Your own colour themes, one table per theme, with a `look`, `crt` (`true` or `false`, default
 `false`: the desktop app's tube, scanlines and a glow over any look; the terminal app ignores it,
-[The tube](../customise/looks.md#the-tube)) and up to 31 colour slots, each a table with `fg`,
+[The tube](../customise/looks.md#the-tube)) and up to 33 colour slots, each a table with `fg`,
 `bg` (a colour name or `#rrggbb`) and `bold`. A slot you leave out keeps the NC theme's colour. A table named like a built-in theme (`[themes.nord]`) replaces that theme
 whole: its unset slots then come from NC too, not from the built-in Nord. See
 [Your own theme and the colour slots](../customise/own-theme.md).
@@ -242,7 +243,7 @@ flags start a new one.
 | `names_only` | list of paths | `[]` | Folders found by name and counted in sizes, never read |
 | `cloud` | string | `"local-only"` | Files only in OneDrive, Dropbox, Google Drive, Proton Drive, iCloud or a cloud mount: `"local-only"` finds them by name and never reads (downloads) them; `"all"` reads them ([Cloud files](../search/cloud-files.md)) |
 | `cloud_read` | list of paths | `[]` | Cloud folders whose online-only files are read anyway |
-| `whisper` | bool | `false` | Transcribe the speech of recordings and videos you choose with Whisper, in the background; the model is downloaded from Hugging Face when turned on ([Transcripts of speech](../search/transcripts.md)) |
+| `whisper` | bool | `false` | Transcribe the speech of recordings and videos you choose with Whisper, in the background; the model is downloaded from Hugging Face, or your `model_mirror`, when turned on ([Transcripts of speech](../search/transcripts.md)) |
 | `whisper_model` | string | `""` | The Whisper model: `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"`; empty: the one this machine runs well |
 | `tika` | bool | `false` | Read OneNote, XPS, CHM, Outlook data files and other formats no reader here knows with Apache Tika, in a container without network; pulls `images.tika` (about 190 MB) when turned on ([Other formats with Apache Tika](../search/tika.md)) |
 | `text_max_size` | number (bytes) | `20971520` (20 MB) | Larger files are not read, except plain text, code, CSV and logs, which are read line by line up to 4 MB of text whatever their size (up to 256 MB with `long_files = "everything"`) ([Documents it reads](../search/documents.md)); a PGN, PDN, KIF, CSA or PBN file is, up to 4 MB of lines of its games ([Chess games](../previews/chess.md#finding-games), [Draughts games](../previews/draughts.md#finding-games)); an SGF file only within this limit ([Go games](../previews/go.md#finding-games)) |
@@ -256,6 +257,7 @@ flags start a new one.
 | `long_files` | string | `"sample"` | What search keeps of a long file: `"sample"` (its first 4 MB of text for words, 256 passages spread over all of it for meaning) or `"everything"` (all its text, up to 256 MB, and a passage for every part of it) ([Long files](../search/long-files.md)) |
 | `long_files_everything` | list of paths | `[]` | Folders whose long files are kept whole, whatever `long_files` says; the deepest folder listed in this list or the next decides ([Long files](../search/long-files.md#one-folder)) |
 | `long_files_sample` | list of paths | `[]` | Folders whose long files are sampled, whatever `long_files` says |
+| `model_mirror` | string | `""` | Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the address of your organisation's Hugging Face mirror or proxy (for example Artifactory or Nexus). Empty: the `HF_ENDPOINT` environment variable when it is set, else `https://huggingface.co`. Every file is checked against its SHA-256 whatever the source ([Where models come from](../search/models.md#where-models-come-from)) |
 | `meaning_device` | string | `"auto"` | Where the built-in model runs: `"auto"` (a Mac's GPU through Metal when it has one whose results match the CPU's, the CPU elsewhere) or `"cpu"` (the CPU only). Only Macs have a choice ([Search by meaning](../search/meaning.md#on-a-macs-gpu)) |
 | `ask_model` | string | `""` | The chat model that answers in [Ask](../search/ask.md), on the server above (Ollama on this machine with the built-in model), e.g. `qwen3:8b`; or a built-in one, `builtin:qwen3-1.7b`, `builtin:qwen3-4b` or `builtin:qwen3-14b` ([Ask without a server](../search/ask-builtin.md)). Empty: Ask is not set up |
 | `ask_code_model` | string | `""` | The chat model for questions about code, on the same server, e.g. `qwen3-coder:30b`. Empty: Ask's own ([A model for code questions](../search/ask-code.md#a-model-for-code-questions)) |
@@ -332,12 +334,13 @@ The desktop app's own settings.
 
 | Key | Type | Default | Does |
 |---|---|---|---|
-| `theme` | string | `"cyber"` | The desktop app's theme |
+| `theme` | string | `"nord"` | The desktop app's theme |
 | `font` | string | `"Inter, 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', sans-serif"` | The interface font, as a CSS font list. Cyber and the Windows and Mac themes bring their own |
 | `icon_font` | string | `"'Symbols Nerd Font Mono', 'JetBrainsMono Nerd Font', 'MesloLGS Nerd Font', 'MesloLGM Nerd Font Mono', 'FiraCode Nerd Font', 'CaskaydiaCove Nerd Font', 'Hack Nerd Font', monospace"` | The Nerd Font for icons and git glyphs: the first installed one is used |
 | `mono_font` | string | `"'JetBrains Mono', 'Cascadia Code', 'MesloLGS Nerd Font', Menlo, Consolas, monospace"` | Code, the command line, and everything in Cyber and NC |
 | `font_size` | number | `13` | Text size in pixels (Settings allows 9 to 28) |
 | `line_height` | number | `1.9` | Row height, as a multiple of the font size (Settings allows 1.2 to 3) |
+| `age_colours` | true/false | `true` | Colour the age chips (details view, preview header) from the theme's `age_new` to its `age_old`, by default its accent fading; `false` shows the age as plain text ([Views](../panels/views.md#what-you-see)) |
 | `repos_order` | string | `"name"` | The sidebar's *Git repositories*: `"name"` by folder name, case and accents aside, so a row stays put when you visit it; `"used"` most recently visited first. Pinned ones come first either way ([The sidebar](../organise/sidebar.md#git-repositories)) |
 
 ## `[git]`
@@ -486,11 +489,13 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Font*, *Monospaced font*, *Icon font* | `font`, `mono_font`, `icon_font` | `[gui] font`, `[gui] mono_font`, `[gui] icon_font` |
 | | *Text size* | `font_size` | `[gui] font_size` |
 | | *Row height* | `line_height` | `[gui] line_height` |
+| | *Colour the age chips* | `age_colours` | `[gui] age_colours` |
 | *Behaviour* | *Show hidden files when Coxswain starts* | `show_hidden` | `show_hidden` |
 | | *Ask before deleting* | `confirm_delete` | `confirm_delete` |
 | | *Right-click* | `right_click` | `right_click` |
 | | *Typing letters* | `typing` | `typing` |
 | | *Show hints*, *Show the hints again* | `hints` | `hints` |
+| | *Show feature tips*, *Silenced tips* | `tips` | `tips` |
 | | *Measure folder sizes* | `folder_sizes` | `folder_sizes` |
 | | *Open disk images, CHM and CBR like folders* | `disk_images` | `[archive] disk_images` |
 | | *Git repositories in the sidebar* | `repos_order` | `[gui] repos_order` |
@@ -501,6 +506,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Viewer (terminal app)* | `viewer` | `viewer` |
 | | *Terminal* | `terminal` | `terminal` |
 | *Privacy and updates* | *Check for a new version* | `check_updates` | `check_updates` |
+| *Privacy and updates* | *Model mirror* | `model_mirror` | `[search] model_mirror` |
 
 *Keys* lists every action and its keys, read-only, with **Open config.toml**. Every other key
 (`[keys]`, `glyph_set`, `[themes.*]`, `[[user_menu]]`, the other images) has no

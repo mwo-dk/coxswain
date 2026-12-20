@@ -14,7 +14,6 @@ mod moves;
 mod engine;
 mod find;
 mod side;
-mod xiangqi;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -106,7 +105,13 @@ struct Texts {
     notation: String,
     move_label: String,
     move_prompt: String,
+    /// The move asked for in shogi's, xiangqi's and draughts' notations, with an example.
+    move_usi: String,
+    move_iccs: String,
+    move_pdn: String,
     move_none: String,
+    /// A draughts variant bragd's rules do not play (`draughts_played`).
+    not_played: String,
     uncut: String,
     find: String,
     contract: String,
@@ -138,7 +143,11 @@ impl Texts {
             notation: t("chess.notation"),
             move_label: t("chess.pick_title"),
             move_prompt: t("chess.pick"),
+            move_usi: t("chess.pick_usi"),
+            move_iccs: t("chess.pick_iccs"),
+            move_pdn: t("chess.pick_pdn"),
             move_none: t("chess.pick_none"),
+            not_played: t("draughts.not_played"),
             uncut: t("chess.index_filtered_clear"),
             find: t("chess.position_btn"),
             contract: t("bridge.col_contract"),
@@ -152,6 +161,9 @@ impl Texts {
                 ("clear_line", "chess.line_clear_tip"),
                 ("engine", "chess.engine_tip"),
                 ("review", "chess.review_tip"),
+                ("review_stop", "chess.review_tip"),
+                ("save", "chess.line_save_tip"),
+                ("annotated", "chess.review_save_tip"),
                 ("index", "chess.index_build_tip"),
                 ("index_stop", "chess.index_stop_tip"),
                 ("index_remove", "chess.index_remove_tip"),
@@ -207,6 +219,9 @@ struct Loading {
     number: u32,
     /// The step to go to once shown (a state's).
     step: u32,
+    /// The game the thread reads: Page Up and Down while it reads move `number` on and leave
+    /// the thread be, so a key held starts no reader per repeat; the one wanted is read next.
+    reading: u32,
     rx: std::sync::mpsc::Receiver<Result<Loaded, String>>,
 }
 
@@ -269,8 +284,6 @@ pub struct Games {
     finder: find::Finder,
     /// Opened to pick a file for another program: nothing is written, no index built.
     read_only: bool,
-    /// Your line of xiangqi tree moves (`xiangqi`).
-    xline: Option<xiangqi::Line>,
     /// The whole move tree as text (`moves`).
     moves: moves::MoveText,
     notation: Notation,
@@ -289,6 +302,10 @@ pub struct Games {
     /// narrows the legal moves to a list to pick from (`pick`).
     picking: Option<(String, String)>,
     pick_rev: u32,
+    /// Flip: kept from game to game (Page Down, the table), and by your xiangqi line's board.
+    flipped: bool,
+    /// The table row the cursor was on, for going back to it (Esc from a game).
+    cursor: u64,
 }
 
 enum Waiting {
@@ -324,17 +341,13 @@ impl std::fmt::Debug for Games {
 
 impl Games {
     /// Whether this preview reads the file at `path`: the chess family, EPD and FEN, books and
-    /// bridge (Go is its own preview). Draughts and shogi are stepped through; xiangqi plays its
-    /// opening tree's moves by Coxswain's own rules (`xiangqi`) until bragd-boards plays it.
+    /// bridge (Go is its own preview). Chess, shogi, xiangqi and draughts are played by bragd's rules.
     pub fn reads(path: &Path) -> bool {
         matches!(chess::sniff(path), Some(Format::Pgn | Format::Pdn | Format::Kif | Format::Csa | Format::Epd | Format::Book | Format::Pbn))
     }
 
     /// The game shown's position in its family's notation (FEN, SFEN), for an engine.
     pub fn position(&self) -> Option<std::borrow::Cow<'_, str>> {
-        if let Some(fen) = self.line_fen() {
-            return Some(std::borrow::Cow::Borrowed(fen));
-        }
         self.shown.as_ref().map(|s| s.game.position())
     }
 
@@ -425,7 +438,7 @@ impl Games {
                     let r = if pbn { l.game(number).map(Loaded::Deal) } else { l.text(number).map(Loaded::Text) };
                     let _ = tx.send(r.map_err(|e| e.to_string()));
                 });
-                self.loading = Some(Loading { row, number, step, rx });
+                self.loading = Some(Loading { row, number, step, reading: number, rx });
                 return Ok(());
             }
             Listing::Book => "*\n".to_string(),
@@ -453,7 +466,14 @@ impl Games {
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(crate::t!("chess.no_games")),
         };
-        let Some(Loading { row, number, step, .. }) = self.loading.take() else { return false };
+        let Some(Loading { row, number, step, reading, .. }) = self.loading.take() else { return false };
+        if reading != number {
+            // Paged on while it read: the game wanted now is read instead.
+            if let Err(e) = self.open_game(row, number, step) {
+                self.said = Some(e.to_string());
+            }
+            return false;
+        }
         match r {
             Ok(Loaded::Text(text)) => self.show(row, number, self.format, text, step),
             Ok(Loaded::Deal(game)) => {
@@ -475,7 +495,10 @@ impl Games {
     fn show(&mut self, row: u64, number: u32, format: Format, text: String, step: u32) {
         self.leave_game(true);
         self.deal = None;
-        let game = Game::open(format, text.as_bytes());
+        let mut game = Game::open(format, text.as_bytes());
+        if self.flipped {
+            game.apply(BoardEvent::Flip);
+        }
         let start = game.position().into_owned();
         let nodes = game.tree().map_or(0, |t| t.nodes.len());
         self.shown = Some(Shown { number, row, game, start, format, text, nodes });
@@ -501,12 +524,8 @@ impl Games {
     }
 
     /// Clear (c): your line dropped, as before: the game read again, at the last of its own
-    /// moves on the way to the one shown; your xiangqi line too.
+    /// moves on the way to the one shown.
     fn clear_line(&mut self) -> Next {
-        if self.xline.take().is_some() {
-            self.refresh_tree();
-            return Next::View;
-        }
         let Some(s) = &self.shown else { return Next::Same };
         if !s.played() {
             return Next::Same;
@@ -568,6 +587,29 @@ impl Games {
         Next::View
     }
 
+    /// False for a draughts game of a variant bragd's rules do not play: only international,
+    /// English and Brazilian are (bragd-boards' `Game::draughts`); true for every other game.
+    fn draughts_played(&self) -> bool {
+        let Some(s) = &self.shown else { return true };
+        if s.game.family() != bragd_boards::Family::Draughts {
+            return true;
+        }
+        s.game.tree().is_none_or(|t| {
+            let v = bragd_gamefiles::draughts::variant(t);
+            matches!((v.kind, v.width, v.height), (20, 10, 10) | (21, 8, 8) | (26, 8, 8))
+        })
+    }
+
+    /// The index `Pick` takes for the piece in column `c` of the hand shown at the top (or the
+    /// bottom): the board's cells, then the first player's hand and the second's.
+    fn hand_index(&self, top: bool, c: u32) -> Option<u32> {
+        let v = self.shown.as_ref()?.game.view();
+        let second = top != v.flipped;
+        let at = c / 2;
+        let before = if second { v.hands[0].len() } else { 0 };
+        (at < v.hands[usize::from(second)].len() as u32).then(|| (v.cells.len() + before) as u32 + at)
+    }
+
     /// ↑ ↓ on the board: the move shown swapped for another variation of it, `n` along the
     /// moves played from the position before it (the old views' Up and Down).
     fn aside(&mut self, n: i64) -> Next {
@@ -616,6 +658,11 @@ impl Games {
         if !typed.is_empty() && self.play(typed) {
             return Next::View;
         }
+        // The other families take the move whole (USI, ICCS, PDN), with no list to narrow.
+        if self.shown.as_ref().is_some_and(|s| s.game.family() != bragd_boards::Family::Chess) {
+            self.said = Some(if self.draughts_played() { self.texts.move_none.clone() } else { self.texts.not_played.clone() });
+            return Next::View;
+        }
         let list = self.pick_list(typed);
         match list.as_slice() {
             [] if typed.is_empty() => self.said = Some(crate::t!("chess.no_moves")),
@@ -644,7 +691,7 @@ impl Games {
     /// Whether ← → go between the positions of an EPD or FEN file: no move is played on the one
     /// shown (then they step that line, as before, until Clear).
     fn between_positions(&self) -> bool {
-        matches!(self.listing, Listing::Positions(_)) && self.shown.as_ref().is_some_and(|s| s.game.view().line.is_empty()) && self.xline.is_none()
+        matches!(self.listing, Listing::Positions(_)) && self.shown.as_ref().is_some_and(|s| s.game.view().line.is_empty())
     }
 
     /// The position before or after the one shown, or the first or last; one with no position
@@ -658,11 +705,23 @@ impl Games {
             Step::Last => (n - 1, -1),
             Step::Aside(_) => return Ok(Next::Same),
         };
+        if by == 0 {
+            return Ok(Next::Same);
+        }
         to = to.clamp(0, (n - 1).max(0));
-        while (0..n).contains(&to) && p[to as usize].fen.is_none() {
+        let fen = |i: i64| (0..n).contains(&i) && p[i as usize].fen.is_some();
+        let from = to;
+        while (0..n).contains(&to) && !fen(to) {
             to += by;
         }
-        if !(0..n).contains(&to) || to == at {
+        // None further that way (lines with no position at the end): the last one there is.
+        if !fen(to) {
+            to = from;
+            while to != at && !fen(to) {
+                to -= by;
+            }
+        }
+        if !fen(to) || to == at {
             return Ok(Next::Same);
         }
         self.open_game(to as u64, to as u32, 0)?;
@@ -788,11 +847,11 @@ impl Games {
     }
 
     /// The played line as a new file: the game up to the position shown, through the variation
-    /// it is in, then your xiangqi line, as saving it did before; a draughts game as PDN.
+    /// it is in; a draughts game as PDN.
     fn propose_line(&mut self) -> Next {
-        let Some(s) = &self.shown else { return Next::Same };
+        let Some(s) = self.shown.as_ref().filter(|s| s.game.family() != bragd_boards::Family::Shogi) else { return Next::Same };
         let v = s.game.view();
-        if v.step == 0 && self.xline.is_none() {
+        if v.step == 0 {
             self.said = Some(crate::t!("chess.line_none"));
             return Next::View;
         }
@@ -801,8 +860,7 @@ impl Games {
             let name = chess::play::save_name(&self.path, "line", 1);
             (text, format!("{}.pdn", name.strip_suffix(".pgn").unwrap_or(&name)))
         } else {
-            let mut sans: Vec<String> = v.line[..v.step as usize].iter().map(|&n| s.game.label(n).to_string()).collect();
-            sans.extend(self.xline.iter().flat_map(|l| l.moves.iter().map(|m| m.san.clone())));
+            let sans: Vec<String> = v.line[..v.step as usize].iter().map(|&n| s.game.label(n).to_string()).collect();
             (chess::play::line_pgn(&v.tags, &s.start, &sans), chess::play::save_name(&self.path, "line", 1))
         };
         let text = text.into_bytes();
@@ -832,12 +890,6 @@ impl Games {
             && let Some(tree) = s.game.tree()
         {
             lines.push(crate::draughts::name(&bragd_gamefiles::draughts::variant(tree)));
-        }
-        // Your xiangqi line: from which move, its moves, the one shown in brackets.
-        if let Some(l) = &self.xline {
-            let from = v.step.checked_sub(1).and_then(|i| v.line.get(i as usize)).map_or_else(|| self.texts.start.clone(), |&n| s.game.label(n).to_string());
-            let moves: Vec<String> = l.moves.iter().enumerate().map(|(i, m)| if i + 1 == l.at { format!("[{}]", m.san) } else { m.san.clone() }).collect();
-            lines.push(format!("{} {}", crate::t!("chess.line_from", "move" => from), moves.join(" ")));
         }
         // A game whose moves stop where one cannot be played, as before.
         if let Some(e) = s.game.tree().and_then(|t| t.error.as_ref()) {
@@ -906,7 +958,7 @@ impl Games {
         out.head.title = Text::Borrowed(self.path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
         out.head.busy = self.busy_now();
         self.drawn_busy.set(out.head.busy);
-        out.head.focus = Some((table, Target::Row(0)));
+        out.head.focus = Some((table, Target::Row(self.cursor)));
         out.head.status = self.table_status(out);
     }
 
@@ -932,6 +984,8 @@ impl Games {
         }
         if !p.done {
             text = format!("{text} · {}", crate::t!("chess.reading", "percent" => p.read * 100 / p.size.max(1)));
+        } else if self.count_exact() && self.count().get() == 0 {
+            text = format!("{} · {text}", crate::t!("chess.no_games"));
         }
         if p.capped {
             text = format!("{text} · {}", crate::t!("chess.capped", "n" => p.games));
@@ -992,7 +1046,11 @@ impl Games {
             };
             let years = out.make(format_args!("{years}"));
             let elo = out.make(format_args!("{}", q.elo.map(|e| e.to_string()).unwrap_or_default()));
-            for (id, label, key, value) in [("opening", opening, "o", Text::Borrowed(q.opening.as_str())), ("years", &self.texts.years, "y", years), ("elo", &self.texts.elo, "e", elo)] {
+            // Draughts, xiangqi and shogi games have no opening named; bridge no ratings: no
+            // filter for them, as before.
+            let no_opening = matches!(self.format, Format::Pdn | Format::Kif | Format::Csa | Format::Xiangqi);
+            let filters = [("opening", opening, "o", Text::Borrowed(q.opening.as_str())), ("years", &self.texts.years, "y", years), ("elo", &self.texts.elo, "e", elo)];
+            for (id, label, key, value) in filters.into_iter().filter(|f| !(f.0 == "opening" && no_opening || f.0 == "elo" && self.format == Format::Pbn)) {
                 out.buttons.push(Button { id: id.into(), label: label.as_str().into(), key: key.into(), enabled: true, prompt: label.as_str().into(), value, ..Button::default() });
             }
             // The result filter goes round with r, as before; bridge has none.
@@ -1014,14 +1072,14 @@ impl Games {
         let v = s.game.view();
         let root = out.block(ROOT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
         // The board: the game's, or an engine line's being stepped through.
-        let b = self.side.browsed().or_else(|| self.line_board()).unwrap_or(v);
+        let b = self.side.browsed().unwrap_or(v);
         // Shogi: the pieces in hand above the board (the player at the top's) and below it.
         let hands = v.hands.iter().any(|h| !h.is_empty());
         let left = hands.then(|| out.block(LEFT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }));
         // Each hand named, as before: Gote's at the top, Sente's below (the other way flipped).
         let (sente, gote) = (crate::t!("shogi.in_hand_sente"), crate::t!("shogi.in_hand_gote"));
         let (top_label, bottom_label) = if v.flipped { (sente, gote) } else { (gote, sente) };
-        let top = hands.then(|| hand_grid(out, &v.hands[if v.flipped { 0 } else { 1 }], HANDS, top_label));
+        let top = hands.then(|| hand_grid(out, &v.hands[usize::from(!v.flipped)], s.game.hand_marks()[usize::from(!v.flipped)], HANDS, top_label));
         let cells = out.cells.len() as u32;
         out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
         // Draughts: each empty dark square's number, as the notation counts them from the top
@@ -1080,7 +1138,7 @@ impl Games {
         );
         let board = match (left, top) {
             (Some(left), Some(top)) => {
-                let bottom = hand_grid(out, &v.hands[if v.flipped { 1 } else { 0 }], HANDS_BOTTOM, bottom_label);
+                let bottom = hand_grid(out, &v.hands[usize::from(v.flipped)], s.game.hand_marks()[usize::from(v.flipped)], HANDS_BOTTOM, bottom_label);
                 let k = out.children.len() as u32;
                 out.children.extend([top, board, bottom]);
                 let sh = out.shares.len() as u32;
@@ -1148,11 +1206,11 @@ impl Games {
             t
         });
         self.side_blocks(s, out, &mut kids, &mut shares);
-        self.found_blocks(out, &mut kids, &mut shares);
+        let found = self.found_blocks(out, &mut kids, &mut shares);
         let start = out.buttons.len() as u32;
         let list = self.count().get() > 1;
         // Esc closes what is open over the game first; in a file of one game, only that.
-        let open = pick.is_some() || self.finder.found.is_some() || self.xline.is_some() || self.side.browsed().is_some() || (self.side.pane.is_some() && !matches!(self.listing, Listing::Book));
+        let open = pick.is_some() || self.finder.found.is_some() || self.side.browsed().is_some() || (self.side.pane.is_some() && !matches!(self.listing, Listing::Book));
         let mut button = |id: &'static str, label: &'s str, key: &'static str, enabled: bool, prompt: &'s str| {
             out.buttons.push(Button { id: id.into(), label: label.into(), key: key.into(), enabled, prompt: prompt.into(), ..Button::default() });
         };
@@ -1168,14 +1226,26 @@ impl Games {
         button("flip", &self.texts.flip, "f", true, "");
         if s.game.family() == bragd_boards::Family::Chess {
             button("notation", &self.texts.notation, "n", true, "");
-            button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
+        }
+        // The prompt names the family's notation, with an example.
+        let prompt = match s.game.family() {
+            bragd_boards::Family::Shogi => Some(&self.texts.move_usi),
+            bragd_boards::Family::Xiangqi => Some(&self.texts.move_iccs),
+            bragd_boards::Family::Draughts => Some(&self.texts.move_pdn),
+            bragd_boards::Family::Chess => Some(&self.texts.move_prompt),
+            bragd_boards::Family::Go => None,
+        };
+        if let Some(prompt) = prompt {
+            button("move", &self.texts.move_label, "m", true, prompt);
+        }
+        if s.game.family() == bragd_boards::Family::Chess {
             button("find", &self.texts.find, "p", true, "");
         }
         if s.game.family() != bragd_boards::Family::Shogi {
             button("save", &self.texts.save, "s", true, "");
         }
         // Your line dropped, as before.
-        if s.played() || self.xline.is_some() {
+        if s.played() {
             button("clear_line", &self.texts.clear_line, "c", true, "");
         }
         self.side_buttons(out);
@@ -1203,14 +1273,23 @@ impl Games {
         let n = out.children.len() as u32 - k;
         out.blocks[root as usize].block = Block::Split { across: true, children: k..k + n, shares: sh..sh + n };
         if !v.options.is_empty() {
-            let options = out.texts(v.options.iter().copied());
-            out.head.ask = Some(Ask { question: self.texts.promote.as_str().into(), options });
+            // A draughts capture with several paths: each path's squares, in PDN, not the
+            // piece, which is the same for all of them.
+            let draughts = s.game.family() == bragd_boards::Family::Draughts;
+            let options = if draughts {
+                let paths: Vec<Text> = (0..v.options.len() as u32).map(|i| out.make(format_args!("{}", s.game.option_text(i).unwrap_or_default()))).collect();
+                out.texts(paths)
+            } else {
+                out.texts(v.options.iter().copied())
+            };
+            let question = if draughts { &self.texts.move_prompt } else { &self.texts.promote };
+            out.head.ask = Some(Ask { question: question.as_str().into(), options });
         }
         let tag = |k: &str| v.tags.iter().find(|(t, _)| t.eq_ignore_ascii_case(k)).map_or("", |(_, v)| v.as_str());
         // Xiangqi names its first player Red.
         let first = if tag("White").is_empty() { tag("Red") } else { tag("White") };
         out.head.title = out.make(format_args!("{first} – {}", tag("Black")));
-        out.head.focus = Some(match pick {
+        out.head.focus = Some(match pick.or(found) {
             Some(t) => (t, Target::Row(0)),
             None => (board, Target::Cell(0, 0)),
         });
@@ -1237,13 +1316,15 @@ impl Games {
     }
 }
 
-/// One player's pieces in hand as a row: each piece, then its count (`text:2`); `–` for none.
-fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], id: u32, label: String) -> u32 {
+/// One player's pieces in hand as a row: each piece, then its count (`text:2`), both marked as
+/// bragd marks the piece (droppable, picked); `–` for none.
+fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], marked: &[bragd_boards::Marks], id: u32, label: String) -> u32 {
     let cells = out.cells.len() as u32;
-    for &(piece, n) in hand {
-        out.cells.push(Cell { symbol: Text::Borrowed(piece), ..Cell::default() });
+    for (i, &(piece, n)) in hand.iter().enumerate() {
+        let m = marked.get(i).map_or(Marks::NONE, |&m| marks(m));
+        out.cells.push(Cell { symbol: Text::Borrowed(piece), marks: m, ..Cell::default() });
         let n = out.make(format_args!("text:{n}"));
-        out.cells.push(Cell { symbol: n, ..Cell::default() });
+        out.cells.push(Cell { symbol: n, marks: m, ..Cell::default() });
     }
     if hand.is_empty() {
         out.cells.push(Cell { symbol: Text::Borrowed("text:–"), ..Cell::default() });
@@ -1347,7 +1428,6 @@ impl Preview for Games {
             side,
             deal: None,
             moves: moves::MoveText::default(),
-            xline: None,
             finder: find::Finder::default(),
             read_only: false,
             notation,
@@ -1358,6 +1438,8 @@ impl Preview for Games {
             queried: 0,
             picking: None,
             pick_rev: 0,
+            flipped: false,
+            cursor: 0,
         };
         // A state: the game and the step it was at; or `hit:` and a Find hit's snippet.
         let state = state.and_then(|s| std::str::from_utf8(s).ok());
@@ -1599,7 +1681,7 @@ impl Games {
             return Ok(Next::View);
         }
         // Esc closes what is open over the game first, as before: the moves typed narrowed, the
-        // games found; then (the side's) an engine line or your xiangqi line; then the tree.
+        // games found; then (the side's) an engine line; then the tree.
         if let Event::Press("back", _) = event {
             if self.picking.take().is_some() {
                 return Ok(Next::View);
@@ -1623,10 +1705,21 @@ impl Games {
             Event::Pick(BOARD, Target::Cell(c, r)) => {
                 let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
                 match r.checked_mul(columns).and_then(|i| i.checked_add(c)) {
+                    // A draughts variant that is not played: said, as nothing can be picked.
+                    Some(_) if c < columns && r < rows && !self.draughts_played() => {
+                        self.said = Some(self.texts.not_played.clone());
+                        Next::View
+                    }
                     Some(i) if c < columns && r < rows => self.board(BoardEvent::Pick(i)),
                     _ => Next::Same,
                 }
             }
+            // A piece in hand (shogi) picked: past the board's cells, the first player's hand
+            // first, a piece being two cells (it and its count).
+            Event::Pick(h @ (HANDS | HANDS_BOTTOM), Target::Cell(c, _)) => match self.hand_index(h == HANDS, c) {
+                Some(i) => self.board(BoardEvent::Pick(i)),
+                None => Next::Same,
+            },
             // Enter on the board: an engine line stepped through is played up to the move shown.
             Event::Pick(BOARD, Target::Item(_)) => match self.side_event(&Event::Press("browse_play", None)) {
                 Some(r) => r?,
@@ -1651,7 +1744,12 @@ impl Games {
                 // The evaluation bar turns with the board, and an engine line shown with them.
                 self.side.rev = self.side.rev.wrapping_add(1);
                 self.flip_browse();
-                self.board(BoardEvent::Flip)
+                let next = self.board(BoardEvent::Flip);
+                // Kept as the board now is.
+                if let Some(s) = &self.shown {
+                    self.flipped = s.game.view().flipped;
+                }
+                next
             }
             Event::Press("save", _) => self.propose_line(),
             Event::Press("clear_line", _) => self.clear_line(),
@@ -1662,6 +1760,8 @@ impl Games {
                 Next::View
             }
             Event::Press("back", _) if (self.shown.is_some() || self.deal.is_some()) && !matches!(self.listing, Listing::Book) && self.count().get() > 1 => {
+                // The cursor back on the game's row, as the table is now ordered.
+                self.cursor = self.loading.as_ref().map(|l| l.row).or(self.shown.as_ref().map(|s| s.row)).or(self.deal.as_ref().map(|d| d.row)).unwrap_or(0);
                 self.leave_game(false);
                 self.shown = None;
                 self.deal = None;
@@ -1669,10 +1769,15 @@ impl Games {
                 Next::View
             }
             Event::Press(which @ ("prev" | "next"), _) => {
-                let Some(at) = self.shown.as_ref().map(|s| s.row).or(self.deal.as_ref().map(|d| d.row)) else { return Ok(Next::Same) };
+                // From the game being read, when one is: Page Down held goes on from there.
+                let at = self.loading.as_ref().map(|l| l.row).or(self.shown.as_ref().map(|s| s.row)).or(self.deal.as_ref().map(|d| d.row));
+                let Some(at) = at else { return Ok(Next::Same) };
                 let Some(row) = (if which == "next" { at.checked_add(1) } else { at.checked_sub(1) }) else { return Ok(Next::Same) };
                 let Some(n) = self.number(row) else { return Ok(Next::Same) };
-                self.open_game(row, n, 0)?;
+                match &mut self.loading {
+                    Some(l) => (l.row, l.number, l.step) = (row, n, 0),
+                    None => self.open_game(row, n, 0)?,
+                }
                 Next::View
             }
             Event::Press("find", _) => self.find_position(),

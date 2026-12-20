@@ -99,6 +99,7 @@ pub const FEATURES: &[Feature] = &[
     f("features", "panels/features.md", &[Help, Features]),
     f("full_guide", "panels/full-guide.md", &[FullGuide, Help]),
     f("action_menu", "panels/action-menu.md", &[ActionMenu]),
+    f("tips", "panels/tips.md", &[]),
     f("session", "panels/session.md", &[]),
     f("default_keys", "panels/keys.md", &[Help, Menu]),
     // organise
@@ -145,7 +146,7 @@ pub const FEATURES: &[Feature] = &[
     f("meaning", "search/meaning.md", &[Search]),
     f("long_files", "search/long-files.md", &[LongFiles, ActionMenu, Settings]),
     f("servers", "search/servers.md", &[]),
-    f("ask", "search/ask.md", &[Ask, Search]),
+    f("ask", "search/ask.md", &[Ask, Search, ClipCopy]),
     f("ask_code", "search/ask-code.md", &[Ask]),
     f("ask_builtin", "search/ask-builtin.md", &[Ask]),
     f("models", "search/models.md", &[Settings]),
@@ -521,6 +522,9 @@ mod tests {
         // For plugin authors: the design and the reference.
         "plugins/design.md",
         "plugins/first-plugin-rust.md",
+        "plugins/first-plugin-python.md",
+        "plugins/first-plugin-javascript.md",
+        "plugins/first-plugin-go.md",
         "plugins/manifest.md",
         "plugins/contract.md",
         "plugins/interactive.md",

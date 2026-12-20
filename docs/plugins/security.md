@@ -16,8 +16,9 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [What a plugin can reach](#what-a-plugin-can-reach)
 - [The sealed WASI](#the-sealed-wasi)
 - [What a plugin cannot do](#what-a-plugin-cannot-do)
-- [Limits on every call](#limits-on-every-call)
+- [Limits on every call and session](#limits-on-every-call-and-session)
 - [What comes back is checked](#what-comes-back-is-checked)
+- [What a web view can reach](#what-a-web-view-can-reach)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
 - [Compiled once, and kept](#compiled-once-and-kept)
 - [What is not covered yet](#what-is-not-covered-yet)
@@ -29,10 +30,13 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 |---|---|
 | Read the file it is asked about | `read(0, offset, length)`, read-only, at most 1 MiB a call |
 | Read that file's companions | Files 1, 2, …: only those its manifest names, beside the file, up to the first one that is missing |
+| Read a file the user picks for it | Only after it asks (`pick-file`) and the user picks one: the next number, read-only |
 | Learn their sizes | `size(file)` |
-| Compute | Within its fuel and memory |
+| Compute, and keep what it learned while its preview is open | One instance a session, within its fuel and memory |
+| Show a view | Blocks Coxswain draws, or a web page from its own `web/` folder in a [sealed frame](#what-a-web-view-can-reach) |
+| Propose a change to the file | Only with `edits = true` in its manifest; Coxswain shows it and writes only when the user chooses Save |
 | Write to stdout and stderr | Into one buffer: the first 64 KiB are kept for `coxswain --plugin test`, the rest dropped |
-| Read a clock | Its own: it starts at 0 with each call and moves only as the plugin reads it or waits |
+| Read a clock | Its own: it starts at 0 when the session starts and moves only as the plugin reads it or waits. Coxswain's own calls still tell it roughly how time goes ([below](#why-does-a-plugin-get-random-numbers-but-not-the-time)) |
 | Get random numbers | From the system, at most 1 MiB a call |
 
 That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift. Its
@@ -52,7 +56,7 @@ reaches anything:
 | stdout, stderr | One buffer, the first 64 KiB kept, the rest counted and dropped |
 | Terminal | None |
 | `exit` | Ends the call, as an error |
-| Monotonic clock | The plugin's own: 0 when the call starts, one microsecond on at each reading; a wait (a sleep) passes at once and moves it on to the wait's end. No real time, so nothing can be timed with it |
+| Monotonic clock | The plugin's own: 0 when the session starts, one microsecond on at each reading; a wait (a sleep) passes at once and moves it on to the wait's end. No real time, so nothing can be timed with it |
 | Wall clock | 1 January 2000, 00:00 UTC, plus that clock |
 | Random | The system's randomness, at most 1 MiB a call (TinyGo's components do not load without it) |
 | Files | No preopened folder, so no file or folder can be opened |
@@ -71,22 +75,40 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 
 - **Open a file or a folder, or learn a path.** It gets numbers, not names. A folder handed in
   by mistake is refused before the call.
-- **Reach the network, the real time, the environment or another process.** Its WASI is
+- **Reach the network, the system's clock, the environment or another process.** Its WASI is
   [sealed](#the-sealed-wasi): no folders, every socket refused, no environment, a clock of its
   own. A component importing a function or type outside the contract and WASI 0.2 is refused when
   it is loaded (at install), naming the import.
-- **Keep anything between calls.** Every call gets a fresh instance and fresh memory.
-- **Write anything.** Files are opened read-only, and there is no call that writes.
+- **Keep anything between previews.** Each preview gets a session of its own: a fresh instance
+  with fresh memory, dropped when the preview closes. Only the view's `state` (at most 64 KiB)
+  comes back, to the same plugin, when Coxswain reopens a session it stopped.
+- **Write anything itself.** Files are opened read-only, and there is no call that writes. A
+  plugin whose manifest says `edits = true` may propose a change to the file it shows; Coxswain
+  keeps it aside, shows it in Compare with the plugin's name, and writes only when the user
+  chooses Save ([Proposed changes](../previews/proposed-edits.md)). One proposal at a time: while
+  it waits the session gets no other event, and its answer to the user's decision cannot be
+  another proposal. Never inside an archive, never a file the user cannot write, and a new file
+  never over another.
+- **Pass for Coxswain.** Its name goes before its buttons in **Shift+F10** and F9 and before the
+  question when it asks to open a web address; a button id starting with `app:` (the app's own
+  actions) is refused, and a key it suggests is used only when it is free in the preview.
+- **Open a web address by itself.** A link is shown whole, with the plugin's name, and opens in
+  the browser only when the user agrees.
 - **Run on threads of its own or share memory.** Threads and shared memory are left out of the
   engine's build; a component with a second memory is refused at load, or when the call starts.
 
-## Limits on every call
+## Limits on every call and session
 
 | Limit | Default | When it is passed |
 |---|---|---|
-| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
-| Memory | 256 MiB, all memories together | *the plugin ran out of memory*; the next call starts afresh |
-| Wall time | 10 seconds | *the plugin took too long* |
+| Fuel, a call | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
+| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it, clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
+| Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
+| Wall time | 10 seconds to open, its start and its `open` together; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all. A tick may take the 2 seconds too, so a busy plugin can keep one core at work until its session's fuel is gone. When the thread that times the calls cannot be started, no call is made | *the plugin took too long* |
+| Sessions | 4 previews of one plugin at once; Find and Ask's text sessions counted apart | *A plugin shows at most 4 previews at once: close one first* |
+| Idle | 5 minutes with no key, click, scroll or message from its web page while you are in it (ticks do not count, nor a pointer left resting over the page) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
+| Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's own limit; a tile no larger than its pixels can need | *the plugin broke the contract* |
+| Kept | 64 MiB of one large block's revision (its lines, rows, nodes, tiles and pages, each counted once however often it is fetched again), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
 | Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks, or 4,000 blocks taking values ([why](#compiled-once-and-kept)) | Refused at install, or at load |
 | Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |
@@ -94,33 +116,86 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | WASI handles | 10,000 at once | A trap |
 | Output | 64 KiB of stdout and stderr kept | The rest is dropped; the call goes on |
 
-A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) ends the call with an error,
-never the program. `coxswain --plugin test` shows the fuel and memory each file used.
+A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) or a cap passed stops the
+session, never the program: the preview says *This preview stopped:* and why, with **Open
+again**. A plugin's own error message, or an answer that breaks a rule, fails only that call.
+`coxswain --plugin test` shows the fuel and memory each file used.
+
+Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 MiB and
+1,000,000,000 fuel a call; one fuel store for a file's whole text, at most 256 `text` calls, a
+cursor that must grow at each, and four times 2 seconds for them all. A plugin that keeps failing
+in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 
 ## What comes back is checked
 
-- While the result is copied out of the plugin's memory, its strings and lists are counted: past
-  64 MiB the call fails before Coxswain allocates the rest.
-- Then every limit and shape of [the contract](contract.md#limits) is checked: rows, columns,
-  sizes, tree depths, board shapes, piece numbers, a PNG's header and pixel size.
+- While an answer is copied out of the plugin's memory, its bytes are counted, its lists and the
+  records of its strings among them: past 64 MiB the call fails before Coxswain allocates the rest.
+  Then its strings are counted, every one, empty ones too: more than 1,000,000 fail it.
+- Then every limit and shape of [the contract](contract.md#what-coxswain-checks) is checked
+  before anyone sees the answer: the view is a tree (each child at a later index with one parent,
+  nested at most 16 deep), every index in range, shares adding up to 100, a grid's cells, a tree
+  node never its own child, only files that were handed in, tiles that are PNGs within 16,384
+  pixels a side and 64 megapixels, media and picture types from an allowed list, button ids, a
+  web block alone at the root of a web view with its entry inside the package's `web/` folder,
+  and a proposal from a plugin that may make one.
+- A session stays the plugin's that opened it: when it is opened again (after an idle stop, or
+  Open again) and the file is now another plugin's, it is refused, never handed to that one with
+  the files picked for the first.
+- Files after the first (companions, a file picked) are opened without following a link and must
+  be plain files, by the apps and by the plugin alike: one swapped for a link after it was handed
+  in is read by neither.
+- Nothing asks the user anything unasked: a proposal or a request for another file in answer to
+  a tick or to its web page's message is dropped, and the desktop app does not take a request for
+  another file yet. A question the view asks, its status line and a proposal's line carry the
+  plugin's name first, as its buttons do in Shift+F10 and F9.
 - A plugin's error message is cut to 1 KiB, its control and direction characters replaced, so it
   shows as one plain line.
-- The apps show the texts a plugin returns with control characters and direction overrides
-  replaced (joiners and direction marks kept), never as markup. A picture must be a PNG whose
-  header says at most 16,384 pixels a side and 64 megapixels; the desktop app's web view decodes
-  it as an image (nothing else does), the terminal app names it. An SVG from a plugin is refused
-  for now: no SVG a plugin wrote is parsed or drawn until it can be in a process of its own with
-  limits on memory and time ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
+- Every text of an answer is made fit to show before either app sees it: control characters and
+  direction overrides replaced, and private-use characters, which a font draws as anything (joiners
+and direction marks kept, a tab kept in lines), a link's
+  address in printable ASCII with the rest percent-encoded; never shown as markup. Pictures and media are decoded by
+  Coxswain itself, from the types it allows: JPEG, PNG, WebP, GIF and AVIF for pictures; sound,
+  video, PDF and fonts for media. An SVG from a plugin is refused: no SVG a plugin wrote is parsed
+  or drawn until it can be in a process of its own with limits on memory and time
+  ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
+
+## What a web view can reach
+
+A plugin whose manifest names `web` may show its own page in the desktop app's preview pane. The
+page, its scripts, styles and pictures come from the package's `web/` folder, copied at install,
+and from nowhere else.
+
+- **Its own addresses only.** Each open view is a session with a random 128-bit token. Its
+  addresses are `sealed://localhost/<token>/web/<path>` for the plugin's files and
+  `sealed://localhost/<token>/file/<n>` for the file ranges the view serves (on Windows
+  `http://sealed.localhost/<token>/…`). A path with `..`, a root, a drive or an empty part is
+  refused, and nothing outside `web/` is served, a link out of it included.
+- **A strict policy on every answer.** Scripts, styles, pictures, fonts, media and fetches from
+  that session's addresses alone; no other frames, no forms, no `base`. So it reaches no network,
+  and nothing it reads leaves the machine.
+- **No origin.** The frame is sandboxed to scripts: no storage, no reach into Coxswain's page,
+  none of the app's calls.
+- **Files read-only, by range.** It gets only the ranges of the files handed in that its view
+  names, at most 64, with range requests; never a path.
+- **One way out.** A message to its own session, at most 1 MiB, which the plugin answers; and
+  the page closes with the preview.
+
+The terminal app shows no web view: a plugin with `kinds = ["web"]` alone is *Desktop app only*.
+On macOS the web view's network is not sealed yet, so there a plugin is offered blocks only, as
+in the terminal app; one whose only view is its web page says so where its preview would be
+(*This plugin shows only its own web page, which Coxswain does not give plugins on this system
+yet*).
 
 ## Installing is a boundary too
 
-- A package is a folder, or one `.zip`; only `plugin.toml` and its entry file are read, both plain
-  files (a link is refused, never followed), within their sizes.
+- A package is a folder, or one `.zip`; only `plugin.toml`, its entry file and, for a plugin with
+  a web view, its `web/` folder are read, all plain files and folders (a link is refused, never
+  followed), within their sizes: `web/` at most 48 files, 16 MiB, four folders deep.
 - A `.zip` must be a plain zip (nothing before or after it, no zip64, a directory that adds up,
   its two headers of each file agreeing), and every entry in it is checked before one is
   unpacked: at most 64, plain files and folders only, none locked, printable ASCII names that are
-  a path on every system (no `..`, no device name such as `NUL`), none twice. Only the two files
-  are unpacked, each counted against its cap as it is, so a zip bomb stops there
+  a path on every system (no `..`, no device name such as `NUL`), none twice. Only the manifest,
+  the entry and `web/` are unpacked, each counted against its cap as it is, so a zip bomb stops there
   ([A package as one .zip](install-and-test.md#a-package-as-one-zip)).
 - [The manifest's parser](manifest.md) refuses anything it does not know, and every text that
   could disguise itself (control, direction, invisible, private-use characters). Its `id`,
@@ -128,8 +203,14 @@ never the program. `coxswain --plugin test` shows the fuel and memory each file 
 - The plugin must name this system, and its entry must load in the host, so a forbidden import is
   refused now, not at first use.
 - The install dialog shows the manifest with each text set apart (so right-to-left letters cannot
-  reorder the line), the publisher marked *not checked*, and asks first. An installed plugin is
-  replaced only when you agree.
+  reorder the line), the publisher marked *not checked*, and asks first. File names of a package
+  in a message are plain, with no escape codes. A plugin that names Coxswain is said not to be
+  part of it, and one that comes before an installed plugin by its id is said to take its types.
+- An installed plugin is replaced only when you agree, each changed field shown with what it was.
+  A replacement of another name, another publisher or that reads anything else gets none of the
+  types and ticks you gave the one before
+  ([Replacing a plugin](install-and-test.md#replacing-a-plugin)).
+- In the terminal app **Enter** reads a package and only **F2** installs it.
 - Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
 - Nothing is downloaded: installing is by hand, from a folder or a `.zip` you give.
 
@@ -147,7 +228,8 @@ Coxswain's is compiled again.
   up to 8 threads; 120 seconds on two cores, 240 on one). Past that the install fails with
   *compiling took longer than 60 s* (install it again to try once more). A plugin that does not
   compile is not tried again until Coxswain next starts. One that failed for a reason that may
-  pass (out of time, the compiling process could not start or was stopped from outside, Coxswain
+  pass (out of time, the compiling process could not start, was stopped from outside or ended
+  without saying why, Coxswain
   updated while it ran, the cache folder could not be written) is tried again by a preview, or
   by Find and Ask, 10 minutes after it failed, twice at most in one run; until then its files
   are not read for Find and Ask but left for a later scan. Two previews of a plugin not compiled
@@ -160,7 +242,8 @@ Coxswain's is compiled again.
   is a filter for the shapes known to be costly, so that ordinary plugins never come near them; it
   is not the bound. A program that cannot start that process (a library using Coxswain's core)
   compiles in its own, with no deadline or memory limit: there only the screen bounds it, with a
-  cap on the whole file as well (below).
+  cap on the whole file as well (below). The apps compile there too when the cache folder cannot be
+  used.
 - **What would make Cranelift take gigabytes, or minutes, is refused before it compiles.** Each
   function is validated and counted first, in time linear in its size:
 
@@ -196,7 +279,7 @@ Coxswain's is compiled again.
 
   So the caps leave room of two (blocks) to fifteen (variables) times the largest seen, and 64
   MiB for the whole `.wasm`. componentize-py and componentize-js are too large to compile in the
-  app's own process (8 MiB, 64,000 blocks in all); they need the apps.
+  app's own process (8 MiB, 64,000 blocks in all); they need the apps, and the cache folder.
 - **The boundary is your own account.** wasmtime runs whatever machine code it is given back, so
   the cache folder is trusted as yours: it is used only when it is yours alone (on Unix: owned by
   you, writable by nobody else, reached without following a link; on Windows: not a link or a
@@ -212,17 +295,23 @@ Coxswain's is compiled again.
   serves another plugin, another version or another engine. A file that fails a check is deleted
   and the plugin compiled again. Files are written under a temporary name only you can read and
   renamed, so none is seen half written.
-- **A folder that fails the check stops every plugin.** Coxswain does not compile or load any
-  plugin then; each says *the plugin cache … cannot be used: … is not this user's alone*. Make the
-  folder yours alone again (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its
-  place: it is made again), or clear it in Disk use.
+- **A folder that fails the check is not used.** Nothing in it is loaded and nothing is written to
+  it. Each plugin is then compiled in the app's own process when Coxswain first needs it, under the
+  tighter caps above, and not kept. One past those caps (componentize-py's and componentize-js's are)
+  does not load: it says *the plugin cache … cannot be used: … is not this user's alone*, and is
+  tried again later, as above. A notice names the folder and why, once (terminal app: the status
+  line; desktop app: *Settings → What's new*). Make the folder yours alone again
+  (`chmod 700 ~/.cache/coxswain/plugins`, or remove it and the link in its place: it is made
+  again), or clear it in Disk use. On a disk that keeps no owners or modes (exFAT, a network
+  share mounted open to all) it stays so: set `XDG_CACHE_HOME` to a folder on a disk that does.
 - **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
   it the ones used longest ago go. Code another version of Coxswain compiled goes once it has not
-  been used for a day. Removing a plugin deletes its compiled code too, even when it is being
+  been used for a day. Removing a plugin deletes its compiled code too (unless another installed
+  plugin has the same `.wasm`), even when it is being
   compiled at that moment (the compile drops what it wrote; on a Windows file system that keeps a
   deleted lock file listed until it is closed, such as FAT or a network share, that code stays
-  until the cap or **Clear** takes it), and so does an install you decline
-  or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
+  until the cap or **Clear** takes it), and so does an install you decline, in
+  whatever way you leave it, or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
   it.
 
 ## What is not covered yet
@@ -238,6 +327,8 @@ Coxswain's is compiled again.
 - **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
+- **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
+  not in a process of its own; a fault in the engine itself is not covered by them.
 - **No signed packages** and no catalogue: the publisher is what the plugin says.
 
 ## Questions
@@ -250,17 +341,32 @@ any other file.
 #### Can a plugin send my data somewhere?
 
 No. It has no network (every socket and name lookup is refused), no files to write and no other
-process; what it returns goes only to Coxswain's own panes, after being checked.
+process; what it returns goes only to Coxswain's own panes, after being checked. A web view's
+page reaches only its own session's addresses. A link to a web address opens only when you agree,
+after seeing it whole.
 
 #### Why does a plugin get random numbers but not the time?
 
-The time would let it measure how long things take, the first step of timing attacks; random
-numbers tell it nothing about your machine. TinyGo's runtime imports random numbers, so without
+A clock would let it measure how long things take, the first step of timing attacks; random
+numbers tell it nothing about your machine. It has no clock to read, but it is not kept from time
+altogether: a busy view is ticked about four times a second, so counting ticks gives it the time to
+about a quarter of a second, a session opened again after an idle stop knows that five minutes have
+passed, and the page of a web view has its web engine's own clock and can tell the plugin the date
+in a message. TinyGo's runtime imports random numbers, so without
 them its plugins would not load.
 
 #### What happens when a plugin hangs or loops?
 
-Its fuel runs out, or its 10 seconds pass, and the call ends with an error. Coxswain goes on.
+Its fuel runs out, or its time passes, and its preview stops with *This preview stopped:*
+and why, and **Open again**. Coxswain goes on. A plugin that keeps itself busy on ticks empties
+its session's fuel store the same way.
+
+#### Can a plugin change my file?
+
+Only by proposing a change, and only when its manifest says `edits = true` (Settings → Plugins
+says *May propose changes to files*). Coxswain shows the change in Compare with the plugin's name
+and writes nothing until you choose Save; **Ctrl+Z**, once the preview is closed, takes it back. See
+[Proposed changes](../previews/proposed-edits.md).
 
 #### Why does installing a plugin take a few seconds?
 

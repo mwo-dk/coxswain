@@ -42,6 +42,12 @@ commit always gives the same bytes.
 | `npm licences: … is not on the allowed list` | Read the package's licence. If it is acceptable, add it to `[npm].also_allow` with the reason; if the package metadata is wrong, add an override keyed by name and version |
 | `bom_check: problem: …` | Coxswain's own reader found something wrong in a generated file, such as a dangling reference. Names it does not know (BLAKE3, ZipCrypto) are reported but do not fail |
 
+The npm packages under `plugins/` (the JavaScript plugin SDK and its sample, with `jco` and
+`componentize-js`) are build tools for plugin authors: nothing of them is in a release, so they are
+in no bill and not checked here. Their licences (2026-12): MIT, Apache-2.0, Apache-2.0 WITH
+LLVM-exception, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD and BlueOak-1.0.0 (`tar`, `minimatch` and
+their kin, as `jco` pulls them).
+
 `cargo deny` checks the Rust crates' licences on its own (`deny.toml`); `about.toml` accepts the
 same list.
 

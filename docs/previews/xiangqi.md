@@ -7,22 +7,20 @@ A PGN file whose tags say `[Game "Chinese Chess"]` (or `[Variant "xiangqi"]`) op
 **table of games** as [chess games](chess.md), and each game on a **xiangqi board**: nine files
 and ten ranks of lines, the river across the middle, the palaces with their diagonals, the
 pieces as their characters in red and black. It is stepped through move by move, a piece that
-is taken goes. Both apps have it. Coxswain only reads: it does not play or check a game.
+is taken goes. You can also [play your own moves](#playing-a-move) on it. Both apps have it.
 
 The games of Chinese xiangqi websites come as **DhtmlXQ** files instead, one game a file, often
 with no ending at all (`0001-对兵互进右马局`) or as `.che`: they open the same way, with their
 variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
-![A xiangqi game in the desktop app's window (Alt+K): the board on the Cyber theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
-
-<!-- screenshot: gui-xiangqi.png: a xiangqi game in the desktop app's games window in blocks (Cyber): the board with the river 楚河 漢界 and the palaces, the pieces as discs with their characters, the last move's points marked; beside it the heading Mei Lin – Tomas Berg with Red to move, the moves and the move tree in Chinese with a comment and a variation, the buttons -->
+![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
+<!-- screenshot: gui-xiangqi.png: the desktop app's xiangqi game as now, with the Play a move (m) button in the button row -->
 
 ![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on the theme's wood, the pieces as red and black characters, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it](../screenshots/tui-xiangqi.png)
+<!-- screenshot: tui-xiangqi.png: the terminal app's xiangqi game as now, with Play a move (m) among the buttons -->
 
 ![The terminal app's xiangqi view in Classic blue on a taller window: the same game with each piece a light disc drawn from block characters, its character in red or black on it, the lines running between them, the river the gap where only the edge files cross, the palaces' centres ╳](../screenshots/tui-xiangqi-discs.png)
-
-<!-- screenshot: tui-xiangqi.png: the terminal app (Classic blue) with the same xiangqi game full screen in blocks: the board as a grid of points, the heading, the moves, the move tree, the buttons with their keys, the key line -->
-<!-- screenshot: tui-xiangqi-discs.png: the terminal app (Classic blue) with the same game full screen in blocks on a taller window, its pieces on the points -->
+<!-- screenshot: tui-xiangqi-discs.png: the terminal app's xiangqi game on a taller window as now, with Play a move (m) among the buttons -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -107,7 +105,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
-| *Flip* | **f** | Turns the board round |
+| *Flip* | **f** | Turns the board round, for the next game too (Page Down) until pressed again |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Save as new PGN* | **s** | The game up to the move shown, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Tree* | **t** | The opening tree, with a [position index](chess-positions.md) (below) |
@@ -119,18 +117,26 @@ preview* too.
 
 With a [position index](chess-positions.md) built, *Tree* (**t**) shows the opening tree of the
 position on the board, its moves in ICCS. **Tab** to it, **↑ ↓** to a move and **Enter** (desktop
-app: a double-click): the game's own next move is stepped to; any other starts **your line**,
-played on from the position shown by Coxswain's own xiangqi moves. The heading then says *Your
-line, played on from 12…h9g7:* and its moves, the one on the board in brackets, and the tree
-goes on from there. **←** and **→** on the moves step through your line; **←** on its first
-move, or *Games*, goes back to the game, and **←** there steps the game back
-([The opening tree](chess-positions.md#the-opening-tree)). *Clear* (**c**) drops your line, and
-*Save as new PGN* (**s**) saves the game up to the move shown with your line after it.
+app: a double-click): the game's own next move is stepped to; any other is played as your own
+move ([Playing a move](#playing-a-move)), and the tree goes on from there
+([The opening tree](chess-positions.md#the-opening-tree)).
 
-A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes) stops the positions of its line: the moves after it are still listed, and the heading says
-*… could not be played*. Moves are
-not checked further: a move the rules would not allow is played as written.
+A move of the file that cannot be played (no piece of the side to move where it starts, its own
+piece where it goes) stops the positions of its line: the moves after it are still listed, and the
+heading says *… could not be played*. The file's moves are not checked further: a move the rules
+would not allow is played as written. The moves you play are checked
+([Playing a move](#playing-a-move)).
+
+## Playing a move
+
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: each piece moves as its kind does, the general and the advisers stay in the palace, the elephants do not cross the river, a blocked horse leg or elephant eye stops a move, a cannon needs a screen to capture, and the generals do not face each other.
+
+| | Both apps | Desktop app, with the mouse |
+|---|---|---|
+| Play a move | *Play a move* (**m**) asks *Move (ICCS: h2e2)*: files `a` to `i` from Red's left, ranks `0` to `9` from Red's side, `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
+| Put a piece down again | – | A click on it again, or on a point it cannot reach |
+
+In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line.
 
 ## Notations
 
@@ -231,13 +237,11 @@ Coxswain looks at the first 64 KB of the file.
 
 #### Does it check the moves?
 
-Only that the piece is there and the point is not its own side's: a move is played as written,
-and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon
-taking without a screen, is shown as the file has it.
+The moves of a file are played as written: only that the piece is there and the point is not its own side's, and its line stops at one that cannot be. A horse jumping over a blocked leg, or a cannon taking without a screen, is shown as the file has it. The moves *you* play are checked by the full rules.
 
 #### Can I play a game against a program?
 
-Not yet: Coxswain shows xiangqi games but does not play.
+Not yet: you can play your own moves on the board, but no xiangqi engine answers.
 
 ---
 [← Previous: Draughts games](draughts.md) · [Next: Shogi games →](shogi.md)

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf } from "./blocks.js";
+
+test("the links of an answer, each once, in their order", () => {
+  const s = (href) => ({ k: "text", text: "x", href });
+  const blocks = [
+    { k: "para", spans: [{ k: "text", text: "a" }, s("https://a/"), s("https://b/")] },
+    { k: "code", lang: "", text: "https://no/" },
+    { k: "list", start: null, items: [[{ k: "quote", blocks: [{ k: "head", level: 1, spans: [s("https://c/"), s("https://a/")] }] }]] },
+    { k: "table", rows: [[[s("https://d/")]]] },
+  ];
+  assert.deepEqual(linksOf(blocks), ["https://a/", "https://b/", "https://c/", "https://d/"]);
+  assert.deepEqual(linksOf([]), []);
+});
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -238,4 +250,63 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
   assert.equal(placeFor(rw, "inside", ""), "inside");
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});
+
+test("a redraw wakes an idle session only right after the user did something", () => {
+  assert.equal(wakes(true, "stopped", Infinity), false, "a view redrawing by itself stays asleep");
+  assert.equal(wakes(true, "stopped", GESTURE), false, "nor with a gesture saved up (#1512)");
+  assert.equal(wakes(true, "stopped", 10), true);
+  assert.equal(wakes(false, "stopped", 10), false, "the user's own fetch needs no waking");
+  assert.equal(wakes(true, "stale", 10), false);
+});
+
+test("a pointer resting over a plugin's page is nobody (#1510)", () => {
+  assert.equal(userIn(true, false, true, 0), true, "just moved there");
+  assert.equal(userIn(false, true, true, 5000), true, "typing in it");
+  assert.equal(userIn(true, true, true, IN_FRAME), false, "nothing done there for a minute");
+  assert.equal(userIn(true, true, false, 0), false, "another window in front");
+  assert.equal(userIn(false, false, true, 0), false, "elsewhere in the app");
+});
+
+test("focus that a plugin's page takes by itself is nobody's, the pointer resting over it or not", () => {
+  assert.equal(frameFocus(true, Infinity, false), false, "its script called focus()");
+  assert.equal(frameFocus(true, 20, false), true, "Tab went into it");
+  assert.equal(frameFocus(true, Infinity, true), true, "a press or a key in it");
+  assert.equal(frameFocus(false, 20, true), false, "the focus went elsewhere");
+});
+
+test("the press that opened a preview is no use of its page", () => {
+  assert.equal(usedInside(true, 100), false, "just pressed in the app around it");
+  assert.equal(usedInside(true, 5000), false, "the page may still count as used for that press");
+  assert.equal(usedInside(true, AROUND), true, "only something in the frame can have done it");
+  assert.equal(usedInside(false, Infinity), false);
+});
+
+test("Save is not for the second click of a double click", () => {
+  assert.equal(meant(1), true, "a click, or a screen reader's with no press");
+  assert.equal(meant(0), true, "Enter or Space");
+  assert.equal(meant(2), false, "the second click on the button that opened the compare");
+});
+
+test("a session's events are answered in the order they were sent (#1454)", async () => {
+  const inOrder = serial();
+  const seen = [];
+  const wait = (ms, v) => new Promise((ok) => setTimeout(() => (seen.push(`ran ${v}`), ok(v)), ms));
+  // The first is slow: the second still starts only after it, and each answer is its own.
+  const a = inOrder(() => wait(30, "a"));
+  const b = inOrder(() => wait(0, "b"));
+  const failed = inOrder(() => Promise.reject(new Error("no")));
+  const c = inOrder(() => wait(0, "c"));
+  assert.equal(await a, "a");
+  assert.equal(await b, "b");
+  await assert.rejects(failed);
+  assert.equal(await c, "c", "a failed event does not stop the next");
+  assert.deepEqual(seen, ["ran a", "ran b", "ran c"]);
+});
+
+test("Enter on a text line follows its first link, as in the terminal app (#1463)", () => {
+  assert.equal(lineLink([{ t: "see " }, { t: "here", l: "https://example.org" }, { t: "x", l: "b.md" }]), "https://example.org");
+  assert.equal(lineLink([{ t: "no link" }]), undefined);
+  assert.equal(lineLink({ html: "<b>x</b>" }), undefined);
+  assert.equal(lineLink(undefined), undefined);
 });

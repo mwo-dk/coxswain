@@ -41,6 +41,10 @@ open it outside the pane:
   pages](html.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
   its own), and what it draws stays inside the preview: nothing it places "fixed" can cover the
   window.
+- **Follow a link to a second file.** A file a preview reads besides the one shown (a file picked
+  to compare a BOM with, a plugin's companion file) is opened without following a link and only
+  when it is a plain file, so one swapped for a link after it was handed in is not read. Pick the
+  file the link points to instead.
 - **Serve a file as a web page.** PDFs, pictures, video and fonts reach the page through the
   app's own file protocol. It answers as HTML only for the preview of an `.html`, `.htm` or
   `.xhtml` file, asked for as a page: under a sandbox that runs no script and a policy that
@@ -143,9 +147,8 @@ draw.io diagrams as it did before.
 
 **On macOS** WKWebView lets a page's `preconnect` and WebRTC connect past the policy, and Coxswain
 puts no proxy in front of it (that needs macOS 14). Netron and draw.io's viewer, Coxswain's own
-code that makes no such connection, keep their sealed views there; a plugin's page gets none on
-macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)). Closing the
-gap is [#1404](https://github.com/mwo-dk/coxswain/issues/1404).
+code that makes no such connection, keep their sealed views there; a plugin's page, in a build with
+plugins, gets none on macOS ([Interactive previews](../plugins/interactive.md#two-kinds-of-view-negotiated)).
 
 **On Windows** WebView2 sends WebRTC's STUN requests over UDP, past the proxy that holds the rest
 of its traffic; neither the policy's `webrtc 'block'` nor Chromium's switch that keeps WebRTC to
@@ -168,7 +171,7 @@ prefetching are switched off by the app, so a page cannot make one.
   smooth; facts come after 120 ms.
 - Tools wait longer: LibreOffice 0.6 s, LaTeX 0.8 s, others 0.15 s.
 - The libraries behind the heavier previews (Mermaid, KaTeX, mammoth, the YAML and TOML
-  parsers, Graphviz, Asciidoctor, hyparquet, pptx-to-html, draw.io, Netron) load the first time a file
+  parsers, Graphviz, Asciidoctor, pptx-to-html, draw.io, Netron) load the first time a file
   needs them, so they add nothing to startup.
 - Tool results come from the [preview cache](tools.md#the-preview-cache) after the first run.
 
@@ -177,15 +180,17 @@ prefetching are switched off by the app, so a page cannot make one.
 | What | Limit | Then |
 |---|---|---|
 | Markdown, data files, an HTML file's **Source** | First 512 KB | *Showing the first 512 KB* |
+| Commands a formula defines (`\def`, `\newcommand`), in Markdown, notebooks and Mermaid | Their uses bring 10,000 letters and KaTeX commands in one formula, 50,000 in a document; what KaTeX's own commands bring is not counted | [The formula shows as its LaTeX](text-and-code.md#why-does-my-formula-show-in-red-as-its-latex) |
+| A formula as written, in Markdown, notebooks and Mermaid | 10,000 characters, 200,000 for all in a document together; an accent counts as ten | The same |
 | Text, code, logs, JSON Lines | None: read by their lines, a screen at a time ([Logs](logs.md)) | The first 20,000,000 lines are found; a line is read to 1 MB |
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
-| Tables (spreadsheets, CSV, Parquet) | 200 rows | *Showing the first 200 rows* |
+| Tables (spreadsheets, CSV, databases, dBase, Parquet) | None: every row, read where the screen is ([Data files](data.md#tables-every-row)) | – |
+| A Parquet file | 1 GB of memory for a column, whatever the file says of itself | The table says what was too much. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
-| Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
-| Parquet | 500 MB | *Too large to preview* |
+| Word, notebooks, PowerPoint quick view | 25 MB | *Too large to preview* |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
 | draw.io | 32 MB | Cut off, does not parse |
 | A neural network model drawn by Netron, and each file next to it that it reads | 512 MiB | *Netron cannot draw it:* and the reason; the facts still show |
@@ -244,13 +249,13 @@ settings decide about links.
 #### Why does the preview only show the start of a big file?
 
 Reading a whole large file would make the pane slow as you move through a folder. Markdown and
-data files show their first 512 KB, tables their first 200 rows. Press **F4** or
-**Enter** for the whole file. Plain text, code and logs are not cut: the preview reads only the
-lines on screen, and a hex dump only the bytes on screen.
+data files show their first 512 KB. Press **F4** or
+**Enter** for the whole file. Plain text, code, logs and tables are not cut: the preview reads only the
+lines and rows on screen, and a hex dump only the bytes on screen.
 
-#### A spreadsheet or document says "Too large to preview".
+#### A document or slide deck says "Too large to preview".
 
-Files over 25 MB are not rendered as documents or spreadsheets (Parquet: 500 MB). Open it with
+Files over 25 MB are not rendered as documents or slide decks. Open it with
 **Enter**.
 
 #### Why does a PDF show as text?

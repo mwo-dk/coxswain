@@ -43,7 +43,7 @@ system; this page is about the room they take and getting it back.
 | `search.db` (with `-wal`, `-shm`) | The search store: the text of your files, every file's size and date, folder totals, duplicate hashes, meaning vectors, and the transcripts of speech, which stay when it is cleared | It is read again on its own, at half speed; until then Find finds fewer words in files, and search by meaning has to make its vectors again | Yes |
 | *search.db: changes of commits* | The text of what each commit changed, inside `search.db`, when [Text of each commit's changes](../search/history.md#the-text-of-the-changes) is on; shown only then | The option is turned off: the text goes when the search helper next starts, `search.db` gives the room back, and Settings says how much was freed. Commit messages stay | No |
 | `index.bin` | The name index, saved so Find has every name at once when the helper starts | Built again on its own: Find by name waits a few minutes on a large disk | Yes |
-| `previews/` | PDFs, SVGs and pages made by LaTeX, LibreOffice, PlantUML and pandoc, and the EPUBs and covers calibre made of e-books, and the [guide pages you translated](../panels/full-guide.md#translate-this-page) (`previews/guide/`); those not shown for 30 days go by themselves, and past 4 GB the ones shown longest ago | Made again the next time each file is shown | Yes |
+| `previews/` | PDFs, SVGs and pages made by LaTeX, LibreOffice, PlantUML and pandoc, and the EPUBs and covers calibre made of e-books, and the [guide pages you translated](../panels/full-guide.md#translate-this-page) (`previews/guide-sections/`); those not shown for 30 days go by themselves, and past 4 GB the ones shown longest ago | Made again the next time each file is shown | Yes |
 | `peek/` | Files copied out of archives to be previewed or viewed, and archives inside archives you opened (`nested/`), what compressed tars and container images hold and the places they can be unpacked from (`archive-index/`), and the pictures made to show locked files (`locked/`) | Copied again the next time | Yes |
 | `scratch/` (with `media/`, `geo/`, `ocr/`, `export/`, `clamscan/`, `pull/`, `drag/`, `provenance/`) | The work of conversions, searchable PDFs, virus scans, exports and drags, one folder per run | Nothing: only runs that ended are cleared, a run working now keeps its folder | Yes |
 | `chess/` (with `cbv/`) | Chess analyses kept (the newest 1000 games, and in `chess/positions/` the newest 3000 positions), the [games tables](../previews/chess.md#large-databases) of game files opened (52 bytes a game; 4 GB in all at most) and ChessBase archives unpacked to be read (up to 16 GB each) | A game is analysed again, a game file read again when opened, an archive unpacked again; an archive a running app has open stays | Yes |
@@ -133,7 +133,16 @@ Coxswain lists only what it caused, matched exactly:
   share it, `docker.io/mwader/static-ffmpeg:latest`, `ghcr.io/mwo-dk/coxswain-imagemagick:latest`, `ghcr.io/osgeo/gdal:alpine-small-3.13.3`, `docker.io/openscad/openscad:trixie.2026-10-19`, `docker.io/kicad/kicad:9.0.9`, `docker.io/apache/tika:4.1.0` calibre's `docker.io/linuxserver/calibre:9.16.0`, pinned by its digest, and `ghcr.io/ggml-org/whisper.cpp:main`) that podman or docker has, and a former default no
   tool uses any more, `docker.io/dstmodders/imagemagick:latest` (ImageMagick's before Coxswain
   made its own), its line saying *A former default image for imagemagick previews, which
-  Coxswain no longer uses*. It goes only when you clear it here, or by itself with *Keep images
+  Coxswain no longer uses*. The same for the copy of an older pin of a default, which stays on
+  disk when a new Coxswain moves the pin (calibre's and Tika's before 3.0.0 are the known ones,
+  and any older pin of a default image Coxswain ran in): it is listed under its own name, with
+  its size, as *An older build of the … preview image, which Coxswain no longer uses* (in the
+  terminal app the row's text says that instead of what clearing costs), unless it is the very
+  copy the default is, or a name of your own points at it (you tagged it, say as
+  `linuxserver/calibre:latest`): that copy is yours and is not listed. Should one get such a name
+  between the list and your click, **Clear** keeps it and says *Not removed: another name of
+  yours points at this copy*: only Coxswain's own name of it is ever taken off, and a copy that
+  keeps another name stays whole. It goes only when you clear it here, or by itself with *Keep images
   up to date* on. Other images, alike, are not listed. *Remove images not used for 90 days* in *Settings → Previews* removes
   these by itself when no preview used one (nor Apache Tika nor Whisper used it) for that long, and *Keep images up to date* removes
   the copy an update replaced ([Containers](../previews/containers.md#keeping-images-up-to-date)).
@@ -148,6 +157,7 @@ the exact path or image name before the second click.
 what clearing costs and its path, and the key line *Enter: show in panel · Delete: clear*.
 
 ![The terminal app's Settings at Privacy and updates: Disk use with search.db, index.bin (under the cursor), previews/, peek/, libreoffice-profile/, helper.log, clamav/, scratch/, chess/, then the built-in models Qwen3 14B, multilingual-e5-small, Qwen3 1.7B and an older Qwen3 14B, the rows Clear everything that can be built again (2.5 MB), Also the built-in models not in use (8.9 GB) and Also what Coxswain caused outside its folder (5.1 MB), then Outside Coxswain's folder, caused by it with Tectonic and Typst](../screenshots/tui-settings-disk.png)
+<!-- screenshot: tui-settings-disk.png: retake: the row Model mirror under Check for a new version -->
 
 | Key | Does |
 |---|---|
@@ -211,7 +221,7 @@ index.
 
 #### Will it delete container images or a Tectonic cache that are mine?
 
-No. Only the images named in `[preview] images` are listed, by their exact names, and a Tectonic
+No. Only the images named in `[preview] images`, a former default and an older pin of a default Coxswain ran in (never one a name of your own points at) are listed, by their exact names, and a Tectonic
 cache only when Coxswain's own LaTeX preview made it (it is noted in `made-outside.txt`). Each
 goes only on its own click (or `[y/N]` on the command line), after the exact path or name is
 shown.

@@ -2,13 +2,14 @@
 
 # Interactive previews, one contract
 
-> **A design, not built.** This page records how previews will work after
-> [#1325](https://github.com/mwo-dk/coxswain/issues/1325), for the owner to read before any code is
-> written. It follows the ten decisions taken in the design interview of 10 December 2026, which
-> are binding. Where it differs from [The plugin design](design.md) or [The contract,
-> plugin.wit](contract.md), this page is the newer word. The draft contract is
-> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit); a build
-> with `--features plugins` parses it, and nothing binds it yet.
+> **A design, being built.** This page records how previews work after
+> [#1325](https://github.com/mwo-dk/coxswain/issues/1325). It follows the ten decisions taken in
+> the design interview of 10 December 2026, which are binding. Where it differs from [The plugin
+> design](design.md), this page is the newer word. The contract,
+> [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit), is built
+> for plugins: both apps built with `--features plugins` run plugins on it
+> ([The contract, preview.wit](contract.md) says how it is today). The parts of #1325 for
+> Coxswain's own previews are built one by one.
 
 A preview is interactive, for any file type. It opens a session on a file, shows a view, and
 answers each thing the user does (a step, a pick, a click, a move) with the next view. One
@@ -216,7 +217,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a PNG), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |
@@ -242,7 +243,8 @@ its things sit in cells (chess, a calendar) or on the points where lines cross (
 F9's command list while its preview has the focus, with the plugin's name before its label, so it
 cannot pass for one of Coxswain's own commands. A key a plugin suggests is used only when the
 preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrows, Home, End,
-Esc, the function keys and the menu key, `preview_keys::reserved`). Keys a block has only where
+Esc, the function keys and the menu key, `preview_keys::reserved`); Ctrl+S, which saves a proposed
+change, no button may have (`preview_keys::saves`), and a plugin's view that suggests it is refused. Keys a block has only where
 it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
 button's too: a press goes to the focused block when it uses the key, else to the button. The
 key is shown beside the label and in a "This preview" part of F1, which lists the session's
@@ -286,7 +288,7 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 | Event | When |
 |---|---|
 | `pick(block, target)` | A click on, or Enter on, a row, a tree node, a cell, a page, a step or a picture's region. On a tree node the answer `same` opens or closes the node |
-| `point(block, target)` | A tree's or table's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor |
+| `point(block, target)` | A tree's, table's or text's cursor rests on a row or node for 150 ms after the user moved it, when the view asks (`follow`): details that follow the cursor, a log's place kept over a filter |
 | `press(id, text)` | A button, by click, key, Shift+F10 or F9; with the line the user typed when the button has a prompt (go to page, a new value) |
 | `choose(id, option)` | An option of a choice block |
 | `answer(option or none)` | The answer to the view's question, or Esc ([Pick and ask](#pick-and-ask)) |
@@ -300,8 +302,8 @@ pages only two either side of the one shown; a page stepped back to is fetched a
 
 The answer is `next`: a new view; `same` (nothing changed); a proposed change
 ([Proposed edits](#proposed-edits)); `pick-file` (ask the user for a second file, such as an
-older BOM to compare with, which comes as `picked` with a new file number: both apps ask with a
-line filled in with the file under the other pane's cursor); `show` (a file or folder the panel
+older BOM to compare with, which comes as `picked` with a new file number: the terminal app asks for its
+path on a line, the desktop app does not give a plugin one yet); `show` (a file or folder the panel
 shows: a file gets the cursor, a folder is entered); or a reply to the web view. Scrolling is not
 an event: it only fetches.
 
@@ -345,13 +347,14 @@ scroll's fetch included, reopens the session with it, so the user comes back whe
 without noticing; every block then counts as a new revision. A session stopped by a cap does not
 reopen by itself: the preview says why, with an **Open again** button.
 
-Plugins run as today's 0.1 plugins do, in the apps' child process with its deadline and memory
-limit (`plugins/run.rs`), one instance a session.
+Plugins run in the app's process, one sealed instance a session, each call on a thread of its
+own; they are compiled once, in a child process with its deadline and memory limit
+(`plugins/cache.rs`).
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | As 0.1 (`limits.fuel`), reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each call made for the user's input (an event or a scroll's fetch): normal use never empties it; a plugin busy for ever on ticks does |
-| Time | The 0.1 deadline | 5 minutes with no user event |
+| Fuel | `limits.fuel`, reads costing fuel by their bytes | A store of 100 calls' worth, filled up again by each user event and each open, not by ticks or fetches: normal use never empties it; a plugin busy for ever on ticks does |
+| Time | `limits.deadline`, 10 seconds | 5 minutes with no user event |
 | Memory | | The instance's memory, at most 256 MiB; at most 4 preview sessions of one plugin at once, and text sessions for Find and Ask counted apart, one a search thread |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's limit in the `.wit` | |
 
@@ -918,4 +921,4 @@ A built-in preview replaces code people use today, so it must not be slower. A p
 its caps hold it instead.
 
 ---
-[← Previous: The contract, plugin.wit](contract.md) · [Next: The security model →](security.md)
+[← Previous: The contract, preview.wit](contract.md) · [Next: The security model →](security.md)

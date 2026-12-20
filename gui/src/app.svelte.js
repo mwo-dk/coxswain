@@ -83,6 +83,8 @@ export const ui = $state({
   book: "",
   /** Settings → What's new: the notices not dismissed, and the versions not read. */
   news: { notices: [], unread: [] },
+  /** The feature tip on the status line (`tips.js`). */
+  tip: null,
   favorites: [],
   recent: [],
   /** The ending Pack suggests: the last one packed. */

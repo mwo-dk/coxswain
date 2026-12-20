@@ -317,11 +317,13 @@ pub const OPTIONS: &[Opt] = &[
     opt("icon_font", &["gui", "icon_font"], Looks, &[]),
     opt("font_size", &["gui", "font_size"], Looks, &[]),
     opt("line_height", &["gui", "line_height"], Looks, &[]),
+    opt("age_colours", &["gui", "age_colours"], Looks, &[]),
     opt("show_hidden", &["show_hidden"], Behaviour, &[]),
     opt("confirm_delete", &["confirm_delete"], Behaviour, &[]),
     opt("right_click", &["right_click"], Behaviour, &[]),
     opt("typing", &["typing"], Behaviour, &[]),
     opt("hints", &["hints"], Behaviour, &[]),
+    opt("tips", &["tips"], Behaviour, &[]),
     opt("folder_sizes", &["folder_sizes"], Behaviour, &[Cpu]),
     opt("disk_images", &["archive", "disk_images"], Behaviour, &[]),
     opt("repos_order", &["gui", "repos_order"], Behaviour, &[]),
@@ -337,6 +339,7 @@ pub const OPTIONS: &[Opt] = &[
     opt("viewer", &["viewer"], Behaviour, &[]),
     opt("terminal", &["terminal"], Behaviour, &[]),
     opt("check_updates", &["check_updates"], Privacy, &[Network]),
+    opt("model_mirror", &["search", "model_mirror"], Privacy, &[Network]),
 ];
 
 /// The option called `name`.
@@ -384,11 +387,11 @@ pub const GROUPS: &[Group] = &[
     group(Games, "chess_positions", Some("settings.group.positions"), &["chess_position_index", "chess_position_depth"]),
     group(Looks, "looks_both", None, &["language", "glyphs"]),
     group(Looks, "looks_tui", Some("settings.theme_tui"), &["tui_theme"]),
-    group(Looks, "looks_gui", Some("settings.theme_gui"), &["theme", "font", "mono_font", "icon_font", "font_size", "line_height"]),
-    group(Behaviour, "panels", Some("settings.group.panels"), &["show_hidden", "confirm_delete", "right_click", "typing", "hints", "folder_sizes", "disk_images", "repos_order"]),
+    group(Looks, "looks_gui", Some("settings.theme_gui"), &["theme", "font", "mono_font", "icon_font", "font_size", "line_height", "age_colours"]),
+    group(Behaviour, "panels", Some("settings.group.panels"), &["show_hidden", "confirm_delete", "right_click", "typing", "hints", "tips", "folder_sizes", "disk_images", "repos_order"]),
     group(Behaviour, "git", Some("settings.group.git"), &["git_last_commit", "git_tool", "git_prefer_git"]),
     group(Behaviour, "programs", Some("settings.group.programs"), &["editor", "viewer", "terminal"]),
-    group(Privacy, "updates", None, &["check_updates"]),
+    group(Privacy, "updates", None, &["check_updates", "model_mirror"]),
 ];
 
 /// The groups of `area`, in order.
@@ -469,6 +472,9 @@ pub fn apply(text: &str, changes: &serde_json::Map<String, Value>) -> Result<Str
         if o.optional() && v.as_str() == Some("") {
             text = Config::unset(&text, o.path)?;
             continue;
+        }
+        if let (true, Some(address)) = (name == "model_mirror", v.as_str()) {
+            crate::meaning::check_hub(address)?;
         }
         let value: toml_edit::Value = match v {
             Value::Bool(b) => (*b).into(),
@@ -739,8 +745,9 @@ pub struct Line {
     pub step: Option<Step>,
     /// A second step beside it: "Let the rest go" while transcribing or paused.
     pub also: Option<Step>,
-    /// The model chosen is a poor choice here: what to say, and the better one.
-    pub poor: Option<crate::setup::Poor>,
+    /// The model chosen is a poor choice here: what to say, and the better one; and the tips
+    /// about it, the silenced ones too (*Show again*).
+    pub poor: Vec<crate::setup::Poor>,
     /// Work under way: files done of all, for a progress bar.
     pub bar: Option<(usize, usize)>,
     /// The runtime's own error, which *Details* shows.
@@ -805,7 +812,7 @@ fn human_latin(n: u64) -> String {
 
 /// `url` as the HTTP client reads it (a bare `localhost:11434` as `http://` is): None when it
 /// cannot, and then no request goes anywhere.
-fn uri(url: &str) -> Option<ureq::http::Uri> {
+pub(crate) fn uri(url: &str) -> Option<ureq::http::Uri> {
     if url.contains("://") { url.parse().ok() } else { format!("http://{url}").parse().ok() }
 }
 
@@ -1018,7 +1025,7 @@ pub fn status(
         bad: false,
         step: None,
         also: None,
-        poor: None,
+        poor: vec![],
         bar: None,
         details: None,
     };
@@ -1123,12 +1130,12 @@ pub fn status(
                 None => t!("settings.status.server", "model" => s.ask_model, "host" => host(&url)),
             };
             ask.step = Some(Step::TryIt);
-            ask.poor = poor.iter().find(|p| p.ask).cloned();
         }
     }
-    if s.meaning && st.meaning_error.is_none() {
-        meaning.poor = poor.iter().find(|p| !p.ask).cloned();
-    }
+    // A tip is listed whatever the part's state: what was silenced can always be shown again.
+    let runs = [s.meaning && st.meaning_error.is_none(), crate::find::ask_ready(s).is_ok()];
+    meaning.poor = poor.iter().filter(|p| !p.ask && (runs[0] || p.id.is_some())).cloned().collect();
+    ask.poor = poor.iter().filter(|p| p.ask && (runs[1] || p.id.is_some())).cloned().collect();
     let mut lines = vec![names, text, meaning, ask];
     if s.tika && s.text {
         let image = crate::images::short(&images["tika"]).to_string();
@@ -1165,7 +1172,7 @@ pub fn status(
                 }
                 State::Battery => w.note = Some(t!("settings.status.paused")),
                 State::Downloading(done, total) => {
-                    w.note = Some(t!("settings.status.whisper_downloading", "done" => human(*done), "total" => human(*total)));
+                    w.note = Some(t!("settings.status.whisper_downloading", "host" => if ts.from.is_empty() { crate::meaning::hub_host_of(s) } else { ts.from.clone() }, "done" => human(*done), "total" => human(*total)));
                     w.bar = Some((*done as usize, *total as usize));
                 }
                 State::Pulling(progress) => {
@@ -1258,13 +1265,15 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         local,
     };
     let s = &cfg.search;
+    let hub = crate::meaning::hub_for(s);
+    let model = |key: &str| out(key, crate::meaning::hub_shown(&hub), is_local(&hub));
     let mut v = vec![];
     if cfg.check_updates {
         v.push(out("settings.out.update", &crate::update::host(), false));
     }
     let url = server_url(s);
     if s.meaning && s.meaning_engine == "builtin" && !crate::meaning::installed() {
-        v.push(out("settings.out.model", "huggingface.co", false));
+        v.push(model("settings.out.model"));
     }
     if s.meaning && s.meaning_engine != "builtin" {
         let to = leaves_to(s, "meaning_url");
@@ -1273,7 +1282,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     let code = leaves_to(s, "ask_code_model");
     match crate::chat::of(&s.ask_model) {
         Some(m) if !m.installed() => {
-            v.push(out("settings.out.chat_model", "huggingface.co", false));
+            v.push(model("settings.out.chat_model"));
             if let Some(h) = &code {
                 v.push(out("settings.out.ask", h, false))
             }
@@ -1301,7 +1310,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         ));
     }
     if s.whisper && s.text {
-        v.push(out("settings.out.whisper", "huggingface.co", false));
+        v.push(model("settings.out.whisper"));
         if let Ok(crate::transcribe::Engine::Container { image, .. }) = crate::transcribe::engine(cfg) {
             v.push(out("settings.out.whisper_image", registry(&image), false));
         }
@@ -1336,6 +1345,20 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     if cfg.preview.virus_scan {
         v.push(out("settings.out.viruses", crate::viruses::SERVER, false));
+    }
+    v
+}
+
+/// `outbound`, with where the helper fetches Whisper's model from when that is elsewhere: files
+/// wait that another app, with another `HF_ENDPOINT`, asked for.
+pub fn outbound_now(cfg: &Config, st: &crate::helper::Status) -> Vec<Out> {
+    let mut v = outbound(cfg);
+    let what = t!("settings.out.whisper");
+    if let Some(from) = st.transcripts.as_ref().map(|t| &t.from).filter(|f| !f.is_empty())
+        && let Some(i) = v.iter().position(|o| o.what == what)
+        && v[i].to != *from
+    {
+        v.insert(i + 1, Out { what, to: from.clone(), local: is_local(from) });
     }
     v
 }
@@ -1951,6 +1974,48 @@ mod tests {
                 ("my-server:13305", false)
             ]
         );
+    }
+
+    /// A mirror is named wherever a model would come from; one on this machine is marked so, and
+    /// an address that cannot be one is refused as it is entered.
+    #[test]
+    fn a_mirror_is_named_and_checked_on_entry() {
+        crate::i18n::set_language("en-GB");
+        let mut cfg = Config::default();
+        cfg.search.text = true;
+        cfg.search.whisper = true;
+        cfg.search.whisper_model = "large-v3-turbo".into();
+        let whisper = |cfg: &Config| outbound(cfg).into_iter().find(|o| o.what == t!("settings.out.whisper")).unwrap();
+        cfg.search.model_mirror = "https://mirror.example/hf".into();
+        assert_eq!((whisper(&cfg).to.as_str(), whisper(&cfg).local), ("mirror.example", false));
+        cfg.search.model_mirror = "http://localhost:8081".into();
+        assert_eq!((whisper(&cfg).to.as_str(), whisper(&cfg).local), ("localhost:8081", true));
+        let save = |v: &str| apply("", serde_json::json!({ "model_mirror": v }).as_object().unwrap());
+        assert!(save("HTTPS://mirror.example/hf/").unwrap().contains("mirror.example"));
+        assert!(save("").is_ok());
+        for bad in ["mirror.example", "https://mirror.example/?a=1", "ftp://mirror.example", "https://"] {
+            assert!(save(bad).unwrap_err().contains("https://"), "{bad}");
+        }
+    }
+
+    /// Whisper's model downloading: the status line names the host it comes from, the mirror too.
+    #[test]
+    fn whispers_status_names_where_its_model_comes_from() {
+        crate::i18n::set_language("en-GB");
+        let mut s = SearchConfig { text: true, whisper: true, ..SearchConfig::default() };
+        s.model_mirror = "https://mirror.example".into();
+        let mut st = crate::helper::Status { transcripts: Some(Default::default()), ..Default::default() };
+        st.transcripts.as_mut().unwrap().state = crate::transcribe::State::Downloading(1 << 20, 2 << 20);
+        let note = |st: &crate::helper::Status| status(&s, st, true, &[], &Config::default().preview.images).into_iter().find(|l| l.part == Part::Whisper).unwrap().note.unwrap();
+        assert!(note(&st).contains("mirror.example") && !note(&st).contains("Hugging"), "{}", note(&st));
+        // The helper's word counts: another app's HF_ENDPOINT may have been handed to it.
+        st.transcripts.as_mut().unwrap().from = "proxy.example".into();
+        assert!(note(&st).contains("proxy.example"), "{}", note(&st));
+        let mut cfg = Config { search: s.clone(), ..Config::default() };
+        let to = |cfg: &Config| outbound_now(cfg, &st).into_iter().filter(|o| o.what == t!("settings.out.whisper")).map(|o| o.to).collect::<Vec<_>>();
+        assert_eq!(to(&cfg), ["mirror.example", "proxy.example"]);
+        cfg.search.model_mirror = "https://proxy.example".into();
+        assert_eq!(to(&cfg), ["proxy.example"], "never twice");
     }
 
     /// An Ollama on this machine sends a cloud model's prompts on to ollama.com: its options get

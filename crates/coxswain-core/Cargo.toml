@@ -34,7 +34,7 @@ diagrams = []
 openscad = []
 kicad = []
 # Certificates (x509-parser) and property lists (plist) too.
-data = ["dep:parquet", "dep:x509-parser", "dep:plist"]
+data = ["dep:parquet", "dep:bytes", "dep:brotli", "dep:lz4_flex", "dep:snap", "dep:x509-parser", "dep:plist"]
 # lofty: the length of a recording, for Transcribe too.
 media = ["dep:lofty"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
@@ -76,6 +76,8 @@ sys-locale = "0.3.2"
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform", "tzdb-concatenated"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 quick-xml = "0.42.0"
+# A preview's web link parsed and shown as it opens (`preview::weblink`). Pure Rust.
+url = "2"
 mail-parser = { version = "0.11.9", optional = true }
 encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
@@ -108,14 +110,19 @@ miniz_oxide = { version = "0.9.1", features = ["block-boundary"] }
 # Windows cabinets (.cab), read only: our own reader (MSZIP, LZX from this crate, Quantum).
 lzxd = "0.2.7"
 sevenz-rust2 = { version = "0.25", features = ["aes256"] }
-# F3 on a Parquet file in the terminal app: its columns and first rows. Pure Rust codecs only
-# (snappy, gzip, lz4, brotli); a zstd file shows its columns and row count.
-parquet = { version = "60", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+# A Parquet file's preview in both apps: its columns and rows. Its pages are unpacked here, within
+# bounds (`preview::parquet_rows`), with the pure Rust codecs the crate uses (zstd by ruzstd); the
+# crate's own are on for the tests, which write such files.
+parquet = { version = "60.2", optional = true, default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "brotli"] }
+bytes = { version = "1.9", optional = true }
+brotli = { version = "9", optional = true, default-features = false, features = ["std"] }
+lz4_flex = { version = "0.14", optional = true, default-features = false, features = ["std", "frame"] }
+snap = { version = "1", optional = true }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
 bragd-gamefiles = { version = "=0.2.2", optional = true }
 # Board views over the readers and the rules crates (#1350): the games preview's adapter.
-bragd-boards = { version = "=0.1.0", optional = true }
+bragd-boards = { version = "=0.1.2", optional = true }
 # Chess positions and moves for playing on and the engines (#1350; cozy-chess before).
 rules-chess = { version = "=0.1.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only

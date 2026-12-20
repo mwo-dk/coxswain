@@ -20,7 +20,6 @@ mod replace;
 mod guide;
 mod settings;
 #[cfg(feature = "plugins")]
-mod plugin_view;
 #[cfg(feature = "plugins")]
 mod settings_plugins;
 mod setup;
@@ -43,6 +42,14 @@ use coxswain_core::helper::{self, Client};
 use coxswain_core::find::{self, Found, Kind, Off, Row};
 use coxswain_core::index::{self, State};
 use coxswain_core::preview::{Files, Host, Offer, Session};
+
+/// A plugin's session opened on its thread (`App::open_plugin`).
+#[cfg(feature = "plugins")]
+struct PluginOpened {
+    file: PathBuf,
+    name: String,
+    host: Result<Host<Session>, String>,
+}
 use coxswain_core::tools::Line;
 use coxswain_core::undo::Record;
 use ratatui::crossterm::event::{self, Event, KeyCode as CK, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -574,6 +581,9 @@ pub enum Dialog {
     /// what was found, the cursor (on a row of `find::rows`, or on a source of the answer), the
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
+    /// Open a link of an answer in the browser? Its host and whole address; `fits`: all of it has
+    /// been on screen. `back`: Find, where it stands.
+    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, back: Box<Dialog> },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
     /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
     /// opened from (the guide's viewer), shown again on Esc.
@@ -689,6 +699,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
+        Dialog::Link { .. } => "ask",
         Dialog::GitConfig(_) => "git_config",
         Dialog::Replace(_) => "find_replace",
         Dialog::Attrs(_) => "permissions_and_dates",
@@ -734,6 +745,9 @@ fn failure(title: String, raw: &str) -> Dialog {
     Dialog::Message { title, text }
 }
 
+/// No key or mouse for this long: a feature tip may come.
+const TIP_IDLE: Duration = Duration::from_secs(20);
+
 /// What Find shows under its field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
@@ -756,14 +770,41 @@ pub struct Turn {
     /// For each source, its disk when that is not plugged in.
     pub away: Vec<Option<coxswain_core::store::Away>>,
     pub answer: String,
+    /// The answer as it is drawn, read as it comes.
+    reading: coxswain_core::answer::Answer,
+    pub blocks: Vec<coxswain_core::answer::Block>,
     pub error: Option<String>,
 }
 
-/// What a guide page's translation thread sends: the text so far, then the whole of it (none:
-/// stopped) or why it failed.
+impl Turn {
+    fn piece(&mut self, text: &str) {
+        self.answer.push_str(text);
+        if let Some(new) = self.reading.push(text) {
+            coxswain_core::answer::apply(&mut self.blocks, new);
+        }
+    }
+
+    /// The link under the cursor, which goes on from the sources to the answer's links.
+    fn link(&self, cursor: usize) -> Option<&str> {
+        coxswain_core::answer::links(&self.blocks).get(cursor.checked_sub(self.sources.len())?).copied()
+    }
+
+    fn has_links(&self) -> bool {
+        self.link(self.sources.len()).is_some()
+    }
+
+    /// No more comes: what was held back shows.
+    fn end(&mut self) {
+        let new = self.reading.finish();
+        coxswain_core::answer::apply(&mut self.blocks, new);
+    }
+}
+
+/// What a guide page's translation thread sends: a section's number and its text so far, then
+/// every section (none: stopped) or why it failed.
 enum Translated {
-    SoFar(String),
-    Done(Result<Option<String>, String>),
+    SoFar(usize, String),
+    Done(Result<Option<Vec<String>>, String>),
 }
 
 /// What an Ask sends back while it runs.
@@ -854,17 +895,25 @@ pub struct App {
     pub ask_problem: Option<String>,
     /// The Find tips sent away for good (Delete), read when Find opens.
     pub find_dismissed: Vec<String>,
-    /// Find's *Ask is slow* row (`setup::poor`) and when it was worked out: again a second
-    /// later while Find is open (the machine probe ends in the background), and at once after
+    /// Find's rows on a slow model and its tips (`setup::poor`), and when they were worked out:
+    /// again a second later while Find is open (the machine probe ends in the background), and at once after
     /// a change to the settings.
-    slow: (Option<Instant>, Option<coxswain_core::setup::Poor>),
+    slow: (Option<Instant>, Vec<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
+    /// The last key or mouse event: a feature tip waits for the user to be idle.
+    idle: Instant,
+    /// The notice `tell` put on the status line, until it is drawn (`draw`): its id.
+    notice: Option<String>,
     /// The stop flag of each panel's measuring.
     measuring: [Arc<std::sync::atomic::AtomicBool>; 2],
     run: Option<Run>,
     /// The copy, move, delete, extract or pack running on its thread; one at a time.
     job: Option<Job>,
+    /// A preview's proposed change being saved, on a thread (`blocks::Saving`).
+    saving: Option<blocks::Saving>,
+    /// The keys typed meanwhile, done in order afterwards (`hold`).
+    held: std::collections::VecDeque<Key>,
     /// *Make PDF searchable* running on its thread; one at a time.
     searchable: Option<Searchable>,
     /// Its question being worked out on a thread (podman is asked whether it has the image):
@@ -883,9 +932,10 @@ pub struct App {
     /// each type now.
     #[cfg(feature = "plugins")]
     pub(crate) plugins_changed: bool,
-    /// F3 on a file a plugin shows: its preview made on a thread (`plugin_view`).
+    /// F3 on a file a plugin shows: its session opened on a thread (`open_plugin`), the UI
+    /// drawing on meanwhile; the file and the plugin's name come back with it.
     #[cfg(feature = "plugins")]
-    plugin_view: Option<mpsc::Receiver<plugin_view::Made>>,
+    plugin_opening: Option<mpsc::Receiver<PluginOpened>>,
     /// Checksums being made or checked, on their thread.
     work: Option<Work>,
     /// What opens once the copy under way is whole: a game database unpacked beside its
@@ -1253,11 +1303,15 @@ impl App {
             ask_check_rx: None,
             ask_problem: None,
             find_dismissed: vec![],
-            slow: (None, None),
+            slow: (None, vec![]),
             told: Instant::now(),
+            idle: Instant::now(),
+            notice: None,
             measuring: Default::default(),
             run: None,
             job: None,
+            saving: None,
+            held: Default::default(),
             searchable: None,
             searchable_plan: None,
             media: None,
@@ -1267,7 +1321,7 @@ impl App {
             #[cfg(feature = "plugins")]
             plugins_changed: false,
             #[cfg(feature = "plugins")]
-            plugin_view: None,
+            plugin_opening: None,
             work: None,
             open_after: None,
             remote: None,
@@ -1329,9 +1383,9 @@ impl App {
 
     /// The action's name in F1 and F9: Undo says what it would undo.
     pub fn action_label(&self, a: Action) -> String {
-        match self.undo.next() {
-            Some(r) if a == Action::Undo => t!("undo.menu", "what" => r.label()),
-            _ => a.label(),
+        match (a == Action::Undo).then(|| self.undo.next()).flatten() {
+            Some(what) => t!("undo.menu", "what" => what),
+            None => a.label(),
         }
     }
 
@@ -1568,6 +1622,7 @@ impl App {
     // ------------------------------------------------------------ input
 
     fn on_key(&mut self, ev: KeyEvent) {
+        self.idle = Instant::now();
         if matches!(self.dialog, Some(Dialog::Keys { .. })) {
             return self.key_seen(ev);
         }
@@ -1601,6 +1656,10 @@ impl App {
     }
 
     fn key_typed(&mut self, key: Key) {
+        if self.holding() { self.hold(key) } else { self.key_now(key) }
+    }
+
+    fn key_now(&mut self, key: Key) {
         self.hint_stale = true;
         self.status = None;
         if self.dialog.is_some() {
@@ -2076,12 +2135,12 @@ impl App {
                     // Which viewer: the core's table and, where a name is not enough, the bytes
                     // (`viewers::detect`), as the desktop app's preview has it.
                     // A file a plugin shows (Coxswain does not read it itself, or the plugin
-                    // was chosen for its type in Settings → Plugins): its preview, as text.
+                    // was chosen for its type in Settings → Plugins): its session, in blocks.
                     #[cfg(feature = "plugins")]
                     if a == Action::View
                         && let Some(c) = coxswain_core::plugins::registry::claim(&e)
                     {
-                        return self.plugin_view(e, c);
+                        return self.open_plugin(e, c.manifest.name, coxswain_core::plugins::kind_of(&c.manifest.id));
                     }
                     if a != Action::View {
                         return self.view_or_edit(a, &e);
@@ -2268,9 +2327,8 @@ impl App {
 
     /// The guide's page `path` in the viewer at `line`; Esc there goes back to `back`.
     fn manual_page(&mut self, path: &str, line: usize, back: Option<Box<Dialog>>) {
-        let text = coxswain_core::manual::text(path).unwrap_or_default();
         let title = t!("manual.page_title", "title" => coxswain_core::manual::title(path));
-        let mut v = viewer::Viewer::guide(path, title, text, line);
+        let mut v = viewer::Viewer::guide(path, title, &Self::english_page(path), line);
         v.set_keys(self.manual_keys(false));
         // A yes to a server elsewhere was for the page it was asked on.
         self.translate_sure = None;
@@ -2279,6 +2337,11 @@ impl App {
             v.say(why);
         }
         self.dialog = Some(Dialog::View { v: Box::new(v), back });
+    }
+
+    /// The guide's page `path` in English, by section.
+    fn english_page(path: &str) -> Vec<String> {
+        coxswain_core::manual::sections(path).into_iter().map(|s| s.text.to_string()).collect()
     }
 
     /// The guide viewer's key line: with **t** to translate (or back to English) when Ask has a
@@ -2300,10 +2363,15 @@ impl App {
         let lang = coxswain_core::i18n::language();
         if v.translated {
             (self.translating, self.translate_sure) = (None, None);
-            v.retext(t!("manual.page_title", "title" => title), manual::text(&path).unwrap_or_default(), false, self.manual_keys(false));
+            v.retext(t!("manual.page_title", "title" => title), &Self::english_page(&path), false, self.manual_keys(false));
             return self.dialog = Some(Dialog::View { v, back });
         }
         let (model, away) = match manual::translator(&self.cfg.search) {
+            // In English there is nothing to translate into, Ask or not (as the action menu says).
+            Translator::Off if lang.starts_with("en") => {
+                v.say(t!("manual.english"));
+                return self.dialog = Some(Dialog::View { v, back });
+            }
             Translator::Off => {
                 v.say(t!("manual.translate_off"));
                 return self.dialog = Some(Dialog::View { v, back });
@@ -2330,11 +2398,11 @@ impl App {
         let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
         std::thread::spawn(move || {
             let send = tx.clone();
-            let done = manual::translate(&cfg, &p, &l, |so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(so_far.to_string())).is_ok()));
+            let done = manual::translate(&cfg, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
             let _ = tx.send(Translated::Done(done));
         });
         v.say(t!("manual.translating", "model" => model));
-        v.retext(shown_title, manual::text(&path).unwrap_or_default(), true, self.manual_keys(true));
+        v.retext(shown_title, &Self::english_page(&path), true, self.manual_keys(true));
         self.translating = Some((path, rx, stop));
         self.dialog = Some(Dialog::View { v, back });
     }
@@ -2361,14 +2429,66 @@ impl App {
         self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "full_guide", back: Some(Box::new(Dialog::View { v, back })) });
     }
 
+    /// F3 on a file a plugin shows: its session opened on a thread (compiling the plugin, its
+    /// `open`, a call ends at its fuel, memory or deadline), then shown in blocks with the
+    /// plugin's name before its buttons. An error is said on the status line, never ends the app.
+    #[cfg(feature = "plugins")]
+    fn open_plugin(&mut self, file: PathBuf, name: String, kind: String) {
+        // One at a time: F3 again while one opens says so, and starts nothing.
+        if self.plugin_opening.is_some() {
+            return self.status = Some(t!("plugins.busy_tui"));
+        }
+        let name = coxswain_core::plugins::content::line(&name);
+        self.status = Some(t!("plugins.reading_with", "name" => name));
+        let (w, h) = terminal::size().unwrap_or((80, 24));
+        let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            // The plugin that claims it now, by its id: a reopen goes to it or to none.
+            let host = Host::<Session>::open(Files::path(file.clone()), &kind, offer, std::time::Instant::now()).map_err(|e| e.to_string());
+            let _ = tx.send(PluginOpened { file, name, host });
+        });
+        self.plugin_opening = Some(rx);
+    }
+
+    #[cfg(feature = "plugins")]
+    fn poll_plugin_open(&mut self) {
+        let Some(rx) = &self.plugin_opening else { return };
+        let m = match rx.try_recv() {
+            Ok(m) => m,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.plugin_opening = None;
+                return self.status = Some(t!("plugins.stopped_tui"));
+            }
+        };
+        self.plugin_opening = None;
+        // Opened only where it was asked for: no dialog over the panels, the cursor still on
+        // the file. Else the status line says it is ready, and F3 there opens it again.
+        let here = self.dialog.is_none() && self.panel().current().is_some_and(|e| e.path == m.file);
+        match m.host {
+            Ok(host) if here => {
+                self.status = None;
+                let title = m.file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                // The plugin's own name, as its manifest gives it, before its buttons and links.
+                let plugin = match host.session() {
+                    Some(Session::Plugin(l)) => coxswain_core::plugins::content::line(l.plugin()),
+                    _ => m.name,
+                };
+                self.open_blocks(Box::new(host), title, Some(plugin));
+            }
+            Ok(_) => self.status = Some(t!("plugins.ready_tui", "name" => m.name, "file" => m.file.file_name().unwrap_or_default().to_string_lossy(), "view" => self.key_label(Action::View))),
+            Err(e) => self.status = Some(format!("{}: {}", m.name, coxswain_core::plugins::content::plain_error(&e))),
+        }
+    }
+
     /// The preview of `path` in blocks, full screen, at `state` (its session's place: a game).
     fn open_preview_at(&mut self, path: &Path, state: &[u8]) {
         let any = coxswain_core::viewers::detect_any(path);
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into());
         match Host::<Session>::open_at(Files::path(path), any, offer, Some(state), std::time::Instant::now()) {
-            Ok(h) if matches!(h.session(), Some(Session::Legacy(_))) => self.legacy_view(path.to_path_buf(), any),
-            Ok(h) => self.host_blocks(h, path),
+            Ok(h) => self.session_view(h, path.to_path_buf(), any),
             Err(e) => self.status = Some(e.to_string()),
         }
     }
@@ -2387,7 +2507,7 @@ impl App {
 
     /// Opens a preview in blocks full screen: a session (`Host<Session>`, or any preview's host)
     /// on `title`'s file, made by `plugin` when a plugin makes it. The parts of #1325 call it
-    /// from the one door when a file's session is no longer the `Legacy` arm.
+    /// from the one door.
     /// Its calls run on a thread of their own (`blocks::Worker`): a slow session never holds the keys.
     pub fn open_blocks(&mut self, driver: Box<dyn blocks::Driver + Send>, title: String, plugin: Option<String>) {
         let v = blocks::Viewer::new(Box::new(blocks::Worker::new(driver)), title, plugin).with_help_key(self.key_label(Action::Help)).with_boards(&self.cfg, &self.theme);
@@ -2457,13 +2577,8 @@ impl App {
             // viewers did.
             blocks::Outcome::Show(path) => self.show_from_preview(&path),
             blocks::Outcome::Close => {}
-            // A proposed change saved: kept for Undo, and the panels read again.
-            blocks::Outcome::Saved => {
-                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
-                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
-                    self.undo.push(record);
-                }
-                self.reload();
+            blocks::Outcome::Save => {
+                self.saving = v.take_saving();
                 self.dialog = Some(Dialog::Preview(v));
             }
             blocks::Outcome::Browse(url) => {
@@ -2507,6 +2622,81 @@ impl App {
                 );
                 self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
             }
+        }
+    }
+
+    /// A key typed while a proposed change is saved, or while those typed then are still worked
+    /// through: kept, and done in order once the save has ended, as the preview it was typed in
+    /// waits for that. Only the first Esc is not kept: it stops the save. So Quit closes the
+    /// preview after the save, a second one then leaves the app, and a third leaves it now (a save
+    /// on a dead network mount must not hold the app): the file is then whole as it was, or as saved.
+    fn hold(&mut self, key: Key) {
+        let quit = |k: &Key| self.keymap.get(k) == Some(&Action::Quit);
+        if let Some(s) = &self.saving {
+            if key == Key::new(KeyCode::Esc, false, false, false) && s.stop() {
+                return self.say_saving();
+            }
+            if quit(&key) && self.held.iter().filter(|k| quit(k)).count() >= 2 {
+                s.stop();
+                (self.saving, self.dialog, self.quit) = (None, None, true);
+                return self.held.clear();
+            }
+        }
+        self.held.push_back(key);
+        self.say_saving();
+    }
+
+    fn holding(&self) -> bool {
+        self.saving.is_some() || !self.held.is_empty()
+    }
+
+    /// What the preview says while its change is saved.
+    fn say_saving(&mut self) {
+        let Some(s) = &self.saving else { return };
+        let quits = self.held.iter().filter(|k| self.keymap.get(k) == Some(&Action::Quit)).count();
+        let line = if quits >= 2 { t!("status.quit_save", "key" => self.key_label(Action::Quit)) } else { s.line() };
+        if let Some(Dialog::Preview(v)) = &mut self.dialog
+            && v.is_saving()
+        {
+            v.say_saving(line);
+        }
+    }
+
+    /// A proposed change saved: kept for Undo, said in its preview, and the panels read again.
+    /// Then the keys typed meanwhile, one a turn, as the loop reads them.
+    fn poll_saving(&mut self) {
+        if let Some(r) = self.saving.as_ref().and_then(blocks::Saving::ended) {
+            self.saving = None;
+            let hint = t!("undo.hint", "key" => self.key_label(Action::Undo));
+            let record = match &mut self.dialog {
+                Some(Dialog::Preview(v)) if v.is_saving() => {
+                    let record = v.saved(r);
+                    if record.as_ref().is_some_and(|r| !r.is_empty()) {
+                        v.say(format!("{} · {hint}", v.said().unwrap_or_default()));
+                    }
+                    record
+                }
+                // Its preview is gone: said on the panels' line.
+                _ => {
+                    let (said, record) = r.map_or_else(|why| (why, None), |done| (done.said, Some(done.record)));
+                    self.status = Some(said);
+                    record
+                }
+            };
+            if let Some(record) = record {
+                self.undo.push(record);
+                self.reload();
+            }
+        }
+        // One of them made the preview ask something (a change, a link, a line, a question): the rest
+        // were typed before that was shown, and answer nothing.
+        if self.saving.is_none() && matches!(&self.dialog, Some(Dialog::Preview(v)) if v.asking()) {
+            self.held.clear();
+        }
+        if self.saving.is_none()
+            && let Some(key) = self.held.pop_front()
+        {
+            self.key_now(key);
         }
     }
 
@@ -2595,15 +2785,16 @@ impl App {
         if v.guide.as_deref() != Some(path.as_str()) || !v.translated {
             return stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let mut last = None;
+        // Of a section only the newest: what came before it since the last look is in it.
+        let mut last = std::collections::BTreeMap::new();
         while let Ok(m) = rx.try_recv() {
             match m {
-                Translated::SoFar(text) => last = Some(text),
+                Translated::SoFar(i, text) => drop(last.insert(i, text)),
                 Translated::Done(done) => {
                     match done {
                         Ok(whole) => {
-                            if let Some(text) = whole.or(last.take()) {
-                                v.swap_text(&text);
+                            if let Some(whole) = whole {
+                                v.swap_sections(&whole);
                             }
                             v.say(t!("manual.machine_done"));
                         }
@@ -2612,7 +2803,7 @@ impl App {
                             let title = t!("manual.page_title", "title" => coxswain_core::manual::title(&path));
                             let keys = self.manual_keys(false);
                             if let Some(Dialog::View { v, .. }) = &mut self.dialog {
-                                v.retext(title, coxswain_core::manual::text(&path).unwrap_or_default(), false, keys);
+                                v.retext(title, &Self::english_page(&path), false, keys);
                                 v.say(t!("manual.translate_failed", "error" => e));
                             }
                         }
@@ -2621,8 +2812,8 @@ impl App {
                 }
             }
         }
-        if let Some(text) = last {
-            v.swap_text(&text);
+        for (i, text) in last {
+            v.swap_section(i, &text);
         }
         self.translating = Some((path, rx, stop));
     }
@@ -2710,7 +2901,7 @@ impl App {
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return false };
         let ends = |xs: &[&str]| xs.iter().any(|x| name.ends_with(x));
         #[allow(unused_mut)]
-        let mut kind = None;
+        let mut kind: Option<&str> = None;
         #[cfg(feature = "provenance")]
         if coxswain_core::provenance::sniff_name(&name) || (ends(&[".json", ".jsonl", ".ndjson"]) && coxswain_core::provenance::sniff_head(head)) {
             kind = Some("provenance");
@@ -2721,11 +2912,11 @@ impl App {
         }
         #[cfg(not(any(feature = "bom", feature = "provenance")))]
         let _ = (ends, head);
-        let Some(kind) = kind else { return false };
+        let Some(kind) = kind.filter(|k| coxswain_core::modules::off_for(k).is_none()) else { return false };
         let (w, h) = terminal::size().unwrap_or((80, 24));
         let offer = Offer::terminal(coxswain_core::i18n::language(), w.into(), h.into()).beside(Some(self.panels[self.active ^ 1].dir.clone()));
         match Host::<Session>::open(Files::path(path), kind, offer, std::time::Instant::now()) {
-            Ok(host) if !matches!(host.session(), Some(Session::Legacy(_))) => {
+            Ok(host) if !matches!(host.session(), Some(Session::Text(_))) => {
                 self.open_preview(host, path);
                 true
             }
@@ -2737,27 +2928,40 @@ impl App {
         }
     }
 
-    /// The one door (#1325): core opens the file's preview session by its kind; the Legacy arm
-    /// is drawn by today's viewers, any other in blocks. A file its preview cannot read is said
-    /// on the status line and shown as it is.
+    /// The one door (#1325): core opens the file's preview session by its kind, and the
+    /// session is drawn. A file its preview cannot read is said on the status line and shown as
+    /// it is.
     fn door(&mut self, e: PathBuf, any: &str, offer: Offer) {
-        // A recording with its transcript: the transcript, as text, as before the blocks.
-        if coxswain_core::transcribe::is_speech(&e) && self.index.transcript(&e).is_some_and(|t| !t.text.is_empty()) {
-            return self.legacy_view(e, any);
+        // A recording with its transcript: the transcript, as text.
+        if coxswain_core::transcribe::is_speech(&e)
+            && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
+        {
+            match coxswain_core::transcribe::text_copy(&e, &tr) {
+                Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
+                Err(err) => self.status = Some(err),
+            }
         }
         match Host::<Session>::open(Files::path(e.clone()), any, offer, std::time::Instant::now()) {
-            Ok(host) if matches!(host.session(), Some(Session::Legacy(_))) => self.legacy_view(e, any),
-            // Text, logs and bytes: the built-in viewer draws the session.
-            Ok(host) if matches!(host.session(), Some(Session::Text(_))) => {
-                if let Some(Session::Text(t)) = host.into_session() {
-                    self.text_view(e, t)
-                }
-            }
-            Ok(host) => self.open_preview(host, &e),
+            Ok(host) => self.session_view(host, e, any),
             Err(err) => {
                 self.status = Some(err.to_string());
                 self.view_or_edit(Action::View, &e);
             }
+        }
+    }
+
+    /// A session of the one door drawn: text, logs and bytes by the built-in viewer (a file of a
+    /// module that is off among them, which says once which module would show it), any other
+    /// in blocks.
+    fn session_view(&mut self, host: Host<Session>, e: PathBuf, any: &str) {
+        if !matches!(host.session(), Some(Session::Text(_))) {
+            return self.open_preview(host, &e);
+        }
+        if let Some(Session::Text(t)) = host.into_session() {
+            self.text_view(e, t);
+        }
+        if let Some(m) = coxswain_core::modules::off_for(any) {
+            self.module_off(m);
         }
     }
 
@@ -3103,7 +3307,7 @@ impl App {
     /// A chess file full screen: a PGN file's games (at the game of a Find hit's snippet), an EPD or
     /// FEN file's positions.
     #[cfg(feature = "games")]
-    fn chess(&mut self, path: &Path, hit: Option<String>) {
+    fn chess(&mut self, path: &Path, state: Option<String>) {
         // Inside an archive: PGN family files and DhtmlXQ games as they are unpacked, an opening
         // book, positions and Go in memory (`games::in_memory`), the rest (ChessBase, SCID, a
         // locked file, a book or Go file over 64 MB) from a copy.
@@ -3117,7 +3321,7 @@ impl App {
                 // A game database too large to look at here: unpacked beside the archive, asked
                 // first; one unpacked before is opened there.
                 Err(e) => match coxswain_core::archive::beside(path) {
-                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), hit),
+                    Some(b) if b.unpacked() => return self.chess(&b.open.clone(), state),
                     Some(b) => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         let text = t!("chess.beside_ask", "name" => name, "size" => coxswain_core::settings::human(b.bytes), "folder" => b.folder.display());
@@ -3129,9 +3333,7 @@ impl App {
         } else {
             path
         };
-        // The games preview in blocks, at the game of a Find hit's snippet (looked for on its
-        // thread) or number.
-        let state = hit.map(|h| if h.starts_with("game:") { h["game:".len()..].to_string() + " 0" } else { format!("hit:{h}") });
+        // The games preview in blocks, at the state given (`hit_state`).
         self.open_preview_at(path, state.as_deref().unwrap_or_default().as_bytes());
     }
 
@@ -3392,9 +3594,7 @@ impl App {
         // The image was used: what *Remove images not used for 90 days* goes by, which the
         // desktop app does; the installed program uses none.
         if let Ok(coxswain_core::searchable::How::Container { image, .. }) = coxswain_core::searchable::how(&self.cfg.preview) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = s.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());
@@ -3941,9 +4141,7 @@ impl App {
         let x = self.export.take().expect("a run");
         // The image was used: what *Remove images not used for 90 days* goes by.
         if let Ok(coxswain_core::export::How::Container { image, .. }) = coxswain_core::export::how(&self.cfg.preview, x.op.tool()) {
-            let mut st = coxswain_core::state::AppState::load();
-            coxswain_core::images::used(&mut st, &image, coxswain_core::fs::now());
-            let _ = st.save();
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
         }
         let stopped = x.stop.load(std::sync::atomic::Ordering::Relaxed);
         let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(x.names.iter()).partition(|(r, _)| r.is_ok());
@@ -4005,32 +4203,6 @@ impl App {
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
         self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
-    }
-
-    /// F3 on a file whose preview is not on the contract yet (`Session::Legacy`): today's
-    /// chain of viewers by its kind (`viewers::detect_any`). Each part of #1325 takes its kinds
-    /// out of it as it gives them an arm of their own.
-    fn legacy_view(&mut self, e: PathBuf, any: &str) {
-        // Its module off (`[modules] off`): shown as text or hex, and the first time,
-        // which module would show it.
-        let kind = any;
-        if let Some(m) = coxswain_core::modules::off_for(any) {
-            self.view_or_edit(Action::View, &e);
-            return self.module_off(m);
-        }
-        // A recording with its transcript: the transcript, as text.
-        if coxswain_core::transcribe::is_speech(&e)
-            && let Some(tr) = self.index.transcript(&e).filter(|t| !t.text.is_empty())
-        {
-            match coxswain_core::transcribe::text_copy(&e, &tr) {
-                Ok(copy) => return self.view_copy(&copy, &e, t!("whisper.transcript")),
-                Err(err) => self.status = Some(err),
-            }
-        }
-        if matches!(kind, "chess" | "go") {
-            return self.chess(&e, None);
-        }
-        self.view_or_edit(Action::View, &e);
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
@@ -4475,12 +4647,18 @@ impl App {
             self.status = None;
             return self.after_op(String::new(), t!("error.job_stopped", "what" => what), vec![t!("error.job_stopped_detail")]);
         }
-        if let Some(u) = undone {
+        if let Some(mut u) = undone {
             self.job = None;
             self.status = None;
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
+            // Refused for a reason that can pass: it is still there to undo, or the one that goes
+            // before it now.
+            self.undo.undone(&mut u);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
+            if let Some(next) = u.next {
+                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+            }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {
                 if let Some(name) = u.back.iter().find(|p| p.parent() == Some(self.panels[side].dir.as_path())).and_then(|p| p.file_name()) {
@@ -4643,10 +4821,7 @@ impl App {
             }
             Prompt::Pack(src) => {
                 let to = resolve(&base, &value);
-                let mut st = coxswain_core::state::AppState::load();
-                if coxswain_core::archive::remember_format(&mut st, &value) {
-                    let _ = st.save();
-                }
+                let _ = coxswain_core::state::AppState::edit_if(|st| ((), coxswain_core::archive::remember_format(st, &value)));
                 if coxswain_core::archive::takes_password(&to) {
                     self.input(&t!("archive.pack_title", "what" => Self::describe(&src)), t!("archive.pack_password"), String::new(), Prompt::PackPassword(src, to));
                 } else {
@@ -4721,9 +4896,20 @@ impl App {
         }
     }
 
+    /// Draw the screen. A notice `tell` put on the status line counts as seen from here: the
+    /// terminal app has no dismiss button.
+    fn draw<B: ratatui::backend::Backend>(&mut self, term: &mut ratatui::Terminal<B>) -> Result<(), B::Error> {
+        term.draw(|f| ui::draw(f, self))?;
+        if let Some(id) = self.notice.take() {
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id));
+        }
+        Ok(())
+    }
+
     /// Every few seconds: the terminal's title (the version), and
-    /// once, a notice of what can be turned on, in the status line. The terminal app has no
-    /// dismiss button: a notice shown once counts as seen.
+    /// once, a notice of what can be turned on, in the status line (seen once it is drawn:
+    /// `draw`). Never in pick mode, whose status line says what is asked for, nor while a line
+    /// is typed or a quick search hides the status.
     fn tell(&mut self) {
         if self.told.elapsed() < Duration::from_secs(5) {
             return;
@@ -4732,25 +4918,72 @@ impl App {
         let now = self.index.status();
         let title = t!("title.window", "version" => coxswain_core::update::VERSION);
         let _ = execute!(std::io::stdout(), terminal::SetTitle(title));
-        if self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
+        let hidden = self.quick.is_some() || self.cmd_open || !self.cmdline.is_empty();
+        if self.pick.is_some() || hidden || self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
             return;
         }
         // The desktop app shares the state file: it is written only when something changed.
-        let mut st = coxswain_core::state::AppState::load();
-        let mut changed = coxswain_core::notices::started(&mut st);
-        // The repositories looked into, as the desktop app keeps them (the history notice).
-        for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
-            if !st.recent_repos.contains(&g.root) {
-                changed |= st.touch_repo(&g.root);
+        let (shown, _) = coxswain_core::state::AppState::edit_if(|st| {
+            let mut changed = coxswain_core::notices::started(st) | coxswain_core::notices::name_old_tip(st);
+            // The repositories looked into, as the desktop app keeps them (the history notice).
+            for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
+                if !st.recent_repos.contains(&g.root) {
+                    changed |= st.touch_repo(&g.root);
+                }
             }
-        }
-        if let Some(n) = coxswain_core::notices::next(&self.cfg, &now, &st, true) {
+            (coxswain_core::notices::next(&self.cfg, &now, st, true), changed)
+        });
+        if let Some(n) = shown {
             self.status = Some(n.text);
-            coxswain_core::notices::dismiss(&mut st, &n.id);
-            changed = true;
+            self.notice = Some(n.id);
+        } else if self.idle.elapsed() >= TIP_IDLE && !self.working() {
+            self.tip();
         }
-        if changed {
-            let _ = st.save();
+    }
+
+    /// Whether anything is under way that a tip must not come into: a command half typed, a
+    /// quick search, the picker, or work on a thread.
+    fn working(&self) -> bool {
+        self.pick.is_some()
+            || self.holding()
+            || self.run.is_some()
+            || self.job.is_some()
+            || self.searchable.is_some()
+            || self.searchable_plan.is_some()
+            || self.media.is_some()
+            || self.media_plan.is_some()
+            || self.ebook.is_some()
+            || self.ebook_plan.is_some()
+            || self.work.is_some()
+            || self.remote.is_some()
+            || self.transcribe_plan.is_some()
+            || self.export.is_some()
+            || self.export_plan.is_some()
+            || self.viruses.is_some()
+            || self.viruses_plan.is_some()
+            || self.translating.is_some()
+            || self.quick.is_some()
+            || self.cmd_open
+            || !self.cmdline.is_empty()
+    }
+
+    /// A feature tip, if one is due: a line of the status line as any other, gone with the next
+    /// key, which does what it always does. Not shown when it could not be saved as shown: it
+    /// would come again for ever.
+    fn tip(&mut self) {
+        // Nothing to tell, or nowhere to note it: asked again after as long once more.
+        self.idle = Instant::now();
+        let (tip, saved) = coxswain_core::state::AppState::edit_if(|st| {
+            let tip = coxswain_core::tips::next(&self.cfg, st, false, coxswain_core::tips::now());
+            let changed = tip.is_some();
+            (tip, changed)
+        });
+        self.say_tip(tip, saved);
+    }
+
+    fn say_tip(&mut self, tip: Option<coxswain_core::tips::Tip>, saved: std::io::Result<()>) {
+        if let (Some(tip), Ok(())) = (tip, saved) {
+            self.status = Some(format!("{} · {}", tip.line, tip.more));
         }
     }
 
@@ -4773,7 +5006,7 @@ impl App {
 
     /// Find's rows for what it shows now.
     pub fn find_rows(&self, query: &str, chip: Kind, found: &Found) -> Vec<Row> {
-        find::rows(query, chip, found, self.ask_state(), self.slow.1.as_ref(), |id| self.find_dismissed.iter().any(|d| d == id))
+        find::rows(query, chip, found, self.ask_state(), &self.slow.1, |id| self.find_dismissed.iter().any(|d| d == id))
     }
 
     /// Where a hit of Find or a source of Ask opens (`find::place`): `None` while its disk is
@@ -4831,9 +5064,13 @@ impl App {
         }
     }
 
-    /// The better model of a poor choice (`setup::poor`), saved; without one, Settings opens
-    /// at the option, where its line says what to do.
+    /// The better model of a poor choice (`setup::poor`), saved; a tip's install line, copied;
+    /// without either, Settings opens at the option, where its line says what to do.
     fn take_better(&mut self, poor: &coxswain_core::setup::Poor) {
+        if let Some(line) = &poor.copy {
+            crate::guide::copy(line);
+            return self.status = Some(t!("guide.copied", "command" => line));
+        }
         if poor.button.is_none() {
             let at = if poor.ask { "ask_model" } else { "meaning_engine" };
             return self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at))));
@@ -4854,6 +5091,9 @@ impl App {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.ask_stop = stop.clone();
         let earlier: Vec<coxswain_core::meaning::Turn> = self.chat.iter().filter(|t| t.error.is_none() && !t.answer.is_empty()).map(|t| (t.question.clone(), t.answer.clone())).collect();
+        if let Some(t) = self.chat.last_mut() {
+            t.end();
+        }
         self.chat.push(Turn { question: question.clone(), ..Turn::default() });
         let (tx, rx) = mpsc::channel();
         self.ask_rx = Some(rx);
@@ -5002,12 +5242,13 @@ impl App {
             },
             Dialog::Server { title, text, server, to, feature } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
-                    let mut st = coxswain_core::state::AppState::load();
-                    if !st.history_servers.contains(&server) {
-                        st.history_servers.push(server);
-                    }
-                    coxswain_core::wc::allow(&st.history_servers);
-                    if let Err(e) = st.save() {
+                    let (_, saved) = coxswain_core::state::AppState::edit(|st| {
+                        if !st.history_servers.contains(&server) {
+                            st.history_servers.push(server);
+                        }
+                        coxswain_core::wc::allow(&st.history_servers);
+                    });
+                    if let Err(e) = saved {
                         self.status = Some(e.to_string());
                     }
                     self.cd(self.active, to);
@@ -5015,9 +5256,19 @@ impl App {
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Server { title, text, server, to, feature }),
             },
+            Dialog::Link { link, fits, back } => match (key.code, ch) {
+                // Only once the whole address has been on screen.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => {
+                    self.status = Some(Self::show_me(&link.href));
+                    self.dialog = Some(*back);
+                }
+                _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
+                _ => self.dialog = Some(Dialog::Link { link, fits, back }),
+            },
             Dialog::Search { mut query, mut chip, mut here, found, mut cursor, mut offset, mut show } => {
                 let rows = self.find_rows(&query, chip, &found);
-                let sources = self.chat.last().map(|t| t.sources.clone()).unwrap_or_default();
+                // Ask's cursor: on the last answer's sources, then on its links.
+                let stops = self.chat.last().map_or(0, |t| t.sources.len() + coxswain_core::answer::links(&t.blocks).len());
                 let (prefix, question) = find::parse(&query);
                 let question = question.trim().to_string();
                 let answer = show == Show::Answer || prefix == Some(Kind::Ask);
@@ -5085,6 +5336,9 @@ impl App {
                             && let Some(path) = self.hit_place(&hit)
                         {
                             return self.go_to_hit(&path);
+                        } else if let Some(link) = self.chat.last().and_then(|t| t.link(cursor)).and_then(coxswain_core::preview::weblink::web_link) {
+                            let back = Box::new(Dialog::Search { query, chip, here, found, cursor, offset, show });
+                            return self.dialog = Some(Dialog::Link { link, fits: false, back });
                         }
                     }
                     (KeyCode::Enter, _) => match rows.get(cursor) {
@@ -5096,12 +5350,14 @@ impl App {
                         }
                         // Hits on disks that are not plugged in: hidden, or shown again.
                         Some(Row::Away { .. }) => {
-                            let mut st = coxswain_core::state::AppState::load();
-                            find::toggle_away(&mut st);
-                            if let Err(e) = st.save() {
+                            let (dismissed, saved) = coxswain_core::state::AppState::edit(|st| {
+                                find::toggle_away(st);
+                                st.notices_dismissed.clone()
+                            });
+                            if let Err(e) = saved {
                                 self.status = Some(e.to_string());
                             }
-                            self.find_dismissed = st.notices_dismissed;
+                            self.find_dismissed = dismissed;
                             requery = true;
                             on_away = true;
                         }
@@ -5121,7 +5377,7 @@ impl App {
                                 let (path, game) = (hit.path.clone(), hit.game);
                                 self.go_to_hit(&path);
                                 // A game of a database Find looked through game by game: by its number.
-                                self.chess(&path, Some(game.map_or(snippet, |n| format!("game:{n}"))));
+                                self.chess(&path, Some(hit_state(snippet, game)));
                                 return;
                             }
                             return self.go_to_hit(&hit.path.clone());
@@ -5140,13 +5396,17 @@ impl App {
                     },
                     (KeyCode::Delete, _) => {
                         if let Some(id) = rows.get(cursor).and_then(|r| match r {
-                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
+                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id().map(String::from),
+                            Row::Slow { poor } => poor.id.clone(),
                             _ => None,
                         }) {
-                            let mut st = coxswain_core::state::AppState::load();
-                            coxswain_core::notices::dismiss(&mut st, id);
-                            let _ = st.save();
-                            self.find_dismissed.push(id.to_string());
+                            match coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id)).1 {
+                                Ok(()) => {
+                                    self.slow.1.retain(|p| p.id.as_ref() != Some(&id));
+                                    self.find_dismissed.push(id);
+                                }
+                                Err(e) => self.status = Some(e.to_string()),
+                            }
                         }
                     }
                     _ if matches!(action, Some(Action::View | Action::Edit | Action::EditHere)) => {
@@ -5171,8 +5431,15 @@ impl App {
                             return;
                         }
                     }
+                    // The last answer as the model wrote it, formulas as LaTeX.
+                    _ if action == Some(Action::ClipCopy) && answer => {
+                        if let Some(t) = self.chat.last().filter(|t| !t.answer.is_empty()) {
+                            guide::copy(&t.answer);
+                            self.status = Some(t!("common.copied"));
+                        }
+                    }
                     (KeyCode::Up, _) if answer => cursor = cursor.saturating_sub(1),
-                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(sources.len().saturating_sub(1)),
+                    (KeyCode::Down, _) if answer => cursor = (cursor + 1).min(stops.saturating_sub(1)),
                     (KeyCode::Up, _) => cursor = find::step(&rows, cursor, -1),
                     (KeyCode::Down, _) => cursor = find::step(&rows, cursor, 1),
                     (KeyCode::PageUp, _) => cursor = find::step(&rows, cursor, -10),
@@ -5534,6 +5801,7 @@ impl App {
     /// Text the terminal pasted (bracketed paste): into the editor as it is; anywhere else
     /// as the keys it was typed with before, a line break as Enter.
     fn on_paste(&mut self, text: &str) {
+        self.idle = Instant::now();
         if self.pick.is_some() {
             return;
         }
@@ -5571,6 +5839,11 @@ impl App {
     }
 
     fn on_mouse(&mut self, m: MouseEvent) {
+        self.idle = Instant::now();
+        // Aimed at the preview whose change is being saved, which takes none.
+        if self.holding() {
+            return;
+        }
         self.hint_stale = true;
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             match m.kind {
@@ -5746,6 +6019,7 @@ impl App {
     }
 
     fn tick(&mut self, last_state: &mut State) {
+        self.poll_saving();
         self.poll_folders();
         if let Some(Dialog::Replace(v)) = &mut self.dialog
             && let Some(done) = v.poll()
@@ -5766,8 +6040,7 @@ impl App {
             self.sync_done(done);
         }
         if matches!(self.dialog, Some(Dialog::Search { .. })) && self.slow.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
-            let poor = coxswain_core::setup::poor(&self.cfg.search, false).into_iter().find(|p| p.ask);
-            self.slow = (Some(Instant::now()), poor);
+            self.slow = (Some(Instant::now()), coxswain_core::setup::poor(&self.cfg.search, false));
         }
         self.follow_hint();
         self.follow_enter();
@@ -5823,8 +6096,9 @@ impl App {
             let Some(turn) = self.chat.last_mut() else { break };
             match msg {
                 AskMsg::Sources(paths, similar, read, away) => (turn.sources, turn.similar, turn.read, turn.away) = (paths, similar, read, away),
-                AskMsg::Piece(text) => turn.answer.push_str(&text),
+                AskMsg::Piece(text) => turn.piece(&text),
                 AskMsg::Done(done) => {
+                    turn.end();
                     turn.error = done.err();
                     self.ask_rx = None;
                 }
@@ -5868,8 +6142,9 @@ impl App {
         if let Some(Dialog::Edit { e, .. }) = &mut self.dialog {
             e.poll();
         }
-        // The editor is put aside while the jobs below report: a box one opens waits for it.
-        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) { self.dialog.take() } else { None };
+        // The editor, and a preview whose change is being saved, are put aside while the jobs below
+        // report: a box one opens waits for it.
+        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {
@@ -5899,7 +6174,8 @@ impl App {
         #[cfg(feature = "plugins")]
         self.settle_plugins();
         #[cfg(feature = "plugins")]
-        self.poll_plugin_view();
+        #[cfg(feature = "plugins")]
+        self.poll_plugin_open();
         self.poll_work();
         self.poll_remote();
         self.poll_transcribe_plan();
@@ -5910,7 +6186,7 @@ impl App {
         {
             self.waiting.push(d);
         }
-        if self.dialog.is_none() && !self.waiting.is_empty() {
+        if self.dialog.is_none() && !self.waiting.is_empty() && !self.holding() {
             self.dialog = Some(self.waiting.remove(0));
         }
         self.follow_disk();
@@ -6058,7 +6334,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
     let mut ran = false;
     // A file operation still running when asked to quit finishes first: cut short, it
     // would leave half a file behind. A second Quit lets it go (`Action::Quit`).
-    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() {
+    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() || app.saving.is_some() {
         // An error on the status line in plain words, its first line only; the whole of it
         // goes to helper.log.
         if let Some(s) = &app.status {
@@ -6067,7 +6343,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
                 app.status = Some(p);
             }
         }
-        term.draw(|f| ui::draw(f, app))?;
+        app.draw(term)?;
         match app.run.take() {
             Some(Run::Shell { line, typed, dir, wait }) => {
                 suspended(term, || run_shell(&line, typed, &dir, wait))?;
@@ -6111,8 +6387,10 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
             || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
-            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
-        if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy())
+            || app.saving.is_some();
+        // At once while keys typed during a save are still to be done.
+        if event::poll(Duration::from_millis(if !app.held.is_empty() && app.saving.is_none() { 0 } else if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):
             // the key is put back together rather than typed as its letters.
@@ -6199,8 +6477,7 @@ fn languages() {
 /// `--whats-new [all]`: the changelog, from the versions not read yet (or this one), then read.
 fn whats_new(all: bool) {
     use coxswain_core::notices;
-    let mut st = coxswain_core::state::AppState::load();
-    let unread = notices::unread(&st);
+    let unread = notices::unread(&coxswain_core::state::AppState::load());
     let shown = if all {
         notices::changes()
     } else if unread.is_empty() {
@@ -6211,8 +6488,7 @@ fn whats_new(all: bool) {
     for c in shown {
         println!("{}  {}\n  {}\n", c.version, c.date, notices::text(&c));
     }
-    notices::read(&mut st);
-    let _ = st.save();
+    let _ = coxswain_core::state::AppState::edit(notices::read);
 }
 
 /// `--index-service on|off`: register the search helper with the system, or unregister it; the
@@ -6270,15 +6546,22 @@ fn plugin(rest: &[String]) {
         ("install", [path]) => {
             let pkg = Package::read(Path::new(path)).unwrap_or_else(|e| fail(e, 1));
             pkg.load().unwrap_or_else(|e| fail(e, 1));
-            let shown = pkg.shown();
-            let width = shown.iter().map(|(_, k, _)| k.chars().count()).max().unwrap_or(0);
-            for (_, k, v) in &shown {
-                println!("{k:<width$}  {}", isolate(v));
-            }
             let m = &pkg.manifest;
-            let present = install::installed(&m.id);
-            let question = match &present {
-                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old.as_ref().map_or("?".into(), |(o, _)| o.version.clone()), "new" => m.version),
+            let cfg = Config::load().unwrap_or_default();
+            let asked = pkg.asked(&cfg.plugins);
+            let width = asked.fields.iter().map(|f| f.1.chars().count()).max().unwrap_or(0);
+            for (_, k, v, was) in &asked.fields {
+                println!("{k:<width$}  {}", isolate(v));
+                // What the installed version says, where this one says otherwise (#1509).
+                if let Some(old) = was {
+                    println!("{:<width$}  {}", "", t!("plugin.was", "old" => isolate(old)));
+                }
+            }
+            for w in &asked.warnings {
+                println!("! {w}");
+            }
+            let question = match &asked.old {
+                Some(old) => t!("plugin.replace_ask", "id" => isolate(&m.id), "old" => old, "new" => m.version),
                 None => t!("plugin.install_ask"),
             };
             print!("{question} [y/N] ");
@@ -6291,7 +6574,7 @@ fn plugin(rest: &[String]) {
                 println!("{}", t!("plugin.cancelled"));
                 std::process::exit(1);
             }
-            match pkg.install(present.is_some()) {
+            match pkg.install(asked.old.is_some(), Config::path().as_deref()) {
                 Ok(at) => println!("{}", t!("plugin.installed", "path" => at.display())),
                 Err(e) => fail(e, 1),
             }
@@ -6344,7 +6627,7 @@ fn plugin(rest: &[String]) {
             let limits = coxswain_core::plugins::Limits::default();
             let mut failed = 0;
             for f in files {
-                let tried = install::try_file(&pkg.manifest, &plugin, Path::new(f), &limits);
+                let tried = install::try_file(&pkg.manifest, &pkg.folder(&dir), &plugin, Path::new(f), &limits);
                 match &tried.read {
                     Some(k) => println!("\n{f}: {}", t!("plugin.test_read", "kind" => k)),
                     None => println!("\n{f}:"),
@@ -6352,23 +6635,16 @@ fn plugin(rest: &[String]) {
                 for c in &tried.missing {
                     println!("  {}", t!("plugin.test_companion_missing", "name" => c));
                 }
-                match &tried.result {
-                    Ok(p) => {
-                        for l in install::summary(p) {
-                            println!("  {l}");
-                        }
-                        println!("  {}", t!("plugin.test_kept"));
-                    }
-                    Err(coxswain_core::plugins::Error::Contract(broken)) => {
-                        failed += 1;
-                        println!("  {}", t!("plugin.test_broken", "max" => coxswain_core::plugins::content::MAX_PROBLEMS));
-                        for b in broken {
-                            println!("  - {b}");
-                        }
-                    }
-                    Err(e) => {
-                        failed += 1;
-                        println!("  {e}");
+                for l in &tried.shown {
+                    println!("  {}", coxswain_core::plugins::content::plain_error(l));
+                }
+                if tried.failed.is_empty() {
+                    println!("  {}", t!("plugin.test_kept"));
+                } else {
+                    failed += 1;
+                    println!("  {}", t!("plugin.test_broken", "max" => coxswain_core::plugins::content::MAX_PROBLEMS));
+                    for b in &tried.failed {
+                        println!("  - {}", coxswain_core::plugins::content::plain_error(b));
                     }
                 }
                 if tried.read.is_some() {
@@ -6885,6 +7161,8 @@ pub fn main() {
     } else if app.pick.is_none() && coxswain_core::state::AppState::load().guide_due() {
         app.dialog = Some(Dialog::Guide(Box::default()));
     }
+    // Before the first preview: a Parquet preview catches the panics of a damaged file and keeps
+    // them from the hook set before its first read (preview::parquet_rows), so these must be set.
     let mut term = ratatui::init();
     // ratatui's panic hook restores the screen but not the mouse: turn it off first, or the
     // shell gets mouse escapes after a panic.
@@ -6937,6 +7215,16 @@ fn git_sides(panels: &[Panel; 2], paths: &[PathBuf]) -> Vec<usize> {
         .collect()
 }
 
+/// The games preview's state for a Find hit: its game by number when Find looked through the
+/// database game by game, else the game its snippet is in, looked for (`hit:`). The number goes
+/// apart from the snippet, so a snippet that starts with a number is never taken for one.
+fn hit_state(snippet: String, game: Option<u32>) -> String {
+    match game {
+        Some(n) => format!("{n} 0"),
+        None => format!("hit:{snippet}"),
+    }
+}
+
 /// A folder of a test's own, empty: panels on the shared temp folder would measure, and an
 /// index would walk, everything other programs keep there.
 #[cfg(test)]
@@ -6957,6 +7245,14 @@ pub(crate) fn test_index(cfg: &Config) -> Arc<Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1462: a snippet whose text starts with "game:" is a snippet, never a game's number.
+    #[test]
+    fn a_find_hit_snippet_is_never_read_as_a_game_number() {
+        assert_eq!(hit_state("game: Fischer".into(), None), "hit:game: Fischer");
+        assert_eq!(hit_state("game:7".into(), None), "hit:game:7");
+        assert_eq!(hit_state("anything".into(), Some(48210)), "48210 0");
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.
@@ -7007,6 +7303,52 @@ mod tests {
         app.cmdline = "touch made".into();
         app.run_cmdline();
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
+    }
+
+    /// The question whether icons show is asked where it is seen, and counts as seen only once
+    /// it was drawn: not in pick mode, not over a line being typed or a quick search. Its own
+    /// words keep their place there.
+    #[test]
+    fn a_notice_counts_as_seen_only_once_it_was_drawn() {
+        use coxswain_core::state::AppState;
+        let d = crate::test_dir("notice-drawn");
+        let mut app = app(d.clone(), d);
+        app.cfg.glyphs_unset = true;
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        while app.index.status().state != State::Ready && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The tests' home outlives a run: what an earlier one saw is asked again.
+        let _ = AppState::edit(|st| st.notices_dismissed.retain(|d| d != "icons-check"));
+        let seen = || AppState::load().notices_dismissed.contains(&"icons-check".to_string());
+        // A turn of the main loop's `tell` and drawing: the screen's text.
+        let turn = |app: &mut App| {
+            app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+            app.tell();
+            let told = app.status.is_some();
+            assert!(!seen(), "seen before it was drawn");
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 24)).unwrap();
+            app.draw(&mut term).unwrap();
+            let shown = term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains('\u{f15b}');
+            (told, shown)
+        };
+        app.pick = Some(coxswain_core::pick::Request::default());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "pick mode");
+        app.pick = None;
+        app.cmdline = "ls".into();
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "a line being typed");
+        app.cmdline.clear();
+        app.cmd_open = true;
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "the command line open");
+        app.cmd_open = false;
+        app.quick = Some("a".into());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "quick search");
+        app.quick = None;
+        assert_eq!((turn(&mut app), seen()), ((true, true), true), "asked, once");
+        app.status = None;
+        app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+        app.tell();
+        assert_ne!(app.notice.as_deref(), Some("icons-check"));
     }
 
     /// `--save`: Enter asks for the name; a file that is there is chosen only after a yes, and
@@ -7092,6 +7434,64 @@ mod tests {
         let cfg = Config { check_updates: false, ..Config::default() };
         let index = crate::test_index(&cfg);
         App::with_index(cfg, left, right, index).unwrap()
+    }
+
+    /// A tip is a line of the status line: no dialog, and every key typed goes where it always
+    /// goes (one opened by itself took them: `docker ps` silenced it and left `ocker ps`).
+    #[test]
+    fn a_feature_tip_takes_no_key_and_waits_for_whatever_is_under_way() {
+        use ratatui::crossterm::event::{KeyCode as CK, KeyModifiers};
+        let d = crate::test_dir("tip");
+        let mut app = app(d.clone(), d.clone());
+        for line in ["docker ps", "nano x"] {
+            tip_due();
+            app.tip();
+            assert!(app.dialog.is_none());
+            let said = app.status.clone().expect("a tip");
+            assert!(said.contains(&t!("tip.more", "key" => "F12")), "{said}");
+            // In full in the overview, to be silenced or switched off there.
+            app.act(Action::Settings);
+            let Some(Dialog::Settings(s)) = &app.dialog else { panic!() };
+            assert!(settings::rows(&app, s).iter().any(|r| matches!(r, settings::Row::Tip(t) if said.contains(&t.line))));
+            app.dialog = None;
+            app.status = Some(said);
+            for c in line.chars() {
+                app.on_key(KeyEvent::new(CK::Char(c), KeyModifiers::NONE));
+            }
+            assert_eq!((app.cmdline.as_str(), &app.status, app.cfg.tips), (line, &None, true));
+            assert!(app.working(), "a command half typed");
+            app.cmdline.clear();
+        }
+        assert!(coxswain_core::tips::silenced(&coxswain_core::state::AppState::load()).is_empty());
+        assert!(!app.working());
+        app.tip();
+        assert_eq!(app.status, None, "one a day");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Where it cannot be noted as shown it is not shown: it came again every twenty seconds.
+    #[test]
+    fn a_feature_tip_that_cannot_be_stored_is_not_shown() {
+        let d = crate::test_dir("tip-unsaved");
+        let mut app = app(d.clone(), d.clone());
+        let mut st = coxswain_core::state::AppState { guide_seen: true, ..Default::default() };
+        let tip = coxswain_core::tips::next(&app.cfg, &mut st, false, 1_000_000);
+        assert!(tip.is_some());
+        app.say_tip(tip.clone(), Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(app.status, None);
+        app.say_tip(tip, Ok(()));
+        assert!(app.status.is_some());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A first run done, and no tip shown yet.
+    fn tip_due() {
+        coxswain_core::state::AppState::edit(|st| {
+            st.guide_seen = true;
+            st.hints_shown.clear();
+        })
+        .1
+        .unwrap();
     }
 
     /// After a run that made one side like the other, the compare that starts again keeps the
@@ -7182,7 +7582,7 @@ mod tests {
             v.buttons().iter().any(|b| b.2 == id)
         };
         // Opened: still looking after a turn, then the looking stopped by Stop (Esc).
-        app.chess(&p, Some(snippet.clone()));
+        app.chess(&p, Some(hit_state(snippet.clone(), None)));
         app.tick(&mut state);
         assert!(!has(&app, "place"), "the game was found before the UI turned");
         // The session's first view may come a turn later (its calls are off the UI thread).
@@ -7198,7 +7598,7 @@ mod tests {
         assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
-        app.chess(&p, Some(snippet));
+        app.chess(&p, Some(hit_state(snippet, None)));
         let mut turns = 0;
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(120));
         loop {
@@ -7230,7 +7630,7 @@ mod tests {
                 drop(held);
                 stuck
             });
-            app.chess(&pipe, Some(format!("{o}Black{}{c} – White{}", n - 1, n - 1)));
+            app.chess(&pipe, Some(hit_state(format!("{o}Black{}{c} – White{}", n - 1, n - 1), None)));
             let _ = tx.send(());
             assert!(!closer.join().unwrap(), "opening read the file on the UI thread");
             // The reader seeks in what it reads, so a pipe is refused off the UI thread: nothing
@@ -7321,6 +7721,39 @@ mod tests {
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query == "a"), "back at Find");
         app.dialog_key(k(KeyCode::Char('u'), true));
         assert!(matches!(&app.dialog, Some(Dialog::Search { query, .. }) if query.is_empty()));
+        // Ask: the cursor goes on from the sources to the answer's links, and Enter on one asks
+        // with its whole address; Esc is back at the same link.
+        let mut turn = Turn { sources: vec![d.join("a.txt"), d.join("b.txt")], ..Default::default() };
+        turn.piece("See [this](https://b\u{fc}cher.example/a) [1] and [that](https://example.org/b).");
+        turn.end();
+        app.chat = vec![turn];
+        app.dialog = Some(Dialog::Search { query: String::new(), chip: Kind::Ask, here: false, found: Found::default(), cursor: 0, offset: 0, show: Show::Answer });
+        let at = |app: &App| match &app.dialog { Some(Dialog::Search { cursor, .. }) => *cursor, _ => panic!("not in Find") };
+        let mut seen = vec![];
+        for _ in 0..5 {
+            app.dialog_key(k(KeyCode::Down, false));
+            seen.push(at(&app));
+        }
+        assert_eq!(seen, [1, 2, 3, 3, 3]);
+        app.dialog_key(k(KeyCode::Up, false));
+        app.dialog_key(k(KeyCode::Enter, false));
+        let draw = |app: &mut App, h| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..h).map(|y| (0..60).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        // Too low for all of it: Enter opens nothing yet.
+        draw(&mut app, 6);
+        app.dialog_key(k(KeyCode::Enter, false));
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: false, .. })), "asked, not opened");
+        let screen = draw(&mut app, 24);
+        assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
+        assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
+        app.dialog_key(k(KeyCode::Esc, false));
+        assert_eq!(at(&app), 2);
+        assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));
+        app.chat.clear();
         app.dialog = None;
         // `?` is one letter, also outside ASCII.
         app.submit(Prompt::Mark(true), "?.txt".into());
@@ -7427,6 +7860,42 @@ mod tests {
         assert_eq!(app.status, Some(t!("undo.done", "what" => t!("undo.what.move", "what" => "\"one.txt\"", "dir" => "b"))));
         app.undo_last();
         assert_eq!(app.status, Some(t!("undo.nothing")));
+        // A replace refused for a reason that can pass (a second name) says so and is still there
+        // to undo; with that gone, the next Ctrl+Z does it.
+        use coxswain_core::replace;
+        let (one, stop) = (a.join("one.txt"), std::sync::atomic::AtomicBool::new(false));
+        let q = replace::Query { find: "1".into(), with: "2".into(), case: true, ..Default::default() };
+        let plan = replace::plan(std::slice::from_ref(&one), &q, &stop, &Default::default()).unwrap();
+        app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        std::fs::hard_link(&one, b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        let label = t!("undo.what.replace", "what" => "\"one.txt\"");
+        assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => &label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "2");
+        std::fs::remove_file(b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(app.status, Some(t!("undo.done", "what" => &label)));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "1");
+        // Refused twice, it lets the one before it by: the status line names that one, which the
+        // next Ctrl+Z undoes.
+        let two = a.join("two.txt");
+        std::fs::write(&two, "1").unwrap();
+        for f in [&two, &one] {
+            let plan = replace::plan(std::slice::from_ref(f), &q, &stop, &Default::default()).unwrap();
+            app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        }
+        std::fs::remove_file(&one).unwrap();
+        for next in ["one.txt", "two.txt"] {
+            app.undo_last();
+            wait(&mut app);
+            let label = t!("undo.what.replace", "what" => format!("\"{next}\""));
+            assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        }
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(std::fs::read_to_string(&two).unwrap(), "1");
         let _ = std::fs::remove_dir_all(d);
     }
 

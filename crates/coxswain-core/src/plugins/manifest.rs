@@ -11,9 +11,11 @@
 //! name = "Foo reader"
 //! publisher = "Example Ltd"
 //! version = "1.2.0"
-//! contract = "0.1"        # the major.minor of wit/plugin.wit it was built against
+//! contract = "0.2"        # the major.minor of wit/preview.wit it was built against
 //! kind = "wasm"           # or "program"
 //! entry = "foo.wasm"      # the file in the package that runs
+//! kinds = ["web", "blocks"] # the views it gives; left out: ["blocks"]
+//! edits = false           # whether it may propose changes to files
 //! systems = ["linux"]     # left out: every system
 //! arch = ["x86_64"]       # programs only, and required for them
 //! permissions = ["cache"] # a private cache store
@@ -31,8 +33,8 @@ use std::fmt;
 
 /// A manifest larger than this is refused before it is parsed.
 pub const MAX_BYTES: usize = 64 * 1024;
-/// The contract this Coxswain speaks: `wit/plugin.wit`'s `major.minor`.
-pub const CONTRACT: (u32, u32) = (0, 1);
+/// The contract this Coxswain speaks: `wit/preview.wit`'s `major.minor`.
+pub const CONTRACT: (u32, u32) = (0, 2);
 
 /// The systems a plugin may name, as Rust's `std::env::consts::OS` spells them.
 pub const SYSTEMS: &[&str] = &[
@@ -106,6 +108,19 @@ pub struct Manifest {
     /// of file again in every store (`readers.plugin.<id>`); a new version that reads the same
     /// leaves it, so nothing is read again.
     pub content: u32,
+    /// The kinds of view it gives (`preview::Kind`), in the order written: never empty. A plugin
+    /// with `web` alone is for the desktop app only; one with `web` has a `web/` folder.
+    pub kinds: Vec<crate::preview::Kind>,
+    /// Whether it may propose changes to files (`preview.wit`'s `propose`); a proposal from one
+    /// that says no is refused.
+    pub edits: bool,
+}
+
+impl Manifest {
+    /// Whether it gives no view the terminal app draws: "desktop app only".
+    pub fn desktop_only(&self) -> bool {
+        !self.kinds.contains(&crate::preview::Kind::Blocks)
+    }
 }
 
 /// One file type a plugin reads. A file matches when its extension is one of `extensions` (or
@@ -120,6 +135,18 @@ pub struct Read {
     /// The companions' extensions, lower case, without the dot (written `*.ext`): the file's own
     /// name with that extension, in the same folder.
     pub companions: Vec<String>,
+}
+
+impl Read {
+    /// Whether one file could be taken by both: their first bytes do not rule it out.
+    pub(super) fn may_share(&self, other: &Read) -> bool {
+        let clash = |a: &Magic, b: &Magic| {
+            let at = |m: &Magic, i: u64| i.checked_sub(u64::from(m.offset)).and_then(|i| m.bytes.get(i as usize).copied());
+            let from = u64::from(a.offset);
+            (from..from + a.bytes.len() as u64).any(|i| at(b, i).is_some_and(|y| at(a, i) != Some(y)))
+        };
+        self.magic.is_empty() || other.magic.is_empty() || self.magic.iter().any(|a| other.magic.iter().any(|b| !clash(a, b)))
+    }
 }
 
 /// Bytes the file has at an offset.
@@ -214,6 +241,9 @@ struct RawPlugin {
     permissions: Vec<Permission>,
     #[serde(default = "first_content")]
     content: u32,
+    kinds: Option<Vec<String>>,
+    #[serde(default)]
+    edits: bool,
 }
 
 fn first_content() -> u32 {
@@ -402,7 +432,7 @@ fn contract(field: &str, s: &str) -> Result<(u32, u32), Refusal> {
     let mut it = s.split('.');
     let num = |p: Option<&str>| p.filter(|p| number(p)).and_then(|p| p.parse::<u32>().ok());
     let (Some(major), Some(minor), None) = (num(it.next()), num(it.next()), it.next()) else {
-        return refuse(field, Why::Form("two numbers, as 0.1"));
+        return refuse(field, Why::Form("two numbers, as 0.2"));
     };
     let speaks = if CONTRACT.0 == 0 {
         (major, minor) == CONTRACT
@@ -505,6 +535,23 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
             return refuse(format!("plugin.permissions[{i}]"), Why::Duplicate);
         }
     }
+
+    let kinds = match &p.kinds {
+        None => vec![crate::preview::Kind::Blocks],
+        Some(k) if k.is_empty() => return refuse("plugin.kinds", Why::Empty),
+        Some(k) => {
+            unique("plugin.kinds", k.iter().map(String::as_str))?;
+            let mut kinds = Vec::with_capacity(k.len());
+            for (i, s) in k.iter().enumerate() {
+                kinds.push(match s.as_str() {
+                    "blocks" => crate::preview::Kind::Blocks,
+                    "web" => crate::preview::Kind::Web,
+                    _ => return refuse(format!("plugin.kinds[{i}]"), Why::Form("\"blocks\" or \"web\"")),
+                });
+            }
+            kinds
+        }
+    };
 
     if raw.reads.is_empty() {
         return refuse("reads", Why::Empty);
@@ -614,6 +661,8 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, Refusal> {
         permissions: p.permissions,
         reads,
         content: p.content,
+        kinds,
+        edits: p.edits,
     })
 }
 
@@ -659,7 +708,7 @@ id = "foo-reader"
 name = "Foo reader"
 publisher = "Example Ltd"
 version = "1.2.0"
-contract = "0.1"
+contract = "0.2"
 kind = "wasm"
 entry = "foo.wasm"
 permissions = ["cache"]
@@ -687,6 +736,21 @@ magic = [{ offset = 128, bytes = "42415221" }]
     }
 
     #[test]
+    fn kinds_are_blocks_unless_given_and_edits_are_off_unless_said() {
+        use crate::preview::Kind as V;
+        let m = parse(WASM.as_bytes()).unwrap();
+        assert_eq!((m.kinds.clone(), m.edits, m.desktop_only()), (vec![V::Blocks], false, false));
+        let with = |extra: &str| parse(WASM.replace("kind = \"wasm\"", &format!("kind = \"wasm\"\n{extra}")).as_bytes());
+        let web = with("kinds = [\"web\"]\nedits = true").unwrap();
+        assert_eq!((web.kinds.clone(), web.edits, web.desktop_only()), (vec![V::Web], true, true));
+        assert_eq!(with("kinds = [\"web\", \"blocks\"]").unwrap().kinds, vec![V::Web, V::Blocks]);
+        assert_eq!(with("kinds = []").unwrap_err().field, "plugin.kinds");
+        assert_eq!(with("kinds = [\"blocks\", \"blocks\"]").unwrap_err().field, "plugin.kinds[1]");
+        assert_eq!(with("kinds = [\"terminal\"]").unwrap_err().field, "plugin.kinds[0]");
+        assert!(with("edits = \"yes\"").is_err());
+    }
+
+    #[test]
     fn a_read_matches_by_extension_and_magic() {
         let m = parse(WASM.as_bytes()).unwrap();
         let (foo, bar) = (&m.reads[0], &m.reads[1]);
@@ -707,7 +771,7 @@ id = "j-reader"
 name = "J reader"
 publisher = "Someone"
 version = "0.0.1"
-contract = "0.1"
+contract = "0.2"
 kind = "program"
 entry = "j-reader.exe"
 systems = ["windows", "linux"]
@@ -724,7 +788,7 @@ extensions = ["j"]
         let m = parse(WASM.as_bytes()).unwrap();
         assert_eq!(
             (m.id.as_str(), m.kind, m.contract),
-            ("foo-reader", Kind::Wasm, (0, 1))
+            ("foo-reader", Kind::Wasm, (0, 2))
         );
         assert_eq!(m.systems, None);
         assert!(m.arch.is_empty());
@@ -953,22 +1017,22 @@ extensions = ["j"]
                 Why::Form(VERSION),
             ),
             (
-                changed(WASM, "contract = \"0.1\"", "contract = \"0.2\""),
+                changed(WASM, "contract = \"0.2\"", "contract = \"0.1\""),
                 "plugin.contract",
                 Why::Contract,
             ),
             (
-                changed(WASM, "contract = \"0.1\"", "contract = \"1.0\""),
+                changed(WASM, "contract = \"0.2\"", "contract = \"1.0\""),
                 "plugin.contract",
                 Why::Contract,
             ),
             (
-                changed(WASM, "contract = \"0.1\"", "contract = \"0.1.0\""),
+                changed(WASM, "contract = \"0.2\"", "contract = \"0.1.0\""),
                 "plugin.contract",
                 Why::Form("two numbers"),
             ),
             (
-                changed(WASM, "contract = \"0.1\"", "contract = \"00.01\""),
+                changed(WASM, "contract = \"0.2\"", "contract = \"00.01\""),
                 "plugin.contract",
                 Why::Form("two numbers"),
             ),
@@ -1301,9 +1365,9 @@ extensions = ["j"]
 
     #[test]
     fn the_contract_constant_is_the_wit_packages_version() {
-        let wit = include_str!("../../wit/plugin.wit");
+        let wit = include_str!("../../wit/preview.wit");
         assert!(wit.contains(&format!(
-            "package coxswain:plugin@{}.{}.",
+            "package coxswain:preview@{}.{}.",
             CONTRACT.0, CONTRACT.1
         )));
     }

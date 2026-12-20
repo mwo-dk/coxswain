@@ -752,21 +752,28 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
 /// archive it is added; from one archive to another it goes through a folder of its own. Out
 /// of a history it is the file or folder as it was at that commit.
 pub fn copy_locked(src: &Path, dst: &Path, password: Option<&str>) -> io::Result<PathBuf> {
-    copy_out_or_in(src, dst, password, false)
+    copy_locked_noting(src, dst, password, &mut None)
 }
 
-/// `copy_locked`; `whole`: out of an archive everything comes, or nothing (for a move).
+/// `copy_locked`; `made`: what it made on the disk, also when it failed or was stopped, for
+/// undo. Nothing for what went into an archive or was merged into a folder that was there.
+pub(crate) fn copy_locked_noting(src: &Path, dst: &Path, password: Option<&str>, made: &mut Option<PathBuf>) -> io::Result<PathBuf> {
+    copy_out_or_in(src, dst, password, false, made)
+}
+
+/// `copy_locked_noting`; `whole`: out of an archive everything comes, or nothing (for a move).
 fn copy_out_or_in(
     src: &Path,
     dst: &Path,
     password: Option<&str>,
     whole: bool,
+    made: &mut Option<PathBuf>,
 ) -> io::Result<PathBuf> {
     writable(dst)?;
     if !src.exists()
         && let Some(at) = crate::history::split(src)
     {
-        return crate::history::copy_out(&at, dst);
+        return crate::history::copy_out(&at, dst).inspect(|to| *made = Some(to.clone()));
     }
     if let Some((archive, inner)) = into_archive(dst) {
         if crate::archive::read_only(&archive) {
@@ -815,7 +822,7 @@ fn copy_out_or_in(
         return Ok(to);
     }
     if let Some((archive, inner)) = out_of_archive(src) {
-        return crate::archive::copy_out(&archive, &inner, dst, password, whole);
+        return crate::archive::copy_out_noting(&archive, &inner, dst, password, whole, made);
     }
     let to = target(src, dst);
     if src.is_dir() && inside(&to, src) {
@@ -824,7 +831,7 @@ fn copy_out_or_in(
             crate::t!("err.copy_into_itself"),
         ));
     }
-    copy_tree(src, &to)?;
+    copy_tree(src, &to, made)?;
     Ok(to)
 }
 
@@ -841,17 +848,41 @@ fn inside(to: &Path, dir: &Path) -> bool {
 /// `src` to `to`. A folder that is not there yet is made under a passing name beside it and
 /// gets its name when complete, so a copy that fails half way leaves nothing and can be tried
 /// again; one that is there is merged into, file by file. Stopped (`stop`), the folder gets its
-/// name with what was copied so far: the file it was on is removed, the rest stays.
-fn copy_tree(src: &Path, to: &Path) -> io::Result<()> {
-    if !fs::symlink_metadata(src)?.is_dir() || fs::symlink_metadata(to).is_ok() {
-        return copy_entry(src, to);
+/// name with what was copied so far: the file it was on is removed, the rest stays. `made`: `to`
+/// when this made it, not merged into it.
+fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()> {
+    let folder = fs::symlink_metadata(src)?.is_dir();
+    if !folder || fs::symlink_metadata(to).is_ok() {
+        copy_entry(src, to)?;
+        // A file or a link is only ever made new.
+        *made = (!folder).then(|| to.to_path_buf());
+        return Ok(());
     }
+    let tmp = passing_dir(to)?;
+    let r = (|| {
+        for de in fs::read_dir(src)? {
+            let de = de?;
+            copy_entry(&de.path(), &tmp.join(de.file_name()))?;
+        }
+        put(&tmp, to)
+    })();
+    if r.is_ok() || (crate::stop::asked() && put(&tmp, to).is_ok()) {
+        *made = Some(to.to_path_buf());
+    } else {
+        let _ = fs::remove_dir_all(&tmp);
+    }
+    r
+}
+
+/// A new, empty folder under a passing name beside `to`, for what is written before it gets its
+/// name: made here, never one that is there (nor a link to one), since the destination may be
+/// shared.
+pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
     crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
-    // Made here, never one that is there (nor a link to one): the destination may be shared.
     let mut tries = 0;
-    let tmp = loop {
+    loop {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
@@ -861,32 +892,15 @@ fn copy_tree(src: &Path, to: &Path) -> io::Result<()> {
             crate::spill::run(),
             N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        #[cfg(test)]
+        if let Some(plant) = PASSING.take() {
+            plant(&tmp);
+        }
         match fs::create_dir(&tmp) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            r => break r.map(|()| tmp)?,
-        }
-    };
-    let r = (|| {
-        for de in fs::read_dir(src)? {
-            let de = de?;
-            copy_entry(&de.path(), &tmp.join(de.file_name()))?;
-        }
-        // Never onto one that came meanwhile: rename would take an empty folder's place.
-        if fs::symlink_metadata(to).is_ok() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                crate::t!("err.exists", "path" => to.display()),
-            ));
-        }
-        fs::rename(&tmp, to)
-    })();
-    if r.is_err() {
-        // Never onto one that came meanwhile, as above.
-        if !(crate::stop::asked() && fs::symlink_metadata(to).is_err() && fs::rename(&tmp, to).is_ok()) {
-            let _ = fs::remove_dir_all(&tmp);
+            r => return r.map(|()| tmp),
         }
     }
-    r
 }
 
 fn copy_entry(src: &Path, to: &Path) -> io::Result<()> {
@@ -1022,6 +1036,15 @@ thread_local! {
     /// A test's full disk: copy number `n` (counted by `COPIES`, from 1) fails when bit `n` is set.
     pub(crate) static FULL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     pub(crate) static COPIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// A test's other program: `put`'s passing name cannot be removed, and a file comes at the
+    /// target right before the rename.
+    static CAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's other program: called with the name a rename is about to give, after every look
+    /// at it.
+    pub(crate) static MEANWHILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's other user, called once with the first passing name a folder's copy picked,
+    /// before it is made.
+    pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
@@ -1152,11 +1175,13 @@ fn short(to: &Path) -> String {
 }
 
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
-/// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
-/// rename, which can replace only an empty folder.
-// shortcut: where no hard link is made (FAT, Android's storage, some network disks, and on
-// Windows) a file is looked at, then renamed, and a `to` made in that instant is replaced.
+/// link, which fails when anything is at `to`, then its passing name taken away; a folder, and a
+/// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332). On
+/// Windows a rename refused because a scanner or an indexer holds what was just written is tried
+/// again for a second.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
@@ -1166,7 +1191,11 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
             // When `to` cannot go, or is another file by now, both stay.
             Ok(()) => {
                 use std::os::unix::fs::MetadataExt;
-                if fs::remove_file(tmp).is_ok() {
+                #[cfg(test)]
+                let stuck = CAME.get();
+                #[cfg(not(test))]
+                let stuck = false;
+                if !stuck && fs::remove_file(tmp).is_ok() {
                     return Ok(());
                 }
                 let id = |p: &Path| fs::symlink_metadata(p).map(|m| (m.dev(), m.ino())).ok();
@@ -1178,10 +1207,83 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
             Err(_) => {}
         }
     }
-    if fs::symlink_metadata(to).is_ok() {
-        return Err(exists(to));
+    #[cfg(test)]
+    if CAME.get() {
+        fs::write(to, "theirs")?;
     }
-    fs::rename(tmp, to)
+    #[cfg(unix)]
+    {
+        rename_new(tmp, to)
+    }
+    #[cfg(not(unix))]
+    {
+        // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION: what an open file in it gives.
+        let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
+        while_held(held, std::time::Duration::from_millis(100), || rename_new(tmp, to))
+    }
+}
+
+/// `from` renamed to `to`, a name that is free: never over what another program made there since
+/// it was looked at (#1526), which is refused as `exists`. In one call where the system and the
+/// disk can; where they cannot, looked at once more right before (`pinned::dir::rename_new`). `to`
+/// in another case of `from`'s own name is refused too, but on Windows.
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    meanwhile(to);
+    #[cfg(unix)]
+    let r = {
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        use std::os::unix::ffi::OsStrExt;
+        crate::pinned::dir::rename_new(libc::AT_FDCWD, &c(from)?, libc::AT_FDCWD, &c(to)?)
+    };
+    #[cfg(windows)]
+    let r = {
+        let (a, b) = (wide_path(from)?, wide_path(to)?);
+        // No flags: nothing is replaced, and nothing copied to another disk.
+        // SAFETY: two NUL-terminated paths.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(a.as_ptr(), b.as_ptr(), 0) } != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    };
+    r.map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })
+}
+
+/// `p` for a Windows call, NUL-terminated; one near the system's 260 characters as `\\?\…`, which
+/// has no such limit, as the standard library gives its own calls.
+#[cfg(windows)]
+fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let p = std::path::absolute(p)?;
+    let mut w: Vec<u16> = p.as_os_str().encode_wide().collect();
+    if w.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let is = |s: &str| w.iter().copied().take(s.len()).eq(s.encode_utf16());
+    if w.len() >= 248 && !is(r"\\?\") && !is(r"\\.\") {
+        // A share's `\\server\…` is `\\?\UNC\server\…`.
+        let (prefix, cut) = if is(r"\\") { (r"\\?\UNC\", 2) } else { (r"\\?\", 0) };
+        w.splice(..cut, prefix.encode_utf16());
+    }
+    w.push(0);
+    Ok(w)
+}
+
+/// Where a test's other program acts (`MEANWHILE`).
+#[cfg(test)]
+fn meanwhile(to: &Path) {
+    if let Some(f) = MEANWHILE.get() {
+        f(to);
+    }
+}
+
+/// `f`, tried up to ten times, `pause` between them, while its error is one `held` takes.
+#[cfg(any(test, not(unix)))]
+fn while_held(held: impl Fn(&io::Error) -> bool, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 1..10 {
+        match f() {
+            Err(e) if held(&e) => std::thread::sleep(pause),
+            r => return r,
+        }
+    }
+    f()
 }
 
 /// `f` on the disk. A Mac's full sync, which some shares and USB disks refuse, falls back to a
@@ -1660,7 +1762,7 @@ pub(crate) fn rename_locked_logged(
         }
         (Some((a, from)), _) => {
             // Taken out of the archive only when all of it came out.
-            let to = copy_out_or_in(src, dst, password, true)?;
+            let to = copy_out_or_in(src, dst, password, true, &mut None)?;
             sync_tree(&to);
             // Once out whole it is taken out of the archive, Stop or not: never in two places.
             crate::stop::during(&Default::default(), || {
@@ -1670,7 +1772,7 @@ pub(crate) fn rename_locked_logged(
         }
         (None, Some(_)) => {
             packable(src)?;
-            let to = copy_out_or_in(src, dst, password, true)?;
+            let to = copy_out_or_in(src, dst, password, true, &mut None)?;
             delete(src)?;
             Ok(to)
         }
@@ -1705,14 +1807,15 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
             crate::t!("err.exists", "path" => to.display()),
         ));
     }
+    // On unix the file itself goes by a plain rename, as `rename_new` refuses it: to a new case of
+    // its name, or onto another name of it (a hard link: nothing happens). Windows takes a new
+    // case from `rename_new` too, and there `same_file` follows links: a link moved onto the file
+    // it leads to would replace that.
+    let go = || if cfg!(unix) && same_file(src, &to) { fs::rename(src, &to) } else { rename_new(src, &to) };
     #[cfg(test)]
-    let moved = if ACROSS.get() {
-        Err(io::ErrorKind::CrossesDevices.into())
-    } else {
-        fs::rename(src, &to)
-    };
+    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { go() };
     #[cfg(not(test))]
-    let moved = fs::rename(src, &to);
+    let moved = go();
     match moved {
         // Another disk: file by file. Other failures are failures.
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
@@ -1752,9 +1855,9 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
 /// `left`: set when some of it stayed at `to` (it could not all come back).
 pub(crate) fn bin_move(src: &Path, to: &Path, left: &mut bool) -> io::Result<()> {
     #[cfg(test)]
-    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { fs::rename(src, to) };
+    let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { rename_new(src, to) };
     #[cfg(not(test))]
-    let moved = fs::rename(src, to);
+    let moved = rename_new(src, to);
     match moved {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {}
         r => return r,
@@ -2112,18 +2215,38 @@ pub fn close_on_way(paths: &[PathBuf]) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
     }
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    for o in &open {
-        close_held(o)?;
-    }
+    close_all(&open)?;
     #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
     let _ = open;
     Ok(())
 }
 
-/// `o`'s folder reached from its top through held folders (`O_NOFOLLOW`, same device), then
-/// `go-w` on it while it is the folder looked at (device, inode) and this user's.
+/// Each of `open` closed (`close_held`), or none: when one cannot be, those closed before it get
+/// their modes back, and one that cannot get it back is named in the error.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn close_held(o: &OpenFolder) -> io::Result<()> {
+fn close_all(open: &[OpenFolder]) -> io::Result<()> {
+    let mut closed: Vec<(&OpenFolder, fs::File, fs::Permissions)> = vec![];
+    for o in open {
+        match close_held(o) {
+            Ok((held, was)) => closed.push((o, held, was)),
+            Err(mut e) => {
+                for (o, held, was) in closed.iter().rev() {
+                    if let Err(left) = set_held(held, was.clone()) {
+                        e = io::Error::new(e.kind(), format!("{e}; {}: {left}", o.folder.display()));
+                    }
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `o`'s folder reached from its top through held folders (`O_NOFOLLOW`, same device), then
+/// `go-w` on it while it is the folder looked at (device, inode) and this user's. The folder,
+/// held, and its mode before.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn close_held(o: &OpenFolder) -> io::Result<(fs::File, fs::Permissions)> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -2165,29 +2288,38 @@ fn close_held(o: &OpenFolder) -> io::Result<()> {
     if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    let closed = fs::Permissions::from_mode(m.mode() & 0o7777 & !0o022);
+    let mode = m.mode() & 0o7777;
+    set_held(&held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&at, e))?;
+    Ok((held, fs::Permissions::from_mode(mode)))
+}
+
+/// The mode of the folder `held` set, through its handle.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn set_held(held: &fs::File, to: fs::Permissions) -> io::Result<()> {
     // `fchmod` takes no `O_PATH` handle: the folder held, through its handle's name in a real
     // /proc, which leads to it and nowhere else. Without one (or refused there), a folder this
     // user may read is opened from its handle and changed through that, as before.
     #[cfg(target_os = "linux")]
-    let held = {
-        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), closed.clone()).is_ok() {
+    let held = &{
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::unix::fs::MetadataExt;
+        if crate::attrs::real_proc() && fs::set_permissions(format!("/proc/self/fd/{}", held.as_raw_fd()), to.clone()).is_ok() {
             return Ok(());
         }
         // SAFETY: a held folder and a valid C string.
-        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), flags | libc::O_RDONLY) };
+        let fd = unsafe { libc::openat(held.as_raw_fd(), c".".as_ptr(), libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_RDONLY) };
         if fd < 0 {
-            return Err(named(&at, io::Error::last_os_error()));
+            return Err(io::Error::last_os_error());
         }
         // SAFETY: a descriptor just opened, owned here alone.
         let read = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        let r = read.metadata()?;
+        let (r, m) = (read.metadata()?, held.metadata()?);
         if (r.dev(), r.ino()) != (m.dev(), m.ino()) {
-            return Err(refused());
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
         read
     };
-    held.set_permissions(closed).map_err(|e| named(&at, e))
+    held.set_permissions(to)
 }
 
 /// Where `path` really is: its folder with every link in it resolved, so a pane's folder that
@@ -3996,6 +4128,32 @@ mod tests {
         assert_eq!((why, fix), (said, None));
     }
 
+    /// When a later folder cannot be closed (swapped since it was looked at), the ones closed
+    /// before it are open again as they were, so a refused F8 changes nothing (#1334).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn folders_closed_before_one_that_cannot_be_are_open_again() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("close-all");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        let folder = |name: &str, mode: u32| {
+            let folder = top.join(name);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            let m = std::fs::metadata(&folder).unwrap();
+            super::OpenFolder { folder, owner: m.uid(), gid: m.gid(), closable: true, top: top.clone(), dev: m.dev(), ino: m.ino() }
+        };
+        let mode = |o: &super::OpenFolder| std::fs::metadata(&o.folder).unwrap().mode() & 0o7777;
+        let mut open = vec![folder("a", 0o1777), folder("b", 0o775), folder("c", 0o777)];
+        // Another folder by now.
+        open[2].ino += 1;
+        assert_eq!(super::close_all(&open).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(open.iter().map(mode).collect::<Vec<_>>(), [0o1777, 0o775, 0o777]);
+        open[2].ino -= 1;
+        super::close_all(&open).unwrap();
+        assert_eq!(open.iter().map(mode).collect::<Vec<_>>(), [0o1755, 0o755, 0o755]);
+    }
+
     /// A put of many items off the home bin's disk reads the mount table once for the whole
     /// operation, not three times for each item (#1161): counted, with a test's mount table.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
@@ -4666,6 +4824,175 @@ mod tests {
         assert!(!kept.exists());
         delete(&d.join("moved")).unwrap();
         assert!(!d.join("moved").exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A rename refused while a scanner holds what was written goes through once it lets go; one
+    /// refused for another reason, or held for good, gives its own error.
+    #[test]
+    fn a_rename_held_for_a_moment_is_tried_again() {
+        let tried = |free_at: usize, kind: io::ErrorKind| {
+            let mut n = 0;
+            let held = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+            let r = super::while_held(held, std::time::Duration::ZERO, || {
+                n += 1;
+                if n < free_at { Err(kind.into()) } else { Ok(()) }
+            });
+            (n, r.map_err(|e| e.kind()))
+        };
+        assert_eq!(tried(1, io::ErrorKind::PermissionDenied), (1, Ok(())));
+        assert_eq!(tried(4, io::ErrorKind::PermissionDenied), (4, Ok(())));
+        assert_eq!(tried(99, io::ErrorKind::PermissionDenied), (10, Err(io::ErrorKind::PermissionDenied)));
+        assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
+    }
+
+    /// F6: what another program makes at the new name after the look at it is never replaced
+    /// (#1526), whatever is moved (a file, a folder, a link as a link) and whatever came; the
+    /// move is refused as `exists` and what was to move stays. Nothing there: it goes in.
+    #[test]
+    fn a_move_never_replaces_what_came_meanwhile() {
+        let d = Scratch::named("move-meanwhile");
+        mkdir(&d.join("sub")).unwrap();
+        mkdir(&d.join("other")).unwrap();
+        fs::write(d.join("a.txt"), "ours").unwrap();
+        fs::write(d.join("sub/in"), "ours").unwrap();
+        let refused = |from: &str, to: &str, came: fn(&Path)| {
+            super::MEANWHILE.set(Some(came));
+            let r = rename(&d.join(from), &d.join(to));
+            super::MEANWHILE.set(None);
+            let to = if d.join(to).is_dir() && to == "other" { d.join(to).join(from) } else { d.join(to) };
+            assert_eq!(r.unwrap_err().to_string(), super::exists(&to).to_string(), "{from}");
+        };
+        refused("a.txt", "b.txt", |to| fs::write(to, "theirs").unwrap());
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(d.join("b.txt")).unwrap(), "theirs");
+        // Into another folder.
+        refused("a.txt", "other", |to| fs::write(to, "theirs").unwrap());
+        assert_eq!(fs::read_to_string(d.join("other/a.txt")).unwrap(), "theirs");
+        // A folder, where an empty one came: a rename would take its place.
+        refused("sub", "new", |to| mkdir(to).unwrap());
+        assert!(d.join("sub/in").exists() && !d.join("new/in").exists());
+        #[cfg(unix)]
+        {
+            // A link where a link to nothing came: both stay as they are.
+            std::os::unix::fs::symlink("a.txt", d.join("link")).unwrap();
+            refused("link", "link2", |to| std::os::unix::fs::symlink("nowhere", to).unwrap());
+            assert_eq!(fs::read_link(d.join("link2")).unwrap(), Path::new("nowhere"));
+            rename(&d.join("link"), &d.join("link3")).unwrap();
+            assert_eq!(fs::read_link(d.join("link3")).unwrap(), Path::new("a.txt"));
+        }
+        rename(&d.join("a.txt"), &d.join("c.txt")).unwrap();
+        rename(&d.join("sub"), &d.join("sub2")).unwrap();
+        assert!(!d.join("a.txt").exists() && d.join("c.txt").exists() && d.join("sub2/in").exists());
+    }
+
+    /// Linux, macOS and FreeBSD 15.1 do have a rename that replaces nothing, and it is the one
+    /// called: were it not, the look before a rename would hide that from every other test.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    #[test]
+    fn the_systems_no_replace_is_used() {
+        use std::os::unix::ffi::OsStrExt;
+        #[cfg(target_os = "freebsd")]
+        {
+            let out = std::process::Command::new("uname").arg("-K").output().unwrap().stdout;
+            // As `no_replace` asks.
+            if !matches!(String::from_utf8(out).unwrap().trim().parse::<u32>().unwrap(), 1_501_000..1_600_000 | 1_600_013..) {
+                return;
+            }
+        }
+        let d = Scratch::named("move-flag");
+        fs::write(d.join("a"), "").unwrap();
+        fs::write(d.join("b"), "").unwrap();
+        let c = |n: &str| std::ffi::CString::new(d.join(n).as_os_str().as_bytes()).unwrap();
+        let go = |to: &str| crate::pinned::dir::no_replace(libc::AT_FDCWD, &c("a"), libc::AT_FDCWD, &c(to));
+        assert_eq!(go("b"), Some(-1));
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EEXIST));
+        assert_eq!(go("c"), Some(0));
+    }
+
+    /// A system or a disk without a rename that replaces nothing (#1526): the move goes through
+    /// all the same, and refuses what is there when it looks, right before the rename.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_without_the_systems_no_replace_looks_first() {
+        let d = Scratch::named("move-no-flag");
+        crate::pinned::dir::NO_FLAG.set(true);
+        fs::write(d.join("a.txt"), "ours").unwrap();
+        rename(&d.join("a.txt"), &d.join("b.txt")).unwrap();
+        super::MEANWHILE.set(Some(|to| fs::write(to, "theirs").unwrap()));
+        let r = rename(&d.join("b.txt"), &d.join("c.txt"));
+        super::MEANWHILE.set(None);
+        crate::pinned::dir::NO_FLAG.set(false);
+        assert_eq!(r.unwrap_err().to_string(), super::exists(&d.join("c.txt")).to_string());
+        assert_eq!(fs::read_to_string(d.join("b.txt")).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(d.join("c.txt")).unwrap(), "theirs");
+    }
+
+    /// A path past Windows' 260 characters is renamed and copied as any other.
+    #[test]
+    fn a_long_path_is_moved_and_never_replaced() {
+        let d = Scratch::named("move-long");
+        let deep = d.join("x".repeat(120)).join("y".repeat(120));
+        mkdir(&deep).unwrap();
+        fs::write(d.join("a"), "a").unwrap();
+        let (to, next) = (deep.join("a"), deep.join("b"));
+        rename(&d.join("a"), &to).unwrap();
+        copy(&to, &next).unwrap();
+        assert_eq!(super::rename_new(&to, &next).unwrap_err().to_string(), super::exists(&next).to_string());
+        rename(&to, &d.join("a")).unwrap();
+        assert!(d.join("a").exists() && next.exists() && !to.exists());
+    }
+
+    /// What is the same file is no file in the way: a new case of the name is given where case
+    /// does not count, and a move onto another name of the file (a hard link) is no error and
+    /// loses neither, as before.
+    #[test]
+    fn a_move_onto_the_file_itself_is_not_refused() {
+        let d = Scratch::named("move-same");
+        fs::write(d.join("Notes"), "n").unwrap();
+        mkdir(&d.join("Sub")).unwrap();
+        for (from, to) in [("Notes", "notes"), ("Sub", "sub")] {
+            rename(&d.join(from), &d.join(to)).unwrap();
+            let names: Vec<_> = fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert!(names.iter().any(|n| n == to) && names.iter().all(|n| n != from), "{names:?}");
+        }
+        #[cfg(unix)]
+        {
+            fs::hard_link(d.join("notes"), d.join("twin")).unwrap();
+            rename(&d.join("notes"), &d.join("twin")).unwrap();
+            assert_eq!(fs::read_to_string(d.join("twin")).unwrap(), "n");
+        }
+        // Where links may be made (Developer Mode): a link onto the file it leads to is refused.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file(d.join("notes"), d.join("link")).is_ok() {
+            assert_eq!(rename(&d.join("link"), &d.join("notes")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(rename(&d.join("notes"), &d.join("link")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(d.join("notes")).unwrap(), "n");
+        }
+    }
+
+    /// A file another program makes at the target right before `put`'s rename is never replaced
+    /// (#1332): the put is refused as taken, and the copy stays under its passing name. A folder
+    /// made there meanwhile stays too, and one put where nothing is goes in.
+    #[test]
+    fn put_never_replaces_a_file_made_meanwhile() {
+        let d = tmp("put-meanwhile");
+        let (tmp, to) = (d.join(".a.txt.tmp"), d.join("a.txt"));
+        fs::write(&tmp, "ours").unwrap();
+        super::CAME.set(true);
+        let r = super::put(&tmp, &to);
+        super::CAME.set(false);
+        assert_eq!(fs::read_to_string(&to).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(&tmp).unwrap(), "ours");
+        assert_eq!(r.unwrap_err().to_string(), super::exists(&to).to_string());
+        assert_eq!(super::put(&tmp, &to).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let (folder, there) = (d.join(".sub.tmp"), d.join("sub"));
+        fs::create_dir(&folder).unwrap();
+        fs::create_dir(&there).unwrap();
+        assert_eq!(super::put(&folder, &there).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        fs::remove_dir(&there).unwrap();
+        super::put(&folder, &there).unwrap();
+        assert!(there.is_dir() && !folder.exists());
         fs::remove_dir_all(d).unwrap();
     }
 

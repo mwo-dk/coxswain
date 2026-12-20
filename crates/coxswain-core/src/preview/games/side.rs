@@ -347,7 +347,6 @@ impl Games {
     /// The position shown changed: the tree and the book are read for it, and an engine's lines
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
-        self.xline = None;
         // A typed move's list is of the position it was typed at: gone, so Esc is not spent on it.
         self.picking = None;
         // Find at the last position: its answer is not of this one.
@@ -402,10 +401,9 @@ impl Games {
         };
         if self.chess_games().is_some() {
             button("tree", &t.tree, "t", true);
-            if self.side.pane == Some(Pane::Tree)
-                && let Some(tree) = &self.side.tree
-            {
-                button("list", &t.list, "l", tree.opens && tree.games > 0);
+            // Pressed with no games to list, it says why (`list`), as before.
+            if self.side.pane == Some(Pane::Tree) {
+                button("list", &t.list, "l", true);
             }
         }
         if self.side.book.is_some() && self.format == Format::Pgn {
@@ -413,8 +411,8 @@ impl Games {
         }
         if self.shown.as_ref().is_some_and(|s| s.game.family() == bragd_boards::Family::Chess) {
             button("engine", &t.engine, "a", true);
-            let best = self.side.analysis.as_ref().and_then(|a| a.lines.first()).is_some_and(|l| l.best.is_some());
-            button("best", &t.best, "b", best);
+            // Pressed with no move yet, it says so (`best`), as before.
+            button("best", &t.best, "b", true);
             // An engine line stepped through by its number, as before.
             let lines = self.side.analysis.as_ref().map_or(0, |a| a.lines.len()).min(5);
             for (i, (id, key)) in [("line1", "1"), ("line2", "2"), ("line3", "3"), ("line4", "4"), ("line5", "5")].into_iter().enumerate().take(lines) {
@@ -612,7 +610,7 @@ impl Games {
             Press("book", _) if self.side.book.is_some() => pane(self, Pane::Book),
             // Right at the end of the line plays the book's first move, as before.
             Step(super::MOVES | super::BOARD, crate::preview::Step::By(1))
-                if self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
+                if self.side.browse.is_none() && self.side.pane == Some(Pane::Book) && !self.side.book_moves.is_empty() && self.shown.as_ref().is_some_and(|s| s.game.view().step as usize == s.game.view().line.len()) =>
             {
                 let uci = self.side.book_moves[0].uci.clone();
                 Ok(self.play_here(&uci))
@@ -662,9 +660,22 @@ impl Games {
             }
             // The games list cut to the games that reach the position.
             Press("list", _) => {
+                // Out of date, its game numbers are of the file before it changed; none, nothing
+                // to list: said, as before.
+                let why = match &self.side.tree {
+                    Some(t) if t.games > 0 && !t.opens => Some(crate::t!("chess.index_stale")),
+                    Some(t) if t.games > 0 => None,
+                    Some(_) => Some(self.side.texts.tree_no_moves.clone()),
+                    None => Some(self.side.texts.tree_none.clone()),
+                };
+                if let Some(why) = why {
+                    self.said = Some(why);
+                    return Some(Ok(Next::View));
+                }
                 let fen = self.position()?.into_owned();
                 self.query.position = fen;
                 self.set_query();
+                self.cursor = 0;
                 self.leave_game(false);
                 self.shown = None;
                 Ok(Next::View)
@@ -672,15 +683,7 @@ impl Games {
             Press("annotated", _) => Ok(self.propose_annotated()),
             Pick(TREE, Target::Row(i)) => {
                 let uci = self.side.tree.as_ref()?.moves.get(i as usize)?.uci.clone();
-                Ok(if self.format == Format::Xiangqi { self.xiangqi_tree_move(&uci) } else { self.play_here(&uci) })
-            }
-            // In your xiangqi line, Left and Right step through it; Left on its first move, or
-            // Back, goes back to the game.
-            Step(super::MOVES | super::BOARD, crate::preview::Step::By(n)) if self.xline.is_some() => Ok(self.line_step(n)),
-            Press("back", _) if self.xline.is_some() => {
-                self.xline = None;
-                self.refresh_tree();
-                Ok(Next::View)
+                Ok(self.play_here(&uci))
             }
             Pick(BOOK, Target::Row(i)) => {
                 let uci = self.side.book_moves.get(i as usize)?.uci.clone();
@@ -859,7 +862,11 @@ impl Games {
     }
 
     fn play_here(&mut self, uci: &str) -> Next {
-        if self.play(uci) { Next::View } else { Next::Same }
+        if !self.play(uci) {
+            // A tree's move the rules do not allow, from a file that has it as written.
+            self.said = Some(self.texts.move_none.clone());
+        }
+        Next::View
     }
 
     /// The game with the review's evaluations and marks, as a new file beside this one.

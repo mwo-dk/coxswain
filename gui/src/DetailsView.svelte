@@ -1,6 +1,6 @@
 <script>
   import { ui, sortTab, mark, openItem, pickDim, toggleMark, dragOut, columnMenu, rowContext, rowMenu, gitFacts, cmpGlyph, cmpClass, cmpLabel } from "./app.svelte.js";
-  import { size, date, day, age, ageColor, TAG_COLORS, tagName, basename, invoke } from "./lib.js";
+  import { size, date, day, age, ageStyle, TAG_COLORS, tagName, basename, invoke } from "./lib.js";
   import { t as tr, num } from "./i18n.svelte.js"; // `t` is the tab here
   import Rows from "./Rows.svelte";
 
@@ -33,6 +33,8 @@
   const template = $derived(
     ["minmax(0, 1fr)", ...COLS.filter((c) => shown.has(c.id)).map((c) => (c.narrow && width < 620 ? c.narrow : c.w))].join(" "),
   );
+
+  const chip = (m) => (ui.cfg.gui.age_colours ? ageStyle(m, ui.cfg.themes[ui.theme]) : "");
 
   /** Every row is this high (`--row`, set by applyTheme from the same two settings). */
   const rowH = $derived(Math.round(ui.cfg.gui.font_size * ui.cfg.gui.line_height));
@@ -182,7 +184,8 @@
         {#if shown.has("modified")}
           <span class="time">
             {#if e.name !== ".."}
-              <span class="age" style:background={ageColor(e.modified, ui.cfg.looks[ui.theme])} title={date(e.modified)}>{age(e.modified)}</span><span class="d">{date(e.modified)}</span>
+              {@const ageChip = chip(e.modified)}
+              <span class="age" class:chip={!!ageChip} style={ageChip} title={date(e.modified)}>{age(e.modified)}</span><span class="d">{date(e.modified)}</span>
             {/if}
           </span>
         {/if}
@@ -359,8 +362,6 @@
     text-align: center;
     border-radius: var(--r-sm);
     font-size: 0.8em;
-    color: #fff;
-    text-shadow: 0 0 2px rgb(0 0 0 / 0.6);
     line-height: 1.5;
   }
   .graph {

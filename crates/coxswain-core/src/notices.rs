@@ -81,9 +81,25 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     let seen = |id: &str| state.notices_dismissed.iter().any(|d| d == id);
     // A mistake in config.toml, before anything else: the terminal app has said it at start.
     let mut all = if terminal { vec![] } else { refused(cfg) };
-    // The desktop app's default theme became Nord in 3.0.0: said once to whoever never chose one.
-    if !terminal && cfg.gui_theme_unset {
+    // The desktop app's default theme became Nord in 3.0.0: said once to whoever never chose one
+    // and started a version before it (one that kept no `first_version`). A new install has
+    // never seen another default, though saving any setting leaves `[gui] theme` unset.
+    let before_3 = !state.seen_version.is_empty() && state.first_version.is_empty();
+    if !terminal && cfg.gui_theme_unset && before_3 {
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
+    }
+    // The terminal draws in its own font, which Coxswain cannot see: whoever never chose icons
+    // is asked once whether they show, with what to do when they are boxes.
+    if terminal && cfg.glyphs_unset && !cfg.plain_glyphs() {
+        let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
+        let place = format!("{} ({key}) → {} → {}", t!("settings.title"), t!("settings.area.looks"), t!("setting.glyphs"));
+        let text = t!("notice.icons_check", "glyphs" => "\u{f07b} \u{f15b}", "where" => place);
+        let copy = crate::tools::install("nerd-font");
+        let text = match &copy {
+            Some(line) => format!("{text} {line}"),
+            None => text,
+        };
+        all.push(Notice { copy, ..Notice::new("icons-check", text, Some("glyphs")) });
     }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {
@@ -266,6 +282,12 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
     }
+    // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
+    // Once, whatever the reason.
+    #[cfg(feature = "plugins")]
+    if let Some((p, why)) = crate::plugins::cache::UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("plugin-cache:{}", p.display()), t!("notice.plugin_cache", "path" => p.display(), "why" => why), None));
+    }
     // A real folder named @bin in the home (another program made it): it hides the bin. Once.
     if let Some(p) = crate::bin::shadowed() {
         all.push(Notice::new("bin-shadowed", t!("notice.bin_shadowed", "path" => p.display()), None));
@@ -319,29 +341,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             ));
         }
     }
-    // A built-in model on the processor while the machine has a graphics card and no model
-    // server answers: a local Ollama would use the card, and how to install it. Said once.
-    if crate::setup::uses_builtin(&cfg.search)
-        && !seen("gpu-ollama")
-        && let Some(l) = crate::setup::look(false)
-        && let Some(f) =
-            crate::setup::faster_with_ollama(&l.machine, &l.found, std::env::consts::OS)
-    {
-        all.push(Notice {
-            copy: f.copy,
-            ..Notice::new("gpu-ollama", f.text + &f.how, Some("search_meaning"))
-        });
-    }
     // A built-in model on the processor while a server runs its models on the graphics card,
     // or a chat model too large for the processor: said once here, and on its line in
     // Settings for as long as the choice stands.
     for p in crate::setup::poor(&cfg.search, false) {
-        let (id, at) = if p.ask {
-            (format!("poor-ask:{}", cfg.search.ask_model), "ask_model")
-        } else {
-            ("poor-meaning".to_string(), "meaning_engine")
-        };
-        all.push(Notice::new(id, p.text, Some(at)));
+        all.extend(of_poor(p, &cfg.search.ask_model, &state.notices_dismissed, terminal));
     }
     // The desktop app's preview cannot play video and sound here: what to install.
     if !terminal {
@@ -581,12 +585,58 @@ pub fn unread(state: &AppState) -> Vec<Change> {
 
 /// The changes have been read, up to this version.
 pub fn read(state: &mut AppState) {
+    // Read before any start (`coxswain --whats-new` first): this install begins here.
+    started(state);
     state.seen_version = crate::update::VERSION.to_string();
 }
 
 /// The id of the notice of `build`, a newer build of `image` (`AppState::images_newer`).
 pub fn image_id(image: &str, build: &str) -> String {
     format!("image-newer:{image}@{build}")
+}
+
+/// The notice of `p` (`setup::poor`), if it is still to be shown. A tip has an id of its own that
+/// changes with the advice, and Dismiss silences it everywhere. Seen is not silenced: shown in the
+/// terminal app, or opened with Show me, its notice goes under `seen-<id>`, and the tip stays in
+/// Find and Settings.
+fn of_poor(p: crate::setup::Poor, ask_model: &str, dismissed: &[String], terminal: bool) -> Option<Notice> {
+    let id = match &p.id {
+        Some(tip) => {
+            let seen = seen_id(tip);
+            if p.silenced || dismissed.contains(&seen) {
+                return None;
+            }
+            if terminal { seen } else { tip.clone() }
+        }
+        None if dismissed.contains(&crate::setup::old_id(p.ask, ask_model)) => return None,
+        None if p.ask => format!("poor:ask:{ask_model}"),
+        None => "poor:meaning".into(),
+    };
+    Some(Notice { copy: p.copy, ..Notice::new(id, p.text, Some(if p.ask { "ask_model" } else { "meaning_engine" })) })
+}
+
+/// The id under which the notice `id` is put away once its *Show me* was followed: a tip's
+/// (`tip:…`) does not silence the tip.
+pub fn seen_id(id: &str) -> String {
+    if id.starts_with("tip:") { format!("seen-{id}") } else { id.to_string() }
+}
+
+/// The old id of the Ollama tip named no card, and the terminal app kept it for merely showing
+/// the tip: it becomes the tip of the card here, once that is known, so the next card is told of.
+/// Whether `state` changed.
+pub fn name_old_tip(state: &mut AppState) -> bool {
+    if !state.notices_dismissed.iter().any(|d| d == OLD_OLLAMA_TIP) {
+        return false;
+    }
+    let look = crate::setup::look(false);
+    let gpu = look.as_ref().and_then(|l| l.machine.gpu.as_ref());
+    gpu.is_some_and(|(_, name, _)| name_for(state, name))
+}
+
+fn name_for(state: &mut AppState, gpu: &str) -> bool {
+    state.notices_dismissed.retain(|d| d != OLD_OLLAMA_TIP);
+    dismiss(state, &format!("{}{gpu}", crate::setup::OLLAMA_TIP));
+    true
 }
 
 /// Remember a notice as seen, and the version in use.
@@ -599,10 +649,25 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     }
 }
 
+/// The id the Ollama tip had before a tip's id said what it advises: it silences that tip for
+/// every card.
+const OLD_OLLAMA_TIP: &str = "gpu-ollama";
+
+/// Whether the notice or tip `id` is among the `dismissed` ones.
+pub fn silenced(dismissed: &[String], id: &str) -> bool {
+    dismissed.iter().any(|d| d == id || (d == OLD_OLLAMA_TIP && id.starts_with("tip:ollama:")))
+}
+
+/// The reverse of `dismiss`: `id` (a feature tip, model advice, a notice) is shown again.
+pub fn unsilence(state: &mut AppState, id: &str) {
+    state.notices_dismissed.retain(|d| !silenced(std::slice::from_ref(d), id));
+}
+
 /// The first start of this version: remembered, so the next update is told of.
 pub fn started(state: &mut AppState) -> bool {
     if state.seen_version.is_empty() {
         state.seen_version = crate::update::VERSION.to_string();
+        state.first_version = crate::update::VERSION.to_string();
         return true;
     }
     false
@@ -611,6 +676,47 @@ pub fn started(state: &mut AppState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silenced_tip_is_shown_again_alone() {
+        let mut st = AppState::default();
+        st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:ollama:B"]);
+        // Silenced under the id it had before: that counts for every card, and is taken back too.
+        st.notices_dismissed = vec!["gpu-ollama".into(), "tip:feature:bin".into()];
+        assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
+        unsilence(&mut st, "tip:ollama:A");
+        assert_eq!(st.notices_dismissed, ["tip:feature:bin"]);
+    }
+
+    #[test]
+    fn the_old_ollama_tip_silences_the_card_here_and_no_later_one() {
+        let mut st = AppState { notices_dismissed: vec!["gpu-ollama".into(), "cloud".into()], ..Default::default() };
+        name_for(&mut st, "A");
+        assert_eq!(st.notices_dismissed, ["cloud", "tip:ollama:A"]);
+        assert!(!silenced(&st.notices_dismissed, "tip:ollama:B"));
+        assert!(!name_old_tip(&mut st), "once");
+    }
+
+    #[test]
+    fn a_tip_seen_is_not_silenced_and_a_warning_dismissed_before_stays_away() {
+        let tip = crate::setup::Poor { ask: true, tip: true, id: Some("tip:code:m".into()), ..Default::default() };
+        let mut st = AppState::default();
+        let id = |p: &crate::setup::Poor, st: &AppState, terminal| of_poor(p.clone(), "q", &st.notices_dismissed, terminal).map(|n| n.id);
+        assert_eq!(id(&tip, &st, false).as_deref(), Some("tip:code:m"));
+        let shown = id(&tip, &st, true).unwrap();
+        assert_eq!(shown, seen_id("tip:code:m"));
+        dismiss(&mut st, &shown);
+        assert_eq!((id(&tip, &st, false), id(&tip, &st, true)), (None, None));
+        assert!(!silenced(&st.notices_dismissed, "tip:code:m"), "Find and Settings still show it");
+        // A warning, not a tip: dismissed now, it silences no tip of the same model.
+        let slow = crate::setup::Poor { id: None, tip: false, ..tip };
+        let now = id(&slow, &st, true).unwrap();
+        assert_ne!(now, crate::setup::old_id(true, "q"));
+        st.notices_dismissed = vec![crate::setup::old_id(true, "q")];
+        assert_eq!(id(&slow, &st, false), None);
+    }
 
     #[test]
     fn a_bracket_that_opens_no_link_stays_text_and_each_change_is_a_paragraph() {
@@ -622,6 +728,39 @@ mod tests {
         assert_eq!(links, ["Chess", "Bin"]);
         assert_eq!(got[0].0, "One. A [%eval] shows. ");
         assert_eq!(got[2].0, "\n\nTwo. More [x] ");
+    }
+
+    #[test]
+    fn the_icon_question_is_asked_of_the_terminal_app_that_never_chose_icons() {
+        let ids = |cfg: &Config, terminal| all(cfg, &Status::default(), &AppState::default(), terminal).into_iter().map(|n| n.id).collect::<Vec<_>>();
+        let unset = Config { glyphs_unset: true, ..Config::default() };
+        assert!(ids(&unset, true).contains(&"icons-check".to_string()));
+        assert!(!ids(&unset, false).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config::default(), true).contains(&"icons-check".to_string()));
+        assert!(!ids(&Config { glyphs: "ascii".into(), ..unset }, true).contains(&"icons-check".to_string()));
+    }
+
+    #[test]
+    fn the_nord_notice_is_for_an_install_from_before_3_only() {
+        let cfg = Config::parse("[search]\nmax_results = 7\n").unwrap();
+        assert!(cfg.gui_theme_unset);
+        let nord = |state: &AppState| all(&cfg, &Status::default(), state, false).iter().any(|n| n.id == "default-theme-nord");
+        // A new install, once started and a setting saved: never knew another default.
+        let mut new = AppState::default();
+        started(&mut new);
+        assert!(!nord(&new));
+        // One updated from 2.x: started before, with no first version kept.
+        let old = AppState { seen_version: "2.40.0".into(), ..AppState::default() };
+        assert!(nord(&old));
+        // A theme chosen, or the notice dismissed: nothing.
+        assert!(!all(&Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap(), &Status::default(), &old, false).iter().any(|n| n.id == "default-theme-nord"));
+        // What is new read first, before either app started: a new install still.
+        let mut read_first = AppState::default();
+        read(&mut read_first);
+        assert!(!nord(&read_first));
+        let mut gone = old.clone();
+        dismiss(&mut gone, "default-theme-nord");
+        assert!(!nord(&gone));
     }
 
     #[test]

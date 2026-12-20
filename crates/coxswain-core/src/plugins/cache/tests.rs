@@ -536,6 +536,44 @@ fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
     );
 }
 
+/// #1335: a cache folder others may write is not used, and plugins load without it. One past
+/// this process's caps needs the folder: that is said, as a fault that may pass.
+#[cfg(unix)]
+#[test]
+fn a_cache_folder_that_cannot_be_used_stops_no_plugin() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tmp::new();
+    t.dir();
+    std::fs::set_permissions(&t.0, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let limits = Limits::default();
+    Plugin::load_kept_in(&t.0, &sample(), &limits).expect("compiled in this process");
+    assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 0, "nothing is written to it");
+    let large = component_with_a_function_of(300 * 1024);
+    let e = Plugin::load_kept_in(&t.0, &large, &limits).err().unwrap();
+    assert!(matches!(&e, Error::Again(m) if m.contains("cannot be used") && m.contains("alone")), "{e:?}");
+    // What no folder would mend is said as itself.
+    assert!(matches!(Plugin::load_kept_in(&t.0, b"no component", &limits).err().unwrap(), Error::Load(_)));
+}
+
+/// #1338: the child says why it gives up; one that ends without a word was ended from outside (on
+/// Windows by Task Manager, whose exit code is 1 too) or broke on its own start. Tried again.
+#[cfg(unix)]
+#[test]
+fn a_child_that_ends_without_a_word_is_tried_again() {
+    let dir = cache_dir();
+    let key = Key::new(&engine(), b"ended");
+    let run = |script: &str| {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        let limit = crate::test_limit(Duration::from_secs(10));
+        run_child(c, &dir, &key, b"\0asm", limit, &|_, w| w < limit)
+    };
+    assert!(matches!(run("exit 1"), Err(Error::Again(_))));
+    assert!(matches!(run("echo no such thing >&2; exit 1"), Err(Error::Load(m)) if m == "no such thing"));
+    // Stopped by itself on its memory limit: an abort, the plugin's doing.
+    assert!(matches!(run("kill -ABRT $$"), Err(Error::Load(_))));
+}
+
 #[cfg(unix)]
 fn ino(p: &Path) -> u64 {
     std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(p).unwrap())
@@ -595,7 +633,7 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
         .join("sample-plugin");
     let pkg = super::super::install::Package::read(&pkg_dir).unwrap();
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
     assert!(file.exists());
     super::super::install::remove(&pkg.manifest.id).unwrap();
     assert!(!file.exists(), "removed with its plugin");
@@ -638,7 +676,9 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
         let toml = std::fs::read_to_string(sample.join("plugin.toml"))
             .unwrap()
             .replace("id = \"sample\"", "id = \"sample-replaced\"")
-            .replace("version = \"0.1.0\"", &format!("version = \"{version}\""));
+            .replace("version = \"0.2.0\"", &format!("version = \"{version}\""))
+            // Blocks only: no web/ folder to copy.
+            .replace("kinds = [\"web\", \"blocks\"]", "");
         std::fs::write(d.join("plugin.toml"), toml).unwrap();
         let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
         wasm.extend_from_slice(extra);
@@ -656,19 +696,72 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
             .any(|(n, ..)| n.starts_with(&prefix) && n.ends_with(SUFFIX))
     };
     one.load().unwrap();
-    one.install(true).unwrap();
+    one.install(true, None).unwrap();
     assert!(compiled(&wasm_one));
     two.load().unwrap();
-    two.install(true).unwrap();
+    two.install(true, None).unwrap();
     assert!(compiled(&wasm_two));
     assert!(!compiled(&wasm_one), "the replaced version's code went");
     // An install refused (already installed, not to be replaced) keeps nothing of its own.
     let (three, wasm_three) = pkg("0.3.0", &[0, 2, 1, b'y']);
     three.load().unwrap();
-    assert!(three.install(false).is_err());
+    assert!(three.install(false, None).is_err());
     assert!(!compiled(&wasm_three));
     install::remove("sample-replaced").unwrap();
     assert!(!compiled(&wasm_two));
+}
+
+/// #1336: a package shown and not installed (Cancel, Esc, another shown after it, Settings
+/// closed) keeps no compiled code, however it is let go.
+#[test]
+fn a_package_shown_and_let_go_keeps_no_compiled_code() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    use super::super::install::Package;
+    let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
+    let t = Tmp::new();
+    std::fs::create_dir_all(&t.0).unwrap();
+    let toml = std::fs::read_to_string(sample.join("plugin.toml")).unwrap().replace("id = \"sample\"", "id = \"shown-only\"").replace("kinds = [\"web\", \"blocks\"]", "");
+    std::fs::write(t.0.join("plugin.toml"), toml).unwrap();
+    let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+    wasm.extend_from_slice(&[0, 2, 1, b'd']);
+    std::fs::write(t.0.join("sample.wasm"), &wasm).unwrap();
+    let pkg = Package::read(&t.0).unwrap();
+    pkg.load().unwrap();
+    let prefix = format!("{}-", hex(&Sha256::digest(&wasm)));
+    let kept = || cache_dir().entries().iter().any(|(n, ..)| n.starts_with(&prefix));
+    assert!(kept());
+    drop(pkg);
+    assert!(!kept());
+}
+
+/// Two plugins with the same entry share its compiled code: removing one keeps it for the other.
+#[test]
+fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    use super::super::install::{self, Package};
+    let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
+    let t = Tmp::new();
+    let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+    // A custom section of its own, so no other test meets its compiled file.
+    wasm.extend_from_slice(&[0, 2, 1, b's']);
+    for id in ["shares-a", "shares-b"] {
+        let d = t.0.join(id);
+        std::fs::create_dir_all(&d).unwrap();
+        let toml = std::fs::read_to_string(sample.join("plugin.toml")).unwrap().replace("id = \"sample\"", &format!("id = \"{id}\"")).replace("kinds = [\"web\", \"blocks\"]", "");
+        std::fs::write(d.join("plugin.toml"), toml).unwrap();
+        std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
+        let pkg = Package::read(&d).unwrap();
+        pkg.load().unwrap();
+        pkg.install(true, None).unwrap();
+    }
+    let kept = || {
+        let prefix = format!("{}-", hex(&Sha256::digest(&wasm)));
+        cache_dir().entries().iter().any(|(n, ..)| n.starts_with(&prefix) && n.ends_with(SUFFIX))
+    };
+    install::remove("shares-a").unwrap();
+    assert!(kept(), "the other still uses it");
+    install::remove("shares-b").unwrap();
+    assert!(!kept());
 }
 
 /// #1292: a plugin larger than this process compiles (8 MiB) is compiled at install, in the
@@ -676,7 +769,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
 #[test]
 fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
-    use super::super::{install, registry, run};
+    use super::super::{install, registry};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
         .parent()
         .unwrap()
@@ -686,7 +779,8 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     std::fs::create_dir_all(&d).unwrap();
     let toml = std::fs::read_to_string(sample.join("plugin.toml"))
         .unwrap()
-        .replace("id = \"sample\"", "id = \"sample-large\"");
+        .replace("id = \"sample\"", "id = \"sample-large\"")
+        .replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(d.join("plugin.toml"), toml).unwrap();
     // The sample with a custom section of 9 MiB: id 0, its size, a name of length 1, "p", zeros.
     let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
@@ -706,14 +800,17 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     assert_eq!(compile(&cache_dir(), &key, &wasm), Ok(()));
     let pkg = install::Package::read(&d).unwrap();
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
 
     let f = t.0.join("numbers.smp");
     std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
     let mut cfg = crate::config::PluginsConfig::default();
     cfg.types.insert("smp".into(), "sample-large/smp".into());
     registry::set(&cfg);
-    let shown = registry::claim(&f).map(|c| run::preview(&f, &c));
+    let shown = registry::claim(&f).map(|c| {
+        let offer = crate::preview::Offer::terminal("en-GB", 80, 24);
+        super::super::session::Live::open_claimed(&c, crate::preview::Files::path(&f), &offer, None, &Limits::default()).map(|_| ())
+    });
     registry::set(&crate::config::PluginsConfig::default());
     install::remove("sample-large").unwrap();
     let p = shown.expect("claimed by the large plugin, chosen for .smp");

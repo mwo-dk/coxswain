@@ -167,7 +167,7 @@ pub fn run() {
     };
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
-        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed() || yes(&t!("setup.download_builtin", "size" => format!("{} MB", builtin_size >> 20)))) {
+        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed() || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
             let p = std::sync::Arc::new(Progress::default());
             match with_progress(&p, || if meaning::installed() { Ok(()) } else { meaning::download(&p).map_err(|e| e.to_string()) }) {
                 Ok(()) => {
@@ -286,7 +286,7 @@ pub fn run() {
         Some(i) if i >= servers => {
             let m = builtin_models[i - servers];
             let p = std::sync::Arc::new(Progress::default());
-            let ready = m.installed() || (yes(&t!("setup.download_chat", "model" => m.name, "size" => coxswain_core::settings::human(m.size()))) && with_progress(&p, || m.download(&p).map_err(|e| e.to_string())).inspect_err(|e| eprintln!("coxswain: {e}")).is_ok());
+            let ready = m.installed() || (yes(&t!("setup.download_chat", "host" => meaning::hub_host_of(&search()), "model" => m.name, "size" => coxswain_core::settings::human(m.size()))) && with_progress(&p, || m.download(&p).map_err(|e| e.to_string())).inspect_err(|e| eprintln!("coxswain: {e}")).is_ok());
             ready.then(|| m.key())
         }
         Some(i) => Some(models[i].clone()),

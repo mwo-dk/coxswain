@@ -122,12 +122,12 @@ Search by meaning needs no server on a Mac, and neither does Ask: the
 [built-in chat model](../search/ask-builtin.md) (Qwen3) answers on the GPU too. The built-in model (multilingual-e5-small, 465 MB)
 runs inside the search helper on the GPU through Metal on Apple silicon, and checks once that the
 GPU's results match the processor's. Nothing leaves the machine but the one download of the
-model from huggingface.co.
+model from huggingface.co, or from your [model mirror](../search/models.md#where-models-come-from).
 
 In the setup guide (**Ctrl+,** → **Set up…**, or `coxswain --setup-search`) with no Ollama or
 LM Studio running, step 2 says *Apple silicon with 64 GB of shared memory and no model server:
 the built-in model makes the vectors on its GPU (Metal) …*, *The built-in model* is chosen and
-marked **recommended**, and step 3's **Download the built-in model (465 MB)** fetches it, turns
+marked **recommended**, and step 3's **Download the built-in model (465 MB, huggingface.co)** fetches it, turns
 search by meaning on and says *Search by meaning is on, with the built-in model.* Step 4 offers
 the built-in chat model for Ask, *Qwen3 14B, built in (8.4 GB download, on the GPU (Metal) when
 it can; …)* with 32 GB or more (Qwen3 4B Instruct, 2.3 GB, with 16 GB or more; Qwen3 1.7B,
@@ -151,7 +151,8 @@ in `coxswain-core`). Who macOS names in the prompt differs:
 | Terminal app, run in a terminal | The terminal (Terminal, iTerm2 …): macOS asks on its behalf |
 | Search helper started by *Start with my session* | The program the LaunchAgent starts: *Coxswain* or *coxswain* |
 
-A plugin's preview shows its blocks in the desktop app on a Mac, never a web page of its own:
+In a build with plugins (no release has them yet), a plugin's preview shows its blocks in the desktop
+app on a Mac, never a web page of its own:
 macOS's web view lets a page's early connections and WebRTC out past any policy. Netron and
 draw.io still draw in their sealed web views ([Sealed web views](../previews/safety.md#sealed-web-views)).
 

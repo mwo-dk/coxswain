@@ -1,16 +1,21 @@
-//! Plugins (#863): readers of file formats Coxswain does not read itself, as sealed WebAssembly
+//! Plugins (#863): previews of file formats Coxswain does not read itself, as sealed WebAssembly
 //! components or, later, separate programs. Behind the cargo feature `plugins`, off by default
 //! until #1206: no release carries it yet.
 //!
-//! The contract is `wit/plugin.wit` in this crate.
+//! The contract is `wit/preview.wit` in this crate (`coxswain:preview@0.2.0`): a plugin opens a
+//! session on a file and answers each user event with the next view, in the blocks both apps
+//! draw (`crate::preview`), or a sealed web view in the desktop app.
 
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub mod cache;
 /// No engine, so nothing compiled to keep (#1198).
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
 pub mod cache {
+    pub static UNUSABLE: std::sync::Mutex<Option<(std::path::PathBuf, String)>> = std::sync::Mutex::new(None);
     pub fn forget(_wasm: &[u8]) {}
 }
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod check;
 pub mod content;
 pub mod install;
 pub mod limits;
@@ -20,9 +25,12 @@ pub mod run;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasi;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod session;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasm;
 
-pub use content::Preview;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub use wasm::Plugin;
 
@@ -111,7 +119,7 @@ impl std::fmt::Display for Error {
             Error::Trap(m) => write!(f, "the plugin stopped: {m}"),
             Error::Plugin(m) => write!(f, "{m}"),
             // The first reason and how many more, in English like the rest: one short line for
-            // a preview; `--plugin test` lists them all.
+            // a preview and `--plugin test` alike.
             Error::Contract(m) => {
                 write!(f, "the plugin broke the contract")?;
                 match m.as_slice() {
@@ -126,7 +134,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// No engine on these systems yet (#1198): loading says so.
+/// No engine on these systems yet (#1198): loading says so, and no session ever opens.
 #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
 pub struct Plugin(());
 
@@ -138,21 +146,64 @@ impl Plugin {
     pub fn load_cached(_wasm: &[u8], _limits: &Limits) -> Result<Plugin, Error> {
         Err(Error::NoEngine)
     }
-    pub fn preview(
-        &self,
-        _kind: &str,
-        _files: Vec<std::fs::File>,
-        _limits: &Limits,
-    ) -> Result<Preview, Error> {
-        Err(Error::NoEngine)
+}
+
+#[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+pub use stub::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
+
+/// A plugin's session where there is no engine: none can be made.
+#[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+mod stub {
+    use crate::preview::{Arena, Error, Event, Files, Kind, Next, Offer, Preview, Want};
+    pub const KIND: &str = "plugin";
+    pub const MAX_SESSIONS: usize = 4;
+    pub fn kind_of(id: &str) -> String {
+        format!("{KIND}:{id}")
     }
-    pub fn preview_measured(
-        &self,
-        _kind: &str,
-        _files: Vec<std::fs::File>,
-        _limits: &Limits,
-    ) -> (Result<Preview, Error>, Usage) {
-        (Err(Error::NoEngine), Usage::default())
+    pub fn plugin_kind(kind: &str) -> Option<Option<&str>> {
+        if kind == KIND {
+            return Some(None);
+        }
+        kind.strip_prefix(KIND).and_then(|r| r.strip_prefix(':')).map(Some)
+    }
+    #[derive(Debug)]
+    pub enum Live {}
+    impl Live {
+        pub fn plugin(&self) -> &str {
+            match *self {}
+        }
+        pub fn web_folder(&self) -> &std::path::Path {
+            match *self {}
+        }
+        pub fn open_text_with(_: &super::Plugin, _: &super::registry::Claim, _: Files, _: &super::Limits) -> Result<Live, super::Error> {
+            Err(super::Error::NoEngine)
+        }
+        pub fn all_text(&mut self) -> Result<String, super::Error> {
+            match *self {}
+        }
+    }
+    impl Preview for Live {
+        fn open(_: Files, _: &str, _: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+            Err(Error::Failed(super::Error::NoEngine.to_string()))
+        }
+        fn open_text(_: Files, _: &str) -> Result<Self, Error> {
+            Err(Error::Failed(super::Error::NoEngine.to_string()))
+        }
+        fn event(&mut self, _: Event<'_>) -> Result<Next, Error> {
+            match *self {}
+        }
+        fn view<'s>(&'s self, _: &mut Arena<'s>) {
+            match *self {}
+        }
+        fn fetch(&mut self, _: u32, _: u32, _: Want) -> Result<(), Error> {
+            match *self {}
+        }
+        fn chunk<'s>(&'s self, _: &mut Arena<'s>) {
+            match *self {}
+        }
+        fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
+            match *self {}
+        }
     }
 }
 

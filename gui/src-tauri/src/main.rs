@@ -41,7 +41,6 @@ mod plugins;
 mod convert;
 mod ebook;
 mod preview;
-mod recent;
 mod replace;
 mod work;
 mod remote;
@@ -135,9 +134,11 @@ impl Ctx {
     }
 
     /// `edit`, saved only when `f` says it changed something. What others wrote since (the
-    /// terminal app, a reset of the hints) is read first, so it is not saved over.
+    /// terminal app, a reset of the hints) is read first, and they wait while this one writes
+    /// (`state::write_lock`), so it is not saved over.
     fn edit_if<T>(&self, f: impl FnOnce(&mut AppState) -> (T, bool)) -> Res<T> {
         let mut st = self.state.lock().map_err(|e| e.to_string())?;
+        let _held = coxswain_core::state::write_lock();
         st.reload();
         let (out, changed) = f(&mut st);
         if changed {
@@ -221,6 +222,9 @@ struct UiConfig {
     ask_leaves: Option<String>,
     /// The server the update check asks, whether or not it is on.
     update_host: String,
+    /// The host the built-in models are downloaded from, and what to know beside *Model mirror*.
+    hub_host: String,
+    mirror_note: Option<String>,
     paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
@@ -292,8 +296,9 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     let cfg = ctx.cfg();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
+    // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
-    coxswain_core::plugins::registry::set(&cfg.plugins);
+    coxswain_core::plugins::registry::now();
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
@@ -337,6 +342,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
         update_host: coxswain_core::update::host(),
+        hub_host: coxswain_core::meaning::hub_host_of(&cfg.search),
+        mirror_note: coxswain_core::meaning::mirror_note(&cfg.search),
         paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
         levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
@@ -369,7 +376,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         trash_restores: coxswain_core::undo::trash_restores(),
         speech_endings: coxswain_core::transcribe::FORMATS,
         plugins: cfg!(feature = "plugins"),
-        installs: ["tesseract", "pdftoppm", "soffice", "gs", "nerd-font"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
     })
 }
 
@@ -537,12 +544,12 @@ fn manual_contents() -> &'static [coxswain_core::manual::Page] {
     coxswain_core::manual::contents()
 }
 
-/// A page of the guide: its title and its Markdown.
+/// A page of the guide: its title and its Markdown, by section.
 #[tauri::command]
 fn manual_page(path: String) -> Res<serde_json::Value> {
     use coxswain_core::manual;
-    let text = manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
-    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text }))
+    manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
+    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "sections": manual::sections(&path) }))
 }
 
 /// Where a link on the page `from` goes: a page of the guide, or an address for the browser.
@@ -564,9 +571,9 @@ fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
     serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) })
 }
 
-/// The page's translation into the app's language, made before.
+/// The page's translation into the app's language, made before: each section's.
 #[tauri::command(async)]
-fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
+fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<Vec<String>> {
     let model = coxswain_core::manual::model(&ctx.cfg().search)?;
     coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)
 }
@@ -574,23 +581,23 @@ fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
 /// Bumped to stop the translation being made.
 static TRANSLATING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The page translated into the app's language by Ask's model, the text so far to `on_text`
-/// as it comes; the whole of it once done (then kept), none when stopped. A server elsewhere
-/// only with `sure`: the user said yes to sending this page there.
+/// The page translated into the app's language by Ask's model, a section's number and its text
+/// so far to `on_text` as it comes; every section once done (then kept), none when stopped. A server elsewhere
+/// only when it is `sure`, the one the user said yes to sending this page to (#1330).
 #[tauri::command]
-async fn manual_translate(path: String, sure: bool, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<(usize, String)>, ctx: tauri::State<'_, Ctx>) -> Res<Option<Vec<String>>> {
     use coxswain_core::manual::Translator;
     use std::sync::atomic::Ordering;
     let cfg = ctx.cfg().search.clone();
     match coxswain_core::manual::translator(&cfg) {
         Translator::Off => return Err(coxswain_core::t!("manual.translate_off")),
-        Translator::Away { host, .. } if !sure => return Err(coxswain_core::manual::send_question(&host, false)),
+        Translator::Away { host, .. } if sure.as_deref() != Some(&host) => return Err(coxswain_core::manual::send_question(&host, false)),
         _ => {}
     }
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
         let lang = coxswain_core::i18n::language();
-        coxswain_core::manual::translate(&cfg, &path, lang, |so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send(so_far.to_string()).is_ok()))
+        coxswain_core::manual::translate(&cfg, &path, lang, |i, so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send((i, so_far.to_string())).is_ok()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -600,6 +607,30 @@ async fn manual_translate(path: String, sure: bool, on_text: tauri::ipc::Channel
 #[tauri::command]
 fn manual_translate_stop() {
     TRANSLATING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// A feature tip if one is due (`coxswain_core::tips`): only once it is saved as shown.
+#[tauri::command(async)]
+fn tip_next(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
+    let cfg = ctx.cfg().clone();
+    ctx.edit_if(|st| {
+        let tip = coxswain_core::tips::next(&cfg, st, true, coxswain_core::tips::now());
+        let shown = tip.is_some();
+        (tip, shown)
+    })
+}
+
+/// The tip shown last, for Settings → Overview.
+#[tauri::command(async)]
+fn tip_latest(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
+    let cfg = ctx.cfg().clone();
+    Ok(coxswain_core::tips::latest(&cfg, &ctx.fresh()?, true))
+}
+
+/// The silenced tips: id and the feature's title.
+#[tauri::command(async)]
+fn tips_silenced(ctx: tauri::State<Ctx>) -> Res<Vec<(String, String)>> {
+    Ok(coxswain_core::tips::silenced(&ctx.fresh()?))
 }
 
 #[tauri::command(async)]
@@ -1138,15 +1169,18 @@ struct IndexStatus {
     service: bool,
     /// "Built-in model · on the GPU (Metal)", or on the CPU and why.
     meaning_runs_text: Option<String>,
+    /// What can leave the machine, with what the helper fetches now (`outbound_now`).
+    outbound: Vec<coxswain_core::settings::Out>,
 }
 
 #[tauri::command]
 async fn index_status(ctx: tauri::State<'_, Ctx>) -> Res<IndexStatus> {
-    let index = ctx.index.clone();
+    let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     tauri::async_runtime::spawn_blocking(move || {
         let status = index.status();
+        let outbound = coxswain_core::settings::outbound_now(&cfg, &status);
         let meaning_runs_text = status.meaning_runs.as_ref().map(|r| coxswain_core::t!("settings.meaning_runs", "where" => r.text()));
-        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text }
+        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text, outbound }
     })
     .await
     .map_err(|e| e.to_string())
@@ -1166,7 +1200,11 @@ struct Notices {
 async fn notices(ctx: tauri::State<'_, Ctx>) -> Res<Notices> {
     let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     let status = tauri::async_runtime::spawn_blocking(move || index.status()).await.map_err(|e| e.to_string())?;
-    let st = ctx.state.lock().map_err(|e| e.to_string())?;
+    let st = ctx.edit_if(|st| {
+        let changed = coxswain_core::notices::name_old_tip(st);
+        (st.clone(), changed)
+    });
+    let st = st.or_else(|_| ctx.fresh())?;
     Ok(Notices {
         notices: coxswain_core::notices::all(&cfg, &status, &st, false),
         unread: coxswain_core::notices::unread(&st).into_iter().map(|c| c.version).collect(),
@@ -1248,8 +1286,16 @@ fn copy_text(text: String) -> Res<()> {
     os_clipboard().ok_or_else(|| coxswain_core::t!("err.no_clipboard"))?.set_text(text).map_err(|e| e.to_string())
 }
 
+/// What was silenced (a feature tip, model advice) is shown again (Settings).
 #[tauri::command(async)]
-fn dismiss_notice(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
+fn show_tip_again(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
+    ctx.edit(|st| coxswain_core::notices::unsilence(st, &id))
+}
+
+#[tauri::command(async)]
+fn dismiss_notice(id: String, seen: Option<bool>, ctx: tauri::State<Ctx>) -> Res<()> {
+    // Show me (`seen`) puts a tip's notice away, and leaves the tip.
+    let id = if seen == Some(true) { coxswain_core::notices::seen_id(&id) } else { id };
     ctx.edit(|st| coxswain_core::notices::dismiss(st, &id))
 }
 
@@ -1816,8 +1862,8 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
         let rows = if kind == Kind::All { find::ALL_ROWS } else { cfg.max_results.min(GUI_MAX_HITS) };
         let found = index.find(&query, scope.as_deref(), chip, rows, find::away_shown(&dismissed));
         let ask = find::ask_ready(&cfg).and_then(|_| ask_problem.map_or(Ok(()), |p| Err(Off::AskModel(p))));
-        let slow = coxswain_core::setup::poor(&cfg, false).into_iter().find(|p| p.ask);
-        let rows = find::rows(&query, chip, &found, ask.clone(), slow.as_ref(), |id| dismissed.iter().any(|d| d == id));
+        let poor = coxswain_core::setup::poor(&cfg, false);
+        let rows = find::rows(&query, chip, &found, ask.clone(), &poor, |id| dismissed.iter().any(|d| d == id));
         let status = index.status();
         let start = find::start(&query, &rows);
         let rows = rows
@@ -1830,6 +1876,7 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
                         v["step"] = off.step().into();
                         v["dismiss"] = off.dismiss_id().into();
                     }
+                    find::Row::Slow { poor } => v["dismiss"] = poor.id.clone().into(),
                     find::Row::Away { disks, hidden } => v["text"] = find::away_text(disks, *hidden).into(),
                     find::Row::Hit { hit, .. } => {
                         if let Some(away) = &hit.away {
@@ -1878,7 +1925,9 @@ async fn find_read_too(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<UiConfig
 enum AskEvent {
     /// `away`: each source's disk when it is not plugged in, with its mark.
     Sources { paths: Vec<PathBuf>, similar: Vec<usize>, read: String, away: Vec<Option<(coxswain_core::store::Away, String)>> },
-    Piece { text: String },
+    /// The answer's next words, and how it now reads (`answer::Answer::push`): the blocks from a
+    /// number on.
+    Piece { text: String, view: Option<(usize, Vec<coxswain_core::answer::Block>)> },
 }
 
 /// Ask: `question` answered by the user's chat model from the closest excerpts (an overview of
@@ -1901,7 +1950,15 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
         }
-        index.answer(&cfg, &earlier, &question, &sources, |text| asking.load(Ordering::SeqCst) == me && (text.is_empty() || on_event.send(AskEvent::Piece { text: text.to_string() }).is_ok()))
+        let mut reading = coxswain_core::answer::Answer::default();
+        let done = index.answer(&cfg, &earlier, &question, &sources, |text| {
+            asking.load(Ordering::SeqCst) == me && (text.is_empty() || on_event.send(AskEvent::Piece { text: text.to_string(), view: reading.push(text) }).is_ok())
+        });
+        // What was held back while more could come.
+        if asking.load(Ordering::SeqCst) == me {
+            let _ = on_event.send(AskEvent::Piece { text: String::new(), view: Some(reading.finish()) });
+        }
+        done
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2149,6 +2206,10 @@ fn rename_apply(dir: PathBuf, plan: Vec<Planned>, ctx: tauri::State<Ctx>) -> Res
 /// what is back where it was (the cursor goes there).
 #[tauri::command]
 async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
+    // One after the other, from before the pop: what this one is refused goes back before the next
+    // looks, which may be an older change of the same file.
+    static UNDOING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+    let _one = UNDOING.lock().await;
     let rec = ctx.undo.lock().map_err(|e| e.to_string())?.pop().ok_or_else(|| coxswain_core::t!("undo.nothing"))?;
     // In turn with the file operations: never under a copy or a move that runs.
     let _turn = ctx.job_turn.lock().await;
@@ -2157,7 +2218,8 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: 1, name: rec.label(), stop: stop.clone(), ..Default::default() });
     let u = blocking(move || Ok(rec.undo_until(&stop, |_| {}))).await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let u = u?;
+    let mut u = u?;
+    ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
     Ok(u)
 }
@@ -2166,7 +2228,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
 /// how to undo it).
 #[tauri::command]
 fn undo_next(ctx: tauri::State<Ctx>) -> (u64, Option<String>) {
-    ctx.undo.lock().map(|h| (h.pushed, h.next().map(Record::label))).unwrap_or_default()
+    ctx.undo.lock().map(|h| (h.pushed, h.next())).unwrap_or_default()
 }
 
 /// The opener is watched for a moment, so "no application" comes back as an error.
@@ -3216,10 +3278,10 @@ fn main() {
         guide: AppState::load().guide_due(),
         state: Mutex::new({
             // A first start of this version is remembered, so the next update is told of.
-            let mut st = AppState::load();
-            if coxswain_core::notices::started(&mut st) {
-                let _ = st.save();
-            }
+            let (st, _) = AppState::edit_if(|st| {
+                let changed = coxswain_core::notices::started(st);
+                (st.clone(), changed)
+            });
             // The servers a Subversion or CVS history may be read from.
             coxswain_core::wc::allow(&st.history_servers);
             st
@@ -3269,12 +3331,6 @@ fn main() {
             *app.state::<Ctx>().watcher.lock().expect("fresh lock") = start_watcher(app.handle());
             let _ = app.state::<Ctx>().app.set(app.handle().clone());
             convert::keep(app.handle().clone());
-            // The images previews ran in, written into the state under its lock.
-            let used_by = app.handle().clone();
-            coxswain_core::convert::on_used(Box::new(move |images| {
-                let now = coxswain_core::fs::now();
-                let _ = used_by.state::<Ctx>().edit(|st| images.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
-            }));
             // The window from the config, made here so that it gets its navigation guard.
             let window = app.config().app.windows.first().cloned().ok_or("no window in the config")?;
             // No download is ever started from a page: a frame (a sealed view above all) cannot
@@ -3285,11 +3341,12 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
+            tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_preview, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,

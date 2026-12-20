@@ -1018,33 +1018,6 @@ pub fn tree(lib: &Library, fen: &str) -> Option<Tree> {
     Some(t)
 }
 
-/// The tree's move `uci` (`TreeMove::uci`) played on the position `fen` of a `format` game, as
-/// a move on its board is: chess by its rules, xiangqi in ICCS (`h2e2`). `last` is the move that
-/// led to `fen` (White's or Red's, its number), as a xiangqi FEN keeps no move number. None when
-/// it is no move there.
-pub fn play_tree_move(format: super::Format, fen: &str, uci: &str, last: Option<(bool, u32)>) -> Option<super::play::Played> {
-    if format != super::Format::Xiangqi {
-        return super::play::play(fen, uci);
-    }
-    // An ICCS move (`h2e2`) as the index codes it: cells `x + 9y`, rows from Black's side.
-    let cell = |s: &[u8]| -> Option<u16> {
-        let (x, r) = (s.first()?.to_ascii_lowercase().checked_sub(b'a')?, s.get(1)?.checked_sub(b'0')?);
-        (x < 9 && r <= 9).then(|| x as u16 + 9 * (9 - r as u16))
-    };
-    let u = uci.as_bytes();
-    let (from, to) = (cell(u.get(..2)?)?, cell(u.get(2..4)?)?);
-    let b = Xiangqi.start(Some(fen))?;
-    let red = !Xiangqi.black(&b);
-    let (_, _, after) = Xiangqi.shown(&b, from | to << 7)?;
-    let (from, to) = (from as u8, to as u8);
-    let number = match last {
-        Some((true, n)) => n,
-        Some((false, n)) => n + 1,
-        None => 1,
-    };
-    Some(super::play::Played { san: uci.to_string(), uci: uci.to_string(), fen: after, from, to, white: red, number, promotion: None })
-}
-
 /// The index is of the database as it is now. A stale one still gives its counts, but never its
 /// game numbers: they are of the database before it changed, and would open other games.
 fn fresh(idx: &Index, lib: &Library) -> bool {

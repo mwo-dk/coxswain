@@ -168,34 +168,41 @@ export function age(secs) {
   return a("years", Math.round(s / (365 * D)));
 }
 
+const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+/** WCAG relative luminance of a `#rrggbb`. */
+const lum = (c) => {
+  const [r, g, b] = rgb(c).map(lin);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** WCAG contrast ratio of two `#rrggbb` colours, 1 to 21. */
+export const contrast = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const mix = (a, b, f) => "#" + rgb(a).map((v, i) => Math.round(v * (1 - f) + rgb(b)[i] * f).toString(16).padStart(2, "0")).join("");
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c ?? "");
+
 /**
- * File age as heat: red within the hour, yellow within a day, green within a week, cyan
- * within a month, blue within a year, gray after. Hue moves on a log scale in between.
+ * The age chip's colours: the theme's accent when new (its `age_new` slot, if set), fading
+ * with age (a log scale: an hour or less is new, a year or more is old) to `age_old`, by
+ * default the accent at 30 % over the panel. The letters are black or white, whichever reads
+ * better on that colour (at least 4.5 : 1 on every chip). An accent that is the panel's own
+ * colour (the file managers' blue) gives its text colour instead. `""` when there is no date
+ * or the theme gives no colours.
  */
-export function ageColor(secs, look) {
-  if (!secs) return "transparent";
+export function ageStyle(secs, theme) {
+  if (!secs || !theme) return "";
+  const panel = isHex(theme.panel?.bg) ? theme.panel.bg : "#000000";
+  const pick = (...cs) => cs.find(isHex);
+  let fresh = pick(theme.age_new?.bg, theme.accent?.bg, theme.accent?.fg, theme.panel?.fg);
+  if (!fresh) return "";
+  if (!theme.age_new?.bg && contrast(fresh, panel) < 1.5) fresh = pick(theme.accent?.fg, theme.panel?.fg) ?? fresh;
+  const old = pick(theme.age_old?.bg) ?? mix(fresh, panel, 0.7);
   const s = Math.max(1, Date.now() / 1000 - secs);
-  // Phosphor (the Cyber theme): no red. Cyan when new, fading through green to dim green.
-  if (look === "crt") {
-    const f = Math.min(1, Math.log(s) / Math.log(365 * D));
-    return `hsl(${185 - 60 * f} 100% ${42 - 26 * f}%)`;
-  }
-  const stops = [
-    [H, 0],
-    [D, 50],
-    [7 * D, 120],
-    [30 * D, 185],
-    [365 * D, 225],
-  ];
-  if (s >= 365 * D) return "hsl(220 8% 50%)";
-  let [t0, h0] = [1, 0];
-  for (const [t1, h1] of stops) {
-    if (s <= t1) {
-      const f = Math.log(s / t0) / Math.log(t1 / t0);
-      return `hsl(${h0 + (h1 - h0) * Math.max(0, f)} 75% 50%)`;
-    }
-    [t0, h0] = [t1, h1];
-  }
+  const f = Math.min(1, Math.max(0, Math.log(s / H) / Math.log((365 * D) / H)));
+  const bg = mix(fresh, old, f);
+  return `background:${bg};color:${contrast(bg, "#000000") >= contrast(bg, "#ffffff") ? "#000000" : "#ffffff"}`;
 }
 
 /** Shell-quote a word the way coxswain-core's `quote` does: in double quotes for Windows'
@@ -220,7 +227,7 @@ export function applyTheme(theme, gui, look = "modern", crt = false) {
   const lum = parseInt(bg.slice(1, 3), 16) * 0.3 + parseInt(bg.slice(3, 5), 16) * 0.59 + parseInt(bg.slice(5, 7), 16) * 0.11;
   root.setProperty("color-scheme", lum > 128 ? "light" : "dark");
   root.setProperty("--font", gui.font);
-  root.setProperty("--icon-font", gui.icon_font);
+  root.setProperty("--icon-font", [gui.icon_font, '"Coxswain Nerd Symbols"'].filter(Boolean).join(", "));
   root.setProperty("--mono-font", gui.mono_font);
   root.setProperty("--font-size", `${gui.font_size}px`);
   root.setProperty("--row", `${Math.round(gui.font_size * gui.line_height)}px`);
@@ -367,9 +374,10 @@ export function keyOwner(el, k) {
 /** A click in a game's view (chess, Go, draughts, shogi, xiangqi, bridge) that gives the keys
  *  back to its board: one with the mouse (`detail` > 0) on a button there (Engine, Analyse game,
  *  Flip, a move …). A button clicked kept the focus, and ← → ↑ ↓ no longer stepped the game.
- *  Enter or Space on a button (`detail` 0) leaves the focus on it, so Tab goes on from there. */
+ *  Enter or Space on a button (`detail` 0) leaves the focus on it, so Tab goes on from there; a
+ *  button that asks for a text (`data-prompt`) keeps it for its field. */
 export function keysToBoard(target, detail) {
-  return detail > 0 && !!target?.closest?.("button");
+  return detail > 0 && !!target?.closest?.("button") && !target.closest("[data-prompt]");
 }
 
 /** A key on the chess board while one of the engine's lines is stepped through (`b`: { k, steps,

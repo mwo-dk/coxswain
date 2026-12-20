@@ -6,20 +6,19 @@ A **PDN** file (Portable Draughts Notation) holds draughts games: who played, th
 result, and every move, often with variations and comments. Coxswain shows its games in the
 same **table of games** as [chess games](chess.md), and each game on a **draughts board** with
 its squares numbered, stepped through move by move: the pieces a capture takes go, and a man
-that reaches the far row becomes a king. Both apps have it. Coxswain only reads: it does not
-play or check a game.
+that reaches the far row becomes a king. You can also [play your own moves](#playing-a-move) on
+it. Both apps have it.
 
-![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Cyber theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8 and the moves with a comment, the move 3x12x19 highlighted](../screenshots/gui-draughts.png)
-
-<!-- screenshot: gui-draughts.png: English draughts in the desktop app's games window in blocks (Cyber): the 8×8 board with white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move marked; beside it the heading with the players, event and English draughts (checkers), 8×8, the moves and the move tree with a comment, the buttons -->
+![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8 and the moves with a comment, the move 3x12x19 highlighted](../screenshots/gui-draughts.png)
+<!-- screenshot: gui-draughts.png: the desktop app's draughts game as now, with the Play a move (m) button in the button row and the pieces of the side to move that can move marked -->
 
 ![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs and a white king as two discs stacked, square numbers on the empty dark squares, the move 12-16 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, and the key line below](../screenshots/tui-draughts.png)
-
-<!-- screenshot: tui-draughts.png: the terminal app (Classic blue) with an English draughts game full screen in blocks: the 8×8 board with ⛀ ⛂ men and a ⛁ king, square numbers on the empty dark squares, the heading, the moves with 12-16 marked, the move tree, the buttons with their keys, the key line -->
+<!-- screenshot: tui-draughts.png: the terminal app's draughts game as now, with Play a move (m) among the buttons -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
 - [A game on the board](#a-game-on-the-board)
+- [Playing a move](#playing-a-move)
 - [Which draughts](#which-draughts)
 - [Finding games](#finding-games)
 - [Files it reads](#files-it-reads)
@@ -93,7 +92,7 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 | The moves | **→** / **←**, **PgDn** / **PgUp**, **Home** / **End** | The next / previous move, a page of them, the start / the last move of the line (desktop app: **⏮ ◀ ▶ ⏭** too) |
 | The move tree | **Enter** on a line chooses its first move (underlined), **← →** another, **Enter** again (desktop app: a click on a move) | Goes to that move |
 | *Variations* | **←** **→** | Goes on with the move chosen |
-| *Flip* | **f** | Turns the board round |
+| *Flip* | **f** | Turns the board round, for the next game too (Page Down) until pressed again |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
 | *Save as new PGN* | **s** | The game up to the move shown as PDN, `games line.pdn`, proposed as a new file next to it and shown before it is written ([Save as new PGN](chess-play.md#save-as-new-pgn)) |
 | *Games* | **Esc** | Back to the table |
@@ -113,9 +112,21 @@ king may not make, such as a man moving backwards or two squares, a capture the 
 allow) stops the positions of its line: the moves after it are still listed, and the heading says
 *… could not be played*.
 
+## Playing a move
+
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played, with the compulsory capture and the rules of the draughts the game is (international, English or Brazilian; others are only shown: a click on the board or *Play a move* there says *this variant is not played*).
+
+| | Both apps | Desktop app, with the mouse |
+|---|---|---|
+| Play a move | *Play a move* (**m**) asks *Move (PDN: 32-28, 28x19)*: a move `32-28`, a capture `28x19` or in full `28x19x10`; **Enter** plays it. *no move fits* when it is no legal move here, or a capture two paths fit | A click on a piece of the side to move (those that may move are marked): its targets are marked; a click on one plays it |
+| A capture has several paths | *Move* asks which: each path as its squares (`30x21x14`); **↑** **↓** and **Enter** | A click on the path |
+| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the question |
+
+In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line as PDN.
+
 ## Which draughts
 
-| Draughts | Board | Who starts | Rules Coxswain plays by |
+| Draughts | Board | Who starts | Rules its moves are read by |
 |---|---|---|---|
 | International (`GameType "20"`, PDN's default) | 10×10, squares 1–50 | White | Men capture forwards and backwards; kings move and capture any distance along a diagonal |
 | English draughts, checkers (`GameType "21"`) | 8×8, squares 1–32 | Black | Men move and capture forwards only; kings one square at a time |
@@ -126,7 +137,7 @@ allow) stops the positions of its line: the moves after it are still listed, and
 
 The `GameType` tag may give more: `20,W,10,10,N2,0` names who starts (`W` or `B`) and the
 board's width and height, even, from 4 to 12. A capture the rules of a variant other than
-international and English draughts do not find takes the pieces of the other side between the
+international, English and Brazilian draughts do not find takes the pieces of the other side between the
 squares written. A file without the tag is read by its `FEN` tag when it has one (English
 draughts when it names no square past 32); else as English draughts when its first move starts
 on a square up to 20 (Black's men in English draughts), else as international draughts.
@@ -195,7 +206,7 @@ top rows and White's at the bottom, in every kind. *Flip* (**f**) turns the boar
 
 #### Can I play a game against a program?
 
-Not yet: Coxswain shows draughts games but does not play.
+Not yet: you can play your own moves on the board, but no draughts engine answers.
 
 ---
 [← Previous: Go games](go.md) · [Next: Xiangqi games →](xiangqi.md)

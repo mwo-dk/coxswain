@@ -158,7 +158,7 @@ list closes Find and forgets the conversation.
 Ask keeps to the scope: *In rocket* asks from the files in that folder only. When nothing there
 is close: *Nothing in the files in rocket is close to the question.*
 
-![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt, and the line Enter ask, or go to the source](../screenshots/search-ask.png)
+![Find with the answer in place: the Ask kind lit with its dim line Ask a question, answered from your files · Tab: Names, the question rocket fuel cost, the answer citing [1], the numbered sources budget.txt and budget-da.txt with Copy over them, and the line Ctrl+C Copy · Enter ask, or go to the source](../screenshots/search-ask.png)
 
 ## Keys
 
@@ -287,8 +287,10 @@ then **Space** for the [preview](../previews/README.md). **F4** edits a hit in b
 
 #### I sent a tip away by mistake. How do I get it back?
 
-Not from the app: like other [notices](../panels/notices.md#i-dismissed-a-tip-by-mistake-can-i-get-it-back),
-dismissed tips are remembered in the state file. What they lead to is still there: **Ctrl+F7**
+A tip about a faster or better model: *Settings → Finding files* lists it with *Show again*
+([how](servers.md#why-does-it-say-a-server-would-be-faster-and-how-do-i-stop-it)). The others do not
+come back from the app: like other [notices](../panels/notices.md#i-dismissed-a-tip-by-mistake-can-i-get-it-back),
+they are remembered in the state file. What they lead to is still there: **Ctrl+F7**
 says what Ask needs, and **Set up…** in *Settings → Finding files* or `coxswain --setup-search` set it up.
 
 #### Is there a quicker search for the panel I am in?

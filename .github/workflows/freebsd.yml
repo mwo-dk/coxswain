@@ -17,6 +17,9 @@ on:
       tag:
         description: Release tag the port builds, e.g. v2.8.1
         required: true
+      commit:
+        description: Before the tag exists, the commit (full hash, pushed) to build it from; only a try, no artifact
+        default: ""
 
 permissions:
   contents: read
@@ -117,16 +120,18 @@ jobs:
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         env:
           TAG: ${{ inputs.tag }}
+          COMMIT: ${{ inputs.commit }}
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: ${{ matrix.release }}
           usesh: true
-          envs: TAG
+          envs: TAG COMMIT
+          mem: 12288 # two LTO links at once outgrow the default 6 GB (rustc was killed in the 3.0.0 release)
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
           run: |
             set -e
             freebsd-version
-            sh packaging/freebsd/update-port.sh "$TAG"
+            sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
             # update-port.sh cleans up after its package: install the port to try it.
             make -C /usr/ports/sysutils/coxswain install clean BATCH=yes
             coxswain --version
@@ -134,6 +139,7 @@ jobs:
       # The port for the tag, as release.yml's freebsd-port job gives it: release-check.yml
       # accepts this one too, for a release whose Release run failed there.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.commit == ''
         with:
           name: freebsd-port-${{ inputs.tag }}-${{ matrix.release }}
           path: |

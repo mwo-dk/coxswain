@@ -469,7 +469,7 @@ theme!(
     panel, border, header, directory, executable, hidden, symlink, cursor, marked, marked_cursor,
     status, keybar_num, keybar_label, cmdline, dialog, dialog_border, dialog_input, git_branch,
     git_modified, git_added, git_untracked, git_deleted, git_renamed, git_conflict, git_ignored,
-    search_hit, accent, sidebar, tab, tab_active, preview,
+    search_hit, accent, sidebar, tab, tab_active, preview, age_new, age_old,
 );
 
 impl Default for Theme {
@@ -519,6 +519,8 @@ impl Theme {
             tab: st("#00aaaa", "#0000aa"),
             tab_active: st("#000000", "#00aaaa"),
             preview: st("#55ffff", "#0000aa"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -737,6 +739,8 @@ impl Theme {
             tab: st("#888b90", "#08080a"),
             tab_active: st("#e3e6ea", "#0b0b0e"),
             preview: st("#e3e6ea", "#08080a"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -779,6 +783,8 @@ impl Theme {
             tab: st("#00aaaa", "#0000aa"),
             tab_active: st("#000000", "#aaaaaa"),
             preview: st("#aaaaaa", "#0000aa"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -821,6 +827,8 @@ impl Theme {
             tab: st("#555555", "#aaaaaa"),
             tab_active: st("#ffffff", "#0000aa"),
             preview: st("#000000", "#aaaaaa"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -862,6 +870,8 @@ impl Theme {
             tab: st("#000000", "#00aaaa"),
             tab_active: st("#ffffff", "#000000"),
             preview: st("#aaaaaa", "#0000aa"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -904,6 +914,8 @@ impl Theme {
             tab: st("#b2b2b2", "#2e2c9b"),
             tab_active: st("#ffffff", "#2e2c9b"),
             preview: st("#b3b0f3", "#2e2c9b"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -969,6 +981,8 @@ impl Theme {
             tab: st("#8080ff", "#000080"),
             tab_active: st("#ffff00", "#000080"),
             preview: st("#ffff00", "#000080"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1012,6 +1026,8 @@ impl Theme {
             tab: st("#b6b6b6", "#2424ff"),
             tab_active: st("#ffffff", "#2424ff"),
             preview: st("#ffffff", "#2424ff"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1053,6 +1069,8 @@ impl Theme {
             tab: st("#ff00ff", "#000000"),
             tab_active: st("#ffff00", "#0000ff"),
             preview: st("#ffffff", "#000000"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1094,6 +1112,8 @@ impl Theme {
             tab: st("#6d6d6d", "#ffffff"),
             tab_active: st("#000000", "#ffffff"),
             preview: st("#000000", "#ffffff"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1136,6 +1156,8 @@ impl Theme {
             tab: st("#99bbee", "#0055aa"),
             tab_active: st("#000000", "#ffffff"),
             preview: st("#ffffff", "#0055aa"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1179,6 +1201,8 @@ impl Theme {
             tab: st("#555555", "#aaaaaa"),
             tab_active: st("#000000", "#cccccc"),
             preview: st("#000000", "#ffffff"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1221,6 +1245,8 @@ impl Theme {
             tab: st("#777777", "#d8d8d8"),
             tab_active: st("#000000", "#ffffff"),
             preview: st("#000000", "#d8d8d8"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1263,6 +1289,8 @@ impl Theme {
             tab: st("#666666", "#cccccc"),
             tab_active: st("#000000", "#cccccc"),
             preview: st("#000000", "#cccccc"),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 
@@ -1353,6 +1381,8 @@ impl Theme {
             tab: st(p.dim, p.alt),
             tab_active: st(p.fg, p.bg),
             preview: st(p.fg, p.alt),
+            age_new: Style::default(),
+            age_old: Style::default(),
         }
     }
 }
@@ -1655,6 +1685,11 @@ pub struct SearchConfig {
     /// Where the built-in model runs: "auto" (Apple's GPU through Metal on a Mac that has one,
     /// the CPU elsewhere) or "cpu".
     pub meaning_device: String,
+    /// Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the
+    /// address of your organisation's Hugging Face mirror or proxy (Artifactory, Nexus). Empty: the
+    /// `HF_ENDPOINT` variable, else huggingface.co. Every file is checked against its SHA-256
+    /// whatever the source.
+    pub model_mirror: String,
     /// Ask: the chat model that answers questions from the closest passages, on the server
     /// above (Ollama on this machine when the vectors are the built-in model's), e.g.
     /// `qwen3:8b`. Empty: Ask is not set up.
@@ -1741,6 +1776,7 @@ impl Default for SearchConfig {
             meaning_model: String::new(),
             meaning_key_env: String::new(),
             meaning_device: "auto".into(),
+            model_mirror: String::new(),
             ask_model: String::new(),
             ask_code_model: String::new(),
             ask_think: false,
@@ -1780,6 +1816,9 @@ pub struct GuiConfig {
     /// The sidebar's git repositories: `name` (by folder name, so rows stay put) or `used`
     /// (most recently visited first).
     pub repos_order: String,
+    /// Colour the age chips (details view, preview header) from the theme's `age_new` to
+    /// `age_old`; off shows plain dates.
+    pub age_colours: bool,
 }
 
 impl Default for GuiConfig {
@@ -1792,6 +1831,7 @@ impl Default for GuiConfig {
             font_size: 13.0,
             line_height: 1.9,
             repos_order: "name".into(),
+            age_colours: true,
         }
     }
 }
@@ -1829,6 +1869,8 @@ pub struct Config {
     pub typing: String,
     /// A short hint on the status line that fits what is under the cursor, each a few times.
     pub hints: bool,
+    /// Now and then, at most once a day, a tip about a feature not used yet (`tips`).
+    pub tips: bool,
     /// Look for a newer release on GitHub at startup (at most once a day).
     pub check_updates: bool,
     /// Action -> keys. Listing an action replaces its default keys; `[]` unbinds it. An action
@@ -1858,6 +1900,9 @@ pub struct Config {
     /// (a notice says so once).
     #[serde(skip)]
     pub gui_theme_unset: bool,
+    /// config.toml does not say `glyphs`: the terminal app has not been told it is a Nerd Font's.
+    #[serde(skip)]
+    pub glyphs_unset: bool,
 }
 
 /// A setting in config.toml that could not be used: its line (from 1) and what is wrong with
@@ -1993,6 +2038,7 @@ impl Default for Config {
             right_click: String::new(),
             typing: String::new(),
             hints: true,
+            tips: true,
             check_updates: true,
             keys: BTreeMap::new(),
             themes: BTreeMap::new(),
@@ -2008,6 +2054,7 @@ impl Default for Config {
             unknown_actions: vec![],
             refused: vec![],
             gui_theme_unset: false,
+            glyphs_unset: false,
         };
         c.fill_defaults();
         c
@@ -2201,7 +2248,7 @@ impl Config {
         match Config::path().map(std::fs::read_to_string) {
             Some(Ok(text)) => Ok(Config::lenient(&text)),
             Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("config: {e}")),
-            _ => Ok(Config::default()),
+            _ => Ok(Config { glyphs_unset: true, ..Config::default() }),
         }
     }
 
@@ -2355,6 +2402,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let mut c: Config = toml::from_str(text).map_err(|e| format!("config: {e}"))?;
         if let Ok(doc) = text.parse::<toml::Table>() {
+            c.glyphs_unset = !doc.contains_key("glyphs");
             c.gui_theme_unset = doc.get("gui").and_then(toml::Value::as_table).is_none_or(|g| !g.contains_key("theme"));
         }
         if let Ok(doc) = text.parse::<toml::Table>()
@@ -2700,6 +2748,7 @@ mod tests {
         assert!(Config::parse("[keys]\nquit = [\"Hyper+Q\"]").is_err());
         // The desktop app's default theme is Nord; a theme named in `[gui]` (Cyber too) is kept.
         let c = Config::parse("theme = \"nc\"\n").unwrap();
+        assert!(Config::parse("").unwrap().glyphs_unset && !Config::parse("glyphs = \"nerd\"").unwrap().glyphs_unset);
         assert!(c.gui_theme_unset && c.gui.theme == "nord" && !Config::default().gui_theme_unset);
         let c = Config::parse("[gui]\ntheme = \"cyber\"\n").unwrap();
         assert!(!c.gui_theme_unset && c.gui.theme == "cyber");

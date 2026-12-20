@@ -19,6 +19,7 @@ for good.
 - [The trash, system by system](#the-trash-system-by-system)
 - [What is checked first](#what-is-checked-first)
 - [The history](#the-history)
+  - [What is tried again](#what-is-tried-again)
 - [In the terminal app](#in-the-terminal-app)
 - [config.toml](#configtoml)
 - [Questions](#questions)
@@ -51,7 +52,8 @@ Never undone:
   archive is written anew, and there is nothing to go back to. A copy *out* of an archive, or out
   of a [git history](../panels/git-history.md), can be undone like any copy.
 - A copy into a folder that was already there and got merged: undo would take away files that
-  were there before. Coxswain does not keep that copy in the history.
+  were there before. Coxswain does not keep that copy in the history. The same goes for a folder
+  another program makes at that place while the copy or the extract runs: it is never undone.
 - Changing permissions in Properties (**Alt+Enter**), tags and notes, git switches, scripts from the user menu.
 
 ## How to use it
@@ -139,8 +141,58 @@ undo is done.
   keep their own.
 - An operation leaves the history when it is undone, also when some of its items were refused.
   Fix what was in the way and do those by hand.
+- A find and replace and a preview's saved change are the exception, as Coxswain holds the only
+  copy of the files as they were: [what was refused for a reason that can pass](#what-is-tried-again)
+  stays in the history with its copy, and **Ctrl+Z** tries it again.
 - There is no redo: an undo is not itself undone. Do the operation again (**F5**, **F6** …).
 - An operation that failed halfway keeps what it did do: undo takes back those items.
+
+### What is tried again
+
+For a [find and replace](find-and-replace.md) and [a preview's saved change](../previews/proposed-edits.md),
+the refused files stay in the history when the reason can pass. After the list of them, the status
+line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z undoes it*.
+
+| Refused because | Kept to try again |
+|---|---|
+| On Windows, another program has the file open (Windows' own words for it) | yes |
+| Its folder is not there, or another folder is in its place (a disk taken out, a share not mounted, a folder renamed) | yes |
+| The file itself is not there (moved, renamed or deleted) | yes: it works once the file is back in its folder |
+| No room on the disk, a disk made read-only, a folder or file you may not write or read | yes |
+| The file has a second name (a hard link), an ACL, extended attributes, file flags or another owner now | yes |
+| Its permissions changed while it was being written back | yes |
+| The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
+| The copy kept aside is gone | no |
+
+The first time something is refused, the next **Ctrl+Z** tries it again at once. When that undoes
+nothing either, the one after goes on to the next older operation, and comes back to what was kept
+once the older ones are through. The status line always names the operation the next **Ctrl+Z**
+works on, and how many of its files are ready.
+
+The order is kept file by file. While a find and replace or a preview's saved change of a file is
+kept to try again, an older one of the same file waits: it is not tried, and keeps its copy. The
+other files of that older one go back all the same, so a file that is gone for good holds back only
+its own older changes. A file counts as the same through a link to its folder too, and on Windows
+and macOS with other capitals in its name.
+
+Every other operation (a move, a rename, a copy, a delete, a new folder, changed permissions and
+dates) neither waits nor is kept. So a folder can be moved back while a change of a file in it is
+still kept. That change then no longer finds its file, and stays in the history with its copy: it
+goes back once the folder is where it was when the change was made, and never into a file in another
+folder that has that name by now.
+
+Several find and replaces on the same file are undone one after the other, the newest first. An undo
+writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
+it wrote itself counts: when another program put a file of that name there, also one with the very
+same content, the find and replaces from before that are refused and not kept.
+
+What you do while an undo runs is newer, and is undone first. A file changed by a newer find and
+replace or preview's change just then is refused by the running undo, and waits for the newer one like
+any older change. Quitting the app ends all this, as it
+ends the history.
+
+The other operations keep no copy: the files are where the operation put them, and what was refused
+is done by hand.
 
 ## In the terminal app
 
@@ -178,6 +230,12 @@ you may want it back.
 Opening does not change a file, but saving it does, and some programs write when they open (an
 editor's backup, a picture viewer's rotation). Undo compares the size and the modification time
 to what the operation left. Move or delete it yourself if you still want to.
+
+#### Can I undo two find and replaces on the same file?
+
+Yes. **Ctrl+Z** puts the file back as it was before the newer one, and **Ctrl+Z** again as it was
+before the older one. When another program wrote or replaced the file in between, it is left as it is,
+and the list says so.
 
 #### Can I undo after restarting Coxswain?
 

@@ -371,6 +371,10 @@ day; texts and Settings show the name without the digest.
   Without the option it stays until you clear it in [Disk use](../reference/disk-use.md), which
   lists it as a former default. Not when `[preview.images] imagemagick` is set to an image of
   your own, or to that old one.
+- **By hand, pull the whole pin.** `podman pull` (or `docker pull`) of the name with its digest,
+  as `[preview.images]` shows it, gives Coxswain's build; the tag alone may give a newer one,
+  which Coxswain does not run, so Settings goes on saying *Not pulled*. **Pull** in Settings →
+  Previews → Preview tools always pulls the whole pin.
 - **An image you set is yours.** One you set under `[preview.images]` (with or without a
   digest) is never rewritten nor replaced: Coxswain pulls and runs exactly that.
 
@@ -459,7 +463,7 @@ AsciiDoc](../files/asciidoc-pdf.md), and draw.io's, for [Export draw.io
 diagram](../files/drawio-export.md) (with `[preview] drawio` on), and ClamAV's, for [Scan for viruses](../files/virus-scan.md)
 (**Alt+I**), the same way as the desktop app: asked
 first, with the first pull and its size. The chess engine's image it runs when it is pulled (by
-the desktop app's Settings, or `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest`), never
+the desktop app's Settings, or `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest@sha256:2d042e01f4a3751b1495843fc61f121e42ef446b29fc0d776200774ea5a5acc4`), never
 pulling it itself. **Properties** (**Alt+Enter**) reads a video's facts
 with an installed ffprobe, else in ffmpeg's image when it is pulled, never pulling it, and
 geodata's with GDAL the same way. Its

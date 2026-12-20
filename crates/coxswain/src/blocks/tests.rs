@@ -36,6 +36,8 @@ struct Demo {
     revision: u32,
     want: Option<Want>,
     files: Files,
+    /// The last proposal was the large one.
+    big: bool,
 }
 
 fn sp(t: &str) -> Span<'_> {
@@ -44,11 +46,11 @@ fn sp(t: &str) -> Span<'_> {
 
 impl Preview for Demo {
     fn open(files: Files, kind: &str, offer: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
-        let d = Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files };
+        let d = Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files, big: false };
         Ok((d, offer.choose(&[Kind::Blocks]).unwrap()))
     }
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
-        Ok(Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files })
+        Ok(Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files, big: false })
     }
     fn event(&mut self, e: Event<'_>) -> Result<Next, Error> {
         log(format!("{e:?}"));
@@ -69,6 +71,10 @@ impl Preview for Demo {
             Event::Query(..) => self.revision += 1,
             Event::Press("cap", _) => return Err(Error::Capped("out of fuel".into())),
             Event::Press("edit", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Shout it".into(), change: coxswain_core::preview::Change::Whole(PROPOSED.len() as u64) })),
+            Event::Press("splice", _) => {
+                self.big = true;
+                return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "Put it in".into(), change: coxswain_core::preview::Change::Splice(4 << 20..4 << 20, BIG) }));
+            }
             Event::Press("line", _) => return Ok(Next::Propose(coxswain_core::preview::Proposal { summary: "A line".into(), change: coxswain_core::preview::Change::NewFile("line.txt".into(), PROPOSED.len() as u64) })),
             _ => return Ok(Next::Same),
         }
@@ -289,6 +295,10 @@ impl Preview for Demo {
         Ok(None)
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if self.big {
+            out.resize((BIG - offset).min(coxswain_core::preview::MAX_CHUNK as u64) as usize, b'b');
+            return Ok(());
+        }
         out.extend_from_slice(&PROPOSED[(offset as usize).min(PROPOSED.len())..]);
         Ok(())
     }
@@ -300,6 +310,8 @@ impl Preview for Demo {
 
 /// What the demo proposes.
 const PROPOSED: &[u8] = b"HELLO\n";
+/// The length of its large proposal: this many `b`s.
+const BIG: u64 = 4 << 20;
 
 fn viewer(kind: &str, files: Files) -> Viewer {
     viewer_by(kind, files, Some("Rocket"))
@@ -593,6 +605,8 @@ fn a_picture_is_drawn_in_half_blocks_and_its_region_picked() {
     let p = d.join("red.png");
     image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).save(&p).unwrap();
     let mut v = viewer("picture", Files::path(&p));
+    screen(&mut v, 20, 10);
+    settle(&mut v);
     let s = screen(&mut v, 20, 10);
     assert!(s.contains('▀'), "{s}");
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).unwrap();
@@ -605,6 +619,8 @@ fn a_picture_is_drawn_in_half_blocks_and_its_region_picked() {
     // A file that is no picture: its alt text.
     std::fs::write(&p, b"no picture").unwrap();
     let mut v = viewer("picture", Files::path(&p));
+    screen(&mut v, 60, 10);
+    settle(&mut v);
     let s = screen(&mut v, 60, 10);
     assert!(s.contains("a red square"), "{s}");
     std::fs::remove_dir_all(&d).unwrap();
@@ -642,6 +658,23 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
+    // A plugin's tabs are not remembered: the next one opens on its first.
+    let mut v = viewer("mime", Files::default());
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Launch countdown"), "{s}");
+}
+
+/// The next file's tabs with the same labels open where the user left them, in Coxswain's own
+/// previews (a BOM's Tree or Sunburst, #1445).
+#[test]
+fn a_built_in_previews_tabs_open_where_they_were_left() {
+    let mut v = viewer_by("mime", Files::default(), None);
+    screen(&mut v, 80, 10);
+    v.key(key(KeyCode::Right), None);
+    v.key(key(KeyCode::Right), None);
+    let mut v = viewer_by("mime", Files::default(), None);
+    let s = screen(&mut v, 80, 10);
+    assert!(s.contains("Go docs") && !s.contains("Launch countdown"), "{s}");
 }
 
 #[test]
@@ -700,6 +733,7 @@ fn a_narrow_terminal_draws_questions_and_links_without_a_panic() {
 fn a_picture_of_tiles_is_put_together_no_larger_than_a_terminal_shows() {
     let mut v = viewer("huge", Files::default());
     screen(&mut v, 80, 24);
+    settle(&mut v);
     // Every tile asked for is at a level that keeps the canvas within its bounds.
     let tiles: Vec<String> = heard().into_iter().filter(|l| l.starts_with("fetch 1 Tile")).collect();
     assert!(!tiles.is_empty() && tiles.len() as u32 <= MOST_TILES, "{tiles:?}");
@@ -766,11 +800,18 @@ fn a_view_of_aliased_ranges_is_copied_out_within_its_budget() {
 #[test]
 fn a_long_or_foreign_address_is_opened_only_as_shown_whole() {
     let mut v = viewer("mime", Files::default());
-    // Letters that are not ASCII, and a mark that turns text round: percent-encoded.
-    v.follow("https://exa\u{202e}mple.org/\u{f8}".into());
-    assert_eq!(v.link.as_deref(), Some("https://exa%E2%80%AEmple.org/%C3%B8"));
-    screen(&mut v, 80, 24);
-    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://exa%E2%80%AEmple.org/%C3%B8".into()));
+    // Letters that are not ASCII in the path: percent-encoded; the host shown on its own line.
+    v.follow("HTTPS://Example.org/\u{f8}".into());
+    assert_eq!(v.link.as_deref(), Some("https://example.org/%C3%B8"));
+    let shown = screen(&mut v, 80, 24);
+    assert!(shown.contains("example.org\n") || shown.lines().any(|l| l.contains("example.org") && !l.contains("https")), "{shown}");
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://example.org/%C3%B8".into()));
+    // A host that hides where it goes is refused, and the status line says so.
+    for l in ["https://bank.example@evil.example/", "https://exa\u{202e}mple.org/"] {
+        v.said = None;
+        v.follow(l.into());
+        assert!(v.link.is_none() && v.said.is_some(), "{l}");
+    }
     // An address longer than the screen shows: Enter does not open it.
     v.follow(format!("https://example.org/{}", "a".repeat(2000)));
     screen(&mut v, 80, 24);
@@ -1048,6 +1089,39 @@ fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// #1458: a game's move text, taller than its block, follows the move shown while the board
+/// has the keys: End shows the last move in it, not the text's first rows.
+#[cfg(feature = "games")]
+#[test]
+fn the_move_text_follows_the_move_shown() {
+    use coxswain_core::preview::{Host, Session};
+    let d = scratch("game-follow");
+    let p = d.join("long.pgn");
+    let moves: String = (1..=60).map(|i| format!("{}. {} ", i, if i % 2 == 1 { "Nf3 Nf6" } else { "Ng1 Ng8" })).collect();
+    std::fs::write(&p, format!("[White \"Ann\"]\n[Black \"Bob\"]\n\n{moves}61. e4 e5 *\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "long.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 24);
+    while !s.contains("to move") && Instant::now() < limit {
+        v.send(Event::Tick);
+        s = screen(&mut v, 80, 24);
+    }
+    assert!(s.contains("1.") && !s.contains("61."), "the start, the end out of sight: {s}");
+    v.key(key(KeyCode::End), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    loop {
+        v.poll();
+        s = screen(&mut v, 80, 24);
+        if s.contains("61.") {
+            break;
+        }
+        assert!(Instant::now() < limit, "the move shown is out of sight: {s}");
+        std::thread::yield_now();
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
     use coxswain_core::preview::Session;
@@ -1093,6 +1167,10 @@ fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
 struct Slow {
     host: Host<Demo>,
     gate: std::sync::mpsc::Receiver<()>,
+    /// Its fetches of hits wait for the word too.
+    slow_hits: bool,
+    /// And each part of its proposals.
+    slow_bytes: bool,
 }
 
 impl Driver for Slow {
@@ -1104,6 +1182,9 @@ impl Driver for Slow {
         Driver::event(&mut self.host, e, now)
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
+        if self.slow_hits && matches!(want, Want::Hits(_)) {
+            let _ = self.gate.recv();
+        }
         Driver::fetch(&mut self.host, block, revision, want, now)
     }
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
@@ -1116,6 +1197,9 @@ impl Driver for Slow {
         Driver::decided(&mut self.host, saved, now)
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        if self.slow_bytes {
+            let _ = self.gate.recv();
+        }
         Driver::proposed(&mut self.host, offset, out)
     }
     fn files(&self) -> Files {
@@ -1135,6 +1219,26 @@ impl Driver for Slow {
     }
 }
 
+/// What came of `s`; the limit only guards against a hang.
+fn ended(s: &Saving) -> Result<propose::Saved, String> {
+    let start = Instant::now();
+    loop {
+        if let Some(r) = s.ended() {
+            return r;
+        }
+        assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(60)), "the save never ended");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The save just asked for waited for, as the app does: its record, when it was saved.
+fn wait_saved(v: &mut Viewer) -> Option<coxswain_core::undo::Record> {
+    let s = v.take_saving().expect("a save at work");
+    assert!(v.modal() && screen(v, 130, 30).contains("Esc stops"), "its line says so");
+    let r = ended(&s);
+    v.saved(r)
+}
+
 /// Polls until nothing is out; the limit only guards against a hang.
 fn settle(v: &mut Viewer) {
     let limit = coxswain_core::test_limit(Duration::from_secs(10));
@@ -1151,7 +1255,7 @@ fn settle(v: &mut Viewer) {
 fn a_slow_session_never_holds_the_keys() {
     let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate }))), "rocket.demo".into(), Some("Rocket".into()));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), Some("Rocket".into()));
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1209,22 +1313,25 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     assert!(events().contains(&"decided(false)".to_string()));
     // Save: written, the session told, a record for Undo.
     v.send(Event::Press("edit", None));
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    let r = wait_saved(&mut v).unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
     assert!(events().contains(&"decided(true)".to_string()));
-    let r = v.take_saved().unwrap();
     assert_eq!(r.undo(|_| {}).done, 1);
     assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
     // A new file: beside the file, read only in the compare (> takes nothing over).
     v.send(Event::Press("line", None));
     assert_eq!(v.key(ch('>'), None), Outcome::Stay);
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    // By Ctrl+S, as everywhere else.
+    assert_eq!(v.key(Key { ctrl: true, ..key(KeyCode::Char('s')) }, None), Outcome::Save);
+    assert!(wait_saved(&mut v).is_some());
     assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
     assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
     // Changed under the open difference: refused, said, the session hears it was not saved.
     v.send(Event::Press("edit", None));
     std::fs::write(&p, "hello again\n").unwrap();
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    assert!(wait_saved(&mut v).is_none());
     assert_eq!(v.said().as_deref(), Some(coxswain_core::t!("propose.changed").as_str()));
     assert!(events().contains(&"decided(false)".to_string()));
     assert_eq!(std::fs::read(&p).unwrap(), b"hello again\n");
@@ -1245,7 +1352,8 @@ fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
     v.send(Event::Press("line", None));
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
     assert!(screen(&mut v, 130, 30).contains("Save where?"));
-    assert_eq!(v.key(ch('b'), None), Outcome::Saved);
+    assert_eq!(v.key(ch('b'), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     assert_eq!(std::fs::read(d.join("line.txt")).unwrap(), PROPOSED);
     // A folder typed.
     v.send(Event::Press("line", None));
@@ -1254,12 +1362,14 @@ fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
     for c in d.join("out").to_string_lossy().chars() {
         v.key(ch(c), None);
     }
-    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Saved);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     assert_eq!(std::fs::read(d.join("out/line.txt")).unwrap(), PROPOSED);
     // Inside the archive.
     v.send(Event::Press("line", None));
     v.key(key(KeyCode::F(2)), None);
     v.key(ch('i'), None);
+    wait_saved(&mut v).unwrap();
     assert_eq!(coxswain_core::archive::head(&zip.join("line.txt"), 100).unwrap().0, PROPOSED);
     // Esc while asking goes back to the difference, nothing written.
     v.send(Event::Press("line", None));
@@ -1283,9 +1393,275 @@ fn a_proposal_comes_through_the_sessions_thread() {
     v.send(Event::Press("edit", None));
     settle(&mut v);
     assert!(v.modal(), "the difference is shown");
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     settle(&mut v);
     assert_eq!(std::fs::read(&p).unwrap(), PROPOSED);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn esc_leaves_a_proposal_while_its_bytes_come() {
+    let d = scratch("propose-esc");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "a.txt".into(), None);
+    v.send(Event::Press("edit", None));
+    // Staged yet or not, Esc leaves it, and nothing is written.
+    v.key(key(KeyCode::Esc), None);
+    settle(&mut v);
+    assert!(!v.modal());
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// A plugin that does not hand over its bytes: the app draws and answers keys meanwhile, Esc leaves
+/// the change at once, and the copies made so far go; so they do when the preview is closed (#1427).
+#[test]
+fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
+    let d = scratch("propose-hangs");
+    let p = d.join("a.txt");
+    std::fs::write(&p, vec![b'z'; 8 << 20]).unwrap();
+    let kept = std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id()));
+    coxswain_core::preview::propose::keep_in(kept.clone());
+    // This test's copies, known by their first byte (other tests keep theirs there too).
+    let copies = || {
+        use std::io::Read;
+        let ours = |e: std::fs::DirEntry| {
+            let mut first = [0];
+            std::fs::File::open(e.path().join("new")).is_ok_and(|mut f| f.read_exact(&mut first).is_ok()) && first == [b'z']
+        };
+        std::fs::read_dir(&kept).into_iter().flatten().flatten().any(ours)
+    };
+    let wait = |until: bool| {
+        let start = Instant::now();
+        while copies() != until {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "copies there: {}", !until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    for esc in [true, false] {
+        let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+        let (go, gate) = std::sync::mpsc::channel();
+        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true }))), "a.txt".into(), Some("Rocket".into()));
+        settle(&mut v);
+        go.send(()).unwrap();
+        v.send(Event::Press("splice", None));
+        let start = Instant::now();
+        while !v.staging {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "never staged");
+            std::thread::sleep(Duration::from_millis(1));
+            v.poll();
+        }
+        wait(true);
+        assert!(v.modal() && v.busy());
+        assert!(screen(&mut v, 100, 30).contains("Esc: stop"));
+        if esc {
+            v.key(key(KeyCode::Esc), None);
+            assert!(!v.modal(), "left while the session still does not answer");
+            go.send(()).unwrap();
+            settle(&mut v);
+            assert!(!v.modal() && v.proposal.is_none());
+            assert!(!copies(), "gone once the session has answered");
+        } else {
+            // The session still does not answer: closing does not wait for it.
+            drop(v);
+            assert!(copies());
+            go.send(()).unwrap();
+            wait(false);
+        }
+    }
+    assert!(std::fs::read(&p).unwrap() == vec![b'z'; 8 << 20]);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// What this thread has read and written so far, in bytes (Linux counts them per thread).
+#[cfg(target_os = "linux")]
+fn thread_bytes() -> Option<u64> {
+    let io = std::fs::read_to_string("/proc/thread-self/io").ok()?;
+    Some(io.lines().filter_map(|l| l.strip_prefix("rchar: ").or_else(|| l.strip_prefix("wchar: "))).filter_map(|n| n.parse::<u64>().ok()).sum())
+}
+
+/// The copies of a proposal (file 0's bytes around the change, the new bytes) are made on the
+/// session's thread, and Save's (file 0 for Undo, the new file) on one of its own, never on the one
+/// that draws (#1472, #1427, #1524): that one reads and writes next to nothing while 8 MiB are
+/// copied and 4 MiB fetched, and while 20 MiB are written.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_proposal_and_its_save_copy_nothing_on_the_drawing_thread() {
+    let d = scratch("propose-thread");
+    let p = d.join("big.txt");
+    std::fs::write(&p, vec![b'a'; 8 << 20]).unwrap();
+    coxswain_core::preview::propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "big.txt".into(), None);
+    settle(&mut v);
+    // Where the system does not count them, only that it is staged is looked at.
+    let before = thread_bytes();
+    v.send(Event::Press("splice", None));
+    settle(&mut v);
+    if let (Some(before), Some(after)) = (before, thread_bytes()) {
+        assert!(after - before < 1 << 20, "{} bytes", after - before);
+    }
+    let (s, _) = v.proposal.as_ref().expect("the difference is shown");
+    let new = std::fs::read(&s.new).unwrap();
+    assert!(new.len() == 12 << 20 && new[4 << 20] == b'b' && new[8 << 20] == b'a');
+    let before = thread_bytes();
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    assert!(wait_saved(&mut v).is_some());
+    if let (Some(before), Some(after)) = (before, thread_bytes()) {
+        assert!(after - before < 1 << 20, "{} bytes", after - before);
+    }
+    assert!(std::fs::read(&p).unwrap() == new);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// The app with the demo's preview of `p` open, its change shown and F2 pressed. The save's own
+/// end is held back: what came of it, and where the test says it has ended.
+#[allow(clippy::type_complexity)]
+fn app_saving(p: &std::path::Path) -> (crate::App, Arc<AtomicBool>, mpsc::Sender<Result<propose::Saved, String>>, Result<propose::Saved, String>) {
+    propose::keep_in(std::env::temp_dir().join(format!("coxswain-blocks-proposed-{}", std::process::id())));
+    let cfg = coxswain_core::config::Config { check_updates: false, ..Default::default() };
+    let dir = p.parent().unwrap().to_path_buf();
+    let mut app = crate::App::with_index(cfg.clone(), dir.clone(), dir, crate::test_index(&cfg)).unwrap();
+    let host: Host<Demo> = Host::open(Files::path(p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    app.open_blocks(Box::new(host), "a.txt".into(), None);
+    let v = shown(&mut app);
+    settle(v);
+    v.send(Event::Press("edit", None));
+    settle(v);
+    app.key_typed(key(KeyCode::F(2)));
+    let r = ended(app.saving.as_ref().expect("a save at work"));
+    let (tx, rx) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    app.saving = Some(Saving::fake(stop.clone(), rx));
+    (app, stop, tx, r)
+}
+
+fn shown(app: &mut crate::App) -> &mut Viewer {
+    let Some(crate::Dialog::Preview(v)) = &mut app.dialog else { panic!("no preview: {:?}", app.status) };
+    v
+}
+
+/// The app goes on turning and drawing while a change is saved. The keys typed meanwhile wait, also
+/// a second Save and Quit, and reach the preview in order once the save has ended; a box a job opens
+/// in the meantime does not take its place, nor get them.
+#[test]
+fn keys_typed_during_a_save_wait_for_it_and_go_to_the_preview() {
+    let d = scratch("save-keys");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let (mut app, stop, tx, r) = app_saving(&p);
+    let mut state = app.index.state();
+    screen(shown(&mut app), 100, 30);
+    let focus = shown(&mut app).focus;
+    for k in [KeyCode::Tab, KeyCode::F(2), KeyCode::Tab, KeyCode::F(10)] {
+        app.key_typed(key(k));
+    }
+    // A job whose thread died: its box waits.
+    let (gone, rx) = mpsc::channel();
+    drop(gone);
+    app.job = Some(crate::Job { op: None, src: vec![], dst: d.clone(), password: None, select: None, line: "busy".into(), rx, stop: None, bytes: Arc::default(), way: None });
+    for _ in 0..5 {
+        app.tick(&mut state);
+        assert!(screen(shown(&mut app), 100, 30).contains("Working on a.txt… · Esc stops"));
+    }
+    assert!(app.job.is_none() && app.held.len() == 4 && !stop.load(Ordering::Relaxed));
+    assert!(shown(&mut app).focus == focus && app.undo.next().is_none());
+    tx.send(r).unwrap();
+    app.tick(&mut state);
+    assert!(app.saving.is_none() && app.undo.next().is_some());
+    let one = shown(&mut app).focus;
+    assert_ne!(one, focus, "the first Tab");
+    app.tick(&mut state);
+    app.tick(&mut state);
+    assert_ne!(shown(&mut app).focus, one, "the second, F2 before it");
+    app.tick(&mut state);
+    assert!(app.held.is_empty() && !app.quit, "Quit closed the preview alone");
+    assert!(matches!(app.dialog, Some(crate::Dialog::Message { .. })), "now the job's box");
+    assert_eq!(app.undo.pop().unwrap().undo(|_| {}).done, 1);
+    assert_eq!(std::fs::read(&p).unwrap(), b"hello\n");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Keys typed during a save do not answer a question that came after them: a second change is saved
+/// only by a press made while it is shown.
+#[test]
+fn a_key_typed_during_a_save_confirms_no_later_change() {
+    let d = scratch("save-next");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let (mut app, _, tx, r) = app_saving(&p);
+    let mut state = app.index.state();
+    for k in [KeyCode::Tab, KeyCode::F(2), KeyCode::F(2)] {
+        app.key_typed(key(k));
+    }
+    tx.send(r).unwrap();
+    app.tick(&mut state);
+    assert_eq!(app.held.len(), 2);
+    // What a held key may do: the preview proposes another change.
+    shown(&mut app).send(Event::Press("line", None));
+    app.tick(&mut state);
+    app.tick(&mut state);
+    assert!(app.held.is_empty() && app.saving.is_none() && shown(&mut app).modal(), "still asked");
+    assert!(!d.join("line.txt").exists());
+    // Nor a button's own question: held keys are not typed into its answer.
+    let (mut app, _, tx, r) = app_saving(&p);
+    for k in [KeyCode::Tab, KeyCode::Char('9'), KeyCode::Char('9')] {
+        app.key_typed(key(k));
+    }
+    tx.send(r).unwrap();
+    app.tick(&mut state);
+    let v = shown(&mut app);
+    v.focus = Some(102);
+    v.key(key(KeyCode::Right), None);
+    v.key(key(KeyCode::Enter), None);
+    assert!(screen(v, 100, 30).contains("Move: e2"));
+    app.tick(&mut state);
+    app.tick(&mut state);
+    let s = screen(shown(&mut app), 100, 30);
+    assert!(app.held.is_empty() && s.contains("Move: e2") && !s.contains("Move: e29"), "{s}");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Esc stops the save, and the second one waits and closes the preview. Quit waits for the save:
+/// the first closes the preview then, the second the app, and only a third leaves at once.
+#[test]
+fn esc_stops_a_save_and_only_the_third_quit_leaves_it() {
+    let d = scratch("save-esc");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let (mut app, stop, tx, _) = app_saving(&p);
+    let mut state = app.index.state();
+    app.key_typed(key(KeyCode::Esc));
+    assert!(stop.load(Ordering::Relaxed) && app.saving.is_some() && app.held.is_empty());
+    assert!(screen(shown(&mut app), 100, 30).contains(&t!("searchable.stopping")));
+    app.key_typed(key(KeyCode::Esc));
+    app.tick(&mut state);
+    assert!(app.saving.is_some() && app.held.len() == 1);
+    tx.send(Err(t!("propose.discarded"))).unwrap();
+    app.tick(&mut state);
+    assert!(app.saving.is_none() && app.dialog.is_none() && app.undo.next().is_none());
+
+    for quits in [2, 3] {
+        std::fs::write(&p, "hello\n").unwrap();
+        let (mut app, stop, tx, r) = app_saving(&p);
+        for _ in 0..quits {
+            assert!(!app.quit && app.saving.is_some());
+            app.key_typed(key(KeyCode::F(10)));
+        }
+        assert_eq!((app.quit, app.saving.is_none(), stop.load(Ordering::Relaxed)), (quits == 3, quits == 3, quits == 3), "the third stops it");
+        if quits == 2 {
+            assert!(screen(shown(&mut app), 200, 30).contains(&t!("status.quit_save", "key" => "F10")));
+            tx.send(r).unwrap();
+            app.tick(&mut state);
+            assert!(app.dialog.is_none() && !app.quit);
+            app.tick(&mut state);
+            assert!(app.quit);
+        }
+    }
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -1328,7 +1704,8 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
     // Again, and F2: written beside the games file, the games file as it was.
     v.press("save");
     settle(&mut v);
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     settle(&mut v);
     let line = std::fs::read_to_string(d.join("one line.pgn")).unwrap();
     assert!(line.contains("1. e4 e5") && !line.contains("Nf3"), "{line}");
@@ -1336,12 +1713,14 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
     v.press("save");
     settle(&mut v);
     v.key(key(KeyCode::F(2)), None);
+    wait_saved(&mut v).unwrap();
     settle(&mut v);
     assert!(d.join("one line (2).pgn").exists());
     // Save as annotated PGN (w): the game with the review's evaluation.
     v.press("annotated");
     settle(&mut v);
-    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Saved);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     settle(&mut v);
     let annotated = std::fs::read_to_string(d.join("one annotated.pgn")).unwrap();
     assert!(annotated.contains("[%eval 0.3") && annotated.contains("Fish"), "{annotated}");
@@ -1381,8 +1760,84 @@ fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
     settle(&mut v);
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay);
     assert!(screen(&mut v, 130, 30).contains("Save where?"));
-    assert_eq!(v.key(ch('b'), None), Outcome::Saved);
+    assert_eq!(v.key(ch('b'), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
     settle(&mut v);
     assert!(std::fs::read_to_string(d.join("one line.pgn")).unwrap().contains("e4"));
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// A picture is read and decoded on a thread of its own: a draw while it decodes returns with
+/// the view busy, and a later draw shows it (#1466).
+#[test]
+fn a_picture_is_decoded_off_the_draw() {
+    let d = scratch("picture-thread");
+    let p = d.join("red.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).save(&p).unwrap();
+    let mut v = viewer("picture", Files::path(&p));
+    let gate = decoder::GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let s = screen(&mut v, 20, 10);
+    assert!(!s.contains('▀') && v.busy(), "drawn without the picture, still decoding: {s}");
+    v.poll();
+    assert!(v.busy(), "still decoding after a turn of the loop");
+    drop(gate);
+    settle(&mut v);
+    assert!(screen(&mut v, 20, 10).contains('▀'));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.
+#[test]
+fn n_goes_to_a_hit_that_comes_late() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    v.key(ch('n'), None);
+    assert!(v.busy(), "the hits are still on their way");
+    assert_eq!(v.states[&1].cursor, 0);
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
+/// Enter on a tree's node whose answer comes after the frame still opens it, once the session
+/// says it does nothing with it.
+#[test]
+fn enter_on_a_tree_node_answered_late_opens_it() {
+    let host: Host<Demo> = Host::open(Files::default(), "tree", Offer::terminal("en-GB", 60, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 60, 12);
+    settle(&mut v);
+    assert!(screen(&mut v, 60, 12).contains("▸ node 0"));
+    v.key(key(KeyCode::Enter), None);
+    assert!(v.busy() && screen(&mut v, 60, 12).contains("▸ node 0"), "not open yet");
+    go.send(()).unwrap();
+    settle(&mut v);
+    screen(&mut v, 60, 12);
+    settle(&mut v);
+    assert!(screen(&mut v, 60, 12).contains("▾ node 0"), "opened when the answer came");
+}
+
+/// A second file a built-in preview asks for is the one under the other panel's cursor, taken at
+/// once (a BOM's compare, as the views had it); a plugin is always asked (#1445).
+#[test]
+fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
+    let other = scratch("pick-other").join("older.cdx.json");
+    std::fs::write(&other, "{}").unwrap();
+    let mut v = viewer_by("mixed", Files::default(), None);
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(v.typing.is_none());
+    assert_eq!(events(), vec!["Picked(Some(0))"]);
+    let mut v = viewer("mixed", Files::default());
+    v.pick_from(other.display().to_string());
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
+    assert!(events().is_empty());
 }

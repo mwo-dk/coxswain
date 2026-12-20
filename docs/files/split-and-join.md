@@ -53,7 +53,9 @@ The parts are found by their numbers from `.001` on, until one is missing.
 - The joined file is written beside the parts under a passing name first, and named `name` only
   when it is whole, so a join that is stopped or fails leaves nothing behind.
 - When a file called `name` is there already, the menu says *Replace installer.iso with the
-  joined parts* instead, and it is replaced only when you choose that.
+  joined parts* instead, and it is replaced only when you choose that. One that another program
+  makes while the parts are joined stays, and the join is refused: *installer.iso is there
+  already: nothing is written over*.
 - When `name.sha256` is there and names the file, the joined file is checked against it:
   *Joined into installer.iso: it matches its checksum* on the status line, or a dialog when it
   does not: *installer.iso was joined, but it does not match its checksum in

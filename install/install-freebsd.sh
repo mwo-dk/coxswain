@@ -225,7 +225,7 @@ fi
 
 echo
 bold "Optional packages"
-info "  nerd-fonts      the file icons and git glyphs (else choose plain characters in Settings)"
+info "  nerd-fonts      the terminal app's file icons and git glyphs (else choose plain characters in Settings)"
 info "  tesseract       search the words in scans, screenshots and pictures"
 info "  poppler-utils   the same for scanned PDFs (pdftoppm makes pictures of their pages)"
 info "  libreoffice     search older Office files: .doc, .ppt, Visio and others"

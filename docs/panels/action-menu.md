@@ -158,7 +158,7 @@ turn them off: *Settings → Behaviour → Show hints*.
 |---|---|---|---|
 | *Right-click* | `right_click = "mark"` or `"menu"` | unset: `"menu"` in the desktop app, `"mark"` in the terminal app | `mark`: a right-click marks the row, as in Norton Commander. `menu`: it puts the cursor on the row and opens the action menu, as in a file explorer. In the desktop app **Ctrl+right-click** does the other one |
 | *Show hints* | `hints = true` | `true` | The hint on the status line |
-| *Show the hints again* (button, desktop app) | – | – | Every hint shows three times again; `coxswain --hints reset` does the same |
+| *Show the hints again* (button, desktop app) | – | – | Every hint shows three times again, and which actions you have run is forgotten ([What is noted](tips.md#what-is-noted)); `coxswain --hints reset` does the same |
 
 | Action | Config name | Default keys |
 |---|---|---|
@@ -238,4 +238,4 @@ On the marked ones when there are any, as **F5** and **F8** do; its title says w
 do with 3 items*). With nothing marked, on the one under the cursor.
 
 ---
-[← Previous: The full guide, built in](full-guide.md) · [Next: What the apps remember →](session.md)
+[← Previous: The full guide, built in](full-guide.md) · [Next: Feature tips →](tips.md)

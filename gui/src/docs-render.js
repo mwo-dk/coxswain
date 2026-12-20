@@ -9,6 +9,9 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
+import { countFormula, limitFormulas, newDocument } from "./formula-limit.js";
+import { quickSearch } from "./formula-search.js";
+import "./marked-quick.js";
 
 /** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
 let texts = { not_built: "This module is not in this build." };
@@ -21,9 +24,9 @@ const notBuilt = () => Promise.reject(new Error(texts.not_built));
 
 /** Sanitized HTML. No `<style>`: a file's style sheet would restyle the whole window. `styles`
  *  keeps them for a diagram's own SVG (Mermaid scopes its rules to the diagram's id) and for HTML
- *  whose every piece is sanitized already. */
-export const clean = (html, { styles = false } = {}) =>
-  DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: styles ? [] : ["style"] });
+ *  whose every piece is sanitized already. `forms: false` takes forms and their fields out too. */
+export const clean = (html, { styles = false, forms = true } = {}) =>
+  DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: [...(styles ? [] : ["style"]), ...(forms ? [] : ["form", "input", "button", "select", "textarea"])] });
 /** Text as base64 of its UTF-8, a piece at a time (a large diagram would overflow the call). */
 const base64 = (s) => {
   const u = new TextEncoder().encode(s);
@@ -35,18 +38,74 @@ export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "
 
 // ------------------------------------------------------------ markdown, math, mermaid
 
+let katexReady;
+/** KaTeX for a document's formulas, Mermaid's labels too, with what their own commands bring
+ *  bounded. Nothing of it changes how Ask's are drawn: they define none (`DEFINES`). */
+const boundKatex = () => (katexReady ??= import("katex").then(({ default: katex }) => limitFormulas(katex, DEFINES)));
+
 let mathReady;
 function withMath() {
-  mathReady ??= Promise.all([import("marked-katex-extension"), import("katex/dist/katex.min.css")]).then(([k]) =>
-    marked.use(k.default({ throwOnError: false, nonStandard: true })),
-  );
+  mathReady ??= Promise.all([import("marked-katex-extension"), boundKatex(), import("katex/dist/katex.min.css")]).then(([k]) => {
+    const extensions = quickSearch(k.default({ throwOnError: false, nonStandard: true }).extensions);
+    marked.use({ extensions: extensions.map((e) => ({ ...e, renderer: (token) => drawnOrSource(e, token) })) });
+  });
   return mathReady;
+}
+/** A formula drawn. One too long, or nested so deep that the browser gives up, shows its source, as
+ *  KaTeX shows one with a mistake; the rest of the page is drawn. */
+function drawnOrSource(extension, token) {
+  try {
+    countFormula(token.text);
+    return extension.renderer(token);
+  } catch (e) {
+    return `<span class="katex-error" title="${escape(String(e))}" style="color:#cc0000">${escape(token.text)}</span>`;
+  }
+}
+
+/** What a formula of an answer of Ask must not hold after KaTeX drew it: anything that loads or
+ *  leads somewhere. KaTeX makes none of it (`trust: false`); this holds should that change. */
+const FORMULA = {
+  USE_PROFILES: { html: true, svg: true, mathMl: true },
+  FORBID_TAGS: ["style", "img", "image", "picture", "source", "video", "audio", "a", "use", "input", "form", "filter", "feimage"],
+  FORBID_ATTR: ["src", "srcset", "href", "xlink:href", "poster", "background", "action"],
+};
+/** How KaTeX reads one: no `\includegraphics`, `\href` or `\html…`, no endless macro, no size
+ *  that covers the window. */
+const FORMULA_OPTIONS = { throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 1000 };
+/** A formula that defines a command: `maxExpand` counts uses of one, not how much each brings, so
+ *  `\def\a{xxx…}\a\a…` of a few KB holds the window for minutes. KaTeX's own commands with `@` can
+ *  do the same (`\bra@ket`, `\df@tag`). None of KaTeX's other commands multiplies what it is given
+ *  (`answer.test.js` looks for new ones that define). */
+const DEFINES = /\\(?:(?:[egx]?def|let|futurelet|global|long|(?:new|renew|provide)command)(?![a-zA-Z])|[a-zA-Z]*@)/;
+let formulaReady;
+/** Loads KaTeX, for `(tex, display) => sanitized HTML`; null for one KaTeX cannot read. */
+export function formulas() {
+  formulaReady ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([{ default: katex }]) => {
+    // Kept: an answer being written shows its last paragraph anew for each piece.
+    const drawn = new Map();
+    return (tex, displayMode) => {
+      const key = `${displayMode}${tex}`;
+      if (!drawn.has(key)) {
+        if (drawn.size >= 500) drawn.clear();
+        let html = null;
+        try {
+          if (DEFINES.test(tex)) throw new Error("defines a command");
+          html = DOMPurify.sanitize(katex.renderToString(tex, { ...FORMULA_OPTIONS, displayMode }), FORMULA);
+        } catch {
+          // Shown as its source.
+        }
+        drawn.set(key, html);
+      }
+      return drawn.get(key);
+    };
+  });
+  return formulaReady;
 }
 
 let mermaidReady;
 let mermaidSeq = 0;
 async function mermaid() {
-  mermaidReady ??= __MODULE_DIAGRAMS__ ? import("mermaid").then(({ default: m }) => m) : notBuilt();
+  mermaidReady ??= __MODULE_DIAGRAMS__ ? Promise.all([import("mermaid"), boundKatex()]).then(([{ default: m }]) => m) : notBuilt();
   const m = await mermaidReady;
   // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
   // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
@@ -102,7 +161,11 @@ export async function renderMermaid(src) {
 }
 
 /** Markdown with $math$ (KaTeX) and ```mermaid blocks drawn as diagrams. */
-export async function renderMarkdown(src) {
+export function renderMarkdown(src) {
+  newDocument();
+  return markdown(src);
+}
+async function markdown(src) {
   if (/\$|\\\(|\\\[/.test(src)) await withMath();
   const html = clean(await marked.parse(src));
   // Most documents have no diagram: no second parse and sanitizing for them. Without the
@@ -132,10 +195,11 @@ export async function renderNotebook(json) {
   const lang = nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? "python";
   const join = (v) => (Array.isArray(v) ? v.join("") : (v ?? ""));
   const parts = [];
+  newDocument();
   for (const cell of nb.cells ?? []) {
     const src = join(cell.source);
     if (cell.cell_type === "markdown") {
-      parts.push(`<div class="cell md">${await renderMarkdown(src)}</div>`);
+      parts.push(`<div class="cell md">${await markdown(src)}</div>`);
       continue;
     }
     if (cell.cell_type !== "code") continue;

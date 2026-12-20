@@ -6,10 +6,12 @@
 //! queue in order. The thread also stops a session left alone, so that sweep never holds the UI.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use coxswain_core::preview::{Error, Event, Files, Next, Source, Step, Stop, Target, Want};
+use coxswain_core::preview::{Error, Event, Files, Next, Proposal, Source, Step, Stop, Target, Want, propose};
 use coxswain_core::t;
 
 use super::{Chunk, Driver, View};
@@ -20,6 +22,9 @@ const WAIT: Duration = Duration::from_millis(40);
 const SWEEP: Duration = Duration::from_secs(5);
 /// The most chunks kept for the draw that asks again: a picture's tiles twice.
 const KEPT: usize = 2 * super::MOST_TILES as usize;
+/// The most bytes they hold together: a session's tiles cannot fill the app's memory, however
+/// many revisions a busy view goes through.
+const KEPT_BYTES: usize = 64 * 1024 * 1024;
 /// The most calls out at once: keys beyond them, while the session is this far behind, are
 /// dropped rather than replayed for minutes.
 const MOST_OUT: usize = 8;
@@ -38,6 +43,7 @@ enum Owned {
     Point(u32, Target),
     Tick,
     Message(String),
+    Heard(String),
     Unplayable(u32),
 }
 
@@ -56,6 +62,7 @@ impl Owned {
             Event::Picked(n) => Owned::Picked(n),
             Event::Tick => Owned::Tick,
             Event::Message(m) => Owned::Message(m.into()),
+            Event::Heard(m) => Owned::Heard(m.into()),
             Event::Unplayable(b) => Owned::Unplayable(b),
         }
     }
@@ -74,6 +81,7 @@ impl Owned {
             Owned::Picked(n) => Event::Picked(*n),
             Owned::Tick => Event::Tick,
             Owned::Message(m) => Event::Message(m),
+            Owned::Heard(m) => Event::Heard(m),
             Owned::Unplayable(b) => Event::Unplayable(*b),
         }
     }
@@ -83,8 +91,8 @@ enum Call {
     Event(Owned, Instant),
     Picked(Option<Source>, Instant),
     Decided(bool, Instant),
-    /// The new bytes of the proposal waiting, from an offset.
-    Proposed(u64),
+    /// The proposal waiting, fetched and kept aside until the flag is set.
+    Stage(propose::Seen, Proposal, Arc<AtomicBool>),
     OpenAgain(Instant),
     /// A fetch: the user's (with when), or a redraw's.
     Fetch(u32, u32, Want, Option<Instant>),
@@ -96,7 +104,7 @@ enum Answer {
     Next(Result<Next, Error>),
     Opened(Result<(), Error>),
     Chunk(u32, u32, Want, Result<Chunk, Error>),
-    Bytes(Result<Vec<u8>, Error>),
+    Staged(Result<propose::Staged, String>),
     /// The thread stopped a session left alone: no call's answer.
     Swept,
 }
@@ -132,6 +140,10 @@ pub struct Worker {
     shown: bool,
     /// The thread is gone.
     dead: bool,
+    /// A proposal is being staged and wanted: set, the flag ends it.
+    staging: Option<Arc<AtomicBool>>,
+    /// The proposal staged, for `stage_late`.
+    staged: Option<Result<propose::Staged, String>>,
 }
 
 impl Worker {
@@ -142,7 +154,7 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false, staging: None, staged: None }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
@@ -208,6 +220,10 @@ impl Worker {
         self.stopped = r.stopped;
         self.locked = r.locked;
         self.generation = r.generation;
+        if let Some(v) = &r.view {
+            // What the view no longer shows at its revision is kept no more.
+            self.chunks.retain(|(b, rev, _, _)| v.blocks.iter().any(|p| p.id == *b && p.revision == *rev));
+        }
         if r.view.is_some() {
             self.fresh = r.view;
         }
@@ -224,21 +240,26 @@ impl Worker {
             Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
             Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
             Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
-            // A proposal's bytes are only ever waited for (`proposed`).
-            Answer::Bytes(_) | Answer::Swept => {}
+            // A proposal staged, unless Esc left it: then its copies go here.
+            Answer::Staged(r) => {
+                if self.staging.take().is_some() {
+                    self.staged = Some(r);
+                }
+            }
+            Answer::Swept => {}
         }
     }
 
     fn cache(&mut self, block: u32, revision: u32, want: Want, c: Chunk) {
-        if self.chunks.len() >= KEPT {
-            self.chunks.pop_front();
-        }
-        self.chunks.push_back((block, revision, want, c));
+        push_capped(&mut self.chunks, (block, revision, want, c));
     }
 
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
     fn gone(&mut self) {
         self.out = 0;
+        if self.staging.take().is_some() {
+            self.staged = Some(Err(Error::Stopped.to_string()));
+        }
         self.dead = true;
         if !matches!(self.stopped, Some(Stop::Capped(_))) {
             let name = match self.files.source(0) {
@@ -319,25 +340,33 @@ impl Driver for Worker {
     fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
         self.next(Call::Decided(saved, now))
     }
-    /// Waited for, however long it takes: the user asked to see the change (the session's own
-    /// deadline holds a plugin), and nothing else is sent to a session while it proposes.
-    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
-        if self.calls.send(Call::Proposed(offset)).is_err() {
+    /// Never asked for here: the thread fetches them itself ([`stage`](Driver::stage)).
+    fn proposed(&mut self, _: u64, _: &mut Vec<u8>) -> Result<(), Error> {
+        Err(Error::Stopped)
+    }
+    /// Made on the thread, file 0's bytes copied there too: the app keeps drawing, and it comes to
+    /// `stage_late`. A small change is there within the wait, as any answer.
+    fn stage(&mut self, seen: &propose::Seen, p: &Proposal) -> Option<Result<propose::Staged, String>> {
+        let stop = Arc::new(AtomicBool::new(false));
+        self.staging = Some(stop.clone());
+        if self.calls.send(Call::Stage(seen.clone(), p.clone(), stop)).is_err() {
             self.gone();
-            return Err(Error::Stopped);
+            return self.staged.take();
         }
         self.out += 1;
-        loop {
-            let Ok(r) = self.replies.recv() else {
-                self.gone();
-                return Err(Error::Stopped);
-            };
-            match self.take(r) {
-                Some(Answer::Bytes(r)) => return r.map(|b| out.extend_from_slice(&b)),
-                Some(a) => self.keep(a),
-                None => {}
-            }
+        self.settle(false);
+        self.staged.take()
+    }
+    fn stage_late(&mut self) -> Option<Result<propose::Staged, String>> {
+        self.drain();
+        self.staged.take()
+    }
+    /// Esc: the thread ends it at its next read or chunk, and removes what it kept aside.
+    fn stage_stop(&mut self) {
+        if let Some(stop) = self.staging.take() {
+            stop.store(true, Ordering::Relaxed);
         }
+        self.staged = None;
     }
     fn files(&self) -> Files {
         self.files.clone()
@@ -379,6 +408,15 @@ impl Driver for Worker {
     }
 }
 
+/// The preview closed while a proposal is staged: the thread ends it at its next read or chunk and
+/// removes its copies, and nothing waits for that. Copies of an app that quits before then go at
+/// the next start (`propose::sweep`).
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stage_stop();
+    }
+}
+
 /// The thread: each call in turn, the view taken again after one that changed it, and the
 /// session stopped when left alone.
 fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Reply>) {
@@ -391,9 +429,10 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             Ok(Call::Event(e, now)) => Answer::Next(d.event(e.event(), now)),
             Ok(Call::Picked(s, now)) => Answer::Next(d.picked(s, now)),
             Ok(Call::Decided(saved, now)) => Answer::Next(d.decided(saved, now)),
-            Ok(Call::Proposed(at)) => {
-                let mut v = vec![];
-                Answer::Bytes(d.proposed(at, &mut v).map(|()| v))
+            Ok(Call::Stage(seen, p, stop)) => {
+                let r = propose::stage(&seen, &p, &stop, |at, out| d.proposed(at, out));
+                // Left just as it was done: its copies go here, before the answer.
+                Answer::Staged(if stop.load(Ordering::Relaxed) { Err(Error::Stopped.to_string()) } else { r })
             }
             Ok(Call::OpenAgain(now)) => Answer::Opened(d.open_again(now)),
             Ok(Call::Fetch(b, r, w, Some(now))) => Answer::Chunk(b, r, w.clone(), d.fetch(b, r, w, now)),
@@ -410,4 +449,79 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             return;
         }
     }
+}
+
+/// What a kept chunk holds, in bytes: its texts and the records around them (#1510), not its
+/// tiles alone. A tile is shared, and counted where it is kept.
+fn size(c: &Chunk) -> usize {
+    let Chunk { lines, rows, nodes, tile, page, hits, marks, numbers } = c;
+    let line = |l: &super::Styled| size_of::<super::Styled>() + size_of_val(&l[..]) + l.iter().map(|r| r.text.len() + r.link.as_ref().map_or(0, String::len)).sum::<usize>();
+    let all = |ls: &[super::Styled]| ls.iter().map(line).sum::<usize>();
+    let strings = |v: &[String]| size_of_val(v) + v.iter().map(String::len).sum::<usize>();
+    let page = page.as_ref().map_or(0, |v| {
+        all(&v.lines)
+            + strings(&v.texts)
+            + size_of_val(&v.blocks[..])
+            + v.pairs.iter().map(|(a, b)| 2 * size_of::<String>() + a.len() + b.len()).sum::<usize>()
+            + v.cells.iter().map(|c| size_of_val(c) + c.0.len()).sum::<usize>()
+            + v.regions.iter().map(|r| size_of_val(r) + r.tip.len()).sum::<usize>()
+            + v.buttons.iter().map(|b| size_of_val(b) + b.id.len() + b.label.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum::<usize>()
+            + size_of_val(&v.roles[..])
+            + size_of_val(&v.arrows[..])
+            + size_of_val(&v.children[..])
+            + size_of_val(&v.opens[..])
+            + v.shares.len()
+            + v.title.len()
+            + v.status.len()
+            + v.ask.as_ref().map_or(0, |(q, o)| q.len() + strings(o))
+    });
+    tile.len()
+        + all(lines)
+        + rows.iter().map(|r| size_of::<Vec<super::Styled>>() + all(r)).sum::<usize>()
+        + nodes.iter().map(|n| size_of_val(n) + line(&n.label) + strings(&n.cells)).sum::<usize>()
+        + page
+        + size_of_val(&hits[..])
+        + size_of_val(&marks[..])
+        + size_of_val(&numbers[..])
+}
+
+/// `k` kept, the oldest dropped first while there are more than `KEPT` or they hold more than
+/// `KEPT_BYTES` (the newest is kept, whatever its size).
+fn push_capped(chunks: &mut VecDeque<(u32, u32, Want, Chunk)>, k: (u32, u32, Want, Chunk)) {
+    let mut bytes: usize = chunks.iter().map(|k| size(&k.3)).sum::<usize>() + size(&k.3);
+    while !chunks.is_empty() && (chunks.len() >= KEPT || bytes > KEPT_BYTES) {
+        if let Some(old) = chunks.pop_front() {
+            bytes -= size(&old.3);
+        }
+    }
+    chunks.push_back(k);
+}
+
+#[cfg(test)]
+#[test]
+fn tiles_kept_for_redraws_never_pass_their_bytes() {
+    let mut chunks = VecDeque::new();
+    let tile = std::sync::Arc::<[u8]>::from(vec![0u8; 20 << 20]);
+    for i in 0..50 {
+        push_capped(&mut chunks, (1, i, Want::Tile(0, i, 0), Chunk { tile: tile.clone(), ..Chunk::default() }));
+    }
+    let bytes: usize = chunks.iter().map(|k| size(&k.3)).sum();
+    assert!(bytes <= KEPT_BYTES && chunks.len() == 3, "{} chunks, {bytes} bytes", chunks.len());
+}
+
+/// #1510: lines count by their text, not as 64 bytes each.
+#[cfg(test)]
+#[test]
+fn texts_kept_for_redraws_never_pass_their_bytes() {
+    let mut chunks = VecDeque::new();
+    let run = |n: usize| super::Run { text: "x".repeat(n), ..super::Run::default() };
+    for i in 0..10u64 {
+        push_capped(&mut chunks, (1, 0, Want::Lines(i..i + 1), Chunk { lines: vec![vec![run(20 << 20)]], ..Chunk::default() }));
+    }
+    assert_eq!(chunks.len(), 3, "three of 20 MiB in 64");
+    for i in 0..10 {
+        let page = View { pairs: vec![("k".into(), "v".repeat(20 << 20))], ..View::default() };
+        push_capped(&mut chunks, (1, 0, Want::Page(i), Chunk { page: Some(page), ..Chunk::default() }));
+    }
+    assert_eq!(chunks.len(), 3, "a page's fields too");
 }

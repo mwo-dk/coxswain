@@ -147,7 +147,8 @@ When every such folder is yours, the dialog offers the fix: *Close the folder to
 move to the bin*, a button in the desktop app and **Enter** in the terminal app (its key line says
 *Enter Close the folder to other users and move to the bin · Esc Cancel*). It takes write access
 away from other users and the group (`chmod go-w`) on each of those folders, checks the way again
-by the same rule, and moves the file to the disk's bin. On Linux that holds for a folder of yours
+by the same rule, and moves the file to the disk's bin. When one of them cannot be closed, the
+ones closed before it get their write access back, and nothing moves. On Linux that holds for a folder of yours
 you may not read (`333`) too; on the BSDs such a folder gets no fix: give yourself read access
 first (`chmod u+r`). **Ctrl+Z** puts the file back where it
 was, but the folder stays closed: give the write access back yourself (`chmod g+w` or `o+w`,

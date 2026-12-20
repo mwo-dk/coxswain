@@ -7,7 +7,6 @@
   import { ui, setTheme, themeName } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t, setLanguage } from "./i18n.svelte.js";
-  import CopyLine from "./CopyLine.svelte";
 
   const m = $derived(ui.modal);
   const s = $derived(ui.cfg.settings);
@@ -121,16 +120,8 @@
         <b>{t("setting.glyphs")}</b>
         {#if s.glyphs === "ascii"}
           <p>{t("guide.icons_plain_now")} <button onclick={() => save({ glyphs: "nerd" })}>{t("guide.icons_nerd")}</button></p>
-        {:else if nerd === false}
-          <p class="warn">{t("guide.icons_missing")}</p>
-          <p>
-            {#if ui.cfg.installs["nerd-font"]}{t("guide.icons_install")} <CopyLine line={ui.cfg.installs["nerd-font"]} />{:else}{t("guide.icons_get")}{/if}
-          </p>
-          <p><button onclick={() => save({ glyphs: "ascii" })}>{t("guide.icons_plain")}</button></p>
-        {:else if nerd}
-          <p><span class="glyph">{"\u{f07b} \u{f15b}"}</span> {t("guide.icons_found")}</p>
         {:else}
-          <p><span class="glyph">{"\u{f07b} \u{f15b}"}</span> {t("guide.icons_unknown")} <button onclick={() => save({ glyphs: "ascii" })}>{t("guide.icons_plain")}</button></p>
+          <p><span class="glyph">{"\u{f07b} \u{f15b}"}</span> {nerd ? t("guide.icons_found") : nerd === false ? t("guide.icons_embedded") : ""} <button onclick={() => save({ glyphs: "ascii" })}>{t("guide.icons_plain")}</button></p>
         {/if}
       </div>
     {:else if kind === 5}
@@ -218,7 +209,6 @@
   .hint {
     opacity: 0.75;
   }
-  .warn,
   .err {
     color: var(--git-conflict-fg, #e55);
   }

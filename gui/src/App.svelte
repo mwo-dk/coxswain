@@ -22,6 +22,7 @@
   import Guide from "./Guide.svelte";
   import Manual from "./Manual.svelte";
   import PickBar from "./PickBar.svelte";
+  import { isPressing, roomForTip, watchForTips } from "./tips.js";
 
   let dialogs = $state();
   let panes = $state([]);
@@ -35,7 +36,7 @@
   let update = $state(null);
   // A mistake in config.toml or a problem with search is said in the status line; the rest
   // waits under What's new.
-  const problem = $derived(ui.news.notices.find((n) => n.config_line || n.id.startsWith("error:") || n.image));
+  const problem = $derived(ui.news.notices.find(isPressing));
   let updatingImage = $state(false);
   // A newer build of a pulled image: Update pulls it and removes the old copy; × is Not now.
   async function updateImage(n) {
@@ -62,7 +63,7 @@
     const said = ui.status;
     if (said) invoke("plain_error", { raw: String(said) }).then((p) => ui.status === said && p !== said && (ui.status = p), () => {});
   });
-  const dismissNotice = (n) => invoke("dismiss_notice", { id: n.id }).then(() => (ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id)), () => {});
+  const dismissNotice = (n) => invoke("dismiss_notice", { id: n.id }).then(() => (ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id)), (e) => (ui.status = String(e)));
   init().then(
     () => {
       // Pick mode: Enter chooses, and what would change files only says why not (the backend
@@ -84,6 +85,7 @@
         }, () => {});
       tell();
       setInterval(tell, 10e3);
+      watchForTips(ui, () => invoke("tip_next"));
       // Free space changes and disks come and go: read the drives again while the window is
       // in view, and when it comes back to the front.
       setInterval(() => document.hidden || refreshDisks(), 30e3);
@@ -625,9 +627,11 @@
       ui.status = t("status.busy", { what: ui.undo });
       let back = [];
       try {
-        let label, refused;
-        ({ label, refused, back } = await invoke("undo"));
-        ui.status = refused.length ? "" : t("undo.done", { what: label });
+        let label, refused, next;
+        ({ label, refused, next, back } = await invoke("undo"));
+        // Refused for a reason that can pass: it is still there to undo, or the one that goes
+        // before it now.
+        ui.status = next ? `${t("undo.menu", { what: next })} · ${t("undo.hint", { key: ui.cfg.actions.undo?.[1] ?? "" })}` : refused.length ? "" : t("undo.done", { what: label });
         if (refused.length) ui.modal = failure(t("undo.partly", { what: label }), refused.join("\n"));
       } catch (e) {
         ui.status = String(e);
@@ -899,6 +903,7 @@
     if (field && k === "Esc") return field.blur();
     if (field && !/^F\d+$/.test(k)) return;
     ui.status = "";
+    ui.tip = null;
     const plain = [...e.key].length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey;
 
     // Quick search: Alt+letter starts it, letters extend it.
@@ -1100,6 +1105,12 @@
             <button class="update" title={problem.config_line ? t("config.open_at", { line: problem.config_line }) : undefined} onclick={() => actOn(problem)}>{problem.text}</button>
           {/if}
           <button class="dismiss" title={problem.image ? t("notice.image_not_now") : t("common.close")} aria-label={t("common.close")} onclick={() => dismissNotice(problem)}>×</button>
+        </span>
+      {/if}
+      {#if ui.tip && !update && roomForTip(ui)}
+        <span class="notice">
+          <button class="update" title={ui.tip.more} onclick={() => (ui.modal = { kind: "settings" })}>{ui.tip.line}</button>
+          <button class="dismiss" title={t("common.close")} aria-label={t("common.close")} onclick={() => (ui.tip = null)}>×</button>
         </span>
       {/if}
       <!-- Something new or to turn on: counted here, listed under Settings → What's new. -->

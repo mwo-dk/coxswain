@@ -82,6 +82,26 @@ fn choices() -> PluginsConfig {
     CHOICES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
+/// `[plugins]` as config.toml has it; none when there is no such file, it cannot be read or has
+/// a mistake (one being edited): a choice blanked by it would drop what plugins read.
+fn saved() -> Option<PluginsConfig> {
+    if !crate::config::Config::path()?.exists() {
+        return None;
+    }
+    crate::config::Config::load().ok().filter(|c| c.refused.is_empty()).map(|c| c.plugins)
+}
+
+/// The choices, read from config.toml again and used from now on, so that what the other app
+/// changed (a plugin replaced, its choices dropped, #1509) is never undone by what this one read
+/// before. What was read last when config.toml says nothing.
+pub fn now() -> PluginsConfig {
+    if let Some(c) = saved() {
+        set(&c);
+    }
+    installed();
+    choices()
+}
+
 type Installed = Arc<Vec<(Manifest, PathBuf)>>;
 
 /// What the installed list was read from: the plugins folder's time and each plugin folder's,
@@ -116,11 +136,13 @@ pub(crate) fn installed() -> Installed {
     let Some(root) = install::folder() else { return Installed::default() };
     let now = stamp(&root);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, list)) = cache.as_ref()
-        && *at == now
-    {
-        return list.clone();
-    }
+    let old = match cache.take() {
+        Some((at, list)) if at == now => {
+            *cache = Some((at, list.clone()));
+            return list;
+        }
+        old => old.map(|(_, list)| list).unwrap_or_default(),
+    };
     let list: Installed = Arc::new(
         install::list()
             .into_iter()
@@ -128,8 +150,73 @@ pub(crate) fn installed() -> Installed {
             .filter(|(m, _)| m.kind == Kind::Wasm && m.runs_here())
             .collect(),
     );
+    // Replaced by the other app, which took its choices out of config.toml before it did: they
+    // are read again. When config.toml cannot say, a plugin that is another now loses them here.
+    if let Some(c) = saved() {
+        set(&c);
+    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        for (m, _) in list.iter() {
+            if old.iter().any(|(o, _)| o.id == m.id && !same(o, m)) {
+                cfg.types.retain(|_, v| !of(v, &m.id));
+                cfg.text.retain(|p| !of(p, &m.id));
+            }
+        }
+    }
     *cache = Some((now, list.clone()));
     list
+}
+
+/// Whether `new` is still what the user made their choices for (#1509): the same name, the same
+/// publisher, reading the same files with the same companions.
+pub(super) fn same(old: &Manifest, new: &Manifest) -> bool {
+    (&old.name, &old.publisher, &old.reads) == (&new.name, &new.publisher, &new.reads)
+}
+
+/// Whether the part `id/read` is one of the plugin `id`.
+fn of(part: &str, id: &str) -> bool {
+    part.split_once('/').is_some_and(|(i, _)| i == id)
+}
+
+/// Whether the user chose anything for the plugin `id`: a type given to it, a part ticked for
+/// text files.
+pub(super) fn chose(cfg: &PluginsConfig, id: &str) -> bool {
+    cfg.types.values().chain(&cfg.text).any(|p| of(p, id))
+}
+
+/// The types of file `new` would show that another plugin shows now, each with that plugin's
+/// name, `cfg` the choices that stay: it comes first by its id (`claim`).
+pub(super) fn takes(new: &Manifest, cfg: &PluginsConfig) -> Vec<(String, String)> {
+    takes_in(&installed(), new, cfg)
+}
+
+fn takes_in(installed: &[(Manifest, PathBuf)], new: &Manifest, cfg: &PluginsConfig) -> Vec<(String, String)> {
+    let mut after: Vec<_> = installed.iter().filter(|(m, _)| m.id != new.id).cloned().collect();
+    after.push((new.clone(), PathBuf::new()));
+    after.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+    let name = |part: &str| installed.iter().find(|(m, _)| of(part, &m.id)).map(|(m, _)| m.name.clone());
+    let before = file_types_in(installed, cfg);
+    let mut out: Vec<(String, String)> = file_types_in(&after, cfg)
+        .into_iter()
+        .filter(|t| !t.by_bytes)
+        .filter_map(|t| {
+            let b = before.iter().find(|b| b.key == t.key)?;
+            let was = [(Some(&b.shown_by), Some(&t.shown_by)), (b.text_by.as_ref(), t.text_by.as_ref())]
+                .into_iter()
+                .find_map(|(b, t)| b.filter(|b| !of(b, &new.id) && t.is_some_and(|t| of(t, &new.id))))?;
+            Some((format!(".{}", t.key), name(was)?))
+        })
+        .collect();
+    // A part told by its first bytes is asked about every type, in the order of the ids.
+    let mine = new.reads.iter().filter(|r| r.extensions.is_empty() && !cfg.off.contains(&part(&new.id, &r.id)));
+    for r in mine.filter(|r| !installed.iter().any(|(m, _)| m.id == new.id && m.reads.contains(r))) {
+        for (m, _, _) in parts_on(installed, cfg).filter(|(m, _, o)| m.id > new.id && r.may_share(o)) {
+            let row = (read_label(r), m.name.clone());
+            if !out.contains(&row) {
+                out.push(row);
+            }
+        }
+    }
+    out
 }
 
 /// A reader's ending in its store key for a part told by its first bytes alone: never an
@@ -438,7 +525,14 @@ pub fn set_choice(path: &Path, ext: &str, value: &str) -> Result<crate::config::
 /// its parts in `off` and `text`, so none of them comes back for another plugin installed
 /// later under that id. Returns the config as saved.
 pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
-    let mine = |p: &str| p.split_once('/').is_some_and(|(i, _)| i == id);
+    drop_choices(path, id, true).map(|(cfg, _)| cfg)
+}
+
+/// What gives the plugin `id` files: the types given to its parts and its parts in `text`; with
+/// `off` its parts turned off too, which otherwise stay off. Returns the config as saved, and
+/// whether there was anything to drop.
+pub(super) fn drop_choices(path: &Path, id: &str, off: bool) -> Result<(crate::config::Config, bool), String> {
+    let mine = |p: &str| of(p, id);
     crate::config::update_config(path, |text| {
         let p = crate::config::Config::parse_saved(text, text)?.plugins;
         let mut new = text.to_string();
@@ -447,7 +541,7 @@ pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
                 new = crate::config::Config::unset(&new, &["plugins", "types", ext])?;
             }
         }
-        for (key, list) in [("off", &p.off), ("text", &p.text)] {
+        for (key, list) in [("off", &p.off), ("text", &p.text)].into_iter().filter(|(key, _)| off || *key != "off") {
             let kept: Vec<&str> = list.iter().map(String::as_str).filter(|p| !mine(p)).collect();
             if kept.len() != list.len() {
                 let at = ["plugins", key];
@@ -455,7 +549,8 @@ pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
             }
         }
         let cfg = crate::config::Config::parse_saved(text, &new)?;
-        Ok(((new != text).then_some(new), cfg))
+        let dropped = new != text;
+        Ok((dropped.then_some(new), (cfg, dropped)))
     })
 }
 
@@ -498,7 +593,7 @@ mod tests {
     use super::*;
 
     fn plugin(id: &str, reads: &str) -> (Manifest, PathBuf) {
-        let toml = format!("[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.1\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}");
+        let toml = format!("[plugin]\nid = \"{id}\"\nname = \"{id} reader\"\npublisher = \"Example\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{reads}");
         (manifest::parse(toml.as_bytes()).unwrap(), PathBuf::from(id))
     }
 
@@ -526,6 +621,90 @@ mod tests {
         let mut cfg = PluginsConfig::default();
         cfg.off.push("a/foo".into());
         assert_eq!(got(&cfg, "x.foo", "text"), Some(("b".into(), "foo".into())), "a part turned off");
+    }
+
+    /// #1512: a plugin that sorts first takes a type from one installed, which the install says.
+    #[test]
+    fn what_a_plugin_takes_from_another_is_named() {
+        let all = [plugin("m", FOO), plugin("n", MAGIC)];
+        let none = PluginsConfig::default();
+        let took = |id: &str, reads: &str, cfg: &PluginsConfig| takes_in(&all, &plugin(id, reads).0, cfg);
+        assert_eq!(took("a", FOO, &none), [(".foo".to_string(), "m reader".to_string())], ".pdf is Coxswain's own");
+        assert!(took("z", FOO, &none).is_empty(), "it sorts last");
+        // The user chose: that holds, whoever sorts first.
+        let mut cfg = PluginsConfig::default();
+        cfg.types.insert("foo".into(), "m/foo".into());
+        assert!(took("a", FOO, &cfg).is_empty());
+        // Told by its first bytes, the same ones as another's, or any of a type.
+        let by_bytes: Vec<String> = took("a", MAGIC, &none).into_iter().map(|t| t.1).collect();
+        assert_eq!(by_bytes, ["m reader", "n reader"]);
+        assert_eq!(took("a", SCRIPT, &none).len(), 1, "a file of .foo may start so, one with FOO! cannot");
+        assert!(took("n", MAGIC, &none).is_empty(), "it has them already");
+    }
+
+    /// #1509: the other app replaced a plugin by one of the same id that is another: what this
+    /// app holds of its choices goes, as it went from config.toml. An update keeps them.
+    #[test]
+    fn choices_held_in_memory_go_with_a_replacement_by_the_other_app() {
+        let _one = super::super::tests::INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+        let root = install::folder().unwrap().join("swapped");
+        let put = |version: &str, publisher: &str| {
+            let _ = std::fs::remove_dir_all(&root);
+            let dir = root.join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            let toml = format!("[plugin]\nid = \"swapped\"\nname = \"Swapped\"\npublisher = \"{publisher}\"\nversion = \"{version}\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{FOO}");
+            std::fs::write(dir.join("plugin.toml"), toml).unwrap();
+            installed();
+        };
+        put("1.0.0", "Me");
+        let cfg = PluginsConfig { text: vec!["swapped/foo".into(), "x/y".into()], ..Default::default() };
+        set(&cfg);
+        put("1.1.0", "Me");
+        assert_eq!(choices().text, cfg.text, "an update");
+        put("1.2.0", "Another");
+        assert_eq!(choices().text, ["x/y"]);
+        let _ = std::fs::remove_dir_all(&root);
+        set(&PluginsConfig::default());
+        changed();
+    }
+
+    /// #1509: the other app replaced a plugin, dropped its choices in config.toml and its user
+    /// made others: this app follows config.toml, whatever it held before.
+    #[test]
+    fn choices_are_read_again_when_the_plugins_folder_changed() {
+        let _one = super::super::tests::INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+        let root = install::folder().unwrap().join("followed");
+        let config = crate::config::Config::path().unwrap();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let put = |version: &str| {
+            let _ = std::fs::remove_dir_all(&root);
+            let dir = root.join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            let toml = format!("[plugin]\nid = \"followed\"\nname = \"Followed\"\npublisher = \"Me\"\nversion = \"{version}\"\ncontract = \"0.2\"\nkind = \"wasm\"\nentry = \"p.wasm\"\n{FOO}");
+            std::fs::write(dir.join("plugin.toml"), toml).unwrap();
+        };
+        put("1.0.0");
+        installed();
+        let stale = PluginsConfig { text: vec!["followed/foo".into()], ..Default::default() };
+        set(&stale);
+        std::fs::write(&config, "[plugins]\noff = [\"x/y\"]\n").unwrap();
+        put("2.0.0");
+        installed();
+        let followed = choices();
+        // The same when a window asks what is chosen, with no change to the folder.
+        std::fs::write(&config, "[plugins]\ntext = [\"x/z\"]\n").unwrap();
+        let asked = now();
+        // A file with a mistake, or none, says nothing: what was read last stands.
+        std::fs::write(&config, "[plugins]\ntext = 3\n").unwrap();
+        let mistaken = now();
+        std::fs::remove_file(&config).unwrap();
+        let none = now();
+        let _ = std::fs::remove_dir_all(&root);
+        set(&PluginsConfig::default());
+        changed();
+        assert_eq!((followed.text, followed.off), (vec![], vec!["x/y".to_string()]));
+        assert_eq!((&asked.text, asked.off.len()), (&vec!["x/z".to_string()], 0));
+        assert_eq!((&mistaken.text, &none.text), (&asked.text, &asked.text));
     }
 
     #[test]

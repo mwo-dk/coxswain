@@ -41,7 +41,9 @@
   const close = () => (ui.modal = null);
   // Settings left by any way (×, Esc, F1, the guide, setup): a plugin installed, removed or
   // chosen meanwhile starts the search helper again, once.
+  let closed = false;
   $effect(() => () => {
+    closed = true;
     if (ui.cfg.plugins) invoke("plugins_done").catch(() => {});
   });
 
@@ -123,6 +125,8 @@
     try {
       // `~` and a path relative to the active pane's folder, as typed.
       pluginShown = await invoke("plugin_show", { path: pluginPath, base: tab()?.dir ?? ui.cfg.home });
+      // Settings closed while it was read: nobody is left to install it.
+      if (closed) pluginCancel();
     } catch (e) {
       pluginError = String(e);
     }
@@ -135,8 +139,8 @@
   async function pluginInstall() {
     pluginError = "";
     try {
-      const at = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
-      pluginSaid = t("plugin.installed", { path: at });
+      const path = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
+      pluginSaid = t("plugin.installed", { path });
       pluginShown = null;
     } catch (e) {
       pluginError = String(e);
@@ -233,11 +237,13 @@
     invoke("search_status").then((v) => (lines = v), () => {});
   };
   loadIndex();
+  // What can leave the machine, with what the helper fetches now.
+  const outbound = $derived(index?.outbound ?? ui.cfg.outbound);
   // Polled only while an area that shows them is open (a search lists every area's options),
   // and read at once on arriving there.
   const shows = (...areas) => !!query || areas.includes(area);
   $effect(() => {
-    if (!shows("search", "overview")) return;
+    if (!shows("search", "overview", "privacy")) return;
     untrack(loadIndex);
     const id = setInterval(loadIndex, 2000);
     return () => clearInterval(id);
@@ -366,8 +372,21 @@
     else setAskModel(value);
   }
   // A model chosen that is slow here, with the better one: said on its line until it changes.
-  const askPoor = $derived(lines.find((l) => l.part === "ask")?.poor ?? null);
-  const meaningPoor = $derived(lines.find((l) => l.part === "meaning")?.poor ?? null);
+  // With it the tips about it, the silenced ones too.
+  const poorOf = (part) => lines.find((l) => l.part === part)?.poor ?? [];
+  /** What a tip says, up to its install line, which follows with Copy. */
+  const beforeLine = (p) => (p.copy ? p.text.replace(p.copy, "").trimEnd() : p.text);
+  /** Don't show a tip again, or show it again: Find and What's new follow. */
+  async function tipSilence(p) {
+    error = "";
+    try {
+      await invoke(p.silenced ? "show_tip_again" : "dismiss_notice", { id: p.id });
+      ui.news.notices = (await invoke("notices")).notices;
+    } catch (e) {
+      error = String(e);
+    }
+    loadIndex();
+  }
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
@@ -532,6 +551,21 @@
   const loadServers = () => invoke("get_state").then((st) => (servers = st.history_servers ?? []), () => {});
   const forgetServer = (server) => invoke("history_forget", { server }).then(loadServers, (e) => (ui.status = String(e)));
 
+  // ------------------------------------------------------------ feature tips
+
+  /** The latest tip, whole under Overview, and those said "Don't show again" to: [id, title]. */
+  let tip = $state(null);
+  let tipsSilenced = $state([]);
+  const loadTips = () => {
+    invoke("tip_latest").then((v) => (tip = v), () => {});
+    invoke("tips_silenced").then((l) => (tipsSilenced = l), () => {});
+  };
+  loadTips();
+  // Read here, so it need not stand on the status line any more.
+  ui.tip = null;
+  const silenceTip = (id) => invoke("dismiss_notice", { id }).then(loadTips, (e) => (error = String(e)));
+  const showTipAgain = (id) => invoke("show_tip_again", { id }).then(loadTips, (e) => (error = String(e)));
+
   // ------------------------------------------------------------ privacy: disk use
 
   // Every place Coxswain keeps things: at once, then again with the container images, which
@@ -637,7 +671,8 @@
     updating = "";
   }
   function actOnNotice(n) {
-    invoke("dismiss_notice", { id: n.id }).catch(() => {});
+    // Show me has seen it: that does not silence a tip.
+    invoke("dismiss_notice", { id: n.id, seen: !!n.settings }).catch((e) => (error = String(e)));
     ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id);
     if (n.settings) go(n.settings);
   }
@@ -767,13 +802,27 @@
           <span></span>
           <button class="link strong" onclick={() => (area = "privacy")}>{t("settings.area.privacy")}</button>
           <span>
-            {#each ui.cfg.outbound.filter((o) => !o.local) as o, i (i)}{#if i}<br />{/if}{o.what} → <span class="mono">{o.to}</span>{:else}{t("settings.privacy_nothing")}{/each}
+            {#each outbound.filter((o) => !o.local) as o, i (i)}{#if i}<br />{/if}{o.what} → <span class="mono">{o.to}</span>{:else}{t("settings.privacy_nothing")}{/each}
           </span>
           <span></span>
         </div>
         <div class="buttons"><button class="primary" onclick={openSetup}>{t("setup.open")}</button> <span class="hint">{t("setup.open_hint")}</span></div>
         <div class="buttons"><button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button> <span class="hint">{t("guide.show_again_hint")}</span></div>
 
+        {#if tip && s.tips}
+          <section id="opt-tip">
+            <h3>{t("tip.heading")}</h3>
+            <div class="change">
+              <p class="label">{tip.title} <small class="hint">{tip.how}</small></p>
+              <p class="what">{tip.what}</p>
+            </div>
+            <div class="buttons">
+              <button onclick={() => (ui.modal = { kind: "help", tab: "features", filter: tip.title })}>{t("features.read_more")}</button>
+              <button onclick={() => silenceTip(tip.id)}>{t("tip.silence")}</button>
+              <button onclick={() => set("tips", false)}>{t("tip.none")}</button>
+            </div>
+          </section>
+        {/if}
         <section id="opt-news" use:seen>
           <h3>{t("news.title")}</h3>
           {#if ui.news.notices.length}
@@ -805,6 +854,8 @@
       {:else if area === "search"}
         <!-- ------------------------------------------------ Finding files -->
         <h3>{t("settings.area.search")}</h3>
+        <!-- What a tip ends with: its line to copy, and Don't show again or Show again. -->
+        {#snippet tipEnd(p)}{#if p.copy}{" "}<CopyLine line={p.copy} />{/if}{#if p.id}{#if p.silenced}{" "}<small class="hint">({t("tip.silenced")})</small>{/if}{" "}<button class="link" onclick={() => tipSilence(p)}>{t(p.silenced ? "tip.show_again" : "tip.silence")}</button>{/if}{/snippet}
         <div class="status">
           {#each lines as l (l.part)}
             <strong>{l.label}</strong>
@@ -813,7 +864,7 @@
               {#if l.note}<br /><small class="hint" class:err={l.bad}>{l.note}</small>{/if}
               {#if l.details && details[l.part]}<br /><small class="hint err"><code class="details">{l.details}</code></small>{/if}
               {#if l.part === "meaning" && index?.meaning_runs_text && s.meaning_engine === "builtin"}<br /><small class="hint">{index.meaning_runs_text}</small>{/if}
-              {#if l.poor}<br /><small class={l.poor.tip ? "hint" : "err"}>{l.poor.text}</small>{#if l.poor.button}{" "}<button class="link" onclick={() => usePoor(l.poor)}>{l.poor.button}</button>{/if}{/if}
+              {#each l.poor as p (p.text)}<br /><small class={p.tip ? "hint" : "err"}>{beforeLine(p)}</small>{#if p.button}{" "}<button class="link" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}{/each}
               {#if l.part === "ask" && trial}<br /><small class="hint" class:err={trial.error}>{trial.busy ? t("common.loading") : trial.error ?? t("setup.try_done", { seconds: (trial.ms / 1000).toFixed(1) })}</small>{/if}
               {#if l.part === "meaning" && bench}<br /><small class="hint" class:err={bench.error}>{bench.busy ? t("common.loading") : bench.error ?? bench.text}</small>{/if}
             </span>
@@ -916,7 +967,7 @@
                   {:else if server || meaning?.installed}
                     <button class="primary" onclick={() => save({ search_text: true, search_meaning: true })}>{t("settings.meaning_on")}</button>
                   {:else}
-                    <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0) })}</button>
+                    <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
                   {#if !server && meaning?.installed}<button onclick={() => meaningAction("remove")}>{t("settings.meaning_remove")}</button>{/if}
                 </div>
@@ -957,10 +1008,10 @@
                 <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t("settings.meaning_change_keep")}</button>
               </div>
             {/if}
-            {#if meaningPoor}
-              <p class={meaningPoor.tip ? "hint" : "err"}>{meaningPoor.text}</p>
-              <div class="buttons"><button class="primary" onclick={() => usePoor(meaningPoor)}>{meaningPoor.button}</button></div>
-            {/if}
+            {#each poorOf("meaning") as p (p.text)}
+              <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
+              <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}</div>
+            {/each}
             <!-- Only on a Mac, where the built-in model can run on the GPU. -->
             {#if !server && (index?.meaning_runs?.metal || index?.meaning_runs?.cpu_why)}
               {@render check("meaning_device", s.meaning_device === "cpu", (v) => set("meaning_device", v ? "cpu" : "auto"))}
@@ -998,10 +1049,10 @@
               {#if askOther || !askListed}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
               {#if !s.ask_model && askPreselected}<div class="buttons"><button class="primary" disabled={!!chat?.downloading} onclick={useAskPreselected}>{t("settings.use_model", { model: askName(askPreselected) })}</button></div>{/if}
               {#if chat?.groups?.some((g) => g.server && g.missing && !g.loading)}<div class="buttons"><button onclick={openSetup}>{t("settings.ask_set_up_server")}</button></div>{/if}
-              {#if askPoor}
-                <p class={askPoor.tip ? "hint" : "err"}>{askPoor.text}</p>
-                <div class="buttons">{#if askPoor.button}<button class="primary" onclick={() => usePoor(askPoor)}>{askPoor.button}</button>{:else}<button onclick={openSetup}>{t("setup.open")}</button>{/if}</div>
-              {/if}
+              {#each poorOf("ask") as p (p.text)}
+                <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
+                <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{:else}<button onclick={openSetup}>{t("setup.open")}</button>{/if}{@render tipEnd(p)}</div>
+              {/each}
               {#if chat?.downloading}
                 <p class="hint">{t("settings.meaning_downloading", { done: size(chat.downloading[1]), total: size(chat.downloading[2]) })}</p>
                 <progress max={chat.downloading[2] || 1} value={chat.downloading[1]}></progress>
@@ -1307,8 +1358,9 @@
           {#if pluginShown}
             <div class="opt" id="opt-plugin-shown">
               <div class="keys">
-                {#each pluginShown.fields as [id, k, v] (id)}<span>{k}</span><span class:err={pluginShown.program && id === "kind"}>{v}</span>{/each}
+                {#each pluginShown.fields as [id, k, v, was] (id)}<span>{k}</span><span class:err={pluginShown.program && id === "kind"}>{v}{#if was != null}<span class="err was">{t("plugin.was", { old: was })}</span>{/if}</span>{/each}
               </div>
+              {#each pluginShown.warnings as w (w)}<p class="hint err" role="alert">{w}</p>{/each}
               <div class="buttons">
                 <button onclick={pluginInstall}>{pluginShown.old ? t("plugins.replace", { old: pluginShown.old }) : t("plugins.install_go")}</button>
                 <button onclick={pluginCancel}>{t("common.cancel")}</button>
@@ -1408,6 +1460,7 @@
         {@render text("icon_font")}
         {@render num("font_size", 9, 28)}
         {@render num("line_height", 1.2, 3, 0.1)}
+        {@render check("age_colours")}
       {:else if area === "behaviour"}
         <!-- ------------------------------------------------ Behaviour -->
         <h3>{t("settings.area.behaviour")}</h3>
@@ -1418,6 +1471,19 @@
           {@render choice("right_click", [["mark", t("settings.right_click_mark")], ["menu", t("settings.right_click_menu")]])}
           {@render choice("typing", [["find", t("settings.typing_find")], ["command", t("settings.typing_command")]])}
           {@render check("hints")}
+          {@render check("tips")}
+          <div class="opt" id="opt-tips_silenced">
+            <span class="lab">{t("settings.tips_silenced")}</span>
+            <div class="keys">
+              {#each tipsSilenced as [id, title] (id)}
+                <span>{title}</span>
+                <span><button class="link" onclick={() => showTipAgain(id)}>{t("tip.show_again")}</button></span>
+              {:else}
+                <span class="hint">{t("settings.tips_silenced_none")}</span>
+              {/each}
+            </div>
+            <small class="hint">{t("settings.tips_hint")}</small>
+          </div>
           <div class="buttons sub"><button onclick={() => invoke("hints_reset").then(() => (hintsReset = true), (e) => (error = String(e)))}>{t("settings.hints_reset")}</button>{#if hintsReset} <span class="hint">{t("settings.hints_reset_done")}</span>{/if}</div>
           {@render check("folder_sizes")}
           {@render check("disk_images")}
@@ -1473,10 +1539,12 @@
         <!-- ------------------------------------------------ Privacy and updates -->
         <h3>{t("settings.area.privacy")}</h3>
         {@render check("check_updates")}
+        {@render text("model_mirror", "https://")}
+        {#if ui.cfg.mirror_note}<p class="hint">{ui.cfg.mirror_note}</p>{/if}
         <div class="opt">
           <span class="lab">{t("settings.privacy_out")}</span>
           <div class="keys">
-            {#each ui.cfg.outbound as o, i (i)}
+            {#each outbound as o, i (i)}
               <span>{o.what}</span>
               <span class="mono">{o.local ? `${o.to} (${t("settings.privacy_local")})` : o.to}</span>
             {:else}
@@ -2120,6 +2188,10 @@
   }
   .note {
     margin-top: -6px;
+  }
+  /* What a replaced plugin's field said: under the new value, never on its line. */
+  .was {
+    display: block;
   }
   .err {
     color: var(--git-deleted-fg);
