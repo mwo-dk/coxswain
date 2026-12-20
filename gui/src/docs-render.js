@@ -21,9 +21,9 @@ const notBuilt = () => Promise.reject(new Error(texts.not_built));
 
 /** Sanitized HTML. No `<style>`: a file's style sheet would restyle the whole window. `styles`
  *  keeps them for a diagram's own SVG (Mermaid scopes its rules to the diagram's id) and for HTML
- *  whose every piece is sanitized already. */
-export const clean = (html, { styles = false } = {}) =>
-  DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: styles ? [] : ["style"] });
+ *  whose every piece is sanitized already. `forms: false` takes forms and their fields out too. */
+export const clean = (html, { styles = false, forms = true } = {}) =>
+  DOMPurify.sanitize(html, { USE_PROFILES: { html: true, svg: true, svgFilters: true, mathMl: true }, FORBID_TAGS: [...(styles ? [] : ["style"]), ...(forms ? [] : ["form", "input", "button", "select", "textarea"])] });
 /** Text as base64 of its UTF-8, a piece at a time (a large diagram would overflow the call). */
 const base64 = (s) => {
   const u = new TextEncoder().encode(s);

@@ -44,4 +44,7 @@ test("sanitized HTML keeps no style sheet", async () => {
   const { clean } = await import("data:text/javascript," + encodeURIComponent(`const DOMPurify = { sanitize: (_, o) => o };\n${decl}\nexport { clean };`));
   assert.deepEqual(clean("<style>body{display:none}</style>").FORBID_TAGS, ["style"]);
   assert.deepEqual(clean("<svg><style></style></svg>", { styles: true }).FORBID_TAGS, []);
+  // The guide, where a model's translation shows: no form that could ask for anything.
+  for (const tag of ["form", "input", "button", "select", "textarea"])
+    assert.ok(clean("<form>", { styles: true, forms: false }).FORBID_TAGS.includes(tag), tag);
 });
