@@ -23,6 +23,7 @@
   class:dragging
   role="separator"
   aria-orientation={vertical ? "vertical" : "horizontal"}
+  onmousedown={(e) => e.preventDefault()}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={() => (dragging = false)}
