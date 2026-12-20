@@ -318,6 +318,14 @@ impl<T: DataType> ColumnValueDecoder for ColumnValueDecoderImpl<T> {
         }
 
         if encoding == Encoding::RLE_DICTIONARY {
+            // coxswain: a value takes a bit at least; the count is the file's word.
+            if num_values as usize > buf.len().saturating_mul(8) {
+                return Err(general_err!(
+                    "A dictionary of {} bytes says it holds {} values",
+                    buf.len(),
+                    num_values
+                ));
+            }
             let buf = if self.descr.physical_type() == Type::FIXED_LEN_BYTE_ARRAY {
                 normalize_fixed_len_byte_array_payload(
                     buf,

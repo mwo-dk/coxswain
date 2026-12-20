@@ -1,0 +1,1 @@
+| **A small crafted Parquet file can no longer use up the memory.** A page that unpacks to more than it says, or says it holds far more than its bytes can, is refused, as is a single row of more than 512 MB; before, previewing such a file could take all the memory of the machine. | [Limits](previews/safety.md#limits) |
