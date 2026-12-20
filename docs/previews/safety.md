@@ -180,6 +180,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | What | Limit | Then |
 |---|---|---|
 | Markdown, data files, an HTML file's **Source** | First 512 KB | *Showing the first 512 KB* |
+| Commands a formula defines (`\def`, `\newcommand`), in Markdown, notebooks and Mermaid | They write out 10,000 symbols in one formula, 30,000 in a document | [The formula shows as its LaTeX](text-and-code.md#why-does-my-formula-show-in-red-as-its-latex) |
 | Text, code, logs, JSON Lines | None: read by their lines, a screen at a time ([Logs](logs.md)) | The first 20,000,000 lines are found; a line is read to 1 MB |
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |

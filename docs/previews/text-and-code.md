@@ -96,7 +96,8 @@ reads the files with these endings again, once, and only those.
 
 The rendered view is the default; **Source** shows the Markdown itself, highlighted. Math is
 typeset only when the file holds a `$`, `\(` or `\[`, so plain notes load quickly. A mistake in
-a formula shows the formula in red instead of stopping the page. A Mermaid block that does not
+a formula shows the formula in red instead of stopping the page. A formula's own commands
+(`\def`, `\newcommand`) work inside that formula, up to [a limit](#why-does-my-formula-show-in-red-as-its-latex). A Mermaid block that does not
 parse shows Mermaid's error in its place. The diagrams take the theme's colours: green in
 Cyber, grey in Windows 95. The whole result is cleaned by DOMPurify, so no script in a
 Markdown file runs, and it is drawn in a [sealed web view](safety.md#sealed-web-views) that
@@ -186,6 +187,21 @@ A picture from the web (`![](https://…)`) is left out: the preview loads nothi
 so a file cannot report that it was opened. A picture given by a path next to the file
 (`![](figures/plot.png)`) shows, from the file's folder and below; one above it (`../img.png`)
 or in a hidden folder does not.
+
+#### Why does my formula show in red as its LaTeX?
+
+KaTeX cannot read it: hold the pointer over it to see why. Two reasons are easy to miss:
+
+- **It uses a command defined in another formula.** Each formula stands alone, so a `\newcommand`
+  in one is unknown in the next. Put the definition in the formula that uses it.
+- **Its own commands bring too much.** A long command used hundreds of times makes a formula of a
+  few lines into one of hundreds of thousands of symbols, which would freeze the window for
+  minutes. What the commands a formula defines write out is therefore counted: at most 10,000
+  symbols and commands in one formula, and 30,000 in all the formulas of a document (or a
+  notebook) together. Past that a formula shows its LaTeX, and the rest of the document is drawn
+  as usual. A formula that defines no command is not counted.
+
+In a Mermaid label the same limit applies; Mermaid's error then stands in the diagram's place.
 
 #### Why is there no Diff button on a new file?
 

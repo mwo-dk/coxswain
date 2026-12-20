@@ -9,6 +9,7 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
+import { limitFormulas } from "./formula-limit.js";
 
 /** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
 let texts = { not_built: "This module is not in this build." };
@@ -35,12 +36,27 @@ export const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "
 
 // ------------------------------------------------------------ markdown, math, mermaid
 
+let katexReady;
+/** KaTeX for a document's formulas, Mermaid's labels too, with what their own commands bring
+ *  bounded. Nothing of it changes how Ask's are drawn: they define none (`DEFINES`). */
+const boundKatex = () => (katexReady ??= import("katex").then(({ default: katex }) => limitFormulas(katex, DEFINES)));
+
 let mathReady;
 function withMath() {
-  mathReady ??= Promise.all([import("marked-katex-extension"), import("katex/dist/katex.min.css")]).then(([k]) =>
-    marked.use(k.default({ throwOnError: false, nonStandard: true })),
-  );
+  mathReady ??= Promise.all([import("marked-katex-extension"), boundKatex(), import("katex/dist/katex.min.css")]).then(([k]) => {
+    const { extensions } = k.default({ throwOnError: false, nonStandard: true });
+    marked.use({ extensions: extensions.map((e) => ({ ...e, renderer: (token) => drawnOrSource(e, token) })) });
+  });
   return mathReady;
+}
+/** A formula drawn. One nested so deep that the browser gives up shows its source, as KaTeX shows
+ *  one with a mistake; the rest of the page is drawn. */
+function drawnOrSource(extension, token) {
+  try {
+    return extension.renderer(token);
+  } catch (e) {
+    return `<span class="katex-error" title="${escape(String(e))}" style="color:#cc0000">${escape(token.text)}</span>`;
+  }
 }
 
 /** What a formula of an answer of Ask must not hold after KaTeX drew it: anything that loads or
@@ -86,7 +102,7 @@ export function formulas() {
 let mermaidReady;
 let mermaidSeq = 0;
 async function mermaid() {
-  mermaidReady ??= __MODULE_DIAGRAMS__ ? import("mermaid").then(({ default: m }) => m) : notBuilt();
+  mermaidReady ??= __MODULE_DIAGRAMS__ ? Promise.all([import("mermaid"), boundKatex()]).then(([{ default: m }]) => m) : notBuilt();
   const m = await mermaidReady;
   // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
   // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
