@@ -3,11 +3,11 @@
 
 use crate::{Ctx, Res, UiConfig};
 use coxswain_core::config::Config;
-use coxswain_core::plugins::install::{self, Field, Package};
+use coxswain_core::plugins::install::{self, Package};
 use coxswain_core::plugins::registry::{self, FileType, Listed};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 #[derive(Serialize)]
 pub struct Plugins {
@@ -30,10 +30,10 @@ impl<T> Pending<T> {
     const fn new() -> Pending<T> {
         Pending { next: 0, held: None }
     }
-    fn put(&mut self, t: T) -> u64 {
+    /// The token `t` waits under, and what waited before it (as `cancel` gives it back).
+    fn put(&mut self, t: T) -> (u64, Option<(u64, T)>) {
         self.next += 1;
-        self.held = Some((self.next, t));
-        self.next
+        (self.next, self.held.replace((self.next, t)))
     }
     /// What `token` was given for; none when another came since or it was cancelled.
     fn take(&mut self, token: u64) -> Option<T> {
@@ -45,8 +45,11 @@ impl<T> Pending<T> {
             }
         }
     }
-    fn cancel(&mut self) {
-        self.held = None;
+    /// What waited, given back: dropped once the lock is let go, as a package deletes its
+    /// compiled code then.
+    #[must_use]
+    fn cancel(&mut self) -> Option<(u64, T)> {
+        self.held.take()
     }
 }
 
@@ -61,17 +64,26 @@ fn changed() {
     CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Settings closed: the search helper starts again when a plugin changed meanwhile.
-#[tauri::command]
+/// The package shown is let go (its compiled code too, `Package`'s drop).
+fn let_go() -> Res<()> {
+    let held = SHOWN.lock().map_err(|e| e.to_string())?.cancel();
+    drop(held);
+    Ok(())
+}
+
+/// Settings closed: a package shown and not installed is let go, and the search helper starts
+/// again when a plugin changed meanwhile.
+#[tauri::command(async)]
 pub fn plugins_done(ctx: tauri::State<Ctx>) {
+    let _ = let_go();
     if CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
         ctx.index.restart();
     }
 }
 
 #[tauri::command(async)]
-pub fn plugins_list(ctx: tauri::State<Ctx>) -> Plugins {
-    let cfg = ctx.cfg().plugins.clone();
+pub fn plugins_list() -> Plugins {
+    let cfg = registry::now();
     let (plugins, errors) = registry::list(&cfg);
     Plugins { plugins, errors, types: registry::file_types(&cfg), folder: install::folder() }
 }
@@ -80,7 +92,10 @@ pub fn plugins_list(ctx: tauri::State<Ctx>) -> Plugins {
 pub struct Shown {
     /// What *Install* names to install this package.
     token: u64,
-    fields: Vec<Field>,
+    /// Each field: its id, label, value, and what the installed version says when that differs.
+    fields: Vec<(&'static str, String, String, Option<String>)>,
+    /// What the user should know before the yes, a sentence each.
+    warnings: Vec<String>,
     /// A separate program: shown with the trust warning.
     program: bool,
     /// The version installed already, if one is.
@@ -92,31 +107,29 @@ pub struct Shown {
 /// manifest to show. Nothing is installed yet.
 #[tauri::command(async)]
 pub fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
-    SHOWN.lock().map_err(|e| e.to_string())?.cancel();
+    let_go()?;
     let pkg = Package::read(&install::resolve(&path, &base))?;
     pkg.load()?;
-    let m = &pkg.manifest;
-    let old = install::installed(&m.id).map(|r| r.map_or_else(|_| "?".into(), |(o, _)| o.version));
-    let (fields, program) = (pkg.shown(), m.kind == coxswain_core::plugins::manifest::Kind::Program);
-    let token = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
-    Ok(Shown { token, fields, program, old })
+    let install::Asked { old, fields, warnings } = pkg.asked(&registry::now());
+    let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
+    let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
+    drop(older);
+    Ok(Shown { token, fields, warnings, program, old })
 }
 
-/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for. Returns its folder.
+/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for: where it was put.
 #[tauri::command(async)]
 pub fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
     let pkg = SHOWN.lock().map_err(|e| e.to_string())?.take(token).ok_or_else(|| coxswain_core::t!("plugin.cancelled"))?;
-    let at = pkg.install(replace)?;
+    let at = pkg.install(replace, Some(&config_path()?))?;
     changed();
     Ok(at)
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn plugin_cancel() {
-    if let Ok(mut s) = SHOWN.lock() {
-        s.cancel();
-    }
+    let _ = let_go();
 }
 
 #[derive(Serialize)]
@@ -134,7 +147,7 @@ pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
     changed();
     let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
         Ok(cfg) => {
-            *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+            used(cfg, &ctx.cfg)?;
             None
         }
         Err(e) => Some(e),
@@ -142,8 +155,16 @@ pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
     Ok(Removed { cfg: crate::get_config(ctx)?, warning })
 }
 
+/// The config just saved, used from now on: the plugins' choices as they were saved, since
+/// `registry::now` takes none from a config.toml with a mistake in it.
+fn used(cfg: Config, held: &RwLock<Config>) -> Res<()> {
+    registry::set(&cfg.plugins);
+    *held.write().map_err(|e| e.to_string())? = cfg;
+    Ok(())
+}
+
 fn saved(cfg: Config, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+    used(cfg, &ctx.cfg)?;
     changed();
     crate::get_config(ctx)
 }
@@ -181,20 +202,43 @@ pub fn plugin_claims(path: PathBuf) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Pending;
+    use super::*;
+
+    /// A mistake elsewhere in config.toml does not keep a choice just saved from being used: a
+    /// part turned off is off at once, and a removed plugin's choices do not wait for the next
+    /// one of its id.
+    #[test]
+    fn a_choice_saved_beside_a_mistake_is_used() {
+        let path = config_path().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "folder_sizes = \"oops\"\n\n[plugins]\ntext = [\"foo/foo\"]\n\n[plugins.types]\nfoo = \"foo/foo\"\n").unwrap();
+        let start = Config::load().unwrap();
+        let held = RwLock::new(start.clone());
+        registry::set(&start.plugins);
+        let off = registry::set_part(&path, "foo/foo", false).map(|cfg| used(cfg, &held).map(|()| registry::now()));
+        let gone = registry::forget(&path, "foo").map(|cfg| used(cfg, &held).map(|()| registry::now()));
+        std::fs::remove_file(&path).unwrap();
+        registry::set(&Default::default());
+        assert!(!start.refused.is_empty() && start.plugins.types.len() == 1, "{:?}", start.refused);
+        let off = off.unwrap().unwrap();
+        assert_eq!((off.off, off.text), (vec!["foo/foo".to_string()], vec!["foo/foo".to_string()]));
+        let gone = gone.unwrap().unwrap();
+        assert!(gone.types.is_empty() && gone.text.is_empty() && gone.off.is_empty(), "{gone:?}");
+    }
 
     #[test]
     fn only_the_token_shown_last_installs_and_only_once() {
         let mut p = Pending::new();
-        let a = p.put("a");
-        let b = p.put("b");
+        let a = p.put("a").0;
+        let (b, older) = p.put("b");
+        assert_eq!(older, Some((a, "a")), "given back to be dropped");
         assert_eq!(p.take(a), None, "an older show is worth nothing");
         assert_eq!(p.take(b), Some("b"));
         assert_eq!(p.take(b), None, "taken once");
-        let c = p.put("c");
-        p.cancel();
+        let c = p.put("c").0;
+        assert!(p.cancel().is_some());
         assert_eq!(p.take(c), None, "cancelled");
-        let d = p.put("d");
+        let d = p.put("d").0;
         assert_eq!(p.take(d + 1), None);
         assert_eq!(p.take(d), Some("d"), "a wrong token leaves it waiting");
     }
