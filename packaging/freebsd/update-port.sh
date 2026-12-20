@@ -23,7 +23,7 @@ trap 'rm -rf "$tmp"' EXIT
 level=error
 step() {
   what=$1; shift
-  echo "--- $what"
+  echo "=== update-port.sh: $what"
   rm -f "$tmp/rc"
   { rc=0; "$@" || rc=$?; echo "$rc" >"$tmp/rc"; } 2>&1 | tee "$tmp/log"
   rc=$(cat "$tmp/rc" 2>/dev/null || echo unknown)
