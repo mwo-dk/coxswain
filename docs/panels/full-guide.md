@@ -98,7 +98,7 @@ not list this model yet: any model under a plain name may be made from a cloud m
 host is then *perhaps ollama.com*. The question: *This page
 goes to <host> to be translated, the only thing that leaves this machine. Send it?* (desktop
 app: **Send** or **Cancel**; terminal app: press **t** again to send it). It asks again for every
-page; a page translated before shows at once, without asking, since nothing is sent for it.
+page, and when the server is another one by the time you say yes; a page translated before shows at once, without asking, since nothing is sent for it.
 Settings → *Privacy and updates* lists it under what can leave, with the server: *Pages of the
 full guide you translate, after you say yes to each*.
 
