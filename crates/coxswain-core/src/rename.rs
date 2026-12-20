@@ -206,8 +206,8 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
     // gets a free name beside it, and what it is called now is said.
     let back = |from: usize, to: usize| -> String {
         let mut said = String::new();
-        for j in from..to {
-            let old = &moves[j].from;
+        for (j, p) in moves.iter().enumerate().take(to).skip(from) {
+            let old = &p.from;
             let Err(e) = crate::fs::rename_new(&tmp(j), &dir.join(old)) else { continue };
             if std::fs::symlink_metadata(tmp(j)).is_err() {
                 continue;
