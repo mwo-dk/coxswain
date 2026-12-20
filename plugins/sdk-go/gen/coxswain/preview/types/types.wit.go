@@ -593,9 +593,9 @@ type PictureSource cm.Variant[uint8, TupleFileRangeStringShape, cm.Tuple3[File, 
 // 0);
 // Some(n), tiles of n x n pixels at levels 0 (full size) up, each half the last,
 // fetched as
-// Coxswain zooms and pans. A tile is a PNG, JPEG, GIF or WebP, told by its signature
-// (no
-// SVG); at most 32 MiB, 16,384 pixels a side, 64 megapixels.
+// Coxswain zooms and pans. A tile is a PNG, told by its signature; at most 32 MiB,
+// 16,384
+// pixels a side, 64 megapixels.
 func PictureSourceTiles(data cm.Option[uint32]) PictureSource {
 	return cm.New[PictureSource](0, data)
 }

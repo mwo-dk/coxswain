@@ -456,50 +456,39 @@ pub(super) fn chunk(c: &w::Chunk, want: &w::Want, block: Option<&w::Block>, ctx:
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// A tile's width and height when its header says them (PNG, GIF), none when the format keeps
-/// them deeper (JPEG, WebP: their decoders' own limits hold); an error when it is no picture of
-/// the four a tile may be.
-fn tile_size(d: &[u8]) -> Result<Option<(u32, u32)>, &'static str> {
-    if d.starts_with(PNG) {
-        if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
-            return Err("a PNG tile without its header");
-        }
-        let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
-        return Ok(Some((side(16), side(20))));
+/// A tile's width and height, as its PNG header says them; an error when it is no PNG. PNG only
+/// (#1510): what decodes it, the desktop app's web view among them, is handed no other format, and
+/// its size is known before it is.
+fn tile_size(d: &[u8]) -> Result<(u32, u32), &'static str> {
+    if !d.starts_with(PNG) {
+        return Err("a tile that is no PNG");
     }
-    if d.starts_with(b"GIF87a") || d.starts_with(b"GIF89a") {
-        if d.len() < 10 {
-            return Err("a GIF tile without its header");
-        }
-        return Ok(Some((u32::from(u16::from_le_bytes([d[6], d[7]])), u32::from(u16::from_le_bytes([d[8], d[9]])))));
+    if d.len() < 24 || d.get(12..16) != Some(b"IHDR") {
+        return Err("a PNG tile without its header");
     }
-    if d.starts_with(&[0xFF, 0xD8, 0xFF]) || (d.len() >= 12 && d.starts_with(b"RIFF") && &d[8..12] == b"WEBP") {
-        return Ok(None);
-    }
-    Err("a tile that is no PNG, JPEG, GIF or WebP")
+    let side = |at: usize| u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
+    Ok((side(16), side(20)))
 }
 
-/// A tile: a picture of the four kinds, within the limits its header shows, and for a PNG no
-/// larger than its pixels can need.
+/// A tile: a PNG within the limits its header shows, no larger than its pixels can need.
 fn tile(p: &mut Problems, d: &[u8]) -> Option<(u32, u32)> {
     if d.len() > MAX_TILE {
         p.add(|| format!("a tile is larger than {} MiB", MAX_TILE / MIB));
     }
-    let size = match tile_size(d) {
+    let (wd, ht) = match tile_size(d) {
         Ok(s) => s,
         Err(why) => {
             p.add(|| why.into());
             return None;
         }
     };
-    let (wd, ht) = size?;
     if wd == 0 || ht == 0 || wd > MAX_PICTURE_SIDE || ht > MAX_PICTURE_SIDE || u64::from(wd) * u64::from(ht) > MAX_PICTURE_PIXELS {
         p.add(|| format!("a tile of {wd} by {ht} pixels, at most {MAX_PICTURE_SIDE} a side and 64 megapixels"));
     }
     // More bytes than its pixels can need, at 16 bits a channel of four channels and with what
     // compression can add: padding the apps would keep for nothing.
     let need = u64::from(ht).saturating_mul(1 + 8 * u64::from(wd)).saturating_mul(101) / 100 + 64 * 1024;
-    if d.starts_with(PNG) && d.len() as u64 > need {
+    if d.len() as u64 > need {
         p.add(|| format!("a tile of {} bytes for {wd} by {ht} pixels", d.len()));
     }
     Some((wd, ht))
@@ -640,6 +629,11 @@ mod tests {
         png.extend(1u32.to_be_bytes());
         let tile = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
         assert!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).is_err(), "a tile wider than 16,384");
+        // #1510: no format whose size its first bytes do not say, nor any but PNG.
+        for other in [&b"\xFF\xD8\xFF\xE0\0\x10JFIF\0"[..], b"RIFF\x10\0\0\0WEBPVP8 ", b"GIF89a\x02\0\x02\0\0\0\0"] {
+            let tile = w::Chunk { got: w::Got::Tile(other.to_vec()), marks: vec![], numbers: vec![] };
+            assert_eq!(chunk(&tile, &w::Want::Tile((0, 0, 0)), Some(&pic), &CTX).unwrap_err(), ["a tile that is no PNG"]);
+        }
     }
 
     #[test]

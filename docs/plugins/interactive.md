@@ -217,7 +217,7 @@ whole. Large ones come as a size and an id, and Coxswain fetches what is on scre
 | `bytes` | Bytes of a file handed in (or a range of it), which Coxswain reads and draws as hex | File and range | Byte range |
 | `table` | Columns; rows by range; sorting and a query are events, and the query now (shown in its box, so a filter set before stays in view) | Columns and row count | Row range |
 | `tree` | A tree or a list, with columns; children by parent and range; sortable | Columns and root count | Parent and range |
-| `picture` | Tiles the plugin makes (each a picture: PNG, JPEG, GIF or WebP), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
+| `picture` | Tiles the plugin makes (each a PNG), or a range of a file Coxswain decodes (JPEG, PNG, WebP, GIF with its animation, AVIF; SVG from trusted code); regions with tooltips that can be picked | Size, alt text, regions | Tile (level, column, row) |
 | `pager` | Numbered pages, one shown: PDF pages, slides, comic pages | Page count, current | Page, as a view of its own (no pager inside it) |
 | `timeline` | Numbered steps with labels, one current: moves, events, versions | Step count, current | Label range |
 | `grid` | Things in cells or on points, each a symbol with marks; edge labels; arrows | Whole (at most 64 x 64) | |

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, serial, lineLink } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, serial, lineLink } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -240,11 +240,20 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
 });
 
-test("a redraw wakes an idle session only after the user did something", () => {
-  assert.equal(wakes(true, "stopped", false), false, "a view redrawing by itself stays asleep");
-  assert.equal(wakes(true, "stopped", true), true);
-  assert.equal(wakes(false, "stopped", true), false, "the user's own fetch needs no waking");
-  assert.equal(wakes(true, "stale", true), false);
+test("a redraw wakes an idle session only right after the user did something", () => {
+  assert.equal(wakes(true, "stopped", Infinity), false, "a view redrawing by itself stays asleep");
+  assert.equal(wakes(true, "stopped", GESTURE), false, "nor with a gesture saved up (#1512)");
+  assert.equal(wakes(true, "stopped", 10), true);
+  assert.equal(wakes(false, "stopped", 10), false, "the user's own fetch needs no waking");
+  assert.equal(wakes(true, "stale", 10), false);
+});
+
+test("a pointer resting over a plugin's page is nobody (#1510)", () => {
+  assert.equal(userIn(true, false, true, 0), true, "just moved there");
+  assert.equal(userIn(false, true, true, 5000), true, "typing in it");
+  assert.equal(userIn(true, true, true, IN_FRAME), false, "nothing done there for a minute");
+  assert.equal(userIn(true, true, false, 0), false, "another window in front");
+  assert.equal(userIn(false, false, true, 0), false, "elsewhere in the app");
 });
 
 test("a session's events are answered in the order they were sent (#1454)", async () => {

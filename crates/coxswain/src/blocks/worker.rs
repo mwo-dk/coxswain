@@ -445,9 +445,38 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
     }
 }
 
-/// About what a kept chunk holds, in bytes.
+/// What a kept chunk holds, in bytes: its texts and the records around them (#1510), not its
+/// tiles alone. A tile is shared, and counted where it is kept.
 fn size(c: &Chunk) -> usize {
-    c.tile.len() + 64 * (c.lines.len() + c.rows.len() + c.nodes.len() + c.hits.len() + c.marks.len())
+    let Chunk { lines, rows, nodes, tile, page, hits, marks, numbers } = c;
+    let line = |l: &super::Styled| size_of::<super::Styled>() + size_of_val(&l[..]) + l.iter().map(|r| r.text.len() + r.link.as_ref().map_or(0, String::len)).sum::<usize>();
+    let all = |ls: &[super::Styled]| ls.iter().map(line).sum::<usize>();
+    let strings = |v: &[String]| size_of_val(v) + v.iter().map(String::len).sum::<usize>();
+    let page = page.as_ref().map_or(0, |v| {
+        all(&v.lines)
+            + strings(&v.texts)
+            + size_of_val(&v.blocks[..])
+            + v.pairs.iter().map(|(a, b)| 2 * size_of::<String>() + a.len() + b.len()).sum::<usize>()
+            + v.cells.iter().map(|c| size_of_val(c) + c.0.len()).sum::<usize>()
+            + v.regions.iter().map(|r| size_of_val(r) + r.tip.len()).sum::<usize>()
+            + v.buttons.iter().map(|b| size_of_val(b) + b.id.len() + b.label.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum::<usize>()
+            + size_of_val(&v.roles[..])
+            + size_of_val(&v.arrows[..])
+            + size_of_val(&v.children[..])
+            + size_of_val(&v.opens[..])
+            + v.shares.len()
+            + v.title.len()
+            + v.status.len()
+            + v.ask.as_ref().map_or(0, |(q, o)| q.len() + strings(o))
+    });
+    tile.len()
+        + all(lines)
+        + rows.iter().map(|r| size_of::<Vec<super::Styled>>() + all(r)).sum::<usize>()
+        + nodes.iter().map(|n| size_of_val(n) + line(&n.label) + strings(&n.cells)).sum::<usize>()
+        + page
+        + size_of_val(&hits[..])
+        + size_of_val(&marks[..])
+        + size_of_val(&numbers[..])
 }
 
 /// `k` kept, the oldest dropped first while there are more than `KEPT` or they hold more than
@@ -472,4 +501,21 @@ fn tiles_kept_for_redraws_never_pass_their_bytes() {
     }
     let bytes: usize = chunks.iter().map(|k| size(&k.3)).sum();
     assert!(bytes <= KEPT_BYTES && chunks.len() == 3, "{} chunks, {bytes} bytes", chunks.len());
+}
+
+/// #1510: lines count by their text, not as 64 bytes each.
+#[cfg(test)]
+#[test]
+fn texts_kept_for_redraws_never_pass_their_bytes() {
+    let mut chunks = VecDeque::new();
+    let run = |n: usize| super::Run { text: "x".repeat(n), ..super::Run::default() };
+    for i in 0..10u64 {
+        push_capped(&mut chunks, (1, 0, Want::Lines(i..i + 1), Chunk { lines: vec![vec![run(20 << 20)]], ..Chunk::default() }));
+    }
+    assert_eq!(chunks.len(), 3, "three of 20 MiB in 64");
+    for i in 0..10 {
+        let page = View { pairs: vec![("k".into(), "v".repeat(20 << 20))], ..View::default() };
+        push_capped(&mut chunks, (1, 0, Want::Page(i), Chunk { page: Some(page), ..Chunk::default() }));
+    }
+    assert_eq!(chunks.len(), 3, "a page's fields too");
 }

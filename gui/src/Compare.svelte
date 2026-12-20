@@ -208,12 +208,14 @@
 
   m.key = (k, act, e) => {
     if (pr) {
-      // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
+      // Typing a folder: the field takes its keys; only F2, Ctrl+S (nothing) and Esc are the window's.
       if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
       if (k === "Esc" || act === "quit") return decide(false), true;
-      if (k === "F2" || k === "Ctrl+s") return decide(true), true;
+      // Not Ctrl+S, which may be the key of the button that proposed it: pressed twice, or
+      // held, it would save a change nobody has read (#1510).
+      if (k === "F2") return decide(true), true;
       // Read only: nothing taken over, undone or saved from here.
-      if (k === "Alt+Right" || k === "Alt+Left" || k === "Ctrl+z") return true;
+      if (k === "Alt+Right" || k === "Alt+Left" || k === "Ctrl+z" || k === "Ctrl+s") return true;
     }
     if (k === "Esc") return asking ? cancelAsk() : tryClose(), true;
     if (act === "quit") return tryClose(), true;

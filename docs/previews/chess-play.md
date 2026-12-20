@@ -75,7 +75,7 @@ of tree moves ([Xiangqi](xiangqi.md)) keeps the game up to the move shown and th
 
 The file is proposed as a new file beside the games file, as every preview's change is
 ([Proposed changes](proposed-edits.md)): Compare shows it, marked *(new file)*, with the
-question *Save this change?*; **F2** or **Ctrl+S** (desktop app: the **Save** button too)
+question *Save this change?*; **F2** (desktop app: the **Save** button too)
 writes it, **Esc** (**Discard**) writes nothing, and **Ctrl+Z** takes a saved one back. Its
 name is the game file's with ` line` added, `games line.pgn`, then `games line (2).pgn` and on
 (`.pgn`, `.pgn.gz`, `.si4`, `.cbh`,

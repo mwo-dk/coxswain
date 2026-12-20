@@ -354,10 +354,23 @@ export function htmlLines(html) {
   return out;
 }
 
+/** How long a pointer pressed or a key counts for what it set off. */
+export const GESTURE = 1000;
+
 /** Whether a redraw's fetch that a session stopped while idle refused (`err`) is asked again as
- *  the user's, which wakes it: only after a gesture of the user's in the preview, so a view that
- *  redraws by itself (a busy plugin's) never undoes the idle stop. */
-export const wakes = (redraw, err, gesture) => redraw && String(err) === "stopped" && gesture;
+ *  the user's, which wakes it: only when it was asked within `GESTURE` ms of one of the user's in
+ *  the preview (`since`, ms), so a view that redraws by itself (a busy plugin's) never undoes
+ *  the idle stop, nor saves a gesture up for later. */
+export const wakes = (redraw, err, since) => redraw && String(err) === "stopped" && since < GESTURE;
+
+/** How long the user counts as in a plugin's web page after they last did something there. */
+export const IN_FRAME = 60_000;
+
+/** Whether the user is in a plugin's web page, so that a message of its script counts as theirs:
+ *  the window has the focus, the pointer is over the page or the focus is in it, and they entered
+ *  it, clicked or typed there (`since`, ms) within `IN_FRAME`. A pointer left resting over it, or
+ *  another window in front, is nobody. */
+export const userIn = (over, focused, window, since) => window && (over || focused) && since < IN_FRAME;
 
 /** Whether a fetch for rows `now` (`"first:last"`) is the user's: a scroll moved the range drawn
  *  `was` to another. The first draw and the same range again (a count grown) are redraws, which

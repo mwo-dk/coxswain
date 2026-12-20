@@ -1,0 +1,1 @@
+| **A change a preview proposes is saved by F2 only.** In Compare's *Save this change?*, such as the line of a chess game you played, **Ctrl+S** no longer saves: pressed twice or held, it could save a change you had not read. **F2** does, in both apps, and the **Save** button in the desktop app. | [Proposed changes](previews/proposed-edits.md#save-or-discard) |
