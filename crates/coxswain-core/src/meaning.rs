@@ -139,20 +139,72 @@ pub(crate) fn hub_of(mirror: &str, env: Option<&str>) -> String {
         .into_iter()
         .map(|v| v.trim().trim_end_matches('/'))
         .find(|v| !v.is_empty())
-        .unwrap_or(HUB)
-        .to_string()
+        .map_or(HUB.to_string(), plain)
+}
+
+/// `url` with its scheme and host in small letters, as they mean the same in any: the client
+/// takes no other scheme, and the Hub is known by its address. A login and a path keep theirs.
+fn plain(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_string() };
+    let (server, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = server.rfind('@').map_or(0, |i| i + 1);
+    format!("{}://{}{}{path}", scheme.to_lowercase(), &server[..host], server[host..].to_lowercase())
+}
+
+/// Whether models can be asked for at `hub`: an `http(s)://` address the client can read, to
+/// which a file's path can be added (so no `?` and no `#`).
+fn usable(hub: &str) -> bool {
+    let server = crate::settings::uri(hub).and_then(|u| u.into_parts().authority);
+    let host = crate::settings::host(hub);
+    (hub.starts_with("https://") || hub.starts_with("http://"))
+        && !hub.contains(['?', '#'])
+        && server.is_some_and(|a| !a.host().is_empty() && host.strip_prefix(a.host()).is_some_and(|port| port.is_empty() || a.port_u16().is_some()))
+}
+
+/// The host of `hub` as shown to the user: never a login, which an address that cannot be read
+/// may hold anywhere before its last `@`.
+pub(crate) fn hub_shown(hub: &str) -> &str {
+    let rest = if usable(hub) { hub } else { hub.rsplit_once('@').map_or(hub, |(_, h)| h) };
+    crate::settings::host(rest)
+}
+
+/// What is wrong with a mirror's address; empty is none.
+pub(crate) fn check_hub(hub: &str) -> Result<(), String> {
+    let hub = hub_of(hub, None);
+    if usable(&hub) { Ok(()) } else { Err(t!("models.mirror_bad", "url" => hub_shown(&hub))) }
+}
+
+/// What Hugging Face's own tools read: the address models come from when no mirror is set.
+pub(crate) fn env_endpoint() -> Option<String> {
+    std::env::var("HF_ENDPOINT").ok()
 }
 
 /// The address models are downloaded from now.
 pub fn hub() -> String {
-    hub_of(&crate::config::Config::load_search().model_mirror, std::env::var("HF_ENDPOINT").ok().as_deref())
+    hub_for(&crate::config::Config::load_search())
+}
+
+/// The address models are downloaded from with these search settings.
+pub(crate) fn hub_for(cfg: &crate::config::SearchConfig) -> String {
+    hub_of(&cfg.model_mirror, env_endpoint().as_deref())
 }
 
 /// The host the models come from with these search settings, as shown to the user (a login in
 /// the address is never shown).
 pub fn hub_host_of(cfg: &crate::config::SearchConfig) -> String {
-    let env = std::env::var("HF_ENDPOINT").ok();
-    crate::settings::host(&hub_of(&cfg.model_mirror, env.as_deref())).to_string()
+    hub_shown(&hub_for(cfg)).to_string()
+}
+
+/// What to know beside *Model mirror*: that its address cannot be used, or that the
+/// `HF_ENDPOINT` variable names one while the field is empty.
+pub fn mirror_note(cfg: &crate::config::SearchConfig) -> Option<String> {
+    mirror_note_of(&cfg.model_mirror, env_endpoint().as_deref())
+}
+
+fn mirror_note_of(mirror: &str, env: Option<&str>) -> Option<String> {
+    let hub = hub_of(mirror, env);
+    let by_env = mirror.trim().is_empty() && env.is_some_and(|e| !e.trim().is_empty());
+    check_hub(&hub).err().or_else(|| by_env.then(|| t!("models.mirror_env", "host" => hub_shown(&hub))))
 }
 
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
@@ -171,13 +223,11 @@ pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io
 }
 
 /// `fetch` from the server at `hub`.
-fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
+pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     p.total.store(total(files), Ordering::Relaxed);
     p.done.store(0, Ordering::Relaxed);
-    if !hub.starts_with("https://") && !hub.starts_with("http://") {
-        return Err(io::Error::other(t!("models.mirror_bad", "url" => crate::settings::host(hub))));
-    }
+    check_hub(hub).map_err(io::Error::other)?;
     // A redirect from an https server never goes to plain http.
     let agent = agent(|b| {
         b.https_only(hub.starts_with("https://"))
@@ -203,6 +253,8 @@ fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) 
         }
         let url = format!("{hub}/{repo}/resolve/{revision}/{name}");
         let body = agent.get(&url).call().map_err(|e| fetch_failed(hub, e))?.into_body();
+        // Often the page of a network that blocks the host, answered as if it were the file.
+        let other_file = || fetch_failed(hub, t!("models.not_expected", "file" => name));
         let mut reader = Cancellable::new(body.into_reader(), &p.cancel);
         let part = file.with_extension("part");
         let mut out = std::fs::File::create(&part)?;
@@ -215,7 +267,12 @@ fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) 
             }
             let n = match reader.read(&mut buf) {
                 Err(_) if p.cancel.load(Ordering::Relaxed) => continue,
-                r => r?,
+                Err(e) => {
+                    drop(out);
+                    let _ = std::fs::remove_file(&part);
+                    return Err(fetch_failed(hub, e));
+                }
+                Ok(n) => n,
             };
             if n == 0 {
                 break;
@@ -225,7 +282,7 @@ fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) 
             if got > len {
                 drop(out);
                 let _ = std::fs::remove_file(&part);
-                return Err(io::Error::other(format!("{name}: longer than the file expected")));
+                return Err(other_file());
             }
             hash.update(&buf[..n]);
             out.write_all(&buf[..n])?;
@@ -235,9 +292,7 @@ fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) 
         let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if got != len || hex != sha {
             let _ = std::fs::remove_file(&part);
-            return Err(io::Error::other(format!(
-                "{name}: not the file expected (SHA-256 {hex})"
-            )));
+            return Err(other_file());
         }
         std::fs::rename(part, file)?;
     }
@@ -2126,6 +2181,66 @@ mod tests {
         assert!(err.to_string().contains("tiny.bin"), "{err}");
         assert_eq!(std::fs::read(d.join("tiny.bin")).unwrap(), b"wrong bytes", "a file of the user's is never deleted");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_address_is_the_same_whatever_its_capitals_and_a_query_is_refused() {
+        assert_eq!(super::hub_of("HTTPS://HuggingFace.co/", None), super::HUB, "the Hub itself is no mirror");
+        assert_eq!(super::hub_of("HTTP://Me:Secret@Mirror.Example/HF", None), "http://Me:Secret@mirror.example/HF", "a login and a path keep theirs");
+        let d = dir("query");
+        let (url, asked) = serve(b"tiny model\n");
+        super::fetch_from(&super::hub_of(&url.replace("http://", "HTTP://"), None), &d, &[TINY], &Progress::default()).unwrap();
+        assert_eq!(asked.recv().unwrap(), "/org/tiny/resolve/rev1/tiny.bin");
+        std::fs::remove_dir_all(&d).unwrap();
+        for bad in [format!("{url}/hf?token=1"), format!("{url}/hf#x"), "https://".into(), "mirror.example".into(), "ftp://mirror.example".into()] {
+            let err = super::fetch_from(&bad, &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+            assert!(err.contains("must start with https://") && err.contains('?'), "{bad}: {err}");
+        }
+        assert!(asked.try_recv().is_err(), "nothing was asked for");
+        // A login holding a slash: the client cannot read the address, and the login stays hidden.
+        let err = super::fetch_from("https://user:se/cret@mirror.example", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("mirror.example") && !err.contains("user") && !err.contains("se"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_field_says_when_the_variable_is_used_or_an_address_cannot_be() {
+        use super::mirror_note_of as note;
+        assert_eq!(note("", None), None);
+        assert_eq!(note("", Some(" ")), None);
+        assert_eq!(note("https://mirror.example", Some("https://proxy.example")), None, "the field wins");
+        let by_env = note("", Some("https://me:secret@proxy.example/hf")).unwrap();
+        assert!(by_env.contains("HF_ENDPOINT") && by_env.contains("proxy.example") && !by_env.contains("secret"), "{by_env}");
+        assert!(note("mirror.example", None).unwrap().contains("https://"));
+        assert!(note("", Some("proxy.example")).unwrap().contains("https://"));
+    }
+
+    #[test]
+    fn a_block_page_or_a_body_cut_off_names_the_host_too() {
+        let d = dir("block");
+        let said = |url: &str| {
+            let err = super::fetch_from(url, &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+            let host = crate::settings::host(url);
+            assert!(err.contains("mirror") && err.contains(host), "{err}");
+            assert!(!d.join("tiny.bin").exists() && !d.join("tiny.part").exists());
+            err
+        };
+        // A page that says "blocked", shorter or longer than the file, or of its length.
+        for page in [&b"<html>"[..], b"<html>This site is blocked</html>", b"other bytes"] {
+            let err = said(&serve(page).0);
+            assert!(err.contains("tiny.bin is not the file expected"), "{err}");
+        }
+        // Eleven bytes promised, four sent.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut c, _) = l.accept().unwrap();
+            let _ = c.read(&mut [0; 4096]);
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ntiny");
+        });
+        said(&url);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -233,11 +233,13 @@
     invoke("search_status").then((v) => (lines = v), () => {});
   };
   loadIndex();
+  // What can leave the machine, with what the helper fetches now.
+  const outbound = $derived(index?.outbound ?? ui.cfg.outbound);
   // Polled only while an area that shows them is open (a search lists every area's options),
   // and read at once on arriving there.
   const shows = (...areas) => !!query || areas.includes(area);
   $effect(() => {
-    if (!shows("search", "overview")) return;
+    if (!shows("search", "overview", "privacy")) return;
     untrack(loadIndex);
     const id = setInterval(loadIndex, 2000);
     return () => clearInterval(id);
@@ -767,7 +769,7 @@
           <span></span>
           <button class="link strong" onclick={() => (area = "privacy")}>{t("settings.area.privacy")}</button>
           <span>
-            {#each ui.cfg.outbound.filter((o) => !o.local) as o, i (i)}{#if i}<br />{/if}{o.what} → <span class="mono">{o.to}</span>{:else}{t("settings.privacy_nothing")}{/each}
+            {#each outbound.filter((o) => !o.local) as o, i (i)}{#if i}<br />{/if}{o.what} → <span class="mono">{o.to}</span>{:else}{t("settings.privacy_nothing")}{/each}
           </span>
           <span></span>
         </div>
@@ -916,7 +918,7 @@
                   {:else if server || meaning?.installed}
                     <button class="primary" onclick={() => save({ search_text: true, search_meaning: true })}>{t("settings.meaning_on")}</button>
                   {:else}
-                    <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0) })}</button>
+                    <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
                   {#if !server && meaning?.installed}<button onclick={() => meaningAction("remove")}>{t("settings.meaning_remove")}</button>{/if}
                 </div>
@@ -1474,10 +1476,11 @@
         <h3>{t("settings.area.privacy")}</h3>
         {@render check("check_updates")}
         {@render text("model_mirror", "https://")}
+        {#if ui.cfg.mirror_note}<p class="hint">{ui.cfg.mirror_note}</p>{/if}
         <div class="opt">
           <span class="lab">{t("settings.privacy_out")}</span>
           <div class="keys">
-            {#each ui.cfg.outbound as o, i (i)}
+            {#each outbound as o, i (i)}
               <span>{o.what}</span>
               <span class="mono">{o.local ? `${o.to} (${t("settings.privacy_local")})` : o.to}</span>
             {:else}
