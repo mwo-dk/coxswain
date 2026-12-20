@@ -53,6 +53,9 @@ When a preview proposes a change, **Compare** opens over the preview, read only:
 | Save | **F2** or **Ctrl+S** | **F2**, **Ctrl+S**, or the **Save** button |
 | Discard | **Esc** | **Esc**, or the **Discard** button |
 
+Save takes a press of its own: in the desktop app a key held down since before the change was shown
+does nothing, nor does the second click of a double click on the button that proposed it.
+
 In the terminal app, while a proposed change is still being fetched and the copy of a large file is made, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it at once: nothing is written, and what was copied so far is removed.
 
 Copying a change from one side to the other, its undo and Compare's own saving are off here: the

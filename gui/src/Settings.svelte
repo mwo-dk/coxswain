@@ -41,7 +41,9 @@
   const close = () => (ui.modal = null);
   // Settings left by any way (×, Esc, F1, the guide, setup): a plugin installed, removed or
   // chosen meanwhile starts the search helper again, once.
+  let closed = false;
   $effect(() => () => {
+    closed = true;
     if (ui.cfg.plugins) invoke("plugins_done").catch(() => {});
   });
 
@@ -123,6 +125,8 @@
     try {
       // `~` and a path relative to the active pane's folder, as typed.
       pluginShown = await invoke("plugin_show", { path: pluginPath, base: tab()?.dir ?? ui.cfg.home });
+      // Settings closed while it was read: nobody is left to install it.
+      if (closed) pluginCancel();
     } catch (e) {
       pluginError = String(e);
     }
@@ -135,8 +139,8 @@
   async function pluginInstall() {
     pluginError = "";
     try {
-      const at = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
-      pluginSaid = t("plugin.installed", { path: at });
+      const path = await invoke("plugin_install", { token: pluginShown.token, replace: !!pluginShown.old });
+      pluginSaid = t("plugin.installed", { path });
       pluginShown = null;
     } catch (e) {
       pluginError = String(e);
@@ -1307,8 +1311,9 @@
           {#if pluginShown}
             <div class="opt" id="opt-plugin-shown">
               <div class="keys">
-                {#each pluginShown.fields as [id, k, v] (id)}<span>{k}</span><span class:err={pluginShown.program && id === "kind"}>{v}</span>{/each}
+                {#each pluginShown.fields as [id, k, v, was] (id)}<span>{k}</span><span class:err={pluginShown.program && id === "kind"}>{v}{#if was != null}<span class="err was">{t("plugin.was", { old: was })}</span>{/if}</span>{/each}
               </div>
+              {#each pluginShown.warnings as w (w)}<p class="hint err" role="alert">{w}</p>{/each}
               <div class="buttons">
                 <button onclick={pluginInstall}>{pluginShown.old ? t("plugins.replace", { old: pluginShown.old }) : t("plugins.install_go")}</button>
                 <button onclick={pluginCancel}>{t("common.cancel")}</button>
@@ -2120,6 +2125,10 @@
   }
   .note {
     margin-top: -6px;
+  }
+  /* What a replaced plugin's field said: under the new value, never on its line. */
+  .was {
+    display: block;
   }
   .err {
     color: var(--git-deleted-fg);
