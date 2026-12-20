@@ -48,8 +48,6 @@
   /** What the kind's viewer needs (`viewers::reads`): a stream or the whole file, read from
    *  memory as the archive unpacks it, or else a copy. */
   const reads = (f) => viewerReads(previewKind(f));
-  /** The most of a file read whole: what its reader takes (`bytes`, 25 MB), else `MAX_WHOLE`. */
-  const most = (f) => (["docx", "notebook"].includes(previewKind(f)) ? 25 * 1024 * 1024 : MAX_WHOLE);
   // A `.bin` (maybe an opening book, told by `chess_is_book` below) is read from memory up to 64 MB.
   /** Rendered documents are previewed by a session (`preview::document`), which reads a file on
    *  the disk: one inside an archive gets its copy. */
@@ -57,7 +55,7 @@
   /** The documents with a Source switch (in the header): their source is drawn here. */
   const SOURCED = ["markdown", "mermaid", "graphviz", "asciidoc", "html"];
   const sourced = (k) => SOURCED.includes(k) && ui.previewSource === true;
-  const direct = $derived(inside && !inHistory && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= most(raw))) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
+  const direct = $derived(inside && !inHistory && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= MAX_WHOLE)) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
    *  (`tries`, which also makes the web view ask anew). The password is proved before anything
    *  shows: the core reads the file to its checksum first (`archive::head`). */

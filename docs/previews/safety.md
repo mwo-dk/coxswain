@@ -190,7 +190,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | A Parquet file | 1 GB of memory for a column, whatever the file says of itself | The table says what was too much. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
-| Word, notebooks, spreadsheets, PowerPoint quick view | 25 MB | *Too large to preview* |
+| Word, notebooks, PowerPoint quick view | 25 MB | *Too large to preview* |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
 | draw.io | 32 MB | Cut off, does not parse |
 | A neural network model drawn by Netron, and each file next to it that it reads | 512 MiB | *Netron cannot draw it:* and the reason; the facts still show |
@@ -253,9 +253,9 @@ data files show their first 512 KB. Press **F4** or
 **Enter** for the whole file. Plain text, code, logs and tables are not cut: the preview reads only the
 lines and rows on screen, and a hex dump only the bytes on screen.
 
-#### A spreadsheet or document says "Too large to preview".
+#### A document or slide deck says "Too large to preview".
 
-Files over 25 MB are not rendered as documents or spreadsheets. Open it with
+Files over 25 MB are not rendered as documents or slide decks. Open it with
 **Enter**.
 
 #### Why does a PDF show as text?
