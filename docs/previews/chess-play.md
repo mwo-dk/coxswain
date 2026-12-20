@@ -41,7 +41,7 @@ the terminal app). Then, from the position on the board, the same in both apps:
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
 Only legal moves can be played: castling, en passant and promotion as the rules have them.
-Moves are played on chess boards only: draughts, xiangqi and shogi games are stepped through.
+Moves are played on [draughts](draughts.md#playing-a-move), [xiangqi](xiangqi.md#playing-a-move) and [shogi](shogi.md#playing-a-move) boards too, by their own rules and notations; the engine is for chess only.
 
 When the move you play is the one the game goes on with, or one of its variations, Coxswain
 just steps there. Any other move is added to the game's move tree as a new variation, and the
@@ -70,8 +70,7 @@ up to the move shown, through the variation it is in: the game's tags, and the m
 start to the move on the board, without the other variations. A game that starts from a set-up
 position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line opens from the same
 position. At the start, with nothing to save, it says *Nothing played yet*; it is not there for
-shogi games. A draughts game is saved as PDN, `games line.pdn`; a xiangqi game with your line
-of tree moves ([Xiangqi](xiangqi.md)) keeps the game up to the move shown and then your line.
+shogi games. A draughts game is saved as PDN, `games line.pdn`.
 
 The file is proposed as a new file beside the games file, as every preview's change is
 ([Proposed changes](proposed-edits.md)): Compare shows it, marked *(new file)*, with the

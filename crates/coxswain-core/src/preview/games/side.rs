@@ -347,7 +347,6 @@ impl Games {
     /// The position shown changed: the tree and the book are read for it, and an engine's lines
     /// for the last one are dropped.
     pub(super) fn position_changed(&mut self) {
-        self.xline = None;
         // A typed move's list is of the position it was typed at: gone, so Esc is not spent on it.
         self.picking = None;
         // Find at the last position: its answer is not of this one.
@@ -684,15 +683,7 @@ impl Games {
             Press("annotated", _) => Ok(self.propose_annotated()),
             Pick(TREE, Target::Row(i)) => {
                 let uci = self.side.tree.as_ref()?.moves.get(i as usize)?.uci.clone();
-                Ok(if self.format == Format::Xiangqi { self.xiangqi_tree_move(&uci) } else { self.play_here(&uci) })
-            }
-            // In your xiangqi line, Left and Right step through it; Left on its first move, or
-            // Back, goes back to the game.
-            Step(super::MOVES | super::BOARD, crate::preview::Step::By(n)) if self.xline.is_some() => Ok(self.line_step(n)),
-            Press("back", _) if self.xline.is_some() => {
-                self.xline = None;
-                self.refresh_tree();
-                Ok(Next::View)
+                Ok(self.play_here(&uci))
             }
             Pick(BOOK, Target::Row(i)) => {
                 let uci = self.side.book_moves.get(i as usize)?.uci.clone();
@@ -871,7 +862,11 @@ impl Games {
     }
 
     fn play_here(&mut self, uci: &str) -> Next {
-        if self.play(uci) { Next::View } else { Next::Same }
+        if !self.play(uci) {
+            // A tree's move the rules do not allow, from a file that has it as written.
+            self.said = Some(self.texts.move_none.clone());
+        }
+        Next::View
     }
 
     /// The game with the review's evaluations and marks, as a new file beside this one.

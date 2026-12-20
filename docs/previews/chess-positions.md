@@ -247,10 +247,9 @@ background while the table is open; a list cut to the position shows no games un
 #### Can I play a xiangqi move from the tree?
 
 Yes. **Tab** to the tree, **↑ ↓** to the move and **Enter** (desktop app: a double-click) plays
-it on the xiangqi board: the game's own next move is stepped to, any other starts your line,
-shown in the heading ([Xiangqi games](xiangqi.md#a-game-on-the-board)), and the tree shows the
-new position.
-The move is played as the games have it; it is not checked against the rules.
+it on the xiangqi board: the game's own next move is stepped to, any other is played as
+your own move ([Xiangqi games](xiangqi.md#playing-a-move)), and the tree shows the new position.
+Only a legal move is played: one a file has against the rules says *no move fits*.
 
 #### Why does a deep position show games but no moves?
 
