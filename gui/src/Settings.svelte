@@ -798,8 +798,10 @@
         {#if tip && s.tips}
           <section id="opt-tip">
             <h3>{t("tip.heading")}</h3>
-            <p class="label">{tip.title} <small class="hint">{tip.how}</small></p>
-            <p class="what">{tip.what}</p>
+            <div class="change">
+              <p class="label">{tip.title} <small class="hint">{tip.how}</small></p>
+              <p class="what">{tip.what}</p>
+            </div>
             <div class="buttons">
               <button onclick={() => (ui.modal = { kind: "help", tab: "features", filter: tip.title })}>{t("features.read_more")}</button>
               <button onclick={() => silenceTip(tip.id)}>{t("tip.silence")}</button>
