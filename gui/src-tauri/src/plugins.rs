@@ -3,7 +3,7 @@
 
 use crate::{Ctx, Res, UiConfig};
 use coxswain_core::config::Config;
-use coxswain_core::plugins::install::{self, Field, Package};
+use coxswain_core::plugins::install::{self, Package};
 use coxswain_core::plugins::registry::{self, FileType, Listed};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -92,7 +92,10 @@ pub fn plugins_list(ctx: tauri::State<Ctx>) -> Plugins {
 pub struct Shown {
     /// What *Install* names to install this package.
     token: u64,
-    fields: Vec<Field>,
+    /// Each field: its id, label, value, and what the installed version says when that differs.
+    fields: Vec<(&'static str, String, String, Option<String>)>,
+    /// What the user should know before the yes, a sentence each.
+    warnings: Vec<String>,
     /// A separate program: shown with the trust warning.
     program: bool,
     /// The version installed already, if one is.
@@ -103,25 +106,34 @@ pub struct Shown {
 /// relative to `base`, the active pane's folder, as typed) read, checked and loaded, its
 /// manifest to show. Nothing is installed yet.
 #[tauri::command(async)]
-pub fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
+pub fn plugin_show(path: String, base: PathBuf, ctx: tauri::State<Ctx>) -> Res<Shown> {
     let_go()?;
     let pkg = Package::read(&install::resolve(&path, &base))?;
     pkg.load()?;
-    let m = &pkg.manifest;
-    let old = install::installed(&m.id).map(|r| r.map_or_else(|_| "?".into(), |(o, _)| o.version));
-    let (fields, program) = (pkg.shown(), m.kind == coxswain_core::plugins::manifest::Kind::Program);
+    let install::Asked { old, fields, warnings } = pkg.asked(&ctx.cfg().plugins);
+    let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
     let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
     drop(older);
-    Ok(Shown { token, fields, program, old })
+    Ok(Shown { token, fields, warnings, program, old })
 }
 
-/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for. Returns its folder.
+#[derive(Serialize)]
+pub struct Installed {
+    folder: PathBuf,
+    /// The config as it is now: the plugin's choices may have been dropped (#1509).
+    cfg: UiConfig,
+}
+
+/// *Install* (or *Replace*) of the package `plugin_show` gave `token` for.
 #[tauri::command(async)]
-pub fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
+pub fn plugin_install(token: u64, replace: bool, ctx: tauri::State<Ctx>) -> Res<Installed> {
     let pkg = SHOWN.lock().map_err(|e| e.to_string())?.take(token).ok_or_else(|| coxswain_core::t!("plugin.cancelled"))?;
-    let at = pkg.install(replace)?;
+    let done = pkg.install(replace, Some(&config_path()?))?;
+    if let Some(cfg) = done.config {
+        *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+    }
     changed();
-    Ok(at)
+    Ok(Installed { folder: done.folder, cfg: crate::get_config(ctx)? })
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.

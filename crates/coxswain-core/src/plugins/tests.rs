@@ -934,7 +934,7 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
     let pkg = install::Package::read(&wasm.with_file_name("sample-plugin")).expect("the sample's package beside it");
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
     let dir = std::env::temp_dir().join(format!("coxswain-plugin-claim-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("numbers.smp");
@@ -1073,7 +1073,7 @@ Lift	4
     std::fs::copy(pkg_dir.join("sample.wasm"), raised.join("sample.wasm")).unwrap();
     let toml = std::fs::read_to_string(pkg_dir.join("plugin.toml")).unwrap().replace("kind = \"wasm\"", "kind = \"wasm\"\ncontent = 2").replace("kinds = [\"web\", \"blocks\"]", "");
     std::fs::write(raised.join("plugin.toml"), toml).unwrap();
-    install::Package::read(&raised).unwrap().install(true).unwrap();
+    install::Package::read(&raised).unwrap().install(true, None).unwrap();
     store.plugin_readers(&registry::readers().unwrap()).unwrap();
     assert_eq!((store.chunks_of(&launches), store.read_state(&launches)), (0, None), "dropped and waiting to be read");
     scan(&store, &scfg, &go).unwrap();

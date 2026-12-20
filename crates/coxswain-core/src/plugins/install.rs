@@ -15,7 +15,8 @@
 //! asked. Remove deletes only that plugin's own folder. One at a time: each holds `.lock` there.
 
 use super::manifest::{self, Kind, Manifest, Permission};
-use super::{Limits, Plugin, Usage};
+use super::{Limits, Plugin, Usage, registry};
+use crate::config::PluginsConfig;
 use crate::t;
 use std::fs;
 use std::io::Read;
@@ -89,7 +90,7 @@ fn read_web(m: &Manifest, dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> 
             let path = e.path();
             let meta = fs::symlink_metadata(&path).map_err(io(&path))?;
             if !zip_name_ok(&rel.to_ascii_lowercase()) {
-                return Err(t!("plugin.not_plain", "path" => path.display()));
+                return Err(t!("plugin.not_plain", "path" => plain(&path)));
             }
             if meta.is_dir() && depth + 1 < WEB_DEPTH {
                 todo.push((path, rel, depth + 1));
@@ -101,16 +102,21 @@ fn read_web(m: &Manifest, dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> 
                 bytes += b.len();
                 out.push((rel, b));
             } else {
-                return Err(t!("plugin.not_plain", "path" => path.display()));
+                return Err(t!("plugin.not_plain", "path" => plain(&path)));
             }
         }
     }
     Ok(out)
 }
 
+/// A path as a message shows it: a package's own file names may hold anything (#1512).
+fn plain(path: &Path) -> String {
+    super::content::plain_error(&path.display().to_string())
+}
+
 /// A plain file (no link, no folder) of at most `max` bytes.
 fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
-    let shown = path.display();
+    let shown = plain(path);
     let cannot = |e: std::io::Error| t!("plugin.cannot_read", "path" => shown, "error" => e);
     let meta = fs::symlink_metadata(path).map_err(cannot)?;
     if !meta.is_file() {
@@ -209,7 +215,7 @@ impl Package {
         }
         let dir = package_dir(path);
         if !dir.is_dir() || fs::symlink_metadata(dir.join(MANIFEST)).is_err() {
-            return Err(t!("plugin.not_package", "path" => path.display()));
+            return Err(t!("plugin.not_package", "path" => plain(path)));
         }
         let toml = read_plain(&dir.join(MANIFEST), manifest::MAX_BYTES)?;
         let manifest = parsed(&toml)?;
@@ -241,9 +247,9 @@ impl Package {
         Ok(plugin)
     }
 
-    /// The manifest as the install shows it (`shown`).
-    pub fn shown(&self) -> Vec<Field> {
-        shown(&self.manifest)
+    /// What is shown before the yes, `cfg` the choices in use.
+    pub fn asked(&self, cfg: &PluginsConfig) -> Asked {
+        asked(&self.manifest, installed(&self.manifest.id), cfg)
     }
 
     /// Deletes the code compiled for this package when no installed plugin has the same entry:
@@ -254,14 +260,29 @@ impl Package {
     }
 
     /// Installs it, replacing an installed one of the same id only when `replace`. Call `load`
-    /// first. Returns the plugin's folder. The code compiled for it is kept only when it is
-    /// installed; a replaced version's goes.
-    pub fn install(&self, replace: bool) -> Result<PathBuf, String> {
+    /// first. The code compiled for it is kept only when it is installed; a replaced version's
+    /// goes. What the user chose for the plugin of this id (`config`, config.toml) is dropped
+    /// first when this is not what they chose it for (`registry::same`): a config.toml that
+    /// cannot be changed stops the install.
+    pub fn install(&self, replace: bool, config: Option<&Path>) -> Result<Installed, String> {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
         let old = installed_in(&root, &self.manifest.id)
             .and_then(Result::ok)
             .and_then(|(m, dir)| entry(&m, &dir).ok());
-        let done = install_in(&root, self, replace);
+        let mut saved = None;
+        let done = install_in(&root, self, replace, |old| {
+            if old.is_some_and(|o| registry::same(o, &self.manifest)) {
+                return Ok(());
+            }
+            if let Some(config) = config {
+                let (cfg, dropped) = registry::drop_choices(config, &self.manifest.id, false)?;
+                if dropped {
+                    registry::set(&cfg.plugins);
+                    saved = Some(cfg);
+                }
+            }
+            Ok(())
+        });
         match &done {
             Err(_) => self.forget_compiled(),
             Ok(_) => {
@@ -271,10 +292,81 @@ impl Package {
                 }
             }
         }
-        super::registry::changed();
+        registry::changed();
         super::run::forget(&self.manifest.id);
-        done
+        // (Choices dropped and the install failed after: they stay dropped, in memory as in
+        // config.toml; the old version is there without them.)
+        done.map(|folder| Installed { folder, config: saved })
     }
+}
+
+/// An install done.
+pub struct Installed {
+    pub folder: PathBuf,
+    /// config.toml as saved without the plugin's choices, when they were dropped.
+    pub config: Option<crate::config::Config>,
+}
+
+/// What installing a package would do, shown before the yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The version installed now, `?` when its folder cannot be read.
+    pub old: Option<String>,
+    /// The manifest (`shown`), each field with what the installed version says when that differs.
+    pub fields: Vec<(&'static str, String, String, Option<String>)>,
+    /// What the user should know first, a sentence each.
+    pub warnings: Vec<String>,
+}
+
+fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>, cfg: &PluginsConfig) -> Asked {
+    let old = installed.as_ref().map(|r| r.as_ref().ok().map(|(m, _)| m));
+    let was = old.flatten().map(shown).unwrap_or_default();
+    let fields = shown(new)
+        .into_iter()
+        .map(|(id, label, value)| {
+            let was = was.iter().find(|w| w.0 == id).map(|w| w.2.clone()).filter(|w| *w != value);
+            (id, label, value, was)
+        })
+        .collect();
+    let mut warnings = Vec::new();
+    if [&new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
+        warnings.push(t!("plugin.not_coxswain"));
+    }
+    let mut stay = cfg.clone();
+    if !old.flatten().is_some_and(|o| registry::same(o, new)) && registry::chose(cfg, &new.id) {
+        warnings.push(t!("plugin.choices_go"));
+        stay.types.retain(|_, p| !p.starts_with(&format!("{}/", new.id)));
+        stay.text.retain(|p| !p.starts_with(&format!("{}/", new.id)));
+    }
+    let mut takes = registry::takes(new, &stay);
+    takes.sort_by(|a, b| a.1.cmp(&b.1));
+    for of in takes.chunk_by(|a, b| a.1 == b.1) {
+        let types: Vec<&str> = of.iter().map(|t| t.0.as_str()).collect();
+        warnings.push(t!("plugin.takes", "types" => types.join(", "), "plugin" => shown_entry(&of[0].1)));
+    }
+    Asked { old: old.map(|o| o.map_or_else(|| "?".into(), |m| m.version.clone())), fields, warnings }
+}
+
+/// Whether a text reads as Coxswain's own name, whatever its case, spaces and marks, or letters
+/// of other scripts that look the same.
+fn names_coxswain(s: &str) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    let read: String = s
+        .nfkd()
+        .flat_map(char::to_lowercase)
+        .filter_map(|c| match c {
+            '0' | 'о' | 'ο' | 'օ' => Some('o'),
+            'с' | 'ϲ' => Some('c'),
+            'х' | 'χ' => Some('x'),
+            '5' | 'ѕ' => Some('s'),
+            'ԝ' | 'ա' => Some('w'),
+            'а' | 'α' => Some('a'),
+            '1' | 'l' | '|' | '!' | 'і' | 'ι' | 'ı' => Some('i'),
+            'ո' => Some('n'),
+            c => c.is_alphanumeric().then_some(c),
+        })
+        .collect();
+    read.contains("coxswain")
 }
 
 /// Deletes the code compiled for the entry `wasm` when no installed plugin has it.
@@ -326,7 +418,7 @@ fn shown_entry(name: &str) -> String {
 fn read_zip(path: &Path) -> Result<Package, String> {
     use crate::zip_dir::{self, Central};
     use std::collections::HashSet;
-    let shown = super::content::plain_error(&path.display().to_string());
+    let shown = plain(path);
     let refused = |why: String| t!("plugin.zip_refused", "path" => shown, "why" => why);
     let unreadable = |e: std::io::Error| {
         refused(if zip_dir::is_unsure(&e) {
@@ -597,14 +689,14 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
-    move |e| t!("plugin.cannot_write", "path" => path.display(), "error" => e)
+    move |e| t!("plugin.cannot_write", "path" => plain(path), "error" => e)
 }
 
 /// A folder of ours (not a link): removed; anything else there is left alone.
 fn remove_own(dir: &Path) -> Result<(), String> {
     match fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() => fs::remove_dir_all(dir).map_err(io(dir)),
-        Ok(_) => Err(t!("plugin.not_folder", "path" => dir.display())),
+        Ok(_) => Err(t!("plugin.not_folder", "path" => plain(dir))),
         Err(_) => Ok(()),
     }
 }
@@ -633,19 +725,22 @@ fn alone(root: &Path, wait: Duration) -> Result<Option<crate::fs::Held>, String>
     }
 }
 
-fn install_in(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
+/// Installs `p` in `root`. `before` is called with the installed version's manifest (none when
+/// there is none, or it cannot be read) once the new one is whole on the disk and before it is
+/// moved into place; its error stops the install.
+fn install_in(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Manifest>) -> Result<(), String>) -> Result<PathBuf, String> {
     fs::create_dir_all(root).map_err(io(root))?;
     let _alone = alone(root, LOCK_WAIT)?;
-    place(root, p, replace)
+    place(root, p, replace, before)
 }
 
 /// `install_in`, the folder its own.
-fn place(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
+fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Manifest>) -> Result<(), String>) -> Result<PathBuf, String> {
     let m = &p.manifest;
     let dest = root.join(&m.id);
     let installed = fs::symlink_metadata(&dest).ok();
     if installed.as_ref().is_some_and(|d| !d.is_dir()) {
-        return Err(t!("plugin.not_folder", "path" => dest.display()));
+        return Err(t!("plugin.not_folder", "path" => plain(&dest)));
     }
     if installed.is_some() && !replace {
         let version = installed_in(root, &m.id)
@@ -661,7 +756,7 @@ fn place(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
     if fs::symlink_metadata(&old).is_ok() {
         if installed.is_none() {
             fs::rename(&old, &dest).map_err(io(&dest))?;
-            return place(root, p, replace);
+            return place(root, p, replace, before);
         }
         remove_own(&old)?;
     }
@@ -685,7 +780,8 @@ fn place(root: &Path, p: &Package, replace: bool) -> Result<PathBuf, String> {
         }
         Ok(())
     };
-    if let Err(e) = write() {
+    let was = installed_in(root, &m.id).and_then(Result::ok).map(|(m, _)| m);
+    if let Err(e) = write().and_then(|()| before(was.as_ref())) {
         let _ = remove_own(&new);
         return Err(e);
     }
@@ -722,9 +818,9 @@ fn installed_in(root: &Path, id: &str) -> Option<Result<(Manifest, PathBuf), Str
     }
     let dir = root.join(id);
     if !fs::symlink_metadata(&dir).ok()?.is_dir() {
-        return Some(Err(t!("plugin.not_folder", "path" => dir.display())));
+        return Some(Err(t!("plugin.not_folder", "path" => plain(&dir))));
     }
-    let not_ours = || t!("plugin.not_folder", "path" => dir.display());
+    let not_ours = || t!("plugin.not_folder", "path" => plain(&dir));
     let Some(version) = fs::read_dir(&dir).ok().and_then(|d| {
         d.flatten()
             .find(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -764,7 +860,7 @@ fn list_in(root: &Path) -> Vec<Result<(Manifest, PathBuf), String>> {
         .filter_map(|id| {
             installed_in(root, id).or_else(|| {
                 Some(Err(
-                    t!("plugin.not_folder", "path" => root.join(id).display()),
+                    t!("plugin.not_folder", "path" => plain(&root.join(id))),
                 ))
             })
         })
@@ -853,9 +949,9 @@ pub fn companions(file: &Path, read: &manifest::Read, max: u64, left_out: impl F
 /// The file shown, opened as the preview hands it in: without waiting on a pipe or a device, a
 /// plain file only.
 pub fn open_shown(file: &Path) -> Result<fs::File, String> {
-    let f = open_file(file, false).map_err(|e| format!("{}: {e}", file.display()))?;
+    let f = open_file(file, false).map_err(|e| format!("{}: {e}", plain(file)))?;
     if !f.metadata().is_ok_and(|m| m.is_file()) {
-        return Err(t!("plugin.not_plain", "path" => file.display()));
+        return Err(t!("plugin.not_plain", "path" => plain(file)));
     }
     Ok(f)
 }

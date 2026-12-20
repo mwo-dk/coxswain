@@ -202,8 +202,14 @@ yet*).
 - The plugin must name this system, and its entry must load in the host, so a forbidden import is
   refused now, not at first use.
 - The install dialog shows the manifest with each text set apart (so right-to-left letters cannot
-  reorder the line), the publisher marked *not checked*, and asks first. An installed plugin is
-  replaced only when you agree.
+  reorder the line), the publisher marked *not checked*, and asks first. File names of a package
+  in a message are plain, with no escape codes. A plugin that names Coxswain is said not to be
+  part of it, and one that comes before an installed plugin by its id is said to take its types.
+- An installed plugin is replaced only when you agree, each changed field shown with what it was.
+  A replacement of another name, another publisher or that reads anything else gets none of the
+  types and ticks you gave the one before
+  ([Replacing a plugin](install-and-test.md#replacing-a-plugin)).
+- In the terminal app **Enter** reads a package and only **F2** installs it.
 - Remove deletes the plugin's own folder and nothing else; a link in its place is left alone.
 - Nothing is downloaded: installing is by hand, from a folder or a `.zip` you give.
 
@@ -299,7 +305,8 @@ Coxswain's is compiled again.
   share mounted open to all) it stays so: set `XDG_CACHE_HOME` to a folder on a disk that does.
 - **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
   it the ones used longest ago go. Code another version of Coxswain compiled goes once it has not
-  been used for a day. Removing a plugin deletes its compiled code too, even when it is being
+  been used for a day. Removing a plugin deletes its compiled code too (unless another installed
+  plugin has the same `.wasm`), even when it is being
   compiled at that moment (the compile drops what it wrote; on a Windows file system that keeps a
   deleted lock file listed until it is closed, such as FAT or a network share, that code stays
   until the cap or **Clear** takes it), and so does an install you decline, in

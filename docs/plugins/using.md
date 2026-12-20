@@ -164,6 +164,9 @@ Each installed plugin is shown with what its manifest (`plugin.toml`) says:
 folder, with everything in it (the manifest and the entry file of the version installed), and
 nothing else. Its choices go with it: the types given to it, and its parts in `[plugins] off`
 and `text`, so none of them comes back for another plugin installed later under the same id.
+Replacing it with a version of another name, another publisher, or that reads anything else drops
+the types and the ticks for text files too, not the parts turned off
+([Replacing a plugin](install-and-test.md#replacing-a-plugin)).
 
 ## Install from file
 
@@ -174,8 +177,11 @@ open Settings. A path typed by hand
 may start with `~` (your home folder) or be relative to the active pane's folder. **Show what it is**
 reads the package, checks its manifest, checks that it is made for this system and loads it in
 the sealed host (a plugin that asks for anything outside the contract is refused here), then
-shows every field above. Nothing is installed until you press **Install** (or **Replace version
-…**, when that plugin is installed already). What is installed is exactly what was shown: the
+shows every field above. When that plugin is installed already, each field the new version says
+otherwise has what it was under it, in red (*was: …*). Below them, in red too, stands what to know
+first: that it names Coxswain but is not part of it, that your choices for it are dropped, that it
+will show files another plugin shows now ([each line](install-and-test.md#installing)). Nothing is
+installed until you press **Install** (or **Replace version …**). What is installed is exactly what was shown: the
 package is not read again in between. [Installing and testing a plugin](install-and-test.md#installing)
 says what is checked and where it goes.
 
@@ -207,8 +213,8 @@ here: untick it under its plugin to turn it off, or tick *also for text files* t
 | Turn a part on or off | **Space** or **Enter** on its `[x]` row | Its tick box |
 | A part also for text files | **Space** or **Enter** on its *also for text files* row, under the part | Its tick box under the part |
 | Remove | **Enter** or **Delete** on the plugin's row, then **Enter** (**Esc** keeps it) | **Remove**, then **Remove** again |
-| Its whole manifest | The box at the bottom, the question, kind, permissions and companion files first; **v** shows the whole of it in the viewer when it is cut | Every line, always |
-| Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **Enter** installs, **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
+| Its whole manifest | The box at the bottom: the question, its name, id and publisher, the warnings, its kind, views, changes to files and permissions, then the rest; **v** shows the whole of it in the viewer when it is cut | Every line, always |
+| Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **F2** installs (**Enter** does not, so one press too many installs nothing unread), **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
 | A file type's choice | **Enter** takes the next choice | A list to choose from |
 
 ![The terminal app's Settings → Plugins: the sample plugin's row with its two parts ticked, Install from file, each part with "also for text files" under it, File types saying that text files of .smp stay with Coxswain and the others go to the sample, and the manifest a field a line in the box at the bottom](../screenshots/plugins-settings-tui.png)
@@ -239,7 +245,7 @@ text = ["foo-reader/log"]
 
 Select the plugin's folder in a pane, open Settings (**Ctrl+,** or **F12**) and go to **Plugins**.
 The folder is in the *Install from file* field already; **Show what it is** (in the terminal app
-**Enter**, **Enter**) shows the manifest, and **Install** (a third **Enter**) installs it.
+**Enter**, **Enter**) shows the manifest, and **Install** (in the terminal app **F2**) installs it.
 `coxswain --plugin install <folder>` does the same on the command line.
 
 #### Why does Coxswain still show a file itself when a plugin reads it?

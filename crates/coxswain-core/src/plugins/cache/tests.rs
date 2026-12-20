@@ -633,7 +633,7 @@ fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plu
         .join("sample-plugin");
     let pkg = super::super::install::Package::read(&pkg_dir).unwrap();
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
     assert!(file.exists());
     super::super::install::remove(&pkg.manifest.id).unwrap();
     assert!(!file.exists(), "removed with its plugin");
@@ -696,16 +696,16 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
             .any(|(n, ..)| n.starts_with(&prefix) && n.ends_with(SUFFIX))
     };
     one.load().unwrap();
-    one.install(true).unwrap();
+    one.install(true, None).unwrap();
     assert!(compiled(&wasm_one));
     two.load().unwrap();
-    two.install(true).unwrap();
+    two.install(true, None).unwrap();
     assert!(compiled(&wasm_two));
     assert!(!compiled(&wasm_one), "the replaced version's code went");
     // An install refused (already installed, not to be replaced) keeps nothing of its own.
     let (three, wasm_three) = pkg("0.3.0", &[0, 2, 1, b'y']);
     three.load().unwrap();
-    assert!(three.install(false).is_err());
+    assert!(three.install(false, None).is_err());
     assert!(!compiled(&wasm_three));
     install::remove("sample-replaced").unwrap();
     assert!(!compiled(&wasm_two));
@@ -752,7 +752,7 @@ fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
         std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
         let pkg = Package::read(&d).unwrap();
         pkg.load().unwrap();
-        pkg.install(true).unwrap();
+        pkg.install(true, None).unwrap();
     }
     let kept = || {
         let prefix = format!("{}-", hex(&Sha256::digest(&wasm)));
@@ -800,7 +800,7 @@ fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_ins
     assert_eq!(compile(&cache_dir(), &key, &wasm), Ok(()));
     let pkg = install::Package::read(&d).unwrap();
     pkg.load().unwrap();
-    pkg.install(true).unwrap();
+    pkg.install(true, None).unwrap();
 
     let f = t.0.join("numbers.smp");
     std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
