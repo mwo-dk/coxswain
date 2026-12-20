@@ -4021,6 +4021,7 @@
  "status.open_failed": "無法開啟：{error}",
  "status.opened": "已開啟 {name}",
  "status.quit_job": "仍有檔案作業在執行：完成後 Coxswain 才會結束。再按一次 {key} 會立即結束，作業將只完成一半。",
+ "status.quit_save": "仍在儲存一項變更：完成後 Coxswain 才會結束。再按一次 {key} 會立即結束，檔案保持原樣或已儲存的樣子。",
  "status.refreshed": "已重新整理",
  "status.renamed": "已重新命名 {what}",
  "status.showing": "正在顯示 {name}",

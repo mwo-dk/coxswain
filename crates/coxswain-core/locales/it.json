@@ -4163,6 +4163,7 @@
  "status.open_failed": "Impossibile aprire: {error}",
  "status.opened": "{name} aperto",
  "status.quit_job": "Un’operazione sui file è ancora in corso: Coxswain si chiude quando finisce. {key} di nuovo chiude subito e la lascia a metà.",
+ "status.quit_save": "Una modifica è ancora in salvataggio: Coxswain si chiude quando finisce. {key} di nuovo chiude subito, e il file resta com’era o come salvato.",
  "status.refreshed": "Aggiornato",
  "status.renamed": "{what} rinominato",
  "status.showing": "Visualizzazione di {name}",

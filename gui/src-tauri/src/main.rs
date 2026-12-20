@@ -2219,11 +2219,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     let u = blocking(move || Ok(rec.undo_until(&stop, |_| {}))).await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let mut u = u?;
-    if let Some(r) = u.again.take() {
-        let mut h = ctx.undo.lock().map_err(|e| e.to_string())?;
-        h.keep(r);
-        u.next = h.next();
-    }
+    ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
     Ok(u)
 }

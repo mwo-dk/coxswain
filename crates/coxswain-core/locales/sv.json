@@ -4092,6 +4092,7 @@
  "status.open_failed": "Det gick inte att öppna: {error}",
  "status.opened": "Öppnade {name}",
  "status.quit_job": "En filåtgärd pågår fortfarande: Coxswain avslutas när den är klar. {key} igen avslutar nu och lämnar den halvfärdig.",
+ "status.quit_save": "En ändring sparas fortfarande: Coxswain avslutas när den är klar. {key} igen avslutar nu, och filen blir som den var eller som sparad.",
  "status.refreshed": "Omläst",
  "status.renamed": "Bytte namn på {what}",
  "status.showing": "Visar {name}",

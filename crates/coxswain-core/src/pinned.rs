@@ -229,7 +229,8 @@ fn untouched(old: &Stat, now: &Stat) -> bool {
 }
 
 // For tests: what another program does in the middle of a write, at the step named (`kept`: file
-// 0 is about to be copied for Undo; `rename`: the new file is whole, not yet in place). Once.
+// 0 is about to be copied for Undo; `rename`: the new file is whole, not yet in place; `renamed`:
+// it is; `put`: a new file is whole, not yet under its name). Once.
 #[cfg(test)]
 thread_local! {
     pub(crate) static MEANWHILE: std::cell::RefCell<Option<(&'static str, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
@@ -628,14 +629,15 @@ mod imp {
         /// it there. Only while the name is still `want` exactly (a regular file of this user's
         /// with no other hard links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            self.rewrite_from(want, &mut &bytes[..], true)
+            self.rewrite_from(want, &mut &bytes[..], true, &|| Ok(()))
         }
 
         /// As `rewrite`, the new content read from `from` (a proposed change kept aside). `exact`:
         /// its ctime must not have moved by the last look either (a caller that then compares the
         /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
-        /// looked at for what it was given meanwhile that a file written anew would lose.
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool) -> std::io::Result<Id> {
+        /// looked at for what it was given meanwhile that a file written anew would lose. `may` is
+        /// asked when the new file is whole: an error (the user's Esc) leaves the old one.
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename still the same file, not written or
             // given other permissions meanwhile (`untouched`).
             let check = |old: Option<&Stat>| -> std::io::Result<Stat> {
@@ -704,6 +706,7 @@ mod imp {
                 f.sync_all()?;
                 #[cfg(test)]
                 meanwhile("rename");
+                may()?;
                 // Still the file the plan saw, right before it is replaced. No system replaces a
                 // name only if its file is unchanged: a write between this look and the rename,
                 // a moment, is lost.
@@ -719,6 +722,8 @@ mod imp {
                 unsafe { libc::unlinkat(dir, tmp.as_ptr(), 0) };
                 return Err(e);
             }
+            #[cfg(test)]
+            meanwhile("renamed");
             // Written: what it is now, for undo. The file and its folder synced first, so a file
             // system that settles a rename later (FreeBSD's UFS with soft updates gives the file
             // a new ctime when the rename's link counts are written out) has done so; and never
@@ -1234,14 +1239,15 @@ mod imp {
         /// handle). Only while the name is still `want` exactly (a plain file with no other hard
         /// links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            self.rewrite_from(want, &mut &bytes[..], true)
+            self.rewrite_from(want, &mut &bytes[..], true, &|| Ok(()))
         }
 
         /// As `rewrite`, the new content read from `from` (a proposed change kept aside). `exact`:
         /// its ctime must not have moved by the last look either (a caller that then compares the
         /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
-        /// looked at for what it was given meanwhile that a file written anew would lose.
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool) -> std::io::Result<Id> {
+        /// looked at for what it was given meanwhile that a file written anew would lose. `may` is
+        /// asked when the new file is whole: an error (the user's Esc) leaves the old one.
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename still the same file, not written or
             // given other attributes meanwhile (`untouched`).
             let check = |s: Stat, old: Option<&Stat>| -> std::io::Result<Stat> {
@@ -1299,6 +1305,7 @@ mod imp {
                 f.sync_all()?;
                 #[cfg(test)]
                 meanwhile("rename");
+                may()?;
                 // Still the file the plan saw, right before it is replaced. Opened to read and
                 // shared with no writer, from here to the rename: NTFS may bring the time of
                 // last write up to date only when the writer closes the file, so one that has it
@@ -1365,6 +1372,8 @@ mod imp {
                 unsafe { SetFileInformationByHandle(f.as_raw_handle() as _, FileDispositionInfo, std::ptr::from_ref(&gone).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) };
                 return Err(e);
             }
+            #[cfg(test)]
+            meanwhile("renamed");
             // Written: what it is now, for undo; never an error here, which would cost the kept
             // copy its undo. One not to be told is recorded with no time; undo then goes by its
             // content alone.
@@ -1725,7 +1734,8 @@ mod tests {
         let p = Place::reopen(&d.join("a"), pins[0].dir).unwrap();
         let now = p.stat().unwrap().id;
         assert!(now.same_file(&pins[0].file));
-        p.rewrite(now, b"old").unwrap();
+        // Its ctime may move by itself between the look and the write (`settles_ctime`): once more.
+        p.rewrite(now, b"old").or_else(|e| if settles_ctime(&d) { p.rewrite(p.stat()?.id, b"old") } else { Err(e) }).unwrap();
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "old");
         // A hard link to someone else's file swapped in: refused.
         std::fs::write(d.join("theirs"), "theirs").unwrap();

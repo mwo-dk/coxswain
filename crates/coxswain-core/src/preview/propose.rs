@@ -17,6 +17,8 @@
 //!    a new file is written under a passing name and given its name only when
 //!    whole, never over anything there (`fs::put`), a free name taken when it is taken. Either way
 //!    a [`Record`] for Undo comes back.
+//!    It may take as long as the file is large: never on a thread that draws. Its `stop` ends it at
+//!    any point before that rename, with the file as it was and nothing left behind.
 //! 4. [`Staged::discard`]: the copy kept aside goes.
 //!
 //! A crash at any point leaves file 0 whole: before the rename it is untouched, after it the new
@@ -25,6 +27,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Change, Error, Files, Proposal, Source, MAX_CHUNK, place};
@@ -547,7 +550,7 @@ impl Staged {
     /// Save: a new file under a free name, or file 0 replaced while it is exactly as seen. The
     /// copy kept aside goes either way; what failed is said and nothing is half written.
     pub fn save(self) -> Result<Saved, String> {
-        self.save_to(&place::Place::Beside)
+        self.save_to(&place::Place::Beside, &Arc::default())
     }
 
     /// The archive file 0 is inside: Save then asks where a new file goes.
@@ -557,17 +560,19 @@ impl Staged {
 
     /// Save, a new file made from a file inside an archive put where the user chose (`to`):
     /// beside the archive, in a folder, or into the archive. Elsewhere `to` is not looked at.
-    pub fn save_to(mut self, to: &place::Place) -> Result<Saved, String> {
+    /// `stop`, set from another thread before the last rename, leaves everything as it was, as
+    /// Discard does; after it the save is done.
+    pub fn save_to(mut self, to: &place::Place, stop: &Arc<AtomicBool>) -> Result<Saved, String> {
         // A folder as typed: `~` is the home folder; empty or relative is refused, never Beside.
         let typed = |dir: &Path| (!dir.as_os_str().to_string_lossy().trim().is_empty()).then(|| crate::fs::resolve(Path::new(""), &dir.to_string_lossy())).filter(|d| d.is_absolute() && d.is_dir());
         let r = match (&self.seen.archived, to) {
             (Some(_), place::Place::Folder(dir)) => match typed(dir) {
-                Some(dir) => self.make_in(&dir),
+                Some(dir) => self.make_in(&dir, stop),
                 None => Err(no("chess.save_folder_bad")),
             },
-            (Some(a), place::Place::Inside) if self.is_new() => self.inside(a),
-            _ if self.is_new() => self.make_in(self.target.parent().unwrap_or(Path::new("."))),
-            _ => self.replace(),
+            (Some(a), place::Place::Inside) if self.is_new() => crate::stop::during(stop, || self.inside(a)),
+            _ if self.is_new() => self.make_in(self.target.parent().unwrap_or(Path::new(".")), stop),
+            _ => self.replace(stop),
         };
         // The new bytes kept aside are not needed any more; a replace keeps its `was` for Undo.
         let _ = std::fs::remove_file(&self.new);
@@ -576,7 +581,8 @@ impl Staged {
         if r.is_ok() && !self.is_new() {
             self.dir = PathBuf::new();
         }
-        r
+        // Stopped: said as Discard is, which it comes to.
+        r.map_err(|why| if stop.load(Ordering::Relaxed) { no("propose.discarded") } else { why })
     }
 
     /// Discard: the copy kept aside goes; nothing else was touched.
@@ -592,7 +598,7 @@ impl Staged {
         Ok(Saved { said, path: a.archive.clone(), record: Record::new(Kind::New), seen: None })
     }
 
-    fn make_in(&self, dir: &Path) -> Result<Saved, String> {
+    fn make_in(&self, dir: &Path, stop: &AtomicBool) -> Result<Saved, String> {
         let name = self.target.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut to = crate::fs::free_name(dir, &name);
         let tmp = crate::fs::beside(&to);
@@ -603,12 +609,15 @@ impl Staged {
             o.write(true).create_new(true);
             let f = o.open(&tmp).map_err(io)?;
             let mut out = Out(std::io::BufWriter::new(f));
-            std::io::copy(&mut std::fs::File::open(&self.new).map_err(io)?, &mut out).map_err(io)?;
+            std::io::copy(&mut Until(std::fs::File::open(&self.new).map_err(io)?, stop), &mut out).map_err(io)?;
             let f = out.0.into_inner().map_err(|e| e.error().to_string())?;
             f.sync_all().map_err(io)?;
             drop(f);
             // Never over a file that came meanwhile: the next free name then.
             for _ in 0..100 {
+                #[cfg(test)]
+                pinned::meanwhile("put");
+                going(stop)?;
                 match crate::fs::put(&tmp, &to) {
                     Ok(()) => return Ok(()),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => to = crate::fs::free_name(dir, &name),
@@ -627,7 +636,7 @@ impl Staged {
         Ok(Saved { said, path: to, record, seen: None })
     }
 
-    fn replace(&self) -> Result<Saved, String> {
+    fn replace(&self, stop: &AtomicBool) -> Result<Saved, String> {
         let io = |e: std::io::Error| e.to_string();
         let place = pinned::place(&self.seen.path).map_err(io)?;
         let seen = self.seen.stat.ok_or_else(|| no("propose.gone"))?;
@@ -646,7 +655,7 @@ impl Staged {
         pinned::meanwhile("kept");
         let kept = (|| {
             let mut out = Out(std::io::BufWriter::new(private_file(&was)?));
-            std::io::copy(&mut f, &mut out)?;
+            std::io::copy(&mut Until(&mut f, stop), &mut out)?;
             out.0.into_inner().map_err(|e| e.into_error())?.sync_all()
         })();
         // Closed before the rename: Windows' plain rename refuses a target held open.
@@ -657,7 +666,7 @@ impl Staged {
         }
         // Everything that can fail is done before the rename: after it, nothing may say "failed"
         // and take Undo's copy away.
-        let hash = |p: &Path| crate::replace::sum_of(&mut std::fs::File::open(p)?);
+        let hash = |p: &Path| crate::replace::sum_of(&mut Until(std::fs::File::open(p)?, stop));
         let sum = match hash(&self.new) {
             Ok(s) => s,
             Err(e) => {
@@ -669,7 +678,7 @@ impl Staged {
         // Its ctime moved by itself: the copy for Undo says what it was, unless the file was written
         // before that was made, over what the session read.
         let content = || if self.seen.still(&place.stat()?) { hash(&was) } else { Err(pinned::changed()) };
-        let id = match crate::replace::rewrite_same(&place, &self.seen.path, &now, content, || Ok(In(std::fs::File::open(&self.new)?))) {
+        let id = match crate::replace::rewrite_same(&place, &self.seen.path, &now, content, || Ok(In(Until(std::fs::File::open(&self.new)?, stop))), &|| going(stop).map_err(std::io::Error::other)) {
             Ok(id) => id,
             Err(e) => {
                 let _ = std::fs::remove_file(&was);
@@ -681,7 +690,7 @@ impl Staged {
         // already (written over in this instant) leaves none, so the next Save refuses.
         let seen = place.stat().ok().filter(|s| s.id.same_file(&id) && s.kind == Entry::File).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None, sum: Some(sum) });
         let mut record = Record::new(Kind::Edit);
-        record.done_pinned(&was, &self.seen.path, pin);
+        record.done_pinned(&was, &self.seen.path, pin, now.id);
         let said = t!("propose.saved", "name" => crate::meaning::printable(&self.seen.path.file_name().unwrap_or_default().to_string_lossy()));
         Ok(Saved { said, path: self.seen.path.clone(), record, seen: Some(seen.unwrap_or(Seen { path: self.seen.path.clone(), stat: None, archived: None, sum: None })) })
     }

@@ -58,6 +58,18 @@ does nothing, nor does the second click of a double click on the button that pro
 
 In the terminal app, while a proposed change is still being fetched and the copy of a large file is made, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it at once: nothing is written, and what was copied so far is removed.
 
+Save of a large file takes a while too: the file as it is gets copied for Undo, and the new one is
+written. The terminal app does this in the background, and the preview's status line says *Working on
+a.pgn… · Esc stops*:
+
+| Key while it saves | What happens |
+|---|---|
+| **Esc** | Stops it, as long as the new file has not taken the old one's place: the file stays as it was, what was written is removed, the change is gone as after Discard, and the line says *Discarded: nothing changed*. Pressed later than that, the change is saved, and **Ctrl+Z** undoes it |
+| Any other key, **F2** and a second **Esc** too | Waits, and goes to the preview when the save has ended, in the order typed. When one of them makes the preview ask something (another change, a link, a line to type, a question of its own), the rest are dropped: they were typed before it was shown, so they cannot answer it |
+| **F10** | Waits as well: the preview closes after the save. A second **F10** then leaves Coxswain, and the line says so. A third leaves at once, for a disk that no longer answers: the file is whole, either as it was or as saved |
+
+The desktop app saves in the background too, so its window goes on; there **Esc** does not stop it.
+
 Copying a change from one side to the other, its undo and Compare's own saving are off here: the
 change is the preview's, whole or not at all. After Save the status line says *Saved a.pgn* or
 *Made line.pgn*, with the key that undoes it; after Discard it says *Discarded: nothing

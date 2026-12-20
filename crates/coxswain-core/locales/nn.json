@@ -4092,6 +4092,7 @@
  "status.open_failed": "Klarte ikkje å opne: {error}",
  "status.opened": "Opna {name}",
  "status.quit_job": "Ein filoperasjon køyrer framleis: Coxswain avsluttar når han er ferdig. {key} igjen avsluttar no og lèt han vere halvferdig.",
+ "status.quit_save": "Ei endring vert framleis lagra: Coxswain avsluttar når ho er ferdig. {key} igjen avsluttar no, og fila vert som ho var, eller som lagra.",
  "status.refreshed": "Oppdatert",
  "status.renamed": "Gav nytt namn til {what}",
  "status.showing": "Viser {name}",

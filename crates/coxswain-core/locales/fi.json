@@ -4092,6 +4092,7 @@
  "status.open_failed": "Avaaminen epäonnistui: {error}",
  "status.opened": "Avattu: {name}",
  "status.quit_job": "Tiedostotoiminto on yhä käynnissä: Coxswain sulkeutuu, kun se valmistuu. {key} uudelleen sulkee nyt ja jättää sen kesken.",
+ "status.quit_save": "Muutosta tallennetaan yhä: Coxswain sulkeutuu, kun se valmistuu. {key} uudelleen sulkee nyt, ja tiedosto jää ennalleen tai tallennetuksi.",
  "status.refreshed": "Päivitetty",
  "status.renamed": "Nimetty uudelleen: {what}",
  "status.showing": "Näytetään: {name}",

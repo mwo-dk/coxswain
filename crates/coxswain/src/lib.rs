@@ -910,6 +910,10 @@ pub struct App {
     run: Option<Run>,
     /// The copy, move, delete, extract or pack running on its thread; one at a time.
     job: Option<Job>,
+    /// A preview's proposed change being saved, on a thread (`blocks::Saving`).
+    saving: Option<blocks::Saving>,
+    /// The keys typed meanwhile, done in order afterwards (`hold`).
+    held: std::collections::VecDeque<Key>,
     /// *Make PDF searchable* running on its thread; one at a time.
     searchable: Option<Searchable>,
     /// Its question being worked out on a thread (podman is asked whether it has the image):
@@ -1306,6 +1310,8 @@ impl App {
             measuring: Default::default(),
             run: None,
             job: None,
+            saving: None,
+            held: Default::default(),
             searchable: None,
             searchable_plan: None,
             media: None,
@@ -1650,6 +1656,10 @@ impl App {
     }
 
     fn key_typed(&mut self, key: Key) {
+        if self.holding() { self.hold(key) } else { self.key_now(key) }
+    }
+
+    fn key_now(&mut self, key: Key) {
         self.hint_stale = true;
         self.status = None;
         if self.dialog.is_some() {
@@ -2567,13 +2577,8 @@ impl App {
             // viewers did.
             blocks::Outcome::Show(path) => self.show_from_preview(&path),
             blocks::Outcome::Close => {}
-            // A proposed change saved: kept for Undo, and the panels read again.
-            blocks::Outcome::Saved => {
-                if let Some(record) = v.take_saved().filter(|r| !r.is_empty()) {
-                    v.say(format!("{} · {}", v.said().unwrap_or_default(), t!("undo.hint", "key" => self.key_label(Action::Undo))));
-                    self.undo.push(record);
-                }
-                self.reload();
+            blocks::Outcome::Save => {
+                self.saving = v.take_saving();
                 self.dialog = Some(Dialog::Preview(v));
             }
             blocks::Outcome::Browse(url) => {
@@ -2617,6 +2622,81 @@ impl App {
                 );
                 self.dialog = Some(Dialog::Menu { title: t!("menu.commands"), filter: String::new(), items, cursor: 0, direct: false, feature: "blocks", back: Some(Box::new(Dialog::Preview(v))) });
             }
+        }
+    }
+
+    /// A key typed while a proposed change is saved, or while those typed then are still worked
+    /// through: kept, and done in order once the save has ended, as the preview it was typed in
+    /// waits for that. Only the first Esc is not kept: it stops the save. So Quit closes the
+    /// preview after the save, a second one then leaves the app, and a third leaves it now (a save
+    /// on a dead network mount must not hold the app): the file is then whole as it was, or as saved.
+    fn hold(&mut self, key: Key) {
+        let quit = |k: &Key| self.keymap.get(k) == Some(&Action::Quit);
+        if let Some(s) = &self.saving {
+            if key == Key::new(KeyCode::Esc, false, false, false) && s.stop() {
+                return self.say_saving();
+            }
+            if quit(&key) && self.held.iter().filter(|k| quit(k)).count() >= 2 {
+                s.stop();
+                (self.saving, self.dialog, self.quit) = (None, None, true);
+                return self.held.clear();
+            }
+        }
+        self.held.push_back(key);
+        self.say_saving();
+    }
+
+    fn holding(&self) -> bool {
+        self.saving.is_some() || !self.held.is_empty()
+    }
+
+    /// What the preview says while its change is saved.
+    fn say_saving(&mut self) {
+        let Some(s) = &self.saving else { return };
+        let quits = self.held.iter().filter(|k| self.keymap.get(k) == Some(&Action::Quit)).count();
+        let line = if quits >= 2 { t!("status.quit_save", "key" => self.key_label(Action::Quit)) } else { s.line() };
+        if let Some(Dialog::Preview(v)) = &mut self.dialog
+            && v.is_saving()
+        {
+            v.say_saving(line);
+        }
+    }
+
+    /// A proposed change saved: kept for Undo, said in its preview, and the panels read again.
+    /// Then the keys typed meanwhile, one a turn, as the loop reads them.
+    fn poll_saving(&mut self) {
+        if let Some(r) = self.saving.as_ref().and_then(blocks::Saving::ended) {
+            self.saving = None;
+            let hint = t!("undo.hint", "key" => self.key_label(Action::Undo));
+            let record = match &mut self.dialog {
+                Some(Dialog::Preview(v)) if v.is_saving() => {
+                    let record = v.saved(r);
+                    if record.as_ref().is_some_and(|r| !r.is_empty()) {
+                        v.say(format!("{} · {hint}", v.said().unwrap_or_default()));
+                    }
+                    record
+                }
+                // Its preview is gone: said on the panels' line.
+                _ => {
+                    let (said, record) = r.map_or_else(|why| (why, None), |done| (done.said, Some(done.record)));
+                    self.status = Some(said);
+                    record
+                }
+            };
+            if let Some(record) = record {
+                self.undo.push(record);
+                self.reload();
+            }
+        }
+        // One of them made the preview ask something (a change, a link, a line, a question): the rest
+        // were typed before that was shown, and answer nothing.
+        if self.saving.is_none() && matches!(&self.dialog, Some(Dialog::Preview(v)) if v.asking()) {
+            self.held.clear();
+        }
+        if self.saving.is_none()
+            && let Some(key) = self.held.pop_front()
+        {
+            self.key_now(key);
         }
     }
 
@@ -4572,12 +4652,11 @@ impl App {
             self.status = None;
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
-            self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
             // Refused for a reason that can pass: it is still there to undo, or the one that goes
             // before it now.
-            if let Some(r) = u.again.take() {
-                self.undo.keep(r);
-                let next = self.undo.next().unwrap_or_default();
+            self.undo.undone(&mut u);
+            self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
+            if let Some(next) = u.next {
                 self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.
@@ -4866,6 +4945,7 @@ impl App {
     /// quick search, the picker, or work on a thread.
     fn working(&self) -> bool {
         self.pick.is_some()
+            || self.holding()
             || self.run.is_some()
             || self.job.is_some()
             || self.searchable.is_some()
@@ -5760,6 +5840,10 @@ impl App {
 
     fn on_mouse(&mut self, m: MouseEvent) {
         self.idle = Instant::now();
+        // Aimed at the preview whose change is being saved, which takes none.
+        if self.holding() {
+            return;
+        }
         self.hint_stale = true;
         if let Some(Dialog::View { v, .. }) = &mut self.dialog {
             match m.kind {
@@ -5935,6 +6019,7 @@ impl App {
     }
 
     fn tick(&mut self, last_state: &mut State) {
+        self.poll_saving();
         self.poll_folders();
         if let Some(Dialog::Replace(v)) = &mut self.dialog
             && let Some(done) = v.poll()
@@ -6057,8 +6142,9 @@ impl App {
         if let Some(Dialog::Edit { e, .. }) = &mut self.dialog {
             e.poll();
         }
-        // The editor is put aside while the jobs below report: a box one opens waits for it.
-        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) { self.dialog.take() } else { None };
+        // The editor, and a preview whose change is being saved, are put aside while the jobs below
+        // report: a box one opens waits for it.
+        let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {
@@ -6100,7 +6186,7 @@ impl App {
         {
             self.waiting.push(d);
         }
-        if self.dialog.is_none() && !self.waiting.is_empty() {
+        if self.dialog.is_none() && !self.waiting.is_empty() && !self.holding() {
             self.dialog = Some(self.waiting.remove(0));
         }
         self.follow_disk();
@@ -6248,7 +6334,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
     let mut ran = false;
     // A file operation still running when asked to quit finishes first: cut short, it
     // would leave half a file behind. A second Quit lets it go (`Action::Quit`).
-    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() {
+    while !app.quit || app.job.is_some() || app.searchable.is_some() || app.media.is_some() || app.ebook.is_some() || app.work.is_some() || app.export.is_some() || app.viruses.is_some() || app.remote.is_some() || app.saving.is_some() {
         // An error on the status line in plain words, its first line only; the whole of it
         // goes to helper.log.
         if let Some(s) = &app.status {
@@ -6301,8 +6387,10 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             || matches!(&app.dialog, Some(Dialog::View { v, .. }) if v.busy())
             || matches!(&app.dialog, Some(Dialog::Edit { e, .. }) if e.busy())
             || matches!(&app.dialog, Some(Dialog::Compare(v)) if v.busy())
-            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy());
-        if event::poll(Duration::from_millis(if waiting { 30 } else { 200 }))? {
+            || matches!(&app.dialog, Some(Dialog::Preview(v)) if v.busy())
+            || app.saving.is_some();
+        // At once while keys typed during a save are still to be done.
+        if event::poll(Duration::from_millis(if !app.held.is_empty() && app.saving.is_none() { 0 } else if waiting { 30 } else { 200 }))? {
             let first = event::read()?;
             // An Esc read in one go with the key after it took that key's Esc too (crossterm):
             // the key is put back together rather than typed as its letters.
