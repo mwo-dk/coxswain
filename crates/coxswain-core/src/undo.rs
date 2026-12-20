@@ -1659,6 +1659,49 @@ mod tests {
         }
     }
 
+    /// A folder, or a link to one, that another user put at the passing name of a copy is never
+    /// written into, nor is it what lands at the target: the copy takes another name (#1331).
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_never_goes_into_what_is_planted_at_its_passing_name() {
+        let d = tmp("copy-planted");
+        let items = stop_tree(&d);
+        let archive = d.join("tree.zip");
+        crate::archive::create(&archive, &items).unwrap();
+        let folder: fn(&Path) = |at| fs::create_dir(at).unwrap();
+        let link: fn(&Path) = |at| {
+            let theirs = at.with_file_name("theirs");
+            fs::create_dir(&theirs).unwrap();
+            std::os::unix::fs::symlink(theirs, at).unwrap();
+        };
+        let sources = [d.join("src/sub"), archive.join("sub"), archive.join("a.txt")];
+        for (i, src) in sources.iter().enumerate() {
+            for (kind, plant) in [("folder", folder), ("link", link)] {
+                let to = d.join(format!("to-{i}-{kind}"));
+                fs::create_dir(&to).unwrap();
+                cfs::PASSING.set(Some(plant));
+                let r = stopped_at(0, Op::Copy, std::slice::from_ref(src), &to);
+                assert!(cfs::PASSING.take().is_none(), "{i} {kind}: planted");
+                assert!(r.failed.is_empty(), "{i} {kind}: {:?}", r.failed);
+                let name = src.file_name().unwrap();
+                let made = to.join(name);
+                assert!(!made.is_symlink(), "{i} {kind}: the link took its place");
+                let was = d.join("src").join(name);
+                if was.is_dir() {
+                    assert_eq!(files(&made), files(&was), "{i} {kind}");
+                } else {
+                    assert_eq!(fs::read(&made).unwrap(), fs::read(&was).unwrap(), "{i} {kind}");
+                }
+                assert_eq!(r.rec.items.iter().map(|i| &i.to).collect::<Vec<_>>(), [&made]);
+                // Theirs stays, empty, and nothing of the copy's is left beside it.
+                for e in fs::read_dir(&to).unwrap().flatten().filter(|e| e.path() != made) {
+                    assert_eq!(fs::read_dir(e.path()).unwrap().count(), 0, "{i} {kind}: {:?} written into", e.path());
+                }
+                assert_eq!(fs::read_dir(&to).unwrap().count(), if kind == "link" { 3 } else { 2 }, "{i} {kind}");
+            }
+        }
+    }
+
     #[test]
     fn a_stopped_pack_leaves_the_archive_as_it_was() {
         let d = tmp("stop-pack");

@@ -3893,8 +3893,8 @@ pub fn copy_out(
     copy_out_noting(archive, inner, dest, password, whole, &mut None)
 }
 
-/// `copy_out`; `made`: what it made and left, stopped half way too, for undo. Under a passing
-/// name until it ends, so what another program makes at its place meanwhile is neither written
+/// `copy_out`; `made`: what it made and left, stopped half way too, for undo. In a folder of its
+/// own under a passing name until it ends, so what another program makes at its place meanwhile is neither written
 /// into nor removed (#1331).
 pub(crate) fn copy_out_noting(
     archive: &Path,
@@ -3926,7 +3926,11 @@ pub(crate) fn copy_out_noting(
     if matches!(kind(&archive), Some(Kind::Tar(_))) {
         items(&archive)?;
     }
-    let tmp = crate::fs::beside(&to);
+    if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let dir = crate::fs::passing_dir(&to)?;
+    let tmp = dir.join(to.file_name().unwrap_or_default());
     let r = copy_out_with(
         &archive,
         &inner,
@@ -3938,17 +3942,12 @@ pub(crate) fn copy_out_noting(
         },
     );
     // Nothing but links below it: they are left out, and nothing was made.
-    if r.is_ok() && std::fs::symlink_metadata(&tmp).is_err() {
-        return Ok(to);
-    }
-    let r = r.and_then(|()| crate::fs::put(&tmp, &to));
-    if r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok()) {
+    let nothing = r.is_ok() && std::fs::symlink_metadata(&tmp).is_err();
+    let r = r.and_then(|()| if nothing { Ok(()) } else { crate::fs::put(&tmp, &to) });
+    if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
         *made = Some(to.clone());
-    } else if tmp.is_dir() {
-        let _ = std::fs::remove_dir_all(&tmp);
-    } else {
-        let _ = std::fs::remove_file(&tmp);
     }
+    let _ = std::fs::remove_dir_all(&dir);
     r.map(|_| to)
 }
 

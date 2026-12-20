@@ -156,9 +156,14 @@ under another name by typing it into the target: `report-old.pdf`.
 
 That file stays, and the copy is refused as *exists*. The copy has a passing name until it is
 whole, and takes its own only where nothing is. Where the system or the disk cannot do that in
-one step (Windows; on the BSDs, illumos and Android only where the disk has no hard links, such as
-a USB stick), Coxswain looks first and renames right after, and a file made between the two would
-be replaced.
+one step, Coxswain looks first and renames right after, and what is made in the instant between
+the two would be replaced:
+
+| System | What could be replaced |
+|---|---|
+| FreeBSD, the other BSDs, illumos, Android | An empty folder, by a copied folder; a file only on a disk without hard links, such as a USB stick |
+| Linux, macOS | The same, only on a disk that has no rename that refuses to replace (some network disks) |
+| Windows | A file |
 
 #### I copied a folder onto a folder of the same name, and got errors.
 

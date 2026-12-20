@@ -858,26 +858,7 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         *made = (!folder).then(|| to.to_path_buf());
         return Ok(());
     }
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    // Noted first: a crash before the rename leaves it for the next start to remove.
-    crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
-    // Made here, never one that is there (nor a link to one): the destination may be shared.
-    let mut tries = 0;
-    let tmp = loop {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos());
-        let tmp = to.with_file_name(format!(
-            ".{}.coxswain-tmp-{}-{}-{nanos:x}",
-            short(to),
-            crate::spill::run(),
-            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        match fs::create_dir(&tmp) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            r => break r.map(|()| tmp)?,
-        }
-    };
+    let tmp = passing_dir(to)?;
     let r = (|| {
         for de in fs::read_dir(src)? {
             let de = de?;
@@ -891,6 +872,35 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         let _ = fs::remove_dir_all(&tmp);
     }
     r
+}
+
+/// A new, empty folder under a passing name beside `to`, for what is written before it gets its
+/// name: made here, never one that is there (nor a link to one), since the destination may be
+/// shared.
+pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    // Noted first: a crash before the rename leaves it for the next start to remove.
+    crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
+    let mut tries = 0;
+    loop {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let tmp = to.with_file_name(format!(
+            ".{}.coxswain-tmp-{}-{}-{nanos:x}",
+            short(to),
+            crate::spill::run(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        #[cfg(test)]
+        if let Some(plant) = PASSING.take() {
+            plant(&tmp);
+        }
+        match fs::create_dir(&tmp) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
+            r => return r.map(|()| tmp),
+        }
+    }
 }
 
 fn copy_entry(src: &Path, to: &Path) -> io::Result<()> {
@@ -1029,6 +1039,9 @@ thread_local! {
     /// A test's other program: `put`'s passing name cannot be removed, and a file comes at the
     /// target right before the rename.
     static CAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's other user, called once with the first passing name a folder's copy picked,
+    /// before it is made.
+    pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
@@ -1160,12 +1173,14 @@ fn short(to: &Path) -> String {
 
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
 /// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
-/// rename. On Linux and macOS that rename never replaces anything (#1332).
-// shortcut: where the system or the disk has no such rename (the BSDs, illumos, Windows, some
-// network disks) `to` is looked at, then renamed onto, and a file (or an empty folder) made
-// there in that instant is replaced: on Windows for every file, elsewhere only where no hard
-// link is made or the passing name cannot go. Android too: some versions may end an app that
-// makes the system call.
+/// rename. On Linux and macOS that rename never replaces anything, where the disk can do it
+/// (#1332). On Windows a rename refused because a scanner or an indexer holds what was just
+/// written is tried again for a second.
+// shortcut: where the system (the BSDs, illumos, Windows) or the disk (some network disks, on
+// Linux and macOS too) has no such rename, `to` is looked at, then renamed onto, and what is made
+// there in that instant is replaced: on Windows any file; elsewhere an empty folder by a folder,
+// and a file only where no hard link is made or the passing name cannot go. Android too: some
+// versions may end an app that makes the system call.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
@@ -1205,11 +1220,27 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     }
     #[cfg(not(all(unix, not(target_os = "android"))))]
     {
-        if fs::symlink_metadata(to).is_ok() {
-            return Err(exists(to));
-        }
-        fs::rename(tmp, to)
+        // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION: what an open file in it gives.
+        let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
+        while_held(held, std::time::Duration::from_millis(100), || {
+            if fs::symlink_metadata(to).is_ok() {
+                return Err(exists(to));
+            }
+            fs::rename(tmp, to)
+        })
     }
+}
+
+/// `f`, tried up to ten times, `pause` between them, while its error is one `held` takes.
+#[cfg(any(test, not(unix), target_os = "android"))]
+fn while_held(held: impl Fn(&io::Error) -> bool, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 1..10 {
+        match f() {
+            Err(e) if held(&e) => std::thread::sleep(pause),
+            r => return r,
+        }
+    }
+    f()
 }
 
 /// `f` on the disk. A Mac's full sync, which some shares and USB disks refuse, falls back to a
@@ -4750,6 +4781,25 @@ mod tests {
         delete(&d.join("moved")).unwrap();
         assert!(!d.join("moved").exists());
         fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A rename refused while a scanner holds what was written goes through once it lets go; one
+    /// refused for another reason, or held for good, gives its own error.
+    #[test]
+    fn a_rename_held_for_a_moment_is_tried_again() {
+        let tried = |free_at: usize, kind: io::ErrorKind| {
+            let mut n = 0;
+            let held = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+            let r = super::while_held(held, std::time::Duration::ZERO, || {
+                n += 1;
+                if n < free_at { Err(kind.into()) } else { Ok(()) }
+            });
+            (n, r.map_err(|e| e.kind()))
+        };
+        assert_eq!(tried(1, io::ErrorKind::PermissionDenied), (1, Ok(())));
+        assert_eq!(tried(4, io::ErrorKind::PermissionDenied), (4, Ok(())));
+        assert_eq!(tried(99, io::ErrorKind::PermissionDenied), (10, Err(io::ErrorKind::PermissionDenied)));
+        assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
     }
 
     /// A file another program makes at the target right before `put`'s rename is never replaced
