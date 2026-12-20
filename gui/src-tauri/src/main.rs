@@ -371,7 +371,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         trash_restores: coxswain_core::undo::trash_restores(),
         speech_endings: coxswain_core::transcribe::FORMATS,
         plugins: cfg!(feature = "plugins"),
-        installs: ["tesseract", "pdftoppm", "soffice", "gs", "nerd-font"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
     })
 }
 

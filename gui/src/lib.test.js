@@ -232,6 +232,21 @@ test("the columns view's other folders are watched with the tab's, and only thos
   assert.ok(!watchList([tab], git, []).includes("/p/a/new"));
 });
 
+test("applyTheme: the icon fonts in order, the user's own first and the one the app carries last", async () => {
+  const { applyTheme } = await pick("applyTheme");
+  const set = new Map();
+  const root = { dataset: {}, toggleAttribute() {}, style: { setProperty: (k, v) => set.set(k, v), removeProperty() {} } };
+  globalThis.document = { documentElement: root };
+  try {
+    applyTheme({}, { icon_font: "'Hack Nerd Font', monospace" });
+    assert.equal(set.get("--icon-font"), `'Hack Nerd Font', monospace, "Coxswain Nerd Symbols"`);
+    applyTheme({}, { icon_font: "" });
+    assert.equal(set.get("--icon-font"), '"Coxswain Nerd Symbols"');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test("ageStyle: the accent fading with age, letters readable on every chip, a theme's own colours win", async () => {
   const { ageStyle, contrast } = await pick("H", "D", "rgb", "lin", "lum", "contrast", "mix", "isHex", "ageStyle");
   const now = Date.now() / 1000;
