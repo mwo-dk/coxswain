@@ -1022,6 +1022,9 @@ thread_local! {
     /// A test's full disk: copy number `n` (counted by `COPIES`, from 1) fails when bit `n` is set.
     pub(crate) static FULL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     pub(crate) static COPIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// A test's other program: `put`'s passing name cannot be removed, and a file comes at the
+    /// target right before the rename.
+    static CAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
@@ -1153,9 +1156,12 @@ fn short(to: &Path) -> String {
 
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
 /// link, which fails when anything is at `to`, then its passing name taken away; a folder by a
-/// rename, which can replace only an empty folder.
-// shortcut: where no hard link is made (FAT, Android's storage, some network disks, and on
-// Windows) a file is looked at, then renamed, and a `to` made in that instant is replaced.
+/// rename. On Linux and macOS that rename never replaces anything (#1332).
+// shortcut: where the system or the disk has no such rename (the BSDs, illumos, Windows, some
+// network disks) `to` is looked at, then renamed onto, and a file (or an empty folder) made
+// there in that instant is replaced: on Windows for every file, elsewhere only where no hard
+// link is made or the passing name cannot go. Android too: some versions may end an app that
+// makes the system call.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
@@ -1166,7 +1172,11 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
             // When `to` cannot go, or is another file by now, both stay.
             Ok(()) => {
                 use std::os::unix::fs::MetadataExt;
-                if fs::remove_file(tmp).is_ok() {
+                #[cfg(test)]
+                let stuck = CAME.get();
+                #[cfg(not(test))]
+                let stuck = false;
+                if !stuck && fs::remove_file(tmp).is_ok() {
                     return Ok(());
                 }
                 let id = |p: &Path| fs::symlink_metadata(p).map(|m| (m.dev(), m.ino())).ok();
@@ -1178,10 +1188,24 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
             Err(_) => {}
         }
     }
-    if fs::symlink_metadata(to).is_ok() {
-        return Err(exists(to));
+    #[cfg(test)]
+    if CAME.get() {
+        fs::write(to, "theirs")?;
     }
-    fs::rename(tmp, to)
+    #[cfg(all(unix, not(target_os = "android")))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        crate::pinned::dir::rename_new(libc::AT_FDCWD, &c(tmp)?, libc::AT_FDCWD, &c(to)?)
+            .map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })
+    }
+    #[cfg(not(all(unix, not(target_os = "android"))))]
+    {
+        if fs::symlink_metadata(to).is_ok() {
+            return Err(exists(to));
+        }
+        fs::rename(tmp, to)
+    }
 }
 
 /// `f` on the disk. A Mac's full sync, which some shares and USB disks refuse, falls back to a
@@ -4666,6 +4690,32 @@ mod tests {
         assert!(!kept.exists());
         delete(&d.join("moved")).unwrap();
         assert!(!d.join("moved").exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A file another program makes at the target right before `put`'s rename is never replaced
+    /// (#1332): the put is refused as taken, and the copy stays under its passing name. A folder
+    /// made there meanwhile stays too, and one put where nothing is goes in.
+    #[cfg(unix)]
+    #[test]
+    fn put_never_replaces_a_file_made_meanwhile() {
+        let d = tmp("put-meanwhile");
+        let (tmp, to) = (d.join(".a.txt.tmp"), d.join("a.txt"));
+        fs::write(&tmp, "ours").unwrap();
+        super::CAME.set(true);
+        let r = super::put(&tmp, &to);
+        super::CAME.set(false);
+        assert_eq!(fs::read_to_string(&to).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(&tmp).unwrap(), "ours");
+        assert_eq!(r.unwrap_err().to_string(), super::exists(&to).to_string());
+        assert_eq!(super::put(&tmp, &to).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let (folder, there) = (d.join(".sub.tmp"), d.join("sub"));
+        fs::create_dir(&folder).unwrap();
+        fs::create_dir(&there).unwrap();
+        assert_eq!(super::put(&folder, &there).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        fs::remove_dir(&there).unwrap();
+        super::put(&folder, &there).unwrap();
+        assert!(there.is_dir() && !folder.exists());
         fs::remove_dir_all(d).unwrap();
     }
 
