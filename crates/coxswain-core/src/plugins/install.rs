@@ -199,7 +199,7 @@ impl Package {
         }
         let toml = read_plain(&dir.join(MANIFEST), manifest::MAX_BYTES)?;
         let manifest = parsed(&toml)?;
-        let entry = read_plain(&dir.join(&manifest.entry), Limits::default().wasm_bytes)?;
+        let entry = entry(&manifest, dir)?;
         let web = read_web(&manifest, dir)?;
         Ok(Package {
             manifest,
@@ -242,9 +242,7 @@ impl Package {
         let root = folder().ok_or_else(|| t!("plugin.no_folder"))?;
         let old = installed_in(&root, &self.manifest.id)
             .and_then(Result::ok)
-            .and_then(|(m, dir)| {
-                read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok()
-            });
+            .and_then(|(m, dir)| entry(&m, &dir).ok());
         let done = install_in(&root, self, replace);
         match &done {
             Err(_) => self.forget_compiled(),
@@ -262,9 +260,7 @@ impl Package {
 
 /// Deletes the code compiled for the entry `wasm` when no installed plugin has it.
 fn forget_unless_installed(wasm: &[u8]) {
-    let installed = list().into_iter().flatten().any(|(m, dir)| {
-        read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).is_ok_and(|e| e == wasm)
-    });
+    let installed = list().into_iter().flatten().any(|(m, dir)| entry(&m, &dir).is_ok_and(|e| e == wasm));
     if !installed {
         super::cache::forget(wasm);
     }
@@ -708,6 +704,8 @@ fn list_in(root: &Path) -> Vec<Result<(Manifest, PathBuf), String>> {
         .into_iter()
         .flatten()
         .flatten()
+        // A file of no plugin's name (`desktop.ini`, `Thumbs.db`) is no plugin, nor a broken one.
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) || e.file_name().to_str().is_some_and(manifest::is_id))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| !n.starts_with('.'))
         .collect();
@@ -728,10 +726,10 @@ pub fn remove(id: &str) -> Result<(), String> {
     // Its compiled code goes with it (#1201).
     let entry = installed(id)
         .and_then(Result::ok)
-        .and_then(|(m, dir)| read_plain(&dir.join(&m.entry), Limits::default().wasm_bytes).ok());
+        .and_then(|(m, dir)| entry(&m, &dir).ok());
     let done = remove_in(&folder().ok_or_else(|| t!("plugin.no_folder"))?, id);
     if let (Ok(()), Some(wasm)) = (&done, entry) {
-        super::cache::forget(&wasm);
+        forget_unless_installed(&wasm);
     }
     super::registry::changed();
     super::run::forget(id);
@@ -757,6 +755,10 @@ fn remove_in(root: &Path, id: &str) -> Result<(), String> {
     if !manifest::is_id(id) || fs::symlink_metadata(&dir).is_err() {
         return Err(t!("plugin.not_installed", "id" => id));
     }
+    // First what an install could not clean up: an old copy left aside would be put back as this
+    // plugin by its next install. One that cannot go leaves the plugin there, to try again.
+    remove_own(&root.join(format!(".old-{id}")))?;
+    remove_own(&root.join(format!(".new-{id}")))?;
     remove_own(&dir)
 }
 

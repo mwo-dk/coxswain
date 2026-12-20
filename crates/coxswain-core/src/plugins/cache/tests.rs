@@ -673,6 +673,36 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
     assert!(!compiled(&wasm_two));
 }
 
+/// Two plugins with the same entry share its compiled code: removing one keeps it for the other.
+#[test]
+fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    use super::super::install::{self, Package};
+    let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
+    let t = Tmp::new();
+    let mut wasm = std::fs::read(sample.join("sample.wasm")).unwrap();
+    // A custom section of its own, so no other test meets its compiled file.
+    wasm.extend_from_slice(&[0, 2, 1, b's']);
+    for id in ["shares-a", "shares-b"] {
+        let d = t.0.join(id);
+        std::fs::create_dir_all(&d).unwrap();
+        let toml = std::fs::read_to_string(sample.join("plugin.toml")).unwrap().replace("id = \"sample\"", &format!("id = \"{id}\"")).replace("kinds = [\"web\", \"blocks\"]", "");
+        std::fs::write(d.join("plugin.toml"), toml).unwrap();
+        std::fs::write(d.join("sample.wasm"), &wasm).unwrap();
+        let pkg = Package::read(&d).unwrap();
+        pkg.load().unwrap();
+        pkg.install(true).unwrap();
+    }
+    let kept = || {
+        let prefix = format!("{}-", hex(&Sha256::digest(&wasm)));
+        cache_dir().entries().iter().any(|(n, ..)| n.starts_with(&prefix) && n.ends_with(SUFFIX))
+    };
+    install::remove("shares-a").unwrap();
+    assert!(kept(), "the other still uses it");
+    install::remove("shares-b").unwrap();
+    assert!(!kept());
+}
+
 /// #1292: a plugin larger than this process compiles (8 MiB) is compiled at install, in the
 /// child, and kept; a preview loads that code, so the plugin shows its files.
 #[test]
