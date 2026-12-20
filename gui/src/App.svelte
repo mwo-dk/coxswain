@@ -63,7 +63,7 @@
     const said = ui.status;
     if (said) invoke("plain_error", { raw: String(said) }).then((p) => ui.status === said && p !== said && (ui.status = p), () => {});
   });
-  const dismissNotice = (n) => invoke("dismiss_notice", { id: n.id }).then(() => (ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id)), () => {});
+  const dismissNotice = (n) => invoke("dismiss_notice", { id: n.id }).then(() => (ui.news.notices = ui.news.notices.filter((x) => x.id !== n.id)), (e) => (ui.status = String(e)));
   init().then(
     () => {
       // Pick mode: Enter chooses, and what would change files only says why not (the backend

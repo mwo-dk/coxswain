@@ -176,12 +176,13 @@ with no server the built-in models stay the recommendation, as before.
 |---|---|
 | *Settings → Finding files*, the status | Under *Ask: Qwen3 14B, built in*, in grey (not red): the tip and **Use qwen3:30b-a3b** (desktop: a link; terminal: **Enter** on the *Ask* line) |
 | *Settings → Ask* | The tip in grey under *Chat model*, with the **Use qwen3:30b-a3b** button (terminal: a row *· …* with *[Use qwen3:30b-a3b]*, not red, **Enter** takes it). For the vectors, the tip is under *Meaning* |
-| Find | Under the Ask row: the tip and **Use qwen3:30b-a3b** (terminal: *· Enter: Use qwen3:30b-a3b*) |
+| Find | Under the Ask row: the tip and **Use qwen3:30b-a3b** (terminal: *· Enter: Use qwen3:30b-a3b · Del: not again*). The tip for the vectors is under *About this*, with **Settings** |
 | What's new | Once: the notice with the tip, **Show me** opening *Settings → Ask* (terminal: the status line) |
 | The guide, step 4 | The server's chat models are listed first (desktop: the server's group above *Built in*; terminal: the numbers before the built-in ones), and the one the tip names is preselected and *recommended*. The built-in ones are never *slow here* on a Mac |
 
 **Use qwen3:30b-a3b** saves `ask_model = "qwen3:30b-a3b"` at once, and the tip goes. Keep the
-built-in model and the tip stays on its line, plain, as long as the server has the larger model.
+built-in model and the tip stays on its line, plain, as long as the server has the larger model,
+or until you [silence it](servers.md#why-does-it-say-a-server-would-be-faster-and-how-do-i-stop-it).
 
 ## How quick it is
 

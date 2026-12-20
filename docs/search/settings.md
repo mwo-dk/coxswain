@@ -26,7 +26,7 @@ levels; then **Details**, with every switch on its own. Every option is also a k
 | To open | Desktop app | Terminal app |
 |---|---|---|
 | Settings at Finding files | **Ctrl+,** or **F12** (or the *Settings* button, or *Settings* in **Shift+F10** or **F9**), then *Finding files* on the left; or `coxswain-gui --settings=search`; or **Show me** on the tesseract or cloud tip | **F12** (*12 Settings* on the F-key bar), then **→** to *Finding files*; or `coxswain --settings=search` |
-| …at *Meaning* | `coxswain-gui --settings=search_meaning`, or **Show me** on the meaning or Ollama tip | `coxswain --settings=search_meaning` |
+| …at *Meaning* | `coxswain-gui --settings=search_meaning`, or **Show me** on the meaning tip | `coxswain --settings=search_meaning` |
 | …at *Ask* | `coxswain-gui --settings=ask_model` | `coxswain --settings=ask_model` |
 | The setup guide | **Set up…** in Finding files or Overview, or *Set up* in Find | *Set up…* in Settings (**Space**), *Set up* in Find, or `coxswain --setup-search` |
 

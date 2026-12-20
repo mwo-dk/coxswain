@@ -11,6 +11,7 @@ import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
 import { countFormula, limitFormulas, newDocument } from "./formula-limit.js";
 import { quickSearch } from "./formula-search.js";
+import "./marked-quick.js";
 
 /** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
 let texts = { not_built: "This module is not in this build." };

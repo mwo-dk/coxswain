@@ -341,29 +341,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             ));
         }
     }
-    // A built-in model on the processor while the machine has a graphics card and no model
-    // server answers: a local Ollama would use the card, and how to install it. Said once.
-    if crate::setup::uses_builtin(&cfg.search)
-        && !seen("gpu-ollama")
-        && let Some(l) = crate::setup::look(false)
-        && let Some(f) =
-            crate::setup::faster_with_ollama(&l.machine, &l.found, std::env::consts::OS)
-    {
-        all.push(Notice {
-            copy: f.copy,
-            ..Notice::new("gpu-ollama", f.text + &f.how, Some("search_meaning"))
-        });
-    }
     // A built-in model on the processor while a server runs its models on the graphics card,
     // or a chat model too large for the processor: said once here, and on its line in
     // Settings for as long as the choice stands.
     for p in crate::setup::poor(&cfg.search, false) {
-        let (id, at) = if p.ask {
-            (format!("poor-ask:{}", cfg.search.ask_model), "ask_model")
-        } else {
-            ("poor-meaning".to_string(), "meaning_engine")
-        };
-        all.push(Notice::new(id, p.text, Some(at)));
+        all.extend(of_poor(p, &cfg.search.ask_model, &state.notices_dismissed, terminal));
     }
     // The desktop app's preview cannot play video and sound here: what to install.
     if !terminal {
@@ -613,6 +595,50 @@ pub fn image_id(image: &str, build: &str) -> String {
     format!("image-newer:{image}@{build}")
 }
 
+/// The notice of `p` (`setup::poor`), if it is still to be shown. A tip has an id of its own that
+/// changes with the advice, and Dismiss silences it everywhere. Seen is not silenced: shown in the
+/// terminal app, or opened with Show me, its notice goes under `seen-<id>`, and the tip stays in
+/// Find and Settings.
+fn of_poor(p: crate::setup::Poor, ask_model: &str, dismissed: &[String], terminal: bool) -> Option<Notice> {
+    let id = match &p.id {
+        Some(tip) => {
+            let seen = seen_id(tip);
+            if p.silenced || dismissed.contains(&seen) {
+                return None;
+            }
+            if terminal { seen } else { tip.clone() }
+        }
+        None if dismissed.contains(&crate::setup::old_id(p.ask, ask_model)) => return None,
+        None if p.ask => format!("poor:ask:{ask_model}"),
+        None => "poor:meaning".into(),
+    };
+    Some(Notice { copy: p.copy, ..Notice::new(id, p.text, Some(if p.ask { "ask_model" } else { "meaning_engine" })) })
+}
+
+/// The id under which the notice `id` is put away once its *Show me* was followed: a tip's
+/// (`tip:…`) does not silence the tip.
+pub fn seen_id(id: &str) -> String {
+    if id.starts_with("tip:") { format!("seen-{id}") } else { id.to_string() }
+}
+
+/// The old id of the Ollama tip named no card, and the terminal app kept it for merely showing
+/// the tip: it becomes the tip of the card here, once that is known, so the next card is told of.
+/// Whether `state` changed.
+pub fn name_old_tip(state: &mut AppState) -> bool {
+    if !state.notices_dismissed.iter().any(|d| d == OLD_OLLAMA_TIP) {
+        return false;
+    }
+    let look = crate::setup::look(false);
+    let gpu = look.as_ref().and_then(|l| l.machine.gpu.as_ref());
+    gpu.is_some_and(|(_, name, _)| name_for(state, name))
+}
+
+fn name_for(state: &mut AppState, gpu: &str) -> bool {
+    state.notices_dismissed.retain(|d| d != OLD_OLLAMA_TIP);
+    dismiss(state, &format!("{}{gpu}", crate::setup::OLLAMA_TIP));
+    true
+}
+
 /// Remember a notice as seen, and the version in use.
 pub fn dismiss(state: &mut AppState, id: &str) {
     if !state.notices_dismissed.iter().any(|d| d == id) {
@@ -662,6 +688,34 @@ mod tests {
         assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
         unsilence(&mut st, "tip:ollama:A");
         assert_eq!(st.notices_dismissed, ["tip:feature:bin"]);
+    }
+
+    #[test]
+    fn the_old_ollama_tip_silences_the_card_here_and_no_later_one() {
+        let mut st = AppState { notices_dismissed: vec!["gpu-ollama".into(), "cloud".into()], ..Default::default() };
+        name_for(&mut st, "A");
+        assert_eq!(st.notices_dismissed, ["cloud", "tip:ollama:A"]);
+        assert!(!silenced(&st.notices_dismissed, "tip:ollama:B"));
+        assert!(!name_old_tip(&mut st), "once");
+    }
+
+    #[test]
+    fn a_tip_seen_is_not_silenced_and_a_warning_dismissed_before_stays_away() {
+        let tip = crate::setup::Poor { ask: true, tip: true, id: Some("tip:code:m".into()), ..Default::default() };
+        let mut st = AppState::default();
+        let id = |p: &crate::setup::Poor, st: &AppState, terminal| of_poor(p.clone(), "q", &st.notices_dismissed, terminal).map(|n| n.id);
+        assert_eq!(id(&tip, &st, false).as_deref(), Some("tip:code:m"));
+        let shown = id(&tip, &st, true).unwrap();
+        assert_eq!(shown, seen_id("tip:code:m"));
+        dismiss(&mut st, &shown);
+        assert_eq!((id(&tip, &st, false), id(&tip, &st, true)), (None, None));
+        assert!(!silenced(&st.notices_dismissed, "tip:code:m"), "Find and Settings still show it");
+        // A warning, not a tip: dismissed now, it silences no tip of the same model.
+        let slow = crate::setup::Poor { id: None, tip: false, ..tip };
+        let now = id(&slow, &st, true).unwrap();
+        assert_ne!(now, crate::setup::old_id(true, "q"));
+        st.notices_dismissed = vec![crate::setup::old_id(true, "q")];
+        assert_eq!(id(&slow, &st, false), None);
     }
 
     #[test]
