@@ -98,7 +98,8 @@ Then:
 
 - **The file it was on is removed**: there is never a half-copied file.
 - **What was copied stays**, whole. A folder it was copying keeps the files done so far, under
-  its own name.
+  its own name (until then it has a passing name, `.name.coxswain-tmp-…`, like one copied out of
+  an archive).
 - **The rest is not started**, nor, in the desktop app, an operation waiting its turn behind it.
 - The status line says how far it got: `Stopped: 120 of 400 copied`, counting the marked
   items, with *Ctrl+Z undoes it* after it. **Ctrl+Z** ([Undo](undo.md)) moves exactly what was
@@ -150,6 +151,14 @@ edited with the keyboard only: **Backspace** removes a character, **Ctrl+U** cle
 
 Coxswain never overwrites. Delete the old one first (**F8**, [Delete](delete.md)), or copy
 under another name by typing it into the target: `report-old.pdf`.
+
+#### What if another program makes a file of that name while the copy runs?
+
+That file stays, and the copy is refused as *exists*. The copy has a passing name until it is
+whole, and takes its own only where nothing is. Where the system or the disk cannot do that in
+one step (Windows; on the BSDs, illumos and Android only where the disk has no hard links, such as
+a USB stick), Coxswain looks first and renames right after, and a file made between the two would
+be replaced.
 
 #### I copied a folder onto a folder of the same name, and got errors.
 
