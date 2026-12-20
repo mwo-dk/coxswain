@@ -79,7 +79,7 @@ pub fn shown_by(ft: &FileType) -> String {
 /// separator), what matters for a yes first: its kind, permissions and companions, then the
 /// rest as the install lists them.
 fn fields_first(fields: &[Field]) -> Vec<String> {
-    const FIRST: [&str; 3] = ["kind", "permissions", "companions"];
+    const FIRST: [&str; 5] = ["kind", "views", "edits", "permissions", "companions"];
     let line = |(_, k, v): &Field| format!("{k}: {v}");
     FIRST.iter().filter_map(|id| fields.iter().find(|f| f.0 == *id)).chain(fields.iter().filter(|f| !FIRST.contains(&f.0))).map(line).collect()
 }

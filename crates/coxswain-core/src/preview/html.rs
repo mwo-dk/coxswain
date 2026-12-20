@@ -31,12 +31,32 @@ const BLOCKS: &[&str] = &[
     "caption", "thead", "tbody", "tfoot", "form", "fieldset", "legend", "center",
 ];
 /// Elements whose inside is no text of the page.
-const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "noscript", "svg", "math", "iframe", "object"];
+const LEFT_OUT: &[&str] = &["script", "style", "template", "head", "title", "noscript", "svg", "math", "iframe", "object"];
 
 /// The lines of `html`.
 pub fn lines(html: &str) -> Vec<Line> {
+    lines_counted(html, &mut 0)
+}
+
+/// `lines`, with the bytes the look for end tags went through added to `scanned`.
+fn lines_counted(html: &str, scanned: &mut u64) -> Vec<Line> {
     let mut w = Writer::default();
     let mut rest = html;
+    // Where each end looked for is next, from where it was looked for (none: nowhere after it):
+    // looked for again only once the page has gone past it, so the page is gone through once
+    // for each kind of end, however many elements never end (#1441).
+    let mut ends: std::collections::HashMap<String, Option<usize>> = std::collections::HashMap::new();
+    let mut next = |needle: String, from: usize, scanned: &mut u64| -> Option<usize> {
+        match ends.get(&needle) {
+            Some(None) => return None,
+            Some(Some(at)) if *at >= from => return Some(*at),
+            _ => {}
+        }
+        let at = find_ci(&html[from..], &needle).map(|a| a + from);
+        *scanned += (at.map_or(html.len(), |a| a + needle.len()) - from) as u64;
+        ends.insert(needle, at);
+        at
+    };
     while !rest.is_empty() && !w.full() {
         let Some(lt) = rest.find('<') else {
             w.text(rest);
@@ -57,12 +77,21 @@ pub fn lines(html: &str) -> Vec<Line> {
             continue;
         }
         if !closing && LEFT_OUT.contains(&name.as_str()) && !tag.ends_with('/') {
-            // Its inside, to its own end tag.
-            let close = format!("</{name}");
-            rest = find_ci(rest, &close).map_or("", |at| {
-                let after = &rest[at..];
-                &after[after.find('>').map_or(after.len(), |e| e + 1)..]
-            });
+            // Its inside, to its own end tag; a head's also to the body, whose start ends it
+            // when `</head>` is left out, as it may be. No end at all: only the tag is left
+            // out, never the rest of the page.
+            let from = html.len() - rest.len();
+            let close = next(format!("</{name}"), from, scanned);
+            let body = if name == "head" { next("<body".into(), from, scanned) } else { None };
+            match (close, body) {
+                (Some(c), Some(b)) if b < c => rest = &html[b..],
+                (Some(c), _) => {
+                    let after = &html[c..];
+                    rest = &after[after.find('>').map_or(after.len(), |e| e + 1)..];
+                }
+                (None, Some(b)) => rest = &html[b..],
+                (None, None) => {}
+            }
             continue;
         }
         w.tag(closing, &name, attrs);
@@ -511,10 +540,34 @@ mod tests {
         assert_eq!(text.last().unwrap(), "[A rocket]");
     }
 
+    /// A head without `</head>` ends at the body, as it may (#1441); one with neither shows its page.
+    #[test]
+    fn a_head_left_open_ends_at_the_body() {
+        let text = |h: &str| lines(h).iter().map(plain).collect::<Vec<_>>();
+        assert_eq!(text("<html><head><title>T</title><body><p>Launch</p></body></html>"), ["Launch"]);
+        assert_eq!(text("<HEAD><style>p{}</style></head><body><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<head><meta charset=utf-8><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<head><title>T</title><p>Launch</p>"), ["Launch"]);
+        assert_eq!(text("<svg><p>Launch</p>"), ["Launch"]);
+        // Many elements that never end, or end only far away: the page is gone through once for
+        // each kind of end, so 8 times the openers cost 8 times the scan (not 64 times).
+        for opener in ["<svg>", "<script>", "<head>", "<head><body>"] {
+            let page = |n: usize| format!("{}<p>Launch</p></head>", opener.repeat(n));
+            let scanned = |n: usize| {
+                let mut s = 0;
+                lines_counted(&page(n), &mut s);
+                s
+            };
+            let (one, eight) = (scanned(2_000), scanned(16_000));
+            assert!(eight <= 9 * one, "{opener}: {one} bytes for n, {eight} for 8n");
+        }
+    }
+
     #[test]
     fn broken_pages_end() {
         assert!(lines("<p>open <b>bold <i>and <a href='x").iter().all(|l| !l.is_empty()));
-        assert_eq!(lines("<script>never closed").len(), 0);
+        // An element left out that never ends leaves out its tag, not the rest of the page.
+        assert_eq!(lines("<script>never closed").iter().map(plain).collect::<Vec<_>>(), ["never closed"]);
         assert_eq!(entities("&#x263A; &#9731; &bogus; & &lt;"), "☺ ☃ &bogus; & <");
         // A reference before letters of several bytes, and a tag cut off in one.
         assert!(lines("<p>R&amp;日本語のテキスト R&日本語のテキスト</p>")[0].iter().any(|r| r.text.contains("R&日本")));

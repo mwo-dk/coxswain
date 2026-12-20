@@ -3,7 +3,7 @@
 
 Every image Coxswain uses is written as `name:tag@sha256:…` (the multi-arch index digest): its
 defaults in `crates/coxswain-core/src` (`preview_tools::IMAGES`), and the `FROM` lines of
-`packaging/images/*/Dockerfile`.
+`packaging/images/*/Dockerfile`. The pins the docs name (`docs/`, `README.md`) move with them.
 This asks each image's registry (anonymously, as for any public image) which digest its tag has
 now, writes the new ones into those files, and prints a Markdown table of what changed, old to
 new. Nothing changed: no output. Run it before a release, check each image's release notes and
@@ -22,7 +22,12 @@ import urllib.parse
 import urllib.request
 
 HOLDS_PINS = re.compile(r"crates/coxswain-core/src/.+\.rs|packaging/images/[^/]+/Dockerfile")
+# Pages that name pins, whole or cut short (`@sha256:2b93…`); not the changelog, which keeps old ones.
+DOCS = re.compile(r"(?!docs/changelog\.md$)docs/.+\.md|README\.md")
 PINNED = re.compile(r"\b((?:[a-z0-9.-]+\.[a-z]{2,}/)?[a-z0-9._/-]+):([\w.-]+)@(sha256:[0-9a-f]{64})")
+# `images::EARLIER` lists the pins that were defaults once, so Disk use can find their copies:
+# they are old on purpose, and are never moved.
+EARLIER = re.compile(r"pub const EARLIER:.*?\n\];\n", re.S)
 ACCEPT = ", ".join(
     [
         "application/vnd.oci.image.index.v1+json",
@@ -80,11 +85,11 @@ def manifest(name, ref):
     return json.loads(request(name, ref, "GET")[1])
 
 
-def files(ref=None):
-    """The files that hold pins: in the working tree, or at a git ref."""
+def files(ref=None, docs=False):
+    """The files that hold pins (with `docs`, the pages too): in the working tree, or at a git ref."""
     cmd = ["git", "ls-files"] if ref is None else ["git", "ls-tree", "-r", "--name-only", ref]
     out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-    return sorted(p for p in out.splitlines() if HOLDS_PINS.fullmatch(p))
+    return sorted(p for p in out.splitlines() if HOLDS_PINS.fullmatch(p) or (docs and DOCS.fullmatch(p)))
 
 
 def pins(ref):
@@ -96,11 +101,27 @@ def pins(ref):
     return found
 
 
+def outside_earlier(text, change):
+    """`change` applied to `text` except the `images::EARLIER` list."""
+    m = EARLIER.search(text)
+    return change(text) if not m else change(text[: m.start()]) + m[0] + change(text[m.end() :])
+
+
+def check_earlier(texts):
+    """Stop, before anything is written, unless the `images::EARLIER` list is found in the
+    sources and holds as many pins as it has entries: a changed layout would let the script
+    move the old pins."""
+    blocks = [m[0] for f, t in texts.items() if not DOCS.fullmatch(f) for m in [EARLIER.search(t)] if m]
+    ok = len(blocks) == 1 and (n := len(re.findall(r'^\s*\("', blocks[0], re.M))) > 0 and len(PINNED.findall(blocks[0])) == n
+    if not ok:
+        sys.exit("images-pin.py: the EARLIER list (images.rs) is missing or not one pin per entry: fix it or this script; nothing written")
+
+
 def main():
     check = "--check" in sys.argv
-    texts = {f: open(f, encoding="utf-8").read() for f in files()}
-    texts = {f: t for f, t in texts.items() if PINNED.search(t)}
-    found = sorted({m.groups() for t in texts.values() for m in PINNED.finditer(t)})
+    texts = {f: open(f, encoding="utf-8").read() for f in files(docs=True)}
+    check_earlier(texts)
+    found = sorted({m.groups() for f, t in texts.items() if not DOCS.fullmatch(f) for m in PINNED.finditer(EARLIER.sub("", t))})
     changed, failed = [], []
     for name, tag, old in found:
         try:
@@ -110,8 +131,15 @@ def main():
             continue
         if new and new != old:
             changed.append((name, tag, old, new))
+            short = re.compile(re.escape(f"{name}:{tag}@sha256:") + r"([0-9a-f]{4,63})…")
+
+            def move(t):
+                t = t.replace(f"{name}:{tag}@{old}", f"{name}:{tag}@{new}")
+                # A pin the docs cut short keeps its length.
+                return short.sub(lambda m: f"{name}:{tag}@{new[:7 + len(m[1])]}…" if old[7:].startswith(m[1]) else m[0], t)
+
             for f in texts:
-                texts[f] = texts[f].replace(f"{name}:{tag}@{old}", f"{name}:{tag}@{new}")
+                texts[f] = outside_earlier(texts[f], move)
     if not check:
         for f, t in texts.items():
             if t != open(f, encoding="utf-8").read():
@@ -120,6 +148,10 @@ def main():
         print("| Image | Old digest | New digest |\n|---|---|---|")
         for name, tag, old, new in changed:
             print(f"| `{name}:{tag}` | `{old[:19]}…` | `{new[:19]}…` |")
+        print(
+            "\nA moved pin that a release shipped as a default: add its old pin to `EARLIER` in "
+            "`crates/coxswain-core/src/images.rs`, so Disk use lists the copy it leaves on disk."
+        )
     for f in failed:
         print(f"::warning title=Digest not read::{f}", file=sys.stderr)
     # Every image failing is the network, not the images: say so with a failure.

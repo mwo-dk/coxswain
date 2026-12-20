@@ -164,7 +164,8 @@ says which model made it, so every store whose model is an Ollama model gets all
 made again, once, in the background. Files are not read again, only their vectors are made
 again, except long files and files kept whole ([What is read again](long-files.md#what-is-read-again)),
 whose passages are cut from the file once more. Each file keeps its old vectors until its new
-ones are made, so search by meaning and Ask find what they found before while the renewal runs.
+ones are made, so search by meaning and Ask find what they found before while the renewal runs;
+a file on a share or a disk that is not mounted then keeps them until it is back.
 With Ollama stopped (it also turns your question into a vector) or search by meaning off they
 find nothing, as before, but nothing is lost: once Ollama answers again they find at once, not
 only after the renewal. Both apps say it once: *Search by meaning makes its

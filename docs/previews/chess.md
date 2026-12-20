@@ -17,13 +17,9 @@ draughts games (PDN), xiangqi games (PGN with `[Game "Chinese Chess"]`, and Dhtm
 deals (PBN) have pages of their own: [Go games](go.md), [Draughts games](draughts.md),
 [Xiangqi games](xiangqi.md), [Shogi games](shogi.md), [Bridge deals](bridge.md).
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/chess.png"><img src="../screenshots/chess.gif" alt="Morphy's Opera Game of 1858 in the desktop app's chess window: the board in the Cyber theme's greens, the moves beside it in figurines, the moves stepped through with the right arrow key until the mate on d8"></picture>
-
-<!-- screenshot: chess.gif: the Opera Game in the desktop app's games window in blocks (Cyber): the board, the heading with the players and event, the moves and the move tree beside it, the moves stepped through with the right arrow key on the moves until the mate on d8; and its first frame as chess.png -->
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/chess.png"><img src="../screenshots/chess.gif" alt="Morphy's Opera Game of 1858 in the desktop app's chess window: the board in the Nord theme's blues, the moves beside it in figurines, the moves stepped through with the right arrow key until the mate on d8"></picture>
 
 ![The terminal app's game view: the board on blue squares, its pieces drawn from block characters, white with a dark outline, the moves beside it in figurines with a variation in brackets, the key line below](../screenshots/tui-chess.png)
-
-<!-- screenshot: tui-chess.png: the terminal app (Classic blue) with the Opera Game full screen in blocks: the board with figurines, beside it the heading, the tags, the moves, the move tree with a variation in brackets, the buttons with their keys, the key line below -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -127,8 +123,6 @@ no name in that column come last. Names sort by the language's alphabet
 
 ![The table of games in the desktop app's window: the filter fields above, three games of the 1850s with their players, result, date, event, ECO code and opening](../screenshots/gui-chess-games.png)
 
-<!-- screenshot: gui-chess-games.png: the table of games in the desktop app's games window in blocks: the buttons Opening or ECO, Years, Rating at least, Clear filters and Build position index above, the result choice, three games of the 1850s with players, result, date, event, ECO code and opening, the state line under it -->
-
 **Opening a game.** **Enter** on its row (desktop app: a double-click too). The game is read
 in the background: the line under the view says *Loading…* until its board shows, which can
 take a moment for a game far into a packed file or an archive. In the window (**Alt+K**) the
@@ -199,8 +193,6 @@ line under the view says *Game 12 of 345*.
 
 ![The Opera Game at 15.Bxd7+ in the desktop app: the bishop's move tinted on the board, the move marked in the list, the variation 15…Qxd7 in brackets after 15…Nxd7](../screenshots/gui-chess.png)
 
-<!-- screenshot: gui-chess.png: the Opera Game at 15.Bxd7+ in the desktop app's games window in blocks: the bishop's move marked on the board, the heading, the moves with 15.Bxd7+ marked, the move tree with the variation 15…Qxd7 in brackets, the buttons -->
-
 The move tree writes the moves as in a book: move numbers, each variation in brackets after the
 move it replaces, comments, and annotation glyphs: `!`, `?`, `!!`, `??`, `!?`, `?!` on the move,
 and `±`, `⩲`, `=`, `∞`, `+−` and the rest of the standard NAGs after it. A game's analysis adds
@@ -224,8 +216,6 @@ is, on the bar beside the board).
 
 ![The Opera Game at 7.Qb3 read from an annotated ChessBase database in the desktop app: a green arrow from b3 to f7, f7 and b7 tinted red, the comment with the engine's evaluation beside the moves, and that evaluation on the bar beside the board and as +1.50 under it, with no engine running](../screenshots/gui-chess-cbh-notes.png)
 
-<!-- screenshot: gui-chess-cbh-notes.png: the Opera Game at 7.Qb3 from an annotated ChessBase database in the desktop app's games window in blocks: a green arrow with its head from b3 to f7, f7 and b7 tinted red, the comment with the evaluation, the evaluation bar and White to move · +1.50 in the heading, no engine running -->
-
 ### Keys on a game
 
 The view's parts take the keys of [Previews in blocks](blocks.md#keys): **Tab** and
@@ -247,7 +237,7 @@ The buttons, each also in the action menu (**Shift+F10**), the command list (**F
 |---|---|---|
 | *Games* | **Esc** | Closes what is open over the game first: the moves a typed move starts, the games found, an engine line or your xiangqi line, the tree or the book; then back to the table of games (a file of more than one game) |
 | *Previous game*, *Next game* | **PgUp**, **PgDn** (while the board or the buttons have the focus) | The previous / next game of the table |
-| *Flip* | **f** | Turns the board round |
+| *Flip* | **f** | Turns the board round, for the next game too (Page Down) until pressed again |
 | *Notation* | **n** | Figurines or letters ([Notation and the board](#notation-and-the-board)) |
 | *Play a move* | **m** | Asks for a move and plays it; a beginning of several moves lists them to pick from ([Playing a move](chess-play.md#playing-a-move)) |
 | *Find this position* | **p** | The games that reach the position ([Finding games](#finding-games)) |
@@ -320,13 +310,9 @@ it says how big it is. Play a move to see the book's moves after it:
 | Flip, notation | *Flip* (**f**), *Notation* (**n**) |
 | Close | **Esc** |
 
-![The desktop app in the Cyber theme: openings.bin under the cursor in Documents/Chess, and in the preview pane the start position on the board, White to move, and under it Polyglot opening book · 12 entries with the moves e4 45.0 % 45, d4 35.0 % 35, ♘f3 12.0 % 12 and c4 8.0 % 8; the status bar starts Enter: Open opening book](../screenshots/gui-chess-book.png)
-
-<!-- screenshot: gui-chess-book.png: the desktop app in the Cyber theme with openings.bin under the cursor and its preview in blocks: the start position on the board, the heading White to move, openings.bin · Polyglot opening book · 12 entries and the table of the moves e4, d4, ♘f3 and c4 with their shares; the status bar starts Enter: Open opening book -->
+![The desktop app in the Nord theme: openings.bin under the cursor in Documents/Chess, and in the preview pane the start position on the board, White to move, and under it Polyglot opening book · 12 entries with the moves e4 45.0 % 45, d4 35.0 % 35, ♘f3 12.0 % 12 and c4 8.0 % 8; the status bar starts Enter: Open opening book](../screenshots/gui-chess-book.png)
 
 ![The terminal app with a Polyglot book open (F3 on openings.bin) after 1.e4: the board with its pieces drawn from block characters, Polyglot opening book · 12 entries, the book's four replies c5, e5, e6 and c6 with their shares and weights, c5 chosen, and the key line](../screenshots/tui-chess-book.png)
-
-<!-- screenshot: tui-chess-book.png: the terminal app (Classic blue) with openings.bin open full screen in blocks after 1.e4: the board with figurines, openings.bin · Polyglot opening book · 12 entries, the table of the replies c5, e5, e6 and c6 with their shares, c5 under the cursor, the buttons and the key line -->
 
 A `.bin` file is taken for a book when its length is a whole number of 16-byte entries, its
 first and last 64 entries are in key order and their moves are moves (it reads a few KB); any other `.bin` file
@@ -370,10 +356,6 @@ two files beside it are read with it, inside an archive too (they are copied out
 ![The first game of club.si4 on the desktop app's board at 3…Bg4, the comment after it in italics and the variation 15…Qxd7 in brackets, the buttons under the board](../screenshots/gui-chess-scid-game.png)
 
 ![The terminal app's table of the same SCID database: three games, Morphy's first and lit, the filter keys on the line below](../screenshots/tui-chess-scid.png)
-
-<!-- screenshot: gui-chess-scid.png: club.si4 open in the desktop app's games window in blocks: the filter buttons and the result choice above, the table of its three games with Morphy, Paul – Duke Karl / Count Isouard first -->
-<!-- screenshot: gui-chess-scid-game.png: the first game of club.si4 in the desktop app's games window in blocks at 3…Bg4: the comment after it, the move tree with the variation 15…Qxd7 in brackets, the buttons -->
-<!-- screenshot: tui-chess-scid.png: the terminal app (Classic blue) with club.si4 open full screen in blocks: the filter buttons with their keys, the table of three games with Morphy's first under the cursor, the state line -->
 
 The table fills from the index as it streams by, and a game's moves are read from the `.sg4`
 (`.sg5`) file only when you open it, so a base of millions of games opens as quickly as a PGN file of
@@ -426,9 +408,7 @@ positions: their text and vectors stay, and no other file is read. The pass goes
 to when the app was closed, and a file on a disk that is not plugged in is made again once the
 disk is back, by itself.
 
-![The Opera Game at 2…d6 in the desktop app with Find this position pressed: Games that reach this position: 1, and below it classics.pgn · game 1 with Morphy, Paul – Duke Karl / Count Isouard 1-0 1858.11.02; Find this position beside Engine under the board](../screenshots/gui-chess-position.png)
-
-<!-- screenshot: gui-chess-position.png: the Opera Game at 2…d6 in the desktop app's games window in blocks after Find this position: Games that reach this position: 1, and the list with classics.pgn · game 1 and Morphy, Paul – Duke Karl / Count Isouard 1-0 1858.11.02; Find this position among the buttons -->
+![The Opera Game at 2…d6 in the desktop app with Find this position pressed: Games that reach this position: 4, and below it the four files that hold the game, Classics.cbh, Opera.cbh, classics.pgn and club.si4, each at game 1; Find this position beside Engine under the board](../screenshots/gui-chess-position.png)
 
 A store made before this release reads every PGN file again once, for the positions: only
 `.pgn`, `.pgn.gz` and `.pgn.zst` files, nothing else. SCID databases are found and their
@@ -475,9 +455,6 @@ own.
 ![Morphy's Opera Game read from a ChessBase database, Classics.cbh, in the desktop app's chess window: the board at 15…Nxd7, the moves beside it with the variation 15…Qxd7 in brackets, Game 1 of 3](../screenshots/gui-chess-cbh.png)
 
 ![The terminal app's table of games of Classics.cbh: three games of the 1850s with players, result, date, event, ECO, opening and moves, the key line below](../screenshots/tui-chess-cbh.png)
-
-<!-- screenshot: gui-chess-cbh.png: the Opera Game from Classics.cbh in the desktop app's games window in blocks at 15…Nxd7: the board, the heading, the moves, the move tree with the variation 15…Qxd7 in brackets, Game 1 of 3 on the line under it -->
-<!-- screenshot: tui-chess-cbh.png: the terminal app (Classic blue) with Classics.cbh open full screen in blocks: the filter buttons, the table of three games of the 1850s with players, result, date, event, ECO, opening and moves, the state line -->
 
 - **The table** comes from the `.cbh` file alone, a record of 46 bytes a game, so a database of
   millions of games fills it as quickly as a PGN file: the players as *Last, First*, their

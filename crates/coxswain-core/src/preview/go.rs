@@ -554,7 +554,8 @@ impl Preview for Go {
             let (n, step) = s.split_once(' ')?;
             Some((n.parse::<usize>().ok()?, step.parse::<u32>().ok()?))
         });
-        g.waiting = Some(match (at, state.and_then(|s| s.strip_prefix("hit:"))) {
+        // Nothing to wait for without a file (a locked archive's): the view is not busy.
+        g.waiting = g.file.is_some().then(|| match (at, state.and_then(|s| s.strip_prefix("hit:"))) {
             (Some((n, step)), _) => Waiting::At(n, step),
             (None, Some(snippet)) => {
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -659,7 +660,10 @@ impl Preview for Go {
                 Next::View
             }
             Event::Tick => {
-                let opened = self.settle()?;
+                // A wait that ended with nothing (a hit's game not found) takes "Looking…" and
+                // Stop away: a new view.
+                let waited = self.waiting.is_some();
+                let opened = self.settle()? || waited != self.waiting.is_some();
                 let c = self.count();
                 let now = (c.get(), matches!(c, Count::Exact(_)));
                 if now == self.listed && !opened {

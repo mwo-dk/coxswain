@@ -14,11 +14,7 @@ an annotated PGN file when you ask. Both apps have it, in the same view
 
 ![The Opera Game in the desktop app at 15…Nxd7: Engine on, Stockfish 17.1 at depth 20 above the moves with 1–3 step through a line and its three lines numbered 1 to 3; line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, which is marked and shown on the board, with Line 1, move 2 of 3 under the lines and the buttons Play this line and Back to the game](../screenshots/gui-chess-play.png)
 
-<!-- screenshot: gui-chess-play.png: the Opera Game in the desktop app's games window in blocks at 15…Nxd7, Engine on: the table headed Stockfish 17.1 · depth 20 with its three lines, line 1 (Qb8+ Nxb8 Rd8#) stepped through to Nxb8 on the board, the line under the view Line 1, move 2 of 3, the buttons Line 1 to Line 3, Play this line and Back to the game -->
-
 ![The terminal app in the Opera Game at 15…Nxd7, its pieces drawn in block characters; above the moves Stockfish 17.1 at depth 20 with 1–3 step through a line, its three lines numbered 1 to 3, line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, marked and shown on the board, and Line 1, move 2 of 3 under the lines with the keys](../screenshots/tui-chess-play.png)
-
-<!-- screenshot: tui-chess-play.png: the terminal app (Classic blue) with the Opera Game full screen in blocks at 15…Nxd7, Engine on: the engine's table with Stockfish 17.1 · depth 20 and three lines, line 1 stepped through to Nxb8 on the board, Line 1, move 2 of 3 on the line under the view, the buttons [1] Line 1 to [3] Line 3, Play this line and Back to the game -->
 
 - [Playing a move](#playing-a-move)
 - [Your line](#your-line)
@@ -136,7 +132,7 @@ Stockfish here:
 **Without an installed engine.** When no Stockfish is installed and podman or docker is,
 Coxswain runs Stockfish from its own container image, `ghcr.io/mwo-dk/coxswain-stockfish`
 (about 70 MB): pull it once in the desktop app's *Settings → Previews → Preview tools*, the *Chess engine (Stockfish)* row (the
-terminal app uses it once pulled, or after `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest`).
+terminal app uses it once pulled, or after `podman pull ghcr.io/mwo-dk/coxswain-stockfish:latest@sha256:2d042e01f4a3751b1495843fc61f121e42ef446b29fc0d776200774ea5a5acc4`).
 It then runs without network, with a read-only root, no capabilities, bounded memory and no
 folder of yours ([What a container may do](containers.md#what-a-container-may-do)). Until it is
 pulled, the line under the view says so. *Settings → Previews → Preview
@@ -280,8 +276,6 @@ while a line is shown, and from the game to the table.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/gui-chess-engine-line.png"><img src="../screenshots/gui-chess-engine-line.gif" alt="The Opera Game in the desktop app at 15...Nxd7 with Stockfish's three lines: 1 shows the first line's first move on the board, the right arrow steps on to the mate, Esc goes back to the game; then 2 shows the second line and the right arrow steps through three of its moves, the line's moves lit as they are shown, and Esc goes back"></picture>
 
-<!-- screenshot: gui-chess-engine-line.gif: the Opera Game in the desktop app's games window in blocks at 15…Nxd7 with Stockfish's three lines: 1 shows line 1's first move on the board, the right arrow on the moves steps on to the mate, Back to the game; then 2 and three steps of line 2, the line under the view saying Line 2, move 3 of 8; and its first frame as gui-chess-engine-line.png -->
-
 What you see: the board shows the line's position with its last move marked, and the line's
 evaluation stands in the heading and on the bar. The line under the view says where you are:
 *Line 2, move 3 of 8*, with what steps it and what plays it. The game's moves stay where they
@@ -352,11 +346,7 @@ variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations 
 
 ![The Opera Game analysed in the desktop app, at 15.Bxd7+: the evaluation bar beside the board almost all white, +8.72 under the board, the graph of the game below with the line at this move and ticks under the eight marked moves, the marks ?!, ? and ?? after the moves, Analyse game and Save as annotated PGN under the board, Stockfish 17.1: the game analysed, 8 moves marked](../screenshots/gui-chess-review.png)
 
-<!-- screenshot: gui-chess-review.png: the Opera Game analysed in the desktop app's games window in blocks at 15.Bxd7+: the evaluation bar almost all white, White to move · +8.72 in the heading, the graph with the line at this move, the table of analysed moves with their marks, ?!, ? and ?? in the move tree, Analyse game and Save as annotated PGN among the buttons, Stockfish 17.1: the game analysed, 8 moves marked on the line under it -->
-
 ![The same in the terminal app, its pieces in block characters: +8.89 and the bar under the board, the row of bars for the game below it with this move highlighted, the marks after the moves, Stockfish 17.1: the game analysed, 9 moves marked above them](../screenshots/tui-chess-review.png)
-
-<!-- screenshot: tui-chess-review.png: the same in the terminal app (Classic blue) full screen in blocks: the bar and the graph in half blocks, the heading with the evaluation, the table of analysed moves, the marks in the move tree, Stockfish 17.1: the game analysed, 9 moves marked on the line under it -->
 
 ## Positions remembered
 

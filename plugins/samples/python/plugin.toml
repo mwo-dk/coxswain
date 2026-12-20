@@ -1,0 +1,20 @@
+# The Python sample's manifest: build.sh puts it beside python-sample.wasm in
+# target/python-sample/, a package `coxswain --plugin install` and `--plugin test` take.
+[plugin]
+id = "python-sample"
+name = "CSV and TSV preview (Python sample)"
+publisher = "Coxswain"
+version = "0.2.0"
+contract = "0.2"
+kind = "wasm"
+entry = "python-sample.wasm"
+
+[[reads]]
+id = "csv"
+name = "Comma-separated values"
+extensions = ["csv"]
+
+[[reads]]
+id = "tsv"
+name = "Tab-separated values"
+extensions = ["tsv"]

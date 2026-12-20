@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, serial, lineLink } from "./blocks.js";
 
 test("only the chunks around the screen are fetched, once", () => {
   assert.deepEqual(chunksFor(0, 30, 1_000_000, new Map()), [[0, CHUNK]]);
@@ -238,4 +238,34 @@ test("a new file from a file inside an archive is saved where the user chose", a
   assert.deepEqual(placeFor(rw, "folder", "~/games"), { folder: "~/games" });
   assert.equal(placeFor(rw, "inside", ""), "inside");
   assert.equal(placeFor(ro, "inside", ""), "beside", "never inside an archive that cannot be written");
+});
+
+test("a redraw wakes an idle session only after the user did something", () => {
+  assert.equal(wakes(true, "stopped", false), false, "a view redrawing by itself stays asleep");
+  assert.equal(wakes(true, "stopped", true), true);
+  assert.equal(wakes(false, "stopped", true), false, "the user's own fetch needs no waking");
+  assert.equal(wakes(true, "stale", true), false);
+});
+
+test("a session's events are answered in the order they were sent (#1454)", async () => {
+  const inOrder = serial();
+  const seen = [];
+  const wait = (ms, v) => new Promise((ok) => setTimeout(() => (seen.push(`ran ${v}`), ok(v)), ms));
+  // The first is slow: the second still starts only after it, and each answer is its own.
+  const a = inOrder(() => wait(30, "a"));
+  const b = inOrder(() => wait(0, "b"));
+  const failed = inOrder(() => Promise.reject(new Error("no")));
+  const c = inOrder(() => wait(0, "c"));
+  assert.equal(await a, "a");
+  assert.equal(await b, "b");
+  await assert.rejects(failed);
+  assert.equal(await c, "c", "a failed event does not stop the next");
+  assert.deepEqual(seen, ["ran a", "ran b", "ran c"]);
+});
+
+test("Enter on a text line follows its first link, as in the terminal app (#1463)", () => {
+  assert.equal(lineLink([{ t: "see " }, { t: "here", l: "https://example.org" }, { t: "x", l: "b.md" }]), "https://example.org");
+  assert.equal(lineLink([{ t: "no link" }]), undefined);
+  assert.equal(lineLink({ html: "<b>x</b>" }), undefined);
+  assert.equal(lineLink(undefined), undefined);
 });
