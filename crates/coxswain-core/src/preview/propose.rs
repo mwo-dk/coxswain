@@ -13,7 +13,8 @@
 //! 3. [`Staged::save`]: file 0 must be exactly as seen, then the file as it was is kept aside
 //!    for Undo and the new one replaces it atomically through its held folder
 //!    (`pinned::Place::rewrite_from`: a passing name beside it with its group and mode, synced,
-//!    renamed over it); a new file is written under a passing name and given its name only when
+//!    renamed over it, while it is still not written since: looked at once more right before);
+//!    a new file is written under a passing name and given its name only when
 //!    whole, never over anything there (`fs::put`), a free name taken when it is taken. Either way
 //!    a [`Record`] for Undo comes back.
 //! 4. [`Staged::discard`]: the copy kept aside goes.

@@ -107,6 +107,12 @@ to write: **Alt+R** says *Find and replace works on folders on a disk, not here.
   file made read-only since the preview. When its entry last changed (its ctime) does not count:
   FreeBSD's UFS moves it by itself, up to seconds after a file is saved, which would leave a
   quick second replace undone.
+- **A write by another program meanwhile is kept.** The file is looked at once more right before
+  the new one takes its place, at the replace and at its undo: with another size, time of last
+  write or permissions, and other content, it is left as it is. On Windows a file another program
+  has open to write is left too, with Windows' own words for it. A write in the very moment
+  between that look and the rename is not caught, on any system, nor one that puts the old time back
+  ([the whole list](../previews/proposed-edits.md#what-if-another-program-writes-the-file-while-save-is-at-work)).
   Folders on another disk or mount are not gone into: *On another disk or mount: not gone into.*
 - Each file is written whole or not at all; the files are done one after the other.
 
