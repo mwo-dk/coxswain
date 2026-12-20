@@ -918,8 +918,9 @@ pub struct Undone {
 
 /// The last operations, the newest last; for the app run only.
 ///
-/// What an undo is refused for now stays, and the order is kept for each file: an item waits while
-/// a newer record holds one on the same file, as it can only be undone after that. The records
+/// What a replace or a preview's change is refused for now stays, with its copy, and the order is
+/// kept for each file: an item waits while a newer one of these holds its file, as it can only be
+/// undone after that. Any other record refused is given up, and holds nothing back. The records
 /// never move; `turn` picks the one the next undo takes.
 #[derive(Default, Debug)]
 pub struct History {
@@ -928,11 +929,10 @@ pub struct History {
     pub pushed: u64,
 }
 
-/// The files of the newer records, for `History::turn`.
+/// The files the newer records hold, for `History::turn`.
 #[derive(Default)]
 struct Files<'a> {
-    paths: HashSet<&'a Path>,
-    /// The folders above them too.
+    /// Their paths and the folders above them.
     above: HashSet<&'a Path>,
     /// Where they are by the folder's own number, so a link to it is the same place.
     places: HashSet<((u64, u128), OsString)>,
@@ -950,16 +950,14 @@ impl<'a> Files<'a> {
         for i in &r.items {
             for p in r.paths(i) {
                 self.above.extend(p.ancestors());
-                self.paths.insert(p);
             }
             self.places.extend(Self::place(i));
         }
     }
 
-    /// `i` is on one of them, a folder above one or something in one.
+    /// `i` is on one of them or a folder above one.
     fn hold(&self, r: &Record, i: &Item) -> bool {
-        r.paths(i).any(|p| self.above.contains(p) || p.ancestors().any(|a| self.paths.contains(a)))
-            || Self::place(i).is_some_and(|p| self.places.contains(&p))
+        r.paths(i).any(|p| self.above.contains(p)) || Self::place(i).is_some_and(|p| self.places.contains(&p))
     }
 }
 
@@ -1021,7 +1019,9 @@ impl History {
                     break;
                 }
             }
-            newer.add(r);
+            if matches!(r.kind, Kind::Replace | Kind::Edit) {
+                newer.add(r);
+            }
         }
         turn.map(|(_, n, waits)| (n, waits))
     }
@@ -1606,8 +1606,6 @@ mod tests {
     /// by someone else or blocked for a while. Beside them the plain way: each operation undone
     /// once, the newest first, what is refused given up. The history undoes at least as much of
     /// each operation, within a bounded number of presses, and what someone else wrote stays.
-    /// But for a delete or a new folder that still waits: for a newer operation on a folder above or
-    /// something in it, itself held by a file that cannot go back.
     #[test]
     fn random_histories_of_all_operations_undo_no_less_than_one_by_one() {
         // Copies and deletes go through the bin: not the one of whoever runs the tests.
@@ -1720,9 +1718,6 @@ mod tests {
                 }
             }
             for (at, plain) in one_by_one {
-                if h.list.iter().any(|r| r.at == at && matches!(r.kind, Kind::Trash | Kind::Mkdir)) {
-                    continue;
-                }
                 assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed}: operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));
             }
             let now = mine(&ours);

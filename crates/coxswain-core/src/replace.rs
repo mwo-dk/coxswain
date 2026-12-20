@@ -741,6 +741,8 @@ pub fn apply(plan: &Plan, picks: &[Pick], stop: &AtomicBool, progress: &Progress
         let file = &plan.files[i];
         let fail = |why: String| format!("{}: {why}", node.path.display());
         let written = (|| {
+            #[cfg(test)]
+            pinned::meanwhile("read");
             let (raw, stat) = read(node)?;
             // The very content the plan showed.
             if hash(&raw) != file.hash {
@@ -932,6 +934,23 @@ pub(crate) mod tests {
         theirs("x");
         assert_eq!(apply_all(&plan).files, 1);
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "y");
+    }
+
+    /// Written between the run's listing and its read, with the same size and date, so only its
+    /// content tells: not the content the plan showed, so it is left.
+    #[test]
+    fn a_write_between_the_listing_and_the_read_is_kept() {
+        let d = crate::fs::Scratch::named("replace-before-read");
+        let a = d.join("a");
+        pinned::written_in_place(&a, "x1");
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        pinned::MEANWHILE.set(Some(("read", Box::new({
+            let a = a.clone();
+            move || pinned::written_in_place(&a, "x2")
+        }))));
+        let done = apply_all(&plan);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "x2");
+        assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
     }
 
     /// An undo refused for a reason that can pass (here the file's other name, its folder away, an
