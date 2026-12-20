@@ -679,7 +679,8 @@ fn shares_add_up_to_a_hundred() {
 #[test]
 fn a_xiangqi_tree_move_is_played_by_the_rules() {
     let g = |moves: &str| format!("[Game \"Chinese Chess\"]\n[Red \"r\"]\n[Black \"b\"]\n[Result \"1-0\"]\n\n{moves} 1-0\n\n");
-    let (_d, p) = Dir::new("xq.pgn", &[g("1. h2e2 h9g7"), g("1. b2e2 b9c7")].concat());
+    // The third game's cannon takes with no screen: read as written, against the rules.
+    let (_d, p) = Dir::new("xq.pgn", &[g("1. h2e2 h9g7"), g("1. b2e2 b9c7"), g("1. h2h7")].concat());
     let mut g = open(&p, None);
     g.event(Event::Pick(TABLE, Target::Row(0))).unwrap();
     settle(&mut g);
@@ -692,15 +693,47 @@ fn a_xiangqi_tree_move_is_played_by_the_rules() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let rows = side_rows(&mut g, side::TREE);
-    assert_eq!(rows.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["b2e2", "h2e2"]);
+    let mut names: Vec<&str> = rows.iter().map(|r| r[0].as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["b2e2", "h2e2", "h2h7"]);
+    let row = |name: &str| rows.iter().position(|r| r[0] == name).unwrap() as u64;
+    let (b2e2, h2e2, h2h7) = (row("b2e2"), row("h2e2"), row("h2h7"));
     let before = with_view(&g, |a| (0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>());
+    let nodes = |g: &Games| g.shown.as_ref().unwrap().game.tree().unwrap().nodes.len();
+    let status = |g: &Games| with_view(g, |a| a.str(&a.head.status).to_string());
+    // A move against the rules, as a file has it: refused and said, the board as it was.
+    let n = nodes(&g);
+    g.event(Event::Pick(side::TREE, Target::Row(h2h7))).unwrap();
+    assert!(status(&g).starts_with("no move fits"), "{}", status(&g));
+    assert_eq!(nodes(&g), n);
+    with_view(&g, |a| assert_eq!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before));
+    // The game's own next move: stepped to, no variation added.
+    g.event(Event::Pick(side::TREE, Target::Row(h2e2))).unwrap();
+    assert_eq!(nodes(&g), n, "the game's own move, not a new one");
+    with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
+    g.event(Event::Step(MOVES, Step::By(-1))).unwrap();
+    let rows = side_rows(&mut g, side::TREE);
+    let b2e2 = rows.iter().position(|r| r[0] == "b2e2").map_or(b2e2, |i| i as u64);
     // Not this game's move: played as your line, the board after it, and the tree of that position.
-    g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
+    g.event(Event::Pick(side::TREE, Target::Row(b2e2))).unwrap();
     with_view(&g, |a| {
         assert_ne!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before);
         assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. })));
     });
     assert_eq!(side_rows(&mut g, side::TREE)[0][0], "b9c7");
+    // Red's and Black's moves numbered in pairs: Red 1, Black 1, then Red 2.
+    let last = |g: &Games| {
+        let s = g.shown.as_ref().unwrap();
+        let v = s.game.view();
+        let n = &s.game.tree().unwrap().nodes[v.line[v.step as usize - 1] as usize];
+        (n.white, n.number)
+    };
+    assert_eq!(last(&g), (true, 1));
+    g.event(Event::Pick(side::TREE, Target::Row(0))).unwrap();
+    assert_eq!(last(&g), (false, 1));
+    assert!(g.play("h0g2"));
+    assert_eq!(last(&g), (true, 2));
+    g.event(Event::Step(MOVES, Step::By(-2))).unwrap();
     // Left goes back to the game's position.
     g.event(Event::Step(MOVES, Step::By(-1))).unwrap();
     with_view(&g, |a| assert_eq!((0..90).map(|i| symbol(a, i % 9, i / 9).0).collect::<Vec<_>>(), before));
@@ -1335,6 +1368,17 @@ fn a_draughts_move_typed_in_pdn_is_played() {
     with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("no move fits")));
     g.event(Event::Press("move", Some("32-28".into()))).unwrap();
     with_view(&g, |a| assert!(matches!(block(a, MOVES).map(|b| &b.block), Some(Block::Timeline { current: 1, .. }))));
+    // The prompt names the notation, with an example.
+    let prompt = |g: &Games| with_view(g, |a| a.buttons.iter().find(|b| a.str(&b.id) == "move").map(|b| a.str(&b.prompt).to_string()).unwrap());
+    assert_eq!(prompt(&g), "Move (PDN: 32-28, 28x19)");
+    // Russian draughts is shown, not played: said so, for a move typed and a click.
+    let (_d, p) = Dir::new("r.pdn", "[GameType \"25\"]\n[White \"A\"]\n[Black \"B\"]\n\n1. 22-18 *\n");
+    let mut g = open(&p, None);
+    g.event(Event::Press("move", Some("22-18".into()))).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("this variant is not played"), "{}", a.str(&a.head.status)));
+    g.said = None;
+    g.event(Event::Pick(BOARD, Target::Cell(1, 5))).unwrap();
+    with_view(&g, |a| assert!(a.str(&a.head.status).starts_with("this variant is not played"), "{}", a.str(&a.head.status)));
 }
 
 /// A shogi piece in hand is picked, and it marks where it can be dropped.

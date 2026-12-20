@@ -10,8 +10,10 @@ that reaches the far row becomes a king. You can also [play your own moves](#pla
 it. Both apps have it.
 
 ![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8 and the moves with a comment, the move 3x12x19 highlighted](../screenshots/gui-draughts.png)
+<!-- screenshot: gui-draughts.png: the desktop app's draughts game as now, with the Play a move (m) button in the button row and the pieces of the side to move that can move marked -->
 
 ![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs and a white king as two discs stacked, square numbers on the empty dark squares, the move 12-16 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, and the key line below](../screenshots/tui-draughts.png)
+<!-- screenshot: tui-draughts.png: the terminal app's draughts game as now, with Play a move (m) among the buttons -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -112,11 +114,11 @@ allow) stops the positions of its line: the moves after it are still listed, and
 
 ## Playing a move
 
-From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played, with the compulsory capture and the rules of the draughts the game is (international, English or Brazilian; others are only shown).
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played, with the compulsory capture and the rules of the draughts the game is (international, English or Brazilian; others are only shown: a click on the board or *Play a move* there says *this variant is not played*).
 
 | | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move | *Play a move* (**m**) asks for it in PDN: `32-28`, a capture `28x19` or in full `28x19x10`; **Enter** plays it. *no move fits* when it is no legal move here, or a capture two paths fit | A click on a piece of the side to move (those that may move are marked): its targets are marked; a click on one plays it |
+| Play a move | *Play a move* (**m**) asks *Move (PDN: 32-28, 28x19)*: a move `32-28`, a capture `28x19` or in full `28x19x10`; **Enter** plays it. *no move fits* when it is no legal move here, or a capture two paths fit | A click on a piece of the side to move (those that may move are marked): its targets are marked; a click on one plays it |
 | A capture has several paths | *Move* asks which: each path as its squares (`30x21x14`); **↑** **↓** and **Enter** | A click on the path |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the question |
 
@@ -124,7 +126,7 @@ In the terminal app the arrows step through the game, so a move is typed with **
 
 ## Which draughts
 
-| Draughts | Board | Who starts | Rules Coxswain plays by |
+| Draughts | Board | Who starts | Rules its moves are read by |
 |---|---|---|---|
 | International (`GameType "20"`, PDN's default) | 10×10, squares 1–50 | White | Men capture forwards and backwards; kings move and capture any distance along a diagonal |
 | English draughts, checkers (`GameType "21"`) | 8×8, squares 1–32 | Black | Men move and capture forwards only; kings one square at a time |

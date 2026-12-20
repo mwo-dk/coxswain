@@ -11,8 +11,10 @@ of the side that took it, a drop comes out of it, a promoted piece turns over. Y
 it.
 
 ![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
+<!-- screenshot: gui-shogi.png: the desktop app's shogi game as now, with the Play a move (m) button in the button row and Sente's droppable pieces in hand marked -->
 
 ![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the pieces in hand above and below, the moves beside it](../screenshots/tui-shogi.png)
+<!-- screenshot: tui-shogi.png: the terminal app's shogi game as now, with Play a move (m) among the buttons -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -104,28 +106,29 @@ The view's parts take the keys of [Previews in blocks](blocks.md#keys), the same
 Each button is in the action menu (**Shift+F10**), the command list (**F9**) and F1's *This
 preview* too. A shogi game has no *Save as new PGN*: its files are not PGN.
 
-## Playing a move
-
-From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: a piece moves as its kind does, a king is not left in check, a pawn is not dropped on a file with another of yours.
-
-| | Both apps | Desktop app, with the mouse |
-|---|---|---|
-| Play a move | *Play a move* (**m**) asks for it in USI: `7g7f`, a drop `B*5e`, a promotion `8h2b+`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the squares it can reach are marked; a click on one plays it |
-| Drop a piece | Type it as above | A click on a piece in hand (the side to move's pieces that can be dropped are marked), then on a marked square |
-| A piece may promote | *Promote to* asks: the promoted piece first, then the piece as it is; **↑** **↓** and **Enter** | A click on the piece |
-| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
-
-In the terminal app the arrows step through the game, so a move is typed with **m**; a click with the mouse works as in the desktop app where the terminal sends mouse clicks. *Clear* (**c**) drops your moves.
-
-A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes, a drop of a piece not in hand) stops the positions of its line, and the heading says *… could not be played*. Moves are not
-checked further.
+A move of the file that cannot be played (no piece of the side to move where it starts, its own
+piece where it goes, a drop of a piece not in hand) stops the positions of its line, and the
+heading says *… could not be played*. The file's moves are not checked further; the moves you
+play are ([Playing a move](#playing-a-move)).
 
 **Handicaps and set positions.** KIF's `手合割` takes the handicap's pieces off Gote's side
 (`香落ち`, `角落ち`, `飛車落ち`, `飛香落ち`, `二枚落ち`, `四枚落ち`, `六枚落ち`, `八枚落ち`,
 `十枚落ち`), and Gote moves first. A KIF board diagram (the `|v香v桂 ・…|` lines with
 `先手の持駒` and `後手の持駒`), or CSA's `P1` … `P9`, `P+`, `P-` and `PI` lines, sets the
 position the game starts from.
+
+## Playing a move
+
+From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: a piece moves as its kind does, a king is not left in check, a pawn is not dropped on a file with another of yours.
+
+| | Both apps | Desktop app, with the mouse |
+|---|---|---|
+| Play a move | *Play a move* (**m**) asks *Move (USI: 7g7f, B\*5e)*: a move `7g7f`, a drop `B*5e`, a promotion `8h2b+`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the squares it can reach are marked; a click on one plays it |
+| Drop a piece | Type it as above | A click on a piece in hand (the side to move's pieces that can be dropped are marked), then on a marked square |
+| A piece may promote | *Promote to* asks: the promoted piece first, then the piece as it is; **↑** **↓** and **Enter** | A click on the piece |
+| Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
+
+In the terminal app the arrows step through the game, so a move is typed with **m**; a click with the mouse works as in the desktop app where the terminal sends mouse clicks. *Clear* (**c**) drops your moves.
 
 ## Variations and comments
 

@@ -105,7 +105,13 @@ struct Texts {
     notation: String,
     move_label: String,
     move_prompt: String,
+    /// The move asked for in shogi's, xiangqi's and draughts' notations, with an example.
+    move_usi: String,
+    move_iccs: String,
+    move_pdn: String,
     move_none: String,
+    /// A draughts variant bragd's rules do not play (`draughts_played`).
+    not_played: String,
     uncut: String,
     find: String,
     contract: String,
@@ -137,7 +143,11 @@ impl Texts {
             notation: t("chess.notation"),
             move_label: t("chess.pick_title"),
             move_prompt: t("chess.pick"),
+            move_usi: t("chess.pick_usi"),
+            move_iccs: t("chess.pick_iccs"),
+            move_pdn: t("chess.pick_pdn"),
             move_none: t("chess.pick_none"),
+            not_played: t("draughts.not_played"),
             uncut: t("chess.index_filtered_clear"),
             find: t("chess.position_btn"),
             contract: t("bridge.col_contract"),
@@ -577,6 +587,19 @@ impl Games {
         Next::View
     }
 
+    /// False for a draughts game of a variant bragd's rules do not play: only international,
+    /// English and Brazilian are (bragd-boards' `Game::draughts`); true for every other game.
+    fn draughts_played(&self) -> bool {
+        let Some(s) = &self.shown else { return true };
+        if s.game.family() != bragd_boards::Family::Draughts {
+            return true;
+        }
+        s.game.tree().is_none_or(|t| {
+            let v = bragd_gamefiles::draughts::variant(t);
+            matches!((v.kind, v.width, v.height), (20, 10, 10) | (21, 8, 8) | (26, 8, 8))
+        })
+    }
+
     /// The index `Pick` takes for the piece in column `c` of the hand shown at the top (or the
     /// bottom): the board's cells, then the first player's hand and the second's.
     fn hand_index(&self, top: bool, c: u32) -> Option<u32> {
@@ -637,7 +660,7 @@ impl Games {
         }
         // The other families take the move whole (USI, ICCS, PDN), with no list to narrow.
         if self.shown.as_ref().is_some_and(|s| s.game.family() != bragd_boards::Family::Chess) {
-            self.said = Some(self.texts.move_none.clone());
+            self.said = Some(if self.draughts_played() { self.texts.move_none.clone() } else { self.texts.not_played.clone() });
             return Next::View;
         }
         let list = self.pick_list(typed);
@@ -1204,8 +1227,16 @@ impl Games {
         if s.game.family() == bragd_boards::Family::Chess {
             button("notation", &self.texts.notation, "n", true, "");
         }
-        if s.game.family() != bragd_boards::Family::Go {
-            button("move", &self.texts.move_label, "m", true, &self.texts.move_prompt);
+        // The prompt names the family's notation, with an example.
+        let prompt = match s.game.family() {
+            bragd_boards::Family::Shogi => Some(&self.texts.move_usi),
+            bragd_boards::Family::Xiangqi => Some(&self.texts.move_iccs),
+            bragd_boards::Family::Draughts => Some(&self.texts.move_pdn),
+            bragd_boards::Family::Chess => Some(&self.texts.move_prompt),
+            bragd_boards::Family::Go => None,
+        };
+        if let Some(prompt) = prompt {
+            button("move", &self.texts.move_label, "m", true, prompt);
         }
         if s.game.family() == bragd_boards::Family::Chess {
             button("find", &self.texts.find, "p", true, "");
@@ -1674,6 +1705,11 @@ impl Games {
             Event::Pick(BOARD, Target::Cell(c, r)) => {
                 let (columns, rows) = self.shown.as_ref().map_or((0, 0), |s| (s.game.view().columns as u32, s.game.view().rows as u32));
                 match r.checked_mul(columns).and_then(|i| i.checked_add(c)) {
+                    // A draughts variant that is not played: said, as nothing can be picked.
+                    Some(_) if c < columns && r < rows && !self.draughts_played() => {
+                        self.said = Some(self.texts.not_played.clone());
+                        Next::View
+                    }
                     Some(i) if c < columns && r < rows => self.board(BoardEvent::Pick(i)),
                     _ => Next::Same,
                 }

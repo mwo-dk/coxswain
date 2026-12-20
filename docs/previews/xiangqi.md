@@ -14,10 +14,13 @@ with no ending at all (`0001-对兵互进右马局`) or as `.che`: they open the
 variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
 ![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation](../screenshots/gui-xiangqi.png)
+<!-- screenshot: gui-xiangqi.png: the desktop app's xiangqi game as now, with the Play a move (m) button in the button row -->
 
 ![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on the theme's wood, the pieces as red and black characters, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it](../screenshots/tui-xiangqi.png)
+<!-- screenshot: tui-xiangqi.png: the terminal app's xiangqi game as now, with Play a move (m) among the buttons -->
 
 ![The terminal app's xiangqi view in Classic blue on a taller window: the same game with each piece a light disc drawn from block characters, its character in red or black on it, the lines running between them, the river the gap where only the edge files cross, the palaces' centres ╳](../screenshots/tui-xiangqi-discs.png)
+<!-- screenshot: tui-xiangqi-discs.png: the terminal app's xiangqi game on a taller window as now, with Play a move (m) among the buttons -->
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -118,21 +121,22 @@ app: a double-click): the game's own next move is stepped to; any other is playe
 move ([Playing a move](#playing-a-move)), and the tree goes on from there
 ([The opening tree](chess-positions.md#the-opening-tree)).
 
+A move of the file that cannot be played (no piece of the side to move where it starts, its own
+piece where it goes) stops the positions of its line: the moves after it are still listed, and the
+heading says *… could not be played*. The file's moves are not checked further: a move the rules
+would not allow is played as written. The moves you play are checked
+([Playing a move](#playing-a-move)).
+
 ## Playing a move
 
 From any position you can play your own moves, as on a [chess board](chess-play.md#playing-a-move): a move you play goes into the game's move tree as a variation, in this view only; the file is never changed. Only legal moves are played: each piece moves as its kind does, the general and the advisers stay in the palace, the elephants do not cross the river, a blocked horse leg or elephant eye stops a move, a cannon needs a screen to capture, and the generals do not face each other.
 
 | | Both apps | Desktop app, with the mouse |
 |---|---|---|
-| Play a move | *Play a move* (**m**) asks for it in ICCS: `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
+| Play a move | *Play a move* (**m**) asks *Move (ICCS: h2e2)*: files `a` to `i` from Red's left, ranks `0` to `9` from Red's side, `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
 | Put a piece down again | – | A click on it again, or on a point it cannot reach |
 
 In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line.
-
-A move that cannot be played (no piece of the side to move where it starts, its own piece where
-it goes) stops the positions of its line: the moves after it are still listed, and the heading says
-*… could not be played*. Moves are
-not checked further: a move the rules would not allow is played as written.
 
 ## Notations
 
