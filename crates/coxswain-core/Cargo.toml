@@ -78,7 +78,7 @@ rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 quick-xml = "0.42.0"
 # A preview's web link parsed and shown as it opens (`preview::weblink`). Pure Rust.
 url = "2"
-mail-parser = { version = "0.11.9", optional = true }
+mail-parser = { version = "1.0.6", optional = true }
 encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
 hayro = { version = "0.10.0", optional = true }
