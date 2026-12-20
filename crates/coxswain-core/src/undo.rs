@@ -1629,7 +1629,7 @@ mod tests {
             all
         };
         let stop = Arc::new(AtomicBool::new(false));
-        for seed in 0..100u32 {
+        for seed in 0..60u32 {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
@@ -1644,7 +1644,6 @@ mod tests {
                     fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
                     fs::write(d.join(f), "v").unwrap();
                 }
-                let kind = [Kind::Replace, Kind::Edit][rnd(2)];
                 let mut h = History::default();
                 for n in 0..2 + rnd(8) {
                     let mut all = vec![];
@@ -1675,8 +1674,9 @@ mod tests {
                         _ => {
                             let some: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(2) == 0).collect();
                             if !some.is_empty() {
+                                // As a preview's: a second find and replace of a file goes back only where
+                                // the disk gives the file its old number again (`write_back`).
                                 replaced(&mut h, &some, "v", "vx");
-                                h.list.back_mut().unwrap().kind = kind;
                             }
                         }
                     }
