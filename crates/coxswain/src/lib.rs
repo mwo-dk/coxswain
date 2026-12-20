@@ -892,10 +892,10 @@ pub struct App {
     pub ask_problem: Option<String>,
     /// The Find tips sent away for good (Delete), read when Find opens.
     pub find_dismissed: Vec<String>,
-    /// Find's *Ask is slow* row (`setup::poor`) and when it was worked out: again a second
-    /// later while Find is open (the machine probe ends in the background), and at once after
+    /// Find's rows on a slow model and its tips (`setup::poor`), and when they were worked out:
+    /// again a second later while Find is open (the machine probe ends in the background), and at once after
     /// a change to the settings.
-    slow: (Option<Instant>, Option<coxswain_core::setup::Poor>),
+    slow: (Option<Instant>, Vec<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
     /// The notice `tell` put on the status line, until it is drawn (`draw`): its id.
@@ -1294,7 +1294,7 @@ impl App {
             ask_check_rx: None,
             ask_problem: None,
             find_dismissed: vec![],
-            slow: (None, None),
+            slow: (None, vec![]),
             told: Instant::now(),
             notice: None,
             measuring: Default::default(),
@@ -4838,7 +4838,7 @@ impl App {
         }
         // The desktop app shares the state file: it is written only when something changed.
         let (shown, _) = coxswain_core::state::AppState::edit_if(|st| {
-            let mut changed = coxswain_core::notices::started(st);
+            let mut changed = coxswain_core::notices::started(st) | coxswain_core::notices::name_old_tip(st);
             // The repositories looked into, as the desktop app keeps them (the history notice).
             for g in self.panels.iter().filter_map(|p| p.git.as_ref()) {
                 if !st.recent_repos.contains(&g.root) {
@@ -4872,7 +4872,7 @@ impl App {
 
     /// Find's rows for what it shows now.
     pub fn find_rows(&self, query: &str, chip: Kind, found: &Found) -> Vec<Row> {
-        find::rows(query, chip, found, self.ask_state(), self.slow.1.as_ref(), |id| self.find_dismissed.iter().any(|d| d == id))
+        find::rows(query, chip, found, self.ask_state(), &self.slow.1, |id| self.find_dismissed.iter().any(|d| d == id))
     }
 
     /// Where a hit of Find or a source of Ask opens (`find::place`): `None` while its disk is
@@ -4930,9 +4930,13 @@ impl App {
         }
     }
 
-    /// The better model of a poor choice (`setup::poor`), saved; without one, Settings opens
-    /// at the option, where its line says what to do.
+    /// The better model of a poor choice (`setup::poor`), saved; a tip's install line, copied;
+    /// without either, Settings opens at the option, where its line says what to do.
     fn take_better(&mut self, poor: &coxswain_core::setup::Poor) {
+        if let Some(line) = &poor.copy {
+            crate::guide::copy(line);
+            return self.status = Some(t!("guide.copied", "command" => line));
+        }
         if poor.button.is_none() {
             let at = if poor.ask { "ask_model" } else { "meaning_engine" };
             return self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at))));
@@ -5258,11 +5262,17 @@ impl App {
                     },
                     (KeyCode::Delete, _) => {
                         if let Some(id) = rows.get(cursor).and_then(|r| match r {
-                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id(),
+                            Row::Ask { off: Some(off) } | Row::Off { off, .. } => off.dismiss_id().map(String::from),
+                            Row::Slow { poor } => poor.id.clone(),
                             _ => None,
                         }) {
-                            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, id));
-                            self.find_dismissed.push(id.to_string());
+                            match coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id)).1 {
+                                Ok(()) => {
+                                    self.slow.1.retain(|p| p.id.as_ref() != Some(&id));
+                                    self.find_dismissed.push(id);
+                                }
+                                Err(e) => self.status = Some(e.to_string()),
+                            }
                         }
                     }
                     _ if matches!(action, Some(Action::View | Action::Edit | Action::EditHere)) => {
@@ -5889,8 +5899,7 @@ impl App {
             self.sync_done(done);
         }
         if matches!(self.dialog, Some(Dialog::Search { .. })) && self.slow.0.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
-            let poor = coxswain_core::setup::poor(&self.cfg.search, false).into_iter().find(|p| p.ask);
-            self.slow = (Some(Instant::now()), poor);
+            self.slow = (Some(Instant::now()), coxswain_core::setup::poor(&self.cfg.search, false));
         }
         self.follow_hint();
         self.follow_enter();

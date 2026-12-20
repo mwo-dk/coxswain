@@ -744,8 +744,9 @@ pub struct Line {
     pub step: Option<Step>,
     /// A second step beside it: "Let the rest go" while transcribing or paused.
     pub also: Option<Step>,
-    /// The model chosen is a poor choice here: what to say, and the better one.
-    pub poor: Option<crate::setup::Poor>,
+    /// The model chosen is a poor choice here: what to say, and the better one; and the tips
+    /// about it, the silenced ones too (*Show again*).
+    pub poor: Vec<crate::setup::Poor>,
     /// Work under way: files done of all, for a progress bar.
     pub bar: Option<(usize, usize)>,
     /// The runtime's own error, which *Details* shows.
@@ -1023,7 +1024,7 @@ pub fn status(
         bad: false,
         step: None,
         also: None,
-        poor: None,
+        poor: vec![],
         bar: None,
         details: None,
     };
@@ -1128,12 +1129,12 @@ pub fn status(
                 None => t!("settings.status.server", "model" => s.ask_model, "host" => host(&url)),
             };
             ask.step = Some(Step::TryIt);
-            ask.poor = poor.iter().find(|p| p.ask).cloned();
         }
     }
-    if s.meaning && st.meaning_error.is_none() {
-        meaning.poor = poor.iter().find(|p| !p.ask).cloned();
-    }
+    // A tip is listed whatever the part's state: what was silenced can always be shown again.
+    let runs = [s.meaning && st.meaning_error.is_none(), crate::find::ask_ready(s).is_ok()];
+    meaning.poor = poor.iter().filter(|p| !p.ask && (runs[0] || p.id.is_some())).cloned().collect();
+    ask.poor = poor.iter().filter(|p| p.ask && (runs[1] || p.id.is_some())).cloned().collect();
     let mut lines = vec![names, text, meaning, ask];
     if s.tika && s.text {
         let image = crate::images::short(&images["tika"]).to_string();

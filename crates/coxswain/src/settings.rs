@@ -124,7 +124,7 @@ impl Row {
             Row::EditKeys => "keys".into(),
             Row::Translate => "translate".into(),
             Row::Tool(name, ..) => format!("tool:{name}"),
-            Row::Poor(p) => format!("poor:{}", p.ask),
+            Row::Poor(p) => format!("poor:{}", p.text),
             Row::Model(e) => format!("model:{}", e.id),
             Row::DeleteUnused(_) => "unused".into(),
             Row::Disk(i) => format!("disk:{}", i.id),
@@ -502,6 +502,21 @@ fn cut(text: &str, more: &str, w: u16, h: u16, dim: Style) -> Paragraph<'static>
     make(lo)
 }
 
+/// What there is to say of the models chosen (`setup::poor`); a test says it itself.
+fn poor(cfg: &coxswain_core::config::SearchConfig) -> Vec<coxswain_core::setup::Poor> {
+    #[cfg(test)]
+    if let Some(p) = tests::POOR.with_borrow(Clone::clone) {
+        return p;
+    }
+    coxswain_core::setup::poor(cfg, false)
+}
+
+/// What a status line says of its model, and offers with Enter. A tip with no model to take is
+/// said in its group alone: here it would stand in the place of *Try it*'s answer.
+fn offered(l: &cs::Line) -> Option<&coxswain_core::setup::Poor> {
+    l.poor.iter().find(|p| !p.silenced && (p.button.is_some() || !p.tip))
+}
+
 /// The rows of the area shown.
 pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
     let cfg = &app.cfg;
@@ -524,7 +539,7 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
             v.extend(s.news.iter().cloned().map(Row::News));
         }
         Area::Search => {
-            let poor = coxswain_core::setup::poor(&cfg.search, false);
+            let poor = poor(&cfg.search);
             v.extend(cs::status(&cfg.search, &app.index.status(), app.index.shared(), &poor, &cfg.preview.images).into_iter().map(Row::Status));
             v.push(Row::Head(t!("settings.level"), "level"));
             v.extend(Level::ALL.into_iter().map(Row::Level));
@@ -954,6 +969,13 @@ impl App {
                     Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
                     Some(Row::Status(l)) if l.also == Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                     Some(Row::Status(l)) if l.also == Some(Step::Details) => s.said = l.details.as_ref().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true)),
+                    // A tip: silenced, or shown again.
+                    Some(Row::Poor(coxswain_core::setup::Poor { id: Some(id), silenced, .. })) => {
+                        let edit = if *silenced { coxswain_core::notices::unsilence } else { coxswain_core::notices::dismiss };
+                        let (_, saved) = coxswain_core::state::AppState::edit(|st| edit(st, id));
+                        s.said = saved.err().map(|e| (e.to_string(), true));
+                        self.slow.0 = None;
+                    }
                     Some(Row::Server(server)) => {
                         let (servers, saved) = coxswain_core::state::AppState::edit(|st| {
                             st.history_servers.retain(|x| x != server);
@@ -1326,7 +1348,7 @@ impl App {
                 s.said = Some((t!("guide.copied", "command" => line), false));
             }
             // A poor choice on its line: Enter takes the better one.
-            Some(Row::Status(line)) if line.poor.as_ref().is_some_and(|p| p.button.is_some()) => return self.settings_change(s, line.poor.clone().map(|p| p.changes).unwrap_or_default()),
+            Some(Row::Status(line)) if offered(line).is_some_and(|p| p.button.is_some()) => return self.settings_change(s, offered(line).map(|p| p.changes.clone()).unwrap_or_default()),
             Some(Row::Status(line)) => match line.step {
                 Some(Step::TurnOn) => return self.settings_level(s, Level::Text),
                 Some(Step::Start) => self.index.restart(),
@@ -1364,7 +1386,13 @@ impl App {
             }
             Some(Row::Go(area, _)) => s.go(self, area.id()),
             Some(Row::Poor(p)) if p.button.is_some() => return self.settings_change(s, p.changes.clone()),
-            Some(Row::Poor(_)) => self.setup_guide(),
+            Some(Row::Poor(p)) => match &p.copy {
+                Some(line) => {
+                    crate::guide::copy(line);
+                    s.said = Some((t!("guide.copied", "command" => line), false));
+                }
+                None => self.setup_guide(),
+            },
             // Its folder in the active panel; Settings closes.
             Some(Row::Model(e)) => {
                 let dir = e.folder.clone();
@@ -1745,7 +1773,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                     text.push(Span::styled(format!(" {}", t!("settings.level.custom")), red));
                 }
             }
-            Some(Row::Status(l)) if l.poor.is_some() => text.push(Span::styled(l.poor.as_ref().map(|p| p.text.clone()).unwrap_or_default(), red)),
+            Some(Row::Status(l)) if offered(l).is_some() => text.extend(offered(l).map(|p| Span::styled(p.text.clone(), if p.tip { base } else { red }))),
             Some(Row::Status(l)) => {
                 let note = match (l.part, &s.trial) {
                     (cs::Part::Ask, Some((said, bad))) => Some((said.clone(), *bad)),
@@ -1969,8 +1997,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     lines.push(Line::from(Span::styled(fit(text, w), head)));
                 }
                 Row::Status(l) => {
-                    let step = match l.poor.as_ref().and_then(|p| p.button.clone()) {
-                        Some(b) => format!(" ! [{b}]"),
+                    let step = match offered(l).and_then(|p| Some((p.tip, p.button.clone()?))) {
+                        Some((tip, b)) => format!(" {} [{b}]", if tip { "·" } else { "!" }),
                         None => l.step.into_iter().chain(l.also).map(|x| format!(" [{}]", x.label())).collect(),
                     };
                     let label = format!(" {}", fit(&l.label, 9));
@@ -2002,7 +2030,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Row::Go(area, value) => lines.push(Line::from(vec![Span::styled(fit(&format!(" {}", area.label()), aw.max(14)), if here { selected } else { head }), Span::styled(fit(value, w.saturating_sub(aw.max(14))), st)])),
                 Row::Notice(n) => lines.push(Line::from(Span::styled(fit(&format!(" • {}", n.text), w), st))),
                 Row::Poor(p) => {
-                    let button = p.button.as_ref().map(|b| format!(" [{b}]")).unwrap_or_else(|| format!(" [{}]", t!("setup.open")));
+                    let step = p.button.clone().unwrap_or_else(|| t!(if p.copy.is_some() { "common.copy" } else { "setup.open" }));
+                    let button = if p.silenced { format!(" ({}) [{step}]", t!("tip.silenced")) } else { format!(" [{step}]") };
                     // A tip (a Mac's GPU) is said plain; a poor choice in red.
                     let (mark, colour) = if p.tip { ("·", st) } else { ("!", if here { st } else { red }) };
                     lines.push(Line::from(vec![Span::styled(fit(&format!(" {mark} {}", p.text), w.saturating_sub(button.width())), colour), Span::styled(button, st)]));
@@ -2212,6 +2241,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if !i.clear) => (t!("disk.keys_tui_show"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(i)) if i.kind == coxswain_core::disk::Kind::Yours || i.id.starts_with("positions:")) => (t!("disk.keys_tui_remove"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Disk(_))) => (t!("disk.keys_tui"), dim),
+        (None, _) if matches!(rows.get(s.cursor), Some(Row::Poor(p)) if p.id.is_some()) => {
+            let silenced = matches!(rows.get(s.cursor), Some(Row::Poor(p)) if p.silenced);
+            (t!(if silenced { "tip.show_again_tui" } else { "find.dismiss" }), dim)
+        }
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Server(_))) => (t!("settings.history_server_keys_tui"), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::PreviewTool(r)) if !r.container) => (t!("ptools.keys_tui_no_image"), dim),
         (None, _) if !pulling_here.is_empty() => (t!("ptools.keys_tui_pulling", "image" => pulling_here.iter().map(|i| coxswain_core::images::short(i)).collect::<Vec<_>>().join(", ")), dim),
@@ -2270,6 +2303,45 @@ mod tests {
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
         let buf = term.backend().buffer();
         (0..buf.area.height).map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect()).collect()
+    }
+
+    thread_local! {
+        /// What `poor` says in this test.
+        pub static POOR: std::cell::RefCell<Option<Vec<coxswain_core::setup::Poor>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Every tip has Delete, one with a *Use* button too: silenced, its row says so, and Delete
+    /// shows it again; Enter still takes the model, or copies the install line.
+    #[test]
+    fn a_tip_is_silenced_and_shown_again_with_delete() {
+        use coxswain_core::{setup::Poor, state::AppState};
+        let d = crate::test_dir("panels");
+        let mut app = app(&d);
+        let used = Poor { tip: true, text: "Use the larger one".into(), button: Some("Use big".into()), id: Some("tip:meaning-metal:big".into()), ..Default::default() };
+        let installed = Poor { text: "Install a server".into(), button: None, copy: Some("pkg install ollama".into()), id: Some("tip:ollama:A".into()), ..used.clone() };
+        let off = |id: &str| AppState::load().notices_dismissed.iter().any(|x| x == id);
+        for (tip, step) in [(used, "Use big"), (installed, "Copy")] {
+            let id = tip.id.clone().unwrap();
+            POOR.set(Some(vec![tip.clone()]));
+            app.dialog = Some(Dialog::Settings(Box::new(Settings::open(&app, "search"))));
+            let at = |app: &App| rows(app, settings(app)).iter().position(|r| matches!(r, Row::Poor(_))).unwrap();
+            let on = at(&app);
+            if let Some(Dialog::Settings(s)) = &mut app.dialog {
+                s.cursor = on;
+            }
+            let shown = screen(&mut app, 120, 40).join("\n");
+            assert!(shown.contains(&format!("[{step}]")) && shown.contains("Del: not again") && !shown.contains("Silenced"), "{shown}");
+            key(&mut app, KeyCode::Delete);
+            assert!(off(&id), "{id}");
+            POOR.set(Some(vec![Poor { silenced: true, ..tip }]));
+            let shown = screen(&mut app, 120, 40).join("\n");
+            assert!(shown.contains(&format!("(Silenced) [{step}]")) && shown.contains("Del: show again"), "{shown}");
+            key(&mut app, KeyCode::Delete);
+            assert!(!off(&id), "{id}");
+        }
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(settings(&app).said, Some(("Copied: pkg install ollama".into(), false)));
+        POOR.set(None);
     }
 
     fn key(app: &mut App, code: KeyCode) {

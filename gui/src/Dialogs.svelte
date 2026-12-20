@@ -11,6 +11,7 @@
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
   import Answer from "./Answer.svelte";
+  import CopyLine from "./CopyLine.svelte";
   import { linksOf, webLink } from "./blocks.js";
 
   let input = $state();
@@ -211,17 +212,17 @@
     }
     ui.modal = { kind: "setup" };
   }
-  /** Ask's chat model is slow here: the better one is taken (and Find asks again), or Settings
-   *  opens at Ask, whose line says what to do. */
+  /** A model is slow here: the better one is taken (and Find asks again), or Settings opens at
+   *  its line, which says what to do. */
   async function takeBetter(poor) {
-    if (!poor.button) return void (ui.modal = { kind: "settings", section: "ask_model" });
+    if (!poor.button) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
     ui.cfg = await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), ui.cfg));
     askChecked = null;
     runSearch();
   }
   /** Sends a tip away for good. */
   function dismissRow(m, r) {
-    invoke("dismiss_notice", { id: r.dismiss }).then(runSearch, () => {});
+    invoke("dismiss_notice", { id: r.dismiss }).then(runSearch, (e) => (ui.status = String(e)));
   }
   /** Enter on a row: go to a hit, ask, show a group alone, or take a row's step. */
   function enterRow(m, r) {
@@ -1034,7 +1035,9 @@
                   {#if r.dismiss}<button class="x" title={t("find.dismiss")} aria-label={t("find.dismiss")} onclick={() => dismissRow(m, r)}>×</button>{/if}
                 {:else if r.row === "slow"}
                   <span class="offtext" class:cursor={i === m.cursor}>{r.poor.short}</span>
+                  {#if r.poor.copy}<CopyLine line={r.poor.copy} />{/if}
                   <button class="link step" onclick={() => takeBetter(r.poor)}>{r.poor.button ?? t("find.step_settings")}</button>
+                  {#if r.dismiss}<button class="x" title={`${t("tip.silence")} (${t("find.dismiss")})`} aria-label={t("tip.silence")} onclick={() => dismissRow(m, r)}>×</button>{/if}
                 {:else if r.row === "more"}
                   <button class="more" class:cursor={i === m.cursor} onclick={() => enterRow(m, r)}>{t("find.more", { n: num(r.n) })}</button>
                 {:else if r.row === "away"}
@@ -1695,6 +1698,8 @@
   .hits .x {
     background: none;
     border: 0;
+    /* Not a row's full-width button: that squeezed the text beside it to a word a line. */
+    width: auto;
     padding: 0 4px;
     cursor: pointer;
     font: inherit;
