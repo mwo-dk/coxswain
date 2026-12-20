@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { FORMULA_TOKENS, PAGE_TOKENS } from "./formula-limit.js";
+import { FORMULA_LETTERS, FORMULA_TOKENS, PAGE_LETTERS, PAGE_TOKENS } from "./formula-limit.js";
 
 Object.assign(globalThis, { __MODULE_DIAGRAMS__: false, __MODULE_DOCUMENTS__: false, __MODULE_OFFICE__: false });
 registerHooks({
@@ -25,7 +25,7 @@ async function page() {
   return import(import.meta.resolve("./docs-render.js") + q);
 }
 /** The letters x drawn (each once in the MathML), and the formulas left as their source. */
-const xs = (html) => [...html.matchAll(/<mi[^>]*>(x+)<\/mi>/g)].reduce((n, m) => n + m[1].length, 0);
+const xs = (html) => [...html.matchAll(/<(?:mi|mtext)[^>]*>(x+)<\/(?:mi|mtext)>/g)].reduce((n, m) => n + m[1].length, 0);
 const sources = (html) => (html.match(/class="katex-error"/g) ?? []).length;
 const x = (n) => "x".repeat(n);
 const uses = (body, n) => `$\\def\\a{${body}}${"\\a".repeat(n)}$`;
@@ -40,6 +40,7 @@ test("a document's own commands are drawn", async () => {
     "\\let\\f\\frac\\f{x}{x}",
     "\\def\\row#1;{x#1}\\row 2;",
     "\\def\\outer#1{\\def\\inner##1{#1##1}\\inner x}\\outer x",
+    "\\def\\code{\\verb|x|}\\code",
     `\\def\\a{${x(100)}}${"\\a".repeat(50)}`,
   ]) {
     const html = await renderMarkdown(`$${tex}$ and $y^2$`);
@@ -55,13 +56,20 @@ for (const [what, tex] of [
   ["an argument repeated", `$\\newcommand{\\a}[1]{${"#1".repeat(200)}}\\a{${x(200)}}$`],
   ["arguments within arguments", `$\\newcommand{\\a}[1]{${"#1".repeat(40)}}\\a{\\a{${x(30)}}}$`],
   ["a second name for a command", `$\\def\\a{${x(1000)}}\\let\\b\\a${"\\b".repeat(40)}$`],
+  ["a command defined in a group", `$\\def\\a{x}{\\def\\a{${x(1000)}}{${"\\a".repeat(40)}}}$`],
+  // One token each to KaTeX, however long.
+  ["\\verb", uses(`\\verb|${x(1000)}|`, 40)],
+  ["\\verb as an argument", `$\\newcommand{\\a}[1]{${"#1".repeat(40)}}\\a{\\verb|${x(1000)}|}$`],
+  ["a letter with many accents", uses(`z${"\u0301".repeat(100)}`, 200)],
+  ["a command that does not exist, drawn as its name", uses(`\\${x(1000)}`, 40)],
+  ["KaTeX's own command that repeats", `$\\def\\a{}\\bra@ket{}{${x(400)}}{}{${"|".repeat(400)}}$`],
 ])
   test(`${what} is bounded, and its source shown`, async () => {
     const { renderMarkdown } = await page();
     const html = await renderMarkdown(`${tex} then $y^2$`);
     assert.equal(sources(html), 1);
     assert.equal(xs(html), 0);
-    assert.ok(html.includes(tex.slice(1, 9)), "its source");
+    assert.ok(html.includes(tex.slice(1, 5)), "its source");
     assert.match(html, /<mi>y<\/mi>/, "the next one is drawn");
     assert.ok(html.length < 3 * tex.length + 5000, String(html.length));
   });
@@ -77,7 +85,16 @@ test("many formulas of one page count together, a notebook's cells too", async (
   }
 });
 
-test("a formula that defines nothing is never counted", async () => {
+test("a paper that repeats its commands in every formula is drawn whole", async () => {
+  const { renderMarkdown } = await page();
+  const own = String.raw`\newcommand{\RR}{\mathbb{R}}\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}\newcommand{\E}[1]{\mathbb{E}\left[#1\right]}\newcommand{\dd}{\mathrm{d}}\newcommand{\half}{\frac{1}{2}}`;
+  const one = String.raw`$${own}\forall x \in \RR^n: \norm{x + y} \le \norm{x} + \norm{y} \implies \E{\norm{x}^2} = \half \int x^2 \dd x \pmod{n} \iff \dots$`;
+  const html = await renderMarkdown(Array(400).fill(one).join("\n\n"));
+  assert.equal(sources(html), 0);
+  assert.ok(xs(html) > 400);
+});
+
+test("a formula that defines nothing has no tokens counted", async () => {
   const { renderMarkdown } = await page();
   const spent = await renderMarkdown(Array(30).fill(uses(x(1000), 40)).join("\n\n"));
   assert.equal(sources(spent), 30);
@@ -87,14 +104,49 @@ test("a formula that defines nothing is never counted", async () => {
 
 test("an argument repeated is counted before it is written out", async () => {
   const { renderMarkdown } = await page();
-  // 30,000 times 30,000 tokens: no memory holds them.
-  const html = await renderMarkdown(`$\\newcommand{\\a}[1]{${"#1".repeat(30000)}}\\a{${x(30000)}}$`);
+  // 3,000 times 3,000 letters.
+  const html = await renderMarkdown(`$\\newcommand{\\a}[1]{${"#1".repeat(3000)}}\\a{${x(3000)}}$`);
   assert.equal(sources(html), 1);
+});
+
+test("formulas are drawn up to a length, each and all of a document together", async () => {
+  const { renderMarkdown, renderNotebook } = await page();
+  const long = "x+".repeat(FORMULA_LETTERS / 2);
+  assert.equal(sources(await renderMarkdown(`$${long}$`)), 0);
+  const html = await renderMarkdown(`$${long}x$ then $y^2$`);
+  assert.equal(sources(html), 1);
+  assert.match(html, /<mi>y<\/mi>/);
+  const fit = PAGE_LETTERS / FORMULA_LETTERS;
+  const cells = Array(fit + 3).fill({ cell_type: "markdown", source: `$${long}$` });
+  assert.equal(sources(await renderNotebook(JSON.stringify({ cells }))), 3);
+  // Counted from the start in the next one: the guide shows page after page.
+  assert.equal(sources(await renderMarkdown(Array(fit + 3).fill(`$${long}$`).join("\n\n"))), 3);
+});
+
+test("a Mermaid label is bounded by its length too, and no formula of Ask is", async () => {
+  const { limitFormulas } = await import("./formula-limit.js");
+  const { default: katex } = await import(import.meta.resolve("katex") + `?page=${++pages}`);
+  limitFormulas(katex, /\\def/);
+  // As Mermaid calls it (`renderKatexUnsanitized`), and as Ask does.
+  const label = (tex) => katex.renderToString(tex, { throwOnError: true, displayMode: true, output: "mathml" });
+  const fit = x(FORMULA_LETTERS);
+  assert.throws(() => label(`${fit}x`), katex.ParseError);
+  for (let n = 0; n < PAGE_LETTERS; n += FORMULA_LETTERS) assert.equal(xs(label(fit)), FORMULA_LETTERS);
+  assert.throws(() => label("x"), katex.ParseError);
+  assert.equal(xs(katex.renderToString(`${fit}x`, { throwOnError: true })), FORMULA_LETTERS + 1);
+});
+
+test("Mermaid still calls KaTeX as that test does", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("./chunks/mermaid.core/", import.meta.resolve("mermaid"));
+  const calls = readdirSync(dir).filter((f) => f.endsWith(".mjs")).flatMap((f) => readFileSync(new URL(f, dir), "utf8").match(/katex\.render\w*\(\w+, \{[^}]*\}/g) ?? []);
+  assert.ok(calls.length);
+  for (const call of calls) assert.match(call, /renderToString\([^]*\boutput:/);
 });
 
 test("a formula nested too deep for the browser shows its source, not an error for the page", async () => {
   const { renderMarkdown } = await page();
-  const html = await renderMarkdown(`# Title\n\n$${"\\sqrt{".repeat(20000)}x<b>${"}".repeat(20000)}$ then $y^2$`);
+  const html = await renderMarkdown(`# Title\n\n$${"\\sqrt{".repeat(1400)}x<b>${"}".repeat(1400)}$ then $y^2$`);
   assert.equal(sources(html), 1);
   assert.ok(html.includes("x&lt;b&gt;") && !html.includes("<b>"));
   assert.match(html, /<mi>y<\/mi>/);
