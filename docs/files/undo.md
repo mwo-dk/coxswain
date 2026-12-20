@@ -169,13 +169,16 @@ once the older ones are through. The status line always names the operation the 
 works on, and how many of its files are ready.
 
 The order is kept file by file. While a find and replace or a preview's saved change of a file is
-kept to try again, what was done to the same file before waits: it is not tried, and keeps its copy.
-The other files of that older operation go back all the same, when it is a find and replace, a
-preview's saved change, or changed permissions and dates. Any other operation (a move, a rename, a
-delete, a new folder, a copy) is undone as one whole, and waits while a file in it is kept like that.
-A file copied from is not changed by the copy, so the copy does not wait for it. These other
-operations are never kept themselves, and hold nothing back. A file counts as the same through a
-link to its folder too, and on Windows and macOS with other capitals in its name.
+kept to try again, an older one of the same file waits: it is not tried, and keeps its copy. The
+other files of that older one go back all the same, so a file that is gone for good holds back only
+its own older changes. A file counts as the same through a link to its folder too, and on Windows
+and macOS with other capitals in its name.
+
+Every other operation (a move, a rename, a copy, a delete, a new folder, changed permissions and
+dates) neither waits nor is kept. So a folder can be moved back while a change of a file in it is
+still kept. That change then no longer finds its file, and stays in the history with its copy: it
+goes back once the folder is where it was when the change was made, and never into a file in another
+folder that has that name by now.
 
 Of two find and replaces on the same file only the newer can be undone. Undoing it writes the file
 anew, so it is no longer the very file the older one wrote, and that one is refused and not kept.

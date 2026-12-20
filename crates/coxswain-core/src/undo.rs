@@ -378,15 +378,14 @@ impl Record {
         Ok(())
     }
 
-    /// The paths an undo of `i` changes: of a copy only what it made, never what it was made from.
-    fn paths<'a>(&self, i: &'a Item) -> impl Iterator<Item = &'a Path> {
-        let only_to = matches!(self.kind, Kind::Copy | Kind::Pack | Kind::Extract | Kind::New | Kind::Replace | Kind::Edit);
-        [(!only_to).then_some(&*i.from), (self.kind != Kind::Trash).then_some(&*i.to)].into_iter().flatten()
-    }
-
-    /// The paths an undo of it changes, to measure again after it.
+    /// The paths an undo of it changes, to measure again after it: of a copy only what it made.
     pub fn touched(&self) -> Vec<PathBuf> {
-        self.items.iter().flat_map(|i| self.paths(i)).map(Path::to_path_buf).collect()
+        let only_to = matches!(self.kind, Kind::Copy | Kind::Pack | Kind::Extract | Kind::New | Kind::Replace | Kind::Edit);
+        self.items
+            .iter()
+            .flat_map(|i| [(!only_to).then(|| i.from.clone()), (self.kind != Kind::Trash).then(|| i.to.clone())])
+            .flatten()
+            .collect()
     }
 
     /// What it was, for "Undo: …" and "Undone: …": *rename a.txt → b.txt*, *move 3 items to
@@ -918,10 +917,9 @@ pub struct Undone {
 
 /// The last operations, the newest last; for the app run only.
 ///
-/// What a replace or a preview's change is refused for now stays, with its copy, and the order is
-/// kept for each file: an item waits while a newer one of these holds its file, as it can only be
-/// undone after that. Any other record refused is given up, and holds nothing back. The records
-/// never move; `turn` picks the one the next undo takes.
+/// What a replace or a preview's change is refused for now stays, with its copy, and an older one of
+/// the same file waits for it, as it can only be undone after that. Any other record neither stays
+/// nor waits. The records never move; `turn` picks the one the next undo takes.
 #[derive(Default, Debug)]
 pub struct History {
     list: VecDeque<Record>,
@@ -929,36 +927,12 @@ pub struct History {
     pub pushed: u64,
 }
 
-/// The files the newer records hold, for `History::turn`.
-#[derive(Default)]
-struct Files<'a> {
-    /// Their paths and the folders above them.
-    above: HashSet<&'a Path>,
-    /// Where they are by the folder's own number, so a link to it is the same place.
-    places: HashSet<((u64, u128), OsString)>,
-}
-
-impl<'a> Files<'a> {
-    /// The name in small letters where the system finds it in either.
-    fn place(i: &Item) -> Option<((u64, u128), OsString)> {
-        let name = i.to.file_name()?;
-        let either = cfg!(any(windows, target_os = "macos", target_os = "ios"));
-        Some((i.pin.as_ref()?.dir, if either { name.to_string_lossy().to_lowercase().into() } else { name.to_owned() }))
-    }
-
-    fn add(&mut self, r: &'a Record) {
-        for i in &r.items {
-            for p in r.paths(i) {
-                self.above.extend(p.ancestors());
-            }
-            self.places.extend(Self::place(i));
-        }
-    }
-
-    /// `i` is on one of them or a folder above one.
-    fn hold(&self, r: &Record, i: &Item) -> bool {
-        r.paths(i).any(|p| self.above.contains(p)) || Self::place(i).is_some_and(|p| self.places.contains(&p))
-    }
+/// Where the file of a replace or a preview's change is: by the folder's own number, so a link to it
+/// is the same place, and the name in small letters where the system finds it in either.
+fn place(i: &Item) -> Option<((u64, u128), OsString)> {
+    let name = i.to.file_name()?;
+    let either = cfg!(any(windows, target_os = "macos", target_os = "ios"));
+    Some((i.pin.as_ref()?.dir, if either { name.to_string_lossy().to_lowercase().into() } else { name.to_owned() }))
 }
 
 impl History {
@@ -1004,14 +978,11 @@ impl History {
     /// Whose turn it is, and which of its items wait: the newest record with one that does not,
     /// refused at most once so far (so it is tried again at once); else the one refused least.
     fn turn(&self) -> Option<(usize, Vec<bool>)> {
-        let mut newer = Files::default();
+        let mut newer = HashSet::new();
         let mut turn: Option<(u32, usize, Vec<bool>)> = None;
         for (n, r) in self.list.iter().enumerate().rev() {
-            let mut waits: Vec<bool> = r.items.iter().map(|i| newer.hold(r, i)).collect();
-            // A file of these is undone by itself; any other operation as one whole.
-            if !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs) && waits.contains(&true) {
-                waits.fill(true);
-            }
+            let keeps = matches!(r.kind, Kind::Replace | Kind::Edit);
+            let waits: Vec<bool> = r.items.iter().map(|i| keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
             let tried = r.tried.max(1);
             if waits.contains(&false) && turn.as_ref().is_none_or(|t| tried < t.0) {
                 turn = Some((tried, n, waits));
@@ -1019,8 +990,8 @@ impl History {
                     break;
                 }
             }
-            if matches!(r.kind, Kind::Replace | Kind::Edit) {
-                newer.add(r);
+            if keeps {
+                newer.extend(r.items.iter().filter_map(place));
             }
         }
         turn.map(|(_, n, waits)| (n, waits))
@@ -1413,7 +1384,7 @@ mod tests {
             r.done_pinned(Path::new("/kept/0"), Path::new(p), crate::pinned::Pin { dir: (0, 0), file: Default::default(), sum: None });
             Record { at, tried, ..r }
         };
-        for (other, tried, next) in [("/d/b", 1, "a"), ("/d/b", 2, "b"), ("/d/a", 2, "a"), ("/d", 2, "a")] {
+        for (other, tried, next) in [("/d/b", 1, "a"), ("/d/b", 2, "b"), ("/d/a", 2, "a")] {
             let mut h = History::default();
             h.push(pinned(other, 0, 0));
             h.keep(pinned("/d/a", 2, tried));
@@ -1461,11 +1432,10 @@ mod tests {
         assert_eq!(h.list.len(), 2, "both still wait for f1");
     }
 
-    /// Permissions go back file by file too, and the file that waits keeps its own: nothing of it is
-    /// a copy to clear away.
+    /// Permissions wait for nothing: the file changed since is refused, the other goes back.
     #[cfg(unix)]
     #[test]
-    fn permissions_of_the_other_files_go_back_while_one_waits() {
+    fn permissions_do_not_wait_for_a_kept_change() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp("attrs");
         let (f1, f2) = (d.join("f1"), d.join("f2"));
@@ -1483,7 +1453,7 @@ mod tests {
         fs::hard_link(&f1, d.join("other")).unwrap();
         assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1]);
         assert_eq!((mode(&f1), mode(&f2)), (0o640, 0o600));
-        assert_eq!((fs::read_to_string(&f1).unwrap(), h.list.len()), ("2".into(), 2));
+        assert_eq!((fs::read_to_string(&f1).unwrap(), h.list.len()), ("2".into(), 1));
     }
 
     /// Where `a` and `A` are two files, one does not wait for the other.
@@ -1502,25 +1472,36 @@ mod tests {
         assert_eq!(fs::read_to_string(&lower).unwrap(), "1");
     }
 
-    /// A move of a folder is one whole: not undone while a change of a file in it is not.
+    /// A folder moved back while a change in it is kept: refused at each try, its copy kept, the
+    /// file that has its name by now left alone, older ones reached; done once its folder is back.
     #[test]
-    fn an_operation_on_a_folder_waits_for_every_file_in_it() {
-        let d = tmp("whole");
-        fs::create_dir_all(d.join("from/sub")).unwrap();
+    fn a_kept_change_whose_folder_was_moved_back_waits_for_it_and_writes_nowhere_else() {
+        let d = tmp("moved-back");
+        for f in ["old", "from/sub/in/a"] {
+            fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            fs::write(d.join(f), "1").unwrap();
+        }
         fs::create_dir(d.join("to")).unwrap();
-        fs::write(d.join("from/sub/a"), "1").unwrap();
         let mut h = History::default();
+        replaced(&mut h, &[d.join("old")], "1", "2");
         let mut r = Record::new(Kind::Move);
         r.run(&d.join("from/sub"), &d.join("to/sub"), None).unwrap();
         h.push(r);
-        let a = d.join("to/sub/a");
+        let a = d.join("to/sub/in/a");
         replaced(&mut h, std::slice::from_ref(&a), "1", "2");
         fs::hard_link(&a, d.join("other")).unwrap();
-        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0; 3]);
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1], "the move goes back");
         fs::remove_file(d.join("other")).unwrap();
-        assert_eq!(press(&mut h), 1);
-        assert_eq!(fs::read_to_string(&a).unwrap(), "1");
-        assert!(h.next().unwrap().contains("\"sub\""), "now the move: {:?}", h.next());
+        // Another folder and file there now, with the very content the change wrote.
+        fs::create_dir_all(a.parent().unwrap()).unwrap();
+        fs::write(&a, "2").unwrap();
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [1, 0, 0], "the older one, then only tries");
+        let text = |p: &str| fs::read_to_string(d.join(p)).unwrap();
+        assert_eq!((text("old"), text("to/sub/in/a"), text("from/sub/in/a")), ("1".into(), "2".into(), "2".into()));
+        assert!(h.list[0].items[0].from.exists(), "its copy kept");
+        fs::remove_dir_all(d.join("to/sub")).unwrap();
+        fs::rename(d.join("from/sub"), d.join("to/sub")).unwrap();
+        assert_eq!((press(&mut h), text("to/sub/in/a")), (1, "1".into()));
     }
 
     /// Random histories of replaces over a few files, some deleted, written by someone else or
@@ -1627,7 +1608,10 @@ mod tests {
             all
         };
         let stop = Arc::new(AtomicBool::new(false));
-        for seed in 0..60u32 {
+        // The four found by a wider run: a move, a rename, a new folder or a delete that waited for a
+        // file that could not go back (307 by the number its draws go on from now).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222];
+        for (seed, attrs) in (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).map(|s| (s, true))) {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
@@ -1655,7 +1639,7 @@ mod tests {
                         r.run(src, dst, None).unwrap();
                         r
                     };
-                    match rnd(9) {
+                    match rnd(if attrs { 11 } else { 9 }) {
                         0 if bin => {
                             copied.extend(mine(d));
                             h.push(run(Kind::Copy, &one, &to));
@@ -1668,6 +1652,11 @@ mod tests {
                             fs::rename(&one, &to).unwrap();
                             r.done(&one, &to);
                             h.push(r);
+                        }
+                        9.. => {
+                            let spec = crate::attrs::Spec { mode: ["700", "740", "755"][rnd(3)].into(), recursive: rnd(2) == 0, ..Default::default() };
+                            let plan = crate::attrs::plan(std::slice::from_ref(&one), &spec, d, &stop, &Default::default()).unwrap();
+                            h.push(crate::attrs::apply(&plan, &stop, &Default::default()).unwrap().record);
                         }
                         _ => {
                             let some: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(2) == 0).collect();
@@ -1688,7 +1677,9 @@ mod tests {
                         _ => {}
                     }
                 }
-                let blocked: Vec<PathBuf> = files(d).into_iter().filter(|_| rnd(4) == 0).collect();
+                // Not with permissions: refused for the block, they are given up here as one by one,
+                // where nothing is blocked.
+                let blocked: Vec<PathBuf> = files(d).into_iter().filter(|_| !attrs && rnd(4) == 0).collect();
                 let mut theirs = mine(d);
                 theirs.retain(|t| !copied.contains(t));
                 (h, theirs, blocked, rnd(6))
@@ -1718,10 +1709,10 @@ mod tests {
                 }
             }
             for (at, plain) in one_by_one {
-                assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed}: operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));
+                assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed} ({attrs}): operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));
             }
             let now = mine(&ours);
-            assert!(theirs.iter().all(|t| now.contains(t)), "seed {seed}: {theirs:?}, now {now:?}");
+            assert!(theirs.iter().all(|t| now.contains(t)), "seed {seed} ({attrs}): {theirs:?}, now {now:?}");
         }
     }
 
