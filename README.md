@@ -14,12 +14,12 @@ Coxswain is a two-panel file manager in the Norton Commander tradition, as a ter
 
 | | | |
 |---|---|---|
-| **ZFS snapshots as folders.** **Alt+Z** lists a folder's snapshots; Enter shows it as it was, F5 copies a file back. FreeBSD and illumos, OpenZFS on Linux and macOS. [ZFS snapshots](docs/files/zfs-snapshots.md) | **Find anything.** One field, **Ctrl+F**, for names, the words inside files, what files are about and git history, inside archives too. [Search](docs/search/README.md) | **Ask your files.** A question in your own words, answered with numbered sources by a model on your machine or your own server. [Ask](docs/search/ask.md) |
-| **See before you open.** Code, Markdown, PDF, Office, spreadsheets, databases, pictures, video, fonts, diagrams, neural network models, SBOMs and more, in both apps; tables, trees, archives and boards open in parts you work in, every row read as you reach it. [The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) | **Archives are folders.** zip, 7z and tar: go in, preview, copy out, pack, with passwords. [Archives](docs/files/archives.md) | **Git in every panel.** Status per file, history (**Ctrl+G**) and branches (**Alt+B**) as folders; Jujutsu, Mercurial, Subversion and CVS too. [Git](docs/panels/git.md) |
+| **ZFS snapshots as folders.** **Alt+Z** lists a folder's snapshots; Enter shows it as it was, F5 copies a file back. FreeBSD and illumos, OpenZFS on Linux and macOS. [ZFS snapshots](docs/files/zfs-snapshots.md) | **Find files.** One field, **Ctrl+F**, for names, the words inside files, what files are about and git history, inside archives too. [Search](docs/search/README.md) | **Ask your files.** A question in your own words, answered with numbered sources by a model on your machine or your own server. [Ask](docs/search/ask.md) |
+| **Previews.** Code, Markdown, PDF, Office, spreadsheets, databases, pictures, video, fonts, diagrams, neural network models, SBOMs and more, in both apps; tables, trees, archives and boards open in parts you work in, every row read as you reach it. [The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) | **Archives are folders.** zip, 7z and tar: go in, preview, copy out, pack, with passwords. [Archives](docs/files/archives.md) | **Git in every panel.** Status per file, history (**Ctrl+G**) and branches (**Alt+B**) as folders; Jujutsu, Mercurial, Subversion and CVS too. [Git](docs/panels/git.md) |
 | **Compare and sync folders.** **Ctrl+F2** marks what differs; make one side like the other after a plan. [Compare folders](docs/files/compare-folders.md) | **Where the space goes.** **Alt+U** draws a folder or a drive as a treemap; duplicates found by content. [Space](docs/panels/space.md) · [Duplicates](docs/files/duplicates.md) | **Chess and other games.** PGN, SCID and ChessBase databases as tables, each game on a board; go, draughts, xiangqi, shogi and bridge. [Chess games](docs/previews/chess.md) |
-| **Runs where you work.** FreeBSD, NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), ChromeOS, macOS and Windows; the desktop app on all but illumos and Android. [Systems](docs/systems/README.md) | **Your looks, your language.** Thirty-three themes from the Amiga to Windows and Mac, and 55 languages; in the desktop app the age chips take the theme's colours. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md) | **Nothing leaves your machine** unless you ask, apart from an update check you can turn off, and files that are only in the cloud are never downloaded behind your back. [Privacy](docs/reference/privacy.md) |
+| **Systems.** FreeBSD, NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), ChromeOS, macOS and Windows; the desktop app on all but illumos and Android. [Systems](docs/systems/README.md) | **Themes and languages.** Thirty-three themes from the Amiga to Windows and Mac, and 55 languages; in the desktop app the age chips take the theme's colours. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md) | **Privacy.** Nothing leaves your machine unless you ask, apart from an update check you can turn off, and files that are only in the cloud are never downloaded behind your back. [Privacy](docs/reference/privacy.md) |
 
-Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
+Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). The grid leaves out much that is there too: FreeBSD's file flags (chflags), boot environments and jails, clouds in the sidebar, conversions, bills of materials and provenance, folder sizes, and git's switch, worktrees, fetch and pull; the [docs index](docs/README.md) lists them all. New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
 
 | | |
 |---|---|
@@ -39,7 +39,7 @@ Both apps share one keymap, one config file and one search store; **Shift+F10** 
 Press **Ctrl+F** and type. Names come at once from an index of the whole machine; the words
 inside your files and what they are about come as the search helper reads them in the
 background. **Tab** steps through the kinds (*Names*, *In files*, *About*, *Ask*), **Ctrl+F**
-inside Find keeps the search to this folder, and words such as `ext:pdf` narrow the names.
+inside Find switches between everywhere and this folder, and words such as `ext:pdf` narrow the names.
 Files inside zip, 7z and tar archives and the commits of your repositories are found too;
 cloud files that are only online are found by name and never downloaded.
 [Find](docs/search/find-file.md) · [Name syntax](docs/search/name-syntax.md) ·
@@ -90,7 +90,7 @@ written until you press **F2**.
 player, opening, result, year and rating; **Enter** on a game shows it on a board with its moves.
 Play your own moves from any position, let an installed engine such as Stockfish analyse the
 game, and build a position index for the opening tree. Find finds games by player or opening.
-Go, draughts, xiangqi, shogi and bridge files open on boards of their own; place stones
+Go, draughts, xiangqi, shogi and bridge files open on boards of their own, bridge files as deals; place stones
 on a Go board, and play shogi (drops and promotions too), xiangqi and draughts by their rules. **Tab** moves between the games, the board, the moves and the buttons.
 [Chess games](docs/previews/chess.md) · [Playing on and the engine](docs/previews/chess-play.md) ·
 [Position index and opening tree](docs/previews/chess-positions.md) · [Go](docs/previews/go.md) ·
@@ -114,7 +114,8 @@ same page lists everything that can leave the machine with your settings as they
 the words inside files need no network and no model. Model downloads (from `huggingface.co`, or a
 mirror you name under *Model mirror*) and
 container images happen only when you ask; Coxswain's own requests trust the system's
-certificate store, so a company proxy that inspects TLS works. Without the internet, point search
+certificate store, so a company proxy that inspects TLS works
+([Privacy](docs/reference/privacy.md#what-can-leave-it)). Without the internet, point search
 by meaning and Ask at a server on your network (Ollama, LM Studio or any OpenAI-style server),
 with its API key read from an environment variable.
 [Privacy](docs/reference/privacy.md) · [Update checks](docs/reference/updates.md) ·
@@ -140,8 +141,9 @@ Quickest, per system:
 fetch -qo - https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-freebsd.sh | sh   # FreeBSD
 ftp -o - https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-unix.sh | sh         # NetBSD, OpenBSD
 curl -fsSL https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-unix.sh | sh       # illumos
-brew install mwo-dk/coxswain/coxswain                                                                 # Linux, macOS: terminal app
+brew install mwo-dk/coxswain/coxswain                                                                 # Linux: terminal app
 cargo install --locked coxswain                                                                       # anywhere with Rust, Termux too
+brew install mwo-dk/coxswain/coxswain                                                                 # macOS: terminal app
 brew install --cask mwo-dk/coxswain/coxswain-gui                                                      # macOS: desktop app
 winget install mwo-dk.Coxswain.Terminal                                                               # Windows: terminal app
 ```
@@ -185,11 +187,12 @@ from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs
 3. **Mark** with **Insert**, then **F5** copies or **F6** moves to the other panel. **F8** moves
    to the trash, **F7** makes a folder, and **Ctrl+Z** undoes the last of them.
 4. **Type** a command and press **Enter**: it runs in the panel's folder.
-5. **Find** anything with **Ctrl+F**. **Settings**: **Ctrl+,** in the desktop app, **F12** in the
-   terminal app.
+5. **Find** anything with **Ctrl+F**. **Settings**: **F12** in both apps; in the desktop app also
+   **Ctrl+,** or the gear button at the right end of the command line row.
 6. **Not sure what you can do?** **Shift+F10** lists what fits the file under the cursor, with
-   its key; **F9** lists every command; **F1** shows your keys and every feature, and the full
-   guide, built in. Once a day at most, when you are idle, a [tip](docs/panels/tips.md) on the
+   its key; **F9** lists every command; **F1** shows your keys and every feature, and
+   **F1** → *Full guide (English)* is these docs, built in and offline
+   ([The full guide](docs/panels/full-guide.md)). Once a day at most, when you are idle, a [tip](docs/panels/tips.md) on the
    status line names a feature you have not used yet; *No more tips* turns them off.
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
