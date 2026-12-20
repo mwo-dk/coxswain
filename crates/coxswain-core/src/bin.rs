@@ -976,6 +976,17 @@ pub(crate) mod fd {
             fs::rename(from, &self.path)
         }
 
+        /// `rename`, never over what is there.
+        fn rename_new(&self, from: &Path) -> io::Result<()> {
+            #[cfg(unix)]
+            if let Some((d, n)) = &self.at {
+                let (f, d) = (Self::from_c(from)?, std::os::fd::AsRawFd::as_raw_fd(d));
+                return crate::pinned::dir::rename_new(libc::AT_FDCWD, &f, d, n)
+                    .map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { crate::fs::exists(&self.path) } else { e });
+            }
+            crate::fs::rename_new(from, &self.path)
+        }
+
         fn remove(&self) -> io::Result<()> {
             #[cfg(unix)]
             if let Some((d, n)) = self.at() {
@@ -1283,18 +1294,17 @@ pub(crate) mod fd {
     /// `from` to `to`, never over what is there by then: a file by a hard link, which fails when
     /// `to` exists, then its name in the bin taken away; where no hard link is made (Termux,
     /// where Android refuses them; FAT), by a rename onto an empty file made at `to` with
-    /// `create_new`, which fails when `to` exists; a folder by a rename, which cannot replace a
-    /// file or a folder with something in it. Across disks (the home bin holds what was moved in
+    /// `create_new`, which fails when `to` exists; a folder by a rename that replaces nothing
+    /// (`fs::rename_new`). Across disks (the home bin holds what was moved in
     /// from another), the move F6 does. `false`: the file was moved, but its name in the bin was
     /// taken away by another program meanwhile (or holds another's file now), so its info file
     /// is that program's to remove. `was`: `from`'s id when it was looked at; a file linked that
     /// is not that one is another program's, put under the name since: it stays in the bin,
     /// and `err.not_in_trash`.
-    // shortcut: across disks each file's copy goes in by `fs::put` (a hard link, which never
-    // replaces) and each folder is made anew (`create_dir`, which never replaces); where the
-    // disk makes no hard link (or on Windows), and when the
-    // fall-back rename stays on one disk, F6's move looks, then renames, and a file made in that
-    // instant at `to` is replaced. Windows restores through the shell, with the same check first.
+    // shortcut: where the system or the disk has no rename that replaces nothing
+    // (`pinned::dir::rename_new`), a folder's rename and F6's move look first, and an empty folder
+    // (F6's: a file too) made in that instant at `to` is replaced. Windows restores through the
+    // shell, with the same check first.
     pub fn move_new(from: &Path, to: &Path, was: Option<Id>) -> io::Result<bool> {
         move_to(from, &Place::new(to), was)
     }
@@ -1330,7 +1340,7 @@ pub(crate) mod fd {
                     crate::t!("err.exists", "path" => to.path.display()),
                 ));
             }
-            simulated().and_then(|_| to.rename(from)).map(|_| true)
+            simulated().and_then(|_| to.rename_new(from)).map(|_| true)
         } else {
             match simulated().and_then(|_| to.link(from)) {
                 Ok(()) => {
@@ -2677,6 +2687,19 @@ mod tests {
         );
         move_new(&d.join("from"), &d.join("back"), id(&d.join("from"))).unwrap();
         assert!(!d.join("from").exists() && fs::read_to_string(d.join("back")).unwrap() == "bin");
+    }
+
+    /// A folder's restore never takes the place of an empty folder another program makes there
+    /// after the look at it (#1526).
+    #[test]
+    fn bin_folder_restore_leaves_a_folder_made_meanwhile() {
+        let d = crate::fs::Scratch::named("bin-folder-meanwhile");
+        fs::create_dir_all(d.join("dir/x")).unwrap();
+        crate::fs::MEANWHILE.set(Some(|to| fs::create_dir(to).unwrap()));
+        let r = move_new(&d.join("dir"), &d.join("to"), id(&d.join("dir")));
+        crate::fs::MEANWHILE.set(None);
+        assert_eq!(r.unwrap_err().to_string(), crate::fs::exists(&d.join("to")).to_string());
+        assert!(d.join("dir/x").exists() && !d.join("to/x").exists());
     }
 
     /// Another program empties the item and puts another file under its name between restore's

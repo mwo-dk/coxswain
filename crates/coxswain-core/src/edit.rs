@@ -390,7 +390,8 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>) -> Resul
         let _ = old;
         f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| (e, false))?;
         drop(f);
-        std::fs::rename(&tmp, target).map_err(|e| (e, false))
+        // A file that was not there is made anew, never over one that came meanwhile.
+        if old.is_some() { std::fs::rename(&tmp, target) } else { crate::fs::put(&tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
