@@ -259,7 +259,7 @@ through an installed 7-Zip instead, read-only, like a disk image
   - read by the tables, which jump about in a file on the disk: a workbook (`.xlsx`, `.ods`,
     `.csv` …), a Parquet file, a database, in the desktop app every row as outside
     ([Data files](../previews/data.md#tables-every-row)); in the terminal app **F3** on one
-    inside an archive shows its bytes, and **F5** copies it out to open as tables;
+    inside an archive shows its bytes (a CSV file's text), and **F5** copies it out to open as tables;
   - drawn by GDAL, which reads a file: a GeoTIFF of heights or measurements that the picture
     reader cannot draw ([Geodata](../previews/geodata.md));
   - read in pieces from several files: a SCID or ChessBase database and a `.cbv`, and read by
