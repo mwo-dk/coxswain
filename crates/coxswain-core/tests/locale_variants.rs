@@ -131,7 +131,7 @@ excluilos=exclúyelos fijate=fíjate giralo=gíralo hacele=hazle hacelo=hazlo in
 instalalos=instálalos marcalos=márcalos montala=móntala mostrame=muéstrame movelos=muévelos movete=muévete
 nombrala=nómbrala pegala=pégala permitilo=permítelo ponele=ponle ponelo=ponlo preguntale=pregúntale
 previsualizalo=previsualízalo quitala=quítala quitale=quítale recorrelos=recórrelos reiniciala=reiníciala
-reinicialo=reinícialo restauralo=restáuralo sacale=sácale sacalo=sácalo soltalos=suéltalos tildalo=márcalo vos=tú
+reinicialo=reinícialo restauralo=restáuralo sacale=sácale sacalo=sácalo soltalos=suéltalos tildalo=márcalo usala=úsala vos=tú
 apreté=presioné tildar=marcar destildar=desmarcar tilda=marca tildados=marcados";
 
 /// First-person past in users' own questions ("I wrote", "I opened"): not voseo.

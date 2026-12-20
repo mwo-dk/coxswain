@@ -9,6 +9,7 @@ the model servers on your machine, says what suits your hardware, and asks befor
 anything.
 
 ![The desktop app's Set up smart search window in Cyber on a machine with an AMD graphics card and no model server: 1. Search inside files on, 112 files read so far; 2. This machine: AMD Radeon RX 7800 XT (16 GB), 63 GB of memory, the line that Lemonade runs models on AMD's NPU and Radeon graphics, The built-in model (465 MB download, on the CPU; nothing leaves the machine) chosen and marked recommended, under it This machine has AMD Radeon RX 7800 XT, but no model server answers … a local Ollama would run them on the graphics card with ROCm / Vulkan, much faster, with its install line and Copy, then the field for a server elsewhere with Look and Look again; 3. multilingual-e5-small with Download the built-in model (465 MB); 4. Ask: Qwen3 1.7B, built in, slow here, with Download Qwen3 1.7B (1.0 GB) and use it, the estimate for this processor (too slow to recommend) and Skip Ask for now; 5. Speed](../screenshots/setup-guide.png)
+<!-- screenshot: setup-guide.png: retake: the download buttons name the host now, "Download the built-in model (465 MB, huggingface.co)" and "Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it" -->
 *The guide on a machine with an AMD graphics card and no model server: the built-in model is recommended for now, the guide says a local Ollama would use the card and gives its install line, and Ask offers the built-in chat model with an estimate for this processor.*
 
 ## Contents
@@ -96,9 +97,9 @@ and a link to *Finding files → Details → Meaning* ([notices](../panels/notic
 On a Mac with no Ollama or LM Studio, the line under the machine reads *Apple silicon with 64 GB
 of shared memory and no model server: the built-in model makes the vectors on its GPU (Metal),
 with nothing to install, and nothing leaves the machine. Ask can use the built-in chat model on
-the GPU too, or stay off.* One click on **Download the built-in model (465 MB)** is all step 3
-needs, and one on **Download Qwen3 14B (8.4 GB) and use it** all step 4 needs (with 16 to 31 GB,
-**Download Qwen3 4B Instruct (2.3 GB) and use it**).
+the GPU too, or stay off.* One click on **Download the built-in model (465 MB, huggingface.co)** is all step 3
+needs, and one on **Download Qwen3 14B (8.4 GB, huggingface.co) and use it** all step 4 needs (with 16 to 31 GB,
+**Download Qwen3 4B Instruct (2.3 GB, huggingface.co) and use it**).
 
 ## Starting the guide
 
@@ -131,7 +132,7 @@ app all steps are on one page; the terminal app asks them in order.
    it. When files already have vectors from another model, Coxswain first says *Changing the
    embedding model re-reads the meaning of 3437 files (about 2 hours on this machine)*, with
    **Change and re-read** and **Keep the current model**. With the built-in model:
-   **Download the built-in model (465 MB)**, or **Use the built-in model** once it is there. The
+   **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. The
    download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
    are turned on, the step reads *Search by meaning is on, with the built-in model…*, and step 2's
    heading shows *the built-in model*. A download that fails says why in red under the button (no
@@ -149,8 +150,8 @@ app all steps are on one page; the terminal app asks them in order.
    Under the list, on a processor: *On this processor: about 74 s to the first word, then 7.4
    words a second (too slow to recommend; a model server answers more quickly)*, from a short
    probe the first time ([the estimate](ask-builtin.md#the-estimate-for-this-processor)).
-   **Download Qwen3 1.7B (1.0 GB) and use it** downloads it (*Downloading: 31 %*, an error in red
-   naming huggingface.co when it fails), makes it Ask's and asks the test question; once it is
+   **Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it** downloads it (*Downloading: 31 %*, an error in red
+   naming huggingface.co, or your model mirror's host, when it fails), makes it Ask's and asks the test question; once it is
    there the button reads **Use and ask a test question**. In the terminal app the built-in
    models are the first numbers of the list, each with its estimate below it, and the last is
    *Skip Ask for now*; each of the server's models says where it runs, *qwen3:8b (On Ollama at
@@ -338,7 +339,7 @@ Before 2.1.1 the guide did not show the download's end, and hid its error, when 
 model was chosen: meaning was turned on, but the page went on showing *off*. Now the percentage
 shows while it downloads, *Search by meaning is on, with the built-in model…* when it is done,
 and the error in red when it fails. The download comes from huggingface.co: a network that
-blocks it fails with that address in the error.
+blocks it fails with that address in the error, and the error says a [model mirror](models.md#where-models-come-from) can be set.
 
 #### Why does the address field show `http://192.168.1.20:11434`?
 

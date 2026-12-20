@@ -1923,7 +1923,7 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
                 );
             }
             if !m.installed() {
-                label = format!("{label} · {}", t!("settings.ask_downloads_first"));
+                label = format!("{label} · {}", t!("settings.ask_downloads_first", "host" => crate::meaning::hub_host_of(cfg)));
             }
             let slow = !crate::chat::metal(cpu_only)
                 && (quicker || first.is_some_and(|s| s >= crate::chat::QUICK));

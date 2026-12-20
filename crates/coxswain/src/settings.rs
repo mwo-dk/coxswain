@@ -530,7 +530,7 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
             v.push(Row::Go(Area::Previews, choice_label("preview_prefer", &cfg.preview.prefer)));
             let lang = choice_label("language", &cfg.language);
             v.push(Row::Go(Area::Looks, format!("{} · {lang}", choice_label("tui_theme", &cfg.theme))));
-            let out: Vec<String> = cs::outbound(cfg).into_iter().filter(|o| !o.local).map(|o| o.to).collect();
+            let out: Vec<String> = cs::outbound_now(cfg, &app.index.status()).into_iter().filter(|o| !o.local).map(|o| o.to).collect();
             v.push(Row::Go(Area::Privacy, if out.is_empty() { t!("settings.privacy_nothing") } else { out.join(", ") }));
             v.push(Row::SetUp);
             v.push(Row::Guide);
@@ -587,7 +587,7 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
         Area::Privacy => {
             groups(&mut v, s, Area::Privacy, &[]);
             v.push(Row::Head(t!("settings.privacy_out"), "out"));
-            let out = cs::outbound(cfg);
+            let out = cs::outbound_now(cfg, &app.index.status());
             if out.is_empty() {
                 v.push(Row::Info(t!("settings.privacy_nothing"), String::new(), String::new()));
             }
@@ -1748,6 +1748,9 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
         Mode::PluginPath(_) => text.push(Span::raw(crate::settings_plugins::explain_mode(s).unwrap_or_default())),
         _ => match rows.get(s.cursor) {
             Some(Row::Opt(o)) => {
+                if let Some(note) = (o.name == "model_mirror").then(|| coxswain_core::meaning::mirror_note(&cfg.search)).flatten() {
+                    text.push(Span::styled(format!("{note} "), red));
+                }
                 text.push(Span::raw(o.hint()));
                 if o.name == "ask_context" {
                     let a = coxswain_core::setup::context_advice(&cfg.search, coxswain_core::setup::look(false).as_deref());

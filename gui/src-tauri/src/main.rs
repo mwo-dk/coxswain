@@ -222,6 +222,9 @@ struct UiConfig {
     ask_leaves: Option<String>,
     /// The server the update check asks, whether or not it is on.
     update_host: String,
+    /// The host the built-in models are downloaded from, and what to know beside *Model mirror*.
+    hub_host: String,
+    mirror_note: Option<String>,
     paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
@@ -339,6 +342,8 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
         update_host: coxswain_core::update::host(),
+        hub_host: coxswain_core::meaning::hub_host_of(&cfg.search),
+        mirror_note: coxswain_core::meaning::mirror_note(&cfg.search),
         paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
         levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
@@ -371,7 +376,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         trash_restores: coxswain_core::undo::trash_restores(),
         speech_endings: coxswain_core::transcribe::FORMATS,
         plugins: cfg!(feature = "plugins"),
-        installs: ["tesseract", "pdftoppm", "soffice", "gs", "nerd-font"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
     })
 }
 
@@ -1140,15 +1145,18 @@ struct IndexStatus {
     service: bool,
     /// "Built-in model · on the GPU (Metal)", or on the CPU and why.
     meaning_runs_text: Option<String>,
+    /// What can leave the machine, with what the helper fetches now (`outbound_now`).
+    outbound: Vec<coxswain_core::settings::Out>,
 }
 
 #[tauri::command]
 async fn index_status(ctx: tauri::State<'_, Ctx>) -> Res<IndexStatus> {
-    let index = ctx.index.clone();
+    let (index, cfg) = (ctx.index.clone(), ctx.cfg().clone());
     tauri::async_runtime::spawn_blocking(move || {
         let status = index.status();
+        let outbound = coxswain_core::settings::outbound_now(&cfg, &status);
         let meaning_runs_text = status.meaning_runs.as_ref().map(|r| coxswain_core::t!("settings.meaning_runs", "where" => r.text()));
-        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text }
+        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text, outbound }
     })
     .await
     .map_err(|e| e.to_string())

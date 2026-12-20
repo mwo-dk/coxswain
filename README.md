@@ -18,7 +18,9 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Ask your files** a question in your own words, and get an answer with numbered sources, from a model on your machine.
 - **Archives, git history, branches and ZFS snapshots open like folders:** go in, look, copy out.
 - **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
+- **Icons that always show:** the desktop app carries its own symbol font, so file icons need no Nerd Font; the terminal app asks once whether you see them.
 - **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
+- **Behind a firewall:** the built-in models download from a Hugging Face mirror when huggingface.co is blocked, and every file is checked against its SHA-256.
 
 ## Highlights
 
@@ -117,7 +119,7 @@ winget install mwo-dk.Coxswain.Terminal                                         
 | Linux, Flatpak | Not in it: the line above | Not on Flathub yet: build it with `flatpak-builder` ([Flatpak](docs/systems/flatpak.md)) |
 | Linux on ARM64 (Raspberry Pi OS 64-bit, Asahi, ARM servers) | The static `aarch64-unknown-linux-musl` binary, or `brew` as above | `_arm64.deb`, `.aarch64.rpm`, `_aarch64.AppImage` ([Linux on ARM](docs/systems/linux-arm.md)) |
 | Nix (Linux, macOS) | `nix run github:mwo-dk/coxswain`, or `nix profile install github:mwo-dk/coxswain` ([Nix](docs/systems/nix.md)) | `nix run github:mwo-dk/coxswain#coxswain-gui` (Linux) |
-| Android (Termux) | `pkg install coxswain` once it is in Termux's repository; until then `pkg install rust git && cargo install --locked coxswain` ([Termux](docs/systems/termux.md)) | Not on Android |
+| Android (Termux) | `pkg install coxswain` once it is in Termux's repository; until then `pkg upgrade && pkg install rust clang binutils git && cargo install --locked coxswain` ([Termux](docs/systems/termux.md)) | Not on Android |
 | ChromeOS | The Linux binary for its processor, in the Linux terminal | The `.deb` for its processor, in Linux ([ChromeOS](docs/systems/chromeos.md)) |
 | Any | `cargo install --locked coxswain` | `./install/install.sh` (or `install\install.ps1`) from a clone |
 | macOS | `brew install mwo-dk/coxswain/coxswain` | `brew install --cask mwo-dk/coxswain/coxswain-gui`, or the `.dmg` |
@@ -130,8 +132,8 @@ Downloads are on the [releases page](https://github.com/mwo-dk/coxswain/releases
 *More info* and *Run anyway*. Why macOS may ask about your folders again after an update: [macOS](docs/systems/macos.md#why-a-new-version-may-ask-again).
 Both apps check for a newer release when they start, then once a day while open, and give the exact update command
 ([Update checks](docs/reference/updates.md)). Every way to install and update, and building
-from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
-[Nerd Font](https://www.nerdfonts.com/); without one set `glyphs = "ascii"`
+from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs want a
+[Nerd Font](https://www.nerdfonts.com/) as the terminal's font; without one set `glyphs = "ascii"`
 ([Glyphs and fonts](docs/customise/glyphs-and-fonts.md)).
 
 ## First steps
@@ -157,6 +159,10 @@ from source: [install/INSTALL.md](install/INSTALL.md). Git glyphs want a
    **F1** → *Full guide (English)* ([The full guide](docs/panels/full-guide.md)).
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
+
+## A model will not download
+
+If your network blocks huggingface.co, name a Hugging Face mirror in Settings → Privacy and updates → Model mirror (`model_mirror` in `config.toml`), or set the `HF_ENDPOINT` variable. Every file is still checked against its SHA-256 ([Where models come from](docs/search/models.md#where-models-come-from)).
 
 ## Documentation
 

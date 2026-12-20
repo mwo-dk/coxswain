@@ -29,7 +29,7 @@ model or a server suits it. By hand:
 
 | Where | How |
 |---|---|
-| Desktop app | *Settings → Finding files* → the level *Names, text and meaning*, or *Details → Meaning → Download the model (465 MB) and turn on*. A bar shows *Downloading the model: 120 MB of 465 MB*; **Cancel** stops it |
+| Desktop app | *Settings → Finding files* → the level *Names, text and meaning*, or *Details → Meaning → Download the model (465 MB, huggingface.co) and turn on*. A bar shows *Downloading the model: 120 MB of 465 MB*; **Cancel** stops it |
 | Terminal app | `coxswain --meaning on`: prints *Downloading: 42 %*, then turns it on (with a [server](servers.md) as the engine, nothing is downloaded) |
 | A row in Find | *Find files about your words too, in any language, even without the words.* under *About this*, with *Set up* (it opens the guided setup; in the terminal app it runs `coxswain --setup-search`); **Delete** sends it away. Also and the [notice](../panels/notices.md) *New: search by meaning finds files about your words, in any language. Turn it on*: in the desktop app under *Settings → Overview → What's new* (**Show me**), in the terminal app once in the status line |
 
@@ -72,7 +72,7 @@ off: *Off*, *Files about your words are not found.*, and **Set up…**.
 - *Meaning*, with the hint *Finds files about your words, not only files with them, in any
   language: “rocket fuel cost” finds a Danish budget.* Under it the buttons: while on, **Turn off**
   and **Delete the model**; while off, with the model there, **Turn on** and **Delete the model**;
-  without it, **Download the model (465 MB) and turn on**. With the built-in model, the model's
+  without it, **Download the model (465 MB, huggingface.co) and turn on**. With the built-in model, the model's
   folder with **Show in panel**.
 - *Made by*: *Built-in model, on this machine (465 MB once)*, *Ollama*, or *A server with the
   OpenAI API (Lemonade, LM Studio, llama.cpp …)*. The last two are on [their own page](servers.md).

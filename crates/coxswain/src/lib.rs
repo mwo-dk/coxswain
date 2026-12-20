@@ -898,6 +898,8 @@ pub struct App {
     slow: (Option<Instant>, Vec<coxswain_core::setup::Poor>),
     /// When `tell` last looked.
     told: Instant,
+    /// The notice `tell` put on the status line, until it is drawn (`draw`): its id.
+    notice: Option<String>,
     /// The stop flag of each panel's measuring.
     measuring: [Arc<std::sync::atomic::AtomicBool>; 2],
     run: Option<Run>,
@@ -1294,6 +1296,7 @@ impl App {
             find_dismissed: vec![],
             slow: (None, vec![]),
             told: Instant::now(),
+            notice: None,
             measuring: Default::default(),
             run: None,
             job: None,
@@ -4807,9 +4810,20 @@ impl App {
         }
     }
 
+    /// Draw the screen. A notice `tell` put on the status line counts as seen from here: the
+    /// terminal app has no dismiss button.
+    fn draw<B: ratatui::backend::Backend>(&mut self, term: &mut ratatui::Terminal<B>) -> Result<(), B::Error> {
+        term.draw(|f| ui::draw(f, self))?;
+        if let Some(id) = self.notice.take() {
+            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::notices::dismiss(st, &id));
+        }
+        Ok(())
+    }
+
     /// Every few seconds: the terminal's title (the version), and
-    /// once, a notice of what can be turned on, in the status line. The terminal app has no
-    /// dismiss button: a notice shown once counts as seen.
+    /// once, a notice of what can be turned on, in the status line (seen once it is drawn:
+    /// `draw`). Never in pick mode, whose status line says what is asked for, nor while a line
+    /// is typed or a quick search hides the status.
     fn tell(&mut self) {
         if self.told.elapsed() < Duration::from_secs(5) {
             return;
@@ -4818,7 +4832,8 @@ impl App {
         let now = self.index.status();
         let title = t!("title.window", "version" => coxswain_core::update::VERSION);
         let _ = execute!(std::io::stdout(), terminal::SetTitle(title));
-        if self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
+        let hidden = self.quick.is_some() || self.cmd_open || !self.cmdline.is_empty();
+        if self.pick.is_some() || hidden || self.status.is_some() || self.dialog.is_some() || now.state != State::Ready {
             return;
         }
         // The desktop app shares the state file: it is written only when something changed.
@@ -4830,15 +4845,11 @@ impl App {
                     changed |= st.touch_repo(&g.root);
                 }
             }
-            let n = coxswain_core::notices::next(&self.cfg, &now, st, true);
-            if let Some(n) = &n {
-                coxswain_core::notices::dismiss(st, &n.id);
-                changed = true;
-            }
-            (n, changed)
+            (coxswain_core::notices::next(&self.cfg, &now, st, true), changed)
         });
         if let Some(n) = shown {
             self.status = Some(n.text);
+            self.notice = Some(n.id);
         }
     }
 
@@ -6190,7 +6201,7 @@ fn main_loop(term: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
                 app.status = Some(p);
             }
         }
-        term.draw(|f| ui::draw(f, app))?;
+        app.draw(term)?;
         match app.run.take() {
             Some(Run::Shell { line, typed, dir, wait }) => {
                 suspended(term, || run_shell(&line, typed, &dir, wait))?;
@@ -7146,6 +7157,52 @@ mod tests {
         app.cmdline = "touch made".into();
         app.run_cmdline();
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
+    }
+
+    /// The question whether icons show is asked where it is seen, and counts as seen only once
+    /// it was drawn: not in pick mode, not over a line being typed or a quick search. Its own
+    /// words keep their place there.
+    #[test]
+    fn a_notice_counts_as_seen_only_once_it_was_drawn() {
+        use coxswain_core::state::AppState;
+        let d = crate::test_dir("notice-drawn");
+        let mut app = app(d.clone(), d);
+        app.cfg.glyphs_unset = true;
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        while app.index.status().state != State::Ready && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The tests' home outlives a run: what an earlier one saw is asked again.
+        let _ = AppState::edit(|st| st.notices_dismissed.retain(|d| d != "icons-check"));
+        let seen = || AppState::load().notices_dismissed.contains(&"icons-check".to_string());
+        // A turn of the main loop's `tell` and drawing: the screen's text.
+        let turn = |app: &mut App| {
+            app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+            app.tell();
+            let told = app.status.is_some();
+            assert!(!seen(), "seen before it was drawn");
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 24)).unwrap();
+            app.draw(&mut term).unwrap();
+            let shown = term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains('\u{f15b}');
+            (told, shown)
+        };
+        app.pick = Some(coxswain_core::pick::Request::default());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "pick mode");
+        app.pick = None;
+        app.cmdline = "ls".into();
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "a line being typed");
+        app.cmdline.clear();
+        app.cmd_open = true;
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "the command line open");
+        app.cmd_open = false;
+        app.quick = Some("a".into());
+        assert_eq!((turn(&mut app), seen()), ((false, false), false), "quick search");
+        app.quick = None;
+        assert_eq!((turn(&mut app), seen()), ((true, true), true), "asked, once");
+        app.status = None;
+        app.told = Instant::now().checked_sub(Duration::from_secs(6)).unwrap();
+        app.tell();
+        assert_ne!(app.notice.as_deref(), Some("icons-check"));
     }
 
     /// `--save`: Enter asks for the name; a file that is there is chosen only after a yes, and
