@@ -390,8 +390,9 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>) -> Resul
         let _ = old;
         f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| (e, false))?;
         drop(f);
-        // A file that was not there is made anew, never over one that came meanwhile.
-        if old.is_some() { std::fs::rename(&tmp, target) } else { crate::fs::put(&tmp, target) }.map_err(|e| (e, false))
+        // A file that was not there is made anew, never over one that came meanwhile; a link whose
+        // file is gone gives its place, as the save would be lost otherwise.
+        if old.is_some() || target.is_symlink() { std::fs::rename(&tmp, target) } else { crate::fs::put(&tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -873,6 +874,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-edit-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// Saved after the file went away (#1526): made anew, but never over one another program made
+    /// there meanwhile. A link whose file is gone is saved as a file in its place.
+    #[test]
+    fn a_save_never_replaces_a_file_made_meanwhile() {
+        let d = crate::fs::Scratch::named("edit-meanwhile");
+        let f = d.join("a.txt");
+        crate::fs::MEANWHILE.set(Some(|to| std::fs::write(to, "theirs").unwrap()));
+        let r = save(&f, "ours", Encoding::Utf8, false, None);
+        crate::fs::MEANWHILE.set(None);
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "theirs");
+        save(&f, "ours", Encoding::Utf8, false, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "ours");
+        #[cfg(unix)]
+        {
+            let l = d.join("link");
+            std::os::unix::fs::symlink(d.join("gone"), &l).unwrap();
+            save(&l, "ours", Encoding::Utf8, false, None).unwrap();
+            assert_eq!(std::fs::read_to_string(&l).unwrap(), "ours");
+        }
     }
 
     #[test]
