@@ -1120,11 +1120,12 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
 /// (`leaves`), the new pin is pulled and the old copy removed (`drop_old`). The old images done
 /// with are returned, to be forgotten: those removed, those the runtime no longer has, and
 /// those that stay for good (another name points at them, or they are the new pin's own copy):
-/// nothing is pulled for those. A pull that fails keeps the old copy for the next round.
+/// nothing is pulled for those. A pull that fails keeps the old copy for the next round, and so
+/// does a copy whose names cannot be read now (`unreadable`).
 pub fn move_pins(rt: &Path, pairs: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
     pairs
         .iter()
-        .filter(|(old, new)| !leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok()))
+        .filter(|(old, new)| !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
         .map(|(old, _)| old.clone())
         .collect()
 }
@@ -1234,6 +1235,12 @@ pub fn leaves(rt: &Path, old: &str, new: &str) -> bool {
     crate::tools::image_size(rt, old).is_some()
         && id(rt, old) != id(rt, new)
         && repo_tags(rt, old).is_ok_and(|tags| dropped_by(&tags, old) != Dropped::Kept)
+}
+
+/// The runtime has the copy of `old` but will not say its names: whether it can go is not known,
+/// so it is looked at again next round, not forgotten.
+fn unreadable(rt: &Path, old: &str) -> bool {
+    crate::tools::image_size(rt, old).is_some() && repo_tags(rt, old).is_err()
 }
 
 /// Clear the copy of the older pin `old` as the automatic path does (`drop_old`): the bytes

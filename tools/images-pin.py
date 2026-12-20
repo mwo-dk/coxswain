@@ -107,9 +107,20 @@ def outside_earlier(text, change):
     return change(text) if not m else change(text[: m.start()]) + m[0] + change(text[m.end() :])
 
 
+def check_earlier(texts):
+    """Stop, before anything is written, unless the `images::EARLIER` list is found in the
+    sources and holds as many pins as it has entries: a changed layout would let the script
+    move the old pins."""
+    blocks = [m[0] for f, t in texts.items() if not DOCS.fullmatch(f) for m in [EARLIER.search(t)] if m]
+    ok = len(blocks) == 1 and (n := len(re.findall(r'^\s*\("', blocks[0], re.M))) > 0 and len(PINNED.findall(blocks[0])) == n
+    if not ok:
+        sys.exit("images-pin.py: the EARLIER list (images.rs) is missing or not one pin per entry: fix it or this script; nothing written")
+
+
 def main():
     check = "--check" in sys.argv
     texts = {f: open(f, encoding="utf-8").read() for f in files(docs=True)}
+    check_earlier(texts)
     found = sorted({m.groups() for f, t in texts.items() if not DOCS.fullmatch(f) for m in PINNED.finditer(EARLIER.sub("", t))})
     changed, failed = [], []
     for name, tag, old in found:

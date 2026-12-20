@@ -1011,7 +1011,7 @@ mod tests {
     /// A cleared image is named without its digest: the size freed is what must show.
     #[test]
     fn a_cleared_image_is_named_short() {
-        let said = cleared("docker.io/texlive/texlive:latest@sha256:24face11dc1c64a6e650356a90ea8624d28ebabd83c2d5d7e4f611816d204b68", 1 << 30);
+        let said = cleared("docker.io/texlive/texlive:latest@sha256:e8148b126545105c4aeeaa212f8a7bd02d05b500351372881055e1e59ae67d33", 1 << 30);
         assert!(said.starts_with("docker.io/texlive/texlive:latest ") && !said.contains("sha256"), "{said}");
         assert!(cleared("search.db", 1).starts_with("search.db "));
     }
@@ -1102,6 +1102,11 @@ mod tests {
         let pulled = std::cell::Cell::new(false);
         let done = crate::images::move_pins(&rt, &older, |_| { pulled.set(true); Ok(()) });
         assert!((!pulled.get(), done) == (true, vec![old.clone()]));
+
+        // Names that cannot be read: it is kept in mind for the next round, not forgotten.
+        setup("not json", None);
+        assert!(crate::images::move_pins(&rt, &older, |_| Ok(())).is_empty());
+        assert!(listed(&rt).is_none());
 
         // Clearing goes as the automatic path does: a copy with Coxswain's name only goes by
         // that name, with no name by its id, and one the user named is kept and said so.
