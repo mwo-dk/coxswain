@@ -98,7 +98,11 @@ the system refuses a step (a disk removed mid-way), the error is shown in the di
 file gets its old name back, the ones already renamed before the failure too: the batch is
 done whole, or not at all. A new name that is taken by the time its file gets it (two new names
 that differ only in case, on a disk that does not mind the case, such as a USB stick or an SMB
-share) is refused the same way, *name already taken*: no file is ever written over.
+share, or a file another program made since the list was shown) is refused the same way, *name
+already taken*: no file is written over ([how surely, by
+system](move-and-rename.md#what-if-another-program-makes-a-file-of-that-name-meanwhile)). Only when
+another program took an *old* name meanwhile can a file not go back to it: it is put beside it as
+`name (2).ext`, and the error names it: *a.txt -> a (2).txt: name already taken*.
 
 #### How do I take newlines out of names?
 
