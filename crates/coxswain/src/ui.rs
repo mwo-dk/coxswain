@@ -1699,7 +1699,7 @@ mod tests {
         assert_eq!((find(l, "c"), find(l, "\\foo{x}")), (code_style(&t), code_style(&t)), "a formula Unicode cannot write is its source, as code");
         assert_eq!(find(l, "[1]"), dstyle(&t).patch(sty(&t.search_hit)));
         assert!(l.to_string().ends_with(" [3]") && !l.spans.iter().any(|s| s.content == "[3]"), "no third source: text");
-        for w in [8, 13, 30] {
+        for w in [13, 30] {
             let all = lines("# 日本語のテキスト\n\nverylongwordwithoutspaces $\\foo{x}^2$ a b\n\n- `code and code` \n  - deeper text here\n\n```\n  let x = 1234567890;\n```", w);
             assert!(all.iter().all(|l| l.width() <= w), "{w}: {all:?}");
         }

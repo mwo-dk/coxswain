@@ -739,8 +739,11 @@ mod tests {
         };
         let many = "A line of text with $x^2$ in it [1].\n\n";
         assert!(work(&many.repeat(800)) <= 9 * work(&many.repeat(100)));
-        let one = "```\n".to_string() + &"let x = 1;\n".repeat(100_000);
-        assert!(work(&one) < 80 * one.len() + 4 * 1024 * 1024 * 16, "{}", work(&one));
+        // One code block without end: 8 times the text is at most 9 times the work, once past
+        // the size from where it is read again only as it grows.
+        let one = |n| "```\n".to_string() + &"let x = 1;\n".repeat(n);
+        let (small, large) = (work(&one(3_000)), work(&one(24_000)));
+        assert!(large <= 9 * small, "{small} {large}");
     }
 
     #[test]

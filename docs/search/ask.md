@@ -30,6 +30,7 @@ questions and answers exist only while Find is open, and closing it forgets them
 - [How to use it](#how-to-use-it)
 - [How much it reads](#how-much-it-reads)
 - [What you see](#what-you-see)
+- [Formulas and formatting](#formulas-and-formatting)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
 - [Thinking](#thinking)
@@ -98,10 +99,11 @@ and Ask* there; or `coxswain --setup-search`). By hand:
 | **Enter** with the field empty, in the answer | Go to the source under the cursor | The same |
 | **Up** / **Down** | Move through the last answer's sources | The same |
 | **Ctrl+F** / **Alt+F7** | Switch the scope: everywhere or the panel's folder | The same |
+| **Ctrl+C**, in the answer | Copy the last answer as the model wrote it; with text marked, that text | Copy the last answer as the model wrote it |
 | **F3** | Nothing: the preview pane is under Find | View the source |
 | **F4** | Edit the source | The same |
 | **Esc** | Back to the list; again: close and forget | The same |
-| Mouse | Click a source or a **[n]** to go to it | None |
+| Mouse | Click a source or a **[n]** to go to it, *Copy* under an answer to copy it, a link to be asked whether to open it | None |
 
 ## How much it reads
 
@@ -196,6 +198,8 @@ anywhere: it is read on this machine, as the rest.
   to the question, citing them as [1], [2]. Nothing is kept.*
 - **Each question** is in bold (desktop app) or after `›` in the search colour (terminal app),
   and its answer is under it. While it is being written, a blinking **▍** ends the answer.
+- **Formulas, code, lists, tables and bold text** are shown as such, not as the Markdown and LaTeX
+  the model writes ([Formulas and formatting](#formulas-and-formatting)).
 - **Citations** **[1]**, **[2]** are underlined links in the desktop app; hover one for the
   file's path.
 - **How much was read**, over the sources, dim: *12 excerpts from 10 files, about 2600 words*.
@@ -210,7 +214,28 @@ anywhere: it is read on this machine, as the rest.
 - **Errors** show in red under the question: the server's own message, such as *model "qwen3:8b"
   not found*, or *Nothing in your files is close to the question.*
 - **The footer**: *Enter ask, or go to the source · ↑↓ sources · F4 edit · Esc back to the list*
-  (the terminal app adds *F3 view*).
+  (the terminal app adds *F3 view*). Once there is an answer it begins with *Ctrl+C Copy*.
+
+## Formulas and formatting
+
+Chat models write Markdown, with formulas in LaTeX. Both apps show what it means:
+
+| In the answer | Desktop app | Terminal app |
+|---|---|---|
+| Formulas: `$…$` and `\(…\)` in a line, `$$…$$` and `\[…\]` on a line of their own | Drawn, as in the [Markdown preview](../previews/documents.md) | In Unicode: `x² ≤ √n`, `∑ᵢ₌₁ⁿ i`, `(a+b)/2`. One that Unicode cannot write (a matrix, an index with no small letter) is its LaTeX without the `$`, in the colour of code |
+| Bold, italics, headings | In that style | Bold, italics; a heading is bold |
+| Lists, quotes, tables | As such | The same; a table wider than the window wraps |
+| Code | In the font for code, a block in a frame | In the colour of code |
+| A link | Underlined. A click shows the whole address, its host on a line of its own, and asks *Open this address in your browser?* | Underlined, its address after it; it does not open |
+| A picture | A link to it, never loaded | The same |
+
+- A `$` that is money or a variable stays a `$`: `$5 and $10`, `$HOME`. A **[1]** in code or in a
+  formula is part of it, not a source.
+- While the answer is written, a formula on a line of its own stays as text until its end has
+  come, and what stands above the last paragraph is not drawn again.
+- **Copying** gives the model's own text, Markdown and LaTeX as it wrote them: *Copy* under the
+  answer (desktop app), or **Ctrl+C** (your key for *Copy to clipboard*) in both apps for the last
+  one. In the desktop app, text you mark is copied as it reads, its formulas as LaTeX.
 
 ## Settings and config.toml
 
@@ -403,6 +428,12 @@ models out. A server with the OpenAI API does not say: its whole list is offered
 you choose is sent a one-word question when you save it (Settings, or `coxswain --meaning ask`);
 its error, if any, shows under *Chat model*.
 
+#### Why is a formula shown as LaTeX?
+
+In the terminal app, because Unicode has no way to write it: `x_b` has no small b to use, a
+matrix takes more than one line. In the desktop app, because it is not valid LaTeX: the model
+wrote it wrong, and its source shows in the font for code.
+
 #### Can a file trick Ask?
 
 It can try, and it can mislead the model; it cannot do more. Ask has no tools: the model can only
@@ -424,8 +455,11 @@ or in invisible characters. Coxswain makes such words weaker, not powerless:
   source is plain text. The list shows the real files the answer was made from: check a
   surprising claim there with **Enter** or a click.
 - Escape sequences in an answer or a source (a title, a clipboard write, a link, a cursor move)
-  are left out in both apps; the desktop app shows the answer as text, never as a page, so its
-  links do not open.
+  are left out in both apps.
+- Nothing in an answer loads. The model read your files, so the address of a picture could carry
+  their words out: a picture is only a link, and HTML shows as it is written. A link opens
+  nothing by itself: the desktop app shows its whole address first, by the rules of
+  [the previews](../previews/blocks.md), and one that cannot be shown safely is plain text.
 - An answer stops after its room (see [How much it reads](#how-much-it-reads)), however long a
   file asks it to go on.
 
