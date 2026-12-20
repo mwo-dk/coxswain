@@ -538,12 +538,12 @@ fn manual_contents() -> &'static [coxswain_core::manual::Page] {
     coxswain_core::manual::contents()
 }
 
-/// A page of the guide: its title and its Markdown.
+/// A page of the guide: its title and its Markdown, by section.
 #[tauri::command]
 fn manual_page(path: String) -> Res<serde_json::Value> {
     use coxswain_core::manual;
-    let text = manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
-    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "text": text }))
+    manual::text(&path).ok_or_else(|| format!("no page {path}"))?;
+    Ok(serde_json::json!({ "path": path, "title": manual::title(&path), "sections": manual::sections(&path) }))
 }
 
 /// Where a link on the page `from` goes: a page of the guide, or an address for the browser.
@@ -565,9 +565,9 @@ fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
     serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) })
 }
 
-/// The page's translation into the app's language, made before.
+/// The page's translation into the app's language, made before: each section's.
 #[tauri::command(async)]
-fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
+fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<Vec<String>> {
     let model = coxswain_core::manual::model(&ctx.cfg().search)?;
     coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)
 }
@@ -575,11 +575,11 @@ fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<String> {
 /// Bumped to stop the translation being made.
 static TRANSLATING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The page translated into the app's language by Ask's model, the text so far to `on_text`
-/// as it comes; the whole of it once done (then kept), none when stopped. A server elsewhere
+/// The page translated into the app's language by Ask's model, a section's number and its text
+/// so far to `on_text` as it comes; every section once done (then kept), none when stopped. A server elsewhere
 /// only when it is `sure`, the one the user said yes to sending this page to (#1330).
 #[tauri::command]
-async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ipc::Channel<(usize, String)>, ctx: tauri::State<'_, Ctx>) -> Res<Option<Vec<String>>> {
     use coxswain_core::manual::Translator;
     use std::sync::atomic::Ordering;
     let cfg = ctx.cfg().search.clone();
@@ -591,7 +591,7 @@ async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ip
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
         let lang = coxswain_core::i18n::language();
-        coxswain_core::manual::translate(&cfg, &path, lang, |so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send(so_far.to_string()).is_ok()))
+        coxswain_core::manual::translate(&cfg, &path, lang, |i, so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send((i, so_far.to_string())).is_ok()))
     })
     .await
     .map_err(|e| e.to_string())?

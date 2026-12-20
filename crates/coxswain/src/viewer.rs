@@ -263,6 +263,11 @@ pub struct Viewer {
     /// The guide's page shown (`manual`), and whether as a machine translation.
     pub(crate) guide: Option<String>,
     pub(crate) translated: bool,
+    /// The lines of each section of that page: what its place is kept by.
+    sections: Vec<usize>,
+    /// The row its top was left at by the last change of them, and the place meant: a section
+    /// written anew is short at first, and the place in it comes back with its lines.
+    held: Option<(usize, (usize, usize))>,
 }
 
 impl Viewer {
@@ -425,13 +430,16 @@ impl Viewer {
             sub: None,
             guide: None,
             translated: false,
+            sections: vec![],
+            held: None,
         }
     }
 
-    /// A page of the built-in guide (`manual`): its Markdown coloured, wrapped, at `line` (from
-    /// 0); no file behind it, so nothing to edit or hand to a pager.
-    pub fn guide(path: &str, title: String, text: &str, line: usize) -> Viewer {
-        let mut v = Viewer::text(title, text);
+    /// A page of the built-in guide (`manual`), by section: its Markdown coloured, wrapped, at
+    /// `line` (from 0); no file behind it, so nothing to edit or hand to a pager.
+    pub fn guide(path: &str, title: String, page: &[String], line: usize) -> Viewer {
+        let mut v = Viewer::text(title, "");
+        v.swap_sections(page);
         v.guide = Some(path.to_string());
         let syntax = syntaxes().find_syntax_by_extension("md");
         v.points = syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
@@ -443,13 +451,13 @@ impl Viewer {
         v
     }
 
-    /// The guide page's text replaced (a translation as it comes, or the English again), the
-    /// place on it kept; `key_line` names **t**.
-    pub fn retext(&mut self, title: String, text: &str, translated: bool, key_line: String) {
+    /// The guide page replaced (by a translation, or the English again), the place on it kept;
+    /// `key_line` names **t**.
+    pub fn retext(&mut self, title: String, page: &[String], translated: bool, key_line: String) {
         self.title = title;
         self.translated = translated;
         self.key_line = key_line;
-        self.swap_text(text);
+        self.swap_sections(page);
     }
 
     /// The key line.
@@ -457,10 +465,41 @@ impl Viewer {
         self.key_line = keys;
     }
 
-    /// The text replaced, the place on it kept (a translation growing as it comes).
-    pub fn swap_text(&mut self, text: &str) {
-        self.body = Body::Whole(text.lines().map(str::to_owned).collect());
-        self.points = self.syntax.map(|s| vec![Point::new(s)]).unwrap_or_default();
+    /// Every section of the guide page replaced, the place on it kept.
+    pub fn swap_sections(&mut self, page: &[String]) {
+        self.keep_place(|v| {
+            v.sections = page.iter().map(|s| s.lines().count()).collect();
+            v.body = Body::Whole(page.iter().flat_map(|s| s.lines()).map(str::to_owned).collect());
+            v.points.truncate(1);
+        });
+    }
+
+    /// Section `i` of the guide page replaced (a translation as it comes), the rest untouched.
+    pub fn swap_section(&mut self, i: usize, text: &str) {
+        self.keep_place(|v| {
+            let from: usize = v.sections.iter().take(i).sum();
+            let (Some(n), Body::Whole(lines)) = (v.sections.get_mut(i), &mut v.body) else { return };
+            lines.splice(from..from + *n, text.lines().map(str::to_owned));
+            *n = text.lines().count();
+            // Highlighting goes on from the last point at or above it.
+            v.points.truncate(from / STEP + 1);
+        });
+    }
+
+    /// `change` the guide page's sections; the top of the screen and the hit stay in the section
+    /// they are in, as far into it as it goes.
+    fn keep_place(&mut self, change: impl FnOnce(&mut Self)) {
+        let place = |v: &Viewer, row: usize| {
+            let mut from = 0;
+            v.sections.iter().position(|n| { from += n; row < from }).map(|i| (i, row + v.sections[i] - from))
+        };
+        let row = |v: &Viewer, (i, into): (usize, usize)| v.sections.iter().take(i).sum::<usize>() + into.min(v.sections.get(i).map_or(0, |n| n.saturating_sub(1)));
+        let top = self.held.filter(|h| h.0 == self.top).map(|h| h.1).or_else(|| place(self, self.top));
+        let found = self.found.and_then(|f| place(self, f));
+        change(self);
+        self.top = top.map_or(self.top, |p| row(self, p));
+        self.held = top.map(|p| (self.top, p));
+        self.found = found.map(|p| row(self, p));
         self.shown = None;
         self.era += 1;
     }
@@ -1355,6 +1394,36 @@ mod tests {
 
     /// A text with no file behind it (a plugin's manifest): F4 edits nothing and p pages
     /// nothing, so no file of that name in the current folder is opened.
+    /// A translation coming in section by section: the reader stays in the section on the
+    /// screen, whatever grows or shrinks above it, and English again is the same place.
+    #[test]
+    fn a_guide_page_keeps_its_place_by_section() {
+        let part = |name: &str, lines: usize| (0..lines).map(|i| format!("{name} {i}\n")).collect::<String>();
+        let page: Vec<String> = ["a", "b", "c"].map(|n| part(n, 100)).to_vec();
+        let top = |v: &Viewer| v.lines(v.top, v.top + 1, 100)[0].clone();
+        let mut v = Viewer::guide("p", "T".into(), &page, 210);
+        v.highlighted(v.top, 20);
+        assert_eq!((top(&v).as_str(), v.found), ("c 10", Some(210)));
+        for n in [1, 40, 130] {
+            v.swap_section(0, &part("A", n));
+            assert_eq!(top(&v), "c 10", "{n}");
+            assert_eq!(v.found, Some(v.top));
+            assert_eq!(v.count().0, n + 200);
+            v.highlighted(v.top, 20);
+        }
+        // Its own section written from its start: the place in it as far as there is one, and
+        // back at it once it is written; where the reader went meanwhile otherwise.
+        v.swap_section(2, &part("C", 1));
+        assert_eq!(top(&v), "C 0");
+        v.swap_section(2, &part("C", 90));
+        assert_eq!(top(&v), "C 10");
+        v.top += 40;
+        v.retext("T".into(), &page, false, String::new());
+        assert_eq!(top(&v), "c 50");
+        v.swap_section(7, "no such section");
+        assert_eq!(v.count().0, 300);
+    }
+
     #[test]
     fn plain_text_has_no_file_to_edit_or_page() {
         let mut v = Viewer::plain("plugin.toml".into(), "Name: x\nKind: y");
