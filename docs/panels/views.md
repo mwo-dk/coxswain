@@ -54,11 +54,17 @@ details.
 In the columns view, a click on an entry in a parent column or in the peek column goes to
 that folder with the cursor on the entry.
 
-**The age chip** in the Modified column is coloured by age: red within the hour, yellow
-within a day, green within a week, cyan within a month, blue within a year, grey after, with
-the hue sliding in between. In themes with the CRT look (Cyber) it goes from cyan when new
-to dim green. Its text is the age: `3m`, `5h`, `2d`, `3w`, `4mo`, `1y`. Hover it for the
-exact date.
+**The age chip** in the Modified column (and in the preview pane's header) takes the theme's
+colours: the accent when the file is new, fading to a dim shade of it over a year (on a log
+scale: an hour or less is new, a year or more is old). The letters are black or white, whichever
+reads better on the chip. In Nord that is a pale blue fading into the panel; a theme can set its
+own two colours ([Colours of the age chips](../customise/own-theme.md#colours-of-the-age-chips)).
+Its text is the age: `3m`, `5h`, `2d`, `3w`, `4mo`, `1y`. Hover it for the exact date. To drop
+the colour, untick *Colour the age chips* in Settings → *Looks* (`[gui] age_colours = false`):
+the age stays as plain text. The terminal app's Modified column shows the date only, so it has
+no age colours.
+
+<!-- screenshot: gui-details.png: the details view in Nord, the Modified column with age chips from pale blue (new) fading into the panel (old); retake with #1421 -->
 
 **Narrow panes drop columns**: below about 620 pixels Type, Files, Last commit and Created go and
 Modified shrinks to its age chip; below 340 pixels Size goes too. Widen the pane (drag the
@@ -92,6 +98,7 @@ The name column is always there. The choices apply to every tab.
 | The columns | The session only (the columns menu) | Type, Size, Modified, Last commit |
 | Last commit at all | `[git] last_commit`, *Settings → Behaviour* | `true` |
 | Measure folder sizes automatically | `folder_sizes` (bool) to start with, then the session | `true` |
+| Colour the age chips | `[gui] age_colours`, *Settings → Looks* | `true` |
 | Keys | `toggle_view` = `Alt+V`; `columns` has no key | – |
 
 ## In the terminal app
@@ -123,6 +130,13 @@ in thumbnails as quickly as in details ([Performance](../reference/performance.m
 
 Only the details view has room for them. The git line in the pane's footer still shows the
 repository's state ([Git in the panels](git.md)).
+
+#### Can I turn off the colours of the age chips?
+
+Yes. Open Settings (**Ctrl+,** or **F12**) → *Looks* and untick *Colour the age chips*, or put `age_colours = false` under
+`[gui]` in `config.toml`. The Modified column then shows the age (`3m`, `2d`) and the date as
+plain text, with no chip. The colours come from the theme, so a theme that sets `age_new` and
+`age_old` changes them instead ([Colours of the age chips](../customise/own-theme.md#colours-of-the-age-chips)).
 
 #### Why is the Created column empty?
 

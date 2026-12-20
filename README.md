@@ -44,7 +44,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Jujutsu and Mercurial too:** in a jj repository the line names the change and its bookmark, and **Ctrl+G** and **Alt+B** show jj's history and bookmarks, read-only apart from a fetch; in a Mercurial one the same through hg, with **Alt+S** to switch; Subversion and CVS working copies show their status, read from their own records, and **Alt+D** updates them. [Jujutsu](docs/panels/jujutsu.md) · [Mercurial](docs/panels/mercurial.md) · [Subversion](docs/panels/subversion.md) · [CVS](docs/panels/cvs.md)
 - **Folder sizes without asking,** instant in your home folder. [Folder sizes](docs/panels/folder-sizes.md)
 - **Finds duplicates** by content across folders and disks, and marks the extra copies by rule. [Duplicates](docs/files/duplicates.md)
-- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
+- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. In the desktop app the age chips take each theme's colours, or none. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
 - **Nothing leaves your machine** unless you ask for it. [Privacy](docs/reference/privacy.md)
 
 | | |
