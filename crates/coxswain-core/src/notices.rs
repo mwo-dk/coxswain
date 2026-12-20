@@ -633,18 +633,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bracket_that_opens_no_link_stays_text_and_each_change_is_a_paragraph() {
-        let got = parts(
-            "**One.** A `[%eval]` shows. [Chess](chess.md) **Two.** More [x] [Bin](files/bin.md)",
-            "docs/",
-        );
-        let links: Vec<_> = got.iter().filter(|(_, u)| u.is_some()).map(|(t, _)| t.as_str()).collect();
-        assert_eq!(links, ["Chess", "Bin"]);
-        assert_eq!(got[0].0, "One. A [%eval] shows. ");
-        assert_eq!(got[2].0, "\n\nTwo. More [x] ");
-    }
-
-    #[test]
     fn a_silenced_tip_is_shown_again_alone() {
         let mut st = AppState::default();
         st.notices_dismissed = vec!["tip:ollama:A".into(), "tip:ollama:B".into()];
@@ -655,6 +643,18 @@ mod tests {
         assert!(silenced(&st.notices_dismissed, "tip:ollama:A") && !silenced(&st.notices_dismissed, "tip:metal:m"));
         unsilence(&mut st, "tip:ollama:A");
         assert_eq!(st.notices_dismissed, ["tip:feature:bin"]);
+    }
+
+    #[test]
+    fn a_bracket_that_opens_no_link_stays_text_and_each_change_is_a_paragraph() {
+        let got = parts(
+            "**One.** A `[%eval]` shows. [Chess](chess.md) **Two.** More [x] [Bin](files/bin.md)",
+            "docs/",
+        );
+        let links: Vec<_> = got.iter().filter(|(_, u)| u.is_some()).map(|(t, _)| t.as_str()).collect();
+        assert_eq!(links, ["Chess", "Bin"]);
+        assert_eq!(got[0].0, "One. A [%eval] shows. ");
+        assert_eq!(got[2].0, "\n\nTwo. More [x] ");
     }
 
     #[test]
