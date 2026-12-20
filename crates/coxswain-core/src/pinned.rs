@@ -229,8 +229,8 @@ fn untouched(old: &Stat, now: &Stat) -> bool {
 }
 
 // For tests: what another program does in the middle of a write, at the step named (`kept`: file
-// 0 is about to be copied for Undo; `rename`: the new file is whole, not yet in place; `renamed`: it is; `put`: a new file is whole,
-// not yet under its name). Once.
+// 0 is about to be copied for Undo; `rename`: the new file is whole, not yet in place; `renamed`:
+// it is; `put`: a new file is whole, not yet under its name). Once.
 #[cfg(test)]
 thread_local! {
     pub(crate) static MEANWHILE: std::cell::RefCell<Option<(&'static str, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
@@ -1734,7 +1734,8 @@ mod tests {
         let p = Place::reopen(&d.join("a"), pins[0].dir).unwrap();
         let now = p.stat().unwrap().id;
         assert!(now.same_file(&pins[0].file));
-        p.rewrite(now, b"old").unwrap();
+        // Its ctime may move by itself between the look and the write (`settles_ctime`): once more.
+        p.rewrite(now, b"old").or_else(|e| if settles_ctime(&d) { p.rewrite(p.stat()?.id, b"old") } else { Err(e) }).unwrap();
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "old");
         // A hard link to someone else's file swapped in: refused.
         std::fs::write(d.join("theirs"), "theirs").unwrap();
