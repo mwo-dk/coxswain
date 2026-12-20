@@ -164,10 +164,10 @@ line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z 
 | The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
 | The copy kept aside is gone | no |
 
-The first time something is refused, the next **Ctrl+Z** tries it again at once. When that undoes
-nothing either, the one after goes on to the next older operation, and comes back to what was kept
-once the older ones are through. The status line always names the operation the next **Ctrl+Z**
-works on, and how many of its files are ready.
+The first time something is refused, the next **Ctrl+Z** tries it again at once. When it is refused
+again, also when other files of it went back that time, the one after goes on to the next older
+operation, and comes back to what was kept once the older ones are through. The status line always
+names the operation the next **Ctrl+Z** works on, and how many of its files are ready.
 
 The order is kept file by file. While a find and replace or a preview's saved change of a file is
 kept to try again, an older one of the same file waits: it is not tried, and keeps its copy. The
@@ -176,10 +176,21 @@ its own older changes. A file counts as the same through a link to its folder to
 and macOS with other capitals in its name.
 
 Every other operation (a move, a rename, a copy, a delete, a new folder, changed permissions and
-dates) neither waits nor is kept. So a folder can be moved back while a change of a file in it is
-still kept. That change then no longer finds its file, and stays in the history with its copy: it
-goes back once the folder is where it was when the change was made, and never into a file in another
-folder that has that name by now.
+dates) is never kept, and only one thing makes it wait: a move, a rename, a copy, a pack, an extract
+or a new folder waits, whole, while a kept change's file is there inside what its undo would take
+away, or is that very file. Undone first, it would take the file away from the change, which could
+then never go back. Say a find and replace of `report.txt` in `Projects` is refused because the
+file has a second name now, and before it you renamed `Work` to `Projects`: **Ctrl+Z** does not
+rename `Projects` back. Once the replace has been tried twice it goes on to the operations before
+the rename, and the status line names each one before it is undone. When the second name is gone,
+the **Ctrl+Z** that comes back to the replace puts `report.txt` back as it was, and the next one
+renames `Projects` back to `Work`. What sits in a folder held so waits with it; the bin, a sync and
+changed permissions and dates never wait.
+
+When the change's file is already gone (you moved or deleted it yourself), nothing waits for it,
+and a folder can be moved back while that change is still kept. It stays in the history with its
+copy: it goes back once the file is back in the folder, where that folder was when the change was
+made, and never into a file in another folder that has that name by now.
 
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
