@@ -5509,7 +5509,8 @@ fn rewrite(
                         .and_then(|m| std::fs::set_permissions(&tmp, m.permissions()))
                         .or_else(|e| if exists { Err(e) } else { Ok(()) })
                 })
-                .and_then(|_| put_in_place(&tmp, archive))
+                // A new one never over what came at its name while it was written.
+                .and_then(|_| if exists { put_in_place(&tmp, archive) } else { crate::fs::put(&tmp, archive) })
                 .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
                 .inspect(|_| crate::fs::sync_dir(archive.parent().unwrap_or(Path::new(""))))
         }
@@ -6067,6 +6068,27 @@ pub(crate) mod tests {
         for n in ["CONSOLE", "COM10", "COM", "LPT", "COMx", "nul_", "x.con", "COM⁴"] {
             assert!(!device(n), "{n}");
         }
+    }
+
+    /// A file another program makes at a new archive's name while it is packed stays (#1526), and
+    /// the pack is refused; an archive that is there is still written anew in its place.
+    #[test]
+    fn a_new_archive_never_replaces_a_file_made_meanwhile() {
+        let d = crate::fs::Scratch::named("pack-meanwhile");
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        for name in ["new.zip", "new.tar.gz"] {
+            let to = d.join(name);
+            crate::fs::MEANWHILE.set(Some(|to| std::fs::write(to, "theirs").unwrap()));
+            let r = create(&to, &[d.join("a.txt")]);
+            crate::fs::MEANWHILE.set(None);
+            assert_eq!(r.unwrap_err().to_string(), crate::fs::exists(&to).to_string());
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), "theirs");
+            std::fs::remove_file(&to).unwrap();
+            create(&to, &[d.join("a.txt")]).unwrap();
+            remove(&to, &["a.txt".into()], None).unwrap();
+            assert!(items(&to).unwrap().names.is_empty());
+        }
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 3, "no passing file left");
     }
 
     #[test]

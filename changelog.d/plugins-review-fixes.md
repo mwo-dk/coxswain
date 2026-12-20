@@ -1,0 +1,1 @@
+| **A proposed change is saved only by a press meant for it.** In the desktop app's *Save this change?*, such as the line of a chess game you played, the second click of a double click, or **F2** or **Ctrl+S** held down since before the change was shown, no longer saves a change you have not read. | [Proposed changes](previews/proposed-edits.md#save-or-discard) |

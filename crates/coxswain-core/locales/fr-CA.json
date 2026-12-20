@@ -131,6 +131,8 @@
  "feature.ask.q1": "Qu’est-ce qui est envoyé, et où?",
  "feature.ask.q2": "Pourquoi dit-il que les sources ne contiennent pas la réponse?",
  "feature.ask.q3": "La première réponse est longue à venir. Pourquoi?",
+ "feature.ask.try4": "Les sources sont listées sous la réponse : choisissez-en une pour aller à ce fichier. Fermer Rechercher (Esc deux fois) arrête une réponse encore en cours d’écriture. ↑↓ continue vers les liens de la réponse; Enter demande avant d’en ouvrir un.",
+ "feature.ask.what": "Répond à une question à partir des passages de vos fichiers les plus proches, en les citant [1], [2] avec la liste des sources. Une question sur un joueur d’échecs reçoit une réponse tirée de toutes ses parties dans vos bases. Les formules, le code et les listes s’affichent mis en forme; {clip_copy} copie la dernière réponse telle que le modèle l’a écrite.",
  "feature.ask_builtin.a3": "La mémoire se libère d’elle-même cinq minutes après la dernière réponse, ou tout de suite avec Décharger maintenant sous Réglages → Trouver des fichiers → Modèles intégrés. Supprimer, au même endroit, libère le disque; l’app de terminal a aussi coxswain --models delete.",
  "feature.ask_builtin.q1": "Lequel dois-je prendre?",
  "feature.ask_builtin.q2": "Pourquoi est-ce si lent sur mon PC?",

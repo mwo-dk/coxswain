@@ -298,6 +298,7 @@ name open them here now.
 | *Icon font* | The Nerd Font for file icons and git glyphs | `[gui] icon_font` |
 | *Text size* | 9 to 28 pixels | `[gui] font_size` |
 | *Row height* | 1.2 to 3 times the text size: 1.9 is roomy, 1.4 fits more rows | `[gui] line_height` |
+| *Colour the age chips* | On (the default): the age chips in the details view and the preview header take the theme's colours, fading with age. Off: the age as plain text ([Views](../panels/views.md)) | `[gui] age_colours` |
 
 ## Behaviour
 

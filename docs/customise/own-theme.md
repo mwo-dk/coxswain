@@ -2,7 +2,7 @@
 
 # Your own theme and the colour slots
 
-A theme of your own is a table in `config.toml` that sets the colours of up to 31 slots (the
+A theme of your own is a table in `config.toml` that sets the colours of up to 33 slots (the
 lists, the cursor row, folders, git states, dialogs …) and, for the desktop app, a
 [look](looks.md). Use it to fix one colour you do not like, or to bring your terminal's palette
 into both apps.
@@ -107,6 +107,29 @@ only if you copy all of it (see the [questions](#i-set-themescyberpanel-to-tweak
 | `sidebar` | The sidebar | Not used (no sidebar) |
 | `tab`, `tab_active` | Tabs | Not used (no tabs) |
 | `preview` | The preview pane | Not used (no preview pane) |
+| `age_new`, `age_old` | The age chip's colour (`bg`) for a new and for a year-old file ([below](#colours-of-the-age-chips)) | Not used (the Modified column shows the date only) |
+
+## Colours of the age chips
+
+In the desktop app's details view and preview header, the age chip (`5m`, `2d`, `1y`) fades from
+`age_new` to `age_old` as the file gets older: an hour or less is new, a year or more is old, and
+in between the colour moves on a log scale. Only `bg` is read; the letters are black or white,
+whichever reads better on the chip.
+
+| Slot left empty | Default |
+|---|---|
+| `age_new` | The theme's `accent` background (its `accent` text colour when that is the panel's own colour, as in the file managers' blue) |
+| `age_old` | The new colour at 30 % over the panel |
+
+```toml
+[themes.mynord.age_new]
+bg = "#a3be8c"
+[themes.mynord.age_old]
+bg = "#3b4252"
+```
+
+*Colour the age chips* in Settings → *Looks* (`[gui] age_colours`, default `true`) turns the
+colours off for every theme.
 
 ## What you see
 

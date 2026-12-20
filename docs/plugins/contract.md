@@ -187,7 +187,9 @@ filter keeps the file's line numbers. A span of a fetched line marked `pickable`
 
 Buttons are pressed by a click, by their key, from the action menu (**Shift+F10**) or from F9's
 command list. A button's id may not start with `app:`, the prefix of the app's own actions. A key
-a button suggests is used only when it is free in the preview. In the menus and before a link's
+a button suggests is used only when it is free in the preview. **Ctrl+S** is refused, and the call
+fails: it saves a [proposed change](#proposed-changes), and the key that proposes one must not be the
+key that saves it. In the menus and before a link's
 question Coxswain puts the plugin's name first (*Sample reader: Reverse*), so nothing a plugin
 gives passes for Coxswain's own.
 
@@ -247,8 +249,8 @@ fails the call without costing Coxswain the memory.
 
 | Cap | Per call | Per session |
 |---|---|---|
-| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | A store of 100 calls' worth. Each user event and each `open` fills it up again; the web page's messages at most once a minute, and only while the pointer or the focus is in the page (otherwise a message counts as a tick); ticks, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel. Normal use never empties it; a plugin busy for ever does |
-| Time | 10 seconds for `open`, 2 seconds for every call after | Stopped after 5 minutes with no user input (a key, a click, a scroll, a message from the web page while the pointer or the focus is in it; ticks do not count) |
+| Fuel | 5,000,000,000 (about one per instruction; reads cost by their size) | A store of 100 calls' worth. Each user event and each `open` fills it up again; the web page's messages at most once a minute, and only while the user is in the page: Coxswain's window in front, the pointer or the focus in the page, and something done there within the last minute (otherwise a message counts as a tick); ticks, fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel. Normal use never empties it; a plugin busy for ever does |
+| Time | 10 seconds for the component's start and `open` together, 2 seconds for every call after | Stopped after 5 minutes with no user input (a key, a click, a scroll, a message from the web page while the user is in it, as for fuel; ticks do not count) |
 | Memory | | 256 MiB, all the instance's memories together |
 | Sessions | | At most 4 preview sessions of one plugin at once; *A plugin shows at most 4 previews at once: close one first*. Text sessions for Find and Ask are counted apart |
 | The `.wasm` file | | 64 MiB; one function at most 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks and 4,000 blocks taking values; compiled within 60 seconds on four cores or more ([why](security.md#compiled-once-and-kept)) |
@@ -522,8 +524,8 @@ interface types {
   variant picture-source {
     /// Tiles the plugin makes, each a picture: None, one picture fetched as tile (0, 0, 0);
     /// Some(n), tiles of n x n pixels at levels 0 (full size) up, each half the last, fetched as
-    /// Coxswain zooms and pans. A tile is a PNG, JPEG, GIF or WebP, told by its signature (no
-    /// SVG); at most 32 MiB, 16,384 pixels a side, 64 megapixels.
+    /// Coxswain zooms and pans. A tile is a PNG, told by its signature; at most 32 MiB, 16,384
+    /// pixels a side, 64 megapixels.
     tiles(option<u32>),
     /// A range of a file handed in, which Coxswain decodes itself as it does an image today
     /// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of those;
@@ -623,6 +625,7 @@ interface types {
     label: string,
     /// A key the plugin suggests ("n", "ctrl+right"); used only when it is free in the
     /// preview, and then shown beside the label and in F1's "This preview" part. May be empty.
+    /// Never Ctrl+S, which saves a proposed change: the call fails.
     key: string,
     enabled: bool,
     /// Non-empty: Coxswain asks the user for a line of text first, with this prompt (go to a
