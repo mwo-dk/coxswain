@@ -216,6 +216,26 @@ pub fn changed() -> std::io::Error {
     std::io::Error::other(t!("pinned.changed"))
 }
 
+/// Whether `now` is the file `old` was, neither written nor given other permissions since: size,
+/// time of last write and bits (its ctime may move by itself: UFS settling an earlier rename).
+fn untouched(old: &Stat, now: &Stat) -> bool {
+    now.id.same_file(&old.id) && (now.size, now.modified, now.mode, now.gid) == (old.size, old.modified, old.mode, old.gid)
+}
+
+// For tests: what another program does in the middle of a write, at the step named (`kept`: file
+// 0 is about to be copied for Undo; `rename`: the new file is whole, not yet in place). Once.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static MEANWHILE: std::cell::RefCell<Option<(&'static str, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn meanwhile(step: &str) {
+    if let Some((_, act)) = MEANWHILE.with_borrow_mut(|m| m.take_if(|(s, _)| *s == step)) {
+        act();
+    }
+}
+
 fn other(why: String) -> std::io::Error {
     std::io::Error::other(why)
 }
@@ -601,12 +621,12 @@ mod imp {
 
         /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
         pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
-            // First exactly `want`; right before the rename the same file still (its ctime may
-            // have moved by itself meanwhile: UFS settling an earlier rename).
-            let check = |exact: bool| -> std::io::Result<Stat> {
+            // First exactly `want`; right before the rename still the same file, not written or
+            // given other permissions meanwhile (`untouched`).
+            let check = |old: Option<&Stat>| -> std::io::Result<Stat> {
                 let s = self.stat()?;
                 refuse_kind(s.kind)?;
-                if s.kind != Kind::File || if exact { s.id != want } else { !s.id.same_file(&want) } {
+                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -625,7 +645,7 @@ mod imp {
                 }
                 Ok(s)
             };
-            let old = check(true)?;
+            let old = check(None)?;
             let dir = self.dir.fd.as_raw_fd();
             // A name of its own (process, time), short whatever the file's name.
             let stem: String = String::from_utf8_lossy(self.name.as_bytes()).chars().take(40).collect();
@@ -662,8 +682,12 @@ mod imp {
                     return Err(last());
                 }
                 f.sync_all()?;
-                // Still the file the plan saw, right before it is replaced.
-                check(false)?;
+                #[cfg(test)]
+                meanwhile("rename");
+                // Still the file the plan saw, right before it is replaced. No system replaces a
+                // name only if its file is unchanged: a write between this look and the rename,
+                // a moment, is lost.
+                check(Some(&old))?;
                 // SAFETY: both names in the one held folder.
                 if unsafe { libc::renameat(dir, tmp.as_ptr(), dir, self.name.as_ptr()) } != 0 {
                     return Err(last());
@@ -801,7 +825,7 @@ mod imp {
     use windows_sys::Win32::Foundation::{HANDLE, LocalFree, RtlNtStatusToDosError, UNICODE_STRING};
     use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{ACL, EqualSid, GetSecurityDescriptorControl, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID};
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO, FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO, FILE_RENAME_INFO, FILE_STREAM_INFO, FileBasicInfo, FileRemoteProtocolInfo, FileDispositionInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileIdInfo, FileStreamInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetVolumeInformationByHandleW, SetFileInformationByHandle};
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_ID_BOTH_DIR_INFO, FILE_ID_INFO, FILE_REMOTE_PROTOCOL_INFO, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_STREAM_INFO, FileBasicInfo, FileRemoteProtocolInfo, FileDispositionInfo, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, FileIdInfo, FileStreamInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetVolumeInformationByHandleW, SetFileInformationByHandle};
     use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
     /// FILE_FLAG_BACKUP_SEMANTICS (folders open too) | FILE_FLAG_OPEN_REPARSE_POINT (a link is
@@ -1195,15 +1219,15 @@ mod imp {
 
         /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
         pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
-            // First exactly `want`; right before the rename the same file still.
-            let check = |exact: bool| -> std::io::Result<Stat> {
-                let s = self.stat()?;
+            // First exactly `want`; right before the rename still the same file, not written or
+            // given other attributes meanwhile (`untouched`).
+            let check = |s: Stat, old: Option<&Stat>| -> std::io::Result<Stat> {
                 match s.kind {
                     Kind::Link => return Err(other(t!("pinned.link"))),
                     Kind::Other => return Err(other(t!("pinned.special"))),
                     _ => {}
                 }
-                if s.kind != Kind::File || if exact { s.id != want } else { !s.id.same_file(&want) } {
+                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -1211,7 +1235,7 @@ mod imp {
                 }
                 Ok(s)
             };
-            check(true)?;
+            let seen = check(self.stat()?, None)?;
             // Only on a local NTFS or ReFS disk: a network share's server, or a file system in user
             // mode (WinFsp, Dokan), opens by path and could follow a junction swapped in there.
             if !local_disk(self.dir.h.as_raw_handle() as _) {
@@ -1250,8 +1274,18 @@ mod imp {
                     return Err(last());
                 }
                 f.sync_all()?;
-                // Still the file the plan saw, right before it is replaced.
-                check(false)?;
+                #[cfg(test)]
+                meanwhile("rename");
+                // Still the file the plan saw, right before it is replaced. Opened to read and
+                // shared with no writer, from here to the rename: NTFS may bring the time of
+                // last write up to date only when the writer closes the file, so one that has it
+                // open to write stops this (a sharing violation), one that closed it shows in
+                // the time, and none can start. Not told: a writer through a mapping of the
+                // file whose handle is closed already.
+                let mut still = Some(self.open_in(GENERIC_READ | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_DELETE)?);
+                if let Some(f) = &still {
+                    check(stat_of(f)?, Some(&seen))?;
+                }
                 // FILE_RENAME_INFORMATION: replace, in the held folder, under the old name.
                 let head = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
                 let size = head + self.name.len() * 2;
@@ -1266,7 +1300,11 @@ mod imp {
                 // POSIX semantics first (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS):
                 // the old file goes even while a scanner holds it open; where a file system or an
                 // older Windows lacks it, the plain rename that replaces.
+                // That one refuses a file held open, ours too: it is let go just before.
                 for (class, flags) in [(65, 0x1 | 0x2), (FileRenameInformation, 0x1)] {
+                    if class == FileRenameInformation {
+                        drop(still.take());
+                    }
                     // SAFETY: as above; Flags overlays ReplaceIfExists (its low byte).
                     unsafe { (*buf.as_mut_ptr().cast::<FILE_RENAME_INFO>()).Anonymous.Flags = flags };
                     // SAFETY: zeroes are a valid IO_STATUS_BLOCK.
@@ -1307,6 +1345,14 @@ pub(crate) fn link_dir(target: &Path, link: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
     assert!(std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap().status.success());
+}
+
+/// For tests: another program writes the file in place, its time of last write another however
+/// coarse the clock.
+#[cfg(test)]
+pub(crate) fn written_in_place(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap();
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
 }
 
 #[cfg(test)]
@@ -1507,6 +1553,77 @@ mod tests {
         std::fs::rename(d.join("pipe"), d.join("f")).unwrap();
         let (seen, _) = run(&[d.join("f")], &set);
         assert!(seen.is_empty());
+    }
+
+    /// Another program's write in place while the new file is written: as long as the old one (its
+    /// time of last write tells) or longer. Its file stays, and nothing is left beside it.
+    #[test]
+    fn a_write_made_while_the_new_file_is_written_is_not_lost() {
+        let d = crate::fs::Scratch::named("pinned-lost-write");
+        let a = d.join("a");
+        for theirs in ["THEIRS", "theirs, longer"] {
+            std::fs::write(&a, "before").unwrap();
+            let p = place(&a).unwrap();
+            MEANWHILE.set(Some(("rename", Box::new({
+                let a = a.clone();
+                move || written_in_place(&a, theirs)
+            }))));
+            assert_eq!(p.rewrite(p.stat().unwrap().id, b"ours").unwrap_err().to_string(), t!("pinned.changed"));
+            assert_eq!(std::fs::read_to_string(&a).unwrap(), theirs);
+            assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
+        }
+    }
+
+    /// Made read-only while the new file is written: not replaced by one that may be written.
+    #[test]
+    fn a_file_made_read_only_while_the_new_one_is_written_is_left() {
+        let d = crate::fs::Scratch::named("pinned-lost-mode");
+        let a = d.join("a");
+        std::fs::write(&a, "before").unwrap();
+        let p = place(&a).unwrap();
+        let was = std::fs::metadata(&a).unwrap().permissions();
+        MEANWHILE.set(Some(("rename", Box::new({
+            let a = a.clone();
+            move || {
+                let mut m = std::fs::metadata(&a).unwrap().permissions();
+                m.set_readonly(true);
+                std::fs::set_permissions(&a, m).unwrap();
+            }
+        }))));
+        assert!(p.rewrite(p.stat().unwrap().id, b"ours").is_err());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "before");
+        std::fs::set_permissions(&a, was).unwrap();
+    }
+
+    /// Windows may bring the time of last write up to date only when the writer closes the file:
+    /// while one holds it open to write, it is not replaced.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_open_to_write_is_left() {
+        use std::io::Write;
+        let d = crate::fs::Scratch::named("pinned-open-writer");
+        let a = d.join("a");
+        std::fs::write(&a, "before").unwrap();
+        let p = place(&a).unwrap();
+        let held = std::rc::Rc::new(std::cell::RefCell::new(None));
+        MEANWHILE.set(Some(("rename", Box::new({
+            let (a, held) = (a.clone(), held.clone());
+            move || {
+                let mut f = std::fs::OpenOptions::new().write(true).open(&a).unwrap();
+                f.write_all(b"THEIRS").unwrap();
+                *held.borrow_mut() = Some(f);
+            }
+        }))));
+        // ERROR_SHARING_VIOLATION: Windows' own words for it.
+        assert_eq!(p.rewrite(p.stat().unwrap().id, b"ours").unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "THEIRS");
+        drop(held.borrow_mut().take());
+        // One that only reads it stops nothing.
+        let reader = std::fs::File::open(&a).unwrap();
+        p.rewrite(p.stat().unwrap().id, b"ours").unwrap();
+        drop(reader);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "ours");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

@@ -652,8 +652,8 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
 }
 
 /// The file at `p` written anew with what `from` gives (from its start at each call), while it is
-/// exactly `seen`; where its ctime alone has moved by itself since (`same_content`), still when
-/// it has the content `sum` and the permissions it had.
+/// exactly `seen`; where its ctime moved since (by itself, `same_content`, or touched), also while
+/// it was being written, still when it has the content `sum` and the permissions it had.
 pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>) -> std::io::Result<Id> {
     p.rewrite_from(seen.id, &mut from()?).or_else(|e| {
         if e.to_string() != t!("pinned.changed") {
@@ -878,6 +878,39 @@ pub(crate) mod tests {
         let undone = done.record.undo(|_| {});
         assert_eq!((undone.done, undone.refused.len()), (0, 1));
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "mine now");
+    }
+
+    /// Another program writes a file while its new version is being written, at the replace and at
+    /// its undo: what it wrote stays, and the line says why.
+    #[test]
+    fn a_write_made_during_a_replace_or_its_undo_is_not_lost() {
+        let d = crate::fs::Scratch::named("replace-lost-write");
+        let a = d.join("a");
+        let theirs = |text: &'static str| {
+            let a = a.clone();
+            pinned::MEANWHILE.set(Some(("rename", Box::new(move || pinned::written_in_place(&a, text)))));
+        };
+        std::fs::write(&a, "x").unwrap();
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        theirs("z");
+        let done = apply_all(&plan);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "z");
+        assert_eq!((done.files, done.failed.len()), (0, 1), "{:?}", done.failed);
+        assert!(done.failed[0].ends_with(&t!("pinned.changed")), "{:?}", done.failed);
+        std::fs::write(&a, "x").unwrap();
+        let (_, done) = run(std::slice::from_ref(&a), &q("x", "y"));
+        assert_eq!(done.files, 1, "{:?}", done.failed);
+        theirs("w");
+        let undone = done.record.undo(|_| {});
+        assert_eq!((undone.done, undone.refused.len()), (0, 1), "{:?}", undone.refused);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "w");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
+        // Touched meanwhile, its content the same: nothing to lose, so it is written.
+        std::fs::write(&a, "x").unwrap();
+        let plan = plan_of(std::slice::from_ref(&a), &q("x", "y"));
+        theirs("x");
+        assert_eq!(apply_all(&plan).files, 1);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "y");
     }
 
     /// Its ctime moved, and nothing else: chmod to the mode it has, until the clock has ticked.

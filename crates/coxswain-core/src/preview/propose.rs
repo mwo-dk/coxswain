@@ -625,6 +625,8 @@ impl Staged {
         if pinned::extra_permissions(&f) {
             return Err(no("pinned.extra"));
         }
+        #[cfg(test)]
+        pinned::meanwhile("kept");
         let kept = (|| {
             let mut out = Out(std::io::BufWriter::new(private_file(&was)?));
             std::io::copy(&mut f, &mut out)?;
@@ -647,7 +649,10 @@ impl Staged {
             }
         };
         crate::spill::staging_in(self.seen.path.parent().unwrap_or(Path::new(".")));
-        let id = match crate::replace::rewrite_same(&place, &now, || hash(&was), || Ok(In(std::fs::File::open(&self.new)?))) {
+        // Its ctime moved by itself: the copy for Undo says what it was, unless the file was written
+        // before that was made, over what the session read.
+        let content = || if self.seen.still(&place.stat()?) { hash(&was) } else { Err(pinned::changed()) };
+        let id = match crate::replace::rewrite_same(&place, &now, content, || Ok(In(std::fs::File::open(&self.new)?))) {
             Ok(id) => id,
             Err(e) => {
                 let _ = std::fs::remove_file(&was);

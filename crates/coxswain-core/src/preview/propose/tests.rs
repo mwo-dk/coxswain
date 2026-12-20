@@ -166,6 +166,34 @@ fn a_file_changed_underneath_is_not_saved_over() {
     assert_eq!(read(&p), b"abc");
 }
 
+/// Another program writes the file while Save or its Undo is at work, also just before the copy for
+/// Undo is made (which then has the new content, not the one the change was made from).
+#[test]
+fn a_write_made_during_save_or_its_undo_is_not_lost() {
+    let d = Dir::new("lost-write", false);
+    let theirs = |step: &'static str, p: &Path, text: &'static str| {
+        let p = p.to_path_buf();
+        pinned::MEANWHILE.set(Some((step, Box::new(move || pinned::written_in_place(&p, text)))));
+    };
+    for step in ["kept", "rename"] {
+        for text in ["ABC", "theirs, longer"] {
+            let (p, seen) = file(&d, "a.txt", b"abc");
+            let s = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap();
+            let kept = s.dir.clone();
+            theirs(step, &p, text);
+            assert_eq!(s.save().unwrap_err(), t!("propose.changed"), "{step}");
+            assert_eq!((read(&p), d.names()), (text.into(), vec!["a.txt".to_string()]), "{step}");
+            assert!(!kept.exists());
+        }
+    }
+    let (p, seen) = file(&d, "a.txt", b"abc");
+    let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"xyz")).unwrap().save().unwrap();
+    theirs("rename", &p, "XYZ");
+    let u = saved.record.undo(|_| {});
+    assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+    assert_eq!((read(&p), d.names()), (b"XYZ".to_vec(), vec!["a.txt".to_string()]));
+}
+
 #[test]
 fn a_stop_between_steps_leaves_the_file_whole_and_nothing_beside_it() {
     let d = Dir::new("crash", false);
