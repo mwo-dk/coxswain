@@ -216,10 +216,16 @@ pub fn changed() -> std::io::Error {
     std::io::Error::other(t!("pinned.changed"))
 }
 
+/// Whether the ctime of a file at `path` may move by itself: on FreeBSD's UFS with soft updates it
+/// does, up to seconds after a rename into its name. Not on ZFS there, nor on another system.
+pub(crate) fn settles_ctime(path: &Path) -> bool {
+    cfg!(target_os = "freebsd") && crate::zfs::dataset_of(path).is_none()
+}
+
 /// Whether `now` is the file `old` was, neither written nor given other permissions since: size,
-/// time of last write and bits (its ctime may move by itself: UFS settling an earlier rename).
+/// time of last write, bits, group and flags. Its ctime is not asked for.
 fn untouched(old: &Stat, now: &Stat) -> bool {
-    now.id.same_file(&old.id) && (now.size, now.modified, now.mode, now.gid) == (old.size, old.modified, old.mode, old.gid)
+    now.id.same_file(&old.id) && (now.size, now.modified, now.mode, now.gid, now.flags) == (old.size, old.modified, old.mode, old.gid, old.flags)
 }
 
 // For tests: what another program does in the middle of a write, at the step named (`kept`: file
@@ -227,6 +233,12 @@ fn untouched(old: &Stat, now: &Stat) -> bool {
 #[cfg(test)]
 thread_local! {
     pub(crate) static MEANWHILE: std::cell::RefCell<Option<(&'static str, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
+}
+
+// For tests on Windows: the rename with POSIX semantics fails, as on a disk that lacks it.
+#[cfg(all(test, windows))]
+thread_local! {
+    static NO_POSIX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -616,17 +628,20 @@ mod imp {
         /// it there. Only while the name is still `want` exactly (a regular file of this user's
         /// with no other hard links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            self.rewrite_from(want, &mut &bytes[..])
+            self.rewrite_from(want, &mut &bytes[..], true)
         }
 
-        /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
+        /// As `rewrite`, the new content read from `from` (a proposed change kept aside). `exact`:
+        /// its ctime must not have moved by the last look either (a caller that then compares the
+        /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
+        /// looked at for what it was given meanwhile that a file written anew would lose.
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename still the same file, not written or
             // given other permissions meanwhile (`untouched`).
             let check = |old: Option<&Stat>| -> std::io::Result<Stat> {
                 let s = self.stat()?;
                 refuse_kind(s.kind)?;
-                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s)) {
+                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s) && (!exact || s.id == o.id)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -642,6 +657,11 @@ mod imp {
                 // SAFETY: geteuid has no preconditions.
                 if s.uid != unsafe { libc::geteuid() } {
                     return Err(other(t!("pinned.not_yours")));
+                }
+                // Its ctime moved: by itself, or with an ACL or an attribute it was given, which a
+                // file written anew would lose. It may move once more between the look and the open.
+                if old.is_some_and(|o| s.id != o.id) && extra_permissions(&self.open(s.id).or_else(|_| self.open(self.stat()?.id))?.0) {
+                    return Err(other(t!("pinned.extra")));
                 }
                 Ok(s)
             };
@@ -1214,11 +1234,14 @@ mod imp {
         /// handle). Only while the name is still `want` exactly (a plain file with no other hard
         /// links). What it is now, for undo.
         pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
-            self.rewrite_from(want, &mut &bytes[..])
+            self.rewrite_from(want, &mut &bytes[..], true)
         }
 
-        /// As `rewrite`, the new content read from `from` (a proposed change kept aside).
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read) -> std::io::Result<Id> {
+        /// As `rewrite`, the new content read from `from` (a proposed change kept aside). `exact`:
+        /// its ctime must not have moved by the last look either (a caller that then compares the
+        /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
+        /// looked at for what it was given meanwhile that a file written anew would lose.
+        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool) -> std::io::Result<Id> {
             // First exactly `want`; right before the rename still the same file, not written or
             // given other attributes meanwhile (`untouched`).
             let check = |s: Stat, old: Option<&Stat>| -> std::io::Result<Stat> {
@@ -1227,7 +1250,7 @@ mod imp {
                     Kind::Other => return Err(other(t!("pinned.special"))),
                     _ => {}
                 }
-                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s)) {
+                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s) && (!exact || s.id == o.id)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -1282,10 +1305,20 @@ mod imp {
                 // open to write stops this (a sharing violation), one that closed it shows in
                 // the time, and none can start. Not told: a writer through a mapping of the
                 // file whose handle is closed already.
-                let mut still = Some(self.open_in(GENERIC_READ | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_DELETE)?);
-                if let Some(f) = &still {
-                    check(stat_of(f)?, Some(&seen))?;
-                }
+                let look = || -> std::io::Result<std::fs::File> {
+                    let still = self.open_in(GENERIC_READ | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ | FILE_SHARE_DELETE)?;
+                    let now = check(stat_of(&still)?, Some(&seen))?;
+                    // Its change time moved: by itself, or with permissions, attributes or a stream
+                    // it was given, which a file written anew would lose.
+                    if now.id != seen.id {
+                        let attributes = basic(&still)?.FileAttributes;
+                        if attributes != was.FileAttributes || extra(&still, attributes) || !same_security(&still, &f) {
+                            return Err(other(t!("pinned.extra")));
+                        }
+                    }
+                    Ok(still)
+                };
+                let mut still = Some(look()?);
                 // FILE_RENAME_INFORMATION: replace, in the held folder, under the old name.
                 let head = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
                 let size = head + self.name.len() * 2;
@@ -1297,30 +1330,33 @@ mod imp {
                     (*r).FileNameLength = (self.name.len() * 2) as u32;
                     std::ptr::copy_nonoverlapping(self.name.as_ptr(), buf.as_mut_ptr().cast::<u8>().add(head).cast::<u16>(), self.name.len());
                 }
-                // POSIX semantics first (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS):
-                // the old file goes even while a scanner holds it open; where a file system or an
-                // older Windows lacks it, the plain rename that replaces.
-                // That one refuses a file held open, ours too: it is let go just before.
-                for (class, flags) in [(65, 0x1 | 0x2), (FileRenameInformation, 0x1)] {
-                    if class == FileRenameInformation {
-                        drop(still.take());
-                    }
+                let rename = |buf: &mut [u64], class: i32, flags: u32| -> i32 {
                     // SAFETY: as above; Flags overlays ReplaceIfExists (its low byte).
                     unsafe { (*buf.as_mut_ptr().cast::<FILE_RENAME_INFO>()).Anonymous.Flags = flags };
                     // SAFETY: zeroes are a valid IO_STATUS_BLOCK.
                     let mut io: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
                     // SAFETY: the file just made (opened with DELETE), the rename record of the size given.
                     // Never shorter than the record itself (a one-letter name).
-                    let st = unsafe { NtSetInformationFile(f.as_raw_handle() as _, &mut io, buf.as_ptr().cast(), size.max(std::mem::size_of::<FILE_RENAME_INFO>()) as u32, class) };
-                    if st >= 0 {
-                        return Ok(());
-                    }
-                    // STATUS_INVALID_PARAMETER, STATUS_INVALID_INFO_CLASS, STATUS_NOT_SUPPORTED.
-                    if class == FileRenameInformation || !matches!(st as u32, 0xC000_000D | 0xC000_0003 | 0xC000_00BB) {
-                        return Err(nt(st));
-                    }
+                    unsafe { NtSetInformationFile(f.as_raw_handle() as _, &mut io, buf.as_ptr().cast(), size.max(std::mem::size_of::<FILE_RENAME_INFO>()) as u32, class) }
+                };
+                // POSIX semantics first (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS):
+                // the old file goes even while a scanner, or `still` here, holds it open.
+                #[cfg(test)]
+                let posix = !NO_POSIX.get();
+                #[cfg(not(test))]
+                let posix = true;
+                if posix && rename(&mut buf, 65, 0x1 | 0x2) >= 0 {
+                    return Ok(());
                 }
-                Ok(())
+                // An older Windows or a file system that lacks it, or refused it for our own handle:
+                // once more by the plain rename that replaces, with that handle let go. The file is
+                // looked at again between the two.
+                drop(still.take());
+                #[cfg(test)]
+                meanwhile("plain");
+                drop(look()?);
+                let st = rename(&mut buf, FileRenameInformation, 0x1);
+                if st < 0 { Err(nt(st)) } else { Ok(()) }
             })();
             if let Err(e) = done {
                 // Deleted through its own handle, never by name.
@@ -1345,6 +1381,24 @@ pub(crate) fn link_dir(target: &Path, link: &Path) {
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
     assert!(std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap().status.success());
+}
+
+/// For tests: an extended attribute of the user's given to `path`; false where this system or disk
+/// keeps none, or no test does it here.
+#[cfg(all(test, unix))]
+pub(crate) fn give_attribute(path: &Path) -> bool {
+    let p = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    #[cfg(target_os = "linux")]
+    // SAFETY: NUL-terminated path and name, a value of the length given.
+    return unsafe { libc::setxattr(p.as_ptr(), c"user.coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1, 0) } == 0;
+    #[cfg(target_os = "freebsd")]
+    // SAFETY: as above.
+    return unsafe { libc::extattr_set_file(p.as_ptr(), libc::EXTATTR_NAMESPACE_USER, c"coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1) } == 1;
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    {
+        let _ = p;
+        false
+    }
 }
 
 /// For tests: another program writes the file in place, its time of last write another however
@@ -1595,6 +1649,28 @@ mod tests {
         std::fs::set_permissions(&a, was).unwrap();
     }
 
+    /// Where the rename with POSIX semantics fails, the plain one does it, with our own handle let go;
+    /// a write between the two is not lost.
+    #[cfg(windows)]
+    #[test]
+    fn a_disk_without_posix_renames_is_written_by_the_plain_one() {
+        let d = crate::fs::Scratch::named("pinned-plain-rename");
+        let a = d.join("a");
+        std::fs::write(&a, "before").unwrap();
+        let p = place(&a).unwrap();
+        NO_POSIX.set(true);
+        p.rewrite(p.stat().unwrap().id, b"ours").unwrap();
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "ours");
+        MEANWHILE.set(Some(("plain", Box::new({
+            let a = a.clone();
+            move || written_in_place(&a, "THEM")
+        }))));
+        assert_eq!(p.rewrite(p.stat().unwrap().id, b"more").unwrap_err().to_string(), t!("pinned.changed"));
+        NO_POSIX.set(false);
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "THEM");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
+    }
+
     /// Windows may bring the time of last write up to date only when the writer closes the file:
     /// while one holds it open to write, it is not replaced.
     #[cfg(windows)]
@@ -1768,19 +1844,7 @@ mod tests {
         std::fs::write(d.join("a"), "x").unwrap();
         let f = std::fs::File::open(d.join("a")).unwrap();
         assert!(!extra_permissions(&f));
-        let p = std::ffi::CString::new(d.join("a").as_os_str().as_encoded_bytes()).unwrap();
-        #[cfg(target_os = "linux")]
-        // SAFETY: NUL-terminated path and name, a value of the length given.
-        let set = unsafe { libc::setxattr(p.as_ptr(), c"user.coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1, 0) } == 0;
-        #[cfg(target_os = "freebsd")]
-        // SAFETY: as above.
-        let set = unsafe { libc::extattr_set_file(p.as_ptr(), libc::EXTATTR_NAMESPACE_USER, c"coxswain-test".as_ptr(), b"x".as_ptr().cast(), 1) } == 1;
-        #[cfg(target_os = "illumos")]
-        let set = {
-            let _ = p;
-            false
-        };
-        if set {
+        if give_attribute(&d.join("a")) {
             assert!(extra_permissions(&f));
         }
         // An ACL entry for someone else, as the system's own tool writes it.

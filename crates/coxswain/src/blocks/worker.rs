@@ -18,8 +18,6 @@ use super::{Chunk, Driver, View};
 
 /// How long the UI waits for an answer before it goes on without it: about a frame.
 const WAIT: Duration = Duration::from_millis(40);
-/// How long closing the preview waits at most for a staging to end.
-const LEAVE: Duration = Duration::from_secs(1);
 /// How often a thread with nothing to do looks whether its session has idled out.
 const SWEEP: Duration = Duration::from_secs(5);
 /// The most chunks kept for the draw that asks again: a picture's tiles twice.
@@ -144,8 +142,6 @@ pub struct Worker {
     dead: bool,
     /// A proposal is being staged and wanted: set, the flag ends it.
     staging: Option<Arc<AtomicBool>>,
-    /// A [`Call::Stage`] is not answered yet, wanted or not.
-    stage_out: bool,
     /// The proposal staged, for `stage_late`.
     staged: Option<Result<propose::Staged, String>>,
 }
@@ -158,7 +154,7 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false, staging: None, stage_out: false, staged: None }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false, staging: None, staged: None }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
@@ -235,9 +231,6 @@ impl Worker {
             return None;
         }
         self.out = self.out.saturating_sub(1);
-        if let Answer::Staged(_) = r.answer {
-            self.stage_out = false;
-        }
         Some(r.answer)
     }
 
@@ -361,7 +354,6 @@ impl Driver for Worker {
             return self.staged.take();
         }
         self.out += 1;
-        self.stage_out = true;
         self.settle(false);
         self.staged.take()
     }
@@ -416,18 +408,12 @@ impl Driver for Worker {
     }
 }
 
-/// The preview closed while a proposal is staged, maybe with the app: the staging ends, and its
-/// copies are given a moment to go. What a session that does not answer holds up (a plugin) goes
-/// when it does, or at the app's next start (`propose::sweep`).
+/// The preview closed while a proposal is staged: the thread ends it at its next read or chunk and
+/// removes its copies, and nothing waits for that. Copies of an app that quits before then go at
+/// the next start (`propose::sweep`).
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stage_stop();
-        let end = Instant::now() + LEAVE;
-        while self.stage_out
-            && let Ok(r) = self.replies.recv_timeout(end.saturating_duration_since(Instant::now()))
-        {
-            self.take(r);
-        }
     }
 }
 

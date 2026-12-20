@@ -94,6 +94,8 @@ pub struct Record {
     since: i64,
     /// For `Sync`: the folder made like `items[0].from`, and how to undo it.
     sync: Option<std::sync::Arc<crate::compare::sync::Undo>>,
+    /// How many undos of it were refused and kept it (`Undone::again`).
+    tried: u32,
 }
 
 fn name(p: &Path) -> String {
@@ -240,6 +242,7 @@ impl Record {
             made: vec![],
             since: crate::fs::now() as i64 - 1,
             sync: None,
+            tried: 0,
         }
     }
 
@@ -451,6 +454,7 @@ impl Record {
         let mut done = 0;
         // What came back where it was, for the apps to put the cursor on.
         let mut back = vec![];
+        let mut again = None;
         // Out of the bin: no other Coxswain deletes or empties between a listing and its move,
         // after which the name may hold another file. Taken once, waiting, so a busy bin
         // refuses nothing (the record is used up either way).
@@ -466,6 +470,8 @@ impl Record {
                     refused: vec![e.to_string()],
                     back: vec![],
                     touched: self.touched(),
+                    again: None,
+                    kept: false,
                 };
             }
             held => held,
@@ -484,9 +490,21 @@ impl Record {
                 .map(|i| i.from.clone())
                 .collect();
         } else {
+            let kept = matches!(self.kind, Kind::Replace | Kind::Edit);
+            let mut later = vec![];
             for (i, item) in self.items.iter().enumerate().rev() {
                 at(self.items.len() - 1 - i);
-                match self.undo_one(item) {
+                let r = if kept {
+                    self.write_back(item).map_err(|(why, passes)| {
+                        if passes {
+                            later.insert(0, item.clone());
+                        }
+                        why
+                    })
+                } else {
+                    self.undo_one(item)
+                };
+                match r {
                     Ok(()) => {
                         done += 1;
                         if matches!(self.kind, Kind::Move | Kind::Trash) {
@@ -496,8 +514,15 @@ impl Record {
                     Err(why) => refused.push(why),
                 }
             }
-            // Undone once, never again: what it kept aside for that goes, refused or not.
-            self.forget();
+            if later.is_empty() {
+                // Undone, or never to be: what it kept aside for that goes.
+                self.forget();
+            } else {
+                for i in self.items.iter().filter(|i| !later.iter().any(|l| l.from == i.from)) {
+                    let _ = fs::remove_file(&i.from);
+                }
+                again = Some(Record { items: later, tried: self.tried + 1, ..self.clone() });
+            }
             for m in self.made.iter().rev() {
                 let _ = fs::remove_dir(m);
             }
@@ -508,6 +533,8 @@ impl Record {
             refused,
             back,
             touched: self.touched(),
+            kept: again.is_some(),
+            again,
         }
     }
 
@@ -571,17 +598,7 @@ impl Record {
                 Self::free(&item.from)?;
                 restore(&item.from, &item.to, self.since).map_err(|e| err(&item.from, e))
             }
-            // The file as it was, written back over it; the copy kept aside goes.
-            Kind::Replace | Kind::Edit => {
-                let pin = item.pin.clone().ok_or_else(|| format!("{}: {}", item.to.display(), t!("undo.changed")))?;
-                let was = crate::replace::open_kept(&item.from).map_err(|e| err(&item.from, e))?;
-                crate::replace::write_back(&item.to, &was, pin, self.kind == Kind::Edit).map_err(|e| err(&item.to, e))?;
-                let _ = fs::remove_file(&item.from);
-                if let Some(dir) = item.from.parent() {
-                    let _ = fs::remove_dir(dir);
-                }
-                Ok(())
-            }
+            Kind::Replace | Kind::Edit => self.write_back(item).map_err(|(why, _)| why),
             // The bits and times it had, given back: only what the change changed, and only to
             // the very entry it left, unchanged since.
             Kind::Attrs => {
@@ -593,6 +610,19 @@ impl Record {
             // Undone as a whole (`compare::sync`), never item by item.
             Kind::Sync => Err(format!("{}: {}", item.to.display(), t!("undo.changed"))),
         }
+    }
+
+    /// The file as it was, written back over it. Refused: why, and whether that can pass, so that
+    /// its copy is kept for another try.
+    fn write_back(&self, item: &Item) -> Result<(), (String, bool)> {
+        let err = |p: &Path, e: io::Error| format!("{}: {e}", p.display());
+        let pin = item.pin.clone().ok_or_else(|| (format!("{}: {}", item.to.display(), t!("undo.changed")), false))?;
+        // The copy itself gone: nothing to try again with.
+        let was = crate::replace::open_kept(&item.from).map_err(|e| {
+            let there = e.kind() != io::ErrorKind::NotFound;
+            (err(&item.from, e), there)
+        })?;
+        crate::replace::write_back(&item.to, &was, pin, self.kind == Kind::Edit).map_err(|r| (err(&item.to, r.why), r.passes))
     }
 
     /// A batch rename goes back together, through `rename::apply`, so that names that were
@@ -862,6 +892,11 @@ pub struct Undone {
     pub back: Vec<PathBuf>,
     /// What it changed: `Record::touched`, for the sizes measured again.
     pub touched: Vec<PathBuf>,
+    /// What was refused for a reason that can pass, its copies kept: back into the history
+    /// (`History::keep`), so the next undo tries it again. `kept` says so to the desktop's page.
+    #[serde(skip)]
+    pub again: Option<Record>,
+    pub kept: bool,
 }
 
 /// The last operations, the newest last; for the app run only.
@@ -878,7 +913,7 @@ impl History {
         if r.is_empty() {
             return false;
         }
-        if self.list.len() == KEEP
+        while self.list.len() >= KEEP
             && let Some(old) = self.list.pop_front()
         {
             old.forget();
@@ -886,6 +921,16 @@ impl History {
         self.list.push_back(r);
         self.pushed += 1;
         true
+    }
+
+    /// What an undo refused for a reason that can pass (`Undone::again`), the next to undo once
+    /// more; refused again, after the operation before it, so it never bars the way to that one,
+    /// unless they changed the same files: that one can only be undone after it.
+    pub fn keep(&mut self, r: Record) {
+        let (n, ours) = (self.list.len(), r.touched());
+        let apart = |o: &Record| !o.touched().iter().any(|a| ours.iter().any(|b| a.starts_with(b) || b.starts_with(a)));
+        let at = if r.tried > 1 && self.list.back().is_some_and(apart) { n - 1 } else { n };
+        self.list.insert(at, r);
     }
 
     pub fn pop(&mut self) -> Option<Record> {
@@ -1273,6 +1318,25 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(true));
         let u = Record::new(Kind::Trash).undo_until(&stop, |_| {});
         assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+    }
+
+    /// Refused once it is next again; refused twice it lets the one before it through, but not one
+    /// that changed the same file, which would find that file changed and be given up.
+    #[test]
+    fn a_kept_undo_is_next_and_then_lets_an_unrelated_one_by() {
+        let pinned = |p: &str, tried| {
+            let mut r = Record::new(Kind::Replace);
+            r.done_pinned(Path::new("/kept/0"), Path::new(p), crate::pinned::Pin { dir: (0, 0), file: Default::default(), sum: None });
+            r.tried = tried;
+            r
+        };
+        for (other, tried, next) in [("/d/b", 1, "/d/a"), ("/d/b", 2, "/d/b"), ("/d/a", 2, "/d/a"), ("/d", 2, "/d/a")] {
+            let mut h = History::default();
+            h.push(pinned(other, 0));
+            h.keep(pinned("/d/a", tried));
+            assert_eq!((h.next().unwrap().touched(), h.pushed), (vec![PathBuf::from(next)], 1), "{other} {tried}");
+            assert_eq!(h.list.len(), 2);
+        }
     }
 
     #[test]

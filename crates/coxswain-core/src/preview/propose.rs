@@ -94,7 +94,7 @@ impl Seen {
                         std::io::Seek::rewind(&mut f)?;
                         same
                     }
-                    None => cfg!(target_os = "freebsd") && crate::zfs::dataset_of(&self.path).is_none() && (now.mode, now.uid, now.gid, now.nlink, now.flags) == (s.mode, s.uid, s.gid, s.nlink, s.flags),
+                    None => pinned::settles_ctime(&self.path) && (now.mode, now.uid, now.gid, now.nlink, now.flags) == (s.mode, s.uid, s.gid, s.nlink, s.flags),
                 });
         if same { Ok(f) } else { Err(pinned::changed()) }
     }
@@ -669,7 +669,7 @@ impl Staged {
         // Its ctime moved by itself: the copy for Undo says what it was, unless the file was written
         // before that was made, over what the session read.
         let content = || if self.seen.still(&place.stat()?) { hash(&was) } else { Err(pinned::changed()) };
-        let id = match crate::replace::rewrite_same(&place, &now, content, || Ok(In(std::fs::File::open(&self.new)?))) {
+        let id = match crate::replace::rewrite_same(&place, &self.seen.path, &now, content, || Ok(In(std::fs::File::open(&self.new)?))) {
             Ok(id) => id,
             Err(e) => {
                 let _ = std::fs::remove_file(&was);

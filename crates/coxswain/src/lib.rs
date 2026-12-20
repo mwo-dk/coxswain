@@ -4516,12 +4516,17 @@ impl App {
             self.status = None;
             return self.after_op(String::new(), t!("error.job_stopped", "what" => what), vec![t!("error.job_stopped_detail")]);
         }
-        if let Some(u) = undone {
+        if let Some(mut u) = undone {
             self.job = None;
             self.status = None;
             // Measured while it ran, a folder's size would be halfway.
             self.changed(&u.touched);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
+            // Refused for a reason that can pass: it is still there to undo.
+            if let Some(r) = u.again.take() {
+                self.undo.keep(r);
+                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => &u.label), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+            }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {
                 if let Some(name) = u.back.iter().find(|p| p.parent() == Some(self.panels[side].dir.as_path())).and_then(|p| p.file_name()) {
@@ -7478,6 +7483,24 @@ mod tests {
         assert_eq!(app.status, Some(t!("undo.done", "what" => t!("undo.what.move", "what" => "\"one.txt\"", "dir" => "b"))));
         app.undo_last();
         assert_eq!(app.status, Some(t!("undo.nothing")));
+        // A replace refused for a reason that can pass (a second name) says so and is still there
+        // to undo; with that gone, the next Ctrl+Z does it.
+        use coxswain_core::replace;
+        let (one, stop) = (a.join("one.txt"), std::sync::atomic::AtomicBool::new(false));
+        let q = replace::Query { find: "1".into(), with: "2".into(), case: true, ..Default::default() };
+        let plan = replace::plan(std::slice::from_ref(&one), &q, &stop, &Default::default()).unwrap();
+        app.undo.push(replace::apply(&plan, &replace::picks(&plan), &stop, &Default::default()).unwrap().record);
+        std::fs::hard_link(&one, b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        let label = t!("undo.what.replace", "what" => "\"one.txt\"");
+        assert_eq!(app.status, Some(format!("{} · {}", t!("undo.menu", "what" => &label), t!("undo.hint", "key" => "Ctrl+Z"))));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "2");
+        std::fs::remove_file(b.join("other")).unwrap();
+        app.undo_last();
+        wait(&mut app);
+        assert_eq!(app.status, Some(t!("undo.done", "what" => &label)));
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "1");
         let _ = std::fs::remove_dir_all(d);
     }
 

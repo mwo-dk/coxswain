@@ -1439,8 +1439,10 @@ fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
             assert!(!v.modal() && v.proposal.is_none());
             assert!(!copies(), "gone once the session has answered");
         } else {
-            go.send(()).unwrap();
+            // The session still does not answer: closing does not wait for it.
             drop(v);
+            assert!(copies());
+            go.send(()).unwrap();
             wait(false);
         }
     }

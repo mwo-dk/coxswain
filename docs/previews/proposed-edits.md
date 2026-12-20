@@ -107,6 +107,9 @@ the preview is closed, or choose *Undo: change a.pgn* in the command list (**F9*
 
 - A changed file is written back as it was, through the same checks: only while it is still the
   file Save wrote, unchanged since, up to the moment it is replaced.
+- Refused for a reason that can pass (another program has the file open on Windows, its disk was
+  taken out), it keeps its copy, and **Ctrl+Z** tries it again
+  ([what is tried again](../files/undo.md#what-is-tried-again)).
 - A new file goes to the bin, only while it is unchanged since.
 
 The copy of the file as it was is kept in the same `proposed/` folder until Undo can no longer
@@ -142,8 +145,8 @@ preview again to see the file as it is now.
 #### What if another program writes the file while Save is at work?
 
 Its write is kept: Save looks at the file once more when the new one is whole and only has to take
-its place, and leaves the file as it is when its size, time of last write or permissions are not
-what they were. Undo, and [Find and replace](../files/find-and-replace.md#how-a-file-is-written),
+its place, and leaves the file as it is when its size, time of last write, permissions,
+ACL, extended attributes or owner are not what they were. Undo, and [Find and replace](../files/find-and-replace.md#how-a-file-is-written),
 do the same. Not caught:
 
 - a write in the very moment between that last look and the rename. No system offers a rename that
@@ -157,8 +160,8 @@ do the same. Not caught:
 
 Windows brings the time of last write up to date late while a program has the file open, so there
 Save also asks that no program has it open to write: one that does stops it, and none can open it
-to write until the new file is in place (an older Windows or a disk that cannot replace an open file
-leaves the same short moment as above).
+to write until the new file is in place (where Windows or the disk cannot replace an open file, Save
+looks once more and lets go of it, which leaves the same short moment as above).
 
 #### How do I undo a saved change?
 
@@ -170,8 +173,8 @@ goes to the bin. Undo refuses, with a reason, when the file changed after Save.
 In `proposed/` in Coxswain's cache folder, readable by you alone, never beside your file. It is
 on disk, not in the temporary folder, which is often a small RAM disk: a large change still has
 room there. Its disk must have room for the change and the file as it was. Discard, closing the
-preview or quitting the app removes it; one left by a crash is removed at the next start or the
-next proposal.
+preview or quitting the app removes it; one left by a crash, or by quitting while it was still being
+fetched, is removed at the next start or the next proposal.
 
 #### Why does saving a game line make a new file?
 

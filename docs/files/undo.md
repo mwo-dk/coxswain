@@ -19,6 +19,7 @@ for good.
 - [The trash, system by system](#the-trash-system-by-system)
 - [What is checked first](#what-is-checked-first)
 - [The history](#the-history)
+  - [What is tried again](#what-is-tried-again)
 - [In the terminal app](#in-the-terminal-app)
 - [config.toml](#configtoml)
 - [Questions](#questions)
@@ -139,8 +140,35 @@ undo is done.
   keep their own.
 - An operation leaves the history when it is undone, also when some of its items were refused.
   Fix what was in the way and do those by hand.
+- A find and replace and a preview's saved change are the exception, as Coxswain holds the only
+  copy of the files as they were: [what was refused for a reason that can pass](#what-is-tried-again)
+  stays in the history with its copy, and **Ctrl+Z** tries it again.
 - There is no redo: an undo is not itself undone. Do the operation again (**F5**, **F6** …).
 - An operation that failed halfway keeps what it did do: undo takes back those items.
+
+### What is tried again
+
+For a [find and replace](find-and-replace.md) and [a preview's saved change](../previews/proposed-edits.md),
+the refused files stay in the history when the reason can pass. After the list of them, the status
+line says *Undo: replace in "a.txt" · Ctrl+Z undoes it*.
+
+| Refused because | Kept to try again |
+|---|---|
+| On Windows, another program has the file open (Windows' own words for it) | yes |
+| Its folder is not there, or another folder is in its place (a disk taken out, a share not mounted, a folder renamed) | yes |
+| The file itself is not there (moved, renamed or deleted) | yes: it works once the file is back in its folder |
+| No room on the disk, a disk made read-only, a folder or file you may not write or read | yes |
+| The file has a second name (a hard link), an ACL, extended attributes, file flags or another owner now | yes |
+| Its permissions changed while it was being written back | yes |
+| The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
+| The copy kept aside is gone | no |
+
+Refused a second time, it lets the operation before it go first, so the next **Ctrl+Z** undoes that
+one and the one after it tries again. An operation on the same files waits: it can only be undone
+after the newer one. Quitting the app ends this, as it ends the history.
+
+The other operations keep no copy: the files are where the operation put them, and what was refused
+is done by hand.
 
 ## In the terminal app
 

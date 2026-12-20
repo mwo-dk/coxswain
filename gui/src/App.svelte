@@ -625,9 +625,10 @@
       ui.status = t("status.busy", { what: ui.undo });
       let back = [];
       try {
-        let label, refused;
-        ({ label, refused, back } = await invoke("undo"));
-        ui.status = refused.length ? "" : t("undo.done", { what: label });
+        let label, refused, kept;
+        ({ label, refused, kept, back } = await invoke("undo"));
+        // Refused for a reason that can pass: it is still there to undo.
+        ui.status = kept ? `${t("undo.menu", { what: label })} · ${t("undo.hint", { key: ui.cfg.actions.undo?.[1] ?? "" })}` : refused.length ? "" : t("undo.done", { what: label });
         if (refused.length) ui.modal = failure(t("undo.partly", { what: label }), refused.join("\n"));
       } catch (e) {
         ui.status = String(e);
