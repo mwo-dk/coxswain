@@ -28,8 +28,8 @@
   let held = null;
   // Who translates (`manual::Translator`), and why there is none (said once).
   let tr = $state({ who: { kind: "off" }, off: null });
-  // The page's translation shown, by section (English where it has not come yet), and whether it is still coming; a
-  // server elsewhere waiting for the user's yes.
+  // The page's translation shown, by section (English where it has not come yet), and whether
+  // it is still coming; a server elsewhere waiting for the user's yes.
   let translated = $state.raw(null);
   let translating = $state(false);
   let asking = $state(false);
