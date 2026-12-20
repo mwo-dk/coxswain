@@ -196,7 +196,7 @@ Keys inside dialogs (Enter, Esc, Tab and Shift+Tab in Find, the digits in *Colou
 
 Your own colour themes, one table per theme, with a `look`, `crt` (`true` or `false`, default
 `false`: the desktop app's tube, scanlines and a glow over any look; the terminal app ignores it,
-[The tube](../customise/looks.md#the-tube)) and up to 31 colour slots, each a table with `fg`,
+[The tube](../customise/looks.md#the-tube)) and up to 33 colour slots, each a table with `fg`,
 `bg` (a colour name or `#rrggbb`) and `bold`. A slot you leave out keeps the NC theme's colour. A table named like a built-in theme (`[themes.nord]`) replaces that theme
 whole: its unset slots then come from NC too, not from the built-in Nord. See
 [Your own theme and the colour slots](../customise/own-theme.md).
@@ -339,6 +339,7 @@ The desktop app's own settings.
 | `mono_font` | string | `"'JetBrains Mono', 'Cascadia Code', 'MesloLGS Nerd Font', Menlo, Consolas, monospace"` | Code, the command line, and everything in Cyber and NC |
 | `font_size` | number | `13` | Text size in pixels (Settings allows 9 to 28) |
 | `line_height` | number | `1.9` | Row height, as a multiple of the font size (Settings allows 1.2 to 3) |
+| `age_colours` | true/false | `true` | Colour the age chips (details view, preview header) from the theme's `age_new` to its `age_old`, by default its accent fading; `false` shows the age as plain text ([Views](../panels/views.md#what-you-see)) |
 | `repos_order` | string | `"name"` | The sidebar's *Git repositories*: `"name"` by folder name, case and accents aside, so a row stays put when you visit it; `"used"` most recently visited first. Pinned ones come first either way ([The sidebar](../organise/sidebar.md#git-repositories)) |
 
 ## `[git]`
@@ -487,6 +488,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Font*, *Monospaced font*, *Icon font* | `font`, `mono_font`, `icon_font` | `[gui] font`, `[gui] mono_font`, `[gui] icon_font` |
 | | *Text size* | `font_size` | `[gui] font_size` |
 | | *Row height* | `line_height` | `[gui] line_height` |
+| | *Colour the age chips* | `age_colours` | `[gui] age_colours` |
 | *Behaviour* | *Show hidden files when Coxswain starts* | `show_hidden` | `show_hidden` |
 | | *Ask before deleting* | `confirm_delete` | `confirm_delete` |
 | | *Right-click* | `right_click` | `right_click` |

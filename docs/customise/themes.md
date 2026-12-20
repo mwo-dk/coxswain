@@ -83,11 +83,12 @@ The desktop app's default and its phosphor siblings, and four modern schemes.
 | `paper` | Paper white | `crt` | White phosphor on black, as on a VT420 or an old Macintosh: one phosphor, so everything is a grey or a white with a cool cast; folders and marks bold white, hidden files dim, a grey cursor row. Glowing text and scanlines from the CRT look, monospaced throughout |
 
 In the CRT themes, file icons take the text colour instead of
-their own, so everything is one phosphor, and the age chips go from cyan (new) to dim green.
+their own, so everything is one phosphor. The age chips fade from the theme's accent, as in every
+theme ([Colours of the age chips](own-theme.md#colours-of-the-age-chips)).
 Lit buttons and badges glow as a green outline on the dark rather than being filled
 ([Looks](looks.md#what-you-see)).
 
-![The desktop app in Cyber: two panels of green text on black, cyan folders, green age chips, the sidebar on the left](../screenshots/gui-details.png)
+![The desktop app in Cyber: two panels of green text on black, cyan folders, the sidebar on the left](../screenshots/gui-details.png)
 *Cyber, which was the desktop app's default until 3.0.0.*
 
 ### File managers of the DOS years

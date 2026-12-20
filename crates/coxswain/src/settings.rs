@@ -193,10 +193,10 @@ pub enum Mode {
     /// Plugins: the path of a package typed for *Install from file*.
     #[cfg(feature = "plugins")]
     PluginPath(String),
-    /// Plugins: a package read and loaded, its manifest shown, waiting for a yes; the version
-    /// installed already, if one is.
+    /// Plugins: a package read and loaded, its manifest shown with what installing it
+    /// changes, waiting for a yes.
     #[cfg(feature = "plugins")]
-    PluginShown(Box<coxswain_core::plugins::install::Package>, Option<String>),
+    PluginShown(Box<(coxswain_core::plugins::install::Package, coxswain_core::plugins::install::Asked)>),
     /// Plugins: an installed one (its id) to be removed, waiting for a yes.
     #[cfg(feature = "plugins")]
     PluginRemove(String),
@@ -330,7 +330,7 @@ impl Settings {
         }
         #[cfg(feature = "plugins")]
         if area == Area::Plugins {
-            self.plugins = crate::settings_plugins::load(app);
+            self.plugins = crate::settings_plugins::load();
         }
         let rows = rows(app, self);
         // With none of the user's own files kept, Disk use itself.
@@ -2886,7 +2886,7 @@ mod tests {
 
     /// Settings → Plugins in the terminal app, with the sample plugin (plugins/build.sh, its
     /// path in COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* sets it, else this test says so and
-    /// passes): the typed path is read on a thread and shown; Esc installs nothing, Enter does;
+    /// passes): the typed path is read on a thread and shown; Esc and Enter install nothing, F2 does;
     /// Delete then Esc keeps it, Enter on its row asks and Enter removes it; a type's choice
     /// takes the next one each time.
     #[cfg(feature = "plugins")]
@@ -2916,7 +2916,7 @@ mod tests {
             }
         };
         // Typed, then read on a thread: nothing is written while it is shown.
-        let show = |app: &mut App| {
+        let show_at = |app: &mut App, pkg: &std::path::Path| {
             go(app, &|r| matches!(r, Row::PluginInstall));
             key(app, KeyCode::Enter);
             typed(app, &pkg.display().to_string());
@@ -2930,12 +2930,16 @@ mod tests {
             }
             assert!(matches!(settings(app).mode, Mode::PluginShown(..)), "{:?}", settings(app).said);
         };
+        let show = |app: &mut App| show_at(app, &pkg);
         show(&mut app);
         assert!(!installed(), "shown, not installed");
         key(&mut app, KeyCode::Esc);
         assert!(!installed() && matches!(settings(&app).mode, Mode::Browse), "Esc installs nothing");
         show(&mut app);
+        // One Enter too many: Enter starts it, so it does not confirm it too (#1512).
         key(&mut app, KeyCode::Enter);
+        assert!(!installed() && matches!(settings(&app).mode, Mode::PluginShown(..)), "Enter installs nothing");
+        key(&mut app, KeyCode::F(2));
         assert!(installed(), "{:?}", settings(&app).said);
         // A type's choice: none, Coxswain, the plugin, none again.
         let smp = |app: &App| {
@@ -2952,6 +2956,26 @@ mod tests {
             key(&mut app, KeyCode::Enter);
         }
         assert_eq!(smp(&app).as_deref(), Some("sample/smp"));
+        // Replaced by the same again: nothing has changed, the choice stays.
+        show(&mut app);
+        key(&mut app, KeyCode::F(2));
+        assert_eq!(smp(&app).as_deref(), Some("sample/smp"));
+        // By one of another publisher (#1509): said, with what it was, and the choice goes.
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        for f in ["plugin.toml", "sample.wasm"] {
+            std::fs::copy(pkg.join(f), other.join(f)).unwrap();
+        }
+        let toml = std::fs::read_to_string(pkg.join("plugin.toml")).unwrap();
+        std::fs::write(other.join("plugin.toml"), toml.replace("publisher = \"Coxswain\"", "publisher = \"Somebody\"").replace("kinds = [\"web\", \"blocks\"]", "")).unwrap();
+        show_at(&mut app, &other);
+        let lines = crate::settings_plugins::whole(settings(&app), None).unwrap();
+        let at = |l: &str| lines.iter().position(|x| x == l).unwrap_or_else(|| panic!("{l} in {lines:#?}"));
+        assert_eq!(at(&t!("plugin.was", "old" => "Coxswain")), 4, "under the publisher, after the question, name and id");
+        at(&t!("plugin.choices_go"));
+        key(&mut app, KeyCode::F(2));
+        assert_eq!(smp(&app), None, "the choice went");
+        assert!(!std::fs::read_to_string(d.join("config.toml")).unwrap().contains("sample/smp"));
         go(&mut app, &|r| matches!(r, Row::Plugin(_)));
         key(&mut app, KeyCode::Delete);
         assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)));

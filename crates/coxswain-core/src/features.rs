@@ -146,7 +146,7 @@ pub const FEATURES: &[Feature] = &[
     f("meaning", "search/meaning.md", &[Search]),
     f("long_files", "search/long-files.md", &[LongFiles, ActionMenu, Settings]),
     f("servers", "search/servers.md", &[]),
-    f("ask", "search/ask.md", &[Ask, Search]),
+    f("ask", "search/ask.md", &[Ask, Search, ClipCopy]),
     f("ask_code", "search/ask-code.md", &[Ask]),
     f("ask_builtin", "search/ask-builtin.md", &[Ask]),
     f("models", "search/models.md", &[Settings]),

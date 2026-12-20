@@ -44,7 +44,7 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 - **Tips about what you have not used yet:** once a day at most, when you are idle, a tip about a feature with its keys; silence one or all, and bring them back in Settings. Counted on your machine only. [Feature tips](docs/panels/tips.md)
 - **Folder sizes without asking,** instant in your home folder. [Folder sizes](docs/panels/folder-sizes.md)
 - **Finds duplicates** by content across folders and disks, and marks the extra copies by rule. [Duplicates](docs/files/duplicates.md)
-- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
+- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. In the desktop app the age chips take each theme's colours, or none. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
 - **Nothing leaves your machine** unless you ask for it. [Privacy](docs/reference/privacy.md)
 
 | | |
