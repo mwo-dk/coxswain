@@ -134,7 +134,7 @@ These rules hold for every contributor and every Claude session in this reposito
   between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
   its draft deleted, so it is
   rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
-  upload (`.github/draft-check.sh`). A workflow-only PR whose checks
+  upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have
   passed on it, not on auto-merge alone.
 - **A green job is not proof that a channel published.** After a release, check each channel

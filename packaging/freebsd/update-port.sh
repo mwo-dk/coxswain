@@ -77,6 +77,7 @@ if [ -n "$commit" ]; then
   # In the Makefile, not on make's command line, which would reach the dependencies' ports too.
   awk -v c="$commit" '{ print } /^GH_ACCOUNT=/ { print "GH_TAGNAME=\t" c }' Makefile >"$tmp/Makefile"
   cp "$tmp/Makefile" Makefile
+  grep -q "^GH_TAGNAME=" Makefile || { echo "::error::update-port.sh: no GH_ACCOUNT= line in the port's Makefile to put GH_TAGNAME after"; exit 1; }
 fi
 rm -f Makefile.crates distinfo
 fetched "make makesum (the source)" make makesum BATCH=yes
