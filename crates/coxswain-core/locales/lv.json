@@ -906,6 +906,8 @@
  "disk.image.cost": "tiek lejupielādēts no jauna, kad priekšskatījumam tas nākamreiz vajadzīgs (Iestatījumi → Priekšskatījumi → Lejupielādēt)",
  "disk.image.what": "Konteinera attēls {tool} priekšskatījumiem, vidē {runtime}.",
  "disk.image.former": "Agrākais noklusējuma attēls {tool} priekšskatījumiem, ko Coxswain vairs neizmanto.",
+ "disk.image.older": "Vecāka {tool} priekšskatījumu konteinera attēla versija, ko Coxswain vairs neizmanto.",
+ "disk.image.older_kept": "Nav noņemts: cits jūsu dots nosaukums norāda uz šo kopiju.",
  "disk.image.former_cost": "neko nemaksā: nevienam priekšskatījumam tas vairs nav vajadzīgs",
  "disk.index.cost": "tiek izveidots no jauna pats; Meklēt pēc nosaukuma gaida dažas minūtes",
  "disk.index.what": "Nosaukumu indekss, saglabāts, lai Meklēt uzreiz būtu visi nosaukumi, kad palīgs startē.",

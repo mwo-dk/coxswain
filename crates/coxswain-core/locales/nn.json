@@ -878,6 +878,8 @@
  "disk.image.cost": "blir lasta ned på nytt neste gong ei førehandsvising treng det (Innstillingar → Førehandsvisingar → Hent)",
  "disk.image.what": "Container-imaget for førehandsvisingar med {tool}, i {runtime}.",
  "disk.image.former": "Eit tidlegare standard-image for {tool}-førehandsvisingar, som Coxswain ikkje lenger brukar.",
+ "disk.image.older": "Ei eldre utgåve av containerbiletet for {tool}-førehandsvisingar, som Coxswain ikkje lenger brukar.",
+ "disk.image.older_kept": "Ikkje fjerna: eit anna namn du har gjeve, peikar på denne kopien.",
  "disk.image.former_cost": "kostar ingenting: inga førehandsvising treng det lenger",
  "disk.index.cost": "blir bygd på nytt av seg sjølv; Søk etter namn ventar nokre minutt",
  "disk.index.what": "Namneindeksen, lagra slik at Søk har alle namn med ein gong når hjelparen startar.",

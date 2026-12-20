@@ -2011,7 +2011,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Row::Disk(i) => {
                     let use_ = if i.in_use { format!(" · {}", t!("models.in_use")) } else { String::new() };
                     let head = format!(" {} {:>9}  ", fit(&i.name, 28.min(w / 3)), cs::human(i.bytes));
-                    lines.push(Line::from(Span::styled(fit(&format!("{head}{}{use_}", i.cost), w), st)));
+                    // An image no preview uses any more (an older pin, a former default) says what
+                    // it is instead of its cost: its name is cut, and it is the one thing that tells
+                    // it from the image in use.
+                    let said = if i.id.starts_with("image:") && i.cost == t!("disk.image.former_cost") { &i.what } else { &i.cost };
+                    lines.push(Line::from(Span::styled(fit(&format!("{head}{said}{use_}"), w), st)));
                 }
                 Row::Tick(outside, n) => {
                     let on = if *outside { s.ticks.1 } else { s.ticks.0 };
