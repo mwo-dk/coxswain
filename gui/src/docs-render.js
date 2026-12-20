@@ -43,6 +43,40 @@ function withMath() {
   return mathReady;
 }
 
+/** What a formula of an answer of Ask must not hold after KaTeX drew it: anything that loads or
+ *  leads somewhere. KaTeX makes none of it (`trust: false`); this holds should that change. */
+const FORMULA = {
+  USE_PROFILES: { html: true, svg: true, mathMl: true },
+  FORBID_TAGS: ["style", "img", "image", "picture", "source", "video", "audio", "a", "use", "input", "form", "filter", "feimage"],
+  FORBID_ATTR: ["src", "srcset", "href", "xlink:href", "poster", "background", "action"],
+};
+/** How KaTeX reads one: no `\includegraphics`, `\href` or `\html…`, no macro that grows without
+ *  end, no size that covers the window. */
+const FORMULA_OPTIONS = { throwOnError: true, trust: false, strict: "ignore", maxSize: 20, maxExpand: 200 };
+let formulaReady;
+/** Loads KaTeX, for `(tex, display) => sanitized HTML`; null for one KaTeX cannot read. */
+export function formulas() {
+  formulaReady ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([{ default: katex }]) => {
+    // Kept: an answer being written shows its last paragraph anew for each piece.
+    const drawn = new Map();
+    return (tex, displayMode) => {
+      const key = `${displayMode}${tex}`;
+      if (!drawn.has(key)) {
+        if (drawn.size >= 500) drawn.clear();
+        let html = null;
+        try {
+          html = DOMPurify.sanitize(katex.renderToString(tex, { ...FORMULA_OPTIONS, displayMode }), FORMULA);
+        } catch {
+          // Shown as its source.
+        }
+        drawn.set(key, html);
+      }
+      return drawn.get(key);
+    };
+  });
+  return formulaReady;
+}
+
 let mermaidReady;
 let mermaidSeq = 0;
 async function mermaid() {

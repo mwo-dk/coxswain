@@ -1879,7 +1879,9 @@ async fn find_read_too(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<UiConfig
 enum AskEvent {
     /// `away`: each source's disk when it is not plugged in, with its mark.
     Sources { paths: Vec<PathBuf>, similar: Vec<usize>, read: String, away: Vec<Option<(coxswain_core::store::Away, String)>> },
-    Piece { text: String },
+    /// The answer's next words, and how it now reads (`answer::Answer::push`): the blocks from a
+    /// number on.
+    Piece { text: String, view: Option<(usize, Vec<coxswain_core::answer::Block>)> },
 }
 
 /// Ask: `question` answered by the user's chat model from the closest excerpts (an overview of
@@ -1902,7 +1904,15 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
         }
-        index.answer(&cfg, &earlier, &question, &sources, |text| asking.load(Ordering::SeqCst) == me && (text.is_empty() || on_event.send(AskEvent::Piece { text: text.to_string() }).is_ok()))
+        let mut reading = coxswain_core::answer::Answer::default();
+        let done = index.answer(&cfg, &earlier, &question, &sources, |text| {
+            asking.load(Ordering::SeqCst) == me && (text.is_empty() || on_event.send(AskEvent::Piece { text: text.to_string(), view: reading.push(text) }).is_ok())
+        });
+        // What was held back while more could come.
+        if asking.load(Ordering::SeqCst) == me {
+            let _ = on_event.send(AskEvent::Piece { text: String::new(), view: Some(reading.finish()) });
+        }
+        done
     })
     .await
     .map_err(|e| e.to_string())?

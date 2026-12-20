@@ -992,7 +992,9 @@ fn search(f: &mut Frame, app: &mut App, full: Rect) {
     f.render_widget(Paragraph::new(fit_keeping_end(&(if answer { Kind::Ask } else { kind }).hint(chip), hint.width as usize)).style(dim), hint);
     f.render_widget(Paragraph::new(fit(&find::footer(&now), foot.width as usize)).style(dim), foot);
     let keys_text = if answer {
-        t!("find.keys_answer_tui")
+        // Copy first: the line's end is cut where the window is narrow.
+        let copy = app.chat.last().filter(|t| !t.answer.is_empty()).and(app.cfg.handy_key(Action::ClipCopy)).map(|_| format!("{} {} · ", app.key_label(Action::ClipCopy), t!("common.copy")));
+        copy.unwrap_or_default() + &t!("find.keys_answer_tui")
     } else {
         format!("{} · {}", t!("find.keys_tui", "scope" => scope_key), t!("replace.in_find", "key" => app.key_label(Action::Replace)))
     };
@@ -1160,9 +1162,7 @@ fn ask(f: &mut Frame, chat: &[crate::Turn], asking: bool, off: Option<&coxswain_
     }
     for (i, turn) in chat.iter().enumerate() {
         lines.push(Line::from(Span::styled(format!("› {}", turn.question), dstyle(t).patch(hit))));
-        for text in turn.answer.lines() {
-            lines.push(Line::from(text.to_string()));
-        }
+        lines.extend(answer_lines(&turn.blocks, turn.sources.len(), list.width as usize, t));
         // The sources are found; the model has not said a word yet (it may be loading).
         if asking && i + 1 == chat.len() && turn.answer.is_empty() && !turn.sources.is_empty() {
             lines.push(Line::from(Span::styled(t!("dialogs.ask_waiting", "model" => coxswain_core::chat::shown(&search.ask_model)), dim)));
@@ -1186,11 +1186,206 @@ fn ask(f: &mut Frame, chat: &[crate::Turn], asking: bool, off: Option<&coxswain_
         lines.push(Line::from(""));
     }
     // Wrapped, the lines take more rows than there are lines: scroll so the end shows.
-    // ponytail: counts characters and one row more per wrapped line, not the real word wraps.
+    // ponytail: counts characters and one row more per wrapped line, not the real word wraps (an
+    // answer's lines are wrapped already).
     let width = list.width.max(1) as usize;
     let rows = lines.iter().map(|l| l.width().div_ceil(width).max(1) + usize::from(l.width() > width)).sum::<usize>() as u16;
     let para = Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false });
     f.render_widget(para.scroll((rows.saturating_sub(list.height), 0)), list);
+}
+
+/// Text in columns: each character with its style.
+type Cells = Vec<(char, Style)>;
+
+/// An answer's blocks as lines of at most `width` columns, so they need no more wrapping.
+/// `sources`: how many there are; a `[7]` beyond them is text.
+fn answer_lines(blocks: &[coxswain_core::answer::Block], sources: usize, width: usize, t: &config::Theme) -> Vec<Line<'static>> {
+    let mut out = vec![];
+    answer_blocks(blocks, sources, width.max(8), t, &mut out);
+    out.into_iter()
+        .map(|cells| {
+            let mut spans: Vec<Span> = vec![];
+            for run in cells.chunk_by(|a, b| a.1 == b.1) {
+                spans.push(Span::styled(run.iter().map(|c| c.0).collect::<String>(), run[0].1));
+            }
+            Line::from(spans)
+        })
+        .collect()
+}
+
+fn answer_blocks(blocks: &[coxswain_core::answer::Block], sources: usize, width: usize, t: &config::Theme, out: &mut Vec<Cells>) {
+    use coxswain_core::answer::Block as B;
+    let base = dstyle(t);
+    let dim = base.add_modifier(Modifier::DIM);
+    let cells = |s: &str, st: Style| -> Cells { s.chars().map(|c| (c, st)).collect() };
+    // `blocks` after `first`, and `again` it or as many spaces on the lines below.
+    let hang = |blocks: &[B], first: Cells, again: bool, out: &mut Vec<Cells>| {
+        let w = first.iter().map(|c| c.0.width().unwrap_or(0)).sum::<usize>();
+        let mut inner = vec![];
+        answer_blocks(blocks, sources, width.saturating_sub(w).max(8), t, &mut inner);
+        for (i, l) in inner.into_iter().enumerate() {
+            let mut line = if i == 0 || again { first.clone() } else { cells(&" ".repeat(w), base) };
+            line.extend(l);
+            out.push(line);
+        }
+    };
+    for (i, b) in blocks.iter().enumerate() {
+        // A list stands close under its line, as its items do.
+        if i > 0 && !matches!(b, B::List { .. }) {
+            out.push(vec![]);
+        }
+        match b {
+            B::Para { spans } => out.extend(flow(&answer_cells(spans, sources, t, base), width)),
+            B::Head { spans, .. } => out.extend(flow(&answer_cells(spans, sources, t, base.add_modifier(Modifier::BOLD)), width)),
+            B::Code { text, .. } => {
+                for l in text.split('\n') {
+                    let l = cells(&printable(&l.replace('\t', "    ")), code_style(t));
+                    out.extend(flow(&l, width.saturating_sub(2).max(8)).into_iter().map(|l| [cells("  ", base), l].concat()));
+                }
+            }
+            B::Quote { blocks } => hang(blocks, cells("│ ", dim), true, out),
+            B::List { start, items } => {
+                // The numbers right under each other.
+                let digits = start.map_or(0, |n| n.saturating_add(items.len() as u64).saturating_sub(1).to_string().len());
+                for (k, item) in items.iter().enumerate() {
+                    let mark = match start {
+                        Some(n) => format!("{:>digits$}. ", n.saturating_add(k as u64)),
+                        None => "• ".into(),
+                    };
+                    let at = out.len();
+                    hang(item, cells(&mark, base), false, out);
+                    if out.len() == at {
+                        out.push(cells(&mark, base));
+                    }
+                }
+            }
+            B::Table { rows } => {
+                let rows: Vec<Vec<Cells>> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let st = if i == 0 { base.add_modifier(Modifier::BOLD) } else { base };
+                        r.iter().map(|c| answer_cells(c, sources, t, st).into_iter().map(|c| if c.0 == '\n' { (' ', c.1) } else { c }).collect()).collect()
+                    })
+                    .collect();
+                let wide = |c: &Cells| c.iter().map(|c| c.0.width().unwrap_or(0)).sum::<usize>();
+                let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+                let ws: Vec<usize> = (0..cols).map(|k| rows.iter().filter_map(|r| r.get(k)).map(&wide).max().unwrap_or(0)).collect();
+                // Too wide to line up: its rows wrap, their cells still parted.
+                let fits = ws.iter().sum::<usize>() + 3 * cols.saturating_sub(1) <= width;
+                for r in &rows {
+                    let mut line = vec![];
+                    for (k, c) in r.iter().enumerate() {
+                        if k > 0 {
+                            line.extend(cells(" │ ", dim));
+                        }
+                        line.extend(c.iter().copied());
+                        if fits && k + 1 < r.len() {
+                            line.extend(cells(&" ".repeat(ws[k] - wide(c)), base));
+                        }
+                    }
+                    out.extend(flow(&line, width));
+                }
+            }
+            B::Rule => out.push(cells(&"─".repeat(width.min(20)), dim)),
+        }
+    }
+}
+
+/// The colour of code in the previews, on their background: it reads in every theme.
+fn code_style(t: &config::Theme) -> Style {
+    let s = sty(&t.executable);
+    sty(&t.panel).bg.map_or(s, |bg| s.bg(bg))
+}
+
+/// A line of an answer. A formula is in Unicode where that can write it, else its LaTeX.
+fn answer_cells(spans: &[coxswain_core::answer::Span], sources: usize, t: &config::Theme, base: Style) -> Cells {
+    use coxswain_core::answer::Kind;
+    let mut out: Cells = vec![];
+    // After a formula on a line of its own.
+    let mut own = false;
+    for (i, s) in spans.iter().enumerate() {
+        let mut st = base;
+        for (on, m) in [(s.bold, Modifier::BOLD), (s.italic, Modifier::ITALIC), (s.strike, Modifier::CROSSED_OUT), (s.href.is_some(), Modifier::UNDERLINED)] {
+            if on {
+                st = st.add_modifier(m);
+            }
+        }
+        let mut text = s.text.replace('\t', "    ");
+        if std::mem::take(&mut own) && s.k != Kind::Break {
+            out.push(('\n', base));
+            text = text.trim_start().to_string();
+        }
+        match s.k {
+            Kind::Text => out.extend(text.chars().map(|c| (c, st))),
+            Kind::Break => out.push(('\n', st)),
+            Kind::Code => out.extend(text.chars().map(|c| (c, code_style(t)))),
+            Kind::Cite => {
+                let here = s.text.parse().is_ok_and(|n: usize| (1..=sources).contains(&n));
+                let st = if here { st.patch(sty(&t.search_hit)) } else { st };
+                out.extend(format!("[{text}]").chars().map(|c| (c, st)));
+            }
+            Kind::Math | Kind::Display => {
+                own = s.k == Kind::Display;
+                if own {
+                    while out.last().is_some_and(|c| c.0 == ' ') {
+                        out.pop();
+                    }
+                    if out.last().is_some_and(|c| c.0 != '\n') {
+                        out.push(('\n', base));
+                    }
+                }
+                let (text, st) = match coxswain_core::latex::unicode(&text) {
+                    Some(u) => (u, st),
+                    None => (text, code_style(t)),
+                };
+                for (i, l) in text.split('\n').enumerate() {
+                    if i > 0 {
+                        out.push(('\n', base));
+                    }
+                    if own {
+                        out.extend([(' ', base); 2]);
+                    }
+                    out.extend(l.chars().map(|c| (c, st)));
+                }
+            }
+        }
+        // Where it goes, in plain sight: the link's text can say anything.
+        if let Some(to) = s.href.as_ref().filter(|to| **to != s.text && spans.get(i + 1).is_none_or(|n| n.href != s.href)) {
+            out.extend(format!(" ({to})").chars().map(|c| (c, base.add_modifier(Modifier::DIM))));
+        }
+    }
+    out
+}
+
+/// `cells` in lines of at most `width` columns, broken at spaces and line breaks, or anywhere in
+/// a word that does not fit or has wide letters (Japanese has no spaces): `wrap` with styles.
+fn flow(cells: &[(char, Style)], width: usize) -> Vec<Cells> {
+    let mut out = vec![];
+    for line in cells.split(|c| c.0 == '\n') {
+        let (mut from, mut space, mut w, mut i) = (0, None, 0, 0);
+        while i < line.len() {
+            let cw = line[i].0.width().unwrap_or(0);
+            if w + cw > width && i > from && line[i].0 != ' ' {
+                let to = space.filter(|_| cw < 2).unwrap_or(i);
+                out.push(line[from..to].to_vec());
+                (from, space, w, i) = (to, None, 0, to);
+                continue;
+            }
+            w += cw;
+            i += 1;
+            if line[i - 1].0 == ' ' {
+                space = Some(i);
+            }
+        }
+        out.push(line[from..].to_vec());
+    }
+    for l in &mut out {
+        while l.last().is_some_and(|c| c.0 == ' ') && l.len() > 1 {
+            l.pop();
+        }
+    }
+    out
 }
 
 /// Group blocks (a bold heading, then `label  keys` rows, a blank line between groups), laid
@@ -1485,6 +1680,29 @@ mod tests {
         assert!(cut <= 3, "{w:?}");
         // Too narrow for anything: no panic, nothing wider than the bar.
         assert!(keybar_widths(&nums, &de, 10).iter().sum::<usize>() <= 10);
+    }
+
+    #[test]
+    fn an_answer_is_drawn_in_styles_and_unicode() {
+        let t = config::Theme::nc();
+        let lines = |md: &str, w| answer_lines(&coxswain_core::answer::read(md), 2, w, &t);
+        let text = |md: &str, w| lines(md, w).iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        assert_eq!(text("# A\n\nSo $x^2 \\le \\sqrt{n}$ [1]:\n- one\n- two\n\n```sh\necho $HOME\n```", 40), ["A", "", "So x² ≤ √n [1]:", "• one", "• two", "", "  echo $HOME"]);
+        assert_eq!(text("so \\[\\sum_{i=1}^n i\\] and", 40), ["so", "  ∑ᵢ₌₁ⁿ i", "and"]);
+        assert_eq!(text("9. one two three\n10. b", 12), [" 9. one two", "    three", "10. b"]);
+        assert_eq!(text("> one two three", 10), ["│ one two", "│ three"]);
+        assert_eq!(text("| a | bb |\n|---|---|\n| ccc | $x_1$ |", 40), ["a   │ bb", "ccc │ x₁"]);
+        assert_eq!(text("[a **b**](https://example.org) ![p](https://example.org/p.png)", 80), ["a b (https://example.org/) p (https://example.org/p.png)"]);
+        let find = |l: &Line, s: &str| l.spans.iter().find(|x| x.content == s).unwrap_or_else(|| panic!("{s}: {l:?}")).style;
+        let l = &lines("**b** `c` $\\foo{x}$ [1] [3]", 80)[0];
+        assert!(find(l, "b").add_modifier.contains(Modifier::BOLD));
+        assert_eq!((find(l, "c"), find(l, "\\foo{x}")), (code_style(&t), code_style(&t)), "a formula Unicode cannot write is its source, as code");
+        assert_eq!(find(l, "[1]"), dstyle(&t).patch(sty(&t.search_hit)));
+        assert!(l.to_string().ends_with(" [3]") && !l.spans.iter().any(|s| s.content == "[3]"), "no third source: text");
+        for w in [8, 13, 30] {
+            let all = lines("# 日本語のテキスト\n\nverylongwordwithoutspaces $\\foo{x}^2$ a b\n\n- `code and code` \n  - deeper text here\n\n```\n  let x = 1234567890;\n```", w);
+            assert!(all.iter().all(|l| l.width() <= w), "{w}: {all:?}");
+        }
     }
 
     #[test]

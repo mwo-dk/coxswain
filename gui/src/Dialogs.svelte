@@ -10,6 +10,8 @@
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
+  import Answer from "./Answer.svelte";
+  import { webLink } from "./blocks.js";
 
   let input = $state();
   let listEl = $state();
@@ -18,6 +20,8 @@
   $effect(() => {
     if (ui.modal) tick().then(() => {
       input?.focus();
+      // Back from a link's question: at the answer's end, where it was.
+      if (ui.modal?.kind === "search" && ui.modal.chat?.length) listEl?.lastElementChild?.scrollIntoView({ block: "end" });
       if (["input", "pack"].includes(ui.modal?.kind)) input?.select?.();
     });
   });
@@ -155,14 +159,20 @@
     const question = prefix(m.query).rest.trim();
     if (!question || m.asking || askOff(m)) return;
     const earlier = (m.chat ?? []).filter((c) => c.a && !c.error).map((c) => [c.q, c.a]);
-    m.chat = [...(m.chat ?? []), { q: question, a: "", sources: [], error: "" }];
+    m.chat = [...(m.chat ?? []), { q: question, a: "", blocks: [], sources: [], error: "" }];
     const turn = m.chat[m.chat.length - 1];
     Object.assign(m, { query: "", asking: true, cursor: 0, show: "answer" });
     const events = new Channel();
     events.onmessage = (e) => {
-      if (ui.modal !== m) return void invoke("ask_stop");
+      // Closed, not only under a box or the editor opened over it.
+      let open = ui.modal;
+      while (open && open !== m) open = open.back;
+      if (!open) return void invoke("ask_stop");
       if (e.k === "sources") Object.assign(turn, { sources: e.paths, similar: e.similar ?? [], read: e.read, away: e.away ?? [] });
-      else turn.a += e.text;
+      else {
+        turn.a += e.text;
+        if (e.view) turn.blocks.splice(e.view[0], Infinity, ...e.view[1]);
+      }
       // Follows the answer down, unless you scrolled up to read something.
       const end = !listEl || listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 40;
       if (end) tick().then(() => listEl?.lastElementChild?.scrollIntoView({ block: "end" }));
@@ -175,8 +185,13 @@
       m.asking = false;
     }
   }
-  /** An answer in pieces: text, and the [n] that point at its sources. */
-  const cited = (text) => text.split(/(\[\d+\])/).map((part) => ({ part, n: /^\[\d+\]$/.test(part) ? +part.slice(1, -1) : 0 }));
+  /** A link in an answer: its address shown whole first, as in the previews. */
+  function askLink(m, href) {
+    const w = webLink(href);
+    if (w) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
+  }
+  /** An answer as the model wrote it, formulas as LaTeX. */
+  const copyAnswer = (c) => invoke("copy_text", { text: c.a }).then(() => (ui.status = t("common.copied")), (e) => (ui.status = String(e)));
   const lastSources = (m) => m.chat?.at(-1)?.sources ?? [];
 
   /** The step of a row that says what is missing. */
@@ -555,6 +570,12 @@
       if (question) askNow(m);
       else if (src[m.cursor]) goToHit(sourceHit(m.chat.at(-1), m.cursor));
     } else if (k === "Enter") enterRow(m, rows[m.cursor]);
+    else if (answer && act === "clip_copy") {
+      // Text marked is copied as it is marked.
+      const c = m.chat?.at(-1);
+      if (!c?.a || String(getSelection()) || input?.selectionStart !== input?.selectionEnd) return false;
+      copyAnswer(c);
+    }
     else if (answer && k === "Up") m.cursor = Math.max(0, m.cursor - 1);
     else if (answer && k === "Down") m.cursor = Math.min(src.length - 1, m.cursor + 1);
     else if (k === "Up" || k === "Down" || k === "PageUp" || k === "PageDown") m.cursor = step(rows, m.cursor, { Up: -1, Down: 1, PageUp: -15, PageDown: 15 }[k]);
@@ -748,7 +769,10 @@
         {@render keys(t("verb.pack"))}
       {:else if m.kind === "confirm"}
         <h2>{m.title}</h2>
-        <p>{m.text}</p>
+        {#if m.link}
+          <p class="host"><bdi>{m.link.host}</bdi></p>
+          <p class="address"><bdi>{m.link.href}</bdi></p>
+        {:else}<p>{m.text}</p>{/if}
         <div class="buttons">
           <button class="primary" class:danger={!m.safe} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
           <button onclick={close}>{t("common.cancel")}</button>
@@ -965,9 +989,8 @@
           <div class="list chat" bind:this={listEl}>
             {#each m.chat ?? [] as c, ci (ci)}
               <p class="question" dir="auto">{c.q}</p>
-              <p class="answer" dir="auto">
-                {#each cited(c.a) as { part, n }, pi (pi)}{#if n && c.sources[n - 1]}<button class="cite" title={c.sources[n - 1]} onclick={() => goToHit(sourceHit(c, n - 1))}>{part}</button>{:else}{part}{/if}{/each}{#if m.asking && ci === m.chat.length - 1}<span class="typing">▍</span>{/if}
-              </p>
+              <Answer blocks={c.blocks} sources={c.sources} typing={m.asking && ci === m.chat.length - 1} onsource={(i) => goToHit(sourceHit(c, i))} onlink={(href) => askLink(m, href)} />
+              {#if c.a && !(m.asking && ci === m.chat.length - 1)}<button class="link copy" title={keysOf("clip_copy")[0] ?? ""} onclick={() => copyAnswer(c)}>{t("common.copy")}</button>{/if}
               {#if m.asking && ci === m.chat.length - 1 && !c.a && c.sources.length}<p class="meta">{t("dialogs.ask_waiting", { model: ui.cfg.ask_name })}</p>{/if}
               {#if c.error}<p class="err">{c.error}</p>{/if}
               {#if c.sources.length}
@@ -1037,7 +1060,7 @@
           </ul>
         {/if}
         <p class="meta">{m.out?.footer ?? ""}</p>
-        <p class="meta">{answer ? t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
+        <p class="meta">{answer ? (m.chat?.at(-1)?.a ? `${keysOf("clip_copy")[0] ?? ""} ${t("common.copy")} · ` : "") + t("find.keys_answer_gui") : t("find.keys_gui", { scope: scopeKey })}{#if !answer && m.out?.rows?.some((r) => r.row === "hit" && !r.hit.is_dir)}{" · "}<button class="link" onclick={() => replaceFound(m)}>{t("replace.in_find_button")}</button> <kbd>{keysOf("replace")[0] ?? ""}</kbd>{/if}</p>
       {:else if m.kind === "attrs"}
         <h2>{m.title}</h2>
         <div class="grid2">
@@ -1600,16 +1623,19 @@
     font-weight: bold;
     margin: 0.8em 0 0.3em;
   }
-  .chat .answer {
-    white-space: pre-wrap;
-    margin: 0 0 0.4em;
-    line-height: 1.45;
+  .host {
+    font-weight: bold;
+    word-break: break-all;
   }
-  .chat .cite {
-    all: unset;
-    cursor: pointer;
-    color: var(--accent, currentColor);
-    text-decoration: underline;
+  .address {
+    font-family: var(--mono-font);
+    word-break: break-all;
+    max-height: 6em;
+    overflow: auto;
+  }
+  .chat .copy {
+    font-size: 0.85em;
+    margin: 0 0 0.4em;
   }
   .chat .sources {
     margin: 0 0 0.6em;
@@ -1624,14 +1650,6 @@
   }
   .chat .sources button.cursor {
     outline: 1px solid currentColor;
-  }
-  .typing {
-    animation: blink 1s steps(2) infinite;
-  }
-  @keyframes blink {
-    to {
-      opacity: 0;
-    }
   }
   .kinds {
     padding: 0 6px 2px;

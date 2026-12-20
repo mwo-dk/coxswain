@@ -763,7 +763,25 @@ pub struct Turn {
     /// For each source, its disk when that is not plugged in.
     pub away: Vec<Option<coxswain_core::store::Away>>,
     pub answer: String,
+    /// The answer as it is drawn, read as it comes.
+    reading: coxswain_core::answer::Answer,
+    pub blocks: Vec<coxswain_core::answer::Block>,
     pub error: Option<String>,
+}
+
+impl Turn {
+    fn piece(&mut self, text: &str) {
+        self.answer.push_str(text);
+        if let Some(new) = self.reading.push(text) {
+            coxswain_core::answer::apply(&mut self.blocks, new);
+        }
+    }
+
+    /// No more comes: what was held back shows.
+    fn end(&mut self) {
+        let new = self.reading.finish();
+        coxswain_core::answer::apply(&mut self.blocks, new);
+    }
 }
 
 /// What a guide page's translation thread sends: the text so far, then the whole of it (none:
@@ -4894,6 +4912,9 @@ impl App {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.ask_stop = stop.clone();
         let earlier: Vec<coxswain_core::meaning::Turn> = self.chat.iter().filter(|t| t.error.is_none() && !t.answer.is_empty()).map(|t| (t.question.clone(), t.answer.clone())).collect();
+        if let Some(t) = self.chat.last_mut() {
+            t.end();
+        }
         self.chat.push(Turn { question: question.clone(), ..Turn::default() });
         let (tx, rx) = mpsc::channel();
         self.ask_rx = Some(rx);
@@ -5210,6 +5231,13 @@ impl App {
                                 _ => self.dialog = Some(*search),
                             }
                             return;
+                        }
+                    }
+                    // The last answer as the model wrote it, formulas as LaTeX.
+                    _ if action == Some(Action::ClipCopy) && answer => {
+                        if let Some(t) = self.chat.last().filter(|t| !t.answer.is_empty()) {
+                            guide::copy(&t.answer);
+                            self.status = Some(t!("common.copied"));
                         }
                     }
                     (KeyCode::Up, _) if answer => cursor = cursor.saturating_sub(1),
@@ -5864,8 +5892,9 @@ impl App {
             let Some(turn) = self.chat.last_mut() else { break };
             match msg {
                 AskMsg::Sources(paths, similar, read, away) => (turn.sources, turn.similar, turn.read, turn.away) = (paths, similar, read, away),
-                AskMsg::Piece(text) => turn.answer.push_str(&text),
+                AskMsg::Piece(text) => turn.piece(&text),
                 AskMsg::Done(done) => {
+                    turn.end();
                     turn.error = done.err();
                     self.ask_rx = None;
                 }
