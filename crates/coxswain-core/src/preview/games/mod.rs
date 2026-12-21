@@ -1138,6 +1138,8 @@ impl Games {
             0,
             Block::Grid { on, keys: GridKeys::Step, columns: b.columns as u32, rows: b.rows as u32, cells: cells..out.cells.len() as u32, column_labels, row_labels, arrows },
         );
+        // The keys go to the board itself, not to the part that holds it and the hands (#1566).
+        let grid = board;
         let board = match (left, top) {
             (Some(left), Some(top)) => {
                 let bottom = hand_grid(out, &v.hands[usize::from(v.flipped)], s.game.hand_marks()[usize::from(v.flipped)], HANDS_BOTTOM, bottom_label);
@@ -1293,7 +1295,7 @@ impl Games {
         out.head.title = out.make(format_args!("{first} – {}", tag("Black")));
         out.head.focus = Some(match pick.or(found) {
             Some(t) => (t, Target::Row(0)),
-            None => (board, Target::Cell(0, 0)),
+            None => (grid, Target::Cell(0, 0)),
         });
         out.head.busy = self.busy_now();
         self.drawn_busy.set(out.head.busy);

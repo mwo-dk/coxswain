@@ -1507,7 +1507,11 @@ fn a_shogi_board_keeps_its_place_at_the_first_capture() {
     let place = |g: &Games| with_view(g, |a| (a.blocks.iter().position(|b| b.id == BOARD), block(a, HANDS).is_some(), block(a, HANDS_BOTTOM).is_some()));
     let start = place(&g);
     assert_eq!((start.1, start.2), (true, true), "both hands at the start");
+    // The keys go to the board itself, not to the part it shares with the hands.
+    let focused = |g: &Games| with_view(g, |a| a.head.focus.as_ref().and_then(|(b, _)| a.blocks.get(*b as usize)).map(|b| b.id));
+    assert_eq!(focused(&g), Some(BOARD));
     // The bishop takes on move 3: a piece in hand.
     g.event(Event::Step(BOARD, Step::Last)).unwrap();
     assert_eq!(place(&g), start);
+    assert_eq!(focused(&g), Some(BOARD));
 }
