@@ -1911,7 +1911,27 @@ mod tests {
                 (h, theirs, blocked, rnd(6))
             };
             let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
+            // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
+            // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
+            // rewrite could keep a moved file's time and its move go back, where the history's, a
+            // tick later, was refused (nightly 50885046133, OpenBSD).
+            let past_tick = |d: &Path| {
+                let mut all = vec![d.to_path_buf()];
+                walk(d, &mut all);
+                let now = SystemTime::now();
+                let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
+                let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
+                while {
+                    fs::write(&probe, "").unwrap();
+                    fs::metadata(&probe).unwrap().modified().ok() <= newest
+                } {
+                    assert!(std::time::Instant::now() < limit, "the file clock stands still");
+                    std::thread::yield_now();
+                }
+                fs::remove_file(&probe).unwrap();
+            };
             let mut h = make(&plain).0;
+            past_tick(&plain);
             let mut one_by_one = std::collections::HashMap::new();
             while let Some(r) = h.list.pop_back() {
                 let at = r.at;
@@ -1925,6 +1945,7 @@ mod tests {
             for (i, f) in blocked.iter().enumerate() {
                 fs::hard_link(f, links.join(i.to_string())).unwrap();
             }
+            past_tick(&ours);
             let mut done = std::collections::HashMap::new();
             for p in 0..until + 2 * n + 2 {
                 if p == until {
