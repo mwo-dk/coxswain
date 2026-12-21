@@ -124,6 +124,11 @@ def files(d):
     (d / "jb.html").write_text("<!doctype html><title>Shell</title><style>html, body { height: 100%; margin: 0; overflow: hidden }"
                                " body > .app { display: flex; height: 100% } .side { width: 8em } .main { flex: 1; overflow: auto }</style>"
                                "<div class=app><nav class=side>Menu</nav><div class=main>" + "<p>Countdown line</p>" * 2_000 + "<p id=end>Lift-off</p></div></div>")
+    # An old page's colours on its <body>: green text and yellow links on black.
+    (d / "jd.html").write_text('<!doctype html><title>Old</title><body bgcolor="#000000" text="#00ff00" link="#ffff00"><p>Green on black</p><a href="#x">A link</a></body>')
+    # A style sheet that imports itself 60 times over: put in place a bounded number of times.
+    (d / "je.css").write_text('@import "je.css";\n' * 60 + "h1 { color: rgb(1, 2, 3) }\n")
+    (d / "je.html").write_text('<!doctype html><title>Imports</title><link rel="stylesheet" href="je.css"><h1>Imported</h1>')
     # A theme set on <html>: an attribute and a CSS variable.
     (d / "jc.html").write_text('<!doctype html><html data-theme="dark" style="--accent: rgb(1, 2, 3)"><title>Theme</title>'
                                "<style>[data-theme=dark] body { background: rgb(10, 20, 30) } h1 { color: var(--accent) }</style><h1>Night launch</h1></html>")
@@ -255,10 +260,14 @@ def files(d):
         "dot": ("ia.dot", ".docs[data-shown]", "", 20),
         "html": ("j.html", ".docs[data-shown]", "", 20),
         # Self-contained pages (#1560): the frame fills the preview's body (`fill`), and inside it
-        # (`inside`, run in the viewer until true) the page is whole, in its own <html> and <body>.
-        "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.9, "inside": "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]"}),
-        "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.9, "inside": "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()"}),
-        "html_theme": ("jc.html", ".docs[data-shown]", "", 20, {"inside": "[getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)', getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']"}),
+        # (`steps` run in the viewer's frame) the page is whole, in its own <html> and <body>.
+        "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.9, "steps": [("frame", "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]")]}),
+        "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.9, "steps": [("frame", "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()")]}),
+        # On white in a light frame whatever the theme, under a page with no background of its own.
+        "html_white": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("page", "[getComputedStyle(document.querySelector('.preview .docs')).backgroundColor === 'rgb(255, 255, 255)', getComputedStyle(document.querySelector('.preview .docs iframe')).colorScheme === 'light']")]}),
+        "html_body_attrs": ("jd.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)', getComputedStyle(document.body).color === 'rgb(0, 255, 0)', getComputedStyle(document.querySelector('a')).color === 'rgb(255, 255, 0)']")]}),
+        "html_imports": ("je.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
+        "html_theme": ("jc.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)', getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
         "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
         "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
@@ -431,9 +440,10 @@ MEASURE = """(async () => {
 })()"""
 
 
-async def evaluate(expr, timeout, inside=None):
-    """`expr`'s answer in the app's page; with `inside`, also the list of checks that expression
-    gives in the documents' viewer's frame, each of which must come true."""
+async def evaluate(expr, timeout, steps=()):
+    """`expr`'s answer in the app's page; then each of `steps`, ("page" or "frame", an expression
+    giving a list of checks) in the app's page or the documents' viewer's frame, in turn, each
+    asked again until every check of its list holds."""
     async with websockets.connect(f"ws://127.0.0.1:{INSPECTOR}/socket/1/1/WebPage", max_size=None) as ws:
         target, n, errors, contexts = None, 0, [], []
 
@@ -461,28 +471,34 @@ async def evaluate(expr, timeout, inside=None):
             await ws.send(json.dumps({"id": n, "method": "Target.sendMessageToTarget", "params": {"targetId": target, "message": json.dumps({"id": n, "method": method, "params": params})}}))
             return await until(lambda i, m=n: i.get("id") == m, 120)
 
-        async def in_viewer(ms):
+        async def run_steps(ms):
             # The viewer's frame has no origin: the inspector reaches it by its own context.
             await send("Runtime.enable", {})
             try:
                 await until(lambda i: False, 1.5)
             except asyncio.TimeoutError:
                 pass
-            got = "no documents' viewer found"
+            frame = None
             for c in reversed(contexts):
                 here = (await send("Runtime.evaluate", {"expression": "location.href", "contextId": c, "returnByValue": True})).get("result", {}).get("result", {})
-                if "/web/index.html#html" not in str(here.get("value")):
-                    continue
-                # Until every check holds: a picture decodes after the page is shown. The time is
-                # only a guard against a hang.
-                end = time.time() + 30
+                if "/web/index.html#" in str(here.get("value")):
+                    frame = c
+                    break
+            for n, (where, step) in enumerate(steps, 1):
+                if where == "frame" and frame is None:
+                    return "no documents' viewer found", errors
+                at = {"contextId": frame} if where == "frame" else {}
+                # Asked until every check holds (a picture decodes after the page is shown); the
+                # time is only a guard against a hang.
+                end, got = time.time() + max(30, HANG), None
                 while time.time() < end:
-                    got = (await send("Runtime.evaluate", {"expression": inside, "contextId": c, "returnByValue": True}))["result"]["result"].get("value")
+                    got = (await send("Runtime.evaluate", {"expression": step, "returnByValue": True, **at}))["result"]["result"].get("value")
                     if isinstance(got, list) and all(got):
-                        return ms, errors
+                        break
                     await asyncio.sleep(0.25)
-                break
-            return f"inside the page: {got}", errors
+                else:
+                    return f"step {n} ({where}): {got}", errors
+            return ms, errors
 
         try:
             await until(lambda i: False, 1.5)
@@ -494,9 +510,9 @@ async def evaluate(expr, timeout, inside=None):
         while time.time() < end:
             v = (await send("Runtime.evaluate", {"expression": "window.__check", "returnByValue": True}))["result"]["result"]
             if v.get("type") != "undefined":
-                if inside is None or not isinstance(v.get("value"), (int, float)):
+                if not steps or not isinstance(v.get("value"), (int, float)):
                     return v.get("value"), errors
-                return await in_viewer(v["value"])
+                return await run_steps(v["value"])
             await asyncio.sleep(0.25)
         return "no answer", errors
 
@@ -555,13 +571,13 @@ def main():
         time.sleep(3)
         for kind in wanted:
             name, ready, text, limit, *more = kinds[kind]
-            inside = more[0].get("inside") if more else None
+            steps = more[0].get("steps", ()) if more else ()
             limit = max(limit, HANG)
             for look in ("first", "again") if kind == "tex" else ("first",):
                 # The inspector's connection can drop on a busy machine: asked once more.
                 for _ in range(2):
                     try:
-                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit, *more])), limit + 30, inside))
+                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit, *more])), limit + 30, steps))
                         break
                     except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
                         ms, errors = f"the inspector did not answer ({type(e).__name__})", []

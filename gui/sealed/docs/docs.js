@@ -162,22 +162,31 @@ async function page(src) {
   body.innerHTML = clean(doc.body?.innerHTML ?? "");
   attributes(doc.body, body);
   document.body.replaceWith(body);
+  // The page is in place: a style sheet that cannot be read is left out, not the page.
   for (const el of sheets) {
-    let css = null;
-    if (el.localName === "style") css = await urls(el.textContent, "");
-    else {
-      const name = local(el.getAttribute("href"), "");
-      const n = name && (await beside(name));
-      const r = n == null ? null : await served(n);
-      if (r?.ok) css = await urls(await r.text(), name.replace(/[^/]*$/, ""));
+    try {
+      let css = null;
+      if (el.localName === "style") css = await urls(el.textContent, "");
+      else {
+        const name = local(el.getAttribute("href"), "");
+        const text = name ? await sheetText(name) : null;
+        if (text != null) css = await urls(text, name.replace(/[^/]*$/, ""));
+      }
+      const media = el.getAttribute("media")?.trim();
+      if (css != null) addStyle(media && media !== "all" ? `@media ${media} {\n${css}\n}` : css);
+    } catch {
+      // left out
     }
-    const media = el.getAttribute("media")?.trim();
-    if (css != null) addStyle(media && media !== "all" ? `@media ${media} {\n${css}\n}` : css);
   }
   await pictures(body, "");
 }
 
-/** `from`'s attributes on `to`, those the sanitizer keeps on any element (no `on…`). */
+/** An old page's colours and margins on its `<body>`, which the sanitizer would drop while it
+ *  keeps `bgcolor`: green text on black stayed black on black. */
+const PRESENTATIONAL = ["text", "link", "vlink", "alink", "topmargin", "leftmargin", "rightmargin", "bottommargin", "marginwidth", "marginheight"];
+
+/** `from`'s attributes on `to`, those the sanitizer keeps (no `on…`), an old page's colours and
+ *  margins too. */
 function attributes(from, to) {
   if (!from) return;
   const probe = document.createElement("div");
@@ -188,7 +197,7 @@ function attributes(from, to) {
       // A name no element can carry.
     }
   }
-  const kept = new DOMParser().parseFromString(clean(probe.outerHTML), "text/html").body.firstElementChild;
+  const kept = new DOMParser().parseFromString(clean(probe.outerHTML, { attrs: PRESENTATIONAL }), "text/html").body.firstElementChild;
   for (const a of kept?.attributes ?? []) to.setAttribute(a.name, a.value);
 }
 
@@ -238,33 +247,54 @@ async function pictures(root, base) {
       const src = el.getAttribute(attr);
       if (/^(data|blob):/i.test(src)) continue;
       el.removeAttribute("srcset");
-      const name = local(src, base);
-      const n = name && (await beside(name));
-      if (n == null) el.removeAttribute(attr);
-      else if (el.localName === "img") {
-        // A picture as a blob, typed by its ending: files are served untyped, and an SVG shows
-        // only as `image/svg+xml` (an `img` runs none of its scripts); asked again when busy.
-        const r = await served(n);
-        if (!r?.ok) el.removeAttribute(attr);
-        else {
-          const type = /\.svgz?$/i.test(name) ? "image/svg+xml" : "";
-          el.setAttribute(attr, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type })));
-        }
-      } else el.setAttribute(attr, `../file/${n}`);
+      // One picture that cannot be read is left out, not the document.
+      try {
+        const name = local(src, base);
+        const n = name && (await beside(name));
+        if (n == null) el.removeAttribute(attr);
+        else if (el.localName === "img") {
+          // A picture as a blob, typed by its ending: files are served untyped, and an SVG shows
+          // only as `image/svg+xml` (an `img` runs none of its scripts); asked again when busy.
+          const r = await served(n);
+          if (!r?.ok) el.removeAttribute(attr);
+          else {
+            const type = /\.svgz?$/i.test(name) ? "image/svg+xml" : "";
+            el.setAttribute(attr, URL.createObjectURL(new Blob([await r.arrayBuffer()], { type })));
+          }
+        } else el.setAttribute(attr, `../file/${n}`);
+      } catch {
+        el.removeAttribute(attr);
+      }
     }
   }
 }
 
+/** The most `@import`s a document's style sheets put in place, all told: a sheet that imports
+ *  itself many times over would otherwise be read millions of times. */
+const MOST_IMPORTS = 64;
+let imported = 0;
+const sheetTexts = new Map();
+/** A style sheet beside the document, by its path: its text, read once; none if refused. */
+function sheetText(name) {
+  if (!sheetTexts.has(name))
+    sheetTexts.set(name, (async () => {
+      const n = await beside(name);
+      const r = n == null ? null : await served(n);
+      return r?.ok ? r.text() : null;
+    })());
+  return sheetTexts.get(name);
+}
+
 /** A style sheet's `url(…)`s of files beside the document, served; its `@import`s read and put
- *  in their place (four deep at most), as the files are served untyped. */
+ *  in their place (four deep, `MOST_IMPORTS` in all at most), as the files are served untyped. */
 async function urls(css, base, depth = 0) {
   const imports = /@import\s+(?:url\(\s*(["']?)([^"')]+)\1\s*\)|(["'])([^"']+)\3)\s*([^;]*);/gi;
   const inlined = await Promise.all([...css.matchAll(imports)].map(async (m) => {
     const name = depth < 4 && local(m[2] ?? m[4], base);
-    const n = name && (await beside(name));
-    const r = n == null ? null : await served(n);
-    if (!r?.ok) return "";
-    const inner = await urls(await r.text(), name.replace(/[^/]*$/, ""), depth + 1);
+    if (!name || ++imported > MOST_IMPORTS) return "";
+    const text = await sheetText(name);
+    if (text == null) return "";
+    const inner = await urls(text, name.replace(/[^/]*$/, ""), depth + 1);
     const media = m[5].trim();
     return media && media !== "all" ? `@media ${media} {\n${inner}\n}` : inner;
   }));

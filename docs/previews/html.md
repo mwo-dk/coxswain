@@ -32,10 +32,10 @@ at a time, which serves them only from the page's folder and below.
 
 | | In the preview |
 |---|---|
-| The page's HTML and inline `<style>` | Shown |
+| The page's HTML and inline `<style>`, the attributes of its `<html>` and `<body>` (old colours such as `<body text=… link=…>` too) | Shown |
 | Stylesheets, pictures, fonts, video and audio in the page's folder or below (`style.css`, `img/logo.png`) | Loaded; relative paths resolve from the page's folder (a style sheet's own `url(…)` from its folder). At most 1,024 files, eleven folders down; hidden files and folders (`.git/…`) never |
 | Files elsewhere on the disk (`../shared/style.css`, `/home/me/photo.jpg`) | Blocked: only the page's own folder is served |
-| `@import` inside a style sheet | Followed, four deep, from the page's folder or below |
+| `@import` inside a style sheet | Followed, four deep and 64 at most in all, from the page's folder or below |
 | Links | A web address (`https://`, `mailto:`) shows its whole address and asks *Open this address in your browser?* first; a link inside the page (`#part`) scrolls to it; others go nowhere. **Enter** opens the page in your browser |
 | Pictures and fonts written into the page as `data:` URLs | Shown |
 | `<script>`, `onclick=` and other scripts | Never run (the frame allows no scripts) |
@@ -105,7 +105,7 @@ a browser does.
 
 No. The viewer reads the whole page, up to 64 MB, as a browser does: it fills the pane and
 scrolls to its end. A report that brings its own search box shows the box, but typing in it
-does nothing, since no script runs; use **Enter** to search it in your browser. **Source**
+does nothing, since no script runs; open it with **Enter** and search there. **Source**
 shows the first 512 KB of its text (*Showing the first 512 KB*). The terminal app draws up to
 16 MB of it.
 

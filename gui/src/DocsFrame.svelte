@@ -13,6 +13,8 @@
   let { id, block, ctx, title = "" } = $props();
   let token = $state(null);
   let shown = $state(false);
+  /** An HTML page (`docs/index.html#html`), not a document the viewer draws in the theme. */
+  const isPage = $derived(/#html$/.test(block?.entry ?? ""));
 
   /** The theme's colours and fonts the viewer draws with, as this page has them now. */
   const VARS = ["--panel-bg", "--panel-fg", "--status-bg", "--border-fg", "--font", "--mono-font", "--scripts", "--dialog-input-bg", "--accent-bg", "--r", "--r-sm", "--hidden-fg", "--git-added-fg", "--git-deleted-fg", "--git-modified-fg", "--git-renamed-fg", "--symlink-fg", "--search-hit-fg", "--directory-fg"];
@@ -34,8 +36,11 @@
   }
 </script>
 
-<div class="docs" data-shown={shown || undefined}>
-  <SealedFrame open={() => invoke("preview_web", { id, block: block.id })} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
+<!-- A web page is drawn on white whatever the theme, as a browser draws one with no background
+     of its own; its frame is light too, so a page that asks for a dark scheme gets its own dark
+     page, painted by the frame. -->
+<div class="docs" class:page={isPage} data-shown={shown || undefined}>
+  <SealedFrame open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
 </div>
 
 <style>
@@ -47,6 +52,9 @@
     border: 1px solid var(--border-fg);
     border-radius: var(--r-sm);
     overflow: hidden;
+  }
+  .docs.page {
+    background: #fff;
   }
   .docs :global(iframe) {
     flex: 1;

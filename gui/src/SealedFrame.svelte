@@ -12,13 +12,15 @@
    *  how a preview session's `web` block opens it (the documents' viewer, `preview_web`); or
    *  `opened`, the `{ token, url }` of a session's `web` view opened with it (Netron), which closes
    *  with its session. `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view
-   *  did not open. */
-  let { viewer = null, open = null, opened = null, title, onmessage, failed, token = $bindable(null) } = $props();
+   *  did not open. `light`: the frame draws in a light colour scheme whatever the theme (a web
+   *  page, which expects a white page under it). */
+  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, token = $bindable(null) } = $props();
 
   let frame = $state();
   let url = $state("");
   /** The frame draws light or dark as its colour scheme says: the theme's. */
-  const scheme = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "dark" : "light";
+  const theme = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "dark" : "light";
+  const scheme = $derived(light ? "light" : theme);
 
   // One session for the life of the frame: a new file is a new frame ({#key} at the caller).
   onMount(() => {
