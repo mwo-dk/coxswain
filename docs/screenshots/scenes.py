@@ -365,7 +365,7 @@ scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=
 scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["Down*12", "F3", "wait:3"])
 scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*28", "F3", "wait:3", "Down", "Enter", "wait:1"])
+      keys=START + ["Down*31", "F3", "wait:3", "Down", "Enter", "wait:1"])
 # An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
 scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
       keys=START + ["Down", "F3", "wait:20"])
