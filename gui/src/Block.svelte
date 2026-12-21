@@ -11,6 +11,7 @@
   import { loadFont } from "./renderers.js";
   import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
+  import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -96,7 +97,7 @@
         }
         if (table && r?.rows) s.widths = widen(s.widths, b.columns, r.rows);
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
-        if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
+        if (!table && b.language && b.language !== "prose" && r?.lines) colour(s, a, r.lines, b.language);
       });
     }
   }
@@ -632,7 +633,7 @@
   }
   // A picture fits the room it has, both ways (#1358); in a view as high as what it shows
   // (`ctx.fit`), at most 60% of the window's height, as the panels' pictures.
-  const room = $derived(ctx.fit ? window.innerHeight * 0.6 : height);
+  const room = $derived(ctx.fit ? (innerHeight.current ?? 0) * 0.6 : height);
   const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (room || b.height) / b.height : 1) : 1);
 </script>
 
@@ -654,8 +655,8 @@
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
-      <!-- Prose (a mail, a book, details) in the app's font; a language keeps the code font. -->
-      <div class="lines wrapped" class:prose={!b.language} bind:this={wrapEl}>
+      <!-- Prose (a mail's body, a book's text: core's PROSE) in the app's font; all else in the code font. -->
+      <div class="lines wrapped" class:prose={b.language === "prose"} bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
           <!-- A text the user wrapped keeps its line numbers and colours. -->

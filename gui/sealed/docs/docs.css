@@ -5,11 +5,9 @@
 html,
 body {
   margin: 0;
-  /* The preview's own ground, size and font, so code and notebook cells show their boxes (#1573). */
-  background: var(--preview-bg, Canvas);
-  color: var(--preview-fg, CanvasText);
+  background: var(--panel-bg, Canvas);
+  color: var(--panel-fg, CanvasText);
   font-family: var(--font, sans-serif), var(--scripts, sans-serif);
-  font-size: var(--font-size, 13px);
 }
 main {
   padding: 4px 8px;
@@ -110,12 +108,21 @@ main {
 .hljs-type,
 .hljs-class { color: var(--git-modified-fg); }
 .hljs-meta { color: var(--git-renamed-fg); }
-/* Scroll bars as the app's: a thin thumb in the theme, not the toolkit's light bar. */
-::-webkit-scrollbar {
+/* A document (never a page, which keeps its own look) on the preview's ground, at its size, so
+   code and notebook cells show their boxes, with scroll bars as the app's (#1573). */
+html:not(:has(main.page)),
+html:not(:has(main.page)) body {
+  background: var(--preview-bg, var(--panel-bg, Canvas));
+  color: var(--preview-fg, var(--panel-fg, CanvasText));
+  font-size: var(--font-size, 13px);
+}
+html:not(:has(main.page))::-webkit-scrollbar,
+html:not(:has(main.page)) ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
-::-webkit-scrollbar-thumb {
+html:not(:has(main.page))::-webkit-scrollbar-thumb,
+html:not(:has(main.page)) ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--hidden-fg, GrayText) 40%, transparent);
   border-radius: var(--r-sm, 2px);
   border: 2px solid transparent;

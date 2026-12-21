@@ -384,6 +384,135 @@ pub fn language(path: &str, head: &str) -> Option<&'static str> {
     first_line(head)
 }
 
+/// A grammar's name as people write it (`cpp`: C++, `x86asm`: x86 assembly), for the status
+/// line; the id itself for one not listed.
+pub fn language_name(id: &str) -> &str {
+    GRAMMAR_NAMES.iter().find(|(g, _)| *g == id).map_or(id, |(_, n)| n)
+}
+
+const GRAMMAR_NAMES: &[(&str, &str)] = &[
+    ("actionscript", "ActionScript"),
+    ("ada", "Ada"),
+    ("apache", "Apache config"),
+    ("applescript", "AppleScript"),
+    ("arduino", "Arduino"),
+    ("armasm", "ARM assembly"),
+    ("asciidoc", "AsciiDoc"),
+    ("autohotkey", "AutoHotkey"),
+    ("autoit", "AutoIt"),
+    ("awk", "Awk"),
+    ("bash", "Bash"),
+    ("basic", "BASIC"),
+    ("brainfuck", "Brainfuck"),
+    ("c", "C"),
+    ("capnproto", "Cap'n Proto"),
+    ("clojure", "Clojure"),
+    ("cmake", "CMake"),
+    ("cobol", "COBOL"),
+    ("coffeescript", "CoffeeScript"),
+    ("coq", "Coq"),
+    ("cpp", "C++"),
+    ("crystal", "Crystal"),
+    ("csharp", "C#"),
+    ("css", "CSS"),
+    ("d", "D"),
+    ("dart", "Dart"),
+    ("delphi", "Pascal"),
+    ("diff", "Diff"),
+    ("django", "Django template"),
+    ("dns", "DNS zone"),
+    ("dockerfile", "Dockerfile"),
+    ("dos", "Batch"),
+    ("dts", "Device tree"),
+    ("elixir", "Elixir"),
+    ("elm", "Elm"),
+    ("erb", "ERB"),
+    ("erlang", "Erlang"),
+    ("fortran", "Fortran"),
+    ("fsharp", "F#"),
+    ("gcode", "G-code"),
+    ("gherkin", "Gherkin"),
+    ("glsl", "GLSL"),
+    ("go", "Go"),
+    ("gradle", "Gradle"),
+    ("graphql", "GraphQL"),
+    ("groovy", "Groovy"),
+    ("haml", "Haml"),
+    ("handlebars", "Handlebars"),
+    ("haskell", "Haskell"),
+    ("haxe", "Haxe"),
+    ("http", "HTTP"),
+    ("ini", "INI"),
+    ("java", "Java"),
+    ("javascript", "JavaScript"),
+    ("json", "JSON"),
+    ("julia", "Julia"),
+    ("kotlin", "Kotlin"),
+    ("latex", "LaTeX"),
+    ("less", "Less"),
+    ("lisp", "Lisp"),
+    ("llvm", "LLVM IR"),
+    ("lua", "Lua"),
+    ("makefile", "Makefile"),
+    ("markdown", "Markdown"),
+    ("mathematica", "Mathematica"),
+    ("matlab", "MATLAB"),
+    ("mipsasm", "MIPS assembly"),
+    ("nginx", "nginx config"),
+    ("nim", "Nim"),
+    ("nix", "Nix"),
+    ("nsis", "NSIS"),
+    ("objectivec", "Objective-C"),
+    ("ocaml", "OCaml"),
+    ("openscad", "OpenSCAD"),
+    ("perl", "Perl"),
+    ("php", "PHP"),
+    ("powershell", "PowerShell"),
+    ("processing", "Processing"),
+    ("prolog", "Prolog"),
+    ("properties", "Properties"),
+    ("protobuf", "Protocol Buffers"),
+    ("puppet", "Puppet"),
+    ("purebasic", "PureBasic"),
+    ("python", "Python"),
+    ("qml", "QML"),
+    ("r", "R"),
+    ("reasonml", "ReasonML"),
+    ("ruby", "Ruby"),
+    ("rust", "Rust"),
+    ("sas", "SAS"),
+    ("scala", "Scala"),
+    ("scheme", "Scheme"),
+    ("scilab", "Scilab"),
+    ("scss", "SCSS"),
+    ("smali", "Smali"),
+    ("smalltalk", "Smalltalk"),
+    ("sml", "Standard ML"),
+    ("solidity", "Solidity"),
+    ("sql", "SQL"),
+    ("stata", "Stata"),
+    ("stylus", "Stylus"),
+    ("svelte", "Svelte"),
+    ("swift", "Swift"),
+    ("tcl", "Tcl"),
+    ("terraform", "Terraform"),
+    ("thrift", "Thrift"),
+    ("twig", "Twig"),
+    ("typescript", "TypeScript"),
+    ("vala", "Vala"),
+    ("vbnet", "VB.NET"),
+    ("vbscript", "VBScript"),
+    ("verilog", "Verilog"),
+    ("vhdl", "VHDL"),
+    ("vim", "Vim script"),
+    ("wasm", "WebAssembly"),
+    ("x86asm", "x86 assembly"),
+    ("xml", "XML"),
+    ("xquery", "XQuery"),
+    ("yaml", "YAML"),
+    ("zig", "Zig"),
+];
+
 /// The extensions two languages share, which `sniff` decides by the text.
 pub const SHARED: &[&str] = &["mod", "def", "pro", "v", "s", "inc", "m", "pl", "pp", "fs", "bas", "cl"];
 
@@ -1717,6 +1846,14 @@ pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Every grammar the apps can be told has a name for the status line.
+    #[test]
+    fn every_grammar_has_a_name() {
+        let unnamed: Vec<_> = languages().into_iter().filter(|g| *g != "plaintext" && language_name(g) == *g).collect();
+        assert!(unnamed.is_empty(), "no name: {unnamed:?}");
+        assert_eq!(language_name("x86asm"), "x86 assembly");
+    }
+
     use super::*;
 
     #[test]

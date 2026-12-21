@@ -1679,8 +1679,13 @@ impl Preview for BomPreview {
                     let start = out.spans.len() as u32;
                     out.spans.extend(spans);
                     let label = start..out.spans.len() as u32;
-                    // A group's rating is the worst below it, as its dot shows (#1573).
-                    let rating = out.make(format_args!("{}", word(s)));
+                    // A group's rating is the worst below it, as its dot shows (#1573); a
+                    // plain component or group with nothing rated below says nothing.
+                    let rating = if bv::is_crypto(node.kind) || s != Status::NotRated {
+                        out.make(format_args!("{}", word(s)))
+                    } else {
+                        "".into()
+                    };
                     let place = match node.occurrences.first() {
                         Some(o) => {
                             let file = o.location.rsplit(['/', '\\']).next().unwrap_or(&o.location);

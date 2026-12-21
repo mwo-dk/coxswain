@@ -579,6 +579,22 @@ fn a_tree_skips_the_rows_above_without_reading_them() {
     assert_eq!(rows, vec![(None, 4, 0), (None, 5, 0)]);
 }
 
+/// A chain of open nodes deeper than a tree draws: what is counted is what can be reached,
+/// no blank rows at the end (#1573).
+#[test]
+fn a_tree_counts_only_the_levels_it_draws() {
+    let mut s = State::default();
+    s.open.insert(0, (None, 0, 1));
+    for id in 1..(TREE_DEEPEST as u64 + 10) {
+        s.open.insert(id, (Some(id - 1), 0, 1));
+    }
+    let n = tree_rows(&s, 1);
+    assert_eq!(flatten(&s, 1, 0, usize::MAX).len() as u64, n, "every counted row is drawn");
+    assert_eq!(n, TREE_DEEPEST as u64 + 1);
+    assert!(flatten(&s, 1, n - 1, 5).len() == 1, "the last row is reachable");
+    assert_eq!(row_of(&s, Some(5), 0), 6, "a node's row, its ancestors counted");
+}
+
 #[test]
 fn a_timeline_steps_and_a_choice_chooses() {
     let mut v = viewer("timeline", Files::default());

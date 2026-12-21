@@ -44,6 +44,8 @@ const LIST: &str = "list";
 
 /// The most rows the folders opened when an archive is shown add to its tree.
 const OPEN_ROWS: usize = 500;
+/// How deep the first view opens folders: a deep chain of single folders stops here.
+const OPEN_DEPTH: usize = 16;
 /// The most of a picked entry shown: its first 64 KiB.
 const ENTRY_MAX: u64 = 64 * 1024;
 /// Bytes on one line of hex.
@@ -232,11 +234,15 @@ impl Tree {
     fn first_opens(&mut self, sort: Option<(u32, bool)>) -> Vec<Open> {
         let mut opens = vec![];
         let mut rows = self.roots.len();
-        let mut level: Vec<(Option<u32>, u32)> = vec![(None, 0)];
-        // The folders of a level, with their place: a parent's children, then the next.
-        while !level.is_empty() {
+        let mut level = vec![None];
+        // The folders of a level, with their place: a parent's children, then the next; at
+        // most OPEN_DEPTH levels deep.
+        for _ in 0..OPEN_DEPTH {
+            if rows >= OPEN_ROWS || level.is_empty() {
+                break;
+            }
             let mut next = vec![];
-            for (parent, _) in level {
+            for parent in level {
                 let kids = self.children(parent, sort).to_vec();
                 for (i, k) in kids.into_iter().enumerate() {
                     let n = self.count(k) as usize;
@@ -248,7 +254,7 @@ impl Tree {
                     }
                     rows += n;
                     opens.push(Open { block: TREE, parent: parent.map(u64::from), index: i as u64, node: u64::from(k), children: n as u64 });
-                    next.push((Some(k), 0));
+                    next.push(Some(k));
                 }
             }
             level = next;
@@ -1050,6 +1056,26 @@ mod tests {
             .iter()
             .map(|n| (out.str(&out.spans[n.label.start as usize].text).to_string(), n.id, out.str(&out.texts[n.cells.start as usize]).to_string()))
             .collect()
+    }
+
+    /// A chain of single folders opens no deeper than `OPEN_DEPTH`, however few rows it shows.
+    #[test]
+    fn a_deep_archive_opens_its_first_levels_only() {
+        let d = folder("deep-opens");
+        let top = d.join("top");
+        let mut leaf = top.clone();
+        for i in 0..OPEN_DEPTH + 4 {
+            leaf = leaf.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&leaf).unwrap();
+        std::fs::write(leaf.join("end.txt"), "x").unwrap();
+        let file = d.join("a.zip");
+        archive::create(&file, std::slice::from_ref(&top)).unwrap();
+        let (a, _) = Archive::open(Files::path(&file), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        let mut v = Arena::default();
+        a.view(&mut v);
+        assert_eq!(v.opens.len(), OPEN_DEPTH, "opened {} levels", v.opens.len());
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

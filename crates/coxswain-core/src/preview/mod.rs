@@ -52,6 +52,9 @@ pub use structured::Structured;
 
 use std::ops::Range;
 
+/// A text block's language for prose (a mail's body, a book's text): drawn in the app's font
+/// on the desktop, as 2.40 did (#1573). Every other text keeps the code font.
+pub const PROSE: &str = "prose";
 /// The most lines (text) or labels (timeline) one fetch asks for.
 pub const MAX_LINES: u64 = 10_000;
 /// The most rows of a table one fetch asks for.

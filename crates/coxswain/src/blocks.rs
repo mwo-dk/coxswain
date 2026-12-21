@@ -2875,17 +2875,22 @@ fn keep_in_sight(s: &mut State, n: u64) {
 
 // ---------------------------------------------------------------- trees
 
-/// The rows a node's open children add below it, its own children counted.
+/// The deepest level a tree draws (the roots are 0); nodes below it are neither drawn nor
+/// counted, so every counted row can be reached.
+const TREE_DEEPEST: usize = 64;
+
+/// The rows a node's open children add below it, its own children counted; `depth` is the
+/// level they are drawn at.
 fn below(s: &State, node: u64, count: u64, depth: usize) -> u64 {
-    if depth > 64 {
-        return count;
+    if depth > TREE_DEEPEST {
+        return 0;
     }
     s.open.iter().filter(|(_, (p, _, _))| *p == Some(node)).fold(count, |n, (&id, &(_, _, c))| n.saturating_add(below(s, id, c, depth + 1)))
 }
 
 /// All the rows of a tree: its roots and the children of every open node.
 fn tree_rows(s: &State, roots: u64) -> u64 {
-    s.open.iter().filter(|(_, (p, _, _))| p.is_none()).fold(roots, |n, (&id, &(_, _, c))| n.saturating_add(below(s, id, c, 0)))
+    s.open.iter().filter(|(_, (p, _, _))| p.is_none()).fold(roots, |n, (&id, &(_, _, c))| n.saturating_add(below(s, id, c, 1)))
 }
 
 /// The open children of `parent`, by their index.
@@ -2905,7 +2910,7 @@ fn flatten(s: &State, roots: u64, top: u64, n: usize) -> Vec<(Option<u64>, u64, 
 }
 
 fn walk(s: &State, parent: Option<u64>, count: u64, depth: usize, skip: &mut u64, n: usize, out: &mut Vec<(Option<u64>, u64, usize)>) {
-    if depth > 64 {
+    if depth > TREE_DEEPEST {
         return;
     }
     let mut i = 0;
@@ -2944,14 +2949,17 @@ fn walk(s: &State, parent: Option<u64>, count: u64, depth: usize, skip: &mut u64
 fn row_of(s: &State, parent: Option<u64>, index: u64) -> u64 {
     let mut row = 0u64;
     let (mut parent, mut index) = (parent, index);
-    for _ in 0..=64 {
+    // The level `parent`'s children are drawn at: its open ancestors, itself counted.
+    let mut depth = std::iter::successors(parent, |p| s.open.get(p).and_then(|o| o.0)).take(TREE_DEEPEST + 1).count();
+    for _ in 0..=TREE_DEEPEST {
         // The siblings before it, and what their open children add.
-        let before = open_under(s, parent).into_iter().filter(|o| o.0 < index).fold(index, |n, (_, id, c)| n.saturating_add(below(s, id, c, 0)));
+        let before = open_under(s, parent).into_iter().filter(|o| o.0 < index).fold(index, |n, (_, id, c)| n.saturating_add(below(s, id, c, depth + 1)));
         row = row.saturating_add(before);
         match parent.and_then(|p| s.open.get(&p)) {
             Some(&(pp, pi, _)) => {
                 row = row.saturating_add(1);
                 (parent, index) = (pp, pi);
+                depth = depth.saturating_sub(1);
             }
             None => break,
         }

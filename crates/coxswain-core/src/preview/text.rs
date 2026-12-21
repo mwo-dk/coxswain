@@ -433,11 +433,11 @@ impl TextFile {
     /// 48,210 lines"); the count as the terminal app's viewer says it (`logs::View::counted`).
     fn told(&self) -> Option<String> {
         let v = self.lines()?;
-        // Code is named by its grammar, as the editor names it (`python`), not as plain text.
+        // Code is named by its language (Python), not as plain text.
         let format = if v.log {
             t!(&format!("logs.format.{}", v.format.id()))
         } else if self.code {
-            self.language.clone()
+            crate::code::language_name(&self.language).to_owned()
         } else {
             t!("viewer.plain")
         };
@@ -1028,7 +1028,7 @@ mod tests {
         let mut h = Host::<Session>::open(Files::path(&code), "text", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
         settled(&mut h);
         let (status, buttons) = h.view(|a| (a.str(&a.head.status).to_string(), a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect::<Vec<_>>())).unwrap();
-        assert!(status.starts_with("rust · "), "{status}");
+        assert!(status.starts_with("Rust · "), "{status}");
         assert!(!buttons.iter().any(|b| b == "follow" || b == "pause"), "{buttons:?}");
         let bin = d.join("blob.dat");
         std::fs::write(&bin, [0u8, 1, 2, 3].repeat(100)).unwrap();

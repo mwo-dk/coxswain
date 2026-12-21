@@ -265,7 +265,7 @@ impl Structured {
             Shown::Table { columns, rows, .. } => parts.push((Self::table(out, TABLE, columns.iter().map(String::as_str), rows.len()), 100)),
             Shown::Mail { fields, text, files } => {
                 parts.push((Self::fields(out, FIELDS, fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))), 15));
-                parts.push((Self::text(out, TEXT, text.len(), ""), 70));
+                parts.push((Self::text(out, TEXT, text.len(), super::PROSE), 70));
                 if !files.is_empty() {
                     let (name, size) = (out.make(format_args!("{}", t!("preview.attachments"))), out.make(format_args!("{}", t!("app.col.size"))));
                     let columns = out.texts([name, size]);
@@ -287,12 +287,12 @@ impl Structured {
                     out.line([Span { text: none, role: Role::Dim, link: None }]);
                     out.block(CHAPTER, 0, Block::Note { lines: at..at + 1 })
                 } else {
-                    Self::text(out, CHAPTER, chapter.len(), "")
+                    Self::text(out, CHAPTER, chapter.len(), super::PROSE)
                 };
                 // Not read yet: a line at least; the first fetch reads it and a new revision says
                 // how many.
                 let (revision, lines) = text.as_ref().map_or((0, Count::AtLeast(1)), |t| (1, Count::Exact(t.len() as u64)));
-                let language = out.text("");
+                let language = out.text(super::PROSE);
                 let all = out.block(BOOK, revision, Block::Text { lines, language, wrap: true, header: None });
                 let (a, b) = (out.make(format_args!("{}", t!("preview.chapter"))), out.make(format_args!("{}", t!("preview.book_text"))));
                 let labels = out.texts([a, b]);
@@ -530,6 +530,18 @@ mod tests {
         h.view(|a| a.blocks.iter().map(|p| (p.id, p.block.clone())).collect()).unwrap()
     }
 
+    /// A text block's language.
+    fn language(h: &mut Host<Session>, id: u32) -> String {
+        h.view(|a| {
+            a.blocks.iter().find_map(|p| match p.block {
+                Block::Text { language, .. } if p.id == id => Some(a.str(&a.texts[language as usize]).to_string()),
+                _ => None,
+            })
+        })
+        .unwrap()
+        .unwrap()
+    }
+
     /// The texts of a chunk: each line's spans joined, a row's lines joined by `|`.
     fn fetched(h: &mut Host<Session>, block: u32, want: Want) -> Vec<String> {
         h.fetch(block, 0, want, Instant::now(), |a| {
@@ -557,6 +569,7 @@ mod tests {
         let b = blocks(&mut h);
         assert!(matches!(b[0].1, Block::Tabs { .. }) && b.iter().any(|(id, b)| *id == OTHER && matches!(b, Block::Text { lines: Count::Exact(6), .. })), "{b:?}");
         assert_eq!(fetched(&mut h, OTHER, Want::Lines(0..2)), ["BEGIN:VCALENDAR", "BEGIN:VEVENT"]);
+        assert_eq!(language(&mut h, OTHER), "", "a source is no prose: the code font");
 
         let vcf = d.join("crew.vcf");
         std::fs::write(&vcf, "nothing here").unwrap();
@@ -569,6 +582,7 @@ mod tests {
         let fields = h.view(|a| a.pairs.iter().map(|(k, v)| (a.str(k).to_string(), a.str(v).to_string())).collect::<Vec<_>>()).unwrap();
         assert!(fields.contains(&(t!("preview.subject"), "Launch".into())) && fields.contains(&(t!("preview.from"), "Ada <ada@example.com>".into())), "{fields:?}");
         assert!(fetched(&mut h, TEXT, Want::Lines(0..10)).iter().any(|l| l.contains("Go for launch")));
+        assert_eq!(language(&mut h, TEXT), crate::preview::PROSE, "a mail's body is prose, in the app's font (#1573)");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -591,6 +605,7 @@ mod tests {
         let b = blocks(&mut h);
         assert!(b.iter().any(|(id, _)| *id == NOTE) && b.iter().any(|(id, _)| *id == TEXT), "{b:?}");
         assert_eq!(fetched(&mut h, TEXT, Want::Lines(0..5)), ["a: [1"]);
+        assert_eq!(language(&mut h, TEXT), "", "the source under a failed parse keeps the code font");
         // A stale revision is refused.
         assert!(matches!(h.fetch(TEXT, 3, Want::Lines(0..1), Instant::now(), |_| ()), Err(Error::Stale)));
         std::fs::remove_dir_all(d).unwrap();

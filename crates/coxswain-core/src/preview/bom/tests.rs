@@ -348,6 +348,31 @@ fn compare_with_an_older_version_picked_as_a_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A plain SBOM rates nothing: its rows say no rating, not "Not rated" on every one (#1573).
+#[test]
+fn a_plain_sbom_names_no_rating() {
+    let dir = std::env::temp_dir().join(format!("coxswain-test-preview-sbom-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("bom.cdx.json");
+    std::fs::write(
+        &f,
+        r#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"serde","version":"1.0.0"},{"type":"library","name":"rand","version":"0.9.0"}]}"#,
+    )
+    .unwrap();
+    let mut h = open(&f);
+    let mut todo = vec![None];
+    let mut rows = 0;
+    while let Some(p) = todo.pop() {
+        for (id, label, cells) in children(&mut h, p) {
+            assert_eq!(cells[0], "", "{label}");
+            rows += 1;
+            todo.push(Some(id));
+        }
+    }
+    assert!(rows >= 2, "{rows} rows");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_file_that_is_no_bom_says_why() {
     let dir = std::env::temp_dir().join(format!(

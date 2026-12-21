@@ -849,7 +849,7 @@ impl Converted {
                 parts.push((split, 25));
                 // The first chapter drawn, and all the text.
                 let tabs = out.block(TABS, 0, Block::Tabs { labels: 0..0, children: 0..0, shown: 0 });
-                let lang = out.text("");
+                let lang = out.text(super::PROSE);
                 let ch = if chapter.is_empty() {
                     Self::note(out, CHAPTER, &[(t!("err.no_readable_chapter"), Role::Dim)])
                 } else {
