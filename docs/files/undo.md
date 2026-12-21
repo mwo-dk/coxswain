@@ -195,6 +195,11 @@ back to `Work`, and the ones after that go on with the older operations. A file 
 renamed or moved folder is no example: writing it changed the folder's date, so that rename or move
 is refused as *changed since* in any case, and waiting changes nothing for it.
 
+To get past a wait without clearing what blocks the change: change the file's content (the next
+**Ctrl+Z** then gives that change up: the file is not the one it wrote), move or rename the file, or quit the app,
+which ends the history. When the copy kept aside cannot be opened (its folder in the temporary
+folder made unreadable, say), only moving the file helps.
+
 Nothing waits for a change whose file is already gone (you moved or deleted it yourself), or whose
 folder is another one of that name by now (deleted and made again): the operations before it are
 undone as they come, and a folder can be moved back while that change is still kept. It stays in
