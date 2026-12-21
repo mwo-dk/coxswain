@@ -11,7 +11,7 @@ it. Both apps have it.
 
 ![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, the empty dark squares numbered, the last move's squares tinted, the two men that can take next ringed in the theme's accent, beside it the players, event, English draughts (checkers), 8×8, White to move and the moves with a comment, the move 17x10 highlighted, and the buttons Games, Previous game, Next game, Flip, Play a move (m) and Save as new PGN](../screenshots/gui-draughts.png)
 
-![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs, square numbers on the empty dark squares, the move 18x9 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, the buttons [f] Flip, [m] Play a move and [s] Save as new PGN under them, and the key line below](../screenshots/tui-draughts.png)
+![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs, square numbers on the empty dark squares, the squares of the men that can move tinted violet, the move 18x9 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, the buttons [f] Flip, [m] Play a move and [s] Save as new PGN under them, and the key line below](../screenshots/tui-draughts.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
