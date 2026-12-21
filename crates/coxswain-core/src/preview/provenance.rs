@@ -29,9 +29,6 @@ const MOST_PARAMETER_LINES: usize = 400;
 const MOST_ISSUES: usize = 200;
 /// The most changes of a compare listed.
 const MOST_CHANGES: usize = 500;
-/// From this width (terminal cells, or the desktop app's pixels) the tables sit side by side.
-const WIDE_CELLS: u32 = 100;
-const WIDE_PIXELS: u32 = 640;
 /// Where an embedded BOM's block ids start.
 const BOM_BASE: u32 = 100;
 
@@ -187,10 +184,7 @@ impl ProvenancePreview {
         };
         let a = provenance::load(&path).map_err(|e| Error::Failed(e.to_string()))?;
         let (tx, rx) = mpsc::channel();
-        let wide = match offer.app {
-            super::App::Terminal => offer.width >= WIDE_CELLS,
-            super::App::Desktop => offer.width == 0 || offer.width >= WIDE_PIXELS,
-        };
+        let wide = offer.wide();
         // The other pane's folder, when it is one on this machine (not only in the cloud).
         let other = offer.beside.clone().filter(|d| {
             Some(d.as_path()) != path.parent() && d.is_dir() && !crate::cloud::unasked(d)
@@ -1011,6 +1005,7 @@ impl ProvenancePreview {
         let file = view::bom_file(self.entry(), &name)?;
         let mut b = super::bom::BomPreview::open_path(&file, self.files.clone(), BOM_BASE)?;
         b.back = true;
+        b.wide = self.wide;
         self.bom = Some(Box::new(b));
         Ok(Next::View)
     }

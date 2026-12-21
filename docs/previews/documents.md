@@ -58,7 +58,7 @@ Other document formats have their own pages: [HTML pages](html.md), [PowerPoint 
 Office files](office.md) (`.doc`, `.odt`, `.rtf` go through LibreOffice), and
 [LaTeX](latex.md).
 
-![A YAML tree, a SQLite database, a certificate and an e-mail with its subject, sender, recipients, date and attachment](../screenshots/gui-previews-data.png)
+![A YAML tree with its first level open, a SQLite database, a certificate and an e-mail with its subject, sender, recipients, date, its text in the app's font and its attachment](../screenshots/gui-previews-data.png)
 *The e-mail preview (right): the header facts, the attachment with its size, then the text.*
 
 ## Typst

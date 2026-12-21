@@ -21,6 +21,10 @@
   let grabbed = false;
 
   let view = $state.raw(null);
+  /** Parts that are only as high as they draw (a picture, a player, a note, facts, buttons; not
+   *  a document's PDF): the view is too, with no room to fill below them. */
+  const FIT = ["split", "picture", "media", "fields", "note", "buttons", "choice"];
+  const fit = $derived(!!view?.blocks?.length && view.blocks.every((x) => FIT.includes(x?.type) && !(x.type === "media" && x.mime === "application/pdf")));
   let busy = $state(false);
   /** The question's menu, at the thing picked: { options, x, y }. */
   let asked = $state(null);
@@ -97,6 +101,8 @@
     get web() { return web; },
     /** Coxswain's own preview, not a plugin's: its tabs open where the user last chose. */
     get builtIn() { return !opened.plugin; },
+    /** The view is as high as what it shows (`fit`). */
+    get fit() { return fit; },
     /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
      *  `free` names those it leaves to the buttons. */
     get scoped() { return opened.scoped ?? []; },
@@ -445,7 +451,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="blocks block-keys" role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = Date.now())} onkeydowncapture={() => (gesture = Date.now())} onkeyup={() => link && (linkArmed = true)}>
+<div class="blocks block-keys" class:fit role="region" aria-label={view?.title || ""} bind:this={root} onkeydown={keydown} onclick={refocus} onfocusin={offer} onfocusout={leave} onpointerdowncapture={() => (gesture = Date.now())} onkeydowncapture={() => (gesture = Date.now())} onkeyup={() => link && (linkArmed = true)}>
   {#if view?.stopped}
     <p class="stopped">{t("preview.stopped", { why: view.stopped })}</p>
     <button onclick={() => send("open_again")}>{t("preview.open_again")}</button>
@@ -489,6 +495,10 @@
 <style>
   .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box; padding: 0.4em; gap: 0.3em; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
+     under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
+  .blocks.fit { height: auto; }
+  .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
   .busy { font-style: italic; }

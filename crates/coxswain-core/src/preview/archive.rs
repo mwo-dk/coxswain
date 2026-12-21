@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{
-    Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Preview, Source, Span,
-    Step, Target, Want, MAX_LINES, MAX_NODES,
+    Arena, Block, Button, Count, Error, Event, Files, Kind, Next, Offer, Open, Preview, Source,
+    Span, Step, Target, Want, MAX_LINES, MAX_NODES,
 };
 use crate::archive::{self, Listing};
 
@@ -42,6 +42,10 @@ const UNLOCK: &str = "unlock";
 /// The button that lists a large compressed archive.
 const LIST: &str = "list";
 
+/// The most rows the folders opened when an archive is shown add to its tree.
+const OPEN_ROWS: usize = 500;
+/// How deep the first view opens folders: a deep chain of single folders stops here.
+const OPEN_DEPTH: usize = 16;
 /// The most of a picked entry shown: its first 64 KiB.
 const ENTRY_MAX: u64 = 64 * 1024;
 /// Bytes on one line of hex.
@@ -222,6 +226,41 @@ impl Tree {
     fn count(&self, n: u32) -> u64 {
         self.nodes[n as usize].children.len() as u64
     }
+
+    /// The folders open when the tree is shown, sorted by `sort`: from the top, level by level,
+    /// while every row they show fits in `OPEN_ROWS`, so a small archive shows every entry, as
+    /// 2.40 listed them (#1573), and a large one only its first levels. Only the folders opened
+    /// are sorted and counted: a 4 GB zip costs the same few hundred rows.
+    fn first_opens(&mut self, sort: Option<(u32, bool)>) -> Vec<Open> {
+        let mut opens = vec![];
+        let mut rows = self.roots.len();
+        let mut level = vec![None];
+        // The folders of a level, with their place: a parent's children, then the next; at
+        // most OPEN_DEPTH levels deep.
+        for _ in 0..OPEN_DEPTH {
+            if rows >= OPEN_ROWS || level.is_empty() {
+                break;
+            }
+            let mut next = vec![];
+            for parent in level {
+                let kids = self.children(parent, sort).to_vec();
+                for (i, k) in kids.into_iter().enumerate() {
+                    let n = self.count(k) as usize;
+                    if !self.nodes[k as usize].dir || n == 0 {
+                        continue;
+                    }
+                    if rows + n > OPEN_ROWS {
+                        return opens;
+                    }
+                    rows += n;
+                    opens.push(Open { block: TREE, parent: parent.map(u64::from), index: i as u64, node: u64::from(k), children: n as u64 });
+                    next.push(Some(k));
+                }
+            }
+            level = next;
+        }
+        opens
+    }
 }
 
 fn add(nodes: &mut [Node], roots: &mut Vec<u32>, parent: u32, n: u32) {
@@ -300,6 +339,10 @@ pub struct Archive {
     sort: Option<(u32, bool)>,
     /// The tree's revision: a new one for each sort.
     revision: u32,
+    /// The folders the tree opens with (`Tree::first_opens`), and the `reveal` that opens them
+    /// again after a new listing or sort.
+    opens: Vec<Open>,
+    reveal: u32,
     entry: Option<Entry>,
     entry_revision: u32,
     /// A pick still unpacking on its thread.
@@ -348,6 +391,7 @@ impl Archive {
                 let n = l.len();
                 self.status = crate::tn!("preview.archive", n, "n" => n);
                 self.tree = Some(Tree::new(l));
+                self.open_first();
             }
             Err(e) if e.to_string().contains(archive::LOCKED) => {
                 self.note.push(crate::t!("archive.preview_locked"));
@@ -355,6 +399,13 @@ impl Archive {
             }
             Err(e) => self.note.push(e.to_string()),
         }
+    }
+
+    /// The folders opened anew: the apps open them when `reveal` changes.
+    fn open_first(&mut self) {
+        let sort = self.sort;
+        self.opens = self.tree.as_mut().map(|t| t.first_opens(sort)).unwrap_or_default();
+        self.reveal = self.reveal.wrapping_add(1);
     }
 
     /// The first bytes of the file `node`: as text when they are text, else as hex.
@@ -503,6 +554,8 @@ impl Preview for Archive {
             status: String::new(),
             sort: None,
             revision: 0,
+            opens: vec![],
+            reveal: 0,
             entry: None,
             entry_revision: 0,
             picking: None,
@@ -571,6 +624,7 @@ impl Preview for Archive {
             Event::Sort(TREE, column, descending) if column < 2 => {
                 self.sort = Some((column, descending));
                 self.revision = self.revision.wrapping_add(1);
+                self.open_first();
                 Ok(Next::View)
             }
             Event::Press(LIST, _) if self.waits => {
@@ -596,6 +650,10 @@ impl Preview for Archive {
         out.head.title = self.texts.title.as_str().into();
         out.head.status = self.status.as_str().into();
         out.head.busy = self.picking.is_some();
+        if self.tree.is_some() {
+            out.opens.extend_from_slice(&self.opens);
+            out.head.reveal = self.reveal;
+        }
         // The parts stacked on the left, top to bottom, with their weights.
         let mut parts: Vec<(u32, u32)> = vec![];
         if !self.fields.is_empty() {
@@ -1000,6 +1058,26 @@ mod tests {
             .collect()
     }
 
+    /// A chain of single folders opens no deeper than `OPEN_DEPTH`, however few rows it shows.
+    #[test]
+    fn a_deep_archive_opens_its_first_levels_only() {
+        let d = folder("deep-opens");
+        let top = d.join("top");
+        let mut leaf = top.clone();
+        for i in 0..OPEN_DEPTH + 4 {
+            leaf = leaf.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&leaf).unwrap();
+        std::fs::write(leaf.join("end.txt"), "x").unwrap();
+        let file = d.join("a.zip");
+        archive::create(&file, std::slice::from_ref(&top)).unwrap();
+        let (a, _) = Archive::open(Files::path(&file), "archive", &Offer::terminal("en-GB", 80, 24), None).unwrap();
+        let mut v = Arena::default();
+        a.view(&mut v);
+        assert_eq!(v.opens.len(), OPEN_DEPTH, "opened {} levels", v.opens.len());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn an_archive_is_a_tree_by_range_sorted_and_counted() {
         let d = folder("tree");
@@ -1021,12 +1099,17 @@ mod tests {
             let mut v = Arena::default();
             a.view(&mut v);
             assert!(matches!(v.blocks[0].block, Block::Tree { roots: Count::Exact(1), .. }), "{ending}: one folder at the top");
+            let opens: Vec<_> = v.opens.iter().map(|o| (o.parent, o.index, o.node, o.children)).collect();
+            let reveal = v.head.reveal;
             let top = children(&mut a, None, 0..10);
             assert_eq!(top.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["src"], "{ending}");
             let inside = children(&mut a, Some(top[0].1), 0..10);
             // Folders first, then by name.
             assert_eq!(inside.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["docs", "bin.dat"], "{ending}");
             let docs = inside[0].1;
+            // Small enough to show whole: every folder opens, from the top, at its place (#1573).
+            let deep_at = children(&mut a, Some(docs), 0..1)[0].1;
+            assert_eq!(opens, [(None, 0, top[0].1, 2), (Some(top[0].1), 0, docs, 31), (Some(docs), 0, deep_at, 1)], "{ending}");
             // A range of a folder: rows 10 to 15 of 31, and the count of rows given.
             let before = files.work().items();
             let rows = children(&mut a, Some(docs), 10..15);
@@ -1036,6 +1119,10 @@ mod tests {
             let old = a.revision;
             assert_eq!(a.event(Event::Sort(TREE, 0, true)).unwrap(), Next::View);
             assert!(matches!(a.fetch(TREE, old, Want::Children(Some(docs), 0..1)), Err(Error::Stale)));
+            let mut v = Arena::default();
+            a.view(&mut v);
+            assert_ne!(v.head.reveal, reveal, "{ending}: sorted, the folders open again");
+            assert_eq!(v.opens.len(), 3, "{ending}");
             let big = children(&mut a, Some(docs), 0..2);
             assert_eq!(big.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["deep", "f29.txt"], "{ending}");
             // A text file picked: its lines beside the tree.

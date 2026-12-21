@@ -52,6 +52,9 @@ pub use structured::Structured;
 
 use std::ops::Range;
 
+/// A text block's language for prose (a mail's body, a book's text): drawn in the app's font
+/// on the desktop, as 2.40 did (#1573). Every other text keeps the code font.
+pub const PROSE: &str = "prose";
 /// The most lines (text) or labels (timeline) one fetch asks for.
 pub const MAX_LINES: u64 = 10_000;
 /// The most rows of a table one fetch asks for.
@@ -102,6 +105,15 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// Whether the preview is wide enough for parts side by side: 100 terminal cells, or 640 of
+    /// the desktop app's pixels (0, not known yet, counts as wide).
+    pub(crate) fn wide(&self) -> bool {
+        match self.app {
+            App::Terminal => self.width >= 100,
+            App::Desktop => self.width == 0 || self.width >= 640,
+        }
+    }
+
     /// The terminal app's offer: blocks only.
     pub fn terminal(language: impl Into<String>, width: u32, height: u32) -> Offer {
         Offer {
@@ -557,7 +569,7 @@ impl Preview for Session {
             && crate::modules::on("bom")
             && (kind == "bom" || (kind == "provenance" && crate::bom::sniff(path)))
         {
-            let b = bom::BomPreview::open(files)?;
+            let (b, _) = <bom::BomPreview as Preview>::open(files, kind, offer, None)?;
             return Ok((Session::Bom(Box::new(b)), Kind::Blocks));
         }
         // A GeoTIFF of heights the picture reader cannot draw: GDAL's map, as before.

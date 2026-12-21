@@ -11,6 +11,7 @@
   import { loadFont } from "./renderers.js";
   import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
+  import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -96,7 +97,7 @@
         }
         if (table && r?.rows) s.widths = widen(s.widths, b.columns, r.rows);
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
-        if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
+        if (!table && b.language && b.language !== "prose" && r?.lines) colour(s, a, r.lines, b.language);
       });
     }
   }
@@ -630,8 +631,10 @@
     const what = s.tip ?? (board === "draughts" ? (DRAUGHTS[s.text] ?? s.text) : s.text);
     return [square, what].filter(Boolean).join(" ");
   }
-  // A picture fits the room it has, both ways (#1358).
-  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (height || b.height) / b.height : 1) : 1);
+  // A picture fits the room it has, both ways (#1358); in a view as high as what it shows
+  // (`ctx.fit`), at most 60% of the window's height, as the panels' pictures.
+  const room = $derived(ctx.fit ? (innerHeight.current ?? 0) * 0.6 : height);
+  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (room || b.height) / b.height : 1) : 1);
 </script>
 
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
@@ -652,7 +655,8 @@
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
-      <div class="lines wrapped" bind:this={wrapEl}>
+      <!-- Prose (a mail's body, a book's text: core's PROSE) in the app's font; all else in the code font. -->
+      <div class="lines wrapped" class:prose={b.language === "prose"} bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
           <!-- A text the user wrapped keeps its line numbers and colours. -->
@@ -724,11 +728,12 @@
       {@const natural = !!b.source?.path}
       <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <!-- An SVG (a diagram a program drew) on white, as drawn for paper, and hidden until loaded:
+          <!-- An SVG a program drew (a diagram, a map) on white, as drawn for paper; the user's own SVG on
+               the checker, as any picture (#1573). Hidden until loaded:
                WebKit paints an SVG <img> still loading its @font-face fonts (D2's) without its text
                and does not paint it again when they arrive (#882). -->
           {@const svg = b.source?.mime === "image/svg+xml"}
-          <img src={src} alt={b.alt} class:natural class:svg class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
+          <img src={src} alt={b.alt} class:natural class:svg={svg && b.source.made} class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -906,6 +911,9 @@
   .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* A blank line keeps its height: the gap between a mail's paragraphs (#1573). */
+  .wline { min-height: 1em; }
+  .blk :global(.lines.wrapped.prose) { font-family: inherit; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .no { flex: none; color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
@@ -927,14 +935,22 @@
   .more { color: var(--hidden-fg); font-style: italic; }
   .pic { position: relative; max-width: 100%; }
   .tile { position: absolute; }
+  /* A tree's names take most of the row; its columns (a rating, a size) are short (#1573). */
+  .tree .label { flex-grow: 3; }
+  .tree .cell, .tree .col { min-width: 7em; }
   .region { all: unset; position: absolute; cursor: pointer; }
   .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
+  /* The block itself (class "buttons" too) is a column: its row of buttons starts at the left. */
+  .blk.buttons { align-items: stretch; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
   /* The block itself (class "grid" too) is a column as wide as its part, not the grid of cells. */
   .blk.grid { display: flex; width: auto; border: none; }
   .gridbox.fill { container-type: inline-size; width: 100%; }
+  /* A focused board is ringed itself, not the width it may grow to: no empty box beside it (#1573). */
+  .blk.grid:focus-visible { box-shadow: none; }
+  .blk.grid:focus-visible .grid { outline: 1px solid var(--accent-bg); }
   .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
@@ -1010,7 +1026,7 @@
   .split.across { flex-direction: row; }
   /* A part keeps to its share: what it draws never covers the next part (#1358). */
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .picture { flex: 1; min-height: 0; overflow: hidden; }
+  .picture { flex: 1; min-height: 0; overflow: hidden; align-items: center; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }

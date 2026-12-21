@@ -78,6 +78,7 @@ const DETAIL_SPLIT: u32 = 14;
 const CRUMBS: u32 = 15;
 const SUN_SPLIT: u32 = 16;
 const KIND_CHIPS: u32 = 17;
+const BESIDE: u32 = 18;
 
 /// Lines of runs, each in its role.
 type DetailLines = Vec<Vec<(String, Role)>>;
@@ -144,6 +145,8 @@ pub struct BomPreview {
     base: u32,
     /// Shown from a provenance file: a button goes back to it.
     pub(super) back: bool,
+    /// Wide enough for the details beside the tree (`provenance::wide`).
+    pub(super) wide: bool,
     got: Got,
     /// The details' lines, made once per revision of the details' block (they look on the
     /// disk for each place a node is found in).
@@ -194,6 +197,7 @@ impl BomPreview {
             opened: vec![],
             to_open: vec![],
             back: false,
+            wide: false,
             got: Got::None,
             detail_cache: std::cell::RefCell::new(None),
             #[cfg(test)]
@@ -871,8 +875,10 @@ fn compared_name(old: &Path, current: &Path) -> String {
 }
 
 impl Preview for BomPreview {
-    fn open(files: Files, _: &str, _: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
-        Ok((BomPreview::open(files)?, Kind::Blocks))
+    fn open(files: Files, _: &str, offer: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+        let mut b = BomPreview::open(files)?;
+        b.wide = offer.wide();
+        Ok((b, Kind::Blocks))
     }
 
     fn open_text(_: Files, _: &str) -> Result<Self, Error> {
@@ -1285,6 +1291,18 @@ impl Preview for BomPreview {
             }
         }
 
+        // Wide, the details sit beside the tree and the sunburst, as the old window had them.
+        let beside = self.wide.then(|| {
+            out.block(
+                self.id(BESIDE),
+                0,
+                Block::Split {
+                    across: true,
+                    children: 0..0,
+                    shares: 0..0,
+                },
+            )
+        });
         // The tree and the sunburst.
         let main_labels = two(out, t!("preview.tree"), t!("bom.sunburst"));
         let main = out.block(
@@ -1296,8 +1314,10 @@ impl Preview for BomPreview {
                 shown: 0,
             },
         );
-        kids.push(main);
-        shares.push(50);
+        if beside.is_none() {
+            kids.push(main);
+            shares.push(50);
+        }
         let columns = two(out, t!("bom.rating"), t!("bom.found_in"));
         let tree = out.block(
             self.id(TREE),
@@ -1409,8 +1429,27 @@ impl Preview for BomPreview {
                 shown: 0,
             },
         );
-        kids.push(details);
-        shares.push(30);
+        match beside {
+            Some(beside) => {
+                let at = out.children.len() as u32;
+                out.children.extend([main, details]);
+                let sh = out.shares.len() as u32;
+                out.shares.extend([60, 40]);
+                if let Block::Split {
+                    children, shares, ..
+                } = &mut out.blocks[beside as usize].block
+                {
+                    *children = at..at + 2;
+                    *shares = sh..sh + 2;
+                }
+                kids.push(beside);
+                shares.push(80);
+            }
+            None => {
+                kids.push(details);
+                shares.push(30);
+            }
+        }
         // The details: buttons for the file it is found in and the assets its reasons name,
         // then its lines, fetched by range.
         let start = out.buttons.len() as u32;
@@ -1640,7 +1679,9 @@ impl Preview for BomPreview {
                     let start = out.spans.len() as u32;
                     out.spans.extend(spans);
                     let label = start..out.spans.len() as u32;
-                    let rating = if bv::is_crypto(node.kind) {
+                    // A group's rating is the worst below it, as its dot shows (#1573); a
+                    // plain component or group with nothing rated below says nothing.
+                    let rating = if bv::is_crypto(node.kind) || s != Status::NotRated {
                         out.make(format_args!("{}", word(s)))
                     } else {
                         "".into()

@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::html::{self, Line};
-use super::{App, Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Node, Offer, Preview, Role, Source, Span, Want};
+use super::{App, Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Node, Offer, Open, Preview, Role, Source, Span, Want};
 use crate::structured::{self as read, Value};
 use crate::{t, tn};
 
@@ -22,6 +22,8 @@ pub const KINDS: &[&str] = &["calendar", "contacts", "mail", "epub", "cert", "pl
 
 /// The most of a calendar, an address book or a data file read: what the desktop app read.
 const MOST_TEXT: u64 = 512 * 1024;
+/// The most of a data file's first level opened when it is shown.
+const OPEN_FIRST: usize = 500;
 /// The most of a mail file read for its first message.
 const MOST_MAIL: u64 = 64 << 20;
 /// The most characters of a message's text shown.
@@ -263,7 +265,7 @@ impl Structured {
             Shown::Table { columns, rows, .. } => parts.push((Self::table(out, TABLE, columns.iter().map(String::as_str), rows.len()), 100)),
             Shown::Mail { fields, text, files } => {
                 parts.push((Self::fields(out, FIELDS, fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))), 15));
-                parts.push((Self::text(out, TEXT, text.len(), ""), 70));
+                parts.push((Self::text(out, TEXT, text.len(), super::PROSE), 70));
                 if !files.is_empty() {
                     let (name, size) = (out.make(format_args!("{}", t!("preview.attachments"))), out.make(format_args!("{}", t!("app.col.size"))));
                     let columns = out.texts([name, size]);
@@ -285,12 +287,12 @@ impl Structured {
                     out.line([Span { text: none, role: Role::Dim, link: None }]);
                     out.block(CHAPTER, 0, Block::Note { lines: at..at + 1 })
                 } else {
-                    Self::text(out, CHAPTER, chapter.len(), "")
+                    Self::text(out, CHAPTER, chapter.len(), super::PROSE)
                 };
                 // Not read yet: a line at least; the first fetch reads it and a new revision says
                 // how many.
                 let (revision, lines) = text.as_ref().map_or((0, Count::AtLeast(1)), |t| (1, Count::Exact(t.len() as u64)));
-                let language = out.text("");
+                let language = out.text(super::PROSE);
                 let all = out.block(BOOK, revision, Block::Text { lines, language, wrap: true, header: None });
                 let (a, b) = (out.make(format_args!("{}", t!("preview.chapter"))), out.make(format_args!("{}", t!("preview.book_text"))));
                 let labels = out.texts([a, b]);
@@ -304,6 +306,16 @@ impl Structured {
             Shown::Tree(nodes) => {
                 let roots = nodes.first().map_or(0, |n| if n.kids.is_empty() && !matches!(n.value, Value::List | Value::Map) { 1 } else { n.kids.len() });
                 parts.push((out.block(TREE, 0, Block::Tree { columns: 0..0, roots: Count::Exact(roots as u64), sorted: None }), 100));
+                // The first level opens, as 2.40 showed a data file: the top's lists and maps
+                // open, theirs closed (#1573).
+                if let Some(top) = nodes.first().filter(|n| matches!(n.value, Value::List | Value::Map)) {
+                    for (i, &k) in top.kids.iter().enumerate().take(OPEN_FIRST) {
+                        let n = nodes[k as usize].kids.len() as u64;
+                        if n > 0 {
+                            out.opens.push(Open { block: TREE, parent: None, index: i as u64, node: u64::from(k), children: n });
+                        }
+                    }
+                }
             }
             Shown::Failed { why, source } => {
                 parts.push((Self::note(out, NOTE, &[(why.as_str(), Role::Error)]), 5));
@@ -518,6 +530,18 @@ mod tests {
         h.view(|a| a.blocks.iter().map(|p| (p.id, p.block.clone())).collect()).unwrap()
     }
 
+    /// A text block's language.
+    fn language(h: &mut Host<Session>, id: u32) -> String {
+        h.view(|a| {
+            a.blocks.iter().find_map(|p| match p.block {
+                Block::Text { language, .. } if p.id == id => Some(a.str(&a.texts[language as usize]).to_string()),
+                _ => None,
+            })
+        })
+        .unwrap()
+        .unwrap()
+    }
+
     /// The texts of a chunk: each line's spans joined, a row's lines joined by `|`.
     fn fetched(h: &mut Host<Session>, block: u32, want: Want) -> Vec<String> {
         h.fetch(block, 0, want, Instant::now(), |a| {
@@ -545,6 +569,7 @@ mod tests {
         let b = blocks(&mut h);
         assert!(matches!(b[0].1, Block::Tabs { .. }) && b.iter().any(|(id, b)| *id == OTHER && matches!(b, Block::Text { lines: Count::Exact(6), .. })), "{b:?}");
         assert_eq!(fetched(&mut h, OTHER, Want::Lines(0..2)), ["BEGIN:VCALENDAR", "BEGIN:VEVENT"]);
+        assert_eq!(language(&mut h, OTHER), "", "a source is no prose: the code font");
 
         let vcf = d.join("crew.vcf");
         std::fs::write(&vcf, "nothing here").unwrap();
@@ -557,6 +582,7 @@ mod tests {
         let fields = h.view(|a| a.pairs.iter().map(|(k, v)| (a.str(k).to_string(), a.str(v).to_string())).collect::<Vec<_>>()).unwrap();
         assert!(fields.contains(&(t!("preview.subject"), "Launch".into())) && fields.contains(&(t!("preview.from"), "Ada <ada@example.com>".into())), "{fields:?}");
         assert!(fetched(&mut h, TEXT, Want::Lines(0..10)).iter().any(|l| l.contains("Go for launch")));
+        assert_eq!(language(&mut h, TEXT), crate::preview::PROSE, "a mail's body is prose, in the app's font (#1573)");
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -571,12 +597,15 @@ mod tests {
         assert_eq!(roots, ["name: \"rocket\"#1:0", "stages [2]#2:2"]);
         assert_eq!(fetched(&mut h, TREE, Want::Children(Some(2), 0..50)), ["1#3:0", "2#4:0"]);
         assert_eq!(fetched(&mut h, TREE, Want::Children(Some(2), 1..50)), ["2#4:0"], "children by range");
+        let opens = h.view(|a| a.opens.iter().map(|o| (o.parent, o.index, o.node, o.children)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(opens, [(None, 1, 2, 2)], "the first level open, as 2.40 showed it");
         let bad = d.join("b.yaml");
         std::fs::write(&bad, "a: [1\n").unwrap();
         let mut h = open(&bad, "data", Offer::desktop("en-GB", 800, 600));
         let b = blocks(&mut h);
         assert!(b.iter().any(|(id, _)| *id == NOTE) && b.iter().any(|(id, _)| *id == TEXT), "{b:?}");
         assert_eq!(fetched(&mut h, TEXT, Want::Lines(0..5)), ["a: [1"]);
+        assert_eq!(language(&mut h, TEXT), "", "the source under a failed parse keeps the code font");
         // A stale revision is refused.
         assert!(matches!(h.fetch(TEXT, 3, Want::Lines(0..1), Instant::now(), |_| ()), Err(Error::Stale)));
         std::fs::remove_dir_all(d).unwrap();

@@ -113,3 +113,23 @@ main table {
 .hljs-type,
 .hljs-class { color: var(--git-modified-fg); }
 .hljs-meta { color: var(--git-renamed-fg); }
+/* A document (never a page, which keeps its own look) on the preview's ground, at its size, so
+   code and notebook cells show their boxes, with scroll bars as the app's (#1573). */
+html:not(:has(main.page)),
+html:not(:has(main.page)) body {
+  background: var(--preview-bg, var(--panel-bg, Canvas));
+  color: var(--preview-fg, var(--panel-fg, CanvasText));
+  font-size: var(--font-size, 13px);
+}
+html:not(:has(main.page))::-webkit-scrollbar,
+html:not(:has(main.page)) ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html:not(:has(main.page))::-webkit-scrollbar-thumb,
+html:not(:has(main.page)) ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--hidden-fg, GrayText) 40%, transparent);
+  border-radius: var(--r-sm, 2px);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
