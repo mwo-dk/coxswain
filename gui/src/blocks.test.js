@@ -357,3 +357,11 @@ test("the wheel over a table: the dominant axis, a column a notch in any unit, a
   w = wheelColumns({ px: 90, at: 1000 }, ev({ deltaX: 20, timeStamp: 1000 + WHEEL_PAUSE + 1 }));
   assert.deepEqual([w.by, w.carry.px], [0, 20]);
 });
+
+test("text and bytes: ← → scroll long lines sideways, W wraps a text, as in the terminal app (#1571)", () => {
+  assert.deepEqual(keyAct("text", "Right"), { side: 1 });
+  assert.deepEqual(keyAct("bytes", "Left"), { side: -1 });
+  assert.equal(keyAct("text", "w"), "wrap");
+  assert.equal(keyAct("bytes", "w"), null);
+  assert.equal(keyAct("table", "w"), null);
+});

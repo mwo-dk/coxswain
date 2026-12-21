@@ -386,9 +386,32 @@
     return p ?? null;
   });
 
-  // A text that wraps (a game's move text): drawn whole, its lines wrapped, fetched at once,
-  // with the move shown (its `match` span) kept in view.
-  const wrapped = $derived(b?.type === "text" && b.wrap && (b.count?.n ?? 0) <= WRAP_MOST);
+  // A text that wraps (a game's move text, or one the user wrapped with W): drawn whole, its
+  // lines wrapped, fetched at once, with the move shown (its `match` span) kept in view.
+  /** W's choice for this block, while this preview is open (null: the session's). */
+  let wrapUser = $state(null);
+  let wrapKey = "";
+  $effect(() => {
+    const k = b?.type === "text" ? `${ctx.id}:${b.id}` : "";
+    if (k !== wrapKey) (wrapKey = k), (wrapUser = null);
+  });
+  const wrapped = $derived(b?.type === "text" && (wrapUser ?? b.wrap) && (b.count?.n ?? 0) <= WRAP_MOST);
+  /** W: long lines wrapped or not. A text too long to draw whole says so: ← → read it. */
+  function toggleWrap() {
+    const on = !(wrapUser ?? b.wrap);
+    if (on && (b.count?.n ?? 0) > WRAP_MOST) return ctx.say(t("preview.wrap_too_long", { count: WRAP_MOST }));
+    wrapUser = on;
+    // The cursor's line stays in view.
+    if (on) tick().then(() => wrapEl?.children[cursor]?.scrollIntoView({ block: "nearest" }));
+  }
+  /** ← →: the lines sideways, 8 characters a press, as in the terminal app. */
+  function scrollLines(by) {
+    const box = el.querySelector(".lines");
+    const probe = Object.assign(document.createElement("span"), { style: "position: absolute; width: 8ch" });
+    box.append(probe);
+    box.scrollLeft += by * probe.getBoundingClientRect().width;
+    probe.remove();
+  }
   let wrapEl = $state();
   $effect(() => {
     if (!wrapped) return;
@@ -435,7 +458,9 @@
       return;
     }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
-    if (act.step) step(act.step);
+    if (act === "wrap") toggleWrap();
+    else if (act.side && !wrapped) scrollLines(act.side);
+    else if (act.step) step(act.step);
     else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
     else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
     // A board that steps has no cursor: Enter picks the position shown (`item` 0).
@@ -476,7 +501,7 @@
    *  cursor goes up with it, so the session hears the user left the end (#1457). */
   function wheelUp(e) {
     const n = count();
-    if (b.type !== "text" || !view.follow || e.deltaY >= 0 || n === 0 || cursor !== n - 1) return;
+    if (b.type !== "text" || e.shiftKey || !view.follow || e.deltaY >= 0 || n === 0 || cursor !== n - 1) return;
     e.preventDefault();
     moved = true;
     cursor = Math.max(0, cursor - Math.max(1, Math.round(-e.deltaY / ROW)));
@@ -611,7 +636,9 @@
       <div class="lines wrapped" bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
-          <p class="wline {marked({ row: i })}">{#if v}{@render spans(v)}{/if}</p>
+          <!-- A text the user wrapped keeps its line numbers and colours. -->
+          {#if wrapUser}<p class="wline numbered {marked({ row: i })}"><span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if v?.html !== undefined}<span class="hljs">{@html v.html}</span>{:else}<span>{#if v}{@render spans(v)}{/if}</span>{/if}</p>
+          {:else}<p class="wline {marked({ row: i })}">{#if v}{@render spans(v)}{/if}</p>{/if}
         {/each}
       </div>
     {:else if b.type === "text" || b.type === "bytes"}
@@ -853,11 +880,14 @@
   dd { margin: 0; overflow-wrap: anywhere; }
   .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
   .line { height: 20px; line-height: 20px; white-space: pre; overflow: hidden; display: flex; gap: 0.6em; }
+  /* A text's or hex view's lines are as wide as they are: the list scrolls sideways (#1571). */
+  .text .line, .bytes .line { width: max-content; min-width: 100%; box-sizing: border-box; }
+  .wline.numbered { display: flex; gap: 0.6em; }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
-  .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
+  .no { flex: none; color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
   .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: pre; }

@@ -5635,6 +5635,8 @@
  "preview.open_in_browser": "Opne denne adressa i nettlesaren?",
  "preview.key.numbers": "Linjenummer på eller av",
  "preview.key.wrap": "Bryt lange linjer på eller av",
+ "preview.key.sideways": "Rull lange linjer sidelengs",
+ "preview.wrap_too_long": "Berre tekstar på opptil {count} linjer blir brotne; ← → rullar lange linjer sidelengs",
  "preview.key.pager": "Vis fila i pageren din",
  "preview.key.edit": "Rediger fila",
  "preview.no_file_here": "Denne førehandsvisinga har inga eiga fil å bla i eller redigere",

@@ -5628,6 +5628,8 @@
  "preview.open_in_browser": "این نشانی در مرورگر باز شود؟",
  "preview.key.numbers": "شماره‌ی خط‌ها روشن یا خاموش",
  "preview.key.wrap": "شکستن خط‌های بلند روشن یا خاموش",
+ "preview.key.sideways": "پیمایش افقی خط‌های بلند",
+ "preview.wrap_too_long": "فقط متن‌های تا {count} خط شکسته می‌شوند؛ ← → خط‌های بلند را افقی پیمایش می‌کنند",
  "preview.key.pager": "نمایش فایل در صفحه‌نمای شما",
  "preview.key.edit": "ویرایش فایل",
  "preview.no_file_here": "این پیش‌نمایش فایلی از خود برای صفحه‌نما یا ویرایش ندارد",

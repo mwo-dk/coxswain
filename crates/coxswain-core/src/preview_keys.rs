@@ -29,13 +29,15 @@ pub const KEYS: &[(&str, &str)] = &[
 
 /// The keys of a `text` block, as the built-in viewer has them: a part of a line to pick (a
 /// log's value, a fold's marker: Enter chooses it, ← → move, Enter again picks it), go to a line,
-/// line numbers and wrapping on and off, the file in the user's pager. Editing the file is the app's Edit key
+/// line numbers and wrapping on and off, long lines scrolled sideways (← →, #1571), the file in
+/// the user's pager. Editing the file is the app's Edit key
 /// (`EDIT`).
 pub const TEXT_KEYS: &[(&str, &str)] = &[
     ("Enter", "preview.key.span"),
     ("G", "viewer.go_to_line"),
     ("L", "preview.key.numbers"),
     ("W", "preview.key.wrap"),
+    ("← →", "preview.key.sideways"),
     ("P", "preview.key.pager"),
 ];
 

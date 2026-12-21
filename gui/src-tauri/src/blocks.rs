@@ -798,7 +798,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
         sweep_idle();
-        let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
+        let help = help();
         let web = web.map(|w| match w {
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
@@ -860,10 +860,16 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
         sweep_idle();
-        let help: Vec<[String; 2]> = preview_keys::keys().into_iter().map(|(k, w)| [k.to_string(), w]).collect();
+        let help = help();
         Ok(json!({ "arm": "blocks", "id": id, "view": view, "help": help }))
     })
     .await
+}
+
+/// F1's "This preview" keys: every preview's, then the text keys the desktop app has (#1571).
+fn help() -> Vec<[String; 2]> {
+    let text = preview_keys::text_keys().into_iter().filter(|(k, _)| matches!(*k, "W" | "← →"));
+    preview_keys::keys().into_iter().chain(text).map(|(k, w)| [k.to_string(), w]).collect()
 }
 
 /// The sealed web view of a `web` block of the session's view (#1357): its viewer opened over the

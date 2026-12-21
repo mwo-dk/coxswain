@@ -5726,6 +5726,8 @@
  "preview.open_in_browser": "Voleu obrir aquesta adreça al navegador?",
  "preview.key.numbers": "Números de línia sí o no",
  "preview.key.wrap": "Ajust de línies llargues sí o no",
+ "preview.key.sideways": "Desplaça les línies llargues de costat",
+ "preview.wrap_too_long": "Només s'ajusten els textos de fins a {count} línies; ← → desplacen les línies llargues de costat",
  "preview.key.pager": "Mostra el fitxer al vostre paginador",
  "preview.key.edit": "Edita el fitxer",
  "preview.no_file_here": "Aquesta previsualització no té cap fitxer propi per paginar o editar",

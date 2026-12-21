@@ -1882,3 +1882,81 @@ fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_a
     assert!(s.contains("column_98") && s.contains("column_99"), "one back:\n{s}");
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn a_long_line_is_scrolled_sideways_by_arrows_said_on_the_key_line_and_wrapped_by_w() {
+    use coxswain_core::preview::Session;
+    let d = scratch("long-line");
+    let p = d.join("long.txt");
+    let long: String = (0..40).map(|k| format!("word{k:02} ")).collect();
+    std::fs::write(&p, format!("{long}END\nshort\n")).unwrap();
+    let kind = coxswain_core::viewers::detect_any(&p);
+    let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while host.view(|a| a.head.busy).unwrap_or(false) {
+        assert!(Instant::now() < limit, "never settled");
+        let _ = host.event(Event::Tick, Instant::now());
+        std::thread::yield_now();
+    }
+    let mut v = Viewer::new(Box::new(host), "long.txt".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 20);
+    while !s.contains("word00") {
+        assert!(Instant::now() < limit, "no lines:\n{s}");
+        v.poll();
+        s = screen(&mut v, 80, 20);
+    }
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while !v.text_focused() {
+        assert!(Instant::now() < limit, "no text to focus");
+        v.key(key(KeyCode::Tab), None);
+    }
+    let s = screen(&mut v, 80, 20);
+    assert!(!s.contains("END"), "cut at the edge:\n{s}");
+    assert!(s.contains(&t!("preview.key.sideways")), "the key line says what ← → do here:\n{s}");
+    for _ in 0..40 {
+        v.key(key(KeyCode::Right), None);
+    }
+    let s = screen(&mut v, 80, 20);
+    assert!(s.contains("END") && !s.contains("word00"), "scrolled to the line's end:\n{s}");
+    v.key(ch('w'), None);
+    let s = screen(&mut v, 80, 20);
+    assert!(s.contains("word00") && s.contains("END") && s.contains("short"), "wrapped, from the line's start:\n{s}");
+    assert!(!s.contains(&t!("preview.key.sideways")), "nothing to scroll sideways:\n{s}");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_hex_view_narrower_than_its_rows_scrolls_sideways_to_the_characters() {
+    use coxswain_core::preview::Session;
+    let d = scratch("hex-sideways");
+    let p = d.join("blob.bin");
+    let mut bytes: Vec<u8> = (0u8..=255).collect();
+    bytes[..16].copy_from_slice(b"\0ABCDEFGHIJKLMNO");
+    std::fs::write(&p, &bytes).unwrap();
+    let kind = coxswain_core::viewers::detect_any(&p);
+    let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 60, 30), Instant::now()).unwrap();
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while host.view(|a| a.head.busy).unwrap_or(false) {
+        assert!(Instant::now() < limit, "never settled");
+        let _ = host.event(Event::Tick, Instant::now());
+        std::thread::yield_now();
+    }
+    let mut v = Viewer::new(Box::new(host), "blob.bin".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while !v.focused().is_some_and(|(_, p)| matches!(p.block, B::Bytes { .. })) {
+        let s = screen(&mut v, 60, 20);
+        assert!(Instant::now() < limit, "no hex view:\n{s}");
+        v.poll();
+        v.key(key(KeyCode::Tab), None);
+    }
+    let s = screen(&mut v, 60, 20);
+    assert!(s.contains("00000000") && !s.contains(".ABCDEFGHIJKLMNO"), "cut at the edge:\n{s}");
+    assert!(s.contains(&t!("preview.key.sideways")), "the key line says what ← → do here:\n{s}");
+    for _ in 0..20 {
+        v.key(key(KeyCode::Right), None);
+    }
+    let s = screen(&mut v, 60, 20);
+    assert!(s.contains(".ABCDEFGHIJKLMNO") && !s.contains("00000000"), "scrolled to the characters:\n{s}");
+    std::fs::remove_dir_all(&d).ok();
+}

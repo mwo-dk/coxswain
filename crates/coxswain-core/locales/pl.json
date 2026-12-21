@@ -5817,6 +5817,8 @@
  "preview.open_in_browser": "Otworzyć ten adres w przeglądarce?",
  "preview.key.numbers": "Numery wierszy włącz lub wyłącz",
  "preview.key.wrap": "Zawijanie długich wierszy włącz lub wyłącz",
+ "preview.key.sideways": "Przewiń długie wiersze w bok",
+ "preview.wrap_too_long": "Zawijane są tylko teksty do {count} wierszy; ← → przewijają długie wiersze w bok",
  "preview.key.pager": "Pokaż plik w swoim pagerze",
  "preview.key.edit": "Edytuj plik",
  "preview.no_file_here": "Ten podgląd nie ma własnego pliku do przeglądania ani edycji",

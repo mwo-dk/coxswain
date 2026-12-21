@@ -5726,6 +5726,8 @@
  "preview.open_in_browser": "Atverti šį adresą naršyklėje?",
  "preview.key.numbers": "Eilučių numeriai įjungti ar išjungti",
  "preview.key.wrap": "Ilgų eilučių laužymas įjungti ar išjungti",
+ "preview.key.sideways": "Slinkti ilgas eilutes į šoną",
+ "preview.wrap_too_long": "Laužomi tik tekstai iki {count} eilučių; ← → slenka ilgas eilutes į šoną",
  "preview.key.pager": "Rodyti failą jūsų puslapiuoklyje",
  "preview.key.edit": "Taisyti failą",
  "preview.no_file_here": "Ši peržiūra neturi savo failo, kurį būtų galima vartyti ar taisyti",

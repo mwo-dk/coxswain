@@ -5555,6 +5555,8 @@
  "preview.open_in_browser": "在浏览器中打开此地址？",
  "preview.key.numbers": "行号开或关",
  "preview.key.wrap": "长行换行开或关",
+ "preview.key.sideways": "横向滚动长行",
+ "preview.wrap_too_long": "只有不超过 {count} 行的文本会换行；← → 横向滚动长行",
  "preview.key.pager": "在您的分页程序中显示文件",
  "preview.key.edit": "编辑文件",
  "preview.no_file_here": "此预览没有可分页或编辑的文件",

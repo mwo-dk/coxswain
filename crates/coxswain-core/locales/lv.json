@@ -5726,6 +5726,8 @@
  "preview.open_in_browser": "Vai atvērt šo adresi pārlūkā?",
  "preview.key.numbers": "Rindu numuri ieslēgti vai izslēgti",
  "preview.key.wrap": "Garo rindu aplaušana ieslēgta vai izslēgta",
+ "preview.key.sideways": "Ritināt garas rindas uz sāniem",
+ "preview.wrap_too_long": "Aplauzti tiek tikai teksti līdz {count} rindām; ← → ritina garas rindas uz sāniem",
  "preview.key.pager": "Rādīt failu jūsu lapotājā",
  "preview.key.edit": "Rediģēt failu",
  "preview.no_file_here": "Šim priekšskatījumam nav sava faila, ko lapot vai rediģēt",

@@ -5635,6 +5635,8 @@
  "preview.open_in_browser": "Dit adres in je browser openen?",
  "preview.key.numbers": "Regelnummers aan of uit",
  "preview.key.wrap": "Lange regels afbreken aan of uit",
+ "preview.key.sideways": "Lange regels opzij schuiven",
+ "preview.wrap_too_long": "Alleen teksten tot {count} regels worden afgebroken; ← → schuiven lange regels opzij",
  "preview.key.pager": "Het bestand in je pager tonen",
  "preview.key.edit": "Het bestand bewerken",
  "preview.no_file_here": "Deze voorvertoning heeft geen eigen bestand om te bladeren of te bewerken",
