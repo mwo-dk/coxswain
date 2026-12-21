@@ -126,7 +126,7 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | A piece may promote | *Promote to* asks: the promoted piece first, then the piece as it is; **↑** **↓** and **Enter** | A click on the piece |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
 
-The pieces the side to move can move, and those in its hand it can drop, are marked in both apps at every step: ringed in the theme's accent colour in the desktop app, their squares tinted violet in the terminal app.
+At whichever step is shown, the side to move's pieces that have a legal move, and the pieces in its hand it can drop, are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their squares are tinted violet, with a ▸ in the square's corner where it has room. Both hands show from the start, `–` while empty, so the board stays where it is when the first piece is taken.
 
 In the terminal app the arrows step through the game, so a move is typed with **m**; a click with the mouse works as in the desktop app where the terminal sends mouse clicks. *Clear* (**c**) drops your moves.
 

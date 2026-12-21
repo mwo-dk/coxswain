@@ -3073,11 +3073,6 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             let square = if board { if (r + c) % 2 == 0 { pen.light } else { pen.dark } } else { pen.base.bg.unwrap_or(Color::Reset) };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
             let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
-            // What can be picked, as the boards mark it (`boards::PICKABLE`).
-            if marks.contains(Marks::PICKABLE) {
-                let (r, gr, bl) = boards::PICKABLE;
-                st = st.bg(mix(Color::Rgb(r, gr, bl), square));
-            }
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }
@@ -3089,6 +3084,11 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             }
             if marks.contains(Marks::ALERT) {
                 st = st.fg(pen.alert);
+            }
+            // What can be picked (shogi's pieces in hand), as the boards mark it: over the tint.
+            if marks.contains(Marks::PICKABLE) {
+                let (r, gr, bl) = boards::PICKABLE;
+                st = st.bg(mix(Color::Rgb(r, gr, bl), st.bg.unwrap_or(square)));
             }
             if let Some(white) = side(&sym) {
                 st = st.fg(if white { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);
@@ -3118,6 +3118,9 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                     .chain(printable(line).chars().map(|ch| (ch, if matches!(ch, '♥' | '♦') { st.fg(Color::Rgb(190, 20, 30)) } else { st })))
                     .collect();
                 put(buf, x, y + k, &chars, cw as usize, st);
+            }
+            if marks.contains(Marks::PICKABLE) {
+                boards::pick_mark(buf, Rect::new(x, y, cw, height));
             }
         }
         y = y.saturating_add(height);

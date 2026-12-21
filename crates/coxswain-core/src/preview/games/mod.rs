@@ -908,13 +908,14 @@ impl Games {
     fn to_move(&self, s: &Shown) -> Option<String> {
         let fen = s.game.position();
         let mut f = fen.split_whitespace();
-        let first = f.next()?;
+        f.next()?;
         let key = match s.game.family() {
             bragd_boards::Family::Chess => if f.next()? == "b" { "chess.black_to_move" } else { "chess.white_to_move" },
             bragd_boards::Family::Xiangqi => if f.next()? == "b" { "chess.black_to_move" } else { "xiangqi.red_to_move" },
             // SFEN: `b` Sente (Black) to move, `w` Gote.
             bragd_boards::Family::Shogi => if f.next()? == "w" { "shogi.gote_to_move" } else { "shogi.sente_to_move" },
-            bragd_boards::Family::Draughts => if first.starts_with('B') { "chess.black_to_move" } else { "chess.white_to_move" },
+            // The FEN's side token, as for chess (#1566): the first token is the placement.
+            bragd_boards::Family::Draughts => if f.next()? == "b" { "chess.black_to_move" } else { "chess.white_to_move" },
             bragd_boards::Family::Go => return None,
         };
         Some(crate::t!(key))
@@ -1083,7 +1084,8 @@ impl Games {
         let (top_label, bottom_label) = if v.flipped { (sente, gote) } else { (gote, sente) };
         let top = hands.then(|| hand_grid(out, &v.hands[usize::from(!v.flipped)], s.game.hand_marks()[usize::from(!v.flipped)], HANDS, top_label));
         let cells = out.cells.len() as u32;
-        out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: marks(c.marks), ..Cell::default() }));
+        let family = s.game.family();
+        out.cells.extend(b.cells.iter().map(|c| Cell { symbol: Text::Borrowed(c.piece.unwrap_or("")), marks: board_marks(c.marks, family), ..Cell::default() }));
         // Draughts: each empty dark square's number, as the notation counts them from the top
         // left of the board unflipped.
         if s.game.family() == bragd_boards::Family::Draughts {
@@ -1104,16 +1106,14 @@ impl Games {
                 }
             }
         }
-        // The moves typed narrowed: the squares they go from and to lit, as the old list lit
-        // the one chosen.
+        // The moves typed narrowed (chess): the squares they go to lit, as the old list lit the
+        // one chosen.
         let picks = self.picks();
         for m in picks.iter().flatten() {
-            for (sq, mark) in [(m.from, Marks::PICKABLE), (m.to, Marks::TARGET)] {
-                let i = (7 - sq as u32 / 8) * 8 + sq as u32 % 8;
-                let i = if b.flipped { 63 - i } else { i };
-                if let Some(c) = out.cells.get_mut((cells + i) as usize) {
-                    c.marks |= mark;
-                }
+            let i = (7 - m.to as u32 / 8) * 8 + m.to as u32 % 8;
+            let i = if b.flipped { 63 - i } else { i };
+            if let Some(c) = out.cells.get_mut((cells + i) as usize) {
+                c.marks |= Marks::TARGET;
             }
         }
         // The squares and arrows the comment at this position draws.
@@ -1328,7 +1328,8 @@ fn hand_grid<'s>(out: &mut Arena<'s>, hand: &[(&'static str, u8)], marked: &[bra
         let m = marked.get(i).map_or(Marks::NONE, |&m| marks(m));
         out.cells.push(Cell { symbol: Text::Borrowed(piece), marks: m, ..Cell::default() });
         let n = out.make(format_args!("text:{n}"));
-        out.cells.push(Cell { symbol: n, marks: m, ..Cell::default() });
+        // The count is not marked pickable: one mark per piece.
+        out.cells.push(Cell { symbol: n, marks: Marks(m.0 & !Marks::PICKABLE.0), ..Cell::default() });
     }
     if hand.is_empty() {
         out.cells.push(Cell { symbol: Text::Borrowed("text:–"), ..Cell::default() });
@@ -1351,6 +1352,15 @@ fn percent(w: &mut [u8]) {
         *x = share as u8;
         used += share;
     }
+}
+
+/// A board square's marks: bragd's, the pieces the side to move can pick only where the docs
+/// promise them (shogi, draughts, xiangqi; their pieces in hand too). Both apps draw a pickable
+/// cell, so chess keeps its plain board (#1566).
+fn board_marks(m: bragd_boards::Marks, family: bragd_boards::Family) -> Marks {
+    use bragd_boards::Family as F;
+    let out = marks(m);
+    if matches!(family, F::Shogi | F::Draughts | F::Xiangqi) { out } else { Marks(out.0 & !Marks::PICKABLE.0) }
 }
 
 /// bragd's marks as the contract's.

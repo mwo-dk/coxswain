@@ -1515,3 +1515,33 @@ fn a_shogi_board_keeps_its_place_at_the_first_capture() {
     assert_eq!(place(&g), start);
     assert_eq!(focused(&g), Some(BOARD));
 }
+
+/// #1566: the draughts heading names the side to move, not White at every step.
+#[test]
+fn draughts_says_who_is_to_move() {
+    let (_d, p) = Dir::new("i.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n");
+    let mut g = open(&p, None);
+    let side = |g: &Games| g.to_move(g.shown.as_ref().unwrap());
+    let start = side(&g);
+    g.event(Event::Step(BOARD, Step::By(1))).unwrap();
+    let after = side(&g);
+    assert_ne!(start, after, "the side to move changes with a move");
+    assert_eq!(after.as_deref(), Some(crate::t!("chess.black_to_move").as_ref()));
+}
+
+/// #1566: pieces the side to move can pick are marked on shogi, draughts and xiangqi boards
+/// only: a chess board keeps its plain squares (both apps draw a pickable cell).
+#[test]
+fn only_shogi_draughts_and_xiangqi_mark_the_pieces_that_can_move() {
+    let pickable = |name: &str, text: &str| {
+        let (_d, p) = Dir::new(name, text);
+        let g = open(&p, None);
+        with_view(&g, |a| {
+            let Some(Block::Grid { cells, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!("{name}: no board") };
+            a.cells[cells.start as usize..cells.end as usize].iter().filter(|c| c.marks.contains(Marks::PICKABLE)).count()
+        })
+    };
+    assert_eq!(pickable("c.pgn", "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *\n"), 0, "chess");
+    assert!(pickable("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n") > 0, "draughts");
+    assert!(pickable("s.csa", "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n") > 0, "shogi");
+}

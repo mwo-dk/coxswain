@@ -995,9 +995,9 @@
   .alert { color: var(--st-red); }
   .pickable { cursor: pointer; }
   /* What the side to move can pick (a piece to move, one in hand to drop): a ring in the theme's
-     accent, edged dark inside so it shows on any square. Not on a Go board: every empty point
-     is pickable there. */
-  .grid:not(.go) .gcell.pickable::before { box-shadow: inset 0 0 0 calc(var(--cell) * 0.06) var(--accent-bg), inset 0 0 0 calc(var(--cell) * 0.09) rgb(0 0 0 / 0.35); }
+     accent, edged dark inside so it shows on any square. coxswain-core sends it only where it
+     is meant to show (shogi, draughts, xiangqi). */
+  .gcell.pickable::before { box-shadow: inset 0 0 0 calc(var(--cell) * 0.06) var(--accent-bg), inset 0 0 0 calc(var(--cell) * 0.09) rgb(0 0 0 / 0.35); }
   kbd { margin-left: 0.4em; font-size: 0.8em; opacity: 0.8; }
   .tabs[role="tablist"] { flex: 0; display: flex; gap: 0.3em; }
   .tabs .on { font-weight: bold; }

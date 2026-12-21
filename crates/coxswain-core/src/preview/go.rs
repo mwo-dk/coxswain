@@ -510,7 +510,8 @@ fn heading(g: &go::Game, p: &go::Position, node: u32, start: &str) -> Vec<(Strin
 fn marks(m: bragd_boards::Marks) -> Marks {
     use bragd_boards::Marks as B;
     let mut out = Marks::NONE;
-    for (b, c) in [(B::LAST, Marks::LAST), (B::PICKABLE, Marks::PICKABLE)] {
+    // Not bragd's PICKABLE: every empty point is one, and both apps draw a pickable cell.
+    for (b, c) in [(B::LAST, Marks::LAST)] {
         if m.has(b) {
             out |= c;
         }
