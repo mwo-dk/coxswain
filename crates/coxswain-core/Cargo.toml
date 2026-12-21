@@ -167,7 +167,8 @@ xattr = "1.6"
 # Android (Termux) has no desktop trash, and on illumos the trash crate cannot find the mount
 # points: xdg_trash.rs is Coxswain's own.
 [target.'cfg(not(any(target_os = "android", target_os = "illumos", target_os = "solaris")))'.dependencies]
-trash = "5.4"
+# 5.4.1 is the first that never deletes for good what the Recycle Bin cannot take.
+trash = "5.4.2"
 
 # Folders watched with kqueue on the BSDs (`kq`); notify depends on it there already.
 [target.'cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
