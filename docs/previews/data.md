@@ -108,7 +108,7 @@ app, and F1's *This preview* in both.
 A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
 read that far and shown cut; a line past 4,096 fields shows the first 4,096.
 
-![The desktop app with launches.db under the cursor: the preview pane says SQLite, with the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1 and Schema, a Filter line, and the launch table's columns id, date, vehicle and outcome, each as wide as its values, with the ‹ › buttons at the right end of the header](../screenshots/gui-tables.png)
+![The desktop app with flights.parquet under the cursor: the preview pane says Parquet, with the tabs flights · 300 and Schema, a Filter line, and the table moved three columns to the right with →, so it starts at vehicle, then pad, crew, apogee_km and max_q cut at the pane's edge, each column as wide as its values, the ‹ › buttons at the right end of the header and the cursor on the third row](../screenshots/gui-tables.png)
 
 ![The terminal app in Classic blue with launches.db full screen: the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1 and Schema above; the launch table sorted by date, newest first (▼ after date), the cursor on the fourth row, and the key line at the bottom](../screenshots/tui-tables.png)
 
