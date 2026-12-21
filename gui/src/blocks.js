@@ -50,6 +50,9 @@ export function keyAct(type, key, steps = false) {
     if (type === "tree" && (key === "Right" || key === "Left")) return { open: key === "Right" };
     // A table's ← →: sideways a column at a time, as in the terminal app (#1561).
     if (type === "table" && (key === "Right" || key === "Left")) return { column: key === "Right" ? 1 : -1 };
+    // Text and bytes: ← → scroll long lines sideways, W wraps them, as in the terminal app (#1571).
+    if ((type === "text" || type === "bytes") && (key === "Right" || key === "Left")) return { side: key === "Right" ? 1 : -1 };
+    if (type === "text" && key === "w") return "wrap";
     if ((type === "table" || type === "tree") && key === "s") return "sort";
     if ((type === "table" || type === "text") && key === "/") return "filter";
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };

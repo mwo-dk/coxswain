@@ -480,6 +480,9 @@ struct State {
     tab: Option<u32>,
     /// A text block's wrapping, when the user switched it (**w**).
     wrap: Option<bool>,
+    /// A text's or hex view's lines were cut at the edge, or scrolled sideways, when last drawn:
+    /// the key line then says what ← → do.
+    cut: bool,
     page_shown: Option<(u64, Rc<View>)>,
 }
 
@@ -1061,6 +1064,12 @@ impl Viewer {
         self.focused().is_some_and(|(_, p)| matches!(p.block, B::Table { .. }))
     }
 
+    /// Whether the focused text's or hex view's lines are cut at its edge (or scrolled
+    /// sideways), so ← → have something to show.
+    fn lines_cut(&self) -> bool {
+        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. } | B::Bytes { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && s.cut))
+    }
+
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
@@ -1435,7 +1444,12 @@ impl Viewer {
             }
             B::Bytes { range, .. } => {
                 let n = range.end.saturating_sub(range.start).div_ceil(16);
-                rows_key(self.state(id, rev), code, n);
+                let s = self.state(id, rev);
+                match code {
+                    KeyCode::Left => s.left = s.left.saturating_sub(8),
+                    KeyCode::Right => s.left = s.left.saturating_add(8),
+                    _ => rows_key(s, code, n),
+                }
             }
             B::Table { rows, columns, sorted, query } => {
                 let n = rows.get();
@@ -1885,7 +1899,9 @@ impl Viewer {
         let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
         // In a table ← → scroll its columns sideways: said first, where it applies (#1561).
         let columns = if self.table_focused() { format!("← → {}  ", t!("preview.key.columns")) } else { String::new() };
-        let keys = format!("{columns}Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
+        // Long lines cut at the edge: ← → scroll them, said first, where it applies (#1571).
+        let sideways = if self.lines_cut() { format!("← → {}  ", t!("preview.key.sideways")) } else { String::new() };
+        let keys = format!("{columns}{sideways}Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
         if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
@@ -2219,7 +2235,7 @@ impl Viewer {
         let widest = s.widest;
         let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
         if let Some((h, at)) = head {
-            let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();
+            let shown: String = h.chars().skip(if wrap { 0 } else { skipped(h.chars(), s.left) }).collect();
             let w = (at.width as usize).saturating_sub(gutter);
             buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
         }
@@ -2271,6 +2287,14 @@ impl Viewer {
         }
         let top = s.top;
         let mut row = s.top;
+        let cols = |l: &Styled| pen.cells(l).iter().map(|c| unicode_width::UnicodeWidthChar::width(c.0).unwrap_or(0)).sum::<usize>();
+        // → stops where the longest line on screen ends at the edge, as a table stops at its last
+        // column; only once every line on screen has come, so a scroll keeps its place.
+        let longest = (top..n.min(top + h)).map(|r| s.lines.get(r).map(cols)).collect::<Option<Vec<_>>>().map(|v| v.into_iter().max().unwrap_or(0));
+        if let Some(l) = longest {
+            s.left = s.left.min(l.saturating_sub(w));
+        }
+        let cut = !wrap && (s.left > 0 || longest.unwrap_or(0) > w);
         while y < area.bottom() && row < n {
             let line = s.lines.get(row).cloned().unwrap_or_default();
             let line = match point.as_mut() {
@@ -2295,7 +2319,8 @@ impl Viewer {
                 }
             }
             if !wrap {
-                cells = cells.into_iter().skip(s.left).collect();
+                let k = skipped(cells.iter().map(|c| c.0), s.left);
+                cells.drain(..k);
             }
             let mut chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
             if row == top {
@@ -2316,6 +2341,7 @@ impl Viewer {
             y += 1;
             row += 1;
         }
+        s.cut = cut;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2343,6 +2369,10 @@ impl Viewer {
             self.state(id, rev).bytes = Window { asked: want, items: bytes };
         }
         let s = self.state(id, rev);
+        // A row is 75 characters: in a narrower part ← → scroll it, 8 at a time, to its end (#1571).
+        const ROW: usize = 75;
+        s.left = s.left.min(ROW.saturating_sub(area.width as usize));
+        s.cut = ROW > area.width as usize;
         for (i, row) in (s.top..n.min(s.top + h)).enumerate() {
             // A row the last read did not reach (it failed) shows empty.
             let at = row.checked_sub(s.bytes.asked.start).and_then(|k| usize::try_from(k).ok()).and_then(|k| k.checked_mul(16)).unwrap_or(usize::MAX);
@@ -2350,6 +2380,7 @@ impl Viewer {
             let hex: String = chunk.iter().map(|b| format!("{b:02x} ")).collect();
             let text: String = chunk.iter().map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' }).collect();
             let line = format!("{:08x}  {hex:<48} {text}", range.start + row * 16);
+            let line = line.get(s.left..).unwrap_or("");
             let st = pen.row(focused && row == s.cursor, Marks::NONE);
             buf.set_stringn(area.x, area.y + i as u16, fit(&line, area.width as usize), area.width as usize, st);
         }
@@ -2729,6 +2760,26 @@ fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
 }
 
 /// A line's characters cut into rows of `w` columns, wide letters counted as two.
+/// How many of `chars` a line scrolled `left` columns sideways leaves out: those before the
+/// column, a wide character over it, and the marks that go with them. Columns, not characters, so
+/// wide characters and combining marks scroll as the clamp and the cut count them (#1571).
+fn skipped(chars: impl Iterator<Item = char>, left: usize) -> usize {
+    if left == 0 {
+        return 0;
+    }
+    let mut col = 0;
+    let mut n = 0;
+    for c in chars {
+        let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if col >= left && cw > 0 {
+            return n;
+        }
+        col += cw;
+        n += 1;
+    }
+    n
+}
+
 fn by_columns(cells: &[(char, Style)], w: usize) -> Vec<&[(char, Style)]> {
     let mut out = vec![];
     let (mut start, mut col) = (0, 0);
