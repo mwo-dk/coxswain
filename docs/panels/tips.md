@@ -33,7 +33,7 @@ Overview keeps the latest tip until the next one comes or you silence it. Tips a
 
 ## What you see
 
-<!-- screenshot: tips-gui.png: the desktop app's status line with a feature tip, "Tip: Space: where the space goes (Alt+U)", its × and the Settings button -->
+![The desktop app in Nord with the folder rocket open; at the right of the command line row the tip Tip: Space: where the space goes (Alt+U) as a pale blue button, its × and the Settings button beside it](../screenshots/tips-gui.png)
 
 **Desktop app:** a button at the right of the command line row, where
 [a problem with search](notices.md#what-you-see) shows too: *Tip: Undo (Ctrl+Z)*, with **×**
@@ -41,12 +41,12 @@ beside it. Its tooltip says *F12: read it, silence it or turn the tips off*, wit
 Settings. It gives way to everything else that line says: while a message, a copy's progress or an
 update is there, or a dialog is open, the tip is not.
 
-<!-- screenshot: tips-tui.png: the terminal app in Classic blue with a feature tip on the status line, under the panels -->
+![The terminal app in Classic blue: two panels, rocket and the home folder, and under them on the status line the tip Tip: Space: where the space goes (Alt+U) · F12: read it, silence it or turn the tips off, above the F-key bar](../screenshots/tips-tui.png)
 
 **Terminal app:** the same on the status line, the key for Settings after it: *Tip: Undo (Ctrl+Z) ·
 F12: read it, silence it or turn the tips off*.
 
-<!-- screenshot: tips-overview.png: Settings at Overview in the desktop app, with the Tip section: title, key, line, Read more, Don't show again, No more tips -->
+![Settings at Overview in the desktop app: Finding files, Previews, Looks and Privacy and updates with what each is set to, Set up… and Show the guide again, then the section Tip with Space: where the space goes and its key Alt+U, the feature's line from F1 → Features, and Read more, Don't show again and No more tips; What's new below](../screenshots/tips-overview.png)
 
 **Settings → Overview**, under *Tip*: the feature's name, its key as your keymap has it, its line
 from [F1 → Features](features.md) and the three choices. An action with no key of its own is named

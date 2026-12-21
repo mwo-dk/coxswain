@@ -381,6 +381,19 @@ scene("tui-settings.png", args=at("search"), size=(80, 24), guide=False, keys=["
 scene("tui-settings-find.png", args=at("search"), size=(80, 24), guide=False, keys=["wait:2", "/", "type:engine", "wait:1"])
 scene("tui-settings-disk.png", args=at("disk"), guide=False, keys=["wait:3", "Down"])
 scene("tui-settings-games.png", args=at("games"), guide=False, keys=["wait:2"])
+
+
+def mk_state(text):
+    """A state.json of the demo's own; run() removes it again."""
+    def run():
+        p = demo(".local", "share", "coxswain", "state.json")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return run
+# A feature tip (docs/panels/tips.md): the guide gone through, Find and the action menu used, so
+# the tip after about 20 idle seconds is Space's; the notices that would hold it back read.
+TIPS = '{"guide_seen": true, "notices_dismissed": ["icons-check", "history", "right-click-menu", "typing-jumps", "meaning", "cloud", "git-tool", "7zip", "chess-engine", "tesseract", "tika-runtime", "whisper-off", "long-files-text-off", "media", "hg-missing", "jj-missing", "svn-missing", "cvs-missing", "bin-limited", "bin-shadowed", "default-theme-nord"], "hints_shown": {"key_used.action_menu": 1, "key_used.search": 1}}'
+scene("tips-tui.png", setup=mk_state(TIPS), guide=False, keys=["wait:28"])
 scene("tui-settings-looks.png", args=at("looks"), guide=False, keys=["wait:2", "Down"])
 scene("tui-settings-image-updates.png", args=at("image_updates"), guide=False, config="preview.image_updates = \"ask\"\n", keys=["wait:2"])
 scene("tui-settings-themes.png", args=at("tui_theme"), guide=False, keys=["wait:2", "Enter", "wait:1"])

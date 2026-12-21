@@ -342,8 +342,7 @@ active pane, made first when it is not there yet ([Scripts](../commands/scripts.
 
 ## Privacy and updates
 
-![Settings at Privacy and updates: Check for a new version, What can leave this machine, History from servers with None yet: opening a Subversion or CVS history asks first, the closed heading Disk use with its total, Where things are kept with a Show in panel link for each path, Open config.toml and the version](../screenshots/settings-privacy.png)
-<!-- screenshot: settings-privacy.png: retake: the field Model mirror, with its hint, between Check for a new version and What can leave this machine -->
+![Settings at Privacy and updates: Check for a new version, the field Model mirror with its hint, What can leave this machine, History from servers with None yet: opening a Subversion or CVS history asks first, the closed heading Disk use with its total, Where things are kept with a Show in panel link for each path, Open config.toml and the version](../screenshots/settings-privacy.png)
 
 | Part | Does | Key |
 |---|---|---|

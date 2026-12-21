@@ -9,11 +9,9 @@ its squares numbered, stepped through move by move: the pieces a capture takes g
 that reaches the far row becomes a king. You can also [play your own moves](#playing-a-move) on
 it. Both apps have it.
 
-![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8 and the moves with a comment, the move 3x12x19 highlighted](../screenshots/gui-draughts.png)
-<!-- screenshot: gui-draughts.png: the desktop app's draughts game as now, with the Play a move (m) button in the button row and the pieces of the side to move that can move marked -->
+![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, a white king as two discs stacked, the empty dark squares numbered, the last move's squares tinted, beside it the players, event, English draughts (checkers), 8×8, White to move and the moves with a comment, the move 17x10 highlighted, and the buttons Games, Previous game, Next game, Flip, Play a move (m) and Save as new PGN](../screenshots/gui-draughts.png)
 
-![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs and a white king as two discs stacked, square numbers on the empty dark squares, the move 12-16 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, and the key line below](../screenshots/tui-draughts.png)
-<!-- screenshot: tui-draughts.png: the terminal app's draughts game as now, with Play a move (m) among the buttons -->
+![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs and a white king as two discs stacked, square numbers on the empty dark squares, the move 18x9 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, the buttons [f] Flip, [m] Play a move and [s] Save as new PGN under them, and the key line below](../screenshots/tui-draughts.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
