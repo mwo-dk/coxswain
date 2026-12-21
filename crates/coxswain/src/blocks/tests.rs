@@ -366,12 +366,10 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(s.contains(arrow), "the arrow by its labels: {s}");
     // The table, the grid and the buttons can have the focus; fields cannot.
     assert_eq!(v.order, vec![102, 104, 105]);
-    // The focus starts on the table, past the row of buttons (#1572).
+    assert_eq!(v.focus, Some(102));
+    v.key(key(KeyCode::Tab), None);
     assert_eq!(v.focus, Some(104));
-    v.key(key(KeyCode::Tab), None);
-    assert_eq!(v.focus, Some(105));
-    v.key(key(KeyCode::Tab), None);
-    assert_eq!(v.focus, Some(102), "Tab goes round");
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
     v.key(Key::new(KeyCode::Tab, false, false, true), None);
     assert_eq!(v.focus, Some(105), "Shift+Tab goes round");
 }
@@ -1154,7 +1152,8 @@ fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
     assert!(s.contains("│4 warn"), "the file's own numbers:\n{s}");
     assert!(s.contains("│  level"), "the header past the numbers:\n{s}");
     // Enter on a line with parts to pick chooses the first, ← goes round to the fold's marker,
-    // Enter again picks it: the traces unfold. The lines have the focus from the start (#1572).
+    // Enter again picks it: the traces unfold.
+    v.key(key(KeyCode::Tab), None);
     v.key(key(KeyCode::Down), None);
     let s = screen(&mut v, 100, 20);
     assert!(s.contains(&t!("preview.key.span")), "the key line says what Enter does here:\n{s}");
@@ -1273,6 +1272,7 @@ fn a_slow_session_never_holds_the_keys() {
     let s = screen(&mut v, 100, 30);
     assert!(s.contains("Rocket Open") && s.contains("Tern 0"), "{s}");
     // Enter on the grid's first cell: the session does not answer.
+    v.key(key(KeyCode::Tab), None);
     v.key(key(KeyCode::Tab), None);
     assert_eq!(v.focus, Some(105));
     v.key(key(KeyCode::Enter), None);
@@ -2043,6 +2043,28 @@ fn the_cursor_stays_on_screen_in_wrapped_text() {
     let s = screen(&mut v, 18, 12);
     assert_eq!(v.states[&2].cursor, 8);
     assert!(s.contains("burn_8()"), "{s}");
+    // PgDn and End: the cursor's line on screen too.
+    v.key(key(KeyCode::PageDown), None);
+    let at = v.states[&2].cursor;
+    assert!(at > 8);
+    assert!(screen(&mut v, 18, 12).contains(&format!("burn_{at}()")));
+    v.key(key(KeyCode::End), None);
+    screen(&mut v, 18, 12);
+    assert!(screen(&mut v, 18, 12).contains("burn_99()"));
+}
+
+/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572).
+#[test]
+fn a_wrapped_line_taller_than_the_block_starts_at_the_top() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 8, 7);
+    for _ in 0..3 {
+        v.key(key(KeyCode::Down), None);
+        screen(&mut v, 8, 7);
+    }
+    let s = screen(&mut v, 8, 7);
+    assert_eq!(v.states[&2].cursor, 3);
+    assert_eq!(v.states[&2].top, 3, "{s}");
 }
 
 /// Wrapped text breaks at spaces, and a word only when it is wider than the row; wide letters
@@ -2060,4 +2082,12 @@ fn wrapping_breaks_at_words() {
     assert_eq!(rows("ab 中文", 5), ["ab 中", "文"]);
     assert_eq!(rows("中文 abc", 5), ["中文 ", "abc"]);
     assert_eq!(rows("", 5), [""]);
+    // A combining mark and a joined emoji stay whole; closing punctuation never starts a row.
+    assert_eq!(rows("e\u{301}e\u{301}e\u{301}", 2), ["e\u{301}e\u{301}", "e\u{301}"]);
+    assert_eq!(rows("中\u{301}文字", 3), ["中\u{301}", "文", "字"]);
+    assert_eq!(rows("ab👨\u{200d}👩\u{200d}👧", 6), ["ab", "👨\u{200d}👩\u{200d}👧"]);
+    assert_eq!(rows("中文字。", 6), ["中文", "字。"]);
+    assert_eq!(rows("中文」字", 6), ["中文」", "字"]);
+    // A word after nothing but spaces is cut where it is, not moved to a row of its own.
+    assert_eq!(rows("    abcdefgh", 5), ["    a", "bcdef", "gh"]);
 }

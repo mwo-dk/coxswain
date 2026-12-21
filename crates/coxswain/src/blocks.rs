@@ -2756,10 +2756,11 @@ fn takes_focus(b: &B, view: &View) -> bool {
     }
 }
 
-/// The block the focus starts on: the first that moves with the arrows, past rows of tabs, choices
-/// and buttons, whose keys work from anywhere (#1572); the first of all when there is no other.
+/// The block the focus starts on: the first past rows of tabs and choices, so ↓ and PgDn scroll
+/// at once (#1572); the first of all when there is no other. Those rows take ← and → only while
+/// they have the focus: **Shift+Tab** (or **Tab**, as the key line says) reaches them.
 fn first_focus<'a>(mut blocks: impl Iterator<Item = (u32, &'a B)> + Clone) -> Option<u32> {
-    let row = |b: &B| matches!(b, B::Tabs { .. } | B::Choice { .. } | B::Buttons { .. });
+    let row = |b: &B| matches!(b, B::Tabs { .. } | B::Choice { .. });
     blocks.clone().find(|(_, b)| !row(b)).or_else(|| blocks.next()).map(|(id, _)| id)
 }
 
@@ -2800,24 +2801,34 @@ fn skipped(chars: impl Iterator<Item = char>, left: usize) -> usize {
 
 /// A line's characters cut into rows of `w` columns, wide letters counted as two: at a space or
 /// after a wide letter, a word cut only when it is wider than the row (#1572). A space past the
-/// row's end stays on it, unseen, so a row never starts with the space that broke it.
+/// row's end stays on it, unseen, so a row never starts with the space that broke it. A mark that
+/// joins the letter before it (a combining mark, a zero-width joiner) and closing CJK punctuation
+/// stay with that letter; a word after nothing but spaces is cut there, not moved to a row of its own.
 fn by_columns(cells: &[(char, Style)], w: usize) -> Vec<&[(char, Style)]> {
     let width = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
     let space = |c: char| c == ' ' || c == '\t';
+    let closing = |c: char| matches!(c, '。' | '、' | '，' | '」' | '』' | '）');
     let mut out = vec![];
-    // `brk`: where a row may end, after the last space or wide letter.
-    let (mut start, mut col, mut brk, mut i) = (0, 0, 0, 0);
+    let joined = |i: usize| i > 0 && cells[i - 1].0 == '\u{200d}';
+    // `brk`: where a row may end, after the last space or wide letter; `cluster`: where the last
+    // letter began that no zero-width joiner ties to the one before it.
+    let (mut start, mut col, mut brk, mut cluster, mut i) = (0, 0, 0, 0, 0);
     while let Some(&(c, _)) = cells.get(i) {
         let cw = width(c);
-        if col + cw > w && i > start && !space(c) {
-            let at = if brk > start { brk } else { i };
+        if cw > 0 && !joined(i) {
+            cluster = i;
+        }
+        if cw > 0 && col + cw > w && i > start && !space(c) {
+            let indent = cells[start..brk.max(start)].iter().all(|&(c, _)| space(c));
+            let at = if brk > start && !indent { brk } else if cluster > start { cluster } else { i };
             out.push(&cells[start..at]);
             start = at;
             col = cells[at..i].iter().map(|&(c, _)| width(c)).sum();
             continue;
         }
         col += cw;
-        if space(c) || cw > 1 {
+        let next = cells.get(i + 1).map(|&(c, _)| c);
+        if space(c) || cw > 1 && next.is_some_and(|n| width(n) > 0 && !closing(n)) {
             brk = i + 1;
         }
         i += 1;
