@@ -97,104 +97,135 @@ fn caught<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, String>
 /// What `file` says of itself at its end.
 pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::ParquetMetaData, String> {
     use parquet::file::reader::FileReader;
+    use parquet::file::serialized_reader::ReadOptionsBuilder;
     caught(|| {
-        shallow(file)?;
-        Ok(parquet::file::reader::SerializedFileReader::new(file.try_clone()?)?.metadata().clone())
+        // The crate is given the schema read here, and so skips the footer's own.
+        let options = ReadOptionsBuilder::new().with_parquet_schema(schema(file)?).build();
+        Ok(parquet::file::reader::SerializedFileReader::new_with_options(file.try_clone()?, options)?.metadata().clone())
     })
 }
 
 /// How deeply a file's fields may nest. The crate builds a schema, and later its rows, by
 /// recursion, so groups nested some thousands deep end the program by overflowing the stack
 /// (#1550). Lists of maps of groups that writers make stay well below; the tests read this depth
-/// on a thread of 2 MB, the least that reads a preview.
+/// on a thread of 2 MB, and twice as deep still reads there in a debug build.
 pub const DEEPEST: usize = 100;
 
-/// Refuses `file` when its schema nests deeper than [`DEEPEST`], read from its footer before the
-/// crate reads it: without recursion, in bounded steps, believing no length. A footer that is no
-/// Parquet one is left for the crate to refuse.
-fn shallow(file: &File) -> Result<()> {
-    use std::io::{BufReader, Seek, SeekFrom};
+/// The schema in `file`'s footer, built by the crate once [`depth`] has found it no deeper than
+/// [`DEEPEST`]. Only the first schema is built: the crate is then told to skip every one.
+fn schema(file: &File) -> Result<parquet::schema::types::SchemaDescPtr> {
+    use std::io::{Seek, SeekFrom};
     let mut f = file.try_clone()?;
     let size = f.seek(SeekFrom::End(0))?;
-    if size < 8 {
-        return Ok(());
-    }
     let mut tail = [0; 8];
+    if size < 8 {
+        return Err(refused("no footer"));
+    }
     f.seek(SeekFrom::End(-8))?;
     f.read_exact(&mut tail)?;
     let len = u64::from(u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]));
     if tail[4..] != *b"PAR1" || len + 8 > size {
-        return Ok(());
+        return Err(refused("no Parquet footer"));
     }
+    // As long as the crate reads it whole, and no longer than the file.
+    let mut meta = vec![0; len as usize];
     f.seek(SeekFrom::Start(size - 8 - len))?;
-    match depth(&mut BufReader::new(f.take(len)), DEEPEST)? {
-        Some(_) => Ok(()),
-        None => Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string()))),
+    f.read_exact(&mut meta)?;
+    if depth(&meta, DEEPEST)?.is_none() {
+        return Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string())));
     }
+    parquet::file::metadata::ParquetMetaDataReader::decode_schema(&meta)
 }
 
-/// How deeply the schema of the Thrift compact FileMetaData in `r` nests (the root is 0), or
-/// `None` past `most`. Its list of elements is flat: each group says how many follow as its
-/// children, so a stack of the children left of each open group gives the depth.
-fn depth(r: &mut impl std::io::BufRead, most: usize) -> Result<Option<usize>> {
-    let mut t = Thrift(r);
-    let (mut id, mut deepest) = (0, 0);
-    // Every schema the footer holds, should it hold more than one: the crate may build each.
-    while let Some((ty, next)) = t.field(id)? {
-        id = next;
-        if id != 2 || ty != LIST {
-            t.skip(ty)?;
-            continue;
+/// How deeply the first schema of the Thrift compact FileMetaData `meta` nests (the root is 0),
+/// or `None` past `most`; without recursion, in steps bounded by `meta`'s length. Its list of
+/// elements is flat: each group says how many follow as its children, so a stack of the children
+/// left of each open group gives the depth.
+///
+/// The crate reads a field by the type its id declares, whatever type the field says it has, so
+/// that this reads it as the crate does only when the two agree: any field whose type is not the
+/// declared one, any field the crate would pass over, and any field given twice is refused.
+fn depth(meta: &[u8], most: usize) -> Result<Option<usize>> {
+    let mut t = Thrift(meta);
+    let mut last = 0;
+    loop {
+        match t.field(last)? {
+            Some((LIST | SET, 2)) => break,
+            Some((I32, 1)) => _ = t.int()?,
+            _ => return Err(refused("no schema where writers put it")),
         }
-        let (n, ty) = t.list()?;
-        if ty != STRUCT {
-            return Err(refused("schema elements are no structs"));
+        last = 1;
+    }
+    let b = t.byte()?;
+    let n = if b >> 4 == 15 { t.varint()? } else { u64::from(b >> 4) };
+    if n > i32::MAX as u64 || (n > 0 && b & 0x0f != STRUCT) {
+        return Err(refused("schema elements are no structs"));
+    }
+    let (mut open, mut deepest) = (Vec::<u64>::new(), 0);
+    for _ in 0..n {
+        // Every element takes a byte at least, so a list that says more ends at the footer's end.
+        if let Some(left) = open.last_mut() {
+            *left -= 1;
         }
-        let mut open = Vec::<u64>::new();
-        for _ in 0..n {
-            // Every element takes a byte at least, so a list that says more ends at the footer's end.
-            if let Some(left) = open.last_mut() {
-                *left -= 1;
+        deepest = deepest.max(open.len());
+        if deepest > most {
+            return Ok(None);
+        }
+        let mut children = 0;
+        t.strict(ELEMENT, &mut |id, v| {
+            if id == 5 {
+                // The crate reads an i32 so: the low 32 bits.
+                children = v as i32;
             }
-            deepest = deepest.max(open.len());
-            if deepest > most {
-                return Ok(None);
-            }
-            let (mut id, mut children) = (0, 0);
-            while let Some((ty, next)) = t.field(id)? {
-                id = next;
-                match (id, ty) {
-                    (5, I32) => children = t.int()?,
-                    _ => t.skip(ty)?,
-                }
-            }
-            if children > 0 {
-                open.push(children as u64);
-            }
-            while open.last() == Some(&0) {
-                open.pop();
-            }
+        })?;
+        if children > 0 {
+            open.push(children as u64);
+        }
+        while open.last() == Some(&0) {
+            open.pop();
         }
     }
     Ok(Some(deepest))
 }
 
+// Thrift compact types, and the structs of a schema element (`kind`s below 16 are types).
 const BOOL_TRUE: u8 = 1;
 const BOOL_FALSE: u8 = 2;
+const BYTE: u8 = 3;
 const I32: u8 = 5;
+const BINARY: u8 = 8;
 const LIST: u8 = 9;
 const SET: u8 = 10;
-const MAP: u8 = 11;
 const STRUCT: u8 = 12;
+const EMPTY: u8 = 16;
+const LOGICAL: u8 = 17;
+const UNIT: u8 = 18;
+const DECIMAL: u8 = 19;
+const TIME: u8 = 20;
+const INT: u8 = 21;
+const VARIANT: u8 = 22;
+const GEOMETRY: u8 = 23;
+const GEOGRAPHY: u8 = 24;
 
-/// The Thrift compact protocol, read a byte at a time.
-struct Thrift<'r, R>(&'r mut R);
+/// SchemaElement: type, type_length, repetition_type, name, num_children, converted_type, scale,
+/// precision, field_id, logical_type.
+const ELEMENT: &[(i16, u8)] = &[(1, I32), (2, I32), (3, I32), (4, BINARY), (5, I32), (6, I32), (7, I32), (8, I32), (9, I32), (10, LOGICAL)];
+/// The LogicalType union, as the crate knows it.
+const LOGICAL_TYPES: &[(i16, u8)] = &[(1, EMPTY), (2, EMPTY), (3, EMPTY), (4, EMPTY), (5, DECIMAL), (6, EMPTY), (7, TIME), (8, TIME), (10, INT), (11, EMPTY), (12, EMPTY), (13, EMPTY), (14, EMPTY), (15, EMPTY), (16, VARIANT), (17, GEOMETRY), (18, GEOGRAPHY), (19, EMPTY)];
 
-impl<R: std::io::BufRead> Thrift<'_, R> {
+/// The Thrift compact protocol, read from a footer.
+struct Thrift<'m>(&'m [u8]);
+
+impl Thrift<'_> {
     fn byte(&mut self) -> Result<u8> {
-        let mut b = [0];
-        self.0.read_exact(&mut b)?;
-        Ok(b[0])
+        let (&b, rest) = self.0.split_first().ok_or_else(|| refused("past the footer"))?;
+        self.0 = rest;
+        Ok(b)
+    }
+
+    fn pass(&mut self, n: u64) -> Result<()> {
+        self.0 = usize::try_from(n).ok().and_then(|n| self.0.get(n..)).ok_or_else(|| refused("past the footer"))?;
+        Ok(())
     }
 
     fn varint(&mut self) -> Result<u64> {
@@ -214,94 +245,87 @@ impl<R: std::io::BufRead> Thrift<'_, R> {
         Ok((v >> 1) as i64 ^ -((v & 1) as i64))
     }
 
-    /// The next field of a struct after field `last`: its type and id; `None` at its end.
-    fn field(&mut self, last: i64) -> Result<Option<(u8, i64)>> {
+    /// The next field of a struct after field `last`, as the crate reads it: its type and id;
+    /// `None` at its end.
+    fn field(&mut self, last: i16) -> Result<Option<(u8, i16)>> {
         let b = self.byte()?;
-        if b == 0 {
+        if b & 0x0f == 0 {
             return Ok(None);
         }
-        let id = if b >> 4 == 0 { self.int()? } else { last + i64::from(b >> 4) };
+        let id = match b >> 4 {
+            0 => self.int()? as i16,
+            delta => last.checked_add(i16::from(delta)).ok_or_else(|| refused("field id overflows"))?,
+        };
         Ok(Some((b & 0x0f, id)))
     }
 
-    /// A list's or set's length and the type of its elements.
-    fn list(&mut self) -> Result<(u64, u8)> {
-        let b = self.byte()?;
-        let n = if b >> 4 == 15 { self.varint()? } else { u64::from(b >> 4) };
-        Ok((n, b & 0x0f))
-    }
-
-    fn pass(&mut self, n: u64) -> Result<()> {
-        if std::io::copy(&mut self.0.take(n), &mut std::io::sink())? < n {
-            return Err(refused("past the footer"));
+    /// A struct of the fields `declared`, each given once with its declared type; `each` is told
+    /// the integers.
+    fn strict(&mut self, declared: &[(i16, u8)], each: &mut dyn FnMut(i16, i64)) -> Result<()> {
+        let (mut last, mut seen) = (0, 0_u32);
+        while let Some((ty, id)) = self.field(last)? {
+            let Some(&(_, kind)) = declared.iter().find(|d| d.0 == id) else {
+                return Err(refused("a field the crate passes over"));
+            };
+            let wire = match kind {
+                BOOL_TRUE => ty == BOOL_TRUE || ty == BOOL_FALSE,
+                ..EMPTY => ty == kind,
+                _ => ty == STRUCT,
+            };
+            if !wire || seen & 1 << id != 0 {
+                return Err(refused("a field of another type, or twice"));
+            }
+            seen |= 1 << id;
+            match kind {
+                I32 => each(id, self.int()?),
+                _ => self.value(kind)?,
+            }
+            last = id;
         }
         Ok(())
     }
 
-    /// Passes a value of type `ty`, a struct's field, whatever it holds, without recursion.
-    fn skip(&mut self, ty: u8) -> Result<()> {
-        enum Open {
-            Struct,
-            List(u8, u64),
-            Map(u8, u8, u64),
+    /// A union: one of `members`, then its end.
+    fn union(&mut self, members: &[(i16, u8)]) -> Result<()> {
+        let Some((ty, id)) = self.field(0)? else {
+            return Err(refused("an empty union"));
+        };
+        match members.iter().find(|m| m.0 == id) {
+            Some(&(_, kind)) if ty == STRUCT => self.value(kind)?,
+            _ => return Err(refused("a union member the crate passes over")),
         }
-        let mut open: Vec<Open> = vec![];
-        let (mut ty, mut held) = (ty, false);
-        loop {
-            match ty {
-                // A struct's boolean is in its type; a list's or a map's takes a byte.
-                BOOL_TRUE | BOOL_FALSE if !held => {}
-                BOOL_TRUE | BOOL_FALSE | 3 => self.pass(1)?,
-                4..=6 => _ = self.varint()?,
-                7 => self.pass(8)?,
-                8 => {
-                    let n = self.varint()?;
-                    self.pass(n)?
+        match self.field(id)? {
+            None => Ok(()),
+            Some(_) => Err(refused("a union of two")),
+        }
+    }
+
+    /// A value of `kind` other than an i32.
+    fn value(&mut self, kind: u8) -> Result<()> {
+        let ints = &mut |_, _| {};
+        match kind {
+            BOOL_TRUE => Ok(()),
+            BYTE => self.pass(1),
+            BINARY => {
+                let n = self.varint()?;
+                if n > i32::MAX as u64 {
+                    return Err(refused("a binary too long"));
                 }
-                LIST | SET => {
-                    let (n, ty) = self.list()?;
-                    open.push(Open::List(ty, n));
-                }
-                MAP => {
-                    let n = self.varint()?;
-                    if n > 0 {
-                        let b = self.byte()?;
-                        open.push(Open::Map(b >> 4, b & 0x0f, n.saturating_mul(2)));
-                    }
-                }
-                STRUCT => open.push(Open::Struct),
-                13 => self.pass(16)?,
-                _ => return Err(refused("unknown Thrift type")),
+                self.pass(n)
             }
-            // The footer's own structs nest a few deep; the crate passes no more than 64.
-            if open.len() > 64 {
-                return Err(refused("nested too deep"));
-            }
-            // The next value, closing what has ended.
-            loop {
-                match open.last_mut() {
-                    None => return Ok(()),
-                    Some(Open::Struct) => match self.field(0)? {
-                        Some((next, _)) => {
-                            (ty, held) = (next, false);
-                            break;
-                        }
-                        None => _ = open.pop(),
-                    },
-                    Some(Open::List(_, 0) | Open::Map(_, _, 0)) => _ = open.pop(),
-                    Some(Open::List(of, left)) => {
-                        *left -= 1;
-                        (ty, held) = (*of, true);
-                        break;
-                    }
-                    Some(Open::Map(key, value, left)) => {
-                        ty = if *left % 2 == 0 { *key } else { *value };
-                        *left -= 1;
-                        held = true;
-                        break;
-                    }
-                }
-            }
+            EMPTY => match self.byte()? {
+                0 => Ok(()),
+                _ => Err(refused("an empty struct with fields")),
+            },
+            LOGICAL => self.union(LOGICAL_TYPES),
+            UNIT => self.union(&[(1, EMPTY), (2, EMPTY), (3, EMPTY)]),
+            DECIMAL => self.strict(&[(1, I32), (2, I32)], ints),
+            TIME => self.strict(&[(1, BOOL_TRUE), (2, UNIT)], ints),
+            INT => self.strict(&[(1, BYTE), (2, BOOL_TRUE)], ints),
+            VARIANT => self.strict(&[(1, BYTE)], ints),
+            GEOMETRY => self.strict(&[(1, BINARY)], ints),
+            GEOGRAPHY => self.strict(&[(1, BINARY), (2, I32)], ints),
+            _ => Err(refused("an unknown kind")),
         }
     }
 }
@@ -958,10 +982,11 @@ mod tests {
         out
     }
 
-    /// A file of no rows whose footer holds a chain of `levels` groups over an int32, written by
-    /// hand: the crate's writer builds a schema by recursion too.
-    fn chain(levels: usize) -> Vec<u8> {
-        let mut meta = vec![0x15, 2, 0x19, 0xfc];
+    /// A list of schema elements: a chain of `levels` groups over an int32, written by hand (the
+    /// crate's writer builds a schema by recursion too). A group's num_children has the Thrift
+    /// type `children`.
+    fn elements(levels: usize, children: u8) -> Vec<u8> {
+        let mut meta = vec![0xfc];
         let mut n = levels as u64 + 1;
         while n >= 0x80 {
             meta.push(n as u8 | 0x80);
@@ -977,17 +1002,32 @@ mod tests {
             }
             meta.extend([if i == 0 { 0x48 } else { 0x18 }, 1, b'g']);
             if i < levels {
-                meta.extend([0x15, 2]);
+                meta.extend([0x10 | children, 2]);
             }
             meta.push(0);
         }
-        // num_rows 0, no row groups.
+        meta
+    }
+
+    /// A file of no rows whose footer has version 1, the `schemas` as field 2 each, no rows and
+    /// no row groups.
+    fn file_of(schemas: &[Vec<u8>]) -> Vec<u8> {
+        let mut meta = vec![0x15, 2];
+        for (i, schema) in schemas.iter().enumerate() {
+            // A second field 2 after field 2 gives its id in full (zigzag 2 = 4).
+            meta.extend(if i == 0 { &[0x19][..] } else { &[0x09, 4][..] });
+            meta.extend(schema);
+        }
         meta.extend([0x16, 0, 0x19, 0x0c, 0]);
         let mut file = b"PAR1".to_vec();
         file.extend(&meta);
         file.extend((meta.len() as u32).to_le_bytes());
         file.extend(b"PAR1");
         file
+    }
+
+    fn chain(levels: usize) -> Vec<u8> {
+        file_of(&[elements(levels, I32)])
     }
 
     /// The footer `file` says it has, or as much of it as there is.
@@ -1012,21 +1052,21 @@ mod tests {
     #[test]
     fn a_schema_nested_thousands_deep_is_refused_before_the_crate_reads_it() {
         let too_deep = crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string());
-        for levels in [DEEPEST + 1, 3_000, 100_000] {
+        for levels in [3_000, 100_000, DEEPEST + 1] {
             let file = chain(levels);
-            assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), None, "{levels}");
+            assert_eq!(depth(footer(&file), DEEPEST).unwrap(), None, "{levels}");
             assert_eq!(on_small_stack(move || opened("deep.parquet", &file)).unwrap_err(), too_deep, "{levels}");
         }
         // The hand-written footer is one the crate reads, when shallow.
         let file = chain(5);
-        assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), Some(5));
+        assert_eq!(depth(footer(&file), DEEPEST).unwrap(), Some(5));
         assert_eq!(opened("chain.parquet", &file).unwrap().file_metadata().schema_descr().column(0).path().parts().len(), 5);
     }
 
     #[test]
     fn a_schema_as_deep_as_allowed_is_read_with_its_rows() {
         let file = nested(DEEPEST);
-        assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), Some(DEEPEST));
+        assert_eq!(depth(footer(&file), DEEPEST).unwrap(), Some(DEEPEST));
         let cells = on_small_stack(move || {
             let p = temp("deepest.parquet");
             std::fs::write(&p, &file).unwrap();
@@ -1042,11 +1082,11 @@ mod tests {
 
     #[test]
     fn ordinary_nested_schemas_are_measured_as_the_crate_reads_them() {
-        let schema = "message m { required int64 id; optional group names (LIST) { repeated group list { optional binary element (UTF8); } } optional group ages (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } optional group l (LIST) { repeated group list { optional group element { optional binary s (UTF8); optional int32 n; } } } }";
+        let schema = "message m { required int64 id; optional group names (LIST) { repeated group list { optional binary element (UTF8); } } optional group ages (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } optional group l (LIST) { repeated group list { optional group element { optional binary s (UTF8); optional int32 n; } } } required int64 t (TIMESTAMP(MILLIS,true)); required int32 d (DECIMAL(5,2)); required int32 b (INTEGER(8,true)); required int32 day (DATE); required int64 tm (TIME(NANOS,false)); required binary j (JSON); required fixed_len_byte_array(16) u (UUID); }";
         let schema = Arc::new(parquet::schema::parser::parse_message_type(schema).unwrap());
         let mut out = vec![];
         SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap().close().unwrap();
-        assert_eq!(depth(&mut footer(&out), DEEPEST).unwrap(), Some(4));
+        assert_eq!(depth(footer(&out), DEEPEST).unwrap(), Some(4));
         assert!(opened("ordinary.parquet", &out).is_ok());
     }
 
@@ -1068,7 +1108,7 @@ mod tests {
             let meta = footer(file);
             // Every cut of the footer, and bytes changed anywhere in it, the length too.
             for cut in 0..meta.len() {
-                _ = depth(&mut &meta[..cut], DEEPEST);
+                _ = depth(&meta[..cut], DEEPEST);
             }
             for _ in 0..2_000 {
                 let mut bad = file.clone();
@@ -1076,7 +1116,7 @@ mod tests {
                     let at = bad.len() - 1 - (random() as usize % (meta.len() + 8));
                     bad[at] = random() as u8;
                 }
-                _ = depth(&mut footer(&bad), DEEPEST);
+                _ = depth(footer(&bad), DEEPEST);
             }
             for _ in 0..50 {
                 let mut bad = file.clone();
@@ -1088,5 +1128,47 @@ mod tests {
         for tail in [&b""[..], b"PAR1", b"\xff\xff\xff\xffPAR1", b"\0\0\0\0PAR1", b"\x05\0\0\0PAR1"] {
             assert!(opened("tail.parquet", tail).is_err());
         }
+    }
+
+    /// The review's cases (#1550): where this and the crate could read a footer apart.
+    #[test]
+    fn a_footer_is_read_as_the_crate_reads_it_or_refused() {
+        let damaged = crate::t!("preview.parquet_damaged");
+        let too_deep = crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string());
+        // num_children as an i64 (the crate would read it as an i32): refused, deep or not.
+        for levels in [3, 3_000] {
+            let file = file_of(&[elements(levels, 6)]);
+            assert!(depth(footer(&file), DEEPEST).is_err());
+            assert_eq!(on_small_stack(move || opened("i64.parquet", &file)).unwrap_err(), damaged);
+        }
+        // The schema as a SET: read as a list, as the crate does.
+        let set = |levels| {
+            let mut file = chain(levels);
+            file[6] = 0x1a;
+            file
+        };
+        let file = set(3_000);
+        assert_eq!(on_small_stack(move || opened("set.parquet", &file)).unwrap_err(), too_deep);
+        let file = set(5);
+        assert_eq!(depth(footer(&file), DEEPEST).unwrap(), Some(5));
+        assert!(opened("set5.parquet", &file).is_ok());
+        // The schema as another type: refused.
+        let mut file = chain(5);
+        file[6] = 0x15;
+        assert_eq!(opened("i32.parquet", &file).unwrap_err(), damaged);
+        // A second schema, a hundred thousand deep: only the first is built.
+        let file = file_of(&[elements(5, I32), elements(100_000, I32)]);
+        let meta = on_small_stack(move || opened("twice.parquet", &file)).unwrap();
+        assert_eq!(meta.file_metadata().schema_descr().column(0).path().parts().len(), 5);
+        // A field the crate would pass over, or one given twice, in an element: refused.
+        let group = |file: &[u8]| 6 + file[6..].iter().position(|&b| b == 0x35).unwrap();
+        let mut file = chain(5);
+        let i = group(&file);
+        file[i] = 0xb5;
+        assert_eq!(opened("eleven.parquet", &file).unwrap_err(), damaged, "field 11");
+        let mut file = chain(5);
+        let i = group(&file) + 2;
+        file.splice(i..i, [0x05, 6, 0]);
+        assert_eq!(opened("again.parquet", &file).unwrap_err(), damaged, "field 3 twice");
     }
 }
