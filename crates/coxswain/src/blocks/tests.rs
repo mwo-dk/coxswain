@@ -2030,6 +2030,21 @@ fn the_focus_starts_below_a_row_of_tabs_and_the_tabs_still_switch() {
     assert_eq!(v.focus, Some(3));
 }
 
+/// In a narrow text that wraps, each line takes several rows: ↓ still keeps the cursor's line on
+/// screen (#1572).
+#[test]
+fn the_cursor_stays_on_screen_in_wrapped_text() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 18, 12);
+    for _ in 0..8 {
+        v.key(key(KeyCode::Down), None);
+        screen(&mut v, 18, 12);
+    }
+    let s = screen(&mut v, 18, 12);
+    assert_eq!(v.states[&2].cursor, 8);
+    assert!(s.contains("burn_8()"), "{s}");
+}
+
 /// Wrapped text breaks at spaces, and a word only when it is wider than the row; wide letters
 /// count as two columns and may end a row (#1572).
 #[test]

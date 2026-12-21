@@ -342,7 +342,7 @@ scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
 scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
-      keys=START + ["wait:1", "Down*28", "F3", "wait:2", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+      keys=START + ["wait:1", "Down*28", "F3", "wait:2", "BTab", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["Down*23", "F3", "wait:3"])
@@ -365,7 +365,7 @@ scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=
 scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["Down*12", "F3", "wait:3"])
 scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*28", "F3", "wait:3", "Tab", "Down", "Enter", "wait:1"])
+      keys=START + ["Down*28", "F3", "wait:3", "Down", "Enter", "wait:1"])
 # An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
 scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
       keys=START + ["Down", "F3", "wait:20"])
@@ -537,9 +537,9 @@ def mk_gguf():
 
 # ---- models in the preview's blocks (#1359): F3, the Layers tab, a branch opened
 scene("tui-neural-networks.png", args=["/home/demo/projects/vision/rocket-vision.onnx", "/home/demo"],
-      keys=["wait:1", "F3", "wait:2", "Right", "Tab", "Right", "wait:1"])
+      keys=["wait:1", "F3", "wait:2", "BTab", "Right", "Tab", "Right", "wait:1"])
 scene("tui-local-models-f3.png", args=["/home/demo/Downloads/llama-3.2-3b-q4.gguf", "/home/demo"], setup=mk_gguf(),
-      keys=["wait:1", "F3", "wait:2", "Right", "Tab", "Right", "Down", "Right", "wait:1"])
+      keys=["wait:1", "F3", "wait:2", "BTab", "Right", "Tab", "Right", "Down", "Right", "wait:1"])
 
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),

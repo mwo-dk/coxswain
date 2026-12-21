@@ -2240,6 +2240,17 @@ impl Viewer {
             let w = (at.width as usize).saturating_sub(gutter);
             buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
         }
+        // Focused, wrapped lines take more rows than one each: the top moves down until the
+        // cursor's line fits, so ↓ and PgDn keep the cursor on screen (#1572).
+        let cols = (area.width as usize).saturating_sub(gutter);
+        if wrap && focused && cols > 0 && s.cursor > s.top {
+            let mut rows: std::collections::VecDeque<usize> = (s.top..=s.cursor).map(|r| s.lines.get(r).map_or(1, |l| by_columns(&pen.cells(l), cols).len().max(1))).collect();
+            let mut total: usize = rows.iter().sum();
+            while total > h as usize && rows.len() > 1 {
+                total -= rows.pop_front().unwrap_or(0);
+                s.top += 1;
+            }
+        }
         let syntax = (!lang.is_empty()).then(|| crate::viewer::syntaxes().find_syntax_by_token(lang)).flatten();
         // shortcut: highlighting starts afresh at the window's first line, so a comment opened
         // above it is not known; the text block's own renderer (part J) keeps points.
