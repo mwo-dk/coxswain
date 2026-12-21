@@ -2,52 +2,24 @@
 
 *The one at the helm, who steers the boat and keeps the crew in time.*
 
-Coxswain is a two-panel file manager in the Norton Commander tradition, built for developers.
-It comes as a terminal app (`coxswain`, Rust and Ratatui) and a desktop app (`coxswain-gui`,
-Tauri and Svelte 5), both on one shared Rust core and one config file. It finds any file by
-its name, its text or what it is about, previews over 60 kinds of file, opens archives like
-folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everything on your machine.
+Coxswain is a two-panel file manager in the Norton Commander tradition, as a terminal app and a desktop app, that finds any file by its name, its words or what it is about, and keeps everything on your machine.
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/find.png"><img src="docs/screenshots/find.gif" alt="The desktop app: Ctrl+F opens Find and engine is typed; the groups fill in as it is typed, Names with engine.rs, In files with main.rs, sequence.puml and the lines that say engine; under the kinds a dim line says Every kind, five hits each · Tab: Names; Esc closes Find"></picture>
 *Find: type a word and names, the text inside files and what files are about come in, grouped, as you type.*
 
-## Why Coxswain
-
-- **One core, two apps:** a terminal app and a desktop app with the same keys, the same settings and one search store.
-- **Finds by name, by the words inside files and by what they are about,** offline, with a small model on your machine or your own Ollama or LM Studio.
-- **Ask your files** a question in your own words, and get an answer with numbered sources, from a model on your machine.
-- **Archives, git history, branches and ZFS snapshots open like folders:** go in, look, copy out.
-- **Runs where you work:** FreeBSD first, then NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), macOS and Windows; 55 languages.
-- **Icons that always show:** the desktop app carries its own symbol font, so file icons need no Nerd Font; the terminal app asks once whether you see them.
-- **Nothing leaves your machine** unless you ask, and online-only cloud files are never downloaded behind your back.
-- **Behind a firewall:** the built-in models download from a Hugging Face mirror when huggingface.co is blocked, and every file is checked against its SHA-256.
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/ask.png"><img src="docs/screenshots/ask.gif" alt="The desktop app: Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], with the sources budget.txt and budget-da.txt numbered under it"></picture>
+*Ask: **Ctrl+Enter** in the desktop app's Find answers from your files, with numbered sources. Here `qwen3:8b` on Ollama on the same machine; the wait for the first word is cut short.*
 
 ## Highlights
 
-- **On FreeBSD and illumos: browse ZFS snapshots like folders.** **Alt+Z** lists a folder's snapshots, Enter shows it as it was, Diff compares a file with now and F5 copies it back, with no root; the dataset, its compression and space sit in the footer. Properties names a file's package and lists its files, shows and sets chflags, and the sidebar has your boot environments and jails. OpenZFS on Linux and macOS too, and on TrueNAS over SSH. [ZFS snapshots](docs/files/zfs-snapshots.md) · [FreeBSD](docs/systems/freebsd.md#zfs-packages-flags-boot-environments-and-jails)
-- **FreeBSD, the other BSDs, illumos, Linux, macOS and Windows:** the terminal app on FreeBSD, NetBSD, OpenBSD, illumos, Linux, macOS and Windows, the desktop app on all but illumos (experimental on the BSDs), each BSD and illumos with an install line, its own package tool for what is missing, its own service for the search helper (rc.d, rcctl, SMF) and a manual page; TrueNAS over SSH. [FreeBSD](docs/systems/freebsd.md) · [NetBSD](docs/systems/netbsd.md) · [OpenBSD](docs/systems/openbsd.md) · [illumos](docs/systems/illumos.md) · [TrueNAS](docs/systems/truenas.md)
-- **Norton Commander at heart:** two panels, the F-key bar, a command line and NC's keys. [Panels and keys](docs/panels/README.md)
-- **See where the space goes:** **Alt+U** on a folder or a drive shows every file as a rectangle by its size, inside its folder and coloured by its kind, with the bytes by type and the largest files beside it; zoom in, and delete what you do not need from there. Both apps. [Space](docs/panels/space.md)
-- **One Find for names, words, meaning and answers:** Ctrl+F and type; the hits come in groups (*Names*, *In files*, *About this*, *History*) ranked by words and meaning together, Ctrl+Enter asks, one key limits it to this folder, inside your zip, 7z and tar archives too; you choose what is read and what is left out (`*.log`, a folder). [Search](docs/search/README.md) · [Inside archives](docs/search/archives.md) · [Choosing the folders](docs/search/folders.md)
-- **Gentle with your cloud:** OneDrive, Dropbox, Google Drive, Proton Drive and iCloud files that are only online are found by name, marked with a cloud, and never downloaded unless you open one. Each cloud account is one entry in the sidebar and under **Alt+F1**, found on your machine, with no logins. [Cloud files](docs/search/cloud-files.md) · [Clouds](docs/organise/clouds.md)
-- **Ask your files:** a question in your own words, answered from the closest passages with numbered sources, by your own chat model or one built in that needs no server (on a Mac it uses the GPU); when a graphics card could run it much faster, a tip says so, with the install line to copy, until you silence it. [Ask](docs/search/ask.md) · [Without a server](docs/search/ask-builtin.md) · [Set it up](docs/search/setup.md)
-- **Search by meaning, in any language:** a small model on your machine (on Apple Silicon it uses the GPU), or your own Ollama, Lemonade or OpenAI-style server. [Search by meaning](docs/search/meaning.md) · [Set it up](docs/search/setup.md)
-- **See before you open:** code in about 200 languages (COBOL, Fortran and Pascal too), Markdown, PDF, Word, PowerPoint, spreadsheets, SQLite and Parquet (in the terminal app F3 too, in its built-in viewer), HTML, fonts, video and more. [The preview pane](docs/previews/README.md) · [Data](docs/previews/data.md)
-- **Builds what needs building:** LaTeX, Office, PlantUML and Graphviz previews, PDFs of AsciiDoc and draw.io exports, videos and photos the player cannot show, MP4, MP3, smaller or location-free copies of your videos, songs and photos, maps of your geodata and pictures and STL files of your OpenSCAD models, and KiCad schematics, boards and Gerbers, with your tools or a sealed container. [LaTeX](docs/previews/latex.md) · [Tools](docs/previews/tools.md) · [Convert video or audio](docs/files/convert-media.md) · [Convert or edit pictures](docs/files/edit-pictures.md) · [Geodata](docs/previews/geodata.md) · [OpenSCAD](docs/previews/openscad.md) · [KiCad](docs/previews/kicad.md) · [AsciiDoc](docs/files/asciidoc-pdf.md) · [draw.io](docs/files/drawio-export.md)
-- **Reads cryptography bills of materials:** a CycloneDX CBOM as a rated tree or sunburst, compared with last month's scan, in both apps. [CBOMs](docs/previews/bom.md)
-- **Reads build provenance:** SLSA and in-toto files as inputs → build → outputs, with who signed them, whether the files here are the ones built, and whether the commit is in your checkout, in both apps. [Build provenance](docs/previews/provenance.md)
-- **Reads chess games:** a PGN file (packed too), a SCID database or a ChessBase database (`.cbh`, or a `.cbv` archive) as a table of games to filter by player, opening, result, year and rating, fast with millions of games; each game on a board in the theme's colours with its moves in figurines, variations and comments; EPD and FEN positions; a Polyglot opening book's moves for each position; Find finds games by player or opening. Go games in SGF too, on a board with their captures and variations, draughts in PDN, international and checkers, on a numbered board, xiangqi (Chinese chess) in PGN and the xiangqi websites' DhtmlXQ on a board with the river and palaces, shogi in KIF and CSA with the pieces in hand, and bridge deals in PBN, four hands round the table, trick by trick. Play your own moves on the chess, shogi (drops and promotions), xiangqi and draughts boards by the rules, saved only as a new file. In both apps. [Chess games](docs/previews/chess.md) · [Go games](docs/previews/go.md) · [Draughts games](docs/previews/draughts.md) · [Xiangqi games](docs/previews/xiangqi.md) · [Shogi games](docs/previews/shogi.md) · [Bridge deals](docs/previews/bridge.md)
-- **Shows neural network models:** ONNX, TensorFlow Lite, Core ML and Keras files with their inputs and outputs, shapes, nodes and parameters in both apps; the desktop app draws the graph with Netron, offline and sandboxed. Nothing in the model runs. [Neural network models](docs/previews/neural-networks.md)
-- **Archives are folders:** zip, 7z and tar (gz, bz2, xz, zst): go in, preview, copy, move, rename, pack, with passwords to open them and to lock new zips and 7z (AES-256). [Archives](docs/files/archives.md)
-- **Git in every panel:** branch, ahead and behind, counts, a glyph per file, and who last committed it and when; the git config as git uses it, secrets hidden. [Git](docs/panels/git.md), [Git config](docs/panels/git-config.md)
-- **History as folders:** **Ctrl+G** on a file or folder lists its commits; Enter on one browses the files as they were, F5 copies an old version out, and Find finds commit messages. [Git history](docs/panels/git-history.md) · [History in search](docs/search/history.md)
-- **Branches and worktrees too:** **Alt+B** lists the branches, Enter browses one's files, **Alt+S** switches to it (git refuses to lose your changes); **Alt+W** lists the worktrees. **Alt+F** fetches and **Alt+D** pulls when that is a fast-forward, nothing merged or rebased. The git line names a worktree, a detached HEAD and a merge or rebase under way. [Git branches](docs/panels/git-branches.md) · [Fetch and pull](docs/panels/fetch-and-pull.md)
-- **Jujutsu and Mercurial too:** in a jj repository the line names the change and its bookmark, and **Ctrl+G** and **Alt+B** show jj's history and bookmarks, read-only apart from a fetch; in a Mercurial one the same through hg, with **Alt+S** to switch; Subversion and CVS working copies show their status, read from their own records, and **Alt+D** updates them. [Jujutsu](docs/panels/jujutsu.md) · [Mercurial](docs/panels/mercurial.md) · [Subversion](docs/panels/subversion.md) · [CVS](docs/panels/cvs.md)
-- **Tips about what you have not used yet:** once a day at most, when you are idle, one line on the status line about a feature, with its key; it takes no key and opens nothing. Silence one or all in Settings. [Feature tips](docs/panels/tips.md)
-- **Folder sizes without asking,** instant in your home folder. [Folder sizes](docs/panels/folder-sizes.md)
-- **Finds duplicates** by content across folders and disks, and marks the extra copies by rule. [Duplicates](docs/files/duplicates.md)
-- **Thirty-three themes with the looks of their era, from the Amiga and the home computers to Windows and Mac,** and 55 languages, listed by region: Hebrew and Persian right to left, Greek capitals without accents, Chinese, Japanese and Korean lined up in the terminal. In the desktop app the age chips take each theme's colours, or none. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md)
-- **Nothing leaves your machine** unless you ask for it. [Privacy](docs/reference/privacy.md)
+| | | |
+|---|---|---|
+| **ZFS snapshots as folders.** **Alt+Z** lists a folder's snapshots; Enter shows it as it was, F5 copies a file back. FreeBSD and illumos, OpenZFS on Linux and macOS. [ZFS snapshots](docs/files/zfs-snapshots.md) | **Find files.** One field, **Ctrl+F**, for names, the words inside files, what files are about and git history, inside archives too. [Search](docs/search/README.md) | **Ask your files.** A question in your own words, answered with numbered sources by a model on your machine or your own server. [Ask](docs/search/ask.md) |
+| **Previews.** Code, Markdown, PDF, Office, spreadsheets, databases, pictures, video, fonts, diagrams, neural network models, SBOMs and more, in both apps; tables, trees, archives and boards open in parts you work in, every row read as you reach it. [The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) | **Archives are folders.** zip, 7z and tar: go in, preview, copy out, pack, with passwords. [Archives](docs/files/archives.md) | **Git in every panel.** Status per file, history (**Ctrl+G**) and branches (**Alt+B**) as folders; Jujutsu, Mercurial, Subversion and CVS too. [Git](docs/panels/git.md) |
+| **Compare and sync folders.** **Ctrl+F2** marks what differs; make one side like the other after a plan. [Compare folders](docs/files/compare-folders.md) | **Where the space goes.** **Alt+U** draws a folder or a drive as a treemap; duplicates found by content. [Space](docs/panels/space.md) · [Duplicates](docs/files/duplicates.md) | **Chess and other games.** PGN, SCID and ChessBase databases as tables, each game on a board; go, draughts, xiangqi, shogi and bridge. [Chess games](docs/previews/chess.md) |
+| **Systems.** FreeBSD, NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), ChromeOS, macOS and Windows; the desktop app on all but illumos and Android. [Systems](docs/systems/README.md) | **Themes and languages.** Thirty-three themes from the Amiga to Windows and Mac, and 55 languages; in the desktop app the age chips take the theme's colours. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md) | **Privacy.** Nothing leaves your machine unless you ask, apart from an update check you can turn off, and files that are only in the cloud are never downloaded behind your back. [Privacy](docs/reference/privacy.md) |
+
+Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). The grid leaves out much that is there too: FreeBSD's file flags (chflags), boot environments and jails, clouds in the sidebar, conversions, bills of materials and provenance, folder sizes, and git's switch, worktrees, fetch and pull; the [docs index](docs/README.md) lists them all. New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
 
 | | |
 |---|---|
@@ -60,54 +32,123 @@ folders, shows git (and Jujutsu and Mercurial) in every panel, and keeps everyth
 | ![Space in the desktop app: the demo home as a treemap, videos, the virtual machine, music and photos as coloured rectangles inside their folders, the bytes by type beside it](docs/screenshots/space.png) | ![Space in the terminal app: the same treemap in flat coloured cells with darker edges, folder names on their title rows, the bytes by type on the right](docs/screenshots/tui-space.png) |
 | [Space: where the space goes](docs/panels/space.md) | [Space in the terminal app](docs/panels/space.md#in-the-terminal-app) |
 
-## Smart search: names, words, meaning and answers
+## Guides
 
-One field finds every file by **name** in a blink, by the **words** inside it, by what it is
-**about** in any language, and **Ask** answers a question from your files with numbered sources:
-type, and the hits come in groups, the ones that fit your query first; **Ctrl+Enter** asks.
-It all runs on your own machine, or on your own server (Ollama, Lemonade, LM Studio, llama.cpp
-…); nothing leaves it unless you choose a server elsewhere. Three steps:
+### Find anything on disk
+
+Press **Ctrl+F** and type. Names come at once from an index of the whole machine; the words
+inside your files and what they are about come as the search helper reads them in the
+background. **Tab** steps through the kinds (*Names*, *In files*, *About*, *Ask*), **Ctrl+F**
+inside Find switches between everywhere and this folder, and words such as `ext:pdf` narrow the names.
+Files inside zip, 7z and tar archives and the commits of your repositories are found too;
+cloud files that are only online are found by name and never downloaded.
+[Find](docs/search/find-file.md) · [Name syntax](docs/search/name-syntax.md) ·
+[Choosing the folders](docs/search/folders.md) · [Cloud files](docs/search/cloud-files.md)
+
+### Ask your files
+
+Search by meaning and Ask need a model. Three steps:
 
 1. **Settings → Finding files → Set up…** (terminal app: `coxswain --setup-search`). The guide
-   finds the model servers on your machine and says what suits it.
-2. **Use the graphics card or NPU** if you have one: the guide checks that the server does.
+   finds the model servers on your machine (Ollama, Lemonade, LM Studio, llama.cpp) and says
+   what suits it; with none, the built-in models need no server.
+2. **Use the graphics card or NPU** if you have one: the guide checks that the server does, and
+   a tip names the server to install when one would be much faster.
 3. **Let it read in the background:** *Start with my session* keeps the index current between
-   launches (a systemd user service, a launchd agent, a Run entry or an XDG autostart entry on
-   FreeBSD; no administrator rights).
+   launches, with no administrator rights.
 
-The whole walk-through: [Smart search in a few minutes](docs/search/setup.md).
+Then type a question in Find and press **Ctrl+Enter** (terminal app: **Alt+Enter**). The answer names its sources with
+numbers; **Enter** on one goes to its file.
+[Smart search in a few minutes](docs/search/setup.md) · [Ask](docs/search/ask.md) ·
+[Without a server](docs/search/ask-builtin.md) · [Ask about code](docs/search/ask-code.md)
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/ask.png"><img src="docs/screenshots/ask.gif" alt="The desktop app: Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], with the sources budget.txt and budget-da.txt numbered under it"></picture>
+### Compare folders
 
-*Ask with `qwen3:8b` on Ollama on the same machine. The wait for the first word is cut short.*
+Open the two folders in the two panels and press **Ctrl+F2**. Both panels mark each entry: only
+here, newer, older, different or the same, and the status line sums it up. Mark the differences
+and copy them with **F5**, or press **Ctrl+F2** again for *Make right like left* or *Make left
+like right*: a plan lists every step before anything changes, what is replaced goes to the bin,
+and **Ctrl+Z** brings it all back (not on a Mac or in the Flatpak, where the bin gives nothing back). Two files: **Shift+F2**.
+[Compare folders](docs/files/compare-folders.md) · [Compare files](docs/files/compare-files.md) ·
+[Duplicates](docs/files/duplicates.md)
+
+### Look into a file
+
+**Space** shows the preview pane in the desktop app; **F3** opens the preview full screen in the
+terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
+by a column and **/** filters. An archive or a container image is a tree of its entries, a document
+its text and pages. **Tab** moves between the parts of a preview, the arrows and **Enter** work in them, and
+**Shift+F10** lists its buttons. When a preview proposes a change, Compare shows it and nothing is
+written until you press **F2**.
+[The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) ·
+[Data files](docs/previews/data.md) · [Documents](docs/previews/documents.md) ·
+[Proposed changes](docs/previews/proposed-edits.md)
+
+### Chess and games
+
+**Enter** on a PGN file, a SCID or a ChessBase database opens its games as a table to filter by
+player, opening, result, year and rating; **Enter** on a game shows it on a board with its moves.
+Play your own moves from any position, let an installed engine such as Stockfish analyse the
+game, and build a position index for the opening tree. Find finds games by player or opening.
+Go, draughts, xiangqi, shogi and bridge files open on boards of their own, bridge files as deals; place stones
+on a Go board, and play shogi (drops and promotions too), xiangqi and draughts by their rules. **Tab** moves between the games, the board, the moves and the buttons.
+[Chess games](docs/previews/chess.md) · [Playing on and the engine](docs/previews/chess-play.md) ·
+[Position index and opening tree](docs/previews/chess-positions.md) · [Go](docs/previews/go.md) ·
+[Draughts](docs/previews/draughts.md) · [Xiangqi](docs/previews/xiangqi.md) ·
+[Shogi](docs/previews/shogi.md) · [Bridge](docs/previews/bridge.md)
+
+### Plugins
+
+A plugin teaches Coxswain a file format it does not know: it shows the file in both apps and
+gives Find and Ask its text. It is sealed by default: it sees only the file it was handed, never a folder
+or the network. Write one in Rust, Python, JavaScript or Go. Plugins are a preview, in no release yet: a build with `--features plugins` has
+them, and the [plugin pages](docs/plugins/README.md) say what is built and how to write one.
+[Plugins in the apps](docs/plugins/using.md) · [A first plugin in Rust](docs/plugins/first-plugin-rust.md) ·
+[The security model](docs/plugins/security.md)
+
+### Work offline or in a company network
+
+Coxswain sends nothing by itself except the update check, and that can be turned off
+(*Settings → Privacy and updates → Check for a new version*, or `check_updates = false`). The
+same page lists everything that can leave the machine with your settings as they are. Names and
+the words inside files need no network and no model. Model downloads (from `huggingface.co`, or a
+mirror you name under *Model mirror*) and
+container images happen only when you ask; Coxswain's own requests trust the system's
+certificate store, so a company proxy that inspects TLS works
+([Privacy](docs/reference/privacy.md#what-can-leave-it)). Without the internet, point search
+by meaning and Ask at a server on your network (Ollama, LM Studio or any OpenAI-style server),
+with its API key read from an environment variable.
+[Privacy](docs/reference/privacy.md) · [Update checks](docs/reference/updates.md) ·
+[Servers](docs/search/servers.md) · [Containers](docs/previews/containers.md)
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| **The icons are empty boxes** | The desktop app brings its own symbol font, so this is the terminal app: its status line asks once whether you see the icons. Set the terminal's font to a [Nerd Font](https://www.nerdfonts.com/), or choose *Plain characters (ASCII)* in *Settings → Looks → Icons and git glyphs* (`glyphs = "ascii"`). [The icons are empty boxes](docs/customise/glyphs-and-fonts.md#the-icons-are-empty-boxes) |
+| **A model will not download** | The built-in models come from `huggingface.co`, and the error names the server when the network or a proxy blocks it. Press the button again: the files already downloaded are kept. Where it stays blocked, name a Hugging Face mirror in *Settings → Privacy and updates → Model mirror* (`model_mirror` in `config.toml`, or the `HF_ENDPOINT` variable); every file is still checked against its SHA-256. Or use a model on a server you can reach. [Where models come from](docs/search/models.md#where-models-come-from) · [Servers](docs/search/servers.md) · [Built-in chat model](docs/search/ask-builtin.md#it-says-the-model-is-not-downloaded-why) |
+| **Whisper does not transcribe** | Check that *Transcribe speech with Whisper* is ticked in *Settings → Finding files*; its *Speech* line says why and when it tries again. It waits on battery; some formats need ffmpeg or the container image; on the BSDs, illumos and ARM it needs whisper.cpp installed. [Transcripts of speech](docs/search/transcripts.md#the-image-could-not-be-downloaded-what-now) |
+| **A preview shows nothing, or a button** | The tool that makes it is not installed (the preview shows the line that installs it), or its container image is not pulled yet. A web page that needs JavaScript or styles from the web looks empty on purpose. [Previews made by tools](docs/previews/tools.md#why-does-the-preview-show-a-button-instead-of-rendering) · [HTML pages](docs/previews/html.md#why-does-the-page-look-broken-or-empty) · [Limits](docs/previews/safety.md#limits) |
+| **Permission denied, or folders missing** | A copy that fails lists each file with the system's words under *Details*. On a Mac, macOS may ask once for your Desktop, Documents and Downloads; in Termux, run `termux-setup-storage`. [Copy](docs/files/copy.md#the-error-says-only-permission-denied-which-file) · [macOS](docs/systems/macos.md#the-folder-prompts) · [Termux](docs/systems/termux.md#i-see-only-termuxs-own-files-not-my-downloads) |
+
+More answers, by area: [Questions, collected](docs/faq.md).
 
 ## Install
 
-Quickest, per system (every option is in the table below):
-
-```mermaid
-flowchart LR
-  you([Your system]) --> fb[FreeBSD] --> fbs["install-freebsd.sh<br>both apps; port under review"]
-  you --> bsd[NetBSD, OpenBSD] --> unix["install-unix.sh<br>(ftp)"]
-  you --> ill[illumos] --> unixc["install-unix.sh<br>(curl)"]
-  you --> nas[TrueNAS] --> nasb["FreeBSD or Linux build<br>in your home, over SSH"]
-  you --> lin[Linux] --> linb["brew, or the static binary<br>.deb, .rpm, .AppImage<br>Flatpak, Nix"]
-  you --> and[Android] --> ter["Termux: cargo install,<br>pkg once packaged"]
-  you --> cros[ChromeOS] --> deb[".deb in Linux"]
-  you --> any[Any, with Rust] --> cargo["cargo install --locked coxswain"]
-  you --> mac[macOS] --> brew["brew, brew --cask, .dmg"]
-  you --> win[Windows] --> wg["winget, .msi, -setup.exe"]
-```
+Quickest, per system:
 
 ```sh
 fetch -qo - https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-freebsd.sh | sh   # FreeBSD
 ftp -o - https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-unix.sh | sh         # NetBSD, OpenBSD
 curl -fsSL https://raw.githubusercontent.com/mwo-dk/coxswain/master/install/install-unix.sh | sh       # illumos
-brew install mwo-dk/coxswain/coxswain                                                                 # Linux, macOS: terminal app
+brew install mwo-dk/coxswain/coxswain                                                                 # Linux: terminal app
 cargo install --locked coxswain                                                                       # anywhere with Rust, Termux too
+brew install mwo-dk/coxswain/coxswain                                                                 # macOS: terminal app
 brew install --cask mwo-dk/coxswain/coxswain-gui                                                      # macOS: desktop app
 winget install mwo-dk.Coxswain.Terminal                                                               # Windows: terminal app
 ```
+
+Every system and channel:
 
 | System | Terminal app | Desktop app |
 |---|---|---|
@@ -141,29 +182,20 @@ from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs
 
 1. **Start it** in a folder: `coxswain` (or `cox`) in a terminal, or `coxswain-gui`. Two folders
    open the two panels: `coxswain ~/src ~/Downloads`.
-2. **Move** with the arrows, **Enter** opens (a folder, an archive, games on their board), **Backspace** goes up,
-   **Tab** switches panels.
+2. **Move** with the arrows, **Enter** opens (a folder, an archive, games on their board),
+   **Backspace** goes up, **Tab** switches panels.
 3. **Mark** with **Insert**, then **F5** copies or **F6** moves to the other panel. **F8** moves
    to the trash, **F7** makes a folder, and **Ctrl+Z** undoes the last of them.
-4. **Find** anything with **Ctrl+F**; **Tab** steps through the kinds: *Names*, *In files*,
-   *About* (meaning) and *Ask*.
-   **Turn on smart search** (meaning and Ask): *Settings → Finding files → Set up…*, or
-   `coxswain --setup-search` ([the guide](docs/search/setup.md)).
-5. **Type** a command and press **Enter**: it runs in the panel's folder.
-6. **Settings**, sorted by task (Finding files, Previews, Modules, Games, Looks, Behaviour, Keys, Privacy and
-   updates): **Ctrl+,** or the gear button in the desktop app, **F12** (*Settings* at the right end
-   of the key bar), **Shift+F10** → *Settings* or **F9** → *Settings* in the terminal app. In the desktop app, **Space** shows the preview pane.
-7. Not sure what you can do with a file? **Shift+F10** (or the **Menu** key, or the **⋯** on the
-   row) lists what fits it, each with its key: pack, extract, rename, history
-   ([The action menu](docs/panels/action-menu.md)). Forgot a key? **F9** lists every command,
-   and **F1** shows your keys. These docs are built into both apps too, offline and in English:
-   **F1** → *Full guide (English)* ([The full guide](docs/panels/full-guide.md)).
+4. **Type** a command and press **Enter**: it runs in the panel's folder.
+5. **Find** anything with **Ctrl+F**. **Settings**: **F12** in both apps; in the desktop app also
+   **Ctrl+,** or the gear button at the right end of the command line row.
+6. **Not sure what you can do?** **Shift+F10** lists what fits the file under the cursor, with
+   its key; **F9** lists every command; **F1** shows your keys and every feature, and
+   **F1** → *Full guide (English)* is these docs, built in and offline
+   ([The full guide](docs/panels/full-guide.md)). Once a day at most, when you are idle, a [tip](docs/panels/tips.md) on the
+   status line names a feature you have not used yet; *No more tips* turns them off.
 
 More in [Panels and keys](docs/panels/README.md) and [Every default key](docs/panels/keys.md).
-
-## A model will not download
-
-If your network blocks huggingface.co, name a Hugging Face mirror in Settings → Privacy and updates → Model mirror (`model_mirror` in `config.toml`), or set the `HF_ENDPOINT` variable. Every file is still checked against its SHA-256 ([Where models come from](docs/search/models.md#where-models-come-from)).
 
 ## Documentation
 

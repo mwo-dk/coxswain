@@ -96,7 +96,9 @@ On a machine with search by meaning on the built-in model, Coxswain also asks
 never leaves the machine.
 
 Every request Coxswain itself sends (the update check, a download, a server) names the app as
-`User-Agent: coxswain/X.Y.Z` (its version), and no more about you or the machine.
+`User-Agent: coxswain/X.Y.Z` (its version), and no more about you or the machine. These requests
+trust the system's certificate store, as a browser does, so a company proxy that inspects TLS
+works once its certificate is installed there.
 
 Nothing else: no crash reports, no statistics of use, no fonts or libraries fetched at run time. Which
 actions you have run is noted for the hints and the feature tips, in `state.json`, and stays there
