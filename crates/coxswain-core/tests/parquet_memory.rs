@@ -1,6 +1,7 @@
 //! A Parquet file says itself how large its pages are and how much they hold (#1542). What a
 //! crafted file says must not take the memory: each read here is measured by the bytes it
-//! allocated at most at once, with this program's own allocator.
+//! allocated at most at once, with this program's own allocator, each allocation counted as
+//! glibc's allocator takes it: at least 32 bytes, with its header, rounded to 16.
 #![cfg(feature = "data")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -22,8 +23,18 @@ struct Counted;
 static NOW: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+/// What the allocator takes for `n` bytes.
+fn taken(n: usize) -> usize {
+    (n + 8).next_multiple_of(16).max(32)
+}
+
 fn grown(n: usize) {
+    let n = taken(n);
     PEAK.fetch_max(NOW.fetch_add(n, Relaxed) + n, Relaxed);
+}
+
+fn shrunk(n: usize) {
+    NOW.fetch_sub(taken(n), Relaxed);
 }
 
 // SAFETY: every call goes to the system's allocator as it came; only the sizes are counted.
@@ -37,12 +48,12 @@ unsafe impl GlobalAlloc for Counted {
         unsafe { System.alloc_zeroed(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        NOW.fetch_sub(l.size(), Relaxed);
+        shrunk(l.size());
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         grown(n);
-        NOW.fetch_sub(l.size(), Relaxed);
+        shrunk(l.size());
         unsafe { System.realloc(p, l, n) }
     }
 }
@@ -813,7 +824,7 @@ fn footers_within_bounds() {
     let budget = FOOTER_HOLDS as u64;
     let under = |each: u64, base: u64| ((budget - base) / each * 9 / 10) as usize;
     // Fields, each an int32 column: as many as the count allows.
-    check("fields", footer_of(under(600, 0), &[0x19, 0x0c], &[]), None);
+    check("fields", footer_of(under(1000, 0), &[0x19, 0x0c], &[]), None);
     // Row groups of no columns.
     let rows = under(240, 0);
     let mut groups = vec![0x19];
@@ -838,6 +849,31 @@ fn footers_within_bounds() {
     kv.extend(list(n, 12));
     kv.extend([0x18, 0, 0].repeat(n));
     check("keys", footer_of(0, &[0x19, 0x0c], &kv), None);
+    // Keys and values of one byte each: each a block of the allocator's, larger than what it holds.
+    for n in [7_000_000, under(160, 0)] {
+        let mut kv = vec![0x19];
+        kv.extend(list(n, 12));
+        kv.extend([0x18, 1, b'k', 0x18, 1, b'v', 0].repeat(n));
+        check(&format!("{n} keys of one byte"), footer_of(0, &[0x19, 0x0c], &kv), None);
+    }
+    // Many row groups of 16 text columns, each chunk with its path, min and max of one byte, an
+    // encoding's statistics and two histograms of one level.
+    let mut chunk = vec![0x26, 0, 0x1c, 0x15, 12, 0x19, 0x15, 0, 0x19, 0x18, 1, b'g', 0x15, 0, 0x16, 0, 0x16, 0, 0x16, 0, 0x26, 0];
+    chunk.extend([0x3c, 0x58, 1, b'z', 0x18, 1, b'a', 0]);
+    chunk.extend([0x19, 0x1c, 0x15, 0, 0x15, 0, 0x15, 2, 0]);
+    chunk.extend([0x3c, 0x29, 0x16, 2, 0x19, 0x16, 2, 0, 0, 0]);
+    let columns = 16;
+    let mut group = vec![0x19];
+    group.extend(list(columns, 12));
+    group.extend(chunk.repeat(columns));
+    group.extend([0x16, 0, 0x16, 0, 0]);
+    let texts = [0x15, 12, 0x25, 0, 0x18, 1, b'g', 0].repeat(columns);
+    for rows in [56_000, 30_000] {
+        let mut groups = vec![0x19];
+        groups.extend(list(rows, 12));
+        groups.extend(group.repeat(rows));
+        check(&format!("{rows} row groups of text columns"), footer_with(columns, &texts, columns, &groups, &[]), None);
+    }
     // A group with a long name over many columns: every column holds the name, twice.
     let long = vec![b'n'; 1 << 20];
     let mut elements = element(&long, Some(4000));
@@ -898,4 +934,15 @@ fn footers_within_bounds() {
     let mut groups = vec![0x19, 0x0c, 0x09, 8];
     groups.extend(list(FOOTER as usize - 64, 12));
     check("row groups twice", footer_of(0, &groups, &[]), Some(&damaged));
+    // Groups that say they have more children than they have: the crate makes room for them all,
+    // at each level, before it reads one.
+    let children = 1_400_000;
+    let mut elements = element(b"n", Some(children)).repeat(99);
+    elements.extend(element(b"g", None).repeat(children));
+    check("children claimed", footer_with(1, &elements, 99 + children, &[0x19, 0x0c], &[]), Some(&damaged));
+    // A row group of fewer columns than the schema: the crate makes room for the schema's first.
+    let mut groups = vec![0x19];
+    groups.extend(list(1, 12));
+    groups.extend([0x19, 0x0c, 0x16, 0, 0x16, 0, 0]);
+    check("a row group short of columns", footer_of(100_000, &groups, &[]), Some(&damaged));
 }

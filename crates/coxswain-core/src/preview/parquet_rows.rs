@@ -138,8 +138,9 @@ pub const DEEPEST: usize = 100;
 /// ask for all of it at once, which ends the program. Writers' footers take some kilobytes; 2,000
 /// columns in 300 row groups take some 50 to 100 MB, counted as about 400 MB.
 pub const FOOTER: u64 = 256 << 20;
-/// The most that reading a footer may hold at once, the footer itself included; the tests measure
-/// that the count is never below what it holds.
+/// The most that reading a footer may hold at once, the footer itself included, each allocation
+/// as the allocator takes it; the tests measure that the count is never below what it holds. With
+/// pyarrow's statistics for every column, about 2,600 columns in 300 row groups is the edge.
 pub const FOOTER_HOLDS: usize = 512 << 20;
 
 /// `file`'s footer, the Thrift compact FileMetaData before its last 8 bytes.
@@ -185,7 +186,7 @@ struct Shape {
 /// apart: a field whose type is not the declared one, a field the crate would pass over, fields
 /// not in increasing order, and a list cut short.
 fn shape(meta: &[u8], most: usize) -> Result<Shape> {
-    let mut t = Thrift { bytes: meta, held: 0 };
+    let mut t = Thrift { bytes: meta, held: 0, columns: 0 };
     let mut shape = Shape { deepest: 0, held: meta.len() as u64 };
     let mut last = 0;
     while let Some((ty, id)) = t.field(last)? {
@@ -198,7 +199,8 @@ fn shape(meta: &[u8], most: usize) -> Result<Shape> {
                 // Each group open: the children it has left, and its name's part of a path.
                 let mut open = Vec::<(u64, u64)>::new();
                 let mut path = 0;
-                for i in 0..t.list(STRUCT)? {
+                let count = t.list(STRUCT)?;
+                for i in 0..count {
                     if let Some((left, _)) = open.last_mut() {
                         *left -= 1;
                     }
@@ -216,21 +218,31 @@ fn shape(meta: &[u8], most: usize) -> Result<Shape> {
                     })?;
                     // The element as read, as a node of the tree with its name, and the name in
                     // the preview's list of fields.
-                    t.held += ELEMENT_HOLDS + 2 * name;
+                    t.held += ELEMENT_HOLDS + 2 * block(name);
                     // The root is in no path.
-                    let part = if i == 0 { 0 } else { PART_HOLDS + name };
+                    let part = if i == 0 { 0 } else { PART_HOLDS + block(name) };
                     if children > 0 {
+                        // The crate makes room for the children it is told of before it reads
+                        // them, at every level; there are never more than the elements left.
+                        if children as u64 >= count - i {
+                            return Err(refused("more children than elements"));
+                        }
+                        t.held += block(8 * children as u64);
                         open.push((children as u64, part));
                         path += part;
-                    } else if typed {
+                    } else if typed && i > 0 {
                         // A column: its path in the crate, and in the preview's list of types twice
                         // (the path joined, then with its type), and once more to spare.
                         t.held += COLUMN_HOLDS + 4 * (path + part);
+                        t.columns += 1;
                     }
                     while let Some(&(0, part)) = open.last() {
                         open.pop();
                         path -= part;
                     }
+                }
+                if !open.is_empty() {
+                    return Err(refused("a group short of its children"));
                 }
             }
             (3, I64) => _ = t.int()?,
@@ -279,6 +291,12 @@ enum Kind {
     List(&'static Kind, u64),
     /// A value the crate holds this much for, besides its texts.
     Held(u64, &'static Kind),
+    /// A value the crate reads past and does not keep.
+    Skipped(&'static Kind),
+    /// A column's statistics, whose min and max the crate keeps, once each.
+    Statistics,
+    /// A row group's column chunks, one for each column of the schema.
+    Columns,
 }
 
 impl Kind {
@@ -292,9 +310,9 @@ impl Kind {
             Kind::I64 => I64,
             Kind::Double => 7,
             Kind::Binary => BINARY,
-            Kind::Empty | Kind::Struct(_) | Kind::Union(_) => STRUCT,
-            Kind::List(..) => LIST,
-            Kind::Held(_, of) => of.wire(),
+            Kind::Empty | Kind::Struct(_) | Kind::Union(_) | Kind::Statistics => STRUCT,
+            Kind::List(..) | Kind::Columns => LIST,
+            Kind::Held(_, of) | Kind::Skipped(of) => of.wire(),
         }
     }
 }
@@ -332,32 +350,46 @@ const KEY_VALUE: Kind = Kind::Struct(&[(1, B), (2, B)]);
 const COLUMN_ORDER: Kind = Kind::Union(&[(1, E), (2, E), (3, E)]);
 /// RowGroup: columns, total_byte_size, num_rows, sorting_columns, file_offset,
 /// total_compressed_size, ordinal.
-const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::List(&COLUMN_CHUNK, 464)), (2, L), (3, L), (4, Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]), 8)), (5, L), (6, L), (7, Kind::I16)]);
+const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::Columns), (2, L), (3, L), (4, Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]), 8)), (5, L), (6, L), (7, Kind::I16)]);
 /// ColumnChunk: file_path, file_offset, meta_data, offset_index_offset and _length,
 /// column_index_offset and _length; no encryption, which this build of the crate does not read.
+/// What the crate holds for a column chunk besides its texts and lists.
+const COLUMN_CHUNK_HOLDS: u64 = 464;
 const COLUMN_CHUNK: Kind = Kind::Struct(&[(1, B), (2, L), (3, COLUMN_META), (4, L), (5, N), (6, L), (7, N)]);
 /// ColumnMetaData: type, encodings, path_in_schema, codec, num_values, the sizes unpacked and
 /// packed, key_value_metadata, the data, index and dictionary pages' offsets, statistics,
 /// encoding_stats, the bloom filter's offset and length, size_statistics, geospatial_statistics.
 const COLUMN_META: Kind = Kind::Struct(&[
     (1, N),
-    (2, Kind::List(&N, 4)),
-    (3, Kind::List(&B, 24)),
+    // Encodings, kept as a mask; the path, the schema's.
+    (2, Kind::Skipped(&Kind::List(&N, 0))),
+    (3, Kind::Skipped(&Kind::List(&B, 0))),
     (4, N),
     (5, L),
     (6, L),
     (7, L),
-    (8, Kind::List(&KEY_VALUE, 64)),
+    (8, Kind::Skipped(&Kind::List(&KEY_VALUE, 0))),
     (9, L),
     (10, L),
     (11, L),
-    (12, Kind::Struct(&[(1, B), (2, B), (3, L), (4, L), (5, B), (6, B), (7, Z), (8, Z), (9, L)])),
-    (13, Kind::List(&Kind::Struct(&[(1, N), (2, N), (3, N)]), 12)),
+    (12, Kind::Statistics),
+    // Page encoding statistics, kept as a mask.
+    (13, Kind::Skipped(&Kind::List(&Kind::Struct(&[(1, N), (2, N), (3, N)]), 0))),
     (14, L),
     (15, N),
-    (16, Kind::Struct(&[(1, L), (2, Kind::List(&L, 8)), (3, Kind::List(&L, 8))])),
-    (17, Kind::Held(256, &Kind::Struct(&[(1, Kind::Struct(&[(1, D), (2, D), (3, D), (4, D), (5, D), (6, D), (7, D), (8, D)])), (2, Kind::List(&N, 4))]))),
+    // Histograms, each a block of its own.
+    (16, Kind::Struct(&[(1, L), (2, Kind::Held(48, &Kind::List(&L, 8))), (3, Kind::Held(48, &Kind::List(&L, 8)))])),
+    (17, Kind::Held(256, &Kind::Struct(&[(1, Kind::Struct(&[(1, D), (2, D), (3, D), (4, D), (5, D), (6, D), (7, D), (8, D)])), (2, Kind::Held(48, &Kind::List(&N, 4)))]))),
 ]);
+/// Statistics: max, min, null and distinct counts, max_value, min_value, whether they are exact,
+/// the count of NaNs.
+const STATISTICS: &[(i16, Kind)] = &[(1, B), (2, B), (3, L), (4, L), (5, B), (6, B), (7, Z), (8, Z), (9, L)];
+
+/// What the allocator takes for `n` bytes asked for at once, as glibc gives it (a block of at least
+/// 32 bytes, its header, rounded to 16), and somewhat more; nothing for none.
+fn block(n: u64) -> u64 {
+    if n == 0 { 0 } else { n.max(32).next_multiple_of(16) + 16 }
+}
 
 /// What the crate holds for a schema element as read (192) and as a node of its tree (144); for a
 /// column besides (its descriptor and lists); for each part of a column's path besides its name.
@@ -371,6 +403,8 @@ const ROW_GROUP_HOLDS: u64 = 224;
 struct Thrift<'m> {
     bytes: &'m [u8],
     held: u64,
+    /// The schema's columns, as many as each row group must list.
+    columns: u64,
 }
 
 impl Thrift<'_> {
@@ -423,7 +457,6 @@ impl Thrift<'_> {
             return Err(refused("a binary too long"));
         }
         self.pass(n)?;
-        self.held += n;
         Ok(n)
     }
 
@@ -450,7 +483,11 @@ impl Thrift<'_> {
                 // A struct's boolean is in its type.
                 Kind::Bool => {}
                 Kind::I16 | Kind::I32 | Kind::I64 => each(id, self.int()?),
-                Kind::Binary => each(id, self.binary()? as i64),
+                Kind::Binary => {
+                    let n = self.binary()?;
+                    self.held += block(n);
+                    each(id, n as i64)
+                }
                 _ => self.value(kind)?,
             }
             last = id;
@@ -465,7 +502,11 @@ impl Thrift<'_> {
             Kind::Bool | Kind::Byte => self.pass(1),
             Kind::I16 | Kind::I32 | Kind::I64 => self.varint().map(drop),
             Kind::Double => self.pass(8),
-            Kind::Binary => self.binary().map(drop),
+            Kind::Binary => {
+                let n = self.binary()?;
+                self.held += block(n);
+                Ok(())
+            }
             Kind::Empty => match self.byte()? {
                 0 => Ok(()),
                 _ => Err(refused("an empty struct with fields")),
@@ -496,6 +537,36 @@ impl Thrift<'_> {
             Kind::Held(n, of) => {
                 self.held += n;
                 self.value(*of)
+            }
+            Kind::Skipped(of) => {
+                let held = self.held;
+                self.value(*of)?;
+                self.held = held;
+                Ok(())
+            }
+            Kind::Statistics => {
+                let held = self.held;
+                let mut len = [0; 7];
+                self.fields(STATISTICS, &mut |id, v| {
+                    if let Some(l) = len.get_mut(id as usize) {
+                        *l = v as u64;
+                    }
+                })?;
+                // The crate copies min_value, or min when there is none; max likewise.
+                self.held = held + block(len[1].max(len[5])) + block(len[2].max(len[6]));
+                Ok(())
+            }
+            Kind::Columns => {
+                // The crate makes room for the schema's columns in each row group before it reads
+                // its list, then refuses a list of another length.
+                if self.list(STRUCT)? != self.columns {
+                    return Err(refused("a row group of other columns than the schema's"));
+                }
+                for _ in 0..self.columns {
+                    self.held += COLUMN_CHUNK_HOLDS;
+                    self.value(COLUMN_CHUNK)?;
+                }
+                Ok(())
             }
         }
     }
