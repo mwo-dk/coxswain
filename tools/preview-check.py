@@ -79,11 +79,11 @@ def pdf(path, words=True):
     path.write_bytes(out)
 
 
-def docx(path):
+def docx(path, body='<w:p><w:r><w:t>Rocket report</w:t></w:r></w:p>'):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Rocket report</w:t></w:r></w:p></w:body></w:document>')
+        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>')
 
 
 def files(d):
@@ -120,6 +120,18 @@ def files(d):
                                f"<script>const DATA = {data}; function search(q) {{ location.hash = q; }}</script>"
                                f'<h1>Launch report</h1><input type=search placeholder="Search" oninput="search(this.value)">'
                                f'<img alt="chart" src="data:image/png;base64,{big_png}"><table>{rows}</table><p id=end>End of report</p>')
+    # Wide tables, 14 columns of long words (#1569): their columns keep their words whole.
+    cols = range(14)
+    (d / "zl.md").write_text("| " + " | ".join(f"Column{j}" for j in cols) + " |\n|" + "---|" * 14 + "\n"
+                             + "".join("| " + " | ".join(f"value-{i}-{j}-longish" for j in cols) + " |\n" for i in range(5)))
+    (d / "zm.adoc").write_text("= Wide\n\n|===\n" + " ".join(f"|Column{j}" for j in cols) + "\n\n"
+                               + "".join(" ".join(f"|value-{i}-{j}-longish" for j in cols) + "\n" for i in range(5)) + "|===\n")
+    cell = lambda t: f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+    docx(d / "zn.docx", "<w:tbl>" + "".join("<w:tr>" + "".join(cell(f"value-{i}-{j}-longish") for j in cols) + "</w:tr>" for i in range(5)) + "</w:tbl>")
+    frame = "<table><tr>" + "".join(f"<th>Column{j}</th>" for j in cols) + "</tr>" + "".join("<tr>" + "".join(f"<td>value-{i}-{j}-longish</td>" for j in cols) + "</tr>" for i in range(5)) + "</table>"
+    (d / "zo.ipynb").write_text(json.dumps({"cells": [{"cell_type": "code", "execution_count": 1, "metadata": {}, "source": ["df"],
+                                            "outputs": [{"output_type": "execute_result", "execution_count": 1, "metadata": {}, "data": {"text/html": [frame], "text/plain": ["df"]}}]}],
+                                            "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
     # A body one screen high whose inner box scrolls, held by rules for body's own children.
     (d / "jb.html").write_text("<!doctype html><title>Shell</title><style>html, body { height: 100%; margin: 0; overflow: hidden }"
                                " body > .app { display: flex; height: 100% } .side { width: 8em } .main { flex: 1; overflow: auto }</style>"
@@ -267,6 +279,31 @@ def files(d):
         "html_white": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("page", "[getComputedStyle(document.querySelector('.preview .docs')).backgroundColor === 'rgb(255, 255, 255)', getComputedStyle(document.querySelector('.preview .docs iframe')).colorScheme === 'light']")]}),
         "html_body_attrs": ("jd.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)', getComputedStyle(document.body).color === 'rgb(0, 255, 0)', getComputedStyle(document.querySelector('a')).color === 'rgb(255, 255, 0)']")]}),
         "html_imports": ("je.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
+        # Wide tables keep their columns and the page scrolls sideways (#1569).
+        "md_wide": ("zl.md", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every((n) => n === 1)]; })()")]}),
+        "adoc_wide": ("zm.adoc", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every((n) => n === 1)]; })()")]}),
+        "docx_wide": ("zn.docx", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every((n) => n === 1)]; })()")]}),
+        "ipynb_wide": ("zo.ipynb", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every((n) => n === 1)]; })()")]}),
+        # The app's keys from a rendered document with the focus (#1570): F1 opens Help, Esc gives
+        # the keys back to the panels and leaves the preview open; an arrow stays in the frame.
+        "md_keys": ("a.md", ".docs[data-shown]", "", 20, {"steps": [
+            ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', code: 'F1', bubbles: true })), [true]"),
+            ("page", "[!!document.querySelector('.dialog.help')]"),
+            ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.down ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })), window.esc ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [true]"),
+            ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
+        ]}),
+        "html_keys": ("j.html", ".docs[data-shown]", "", 20, {"steps": [
+            ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', code: 'F1', bubbles: true })), [true]"),
+            ("page", "[!!document.querySelector('.dialog.help')]"),
+            ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.down ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })), window.esc ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [true]"),
+            ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
+        ]}),
         "html_theme": ("jc.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)', getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
         "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.

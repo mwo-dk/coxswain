@@ -14,6 +14,11 @@ main {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+/* A table keeps its columns as wide as their words and the page scrolls sideways (←, →, Shift
+   with the wheel), never one letter a line (#1569). */
+main table {
+  overflow-wrap: normal;
+}
 .wait,
 .error {
   color: var(--hidden-fg, GrayText);
