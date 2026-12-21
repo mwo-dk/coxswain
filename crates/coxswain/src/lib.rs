@@ -7595,7 +7595,15 @@ mod tests {
         if let Some(Dialog::Preview(v)) = &mut app.dialog {
             v.press("stop");
         }
-        assert!(!has(&app, "stop") && !has(&app, "place"), "Stop stops the looking; the table stays");
+        // Its answer comes a turn later when the session is slow to reply (#1553): it is queued
+        // behind any call out, never dropped. Turned until it has come; a lost press lets the game be found, which fails below.
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(30));
+        while has(&app, "stop") {
+            assert!(Instant::now() < end, "Stop was never answered");
+            app.tick(&mut state);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!has(&app, "place"), "Stop stops the looking; the table stays");
         app.dialog = None;
         // Opened again and left to find it: the UI loop keeps turning meanwhile.
         app.chess(&p, Some(hit_state(snippet, None)));

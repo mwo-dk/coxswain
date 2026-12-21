@@ -25,8 +25,20 @@ pub struct Listing {
 /// changes, or why it cannot be installed.
 pub type Read = Result<Box<(Package, Asked)>, String>;
 
-pub fn load() -> Listing {
-    let cfg = registry::now();
+/// The choices of `path`, the config.toml Settings writes them to, read again (a change in the
+/// other app is seen); `registry::now`'s when it cannot be read or has a mistake. In the app that
+/// is the file `now` reads; in a test its own, never the process-wide choices another test's save
+/// just set (#1557).
+fn choices(path: Option<&std::path::Path>) -> coxswain_core::config::PluginsConfig {
+    // `now` also takes config.toml's choices into use, as before.
+    let used = registry::now();
+    let saved = path.and_then(|p| std::fs::read_to_string(p).ok()).map(|t| coxswain_core::config::Config::lenient(&t)).filter(|c| c.refused.is_empty());
+    saved.map_or(used, |c| c.plugins)
+}
+
+/// What Plugins lists, with the choices of `path` (`choices`).
+pub fn load(path: Option<&std::path::Path>) -> Listing {
+    let cfg = choices(path);
     let (plugins, errors) = registry::list(&cfg);
     Listing { plugins, errors, types: registry::file_types(&cfg) }
 }
@@ -224,7 +236,7 @@ impl App {
                 registry::set(&cfg.plugins);
                 self.cfg = cfg;
                 s.said = Some((t!("settings.saved", "path" => path.display()), false));
-                s.plugins = load();
+                s.plugins = load(s.path.as_deref());
                 // Find and Ask read a type with the plugin chosen for it now: the search
                 // helper starts again once Settings closes.
                 self.plugins_changed = true;
@@ -257,9 +269,10 @@ impl App {
                     // Read and compiled on a thread: a large plugin takes a moment.
                     let at = install::resolve(&text, &self.panel().dir);
                     let (tx, rx) = mpsc::channel();
+                    let config = s.path.clone();
                     std::thread::spawn(move || {
                         let read = Package::read(&at).and_then(|p| p.load().map(|_| p)).map(|p| {
-                            let asked = p.asked(&registry::now());
+                            let asked = p.asked(&choices(config.as_deref()));
                             Box::new((p, asked))
                         });
                         let _ = tx.send(read);
@@ -293,7 +306,7 @@ impl App {
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load();
+                    s.plugins = load(s.path.as_deref());
                 }
                 _ => s.mode = Mode::PluginShown(p),
             },
@@ -316,7 +329,7 @@ impl App {
                         }
                         Err(e) => (e, true),
                     });
-                    s.plugins = load();
+                    s.plugins = load(s.path.as_deref());
                 }
                 _ => s.mode = Mode::PluginRemove(id),
             },
