@@ -2235,7 +2235,7 @@ impl Viewer {
         let widest = s.widest;
         let gutter = Some(widest.max(1).to_string().len() + 1).filter(|&g| numbers && g * 2 <= area.width as usize).unwrap_or(0);
         if let Some((h, at)) = head {
-            let shown: String = h.chars().skip(if wrap { 0 } else { s.left }).collect();
+            let shown: String = h.chars().skip(if wrap { 0 } else { skipped(h.chars(), s.left) }).collect();
             let w = (at.width as usize).saturating_sub(gutter);
             buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
         }
@@ -2319,7 +2319,8 @@ impl Viewer {
                 }
             }
             if !wrap {
-                cells = cells.into_iter().skip(s.left).collect();
+                let k = skipped(cells.iter().map(|c| c.0), s.left);
+                cells.drain(..k);
             }
             let mut chunks: Vec<&[(char, Style)]> = if wrap && w > 0 { by_columns(&cells, w) } else { vec![&cells[..]] };
             if row == top {
@@ -2759,6 +2760,26 @@ fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
 }
 
 /// A line's characters cut into rows of `w` columns, wide letters counted as two.
+/// How many of `chars` a line scrolled `left` columns sideways leaves out: those before the
+/// column, a wide character over it, and the marks that go with them. Columns, not characters, so
+/// wide characters and combining marks scroll as the clamp and the cut count them (#1571).
+fn skipped(chars: impl Iterator<Item = char>, left: usize) -> usize {
+    if left == 0 {
+        return 0;
+    }
+    let mut col = 0;
+    let mut n = 0;
+    for c in chars {
+        let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if col >= left && cw > 0 {
+            return n;
+        }
+        col += cw;
+        n += 1;
+    }
+    n
+}
+
 fn by_columns(cells: &[(char, Style)], w: usize) -> Vec<&[(char, Style)]> {
     let mut out = vec![];
     let (mut start, mut col) = (0, 0);

@@ -5728,6 +5728,7 @@
  "preview.key.wrap": "גלישת שורות ארוכות מופעלת או כבויה",
  "preview.key.sideways": "גלילת שורות ארוכות הצידה",
  "preview.wrap_too_long": "רק טקסטים של עד {count} שורות נגלשים; ← → גוללים שורות ארוכות הצידה",
+ "preview.wrap_columns": "שורות בעמודות אינן נגלשות; ← → גוללים אותן הצידה",
  "preview.key.pager": "הצגת הקובץ ב־pager שלך",
  "preview.key.edit": "עריכת הקובץ",
  "preview.no_file_here": "לתצוגה המקדימה הזו אין קובץ משלה לדפדוף או לעריכה",

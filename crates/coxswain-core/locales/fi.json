@@ -5637,6 +5637,7 @@
  "preview.key.wrap": "Pitkien rivien rivitys päälle tai pois",
  "preview.key.sideways": "Vieritä pitkiä rivejä sivuttain",
  "preview.wrap_too_long": "Vain enintään {count} rivin tekstit rivitetään; ← → vierittävät pitkiä rivejä sivuttain",
+ "preview.wrap_columns": "Sarakkeisiin jaettuja rivejä ei rivitetä; ← → vierittävät niitä sivuttain",
  "preview.key.pager": "Näytä tiedosto sivuttimessasi",
  "preview.key.edit": "Muokkaa tiedostoa",
  "preview.no_file_here": "Tällä esikatselulla ei ole omaa tiedostoa selattavaksi tai muokattavaksi",

@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -65,6 +65,9 @@
     if (!r) return;
     for (const [tg, m] of r.marks ?? []) s.marks.set(tkey(tg), m);
     items(r).forEach((x, i) => s.items.set(from + i, x));
+    // A text's longest line so far, in characters: the lines keep that width, so a place
+    // scrolled sideways holds as shorter lines come into view (#1571).
+    if (b.type === "text") for (const l of items(r)) s.longest = Math.max(s.longest ?? 0, Array.isArray(l) ? textWidth(l.map((x) => x.t).join("")) : 0);
     version++;
   }
 
@@ -134,6 +137,8 @@
   /** How far the lines are scrolled sideways: the header goes with them. */
   let headLeft = $state(0);
   $effect(() => {
+    // A W round trip draws the lines anew: the listener goes to the new list.
+    void wrapped;
     const box = b?.header ? el?.querySelector(".lines") : null;
     headLeft = box?.scrollLeft ?? 0;
     if (!box) return;
@@ -396,14 +401,28 @@
     if (k !== wrapKey) (wrapKey = k), (wrapUser = null);
   });
   const wrapped = $derived(b?.type === "text" && (wrapUser ?? b.wrap) && (b.count?.n ?? 0) <= WRAP_MOST);
-  /** W: long lines wrapped or not. A text too long to draw whole says so: ← → read it. */
+  /** A text the session wraps (a game's move text) has no cursor; one the user wrapped keeps its
+   *  numbers, cursor and parts to pick. */
+  const ownWrap = $derived(wrapped && !b.wrap);
+  /** W: long lines wrapped or not. Lines in columns (a log's header) and a text too long to draw
+   *  whole say why not: ← → read them. */
   function toggleWrap() {
-    const on = !(wrapUser ?? b.wrap);
+    const on = !wrapped;
+    if (on && b.header) return ctx.say(t("preview.wrap_columns"));
     if (on && (b.count?.n ?? 0) > WRAP_MOST) return ctx.say(t("preview.wrap_too_long", { count: WRAP_MOST }));
     wrapUser = on;
-    // The cursor's line stays in view.
-    if (on) tick().then(() => wrapEl?.children[cursor]?.scrollIntoView({ block: "nearest" }));
   }
+  // A wrapped text that grows past what is drawn whole (a followed log) unwraps, and says so.
+  $effect(() => {
+    if (wrapUser && (b?.count?.n ?? 0) > WRAP_MOST) untrack(() => ((wrapUser = null), ctx.say(t("preview.wrap_too_long", { count: WRAP_MOST }))));
+  });
+  // The cursor's line stays in view when wrapped: moved, followed or just wrapped.
+  $effect(() => {
+    if (!ownWrap) return;
+    const i = cursor;
+    void version;
+    tick().then(() => wrapEl?.children[i]?.scrollIntoView({ block: "nearest" }));
+  });
   /** ← →: the lines sideways, 8 characters a press, as in the terminal app. */
   function scrollLines(by) {
     const box = el.querySelector(".lines");
@@ -449,8 +468,8 @@
     const n = rows.length;
     const screen = Math.max(1, Math.floor(height / ROW) - 1);
     const to = (i) => (cursor = Math.max(0, Math.min(n - 1, i)));
-    // A wrapped text has no cursor: the keys scroll it.
-    if (wrapped && (act.move || act.screen || act.ends !== undefined)) {
+    // A text the session wraps has no cursor: the keys scroll it.
+    if (wrapped && !ownWrap && (act.move || act.screen || act.ends !== undefined)) {
       if (act.ends !== undefined) wrapEl.scrollTop = act.ends ? wrapEl.scrollHeight : 0;
       else wrapEl.scrollBy(0, act.move ? act.move[1] * ROW : act.screen * wrapEl.clientHeight);
       e.preventDefault();
@@ -481,7 +500,7 @@
       tick().then(() => el.querySelector(".filter")?.focus());
     } else if (act.hit) hit(act.hit);
     // Enter on a line with a link follows it (a web address asks first), as in the terminal app.
-    else if (act === "pick" && b.type === "text" && !wrapped && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
+    else if (act === "pick" && b.type === "text" && (!wrapped || ownWrap) && lineLink(st.items.get(cursor)) !== undefined) ctx.follow(lineLink(st.items.get(cursor)));
     else if (act === "pick" && (b.type === "table" || b.type === "text" || b.type === "tree")) pickRow(cursor, { currentTarget: el.querySelector(".cursor") });
     else if (act === "pick" && (b.type === "timeline" || b.type === "pager")) ctx.pick(b.id, { item: b.current }, el);
     else return;
@@ -627,7 +646,7 @@
 
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={wrapped || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
@@ -637,7 +656,8 @@
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
           <!-- A text the user wrapped keeps its line numbers and colours. -->
-          {#if wrapUser}<p class="wline numbered {marked({ row: i })}"><span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if v?.html !== undefined}<span class="hljs">{@html v.html}</span>{:else}<span>{#if v}{@render spans(v)}{/if}</span>{/if}</p>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+          {#if ownWrap}<p class="wline numbered {marked({ row: i })}" class:cursor={i === cursor} onclick={() => ((moved = true), (cursor = i))} ondblclick={(ev) => pickRow(i, ev)}><span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if v?.html !== undefined}<span class="hljs">{@html v.html}</span>{:else}<span>{#if v}{@render textSpans(v, i)}{/if}</span>{/if}</p>
           {:else}<p class="wline {marked({ row: i })}">{#if v}{@render spans(v)}{/if}</p>{/if}
         {/each}
       </div>
@@ -645,7 +665,7 @@
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
-      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp}>
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp} style="--longest: calc({(version, st.longest ?? 0)}ch + {noW} + 1ch)">
         {#snippet row(e, i)}
           <div class="line {marked({ row: i })}" class:cursor={i === cursor} role="presentation" onclick={() => ((moved = true), (cursor = i))} ondblclick={(ev) => b.type === "text" && pickRow(i, ev)}>
             {#if b.type === "bytes"}
@@ -881,8 +901,9 @@
   .blk :global(.lines) { flex: 1; overflow: auto; font-family: var(--mono-font); min-height: 4em; }
   .line { height: 20px; line-height: 20px; white-space: pre; overflow: hidden; display: flex; gap: 0.6em; }
   /* A text's or hex view's lines are as wide as they are: the list scrolls sideways (#1571). */
-  .text .line, .bytes .line { width: max-content; min-width: 100%; box-sizing: border-box; }
+  .text .line, .bytes .line { width: max-content; min-width: max(100%, var(--longest, 0px)); box-sizing: border-box; }
   .wline.numbered { display: flex; gap: 0.6em; }
+  .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }

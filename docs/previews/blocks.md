@@ -60,7 +60,7 @@ with `--features plugins`.
 | Key | What it does |
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
-| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a text or a hex dump **←** **→** scroll long lines sideways (the key line says *← → Scroll long lines sideways* while lines are cut at the edge; the desktop app also has a scroll bar under the lines, and the wheel turned sideways or with **Shift** scrolls them); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; what **←** **→** do depends on the part with the focus. In a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a text or a hex dump **←** **→** scroll long lines sideways (the key line says *← → Scroll long lines sideways* while lines are cut at the edge, once the lines on screen have been read; the desktop app also has a scroll bar under the lines, and the wheel turned sideways or with **Shift** scrolls them); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
@@ -70,7 +70,7 @@ with `--features plugins`.
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
 | **G** | In text: go to a line (its number is typed on the line above the key line) |
 | **L** | In text: line numbers on or off |
-| **W** | In text: wrap long lines on or off. The desktop app wraps a text of up to 2,000 lines; a longer one says so on the status line, and **←** **→** read its long lines |
+| **W** | In text: wrap long lines on or off. The terminal app wraps a text of any length. The desktop app wraps a text of up to 2,000 lines, not a log shown in columns; otherwise the status line says why, and **←** **→** read the long lines. A followed log that grows past 2,000 lines unwraps and says so |
 | **P** | In text: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
 | **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
 | **Esc** | Back, when one of the preview's buttons has **Esc** (a game's *Games*); else close (on a question: answer none) |
@@ -221,11 +221,12 @@ picture is, not its detail. The desktop app shows the picture itself.
 
 #### How do I read a line longer than the preview?
 
-Press **→** to scroll the lines sideways, eight columns a press, and **←** to go back; the key
-line says so while a line is cut at the edge. Or press **W** to wrap long lines, and **W** again
-to unwrap them. In the desktop app the scroll bar under the lines and the wheel turned sideways
-(or with **Shift**) scroll them too; it wraps a text of up to 2,000 lines, and on a longer one
-**W** says so on the status line.
+Give the text the focus (**Tab**, or a click in the desktop app), then press **→** to scroll the
+lines sideways, eight columns a press, and **←** to go back; the key line says so while a line
+on screen is cut at the edge. Or press **W** to wrap long lines, and **W** again to unwrap them.
+The terminal app wraps a text of any length. In the desktop app the scroll bar under the lines
+and the wheel turned sideways (or with **Shift**) scroll them too; it wraps a text of up to 2,000
+lines and not a log in columns, and **W** says so on the status line otherwise.
 
 #### Is a large file read whole when I open its preview?
 

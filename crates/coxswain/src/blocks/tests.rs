@@ -1960,3 +1960,41 @@ fn a_hex_view_narrower_than_its_rows_scrolls_sideways_to_the_characters() {
     assert!(s.contains(".ABCDEFGHIJKLMNO") && !s.contains("00000000"), "scrolled to the characters:\n{s}");
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn wide_characters_and_combining_marks_scroll_sideways_by_columns_to_the_lines_end() {
+    use coxswain_core::preview::Session;
+    let d = scratch("wide-sideways");
+    // 100 wide characters are 200 columns; 150 letters with a combining accent are 150.
+    for (name, text) in [("wide.txt", format!("{}END\n", "東".repeat(100))), ("marks.txt", format!("{}TAIL\n", "e\u{301}".repeat(150)))] {
+        let p = d.join(name);
+        std::fs::write(&p, &text).unwrap();
+        let kind = coxswain_core::viewers::detect_any(&p);
+        let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+        let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+        while host.view(|a| a.head.busy).unwrap_or(false) {
+            assert!(Instant::now() < limit, "never settled");
+            let _ = host.event(Event::Tick, Instant::now());
+            std::thread::yield_now();
+        }
+        let mut v = Viewer::new(Box::new(host), name.into(), None);
+        let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+        let mut s = screen(&mut v, 80, 20);
+        while !v.text_focused() || !s.contains(&t!("preview.key.sideways")) {
+            assert!(Instant::now() < limit, "no text, or not cut:\n{s}");
+            v.poll();
+            v.key(key(KeyCode::Tab), None);
+            s = screen(&mut v, 80, 20);
+        }
+        for _ in 0..60 {
+            v.key(key(KeyCode::Right), None);
+        }
+        let s = screen(&mut v, 80, 20);
+        let end = if name == "wide.txt" { "END" } else { "TAIL" };
+        let row = s.lines().find(|l| l.contains(end)).unwrap_or_else(|| panic!("{name}: the end in view, not a blank line:\n{s}"));
+        // The test screen shows a wide character's second cell as a space, and no combining marks.
+        assert!(row.replace(' ', "").contains(if name == "wide.txt" { "東東東" } else { "eeee" }), "{name}: the line up to its end:\n{s}");
+        assert!(row.trim_end_matches(['│', '║', ' ']).ends_with(end), "{name}: the end at the right edge:\n{s}");
+    }
+    std::fs::remove_dir_all(&d).ok();
+}

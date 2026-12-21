@@ -5546,6 +5546,7 @@
  "preview.key.wrap": "長い行の折り返しのオン・オフ",
  "preview.key.sideways": "長い行を横にスクロール",
  "preview.wrap_too_long": "折り返すのは {count} 行までのテキストのみです。← → で長い行を横にスクロールします",
+ "preview.wrap_columns": "列表示の行は折り返しません。← → で横にスクロールします",
  "preview.key.pager": "ファイルをページャーで表示",
  "preview.key.edit": "ファイルを編集",
  "preview.no_file_here": "このプレビューにはページャーや編集で開ける自身のファイルがありません",

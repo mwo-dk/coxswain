@@ -5728,6 +5728,7 @@
  "preview.key.wrap": "Ajuste de líneas largas sí o no",
  "preview.key.sideways": "Desplazar las líneas largas de costado",
  "preview.wrap_too_long": "Solo se ajustan los textos de hasta {count} líneas; ← → desplazan las líneas largas de costado",
+ "preview.wrap_columns": "Las líneas en columnas no se ajustan; ← → las desplazan de costado",
  "preview.key.pager": "Mostrar el archivo en tu paginador",
  "preview.key.edit": "Editar el archivo",
  "preview.no_file_here": "Esta vista previa no tiene un archivo propio para paginar o editar",

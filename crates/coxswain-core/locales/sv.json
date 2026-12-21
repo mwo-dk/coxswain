@@ -5637,6 +5637,7 @@
  "preview.key.wrap": "Radbrytning av långa rader på eller av",
  "preview.key.sideways": "Rulla långa rader i sidled",
  "preview.wrap_too_long": "Bara texter på upp till {count} rader bryts; ← → rullar långa rader i sidled",
+ "preview.wrap_columns": "Rader i kolumner bryts inte; ← → rullar dem i sidled",
  "preview.key.pager": "Visa filen i din pager",
  "preview.key.edit": "Redigera filen",
  "preview.no_file_here": "Den här förhandsvisningen har ingen egen fil att bläddra i eller redigera",

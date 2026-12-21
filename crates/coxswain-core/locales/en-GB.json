@@ -5648,6 +5648,7 @@
  "preview.key.wrap": "Wrap long lines on or off",
  "preview.key.sideways": "Scroll long lines sideways",
  "preview.wrap_too_long": "Only texts of up to {count} lines wrap; ← → scroll long lines sideways",
+ "preview.wrap_columns": "Lines in columns do not wrap; ← → scroll them sideways",
  "preview.key.pager": "Show the file in your pager",
  "preview.key.edit": "Edit the file",
  "preview.no_file_here": "This preview has no file of its own to page or edit",
