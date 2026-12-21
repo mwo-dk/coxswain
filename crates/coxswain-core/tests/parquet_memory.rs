@@ -706,7 +706,8 @@ fn large_footers() {
         sizes.push(0xbfff_fff8);
     }
     for len in sizes {
-        let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-footer.parquet", std::process::id()));
+        // On disk, not in /tmp: a small tmpfs (the NetBSD VM's) refuses a 3 GB length even when sparse.
+        let p = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("coxswain-parquet-memory-{}-footer.parquet", std::process::id()));
         let f = std::fs::File::create(&p).unwrap();
         f.set_len(len + 12).unwrap();
         use std::io::{Seek, SeekFrom, Write};
@@ -719,6 +720,7 @@ fn large_footers() {
         let (rows, peak) = read(&p, MOST);
         assert_eq!(rows.unwrap_err(), too_large, "{len}");
         assert!(peak < MB, "{len}: {peak} bytes");
+        let _ = std::fs::remove_file(&p);
     }
 }
 
