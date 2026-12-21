@@ -209,6 +209,16 @@ impl Preview for Demo {
                 }
                 out.block(4, 0, B::Buttons { buttons: b..b + 3 });
             }
+            // A document as the built-in ones have it: Rendered and Source tabs above the text.
+            "tabbed" => {
+                let kids = out.children.len() as u32;
+                out.children.extend([1, 2]);
+                let labels = out.texts(["Rendered", "Source"]);
+                out.block(1, 0, B::Tabs { labels, children: kids..kids + 2, shown: 0 });
+                let lang = out.text("");
+                out.block(2, 0, B::Text { lines: Count::Exact(100), language: lang, wrap: true, header: None });
+                out.block(3, 0, B::Text { lines: Count::Exact(100), language: lang, wrap: false, header: None });
+            }
             "text" => {
                 let lang = out.text("rust");
                 out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false, header: None });
@@ -356,10 +366,12 @@ fn every_block_of_a_view_is_drawn_and_tab_moves_the_focus() {
     assert!(s.contains(arrow), "the arrow by its labels: {s}");
     // The table, the grid and the buttons can have the focus; fields cannot.
     assert_eq!(v.order, vec![102, 104, 105]);
-    assert_eq!(v.focus, Some(102));
-    v.key(key(KeyCode::Tab), None);
+    // The focus starts on the table, past the row of buttons (#1572).
     assert_eq!(v.focus, Some(104));
-    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(105));
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(102), "Tab goes round");
     v.key(Key::new(KeyCode::Tab, false, false, true), None);
     assert_eq!(v.focus, Some(105), "Shift+Tab goes round");
 }
@@ -1142,8 +1154,7 @@ fn a_text_blocks_header_and_its_lines_own_numbers_are_drawn() {
     assert!(s.contains("│4 warn"), "the file's own numbers:\n{s}");
     assert!(s.contains("│  level"), "the header past the numbers:\n{s}");
     // Enter on a line with parts to pick chooses the first, ← goes round to the fold's marker,
-    // Enter again picks it: the traces unfold.
-    v.key(key(KeyCode::Tab), None);
+    // Enter again picks it: the traces unfold. The lines have the focus from the start (#1572).
     v.key(key(KeyCode::Down), None);
     let s = screen(&mut v, 100, 20);
     assert!(s.contains(&t!("preview.key.span")), "the key line says what Enter does here:\n{s}");
@@ -1262,7 +1273,6 @@ fn a_slow_session_never_holds_the_keys() {
     let s = screen(&mut v, 100, 30);
     assert!(s.contains("Rocket Open") && s.contains("Tern 0"), "{s}");
     // Enter on the grid's first cell: the session does not answer.
-    v.key(key(KeyCode::Tab), None);
     v.key(key(KeyCode::Tab), None);
     assert_eq!(v.focus, Some(105));
     v.key(key(KeyCode::Enter), None);
@@ -1997,4 +2007,42 @@ fn wide_characters_and_combining_marks_scroll_sideways_by_columns_to_the_lines_e
         assert!(row.trim_end_matches(['│', '║', ' ']).ends_with(end), "{name}: the end at the right edge:\n{s}");
     }
     std::fs::remove_dir_all(&d).ok();
+}
+
+/// Below a row of tabs, the focus starts on the text, so the arrows scroll at once; Shift+Tab
+/// goes to the tabs, whose ← → still switch (#1572).
+#[test]
+fn the_focus_starts_below_a_row_of_tabs_and_the_tabs_still_switch() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 60, 12);
+    assert_eq!(v.order, vec![1, 2]);
+    assert_eq!(v.focus, Some(2));
+    v.key(key(KeyCode::Down), None);
+    assert_eq!(v.states[&2].cursor, 1, "↓ moves in the text at once");
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    assert_eq!(v.focus, Some(1));
+    v.key(key(KeyCode::Right), None);
+    assert_eq!(v.states[&1].tab, Some(1));
+    screen(&mut v, 60, 12);
+    assert_eq!(v.order, vec![1, 3], "the Source tab shown");
+    assert_eq!(v.focus, Some(1), "the focus stays on the tabs while they switch");
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(3));
+}
+
+/// Wrapped text breaks at spaces, and a word only when it is wider than the row; wide letters
+/// count as two columns and may end a row (#1572).
+#[test]
+fn wrapping_breaks_at_words() {
+    let rows = |t: &str, w: usize| -> Vec<String> {
+        let cells: Vec<(char, Style)> = t.chars().map(|c| (c, Style::default())).collect();
+        by_columns(&cells, w).iter().map(|r| r.iter().map(|c| c.0).collect()).collect()
+    };
+    assert_eq!(rows("Lorem ipsum dolor", 8), ["Lorem ", "ipsum ", "dolor"]);
+    assert_eq!(rows("Lorem ipsum", 5), ["Lorem ", "ipsum"], "the space past the row stays on it");
+    assert_eq!(rows("abcdefghij kl", 4), ["abcd", "efgh", "ij ", "kl"], "a word wider than the row is cut");
+    assert_eq!(rows("中文字符", 5), ["中文", "字符"]);
+    assert_eq!(rows("ab 中文", 5), ["ab 中", "文"]);
+    assert_eq!(rows("中文 abc", 5), ["中文 ", "abc"]);
+    assert_eq!(rows("", 5), [""]);
 }

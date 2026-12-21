@@ -1855,7 +1855,7 @@ impl Viewer {
         self.order.clear();
         // Before the first draw has found the blocks that take the focus: the first of them.
         if self.focus.is_none() {
-            self.focus = self.view.blocks.iter().find(|p| takes_focus(&p.block, &self.view)).map(|p| p.id);
+            self.focus = first_focus(self.view.blocks.iter().filter(|p| takes_focus(&p.block, &self.view)).map(|p| (p.id, &p.block)));
         }
         if let Some(why) = self.capped() {
             let text = format!("{why}\n\n{}: Enter", pv::Label::OpenAgain.text());
@@ -1879,7 +1879,8 @@ impl Viewer {
             self.moved = false;
         }
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
-            self.focus = self.order.first().copied();
+            let placed: Vec<_> = self.order.iter().filter_map(|&id| self.placed(id)).collect();
+            self.focus = first_focus(placed.iter().map(|(_, p)| (p.id, &p.block))).or_else(|| self.order.first().copied());
         }
         // The focus is drawn after the order is known: the focused block's frame is marked.
         let info_text = match (&self.typing, &self.said) {
@@ -2744,6 +2745,13 @@ fn takes_focus(b: &B, view: &View) -> bool {
     }
 }
 
+/// The block the focus starts on: the first that moves with the arrows, past rows of tabs, choices
+/// and buttons, whose keys work from anywhere (#1572); the first of all when there is no other.
+fn first_focus<'a>(mut blocks: impl Iterator<Item = (u32, &'a B)> + Clone) -> Option<u32> {
+    let row = |b: &B| matches!(b, B::Tabs { .. } | B::Choice { .. } | B::Buttons { .. });
+    blocks.clone().find(|(_, b)| !row(b)).or_else(|| blocks.next()).map(|(id, _)| id)
+}
+
 /// The items on screen: `h` rows from the top, within `n`.
 /// The parts of line `row` the session marked pickable (`Target::Span`), left to right.
 fn pickable(s: &State, row: u64) -> Vec<u32> {
@@ -2759,7 +2767,6 @@ fn shown(s: &State, h: u64, n: u64) -> Range<u64> {
     s.top.min(n)..s.top.saturating_add(h).min(n)
 }
 
-/// A line's characters cut into rows of `w` columns, wide letters counted as two.
 /// How many of `chars` a line scrolled `left` columns sideways leaves out: those before the
 /// column, a wide character over it, and the marks that go with them. Columns, not characters, so
 /// wide characters and combining marks scroll as the clamp and the cut count them (#1571).
@@ -2780,16 +2787,29 @@ fn skipped(chars: impl Iterator<Item = char>, left: usize) -> usize {
     n
 }
 
+/// A line's characters cut into rows of `w` columns, wide letters counted as two: at a space or
+/// after a wide letter, a word cut only when it is wider than the row (#1572). A space past the
+/// row's end stays on it, unseen, so a row never starts with the space that broke it.
 fn by_columns(cells: &[(char, Style)], w: usize) -> Vec<&[(char, Style)]> {
+    let width = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+    let space = |c: char| c == ' ' || c == '\t';
     let mut out = vec![];
-    let (mut start, mut col) = (0, 0);
-    for (i, &(c, _)) in cells.iter().enumerate() {
-        let cw = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
-        if col + cw > w && i > start {
-            out.push(&cells[start..i]);
-            (start, col) = (i, 0);
+    // `brk`: where a row may end, after the last space or wide letter.
+    let (mut start, mut col, mut brk, mut i) = (0, 0, 0, 0);
+    while let Some(&(c, _)) = cells.get(i) {
+        let cw = width(c);
+        if col + cw > w && i > start && !space(c) {
+            let at = if brk > start { brk } else { i };
+            out.push(&cells[start..at]);
+            start = at;
+            col = cells[at..i].iter().map(|&(c, _)| width(c)).sum();
+            continue;
         }
         col += cw;
+        if space(c) || cw > 1 {
+            brk = i + 1;
+        }
+        i += 1;
     }
     out.push(&cells[start..]);
     out
