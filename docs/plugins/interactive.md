@@ -108,7 +108,7 @@ content is the plugins' `plugins::content::Content`.
 | 7 | Calendar, contacts | none | Text | Cards | Scroll | 512 KiB |
 | 8 | Office documents and notebooks (docx, pptx, ipynb) and converted ones (LibreOffice, LaTeX, Typst, PostScript, XPS, diagram tools) | `preview_tools.rs`, `media.rs` | Text copies (sheets, EPUB, MSG) | `renderers.js`; `convert.rs` 1,780 | Scroll, slide or page tabs, engine picker, Render | 25 MB to the web view; converted results cached on disk |
 | 9 | Spreadsheets | `extract/sheet.rs` | TSV text copy | `xlsx` in JS, 200 rows | Sheet tabs | 25 MB, 200 rows |
-| 10 | SQLite, Parquet, dBase, DuckDB | `tables.rs` 542, `dbf.rs` | Text copy, 20 rows | `sqlite_info`, `hyparquet` | Expand schema | 20 rows, cells 60 characters, 2.5 s |
+| 10 | SQLite, Parquet, dBase, DuckDB | `tables.rs` 542, `dbf.rs` | Text copy, 20 rows | Tables on the preview blocks; Parquet is read in core (`preview/parquet_rows.rs`) | Expand schema | 20 rows, cells 60 characters, 2.5 s |
 | 11 | PDF | `extract/pdf.rs` (search text only) | Hex | The platform's PDF viewer in a frame | The viewer's own page, zoom, search | Range requests to the file (1000 KiB answers) |
 | 12 | Images | none | Hex | `<img>` | None | The web view loads it |
 | 13 | Old pictures (TIFF, PSD, JXL, …) | `pictures/` 1,301 | Facts as text | PNG made by core | Pages (TIFF) | 256 MB, 64 megapixels, 2048 px a side, cached |

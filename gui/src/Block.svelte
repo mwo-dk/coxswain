@@ -912,8 +912,9 @@
   .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-  /* A table: columns as wide as their content (`colW`), the rows and header as wide as all of
-     them, scrolled sideways in `.lines`; the header in the rows' font, so the widths agree. */
+  /* A table: columns as wide as their content (`colW`); the table moves by columns, from the
+     first one shown (`firstCol`), not by scrolling the rows sideways; the header in the rows'
+     font, so the widths agree. */
   /* The header, and beside it the buttons to the columns left and right. */
   .headbar { display: flex; border-bottom: 1px solid var(--border-fg); }
   .headbar .head { flex: 1; min-width: 0; border-bottom: none; }
