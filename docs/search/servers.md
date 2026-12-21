@@ -202,8 +202,8 @@ too. Silenced tips are kept in `state.json`, not in `config.toml`, for both apps
 A red line is no tip: it says that the model chosen is slow here, and it goes when you choose
 another ([When it is a poor choice here](ask-builtin.md#when-it-is-a-poor-choice-here)).
 
-<!-- screenshot: model-advice-find.png: the desktop app's Find window (Nord) under the Ask row on a machine with a graphics card and no model server: the tip that a local Ollama would use the card, its install line with Copy, Settings, and the × to silence it -->
-<!-- screenshot: model-advice-settings.png: Settings, Finding files (Nord): the same tip on the Ask line with its Copy button and Don't show again, and the silenced state with Show again -->
+![The desktop app's Find window in Nord with the question when does flight 8 launch, on a machine with an AMD Radeon RX 7800 XT and no model server: under the row Ask: "when does flight 8 launch" the line Qwen3 1.7B is slow here, on the processor with Settings, then the tip A local Ollama would run the built-in models on AMD Radeon RX 7800 XT, much faster, its install line curl -fsSL https://ollama.com/install.sh | sh with Copy, Settings and the × that silences it; the hits in files below](../screenshots/model-advice-find.png)
+![Settings at Finding files in Nord, twice: on the Ask line (Qwen3 1.7B, built in) the red line that it runs on the processor, then the tip that a local Ollama would run the built-in models on the graphics card, its install line with Copy and Don't show again; below, the same line after Don't show again, marked (Silenced) with Show again](../screenshots/model-advice-settings.png)
 
 #### Is the model in a tip always quicker?
 

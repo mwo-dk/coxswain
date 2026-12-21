@@ -7,7 +7,7 @@ did. This page names every part of the screen, says which panel is active, what 
 bar and the status line tell you, and how to start the apps in the folders you want.
 
 ![The desktop app: two panes, the sidebar, git status in the left pane, the command line and the F-key bar](../screenshots/gui-details.png)
-*The desktop app in the Cyber theme: the left pane is active (green frame), the right one shows `~/Documents`.*
+*The desktop app in the Nord theme: the left pane is active (teal frame), the right one shows `~/Documents`.*
 
 ![The terminal app: two blue panels with double borders, git status bottom left, the command line and the F-key bar](../screenshots/tui-panels.png)
 *The terminal app in the Norton Commander theme: the left panel is active (its path is drawn black on cyan).*

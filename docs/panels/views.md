@@ -64,7 +64,7 @@ the colour, untick *Colour the age chips* in Settings → *Looks* (`[gui] age_co
 the age stays as plain text. The terminal app's Modified column shows the date only, so it has
 no age colours.
 
-<!-- screenshot: gui-details.png: the details view in Nord, the Modified column with age chips from pale blue (new) fading into the panel (old); retake with #1421 -->
+![The desktop app in Nord with two panes in the details view: rocket on the left, Documents on the right, the Modified column of each a row of age chips, 2m and 3h pale blue, fading through 12d and 3mo into the panel's grey at 1y and 2y](../screenshots/gui-details.png)
 
 **Narrow panes drop columns**: below about 620 pixels Type, Files, Last commit and Created go and
 Modified shrinks to its age chip; below 340 pixels Size goes too. Widen the pane (drag the

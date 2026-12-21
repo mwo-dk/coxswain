@@ -88,7 +88,7 @@ theme ([Colours of the age chips](own-theme.md#colours-of-the-age-chips)).
 Lit buttons and badges glow as a green outline on the dark rather than being filled
 ([Looks](looks.md#what-you-see)).
 
-![The desktop app in Cyber: two panels of green text on black, cyan folders, the sidebar on the left](../screenshots/gui-details.png)
+![The desktop app in Cyber: two panels of green text on black, cyan folders, green age chips, the sidebar on the left](../screenshots/theme-cyber.png)
 *Cyber, which was the desktop app's default until 3.0.0.*
 
 ### File managers of the DOS years

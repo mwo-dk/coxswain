@@ -8,7 +8,7 @@ guide, the screen, moving around, marking, sorting, tabs and views, folder sizes
 mouse, the command list, what the apps remember, and every default key of both apps.
 
 ![The desktop app: two panes, the sidebar, git status in the left pane, the command line and the F-key bar](../screenshots/gui-details.png)
-*The desktop app (Cyber theme) in a git repository. The terminal app looks like Norton Commander; see [The screen](the-screen.md).*
+*The desktop app (Nord theme) in a git repository. The terminal app looks like Norton Commander; see [The screen](the-screen.md).*
 
 Every key here is a default. Each one can be changed in `config.toml` under `[keys]`
 ([Changing keys](../customise/keys.md)), and Help (**F1**) always lists the keys you have now.

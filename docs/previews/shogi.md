@@ -10,11 +10,9 @@ of the side that took it, a drop comes out of it, a promoted piece turns over. Y
 [play your own moves](#playing-a-move) on it, drops and promotions included. Both apps have
 it.
 
-![A shogi game in the desktop app's window (Alt+K): the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the last move's squares tinted, Gote's pieces in hand above the board and Sente's below, beside it the players Ada Vance – Kenji Mori and the moves in Japanese with a comment and a variation](../screenshots/gui-shogi.png)
-<!-- screenshot: gui-shogi.png: the desktop app's shogi game as now, with the Play a move (m) button in the button row and Sente's droppable pieces in hand marked -->
+![A shogi game in the desktop app's window (Alt+K) at step 13, Sente to move: the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the square of Gote's dropped pawn tinted, Gote's hand empty above the board and Sente's pawn in hand below it, beside it the players Ada Vance – Kenji Mori, the moves in Japanese with a comment and a variation, and the buttons Flip (f) and Play a move (m)](../screenshots/gui-shogi.png)
 
-![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the pieces in hand above and below, the moves beside it](../screenshots/tui-shogi.png)
-<!-- screenshot: tui-shogi.png: the terminal app's shogi game as now, with Play a move (m) among the buttons -->
+![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the moves beside it, and the buttons [f] Flip and [m] Play a move under them](../screenshots/tui-shogi.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
