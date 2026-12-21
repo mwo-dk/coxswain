@@ -124,10 +124,13 @@ or conflicted, not for untracked or ignored ones. A file whose changes cancel ou
 - The text, with the language's colours and line numbers, in the pane's monospace font. Every
   line of it, whatever its size: only the lines on screen are read, as in a [log](logs.md).
 - Files up to 16 MB are highlighted, a few hundred lines at a time; larger ones stay plain.
-- A row of buttons above the lines: **Follow** (**F**), **Stop at errors** (**E**) and **Show
-  only lines with** (**&**), the same as for a log. They are also in the action menu
+- A button above the lines: **Show only lines with** (**&**), the same as for a log. A plain
+  text that is not code also has **Follow** (**F**) and **Stop at errors** (**E**); source code
+  does not grow as a log does, so it has neither. They are also in the action menu
   (**Shift+F10**) and **F9** while the preview has the focus. **/** searches, **n** goes to the
   next line found.
+- The status line under the lines names the language (`python`, `rust`), as the editor does,
+  and the count of lines; a text in no language says *plain text*.
 
 ![The desktop app in the Nord theme previewing a COBOL program: the buttons Follow, Stop at errors and Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
 - A hex dump in place of text for binary files: the whole file, read 16 bytes a row where you

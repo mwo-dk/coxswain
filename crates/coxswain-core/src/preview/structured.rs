@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::html::{self, Line};
-use super::{App, Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Node, Offer, Preview, Role, Source, Span, Want};
+use super::{App, Arena, Block, Count, Error, Event, Files, Got, Kind, Next, Node, Offer, Open, Preview, Role, Source, Span, Want};
 use crate::structured::{self as read, Value};
 use crate::{t, tn};
 
@@ -22,6 +22,8 @@ pub const KINDS: &[&str] = &["calendar", "contacts", "mail", "epub", "cert", "pl
 
 /// The most of a calendar, an address book or a data file read: what the desktop app read.
 const MOST_TEXT: u64 = 512 * 1024;
+/// The most of a data file's first level opened when it is shown.
+const OPEN_FIRST: usize = 500;
 /// The most of a mail file read for its first message.
 const MOST_MAIL: u64 = 64 << 20;
 /// The most characters of a message's text shown.
@@ -304,6 +306,16 @@ impl Structured {
             Shown::Tree(nodes) => {
                 let roots = nodes.first().map_or(0, |n| if n.kids.is_empty() && !matches!(n.value, Value::List | Value::Map) { 1 } else { n.kids.len() });
                 parts.push((out.block(TREE, 0, Block::Tree { columns: 0..0, roots: Count::Exact(roots as u64), sorted: None }), 100));
+                // The first level opens, as 2.40 showed a data file: the top's lists and maps
+                // open, theirs closed (#1573).
+                if let Some(top) = nodes.first().filter(|n| matches!(n.value, Value::List | Value::Map)) {
+                    for (i, &k) in top.kids.iter().enumerate().take(OPEN_FIRST) {
+                        let n = nodes[k as usize].kids.len() as u64;
+                        if n > 0 {
+                            out.opens.push(Open { block: TREE, parent: None, index: i as u64, node: u64::from(k), children: n });
+                        }
+                    }
+                }
             }
             Shown::Failed { why, source } => {
                 parts.push((Self::note(out, NOTE, &[(why.as_str(), Role::Error)]), 5));
@@ -571,6 +583,8 @@ mod tests {
         assert_eq!(roots, ["name: \"rocket\"#1:0", "stages [2]#2:2"]);
         assert_eq!(fetched(&mut h, TREE, Want::Children(Some(2), 0..50)), ["1#3:0", "2#4:0"]);
         assert_eq!(fetched(&mut h, TREE, Want::Children(Some(2), 1..50)), ["2#4:0"], "children by range");
+        let opens = h.view(|a| a.opens.iter().map(|o| (o.parent, o.index, o.node, o.children)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(opens, [(None, 1, 2, 2)], "the first level open, as 2.40 showed it");
         let bad = d.join("b.yaml");
         std::fs::write(&bad, "a: [1\n").unwrap();
         let mut h = open(&bad, "data", Offer::desktop("en-GB", 800, 600));

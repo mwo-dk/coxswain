@@ -630,8 +630,10 @@
     const what = s.tip ?? (board === "draughts" ? (DRAUGHTS[s.text] ?? s.text) : s.text);
     return [square, what].filter(Boolean).join(" ");
   }
-  // A picture fits the room it has, both ways (#1358).
-  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (height || b.height) / b.height : 1) : 1);
+  // A picture fits the room it has, both ways (#1358); in a view as high as what it shows
+  // (`ctx.fit`), at most 60% of the window's height, as the panels' pictures.
+  const room = $derived(ctx.fit ? window.innerHeight * 0.6 : height);
+  const scale = $derived(b?.type === "picture" && b?.width ? Math.min(1, (width || b?.width) / b?.width, b?.height ? (room || b.height) / b.height : 1) : 1);
 </script>
 
 <!-- A text line: a span the session marks pickable (a log's column value, a fold's marker) is a
@@ -652,7 +654,8 @@
     {:else if b.type === "fields"}
       <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
-      <div class="lines wrapped" bind:this={wrapEl}>
+      <!-- Prose (a mail, a book, details) in the app's font; a language keeps the code font. -->
+      <div class="lines wrapped" class:prose={!b.language} bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
           <!-- A text the user wrapped keeps its line numbers and colours. -->
@@ -724,11 +727,12 @@
       {@const natural = !!b.source?.path}
       <div class="pic checker" style:width={b.width && !natural ? `${b.width * scale}px` : null} style:height={b.height && !natural ? `${b.height * scale}px` : null}>
         {#if src}
-          <!-- An SVG (a diagram a program drew) on white, as drawn for paper, and hidden until loaded:
+          <!-- An SVG a program drew (a diagram, a map) on white, as drawn for paper; the user's own SVG on
+               the checker, as any picture (#1573). Hidden until loaded:
                WebKit paints an SVG <img> still loading its @font-face fonts (D2's) without its text
                and does not paint it again when they arrive (#882). -->
           {@const svg = b.source?.mime === "image/svg+xml"}
-          <img src={src} alt={b.alt} class:natural class:svg class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
+          <img src={src} alt={b.alt} class:natural class:svg={svg && b.source.made} class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
@@ -906,6 +910,9 @@
   .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* A blank line keeps its height: the gap between a mail's paragraphs (#1573). */
+  .wline { min-height: 1.5em; }
+  .blk :global(.lines.wrapped.prose) { font-family: inherit; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
   .no { flex: none; color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
@@ -923,6 +930,8 @@
   .sideways button:disabled { opacity: 0.35; cursor: default; }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
+  /* A tree's names take most of the row; its columns (a rating, a size) are short (#1573). */
+  .tree .label { flex-grow: 3; }
   .filter { margin-bottom: 0.3em; }
   .more { color: var(--hidden-fg); font-style: italic; }
   .pic { position: relative; max-width: 100%; }
@@ -1010,7 +1019,7 @@
   .split.across { flex-direction: row; }
   /* A part keeps to its share: what it draws never covers the next part (#1358). */
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .picture { flex: 1; min-height: 0; overflow: hidden; }
+  .picture { flex: 1; min-height: 0; overflow: hidden; align-items: center; }
   img, video, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }

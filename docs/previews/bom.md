@@ -48,10 +48,12 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
   next BOM you open shows the one you chose.
   - **The tree** opens at its first two levels (only the first when that would make a long
     list). → opens a row, ← closes it or goes to its parent; each row has its rating's dot and
-    word and the file it is first found in. Chains of folders with a single child are folded
+    word (a folder's, file's or component's is the worst beneath it) and the file it is first
+    found in. Chains of folders with a single child are folded
     into one row. Keys a scanner named by a random ID (`secret-key@8ddfc05a-…`) are shown by what
-    they are: *Secret key for HMAC-SHA256*. The details below follow the cursor (a click in the
-    desktop app). **Enter** (a double click) shows the file the asset is found in, in the panel;
+    they are: *Secret key for HMAC-SHA256*. The details follow the cursor (a click in the
+    desktop app): below the tree, or beside it when the view is wide (the window, a desktop pane
+    640 pixels wide or more, a terminal of 100 columns or more). **Enter** (a double click) shows the file the asset is found in, in the panel;
     on a row found in no file next to the BOM it opens the row.
   - **The sunburst** draws the tree as rings: the item in the middle, its children around it,
     an arc's width in proportion to the assets under it. The arrows step through the arcs, ring

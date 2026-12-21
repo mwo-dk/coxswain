@@ -557,7 +557,7 @@ impl Preview for Session {
             && crate::modules::on("bom")
             && (kind == "bom" || (kind == "provenance" && crate::bom::sniff(path)))
         {
-            let b = bom::BomPreview::open(files)?;
+            let (b, _) = <bom::BomPreview as Preview>::open(files, kind, offer, None)?;
             return Ok((Session::Bom(Box::new(b)), Kind::Blocks));
         }
         // A GeoTIFF of heights the picture reader cannot draw: GDAL's map, as before.

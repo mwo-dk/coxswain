@@ -17,7 +17,7 @@
   const isPage = $derived(/#html$/.test(block?.entry ?? ""));
 
   /** The theme's colours and fonts the viewer draws with, as this page has them now. */
-  const VARS = ["--panel-bg", "--panel-fg", "--status-bg", "--border-fg", "--font", "--mono-font", "--scripts", "--dialog-input-bg", "--accent-bg", "--r", "--r-sm", "--hidden-fg", "--git-added-fg", "--git-deleted-fg", "--git-modified-fg", "--git-renamed-fg", "--symlink-fg", "--search-hit-fg", "--directory-fg"];
+  const VARS = ["--preview-bg", "--preview-fg", "--font-size", "--panel-bg", "--panel-fg", "--status-bg", "--border-fg", "--font", "--mono-font", "--scripts", "--dialog-input-bg", "--accent-bg", "--r", "--r-sm", "--hidden-fg", "--git-added-fg", "--git-deleted-fg", "--git-modified-fg", "--git-renamed-fg", "--symlink-fg", "--search-hit-fg", "--directory-fg"];
   function theme() {
     const css = getComputedStyle(document.documentElement);
     return { theme: Object.fromEntries(VARS.map((v) => [v, css.getPropertyValue(v).trim()])), dark: css.colorScheme.includes("dark") };

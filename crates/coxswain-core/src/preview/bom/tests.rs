@@ -134,6 +134,8 @@ fn the_tree_by_range_with_ratings_details_and_filters() {
     let roots = children(&mut h, None);
     assert_eq!(roots.len(), 1);
     assert!(roots[0].1.contains("keycloak"));
+    // A group is rated too: the worst below it, as its dot (#1573).
+    assert_eq!(roots[0].2[0], "Disallowed");
 
     // 2 keeps what is disallowed; hidden, only that and what it sits in.
     press(&mut h, "s1", None);
@@ -500,4 +502,34 @@ fn the_details_are_made_once_per_selection() {
     b.select(1);
     b.view(&mut Arena::default());
     assert_eq!(b.details_made.get(), 2, "another node: its details");
+}
+
+/// Wide, the details sit beside the tree, as the old window had them; narrow, below (#1573).
+#[test]
+fn the_details_sit_beside_the_tree_when_wide() {
+    let path = fixture("cbomkit/keycloak.cdx.json");
+    for (offer, beside) in [
+        (Offer::terminal("en-GB", 120, 40), true),
+        (Offer::terminal("en-GB", 60, 40), false),
+        (Offer::desktop("en-GB", 1200, 700), true),
+        (Offer::desktop("en-GB", 340, 700), false),
+    ] {
+        let mut h = Host::<crate::preview::Session>::open(Files::path(&path), "bom", offer.clone(), Instant::now()).unwrap();
+        let split = h
+            .view(|a| {
+                a.blocks.iter().find(|p| p.id == BESIDE).map(|p| match &p.block {
+                    Block::Split { across, children, .. } => (*across, a.children[children.start as usize..children.end as usize].to_vec()),
+                    _ => panic!("{p:?}"),
+                })
+            })
+            .unwrap();
+        match split {
+            Some((across, kids)) => {
+                assert!(beside && across, "{offer:?}");
+                let ids = h.view(|a| kids.iter().map(|&k| a.blocks[k as usize].id).collect::<Vec<_>>()).unwrap();
+                assert_eq!(ids, [MAIN, DETAILS], "{offer:?}");
+            }
+            None => assert!(!beside, "{offer:?}"),
+        }
+    }
 }

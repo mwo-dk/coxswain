@@ -81,6 +81,8 @@ pub struct TextFile {
     files: Files,
     body: Body,
     language: String,
+    /// Source code in a grammar `code::language` knows: named so, and nothing to follow.
+    code: bool,
     /// Only the first part is held (UTF-16 over `PLAIN_OVER`).
     cut: bool,
     /// The file's size, and its first 8 KB as text.
@@ -321,15 +323,15 @@ impl TextFile {
         let text = crate::view::decode(&head).unwrap_or_default();
         let view = logs::View::new(logs::Lines::new(&path, file, utf8)?, &name, &text, len);
         // A log is coloured by its levels, and a big file is read for its lines: no grammar.
-        let language = if view.log || len > PLAIN_OVER {
-            String::new()
-        } else {
-            crate::code::language(&path.to_string_lossy(), &text)
-                .map(str::to_owned)
-                .or_else(|| path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()))
-                .unwrap_or_default()
+        let grammar = if view.log || len > PLAIN_OVER { None } else { crate::code::language(&path.to_string_lossy(), &text) };
+        let language = match grammar {
+            Some(g) => g.to_owned(),
+            None if view.log || len > PLAIN_OVER => String::new(),
+            None => path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default(),
         };
-        Ok(Some(known(TextFile::new(files, Body::Lines(Box::new(view)), &language))))
+        let mut t = TextFile::new(files, Body::Lines(Box::new(view)), &language);
+        t.code = grammar.is_some_and(|g| g != "plaintext");
+        Ok(Some(known(t)))
     }
 
     fn new(files: Files, body: Body, language: &str) -> TextFile {
@@ -337,6 +339,7 @@ impl TextFile {
             files,
             body,
             language: language.to_string(),
+            code: false,
             cut: false,
             len: 0,
             head: String::new(),
@@ -430,7 +433,14 @@ impl TextFile {
     /// 48,210 lines"); the count as the terminal app's viewer says it (`logs::View::counted`).
     fn told(&self) -> Option<String> {
         let v = self.lines()?;
-        let format = if v.log { t!(&format!("logs.format.{}", v.format.id())) } else { t!("viewer.plain") };
+        // Code is named by its grammar, as the editor names it (`python`), not as plain text.
+        let format = if v.log {
+            t!(&format!("logs.format.{}", v.format.id()))
+        } else if self.code {
+            self.language.clone()
+        } else {
+            t!("viewer.plain")
+        };
         Some(format!("{format} · {}", v.counted()))
     }
 
@@ -779,7 +789,8 @@ impl Preview for TextFile {
             let (prompt, value) = prompt.map_or_else(Default::default, |(p, v)| (out.make(format_args!("{p}")), out.make(format_args!("{v}"))));
             buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip });
         };
-        if !v.is_entry() {
+        // Source code is not a log that grows: no Follow, no Stop at errors (as 2.40 showed it).
+        if !v.is_entry() && !self.code {
             button(out, "follow", on(self.follow, t!("logs.follow")), "F", "logs.follow_tip", None);
             button(out, "pause", on(self.pause, t!("logs.pause")), "E", "logs.pause_tip", None);
         }
@@ -1013,6 +1024,12 @@ mod tests {
         std::fs::write(&code, "fn main() {}\n").unwrap();
         let t = TextFile::open_files(Files::path(&code)).unwrap().unwrap();
         assert_eq!(t.language(), "rust");
+        // Code is named by its grammar, with no log buttons; a plain text keeps Follow (#1573).
+        let mut h = Host::<Session>::open(Files::path(&code), "text", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        settled(&mut h);
+        let (status, buttons) = h.view(|a| (a.str(&a.head.status).to_string(), a.buttons.iter().map(|b| a.str(&b.id).to_string()).collect::<Vec<_>>())).unwrap();
+        assert!(status.starts_with("rust · "), "{status}");
+        assert!(!buttons.iter().any(|b| b == "follow" || b == "pause"), "{buttons:?}");
         let bin = d.join("blob.dat");
         std::fs::write(&bin, [0u8, 1, 2, 3].repeat(100)).unwrap();
         let mut h = Host::<Session>::open(Files::path(&bin), "text", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
@@ -1022,6 +1039,7 @@ mod tests {
         std::fs::write(&log, "one\n").unwrap();
         let mut h = Host::<Session>::open(Files::path(&log), "text", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
         settled(&mut h);
+        assert!(h.view(|a| a.buttons.iter().any(|b| a.str(&b.id) == "follow")).unwrap(), "a plain text can be followed");
         h.event(Event::Press("follow", None), Instant::now()).unwrap();
         std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(b"two\nthree\n").unwrap();
         let limit = Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));

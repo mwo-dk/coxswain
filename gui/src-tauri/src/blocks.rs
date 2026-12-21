@@ -299,10 +299,11 @@ impl Out<'_, '_> {
                         // A whole file on disk is shown by its path, as the panels show it: in an
                         // `img`, where an SVG runs nothing, so SVG, BMP and icons too.
                         match (range, range.and_then(|(start, end)| self.whole(*file, start, end))) {
+                            // `made`: a picture a program drew (a diagram, a map), not the user's file.
                             (Some((start, end)), Some(path)) if picture_type(&mime) || matches!(mime.as_str(), "image/svg+xml" | "image/bmp" | "image/x-icon") => {
-                                json!({ "file": [start, end], "mime": mime, "path": path })
+                                json!({ "file": [start, end], "mime": mime, "path": path, "made": *file > 0 })
                             }
-                            (Some((start, end)), _) if picture_type(&mime) => json!({ "file": [start, end], "mime": mime }),
+                            (Some((start, end)), _) if picture_type(&mime) => json!({ "file": [start, end], "mime": mime, "made": *file > 0 }),
                             _ => Value::Null,
                         }
                     }
