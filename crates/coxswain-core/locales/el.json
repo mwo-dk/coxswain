@@ -4235,6 +4235,7 @@
  "undo.nothing": "Τίποτα για αναίρεση",
  "undo.partly": "Αναίρεση {what}: ορισμένα στοιχεία έμειναν όπως ήταν",
  "undo.taken": "υπάρχει τώρα κάτι άλλο εκεί, οπότε δεν αντικαταστάθηκε τίποτα",
+ "undo.waits": "{what} περιμένει ως τότε",
  "undo.what.copy": "αντιγραφή {what} στο {dir}",
  "undo.what.extract": "εξαγωγή {what} στο {dir}",
  "undo.what.mkdir": "νέος φάκελος {what}",

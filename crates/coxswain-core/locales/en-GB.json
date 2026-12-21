@@ -4246,6 +4246,7 @@
  "undo.nothing": "Nothing to undo",
  "undo.partly": "Undo {what}: some items were left as they are",
  "undo.taken": "something else is there now, so nothing was overwritten",
+ "undo.waits": "{what} waits until then",
  "undo.what.copy": "copy {what} to {dir}",
  "undo.what.extract": "extract {what} to {dir}",
  "undo.what.mkdir": "new folder {what}",

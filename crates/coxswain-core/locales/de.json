@@ -4235,6 +4235,7 @@
  "undo.nothing": "Nichts rückgängig zu machen",
  "undo.partly": "{what} rückgängig: einiges blieb, wie es ist",
  "undo.taken": "dort liegt jetzt etwas anderes, daher wurde nichts überschrieben",
+ "undo.waits": "{what} wartet bis dahin",
  "undo.what.copy": "{what} nach {dir} kopieren",
  "undo.what.extract": "{what} nach {dir} entpacken",
  "undo.what.mkdir": "neuer Ordner {what}",

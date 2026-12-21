@@ -4313,6 +4313,7 @@
  "undo.nothing": "אין מה לבטל",
  "undo.partly": "ביטול {what}: חלק מהפריטים נשארו כפי שהיו",
  "undo.taken": "יש שם עכשיו משהו אחר, ולכן דבר לא נדרס",
+ "undo.waits": "{what} ממתין עד אז",
  "undo.what.copy": "העתקת {what} אל {dir}",
  "undo.what.extract": "חילוץ {what} אל {dir}",
  "undo.what.mkdir": "תיקייה חדשה {what}",

@@ -4189,6 +4189,7 @@
  "undo.nothing": "چیزی برای واگرد نیست",
  "undo.partly": "واگرد {what}: برخی موارد همان‌طور ماندند",
  "undo.taken": "اکنون چیز دیگری آنجاست، پس چیزی بازنویسی نشد",
+ "undo.waits": "{what} تا آن زمان منتظر می‌ماند",
  "undo.what.copy": "کپی {what} به {dir}",
  "undo.what.extract": "استخراج {what} در {dir}",
  "undo.what.mkdir": "پوشه‌ی تازه {what}",

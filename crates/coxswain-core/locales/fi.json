@@ -4235,6 +4235,7 @@
  "undo.nothing": "Ei mitään kumottavaa",
  "undo.partly": "Kumoa {what}: osa kohteista jätettiin ennalleen",
  "undo.taken": "siellä on nyt jotain muuta, joten mitään ei korvattu",
+ "undo.waits": "{what} odottaa siihen asti",
  "undo.what.copy": "kopioi {what} kansioon {dir}",
  "undo.what.extract": "pura {what} kansioon {dir}",
  "undo.what.mkdir": "uusi kansio {what}",

@@ -4313,6 +4313,7 @@
  "undo.nothing": "Nada para deshacer",
  "undo.partly": "Deshacer {what}: algunos elementos quedaron como estaban",
  "undo.taken": "ahora hay otra cosa ahí, así que no se sobrescribió nada",
+ "undo.waits": "{what} espera hasta entonces",
  "undo.what.copy": "copiar {what} a {dir}",
  "undo.what.extract": "extraer {what} en {dir}",
  "undo.what.mkdir": "carpeta nueva {what}",

@@ -484,6 +484,7 @@ impl Record {
                     touched: self.touched(),
                     again: None,
                     next: None,
+                    waits: None,
                     renewed: HashMap::new(),
                     dead: Dead { rec: self.bare(), last: false },
                 };
@@ -559,6 +560,7 @@ impl Record {
             back,
             touched: self.touched(),
             next: None,
+            waits: None,
             again,
             renewed,
             dead,
@@ -946,6 +948,8 @@ pub struct Undone {
     pub again: Option<Record>,
     /// Set when something of it went back into the history: what the next undo takes.
     pub next: Option<String>,
+    /// Set with `next`: the operation that waits for it, and older ones behind (`History::held`).
+    pub waits: Option<String>,
     /// The files it wrote anew: which one each change had taken the place of, and which it is now.
     #[serde(skip)]
     renewed: HashMap<Took, Id>,
@@ -1035,6 +1039,7 @@ impl History {
         if let Some(r) = u.again.take() {
             self.keep(r);
             u.next = self.next();
+            u.waits = self.held();
         }
     }
 
@@ -1046,44 +1051,56 @@ impl History {
     /// The record to undo, out of the history; what is left of it goes back with `keep`, before
     /// the next is taken.
     pub fn pop(&mut self) -> Option<Record> {
-        let (i, waits) = self.turn()?;
+        let (i, waits, _) = self.turn()?;
         let mut r = self.list.remove(i)?;
         let mut waits = waits.into_iter();
         (r.waiting, r.items) = std::mem::take(&mut r.items).into_iter().partition(|_| waits.next() == Some(true));
         Some(r)
     }
 
+    /// The operation that waits for a kept change, as `Record::label` says it: nothing older is
+    /// undone before it.
+    pub fn held(&self) -> Option<String> {
+        self.turn().and_then(|(_, _, held)| held).map(|i| self.list[i].label())
+    }
+
     /// What Ctrl+Z would undo, as `Record::label` says it.
     pub fn next(&self) -> Option<String> {
-        let (i, waits) = self.turn()?;
+        let (i, waits, _) = self.turn()?;
         let r = &self.list[i];
         Some(r.label_of(&r.items.iter().zip(waits).filter(|(_, w)| !w).map(|(i, _)| i).collect::<Vec<_>>()))
     }
 
     /// Whose turn it is, and which of its items wait: the newest record with one that does not,
     /// refused at most once so far (so it is tried again at once); else the one refused least.
+    /// Third, the record held, if one is.
     ///
-    /// A move, rename, copy, pack, extract or new folder waits whole while a newer kept change's
-    /// file that is there lies in what its undo would take away, or lies around it: undone, it
-    /// would leave that change without its file (#1547). Where it came from and what it left are
-    /// held so in turn, for the older ones in them.
-    fn turn(&self) -> Option<(usize, Vec<bool>)> {
+    /// Held is the newest move, rename, copy, pack, extract, new folder, new file or sync whose undo
+    /// would take away the file of a newer kept change, or a folder it is in: the change could
+    /// then never go back (#1547). Nothing older than it gets a turn, so each older one is still
+    /// tried only after it, as without the hold. Only while the change has been refused and its
+    /// file is there, in the very folder it was changed in: in another folder of that name it can
+    /// never go back, and holds nothing.
+    fn turn(&self) -> Option<(usize, Vec<bool>, Option<usize>)> {
         let mut newer = HashSet::new();
-        // shortcut: paths as recorded, so another spelling of a folder (a link to it) holds nothing.
-        let mut held: Vec<&Path> = vec![];
+        // shortcut: paths as recorded, so a move that reaches the file by another spelling (a link
+        // to its folder) is not held, and undone as before.
+        let mut kept: Vec<&Path> = vec![];
         let mut turn: Option<(u32, usize, Vec<bool>)> = None;
+        let mut held = None;
         for (n, r) in self.list.iter().enumerate().rev() {
             let keeps = matches!(r.kind, Kind::Replace | Kind::Edit);
-            let holds = !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Sync | Kind::Trash)
-                && r.items.iter().any(|i| held.iter().any(|h| h.starts_with(&i.to) || i.to.starts_with(h)));
-            if holds {
-                held.extend(r.items.iter().flat_map(|i| [i.from.as_path(), i.to.as_path()]));
+            let takes = !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Trash);
+            if takes && r.items.iter().any(|i| !i.to.as_os_str().is_empty() && kept.iter().any(|k| k.starts_with(&i.to))) {
+                held = Some(n);
+                break;
             }
             // Only one refused so far: one not tried yet is newer, so its turn comes first anyway.
             if keeps && r.tried > 0 {
-                held.extend(r.items.iter().filter(|i| fs::symlink_metadata(&i.to).is_ok()).map(|i| i.to.as_path()));
+                let there = |i: &&Item| i.pin.as_ref().is_some_and(|p| crate::pinned::Place::reopen(&i.to, p.dir).and_then(|p| p.stat()).is_ok());
+                kept.extend(r.items.iter().filter(there).map(|i| i.to.as_path()));
             }
-            let waits: Vec<bool> = r.items.iter().map(|i| holds || keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
+            let waits: Vec<bool> = r.items.iter().map(|i| keeps && place(i).is_some_and(|p| newer.contains(&p))).collect();
             let tried = r.tried.max(1);
             if waits.contains(&false) && turn.as_ref().is_none_or(|t| tried < t.0) {
                 turn = Some((tried, n, waits));
@@ -1095,7 +1112,7 @@ impl History {
                 newer.extend(r.items.iter().filter_map(place));
             }
         }
-        turn.map(|(_, n, waits)| (n, waits))
+        turn.map(|(_, n, waits)| (n, waits, held))
     }
 }
 
@@ -1705,21 +1722,88 @@ mod tests {
         h
     }
 
-    /// A kept change whose file is there holds back the older move of its folder (#1547): the move
-    /// is not undone, the one before it is, and once the block goes the change goes back, then the
-    /// move. Without the wait the move would take the file away from the change for good.
+    /// A kept change whose file is there holds back the older move of its folder (#1547), and with
+    /// it the one before: once the block goes the change goes back, then the move, then the older
+    /// one. Without the wait the move would take the file away from the change for good.
     #[test]
     fn a_kept_change_holds_back_the_older_move_of_its_folder() {
         let d = tmp("held-move");
         let mut h = replace_move_replace(&d);
         let a = d.join("to/sub/in/a");
         fs::hard_link(&a, d.join("other")).unwrap();
-        assert_eq!([press(&mut h), press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1, 0], "the older one, not the move");
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 0], "only the change is tried");
         assert!(h.next().unwrap().contains("\"a\""), "{:?}", h.next());
+        assert!(h.held().unwrap().contains("sub"), "{:?}", h.held());
         fs::remove_file(d.join("other")).unwrap();
-        assert_eq!([press(&mut h), press(&mut h)], [1, 1], "the change, then the move");
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [1, 1, 1], "the change, the move, the older one");
         let text = |p: &str| fs::read_to_string(d.join(p)).unwrap();
         assert_eq!((text("old"), text("from/sub/in/a"), h.list.len()), ("1".into(), "1".into(), 0));
+    }
+
+    /// `Work` renamed to `Projects`, then a replace of `Projects/a/in/f` that a hard link blocks.
+    fn rename_then_blocked_replace(d: &Path, h: &mut History) -> PathBuf {
+        let mut r = Record::new(Kind::Rename);
+        fs::rename(d.join("Work"), d.join("Projects")).unwrap();
+        r.done(&d.join("Work"), &d.join("Projects"));
+        h.push(r);
+        let f = d.join("Projects/a/in/f");
+        replaced(h, std::slice::from_ref(&f), "1", "2");
+        fs::hard_link(&f, d.join("other")).unwrap();
+        f
+    }
+
+    /// Nothing older than an operation held for a kept change is tried before it (#1547): a move
+    /// out of the held folder's old place, a new folder there under another spelling, its
+    /// permissions. Tried while that place is gone, each would be used up; behind it, all go back.
+    #[test]
+    fn nothing_older_than_a_held_rename_is_tried_before_it() {
+        for older in 0..if cfg!(unix) { 3 } else { 2 } {
+            let d = tmp(&format!("held-older-{older}"));
+            for f in ["Work/a/in/f", "Work/y", "out/z"] {
+                fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+                fs::write(d.join(f), "1").unwrap();
+            }
+            let mut h = History::default();
+            let stop = AtomicBool::new(false);
+            let mut r = Record::new(match older {
+                0 => Kind::Move,
+                1 => Kind::Mkdir,
+                _ => Kind::Attrs,
+            });
+            match older {
+                0 => r.run(&d.join("Work/y"), &d.join("out/y"), None).unwrap(),
+                1 => r.run(&d.join("out/../Work/new"), Path::new(""), None).unwrap(),
+                _ => {
+                    let spec = crate::attrs::Spec { mode: "600".into(), ..Default::default() };
+                    let plan = crate::attrs::plan(&[d.join("Work/y")], &spec, &d, &stop, &Default::default()).unwrap();
+                    r = crate::attrs::apply(&plan, &stop, &Default::default()).unwrap().record;
+                }
+            }
+            h.push(r);
+            let f = rename_then_blocked_replace(&d, &mut h);
+            assert_eq!([press(&mut h), press(&mut h), press(&mut h), press(&mut h)], [0, 0, 0, 0], "{older}: only the replace is tried");
+            assert!(h.held().is_some_and(|w| w.contains("Work")), "{older}: {:?}", h.held());
+            fs::remove_file(d.join("other")).unwrap();
+            assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [1, 1, 1], "{older}: the replace, the rename, then the older one");
+            assert_eq!((fs::read_to_string(&f).is_err(), fs::read_to_string(d.join("Work/a/in/f")).unwrap(), h.list.len()), (true, "1".into(), 0), "{older}");
+        }
+    }
+
+    /// A kept change whose folder is another by now (deleted and made again) can never go back
+    /// there: it holds nothing, so the rename of the folder above is reached as before.
+    #[test]
+    fn a_kept_change_in_another_folder_of_its_name_holds_nothing() {
+        let d = tmp("held-other-folder");
+        fs::create_dir_all(d.join("Work/a/in")).unwrap();
+        fs::write(d.join("Work/a/in/f"), "1").unwrap();
+        let mut h = History::default();
+        let f = rename_then_blocked_replace(&d, &mut h);
+        fs::remove_dir_all(f.parent().unwrap()).unwrap();
+        fs::create_dir(f.parent().unwrap()).unwrap();
+        fs::write(&f, "2").unwrap();
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [0, 0, 1], "the rename on the third");
+        assert_eq!(h.held(), None);
+        assert_eq!(fs::read_to_string(d.join("Work/a/in/f")).unwrap(), "2");
     }
 
     /// A folder moved back while a change in it is kept, its file taken away meanwhile: refused at
@@ -1880,7 +1964,9 @@ mod tests {
         // Then a blocked replace whose folder an older rename took away (5510), replaces of deleted
         // files that kept taking turns before an older one (5811), and a new folder in a folder
         // whose rename waits for such a replace (12311, 18629; #1547).
-        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629];
+        // With the bin (CI): a delete, a move or a new folder older than a held move (12107,
+        // 32566, 48251).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251];
         // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
         let seeds: Vec<(u32, bool)> = match wide {

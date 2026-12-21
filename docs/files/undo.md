@@ -176,21 +176,27 @@ its own older changes. A file counts as the same through a link to its folder to
 and macOS with other capitals in its name.
 
 Every other operation (a move, a rename, a copy, a delete, a new folder, changed permissions and
-dates) is never kept, and only one thing makes it wait: a move, a rename, a copy, a pack, an extract
-or a new folder waits, whole, while a kept change's file is there inside what its undo would take
-away, or is that very file. Undone first, it would take the file away from the change, which could
-then never go back. Say a find and replace of `report.txt` in `Projects` is refused because the
-file has a second name now, and before it you renamed `Work` to `Projects`: **Ctrl+Z** does not
-rename `Projects` back. Once the replace has been tried twice it goes on to the operations before
-the rename, and the status line names each one before it is undone. When the second name is gone,
-the **Ctrl+Z** that comes back to the replace puts `report.txt` back as it was, and the next one
-renames `Projects` back to `Work`. An older operation inside a folder held so, under its old name or
-its new one, waits with it; the bin, a sync and changed permissions and dates never wait.
+dates) is never kept, and only one thing makes it wait. A move, a rename, a copy, a pack, an extract,
+a new folder, a preview's new file or a sync waits while a kept change's file is there, still in the
+folder it was changed in, and that file, or a folder it is in, is what the undo would take away.
+Undone first, it would take the file away from the change, which could then never go back. While
+it waits, nothing older than it is undone either, so every operation still goes back in the order
+it was done.
 
-When the change's file is already gone (you moved or deleted it yourself), nothing waits for it,
-and a folder can be moved back while that change is still kept. It stays in the history with its
-copy: it goes back once the file is back in the folder, where that folder was when the change was
-made, and never into a file in another folder that has that name by now.
+Say you renamed `Work` to `Projects`, then made a find and replace of `Projects/2026/report.txt`,
+and that file has a second name (a hard link) by now. **Ctrl+Z** is refused for `report.txt`, and
+the status line says *Undo: replace in "report.txt" · Ctrl+Z undoes it · rename Work → Projects
+waits until then*. Every **Ctrl+Z** tries the replace again, and nothing older is undone. Once the
+second name is gone, **Ctrl+Z** puts `report.txt` back as it was, the next one renames `Projects`
+back to `Work`, and the ones after that go on with the older operations. A file straight in the
+renamed or moved folder is no example: writing it changed the folder's date, so that rename or move
+is refused as *changed since* in any case, and waiting changes nothing for it.
+
+Nothing waits for a change whose file is already gone (you moved or deleted it yourself), or whose
+folder is another one of that name by now (deleted and made again): the operations before it are
+undone as they come, and a folder can be moved back while that change is still kept. It stays in
+the history with its copy: it goes back once the file is back in the folder, where that folder was
+when the change was made, and never into a file in another folder that has that name by now.
 
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file

@@ -4313,6 +4313,7 @@
  "undo.nothing": "Niente da annullare",
  "undo.partly": "Annulla {what}: alcuni elementi sono rimasti com’erano",
  "undo.taken": "ora lì c’è qualcos’altro, quindi nulla è stato sovrascritto",
+ "undo.waits": "{what} attende fino ad allora",
  "undo.what.copy": "copia {what} in {dir}",
  "undo.what.extract": "estrai {what} in {dir}",
  "undo.what.mkdir": "nuova cartella {what}",

@@ -4660,7 +4660,8 @@ impl App {
             self.undo.undone(&mut u);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
             if let Some(next) = u.next {
-                self.status = Some(format!("{} · {}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
+                let waits = u.waits.map(|w| format!(" · {}", t!("undo.waits", "what" => w))).unwrap_or_default();
+                self.status = Some(format!("{} · {}{waits}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {

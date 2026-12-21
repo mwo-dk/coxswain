@@ -4235,6 +4235,7 @@
  "undo.nothing": "Ez dago ezer desegiteko",
  "undo.partly": "Desegin {what}: elementu batzuk zeuden bezala utzi dira",
  "undo.taken": "beste zerbait dago orain, beraz ez da ezer gainidatzi",
+ "undo.waits": "{what} itxaroten dago ordura arte",
  "undo.what.copy": "kopiatu {what} hona: {dir}",
  "undo.what.extract": "erauzi {what} hona: {dir}",
  "undo.what.mkdir": "karpeta berria {what}",

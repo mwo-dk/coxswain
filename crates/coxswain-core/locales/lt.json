@@ -4313,6 +4313,7 @@
  "undo.nothing": "Nėra ką atšaukti",
  "undo.partly": "Atšaukti {what}: kai kurie elementai palikti, kaip yra",
  "undo.taken": "ten dabar yra kas kita, todėl niekas neperrašyta",
+ "undo.waits": "{what} laukia iki tol",
  "undo.what.copy": "kopijuoti {what} į {dir}",
  "undo.what.extract": "išskleisti {what} į {dir}",
  "undo.what.mkdir": "naujas aplankas {what}",

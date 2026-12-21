@@ -4189,6 +4189,7 @@
  "undo.nothing": "გასაუქმებელი არაფერია",
  "undo.partly": "{what} — გაუქმება: ზოგი ელემენტი ისე დარჩა, როგორც იყო",
  "undo.taken": "იქ ახლა სხვა რამაა, ამიტომ არაფერი გადაიწერა",
+ "undo.waits": "{what} მანამდე ელოდება",
  "undo.what.copy": "{what} — კოპირება: {dir}",
  "undo.what.extract": "{what} — გახსნა: {dir}",
  "undo.what.mkdir": "ახალი საქაღალდე {what}",

@@ -4313,6 +4313,7 @@
  "undo.nothing": "No hi ha res per desfer",
  "undo.partly": "Desfés {what}: alguns elements s'han deixat com estaven",
  "undo.taken": "ara hi ha una altra cosa, així que no s'ha sobreescrit res",
+ "undo.waits": "{what} espera fins aleshores",
  "undo.what.copy": "copia {what} a {dir}",
  "undo.what.extract": "extreu {what} a {dir}",
  "undo.what.mkdir": "carpeta nova {what}",

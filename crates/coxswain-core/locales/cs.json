@@ -4313,6 +4313,7 @@
  "undo.nothing": "Není co vrátit zpět",
  "undo.partly": "Zpět {what}: některé položky zůstaly, jak byly",
  "undo.taken": "je tam teď něco jiného, proto nebylo nic přepsáno",
+ "undo.waits": "{what} počká do té doby",
  "undo.what.copy": "kopírovat {what} do {dir}",
  "undo.what.extract": "rozbalit {what} do {dir}",
  "undo.what.mkdir": "nová složka {what}",

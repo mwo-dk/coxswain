@@ -4157,6 +4157,7 @@
  "undo.nothing": "元に戻す操作はありません",
  "undo.partly": "{what} を元に戻す: 一部の項目はそのままです",
  "undo.taken": "今は別のものがあるため、何も上書きしていません",
+ "undo.waits": "{what} はそれまで待機します",
  "undo.what.copy": "{what} を {dir} へコピー",
  "undo.what.extract": "{what} を {dir} へ展開",
  "undo.what.mkdir": "新規フォルダー {what}",

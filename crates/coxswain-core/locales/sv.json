@@ -4235,6 +4235,7 @@
  "undo.nothing": "Inget att ångra",
  "undo.partly": "Ångra {what}: vissa objekt lämnades orörda",
  "undo.taken": "något annat ligger där nu, så inget skrevs över",
+ "undo.waits": "{what} väntar tills dess",
  "undo.what.copy": "kopiera {what} till {dir}",
  "undo.what.extract": "packa upp {what} till {dir}",
  "undo.what.mkdir": "ny mapp {what}",
