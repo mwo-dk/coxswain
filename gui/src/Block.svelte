@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnStep } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -105,10 +105,29 @@
   const colW = $derived(b?.type === "table" ? (version, widen(st?.widths, b.columns, [])) : null);
   /** A table column's flex: its width, the last one taking what is left of the pane. */
   const colFlex = (j) => (colW ? `${j === colW.length - 1 ? 1 : 0} 0 ${colW[j]}ch` : null);
-  /** How far the lines are scrolled sideways: the header (a text's, a table's) goes with them. */
+  /** The first column a table shows: ← → and the wheel sideways move it a column at a time, as
+   *  the terminal app does (#1561). Not a scroll of one wide row: WebKitGTK left cells unpainted
+   *  thousands of pixels in. */
+  let firstCol = $state(0);
+  const left = $derived(b?.type === "table" ? Math.max(0, Math.min(firstCol, b.columns.length - 1)) : 0);
+  const shownCols = $derived(b?.type === "table" ? b.columns.slice(left) : (b?.columns ?? []));
+  const sideways = (by) => (firstCol = Math.max(0, Math.min(b.columns.length - 1, left + by)));
+  /** The wheel turned sideways (or with Shift) over a table: a column a notch. */
+  let wheelX = 0;
+  function wheelSideways(e) {
+    const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+    if (b.type !== "table" || Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+    e.preventDefault();
+    wheelX += dx;
+    while (Math.abs(wheelX) >= 40) {
+      sideways(Math.sign(wheelX));
+      wheelX -= Math.sign(wheelX) * 40;
+    }
+  }
+  /** How far the lines are scrolled sideways: the header goes with them. */
   let headLeft = $state(0);
   $effect(() => {
-    const box = b?.header || b?.type === "table" ? el?.querySelector(".lines") : null;
+    const box = b?.header ? el?.querySelector(".lines") : null;
     headLeft = box?.scrollLeft ?? 0;
     if (!box) return;
     const on = () => (headLeft = box.scrollLeft);
@@ -422,11 +441,7 @@
       const at = tree.at(cursor);
       if (act.open || st.open.has(at.node?.id)) toggle(at.node, act.open);
       else if (at.parent !== null) for (let i = cursor - 1; i >= 0; i--) if (tree.at(i).node?.id === at.parent) return void (to(i), e.preventDefault(), e.stopPropagation());
-    } else if (act.column) {
-      const box = el.querySelector(".lines");
-      const cols = [...el.querySelectorAll(".head .col")];
-      if (box && cols.length) box.scrollLeft = columnStep(cols.map((c) => c.offsetLeft - cols[0].offsetLeft), box.scrollLeft, act.column);
-    } else if (act === "sort" && b.columns.length) {
+    } else if (act.column) sideways(act.column); else if (act === "sort" && b.columns.length) {
       const [c, d] = nextSort(b.sorted, b.columns.length);
       ctx.send({ sort: [b.id, c, d] });
     } else if (act === "filter") {
@@ -612,15 +627,25 @@
     {:else if b.type === "table" || b.type === "tree"}
       {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <div class="grid-a11y" role={b.type === "table" ? "grid" : "treegrid"} aria-label={view.title || undefined} aria-rowcount={b.count?.n ?? 0}>
-      <!-- A table's header scrolls sideways with its rows (← →, #1561). -->
-      <div class="headwrap"><div class="head" role="row" title={b.type === "table" ? `${t("preview.key.columns")} (← →)` : undefined} style:transform={b.type === "table" ? `translateX(-${headLeft}px)` : null}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="headbar" onwheel={wheelSideways}>
+      <div class="head" role="row">
         {#if b.type === "tree"}<span class="label"></span>{/if}
-        {#each b.columns as c, j (j)}
+        {#each shownCols as c, k (k + left)}
+          {@const j = k + left}
           {@const on = b.sorted?.[0] === j}
           <button class="col" role="columnheader" style:flex={colFlex(j)} aria-sort={on ? (b.sorted[1] ? "descending" : "ascending") : "none"} onclick={() => ctx.send({ sort: [b.id, j, on ? !b.sorted[1] : false] })}>{c}{#if on}{b.sorted[1] ? " ▼" : " ▲"}{/if}</button>
         {/each}
-      </div></div>
-      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "tree" ? fetchTree : fetchRange}>
+      </div>
+        <!-- The columns to the left and right, shown where they apply (← →, #1561). -->
+        {#if b.type === "table" && b.columns.length > 1}
+          <span class="sideways">
+            <button disabled={left === 0} title="{t('preview.key.columns')} (←)" aria-label="{t('preview.key.columns')} (←)" onclick={() => sideways(-1)}>‹</button>
+            <button disabled={left === b.columns.length - 1} title="{t('preview.key.columns')} (→)" aria-label="{t('preview.key.columns')} (→)" onclick={() => sideways(1)}>›</button>
+          </span>
+        {/if}
+      </div>
+      <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "tree" ? fetchTree : fetchRange} onwheel={wheelSideways}>
         {#snippet row(e, i)}
           <!-- The block's own keys move the cursor and pick (Enter): a row takes no keys itself. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
@@ -632,7 +657,7 @@
               </span>
               {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{e.node?.cells[j] ?? ""}</span>{/each}
             {:else}
-              {#each b.columns as _, j (j)}<span class="cell" role="gridcell" style:flex={colFlex(j)}>{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
+              {#each shownCols as _, k (k + left)}{@const j = k + left}<span class="cell" role="gridcell" style:flex={colFlex(j)}>{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
             {/if}
           </div>
         {/snippet}
@@ -831,8 +856,13 @@
   .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
   /* A table: columns as wide as their content (`colW`), the rows and header as wide as all of
      them, scrolled sideways in `.lines`; the header in the rows' font, so the widths agree. */
-  .table .head, .table .trow { width: max-content; min-width: 100%; box-sizing: border-box; }
-  .table .head { font-family: var(--mono-font); }
+  /* The header, and beside it the buttons to the columns left and right. */
+  .headbar { display: flex; border-bottom: 1px solid var(--border-fg); }
+  .headbar .head { flex: 1; min-width: 0; border-bottom: none; }
+  .table .head { font-family: var(--mono-font); overflow: hidden; }
+  .sideways { flex: none; display: flex; }
+  .sideways button { all: unset; cursor: pointer; padding: 0 0.4em; }
+  .sideways button:disabled { opacity: 0.35; cursor: default; }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
   .filter { margin-bottom: 0.3em; }

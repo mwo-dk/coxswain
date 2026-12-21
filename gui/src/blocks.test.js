@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, columnStep, COLUMN_MOST } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST } from "./blocks.js";
 
 test("the links of an answer, each once, in their order", () => {
   const s = (href) => ({ k: "text", text: "x", href });
@@ -311,7 +311,7 @@ test("Enter on a text line follows its first link, as in the terminal app (#1463
   assert.equal(lineLink(undefined), undefined);
 });
 
-test("a table's columns: as wide as their content within a cap, never narrower again; ← → step by column (#1561)", () => {
+test("a table's columns: as wide as their content within a cap, never narrower again; ← → move by column (#1561)", () => {
   const cell = (t) => [{ t, r: "plain" }];
   let w = widen(null, ["id", "a long column name"], [[cell("1"), cell("x")]]);
   assert.deepEqual(w, [4, 20]);
@@ -319,14 +319,6 @@ test("a table's columns: as wide as their content within a cap, never narrower a
   assert.deepEqual(w, [6, COLUMN_MOST]);
   // Shorter rows later leave the widths as they were.
   assert.deepEqual(widen(w, ["id", "a long column name"], [[cell("1"), cell("")]]), w);
-  const lefts = [0, 50, 120, 200];
-  assert.equal(columnStep(lefts, 0, 1), 50);
-  assert.equal(columnStep(lefts, 50, 1), 120);
-  assert.equal(columnStep(lefts, 200, 1), 200);
-  assert.equal(columnStep(lefts, 120, -1), 50);
-  assert.equal(columnStep(lefts, 0, -1), 0);
-  // A column shown cut: ← goes to its start first.
-  assert.equal(columnStep(lefts, 80, -1), 50);
   assert.deepEqual(keyAct("table", "Left"), { column: -1 });
   assert.deepEqual(keyAct("tree", "Right"), { open: true });
 });

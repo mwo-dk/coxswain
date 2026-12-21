@@ -79,16 +79,6 @@ export function widen(was, columns, rows) {
   return w;
 }
 
-/** Where ← or → (`by`) scrolls a table shown from `scroll` (pixels) to: the start of the next
- *  or the previous column, its columns starting at `lefts`; ← first to the start of a column
- *  shown cut. */
-export function columnStep(lefts, scroll, by) {
-  let i = 0;
-  while (i + 1 < lefts.length && lefts[i + 1] <= scroll + 1) i++;
-  if (by < 0 && scroll > lefts[i] + 1) return lefts[i];
-  return lefts[Math.max(0, Math.min(lefts.length - 1, i + by))] ?? 0;
-}
-
 /** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has
  *  only where it uses it (`scoped`, `preview_keys::SCOPED`) that `b` leaves free (its `free`,
  *  from `preview_keys::taken_by`). */
