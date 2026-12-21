@@ -1923,8 +1923,11 @@ mod tests {
                 let now = SystemTime::now();
                 let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
                 let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
+                let mut n = 0u64;
                 while {
-                    fs::write(&probe, "").unwrap();
+                    // Bytes each time: Windows keeps the time of a file opened and written nothing.
+                    n += 1;
+                    fs::write(&probe, n.to_string()).unwrap();
                     fs::metadata(&probe).unwrap().modified().ok() <= newest
                 } {
                     assert!(std::time::Instant::now() < limit, "the file clock stands still");
