@@ -82,7 +82,7 @@ every sheet while the preview is open.
 | Key | What it does |
 |---|---|
 | **↑** **↓**, **PgUp** **PgDn**, **Home** **End** | Move through the rows; only the rows on screen are read |
-| **←** **→** (in the table) | Scroll the columns sideways |
+| **←** **→** (in the table) | Scroll the columns sideways, a column at a time; the header goes with them |
 | **S** | Sort by the next column, again the other way: `▲` or `▼` after its name. Numbers sort as numbers |
 | **/** | Filter: type, then **Enter**; only the rows with the text in a cell stay (case does not matter). An empty filter shows every row again |
 | **N** / **Shift+N** | The next or the previous row of the filter |
@@ -92,6 +92,14 @@ counting goes on beside the table, which can be scrolled at once. Sorting and fi
 every row once, and stop after 20 seconds with *Took too long*. A sort made while the count
 still runs is made again once it is done. A column is a column of the table's first level: a
 Parquet file's nested field is one column.
+
+Each column is as wide as its name or its widest value shown, 40 characters at most, so a
+table of a hundred columns stays readable: what does not fit runs off to the right. In the
+desktop app the columns only grow as you scroll down, so they do not jump; the table scrolls
+sideways with the scroll bar, **Shift** and the wheel, or **←** **→** while it has the focus, the
+header with it. The terminal app starts the table at the column **←** **→** chose. Both apps say
+**←** **→** *Scroll a table sideways* where it applies: the key line (terminal app), the header's
+tooltip (desktop app), **Shift+F10** (terminal app) and F1's *This preview*.
 
 A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
 read that far and shown cut; a line past 4,096 fields shows the first 4,096.
@@ -181,6 +189,13 @@ change its formulas.
 Press **S** in the table (Shift+F10 or F9 list it under *This preview* too): it sorts by the first
 column, **S** again the other way, then by the next column. Press **/**, type, then **Enter** to
 keep only the rows with that text; **/** and **Enter** on an empty line show every row again.
+
+#### A table has many columns. How do I see the ones on the right?
+
+Press **→** in the table (**Tab** to it first): it scrolls a column at a time, **←** back. In the
+desktop app the scroll bar under the rows, or **Shift** and the wheel, do it too, and the header
+moves with the rows. A column is as wide as its name or its widest value, at most 40 characters;
+a longer value is cut with `…`.
 
 #### Why does the row count say *at least*?
 
