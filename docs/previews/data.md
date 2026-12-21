@@ -246,6 +246,15 @@ files stay far below: their pages are about a megabyte each. What comes near it 
 of hundreds of megabytes, or a list in one row of about 5 million values (some 40 MB of numbers):
 each value in a list is counted with what the preview keeps beside it.
 
+#### A Parquet file says its fields are nested more than 100 levels deep. Why?
+
+A Parquet file's schema can nest groups inside groups, and reading one costs room on the stack for
+every level. A file nested thousands of levels deep ended the app. So a preview first measures the
+schema at the end of the file, before the Parquet library reads it, and past 100 levels it shows
+this message instead of the table, in both apps. Files that programs write stay far below: a list
+of maps of groups is about six levels deep. A schema it cannot read exactly as the library would is
+refused as damaged ([Limits](safety.md#limits)).
+
 #### Can I edit a cell in the table?
 
 No, previews only read. Open the file with **Enter** in its program.
