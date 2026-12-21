@@ -139,7 +139,8 @@ The names and the facts are the same: the panel shows `llama3.2:3b [sha256-…]`
 **Alt+Enter** opens Properties with the facts under the file's own (a later line of the
 tensor list has no label of its own). The terminal app has no preview pane: **F3** opens the
 model's preview full screen, in the preview's [blocks](../previews/blocks.md), in the same tabs
-as the desktop app's pane; **←** and **→** switch tabs, **Tab** moves to the part under them:
+as the desktop app's pane. The part under the tabs has the focus first; **Shift+Tab** goes to
+the tabs, where **←** and **→** switch them:
 
 | Tab | What you see |
 |---|---|

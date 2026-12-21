@@ -27,7 +27,9 @@ with `--features plugins`.
 1. Put the cursor on a file whose preview is made of blocks and press **F3** (the terminal
    app). The preview opens full screen, the file's name and the preview's title at the top,
    a line for what the preview says and a key line at the bottom.
-2. Press **Tab** to move the focus to the next part, **Shift+Tab** to the one before. A part
+2. The focus starts on the first part that moves with the arrows, past a row of tabs
+   or a choice above it, so **↓** and **PgDn** scroll at once. Press **Tab** to move the focus
+   to the next part, **Shift+Tab** to the one before. A part
    with a frame of its own shows the focus in the accent colour; a row of buttons, tabs or a
    choice shows it on the item under its cursor.
 3. Move inside the part with the arrows, **PgUp**, **PgDn**, **Home** and **End**, and press

@@ -209,6 +209,16 @@ impl Preview for Demo {
                 }
                 out.block(4, 0, B::Buttons { buttons: b..b + 3 });
             }
+            // A document as the built-in ones have it: Rendered and Source tabs above the text.
+            "tabbed" => {
+                let kids = out.children.len() as u32;
+                out.children.extend([1, 2]);
+                let labels = out.texts(["Rendered", "Source"]);
+                out.block(1, 0, B::Tabs { labels, children: kids..kids + 2, shown: 0 });
+                let lang = out.text("");
+                out.block(2, 0, B::Text { lines: Count::Exact(100), language: lang, wrap: true, header: None });
+                out.block(3, 0, B::Text { lines: Count::Exact(100), language: lang, wrap: false, header: None });
+            }
             "text" => {
                 let lang = out.text("rust");
                 out.block(1, self.revision, B::Text { lines: Count::AtLeast(50_000), language: lang, wrap: false, header: None });
@@ -1997,4 +2007,87 @@ fn wide_characters_and_combining_marks_scroll_sideways_by_columns_to_the_lines_e
         assert!(row.trim_end_matches(['│', '║', ' ']).ends_with(end), "{name}: the end at the right edge:\n{s}");
     }
     std::fs::remove_dir_all(&d).ok();
+}
+
+/// Below a row of tabs, the focus starts on the text, so the arrows scroll at once; Shift+Tab
+/// goes to the tabs, whose ← → still switch (#1572).
+#[test]
+fn the_focus_starts_below_a_row_of_tabs_and_the_tabs_still_switch() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 60, 12);
+    assert_eq!(v.order, vec![1, 2]);
+    assert_eq!(v.focus, Some(2));
+    v.key(key(KeyCode::Down), None);
+    assert_eq!(v.states[&2].cursor, 1, "↓ moves in the text at once");
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    assert_eq!(v.focus, Some(1));
+    v.key(key(KeyCode::Right), None);
+    assert_eq!(v.states[&1].tab, Some(1));
+    screen(&mut v, 60, 12);
+    assert_eq!(v.order, vec![1, 3], "the Source tab shown");
+    assert_eq!(v.focus, Some(1), "the focus stays on the tabs while they switch");
+    v.key(key(KeyCode::Tab), None);
+    assert_eq!(v.focus, Some(3));
+}
+
+/// In a narrow text that wraps, each line takes several rows: ↓ still keeps the cursor's line on
+/// screen (#1572).
+#[test]
+fn the_cursor_stays_on_screen_in_wrapped_text() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 18, 12);
+    for _ in 0..8 {
+        v.key(key(KeyCode::Down), None);
+        screen(&mut v, 18, 12);
+    }
+    let s = screen(&mut v, 18, 12);
+    assert_eq!(v.states[&2].cursor, 8);
+    assert!(s.contains("burn_8()"), "{s}");
+    // PgDn and End: the cursor's line on screen too.
+    v.key(key(KeyCode::PageDown), None);
+    let at = v.states[&2].cursor;
+    assert!(at > 8);
+    assert!(screen(&mut v, 18, 12).contains(&format!("burn_{at}()")));
+    v.key(key(KeyCode::End), None);
+    screen(&mut v, 18, 12);
+    assert!(screen(&mut v, 18, 12).contains("burn_99()"));
+}
+
+/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572).
+#[test]
+fn a_wrapped_line_taller_than_the_block_starts_at_the_top() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 8, 7);
+    for _ in 0..3 {
+        v.key(key(KeyCode::Down), None);
+        screen(&mut v, 8, 7);
+    }
+    let s = screen(&mut v, 8, 7);
+    assert_eq!(v.states[&2].cursor, 3);
+    assert_eq!(v.states[&2].top, 3, "{s}");
+}
+
+/// Wrapped text breaks at spaces, and a word only when it is wider than the row; wide letters
+/// count as two columns and may end a row (#1572).
+#[test]
+fn wrapping_breaks_at_words() {
+    let rows = |t: &str, w: usize| -> Vec<String> {
+        let cells: Vec<(char, Style)> = t.chars().map(|c| (c, Style::default())).collect();
+        by_columns(&cells, w).iter().map(|r| r.iter().map(|c| c.0).collect()).collect()
+    };
+    assert_eq!(rows("Lorem ipsum dolor", 8), ["Lorem ", "ipsum ", "dolor"]);
+    assert_eq!(rows("Lorem ipsum", 5), ["Lorem ", "ipsum"], "the space past the row stays on it");
+    assert_eq!(rows("abcdefghij kl", 4), ["abcd", "efgh", "ij ", "kl"], "a word wider than the row is cut");
+    assert_eq!(rows("中文字符", 5), ["中文", "字符"]);
+    assert_eq!(rows("ab 中文", 5), ["ab 中", "文"]);
+    assert_eq!(rows("中文 abc", 5), ["中文 ", "abc"]);
+    assert_eq!(rows("", 5), [""]);
+    // A combining mark and a joined emoji stay whole; closing punctuation never starts a row.
+    assert_eq!(rows("e\u{301}e\u{301}e\u{301}", 2), ["e\u{301}e\u{301}", "e\u{301}"]);
+    assert_eq!(rows("中\u{301}文字", 3), ["中\u{301}", "文", "字"]);
+    assert_eq!(rows("ab👨\u{200d}👩\u{200d}👧", 6), ["ab", "👨\u{200d}👩\u{200d}👧"]);
+    assert_eq!(rows("中文字。", 6), ["中文", "字。"]);
+    assert_eq!(rows("中文」字", 6), ["中文」", "字"]);
+    // A word after nothing but spaces is cut where it is, not moved to a row of its own.
+    assert_eq!(rows("    abcdefgh", 5), ["    a", "bcdef", "gh"]);
 }
