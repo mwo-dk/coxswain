@@ -346,7 +346,7 @@ process namespace: stopping it stops all it started, the search helper too. See 
   PID. Never `kill -- -PGID` or `kill 0`, never `pkill`/`killall`/`pgrep … | kill` by name or
   pattern, and never `rm -rf` or `find … -exec rm` over a folder others share: a group or pattern
   kill once reached the owner's compositor and ended the whole desktop session.
-- Cyber for the desktop app, Classic blue (NC) for the terminal app.
+- Nord for the desktop app (a picture of another theme only where the text shows that theme), Classic blue (NC) for the terminal app.
 
 **Pictures stay current.** A PR that changes what a screen shows retakes the pictures and GIFs
 of that screen in the same PR, or marks each one it cannot take with the placeholder above and

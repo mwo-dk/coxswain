@@ -12,7 +12,7 @@ it.
 
 ![A shogi game in the desktop app's window (Alt+K) at step 13, Sente to move: the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the square of Gote's dropped pawn tinted, Gote's hand empty above the board and Sente's pawn in hand below it, beside it the players Ada Vance – Kenji Mori, the moves in Japanese with a comment and a variation, and the buttons Flip (f) and Play a move (m)](../screenshots/gui-shogi.png)
 
-![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the pieces in hand above and below, the moves beside it, and the buttons [f] Flip and [m] Play a move under them](../screenshots/tui-shogi.png)
+![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the moves beside it, and the buttons [f] Flip and [m] Play a move under them](../screenshots/tui-shogi.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
