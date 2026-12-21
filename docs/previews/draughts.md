@@ -120,6 +120,8 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | A capture has several paths | *Move* asks which: each path as its squares (`30x21x14`); **↑** **↓** and **Enter** | A click on the path |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the question |
 
+The pieces the side to move can move are marked in both apps at every step: ringed in the theme's accent colour in the desktop app, their squares tinted violet in the terminal app.
+
 In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line as PDN.
 
 ## Which draughts

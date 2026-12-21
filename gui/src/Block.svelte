@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -288,22 +288,14 @@
 
   /** The rows Rows.svelte draws: one list for the store, whose length and items follow what
    *  lands, so a fetch draws again without Rows taking it for a new list (and scrolling). */
+  const lists = new WeakMap();
+  /** A split's children by their blocks' ids (`childKeys`). */
+  const keys = $derived(b?.type === "split" ? childKeys(view, b.children) : []);
   const rows = $derived.by(() => {
     const s = st;
     if (!s) return { length: 0, slice: () => [] };
     // One list per store, reading the block as it is now: a new view (a tick) is no new list.
-    return (s.rows ??= {
-      listed: 0,
-      get length() {
-        version;
-        return count();
-      },
-      slice(a, z) {
-        version;
-        const n = count();
-        return Array.from({ length: Math.max(0, Math.min(z, n) - a) }, (_, j) => (tree ? { path: a + j, ...tree.at(a + j) } : { path: a + j, v: s.items.get(a + j) }));
-      },
-    });
+    return rowList(lists, s, () => (version, count()), (i) => (tree ? { path: i, ...tree.at(i) } : { path: i, v: s.items.get(i) }));
   });
   /** How many rows the block has now. */
   const count = () => (tree ? tree.length : b?.type === "bytes" ? Math.ceil((b.end - b.start) / 16) : (b?.count?.n ?? 0));
@@ -873,13 +865,13 @@
       <div class="tabs" role="tablist">
         {#each b.labels as l, i (i)}<button role="tab" class:on={i === shownTab} aria-selected={i === shownTab} onclick={() => chooseTab(i)}>{l}</button>{/each}
       </div>
-      {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key b.children[shownTab]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
+      {#if b.children[shownTab] !== undefined}<div class="tabbody">{#key childKeys(view, [b.children[shownTab]])[0]}<Block {view} index={b.children[shownTab]} {ctx} depth={depth + 1} />{/key}</div>{/if}
     {:else if b.type === "split"}
       <div class="split" class:across={b.across}>
         <!-- Short parts (buttons, a choice, a note) take the height they need in a column, so
              buttons that wrap never cover the part below (#1358), as does a share of 0 (a row of
              buttons); the rest share what is left. -->
-        {#each b.children as c, i (c)}<div class="part" style:flex={b.shares[i] === 0 || (!b.across && SHORT.includes(view.blocks[c]?.type)) ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+        {#each b.children as c, i (keys[i])}<div class="part" style:flex={b.shares[i] === 0 || (!b.across && SHORT.includes(view.blocks[c]?.type)) ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -1002,6 +994,10 @@
   .selected { font-weight: bold; }
   .alert { color: var(--st-red); }
   .pickable { cursor: pointer; }
+  /* What the side to move can pick (a piece to move, one in hand to drop): a ring in the theme's
+     accent, edged dark inside so it shows on any square. Not on a Go board: every empty point
+     is pickable there. */
+  .grid:not(.go) .gcell.pickable::before { box-shadow: inset 0 0 0 calc(var(--cell) * 0.06) var(--accent-bg), inset 0 0 0 calc(var(--cell) * 0.09) rgb(0 0 0 / 0.35); }
   kbd { margin-left: 0.4em; font-size: 0.8em; opacity: 0.8; }
   .tabs[role="tablist"] { flex: 0; display: flex; gap: 0.3em; }
   .tabs .on { font-weight: bold; }

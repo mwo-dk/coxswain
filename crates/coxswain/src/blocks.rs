@@ -3073,6 +3073,11 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             let square = if board { if (r + c) % 2 == 0 { pen.light } else { pen.dark } } else { pen.base.bg.unwrap_or(Color::Reset) };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
             let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
+            // What can be picked, as the boards mark it (`boards::PICKABLE`).
+            if marks.contains(Marks::PICKABLE) {
+                let (r, gr, bl) = boards::PICKABLE;
+                st = st.bg(mix(Color::Rgb(r, gr, bl), square));
+            }
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }

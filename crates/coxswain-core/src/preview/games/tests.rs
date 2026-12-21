@@ -1496,3 +1496,18 @@ fn the_games_views_smaller_losses_are_back() {
     let g = open(&p2, None);
     assert!(button(&g, "opening").is_none() && button(&g, "elo").is_some());
 }
+
+/// #1566: a shogi board keeps its place from the start: both hands are shown before the first
+/// capture too, so the board is never moved into a new part (the desktop app lost its keys).
+#[test]
+fn a_shogi_board_keeps_its_place_at_the_first_capture() {
+    let csa = "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n";
+    let (_d, p) = Dir::new("g.csa", csa);
+    let mut g = open(&p, None);
+    let place = |g: &Games| with_view(g, |a| (a.blocks.iter().position(|b| b.id == BOARD), block(a, HANDS).is_some(), block(a, HANDS_BOTTOM).is_some()));
+    let start = place(&g);
+    assert_eq!((start.1, start.2), (true, true), "both hands at the start");
+    // The bishop takes on move 3: a piece in hand.
+    g.event(Event::Step(BOARD, Step::Last)).unwrap();
+    assert_eq!(place(&g), start);
+}

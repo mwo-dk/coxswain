@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
   const s = (href) => ({ k: "text", text: "x", href });
@@ -364,4 +365,38 @@ test("text and bytes: ← → scroll long lines sideways, W wraps a text, as in 
   assert.equal(keyAct("text", "w"), "wrap");
   assert.equal(keyAct("bytes", "w"), null);
   assert.equal(keyAct("table", "w"), null);
+});
+
+test("a game's steps list keeps its Block when a block appears before it (#1566)", () => {
+  // At a step with a variation the game shows its branches: every block after them moves up
+  // one place. Keyed by id, the moves list and the board stay the same Blocks (their focus,
+  // so the arrow keys go on past that step, and their rows).
+  const before = { blocks: [{ id: 1 }, { id: 7 }, { id: 9 }] };
+  const after = { blocks: [{ id: 1 }, { id: 4 }, { id: 7 }, { id: 9 }] };
+  const k0 = childKeys(before, [1, 2]);
+  const k1 = childKeys(after, [2, 3]);
+  assert.deepEqual(k0, k1);
+  // A child with no id, or an id a sibling has, keeps a key of its own.
+  assert.deepEqual(childKeys({ blocks: [{ id: 3 }, { id: 3 }, {}] }, [0, 1, 2]), [3, "@1", "@2"]);
+});
+
+test("a block drawn anew reads its own count, not the last drawing's (#1566)", () => {
+  // The store outlives the Block that drew it: a new Block on it gets a list of its own.
+  const s = {};
+  const first = rowList(new WeakMap(), s, () => 12, (i) => i);
+  const again = rowList(new WeakMap(), s, () => 19, (i) => i);
+  assert.equal(first.length, 12);
+  assert.equal(again.length, 19, "the steps list was blank or short: it read the first Block's count");
+  assert.deepEqual(again.slice(17, 30), [17, 18]);
+  // One Block, one list per store: a fetch that lands is no new list to Rows.
+  const lists = new WeakMap();
+  assert.equal(rowList(lists, s, () => 1, (i) => i), rowList(lists, s, () => 1, (i) => i));
+});
+
+test("the pieces the side to move can pick are marked, not only given a pointer (#1566)", () => {
+  const css = readFileSync(new URL("./Block.svelte", import.meta.url), "utf8");
+  const rule = css.match(/\.gcell\.pickable::before \{([^}]*)\}/);
+  assert.ok(rule, "a board cell marked pickable draws a mark");
+  assert.match(rule[1], /box-shadow: inset[^;]*var\(--accent-bg\)/, "a ring in the theme's accent");
+  assert.equal(markClasses(1 << 5), "pickable");
 });

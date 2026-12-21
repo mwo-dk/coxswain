@@ -1073,8 +1073,10 @@ impl Games {
         let root = out.block(ROOT, 0, Block::Split { across: true, children: 0..0, shares: 0..0 });
         // The board: the game's, or an engine line's being stepped through.
         let b = self.side.browsed().unwrap_or(v);
-        // Shogi: the pieces in hand above the board (the player at the top's) and below it.
-        let hands = v.hands.iter().any(|h| !h.is_empty());
+        // Shogi: the pieces in hand above the board (the player at the top's) and below it,
+        // from the start, empty or not: the board never moves into a new part at the first
+        // capture, which took its keys in the desktop app (#1566).
+        let hands = s.game.family() == bragd_boards::Family::Shogi;
         let left = hands.then(|| out.block(LEFT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }));
         // Each hand named, as before: Gote's at the top, Sente's below (the other way flipped).
         let (sente, gote) = (crate::t!("shogi.in_hand_sente"), crate::t!("shogi.in_hand_gote"));

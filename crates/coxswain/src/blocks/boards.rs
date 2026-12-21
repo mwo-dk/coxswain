@@ -24,6 +24,9 @@ const LAST: (u8, u8, u8) = (0xf6, 0xe0, 0x5a);
 /// A selected square's, a hit's and a king in check's.
 const SELECTED: (u8, u8, u8) = (0x30, 0xc0, 0xc0);
 const HIT: (u8, u8, u8) = (0xff, 0x9f, 0x1c);
+/// What the side to move can pick (a piece to move, one in hand to drop): violet, apart from
+/// the tints, the last move and the selection.
+pub(super) const PICKABLE: (u8, u8, u8) = (0x9b, 0x6b, 0xd6);
 const ALERT: (u8, u8, u8) = (220, 30, 30);
 /// The lines of a board of points (xiangqi) and the red of its Red side and of shogi's marks.
 const INK: (u8, u8, u8) = (70, 50, 30);
@@ -329,7 +332,7 @@ impl Boards {
             for c in 0..w {
                 let at = (c as u32, r as u32);
                 let (sym, marks, tint) = cell(g, at);
-                let mut bg = shade(wood, g, at, Marks(marks.0 & !Marks::LAST.0), Tint::None, cursor == Some(at), pen);
+                let mut bg = shade(wood, g, at, Marks(marks.0 & !(Marks::LAST.0 | Marks::PICKABLE.0)), Tint::None, cursor == Some(at), pen);
                 let stone = match sym {
                     "go:b" => Some(true),
                     "go:w" => Some(false),
@@ -544,7 +547,7 @@ fn shade(c: Color, g: &GridView<'_>, at: (u32, u32), marks: Marks, tint: Tint, c
     } else if let Some(a) = g.arrows.iter().find(|a| a.from == at && a.from != a.to) {
         c = toward(toward(c, tint_rgb(a.tint)), (0xff, 0xff, 0xff));
     }
-    for (m, to) in [(Marks::SELECTED, SELECTED), (Marks::HIT, HIT), (Marks::ALERT, ALERT)] {
+    for (m, to) in [(Marks::PICKABLE, PICKABLE), (Marks::SELECTED, SELECTED), (Marks::HIT, HIT), (Marks::ALERT, ALERT)] {
         if marks.contains(m) {
             c = toward(c, to);
         }

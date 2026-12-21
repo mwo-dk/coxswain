@@ -133,6 +133,8 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | Play a move | *Play a move* (**m**) asks *Move (ICCS: h2e2)*: files `a` to `i` from Red's left, ranks `0` to `9` from Red's side, `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
 | Put a piece down again | – | A click on it again, or on a point it cannot reach |
 
+The pieces the side to move can move are marked in both apps at every step: ringed in the theme's accent colour in the desktop app, their points tinted violet in the terminal app.
+
 In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line.
 
 ## Notations
