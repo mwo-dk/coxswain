@@ -3338,6 +3338,7 @@
  "preview.parquet_codec": "Bere errenkadak {codec}-rekin konprimituta daude, eta Coxswain-en konpilazio honek ez du hori irakurtzen.",
  "preview.parquet_damaged": "Fitxategia hondatuta dago.",
  "preview.parquet_old_levels": "Bere mailak BIT_PACKED gisa kodetuta daude, eta gaur egungo inongo programak ez du hori idazten.",
+ "preview.parquet_too_deep": "Bere eremuak {levels} maila baino sakonago habiaratuta daude, aurrebista batek irakurtzen duena baino sakonago.",
  "preview.parquet_too_much": "Honek aurrebista batek zutabe baterako har dezakeen {mb} MB memoria baino gehiago behar du.",
  "preview.sqlite_wal": "Aurretiko idazketa-erregistroan (-wal) dauden aldaketak ez dira erakusten.",
  "preview.count_stopped": "Zenbaketa amaieraren aurretik gelditu da: gutxienez hainbat errenkada daude.",

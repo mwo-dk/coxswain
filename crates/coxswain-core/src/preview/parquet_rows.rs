@@ -97,7 +97,213 @@ fn caught<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, String>
 /// What `file` says of itself at its end.
 pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::ParquetMetaData, String> {
     use parquet::file::reader::FileReader;
-    caught(|| Ok(parquet::file::reader::SerializedFileReader::new(file.try_clone()?)?.metadata().clone()))
+    caught(|| {
+        shallow(file)?;
+        Ok(parquet::file::reader::SerializedFileReader::new(file.try_clone()?)?.metadata().clone())
+    })
+}
+
+/// How deeply a file's fields may nest. The crate builds a schema, and later its rows, by
+/// recursion, so groups nested some thousands deep end the program by overflowing the stack
+/// (#1550). Lists of maps of groups that writers make stay well below; the tests read this depth
+/// on a thread of 2 MB, the least that reads a preview.
+pub const DEEPEST: usize = 100;
+
+/// Refuses `file` when its schema nests deeper than [`DEEPEST`], read from its footer before the
+/// crate reads it: without recursion, in bounded steps, believing no length. A footer that is no
+/// Parquet one is left for the crate to refuse.
+fn shallow(file: &File) -> Result<()> {
+    use std::io::{BufReader, Seek, SeekFrom};
+    let mut f = file.try_clone()?;
+    let size = f.seek(SeekFrom::End(0))?;
+    if size < 8 {
+        return Ok(());
+    }
+    let mut tail = [0; 8];
+    f.seek(SeekFrom::End(-8))?;
+    f.read_exact(&mut tail)?;
+    let len = u64::from(u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]));
+    if tail[4..] != *b"PAR1" || len + 8 > size {
+        return Ok(());
+    }
+    f.seek(SeekFrom::Start(size - 8 - len))?;
+    match depth(&mut BufReader::new(f.take(len)), DEEPEST)? {
+        Some(_) => Ok(()),
+        None => Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string()))),
+    }
+}
+
+/// How deeply the schema of the Thrift compact FileMetaData in `r` nests (the root is 0), or
+/// `None` past `most`. Its list of elements is flat: each group says how many follow as its
+/// children, so a stack of the children left of each open group gives the depth.
+fn depth(r: &mut impl std::io::BufRead, most: usize) -> Result<Option<usize>> {
+    let mut t = Thrift(r);
+    let (mut id, mut deepest) = (0, 0);
+    // Every schema the footer holds, should it hold more than one: the crate may build each.
+    while let Some((ty, next)) = t.field(id)? {
+        id = next;
+        if id != 2 || ty != LIST {
+            t.skip(ty)?;
+            continue;
+        }
+        let (n, ty) = t.list()?;
+        if ty != STRUCT {
+            return Err(refused("schema elements are no structs"));
+        }
+        let mut open = Vec::<u64>::new();
+        for _ in 0..n {
+            // Every element takes a byte at least, so a list that says more ends at the footer's end.
+            if let Some(left) = open.last_mut() {
+                *left -= 1;
+            }
+            deepest = deepest.max(open.len());
+            if deepest > most {
+                return Ok(None);
+            }
+            let (mut id, mut children) = (0, 0);
+            while let Some((ty, next)) = t.field(id)? {
+                id = next;
+                match (id, ty) {
+                    (5, I32) => children = t.int()?,
+                    _ => t.skip(ty)?,
+                }
+            }
+            if children > 0 {
+                open.push(children as u64);
+            }
+            while open.last() == Some(&0) {
+                open.pop();
+            }
+        }
+    }
+    Ok(Some(deepest))
+}
+
+const BOOL_TRUE: u8 = 1;
+const BOOL_FALSE: u8 = 2;
+const I32: u8 = 5;
+const LIST: u8 = 9;
+const SET: u8 = 10;
+const MAP: u8 = 11;
+const STRUCT: u8 = 12;
+
+/// The Thrift compact protocol, read a byte at a time.
+struct Thrift<'r, R>(&'r mut R);
+
+impl<R: std::io::BufRead> Thrift<'_, R> {
+    fn byte(&mut self) -> Result<u8> {
+        let mut b = [0];
+        self.0.read_exact(&mut b)?;
+        Ok(b[0])
+    }
+
+    fn varint(&mut self) -> Result<u64> {
+        let mut v = 0;
+        for shift in (0..64).step_by(7) {
+            let b = self.byte()?;
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err(refused("varint too long"))
+    }
+
+    fn int(&mut self) -> Result<i64> {
+        let v = self.varint()?;
+        Ok((v >> 1) as i64 ^ -((v & 1) as i64))
+    }
+
+    /// The next field of a struct after field `last`: its type and id; `None` at its end.
+    fn field(&mut self, last: i64) -> Result<Option<(u8, i64)>> {
+        let b = self.byte()?;
+        if b == 0 {
+            return Ok(None);
+        }
+        let id = if b >> 4 == 0 { self.int()? } else { last + i64::from(b >> 4) };
+        Ok(Some((b & 0x0f, id)))
+    }
+
+    /// A list's or set's length and the type of its elements.
+    fn list(&mut self) -> Result<(u64, u8)> {
+        let b = self.byte()?;
+        let n = if b >> 4 == 15 { self.varint()? } else { u64::from(b >> 4) };
+        Ok((n, b & 0x0f))
+    }
+
+    fn pass(&mut self, n: u64) -> Result<()> {
+        if std::io::copy(&mut self.0.take(n), &mut std::io::sink())? < n {
+            return Err(refused("past the footer"));
+        }
+        Ok(())
+    }
+
+    /// Passes a value of type `ty`, a struct's field, whatever it holds, without recursion.
+    fn skip(&mut self, ty: u8) -> Result<()> {
+        enum Open {
+            Struct,
+            List(u8, u64),
+            Map(u8, u8, u64),
+        }
+        let mut open: Vec<Open> = vec![];
+        let (mut ty, mut held) = (ty, false);
+        loop {
+            match ty {
+                // A struct's boolean is in its type; a list's or a map's takes a byte.
+                BOOL_TRUE | BOOL_FALSE if !held => {}
+                BOOL_TRUE | BOOL_FALSE | 3 => self.pass(1)?,
+                4..=6 => _ = self.varint()?,
+                7 => self.pass(8)?,
+                8 => {
+                    let n = self.varint()?;
+                    self.pass(n)?
+                }
+                LIST | SET => {
+                    let (n, ty) = self.list()?;
+                    open.push(Open::List(ty, n));
+                }
+                MAP => {
+                    let n = self.varint()?;
+                    if n > 0 {
+                        let b = self.byte()?;
+                        open.push(Open::Map(b >> 4, b & 0x0f, n.saturating_mul(2)));
+                    }
+                }
+                STRUCT => open.push(Open::Struct),
+                13 => self.pass(16)?,
+                _ => return Err(refused("unknown Thrift type")),
+            }
+            // The footer's own structs nest a few deep; the crate passes no more than 64.
+            if open.len() > 64 {
+                return Err(refused("nested too deep"));
+            }
+            // The next value, closing what has ended.
+            loop {
+                match open.last_mut() {
+                    None => return Ok(()),
+                    Some(Open::Struct) => match self.field(0)? {
+                        Some((next, _)) => {
+                            (ty, held) = (next, false);
+                            break;
+                        }
+                        None => _ = open.pop(),
+                    },
+                    Some(Open::List(_, 0) | Open::Map(_, _, 0)) => _ = open.pop(),
+                    Some(Open::List(of, left)) => {
+                        *left -= 1;
+                        (ty, held) = (*of, true);
+                        break;
+                    }
+                    Some(Open::Map(key, value, left)) => {
+                        ty = if *left % 2 == 0 { *key } else { *value };
+                        *left -= 1;
+                        held = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The cells of the `rows` of a row group of `file`, by their numbers in it, in order; each cut
@@ -721,5 +927,166 @@ impl PageReader for Pages {
     }
     fn skip_next_page(&mut self) -> Result<()> {
         self.pages.skip_next_page()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use parquet::data_type::Int32Type;
+    use parquet::file::writer::SerializedFileWriter;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("coxswain-parquet-{}-{name}", std::process::id()))
+    }
+
+    /// A file of one row whose one int32 sits `levels` deep, the root's own level not counted.
+    fn nested(levels: usize) -> Vec<u8> {
+        let mut schema = "required int32 x;".to_string();
+        for i in (1..levels).rev() {
+            schema = format!("required group g{i} {{ {schema} }}");
+        }
+        let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ {schema} }}")).unwrap());
+        let mut out = vec![];
+        let mut w = SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap();
+        let mut g = w.next_row_group().unwrap();
+        let mut c = g.next_column().unwrap().unwrap();
+        c.typed::<Int32Type>().write_batch(&[7], None, None).unwrap();
+        c.close().unwrap();
+        g.close().unwrap();
+        w.close().unwrap();
+        out
+    }
+
+    /// A file of no rows whose footer holds a chain of `levels` groups over an int32, written by
+    /// hand: the crate's writer builds a schema by recursion too.
+    fn chain(levels: usize) -> Vec<u8> {
+        let mut meta = vec![0x15, 2, 0x19, 0xfc];
+        let mut n = levels as u64 + 1;
+        while n >= 0x80 {
+            meta.push(n as u8 | 0x80);
+            n >>= 7;
+        }
+        meta.push(n as u8);
+        // Each: repetition REQUIRED (3), name (4), and a group's one child (5) or an int32 (1).
+        for i in 0..=levels {
+            if i == levels {
+                meta.extend([0x15, 2, 0x25, 0]);
+            } else if i > 0 {
+                meta.extend([0x35, 0]);
+            }
+            meta.extend([if i == 0 { 0x48 } else { 0x18 }, 1, b'g']);
+            if i < levels {
+                meta.extend([0x15, 2]);
+            }
+            meta.push(0);
+        }
+        // num_rows 0, no row groups.
+        meta.extend([0x16, 0, 0x19, 0x0c, 0]);
+        let mut file = b"PAR1".to_vec();
+        file.extend(&meta);
+        file.extend((meta.len() as u32).to_le_bytes());
+        file.extend(b"PAR1");
+        file
+    }
+
+    /// The footer `file` says it has, or as much of it as there is.
+    fn footer(file: &[u8]) -> &[u8] {
+        let len = u32::from_le_bytes(file[file.len() - 8..file.len() - 4].try_into().unwrap()) as usize;
+        &file[(file.len() - 8).saturating_sub(len)..file.len() - 8]
+    }
+
+    fn opened(name: &str, bytes: &[u8]) -> std::result::Result<parquet::file::metadata::ParquetMetaData, String> {
+        let p = temp(name);
+        std::fs::write(&p, bytes).unwrap();
+        let got = open(&File::open(&p).unwrap());
+        std::fs::remove_file(&p).unwrap();
+        got
+    }
+
+    /// On a thread of 2 MB, the least a preview is read on.
+    fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(2 << 20).spawn(work).unwrap().join().unwrap()
+    }
+
+    #[test]
+    fn a_schema_nested_thousands_deep_is_refused_before_the_crate_reads_it() {
+        let too_deep = crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string());
+        for levels in [DEEPEST + 1, 3_000, 100_000] {
+            let file = chain(levels);
+            assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), None, "{levels}");
+            assert_eq!(on_small_stack(move || opened("deep.parquet", &file)).unwrap_err(), too_deep, "{levels}");
+        }
+        // The hand-written footer is one the crate reads, when shallow.
+        let file = chain(5);
+        assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), Some(5));
+        assert_eq!(opened("chain.parquet", &file).unwrap().file_metadata().schema_descr().column(0).path().parts().len(), 5);
+    }
+
+    #[test]
+    fn a_schema_as_deep_as_allowed_is_read_with_its_rows() {
+        let file = nested(DEEPEST);
+        assert_eq!(depth(&mut footer(&file), DEEPEST).unwrap(), Some(DEEPEST));
+        let cells = on_small_stack(move || {
+            let p = temp("deepest.parquet");
+            std::fs::write(&p, &file).unwrap();
+            let f = Arc::new(File::open(&p).unwrap());
+            let all = open(&f).unwrap();
+            let got = cells(&f, all.row_group(0), &[0], 1000, MOST);
+            std::fs::remove_file(&p).unwrap();
+            got.unwrap()
+        });
+        assert!(cells[0][0].contains('7'), "{cells:?}");
+        assert_eq!(opened("deeper.parquet", &nested(DEEPEST + 1)).unwrap_err(), crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string()));
+    }
+
+    #[test]
+    fn ordinary_nested_schemas_are_measured_as_the_crate_reads_them() {
+        let schema = "message m { required int64 id; optional group names (LIST) { repeated group list { optional binary element (UTF8); } } optional group ages (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } optional group l (LIST) { repeated group list { optional group element { optional binary s (UTF8); optional int32 n; } } } }";
+        let schema = Arc::new(parquet::schema::parser::parse_message_type(schema).unwrap());
+        let mut out = vec![];
+        SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap().close().unwrap();
+        assert_eq!(depth(&mut footer(&out), DEEPEST).unwrap(), Some(4));
+        assert!(opened("ordinary.parquet", &out).is_ok());
+    }
+
+    #[test]
+    fn damaged_footers_give_an_answer_and_no_panic() {
+        let mut files = vec![nested(3), chain(40)];
+        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { optional group l (LIST) { repeated group list { optional binary element (UTF8); } } optional group k (MAP) { repeated group key_value { required binary key (UTF8); optional int32 value; } } }").unwrap());
+        let mut out = vec![];
+        SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap().close().unwrap();
+        files.push(out);
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut random = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for file in &files {
+            let meta = footer(file);
+            // Every cut of the footer, and bytes changed anywhere in it, the length too.
+            for cut in 0..meta.len() {
+                _ = depth(&mut &meta[..cut], DEEPEST);
+            }
+            for _ in 0..2_000 {
+                let mut bad = file.clone();
+                for _ in 0..1 + random() % 4 {
+                    let at = bad.len() - 1 - (random() as usize % (meta.len() + 8));
+                    bad[at] = random() as u8;
+                }
+                _ = depth(&mut footer(&bad), DEEPEST);
+            }
+            for _ in 0..50 {
+                let mut bad = file.clone();
+                let at = bad.len() - 1 - (random() as usize % (meta.len() + 8));
+                bad[at] = random() as u8;
+                _ = opened("bad.parquet", &bad);
+            }
+        }
+        for tail in [&b""[..], b"PAR1", b"\xff\xff\xff\xffPAR1", b"\0\0\0\0PAR1", b"\x05\0\0\0PAR1"] {
+            assert!(opened("tail.parquet", tail).is_err());
+        }
     }
 }

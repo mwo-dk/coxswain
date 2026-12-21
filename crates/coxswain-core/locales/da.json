@@ -3338,6 +3338,7 @@
  "preview.parquet_codec": "Rækkerne er komprimeret med {codec}, som denne udgave af Coxswain ikke kan læse.",
  "preview.parquet_damaged": "Filen er beskadiget.",
  "preview.parquet_old_levels": "Dens niveauer er kodet som BIT_PACKED, som intet program skriver i dag.",
+ "preview.parquet_too_deep": "Dens felter er indlejret mere end {levels} niveauer dybt, dybere end en forhåndsvisning læser.",
  "preview.parquet_too_much": "Det kræver mere end de {mb} MB hukommelse, en forhåndsvisning må bruge til én kolonne.",
  "preview.sqlite_wal": "Ændringer, der stadig ligger i dens write-ahead-log (-wal), vises ikke.",
  "preview.count_stopped": "Optællingen stoppede før slutningen: der er mindst så mange rækker.",

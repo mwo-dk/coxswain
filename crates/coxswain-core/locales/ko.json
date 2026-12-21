@@ -3281,6 +3281,7 @@
  "preview.parquet_codec": "행이 {codec}(으)로 압축되어 있으며, 이 Coxswain 빌드는 이를 읽지 못합니다.",
  "preview.parquet_damaged": "파일이 손상되었습니다.",
  "preview.parquet_old_levels": "레벨이 BIT_PACKED로 인코딩되어 있으며, 오늘날 이를 쓰는 프로그램은 없습니다.",
+ "preview.parquet_too_deep": "필드가 {levels}단계보다 깊게 중첩되어 있어 미리 보기가 읽을 수 있는 깊이를 넘습니다.",
  "preview.parquet_too_much": "한 열의 미리 보기에 쓸 수 있는 메모리 {mb}MB보다 더 많이 필요합니다.",
  "preview.sqlite_wal": "선행 기록 로그(-wal)에 남아 있는 변경은 보이지 않습니다.",
  "preview.count_stopped": "끝까지 세기 전에 멈췄습니다. 행이 적어도 이만큼 있습니다.",

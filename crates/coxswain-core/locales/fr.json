@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "Ses lignes sont compressées avec {codec}, que cette version de Coxswain ne lit pas.",
  "preview.parquet_damaged": "Le fichier est endommagé.",
  "preview.parquet_old_levels": "Ses niveaux sont encodés en BIT_PACKED, qu'aucun programme actuel n'écrit.",
+ "preview.parquet_too_deep": "Ses champs sont imbriqués sur plus de {levels} niveaux, plus qu'un aperçu n'en lit.",
  "preview.parquet_too_much": "Il faudrait plus que les {mb} Mo de mémoire qu'un aperçu peut prendre pour une colonne.",
  "preview.sqlite_wal": "Les modifications encore dans son journal d'écriture anticipée (-wal) ne sont pas affichées.",
  "preview.count_stopped": "Le comptage s'est arrêté avant la fin : il y a au moins autant de lignes.",

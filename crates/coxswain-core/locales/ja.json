@@ -3281,6 +3281,7 @@
  "preview.parquet_codec": "行は {codec} で圧縮されています。この Coxswain のビルドはこれを読めません。",
  "preview.parquet_damaged": "ファイルが壊れています。",
  "preview.parquet_old_levels": "レベルが BIT_PACKED でエンコードされていますが、現在これを書くプログラムはありません。",
+ "preview.parquet_too_deep": "フィールドが {levels} 階層を超えて入れ子になっており、プレビューで読める深さを超えています。",
  "preview.parquet_too_much": "1 列のプレビューに使えるメモリ {mb} MB を超えてしまいます。",
  "preview.sqlite_wal": "先行書き込みログ (-wal) に残っている変更は表示されません。",
  "preview.count_stopped": "数え終わる前に止まりました。行は少なくともこの数あります。",

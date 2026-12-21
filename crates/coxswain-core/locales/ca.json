@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "Les seves files estan comprimides amb {codec}, que aquesta compilació de Coxswain no llegeix.",
  "preview.parquet_damaged": "El fitxer està malmès.",
  "preview.parquet_old_levels": "Els seus nivells estan codificats com BIT_PACKED, que cap programa d'avui no escriu.",
+ "preview.parquet_too_deep": "Els seus camps s'imbriquen més de {levels} nivells, més del que llegeix una previsualització.",
  "preview.parquet_too_much": "Això necessita més dels {mb} MB de memòria que una previsualització pot fer servir per a una columna.",
  "preview.sqlite_wal": "Els canvis que encara són al registre d'escriptura anticipada (-wal) no es mostren.",
  "preview.count_stopped": "El recompte s'ha aturat abans del final: hi ha almenys tantes files.",

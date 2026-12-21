@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "Sus filas están comprimidas con {codec}, que esta compilación de Coxswain no lee.",
  "preview.parquet_damaged": "El archivo está dañado.",
  "preview.parquet_old_levels": "Sus niveles están codificados como BIT_PACKED, que ningún programa actual escribe.",
+ "preview.parquet_too_deep": "Sus campos están anidados a más de {levels} niveles, más de lo que lee una vista previa.",
  "preview.parquet_too_much": "Esto necesita más de los {mb} MB de memoria que una vista previa puede usar para una columna.",
  "preview.sqlite_wal": "Los cambios que siguen en su registro de escritura anticipada (-wal) no se muestran.",
  "preview.count_stopped": "El conteo se detuvo antes del final: hay al menos esa cantidad de filas.",

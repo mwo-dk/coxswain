@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "Jo eilutės suglaudintos {codec}, kurio šis Coxswain leidinys neskaito.",
  "preview.parquet_damaged": "Failas sugadintas.",
  "preview.parquet_old_levels": "Jo lygiai užkoduoti kaip BIT_PACKED, ko šiandien nerašo jokia programa.",
+ "preview.parquet_too_deep": "Jo laukai įdėti giliau nei {levels} lygių, giliau, nei skaito peržiūra.",
  "preview.parquet_too_much": "Tam reikėtų daugiau nei {mb} MB atminties, kiek peržiūra gali užimti vienam stulpeliui.",
  "preview.sqlite_wal": "Pakeitimai, vis dar esantys jos išankstinio rašymo žurnale (-wal), nerodomi.",
  "preview.count_stopped": "Skaičiavimas sustojo nepasiekęs galo: eilučių yra bent tiek.",

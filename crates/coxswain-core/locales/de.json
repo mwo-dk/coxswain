@@ -3338,6 +3338,7 @@
  "preview.parquet_codec": "Die Zeilen sind mit {codec} komprimiert, das dieser Build von Coxswain nicht liest.",
  "preview.parquet_damaged": "Die Datei ist beschädigt.",
  "preview.parquet_old_levels": "Ihre Ebenen sind als BIT_PACKED kodiert, was heute kein Programm mehr schreibt.",
+ "preview.parquet_too_deep": "Ihre Felder sind tiefer als {levels} Ebenen verschachtelt, tiefer, als eine Vorschau liest.",
  "preview.parquet_too_much": "Dafür wären mehr als die {mb} MB Speicher nötig, die eine Vorschau für eine Spalte belegen darf.",
  "preview.sqlite_wal": "Änderungen, die noch in seinem Write-Ahead-Log (-wal) stehen, werden nicht gezeigt.",
  "preview.count_stopped": "Das Zählen stoppte vor dem Ende: Es sind mindestens so viele Zeilen.",

@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "Tā rindas ir saspiestas ar {codec}, ko šī Coxswain versija nelasa.",
  "preview.parquet_damaged": "Fails ir bojāts.",
  "preview.parquet_old_levels": "Tā līmeņi ir kodēti kā BIT_PACKED, ko neviena mūsdienu programma neraksta.",
+ "preview.parquet_too_deep": "Tā lauki ir ligzdoti dziļāk par {levels} līmeņiem, dziļāk, nekā priekšskatījums lasa.",
  "preview.parquet_too_much": "Tam vajadzētu vairāk par {mb} MB atmiņas, ko priekšskatījums drīkst aizņemt vienai kolonnai.",
  "preview.sqlite_wal": "Izmaiņas, kas vēl ir tās priekšrakstīšanas žurnālā (-wal), netiek rādītas.",
  "preview.count_stopped": "Skaitīšana apstājās pirms beigām: rindu ir vismaz tik daudz.",

@@ -3281,6 +3281,7 @@
  "preview.parquet_codec": "其列以 {codec} 壓縮，此版本的 Coxswain 無法讀取。",
  "preview.parquet_damaged": "檔案已損壞。",
  "preview.parquet_old_levels": "其層級以 BIT_PACKED 編碼，如今已沒有程式寫入這種編碼。",
+ "preview.parquet_too_deep": "其欄位巢狀超過 {levels} 層，超出預覽能讀取的深度。",
  "preview.parquet_too_much": "這需要的記憶體超過預覽一欄可用的 {mb} MB。",
  "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
  "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",

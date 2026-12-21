@@ -3281,6 +3281,7 @@
  "preview.parquet_codec": "其行使用 {codec} 压缩，此版本的 Coxswain 无法读取。",
  "preview.parquet_damaged": "文件已损坏。",
  "preview.parquet_old_levels": "其级别以 BIT_PACKED 编码，如今已没有程序写入这种编码。",
+ "preview.parquet_too_deep": "其字段嵌套超过 {levels} 层，超出预览能读取的深度。",
  "preview.parquet_too_much": "这需要的内存超过预览一列可用的 {mb} MB。",
  "preview.sqlite_wal": "仍在预写日志（-wal）中的更改未显示。",
  "preview.count_stopped": "计数在结束前停止：行数至少有这么多。",

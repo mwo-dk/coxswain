@@ -3395,6 +3395,7 @@
  "preview.parquet_codec": "השורות שלו דחוסות ב-{codec}, שגרסה זו של Coxswain אינה קוראת.",
  "preview.parquet_damaged": "הקובץ פגום.",
  "preview.parquet_old_levels": "הרמות שלו מקודדות כ-BIT_PACKED, שאף תוכנה של היום אינה כותבת.",
+ "preview.parquet_too_deep": "השדות שלו מקוננים לעומק של יותר מ-{levels} רמות, עמוק יותר ממה שתצוגה מקדימה קוראת.",
  "preview.parquet_too_much": "נדרש יותר מ-{mb} MB של זיכרון שתצוגה מקדימה רשאית לתפוס לעמודה אחת.",
  "preview.sqlite_wal": "שינויים שעדיין ביומן הכתיבה המוקדמת שלו (‎-wal) אינם מוצגים.",
  "preview.count_stopped": "הספירה נעצרה לפני הסוף: יש לפחות כמה שורות כאלה.",
