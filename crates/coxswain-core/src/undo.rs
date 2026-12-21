@@ -1339,9 +1339,10 @@ mod tests {
     #[test]
     fn undo_of_a_copy_the_bin_cannot_take_keeps_it() {
         use std::os::unix::fs::PermissionsExt;
-        // Root may change a folder it may not write.
+        // It takes the bin's lock, as the others that touch the bin, so only in CI; and root may
+        // change a folder it may not write.
         // SAFETY: no arguments, nothing shared.
-        if unsafe { libc::geteuid() } == 0 {
+        if !in_ci() || unsafe { libc::geteuid() } == 0 {
             return;
         }
         let d = tmp("copy-kept");
