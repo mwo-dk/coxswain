@@ -1332,6 +1332,32 @@ mod tests {
         std::env::var_os("CI").is_some()
     }
 
+    /// Undo of a copy never deletes for good: where the bin cannot take the copy, it is refused and
+    /// the copy stays. So a write into the copy that its stamp misses (the same size, within one
+    /// tick of the clock file times come from) ends in the bin at worst (#1547).
+    #[cfg(unix)]
+    #[test]
+    fn undo_of_a_copy_the_bin_cannot_take_keeps_it() {
+        use std::os::unix::fs::PermissionsExt;
+        // Root may change a folder it may not write.
+        // SAFETY: no arguments, nothing shared.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = tmp("copy-kept");
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::create_dir(d.join("out")).unwrap();
+        fs::write(d.join("src/f"), "one").unwrap();
+        let mut r = Record::new(Kind::Copy);
+        r.run(&d.join("src"), &d.join("out"), None).unwrap();
+        // The copy cannot leave its folder: not into the bin, nor anywhere.
+        fs::set_permissions(d.join("out"), fs::Permissions::from_mode(0o555)).unwrap();
+        let u = r.undo(|_| {});
+        fs::set_permissions(d.join("out"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
+        assert_eq!(fs::read_to_string(d.join("out/src/f")).unwrap(), "one");
+    }
+
     #[test]
     fn undo_copy_refuses_a_changed_copy() {
         if !in_ci() {
@@ -1971,7 +1997,8 @@ mod tests {
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
         let seeds: Vec<(u32, bool)> = match wide {
             Some(r) => r.clone().map(|s| (s, false)).chain(r.filter(|_| cfg!(unix)).map(|s| (s, true))).collect(),
-            None => (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).map(|s| (s, true))).collect(),
+            // With the bin and permissions: a copy written into by another program (15918).
+            None => (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).chain(cfg!(unix).then_some(15918)).map(|s| (s, true))).collect(),
         };
         for (seed, attrs) in seeds {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
@@ -2033,7 +2060,16 @@ mod tests {
                     }
                     match rnd(6) {
                         0 => fs::remove_file(&all[rnd(all.len())]).unwrap(),
-                        1 => fs::write(&all[rnd(all.len())], format!("mine{n} v")).unwrap(),
+                        1 => {
+                            let f = &all[rnd(all.len())];
+                            fs::write(f, format!("mine{n} v")).unwrap();
+                            // Another program writes after the operation by more than a tick of the
+                            // clock file times come from (a few ms): in the same tick, a copy written
+                            // into with as many bytes keeps its stamp, and its undo puts the copy in
+                            // the bin, not away for good (`undo_of_a_copy_the_bin_cannot_take_keeps_it`).
+                            let later = SystemTime::now() + std::time::Duration::from_secs(1);
+                            fs::File::options().write(true).open(f).unwrap().set_modified(later).unwrap();
+                        }
                         _ => {}
                     }
                 }

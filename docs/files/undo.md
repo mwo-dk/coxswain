@@ -121,7 +121,10 @@ For each item, before it goes back:
 
 - **Is it there, and unchanged?** The size and modification time it had right after the
   operation must still be the same. For a copy, a pack or an extract every file and folder inside
-  is compared, so an edit deep in a copied folder keeps the whole copy.
+  is compared, so an edit deep in a copied folder keeps the whole copy. A file rewritten with as
+  many bytes within a few thousandths of a second after the operation keeps its time too, as the
+  system's file clock ticks no finer, and so is not seen; what undo takes away still goes to the
+  bin, never away for good, and where the bin cannot take it, it is left as it is.
 - **Is the place free?** Nothing may be where the file goes back to. A rename that only changed
   the case (`Notes` → `notes`) goes back where case does not count.
 - **A new folder must be empty.**
