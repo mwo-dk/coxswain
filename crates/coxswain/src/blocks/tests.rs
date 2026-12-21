@@ -2107,3 +2107,21 @@ fn wrapping_breaks_at_words() {
     // A word after nothing but spaces is cut where it is, not moved to a row of its own.
     assert_eq!(rows("    abcdefgh", 5), ["    a", "bcdef", "gh"]);
 }
+
+/// #1566: a pickable piece's square is magenta over its tint (a comment's colour still shows),
+/// with a ▸ in its free corner, so the mark does not rest on colour alone.
+#[cfg(feature = "games")]
+#[test]
+fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
+    use coxswain_core::mosaic::Pieces;
+    let mut cells = cells_with(64, &[(36, "draughts:wM"), (44, "draughts:wM")]);
+    cells[36].1 = Marks::PICKABLE;
+    cells[44].1 = Marks::PICKABLE;
+    cells[44].2 = Tint::Red;
+    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &[], Pieces::Figurines, (40, 12));
+    assert_eq!(s.matches('▸').count(), 2, "one ▸ a pickable square: {s}");
+    let row = |r: usize| b.content.chunks(b.area.width as usize).nth(r).unwrap().to_vec();
+    let (plain, tinted) = (row(4), row(5));
+    let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
+    assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
+}

@@ -618,7 +618,8 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
             w::Block::Timeline(t) => Block::Timeline { steps: count(&t.steps), current: t.current },
             w::Block::Grid(g) => {
                 let start = out.cells.len() as u32;
-                out.cells.extend(g.cells.iter().map(|c| Cell { symbol: Text::Borrowed(&c.symbol), marks: marks(&c.marks), tint: crate::preview::Tint::None }));
+                // Pickable is drawn on a grid cell, which plugins were never told: not on theirs.
+                out.cells.extend(g.cells.iter().map(|c| Cell { symbol: Text::Borrowed(&c.symbol), marks: Marks(marks(&c.marks).0 & !Marks::PICKABLE.0), tint: crate::preview::Tint::None }));
                 let cells = start..out.cells.len() as u32;
                 let column_labels = texts(out, &g.column_labels);
                 let row_labels = texts(out, &g.row_labels);

@@ -10,9 +10,9 @@ of the side that took it, a drop comes out of it, a promoted piece turns over. Y
 [play your own moves](#playing-a-move) on it, drops and promotions included. Both apps have
 it.
 
-![A shogi game in the desktop app's window (Alt+K) at step 13, Sente to move: the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the square of Gote's dropped pawn tinted, Gote's hand empty above the board and Sente's pawn in hand below it, beside it the players Ada Vance – Kenji Mori, the moves in Japanese with a comment and a variation, and the buttons Flip (f) and Play a move (m)](../screenshots/gui-shogi.png)
+![A shogi game in the desktop app's window (Alt+K) at step 13, Sente to move: the 9×9 board on the Nord theme's colours, the pieces as five-sided tiles with their kanji, Gote's turned round, the square of Gote's dropped pawn tinted, Sente's pieces that can move and its pawn in hand ringed in the theme's accent, Gote's hand empty above the board and Sente's pawn in hand below it, beside it the players Ada Vance – Kenji Mori, the list of steps at step 13, the moves in Japanese with a comment and a variation, and the buttons Flip (f) and Play a move (m)](../screenshots/gui-shogi.png)
 
-![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the files 9 to 1 above and the ranks 一 to 九 beside, the moves beside it, and the buttons [f] Flip and [m] Play a move under them](../screenshots/tui-shogi.png)
+![The terminal app's shogi view in Classic blue: the board's squares in two shades of the theme's colour, each piece a light five-sided tile drawn from block characters with its kanji on it, Gote's tiles pointing down, the last move's squares tinted, the squares of the pieces Sente can move tinted magenta, the files 9 to 1 above and the ranks 一 to 九 beside, the moves beside it, and the buttons [f] Flip and [m] Play a move under them](../screenshots/tui-shogi.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -125,6 +125,8 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | Drop a piece | Type it as above | A click on a piece in hand (the side to move's pieces that can be dropped are marked), then on a marked square |
 | A piece may promote | *Promote to* asks: the promoted piece first, then the piece as it is; **↑** **↓** and **Enter** | A click on the piece |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the promotion question |
+
+At whichever step is shown, the side to move's pieces that have a legal move, and the pieces in its hand it can drop, are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their squares are tinted magenta, with a ▸ in the square's corner where it has room. Both hands show from the start, `–` while empty, so the board stays where it is when the first piece is taken.
 
 In the terminal app the arrows step through the game, so a move is typed with **m**; a click with the mouse works as in the desktop app where the terminal sends mouse clicks. *Clear* (**c**) drops your moves.
 

@@ -284,6 +284,43 @@ export const tintClass = (t) => (["green", "red", "yellow", "blue"].includes(t) 
 /** The `pickable` mark (`preview::Marks::PICKABLE`): a thing a pick goes to. */
 export const PICKABLE = 1 << 5;
 
+/** The rows a block draws from store `s`, for the Block that draws them (`lists`, its own
+ *  map): one list per store and Block, whose length (`count`) and rows (`at`) follow what
+ *  lands, so a fetch draws again without Rows taking it for a new list. Kept by the Block, not
+ *  on the store: a block drawn anew (its place in the view moved) reads its own count, never
+ *  the one of the Block that drew it before (#1566). */
+export function rowList(lists, s, count, at) {
+  let l = lists.get(s);
+  if (!l) {
+    l = {
+      listed: 0,
+      get length() {
+        return count();
+      },
+      slice(a, z) {
+        const n = count();
+        return Array.from({ length: Math.max(0, Math.min(z, n) - a) }, (_, j) => at(a + j));
+      },
+    };
+    lists.set(s, l);
+  }
+  return l;
+}
+
+/** The keys a container draws its children (indices into `view.blocks`) by: each block's id,
+ *  so a block whose place in the view moved (a note or a choice shown before it) stays the same
+ *  Block, its focus, cursor and fetched rows kept (#1566). A child without an id, or with one a
+ *  child before it has, is keyed by its place. */
+export function childKeys(view, children) {
+  const seen = new Set();
+  return children.map((c) => {
+    const id = view.blocks[c]?.id;
+    if (id === undefined || seen.has(id)) return `@${c}`;
+    seen.add(id);
+    return id;
+  });
+}
+
 /** Marks as classes (`preview::Marks`). */
 export function markClasses(m) {
   return ["selected", "target", "last", "alert", "hit", "pickable"].filter((_, i) => m & (1 << i)).join(" ");

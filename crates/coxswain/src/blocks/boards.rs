@@ -24,6 +24,9 @@ const LAST: (u8, u8, u8) = (0xf6, 0xe0, 0x5a);
 /// A selected square's, a hit's and a king in check's.
 const SELECTED: (u8, u8, u8) = (0x30, 0xc0, 0xc0);
 const HIT: (u8, u8, u8) = (0xff, 0x9f, 0x1c);
+/// What the side to move can pick (a piece to move, one in hand to drop): magenta, apart from
+/// the tints, the last move and the selection, and from the blue and wood boards' squares.
+pub(super) const PICKABLE: (u8, u8, u8) = (0xd0, 0x30, 0xb0);
 const ALERT: (u8, u8, u8) = (220, 30, 30);
 /// The lines of a board of points (xiangqi) and the red of its Red side and of shogi's marks.
 const INK: (u8, u8, u8) = (70, 50, 30);
@@ -149,6 +152,9 @@ impl Boards {
                 if marks.contains(Marks::TARGET) {
                     target(buf, square, sym.is_empty(), Color::Rgb(0x30, 0x30, 0x30));
                 }
+                if marks.contains(Marks::PICKABLE) {
+                    pick_mark(buf, square);
+                }
             }
         }
         let mut y = area.y.saturating_add(h.saturating_mul(ch));
@@ -198,7 +204,7 @@ impl Boards {
         let fits = |x: u16, y: u16, w: u16, h: u16| x.saturating_add(w) <= area.right() && y.saturating_add(h) <= area.bottom();
         let mut y = area.y + 1;
         for row in 0..10u16 {
-            let mut grids = vec![];
+            let (mut grids, mut picks) = (vec![], vec![]);
             for col in 0..9u16 {
                 let at = (col as u32, row as u32);
                 let (sym, marks, tint) = cell(g, at);
@@ -238,6 +244,9 @@ impl Boards {
                     if marks.contains(Marks::TARGET) {
                         target(buf, Rect::new(x, y, 1, 1), piece.is_none(), Color::Rgb(INK.0, INK.1, INK.2));
                     }
+                    if marks.contains(Marks::PICKABLE) {
+                        pick_mark(buf, Rect::new(x, y, 2, 1));
+                    }
                     continue;
                 }
                 let edge = col == 0 || col == 8;
@@ -266,6 +275,9 @@ impl Boards {
                         self.placed.push((square, pic, bg));
                     }
                 }
+                if marks.contains(Marks::PICKABLE) {
+                    picks.push(square);
+                }
                 grids.push((grid, marks.contains(Marks::TARGET).then_some((square, piece.is_none()))));
             }
             if pieces == Pieces::Figurines {
@@ -287,6 +299,11 @@ impl Boards {
             for (square, empty) in targets.into_iter().flatten() {
                 if fits(square.x, square.y, square.width, square.height) {
                     target(buf, square, empty, Color::Rgb(INK.0, INK.1, INK.2));
+                }
+            }
+            for square in picks {
+                if fits(square.x, square.y, square.width, square.height) {
+                    pick_mark(buf, square);
                 }
             }
             y += rows;
@@ -456,7 +473,7 @@ impl Boards {
             if !fits(area.x, y, 0, rows) {
                 break;
             }
-            let mut grids = vec![];
+            let (mut grids, mut picks) = (vec![], vec![]);
             for col in 0..9u16 {
                 let at = (col as u32, row as u32);
                 let (sym, marks, tint) = cell(g, at);
@@ -482,6 +499,9 @@ impl Boards {
                     if marks.contains(Marks::TARGET) {
                         target(buf, Rect::new(x, y, 3, 1), piece.is_none(), Color::Rgb(INK.0, INK.1, INK.2));
                     }
+                    if marks.contains(Marks::PICKABLE) {
+                        pick_mark(buf, Rect::new(x, y, 3, 1));
+                    }
                     continue;
                 }
                 let base = if (row + col).is_multiple_of(2) { wood } else { art::darker(wood) };
@@ -498,6 +518,9 @@ impl Boards {
                         let pic = Picture { turn: gote, ..Picture::of(pictures::shogi(p.kind, p.promoted)) };
                         self.placed.push((square, pic, bg));
                     }
+                }
+                if marks.contains(Marks::PICKABLE) {
+                    picks.push(square);
                 }
                 grids.push((grid, marks.contains(Marks::TARGET).then_some((square, piece.is_none()))));
             }
@@ -517,6 +540,11 @@ impl Boards {
             for (square, empty) in targets.into_iter().flatten() {
                 if fits(square.x, square.y, square.width, square.height) {
                     target(buf, square, empty, Color::Rgb(INK.0, INK.1, INK.2));
+                }
+            }
+            for square in picks {
+                if fits(square.x, square.y, square.width, square.height) {
+                    pick_mark(buf, square);
                 }
             }
         }
@@ -543,6 +571,10 @@ fn shade(c: Color, g: &GridView<'_>, at: (u32, u32), marks: Marks, tint: Tint, c
         c = toward(c, tint_rgb(a.tint));
     } else if let Some(a) = g.arrows.iter().find(|a| a.from == at && a.from != a.to) {
         c = toward(toward(c, tint_rgb(a.tint)), (0xff, 0xff, 0xff));
+    }
+    // Over the tints, so a comment's colour still shows under it.
+    if marks.contains(Marks::PICKABLE) {
+        c = toward(c, PICKABLE);
     }
     for (m, to) in [(Marks::SELECTED, SELECTED), (Marks::HIT, HIT), (Marks::ALERT, ALERT)] {
         if marks.contains(m) {
@@ -573,6 +605,22 @@ fn toward(c: Color, (r, g, b): (u8, u8, u8)) -> Color {
 }
 
 /// A square to move to: a dot in the middle of an empty one, an occupied one underlined.
+/// A pickable square's shape cue: ▸ in its top left cell when that cell is blank (a figurine's
+/// margin, a tile's or disc's corner), so the mark does not rest on colour alone (#1566).
+pub(super) fn pick_mark(buf: &mut Buffer, r: Rect) {
+    if let Some(c) = buf.cell_mut((r.x, r.y))
+        && c.symbol() == " "
+    {
+        // Black on a light square, white on a dark one.
+        let light = match c.bg {
+            Color::Rgb(r, g, b) => 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 128_000,
+            _ => true,
+        };
+        c.set_symbol("▸").set_fg(if light { Color::Rgb(0, 0, 0) } else { Color::Rgb(255, 255, 255) });
+        c.modifier.insert(Modifier::BOLD);
+    }
+}
+
 fn target(buf: &mut Buffer, r: Rect, empty: bool, fg: Color) {
     if empty {
         if let Some(c) = buf.cell_mut((r.x + (r.width.max(1) - 1) / 2, r.y + r.height / 2)) {

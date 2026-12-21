@@ -195,7 +195,7 @@ fn a_piece_picked_shows_its_moves_and_a_promotion_asks() {
     assert_eq!(g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap(), Next::View);
     with_view(&g, |a| {
         assert!(symbol(a, 0, 1).1.contains(Marks::SELECTED));
-        assert!(symbol(a, 7, 7).1.contains(Marks::PICKABLE), "the king can move");
+        assert!(!symbol(a, 7, 7).1.contains(Marks::PICKABLE), "a chess board marks no pieces pickable (#1566)");
         assert!(symbol(a, 0, 0).1.contains(Marks::TARGET));
     });
     g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
@@ -206,7 +206,7 @@ fn a_piece_picked_shows_its_moves_and_a_promotion_asks() {
     assert!(options.contains(&"chess:wQ".to_string()), "{options:?}");
     // Esc: back to the view before the pick, nothing picked; then a queen.
     g.event(Event::Answer(None)).unwrap();
-    with_view(&g, |a| assert!(a.head.ask.is_none() && symbol(a, 0, 1) == ("chess:wP".into(), Marks::PICKABLE)));
+    with_view(&g, |a| assert!(a.head.ask.is_none() && symbol(a, 0, 1) == ("chess:wP".into(), Marks::NONE)));
     g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap();
     g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
     let q = options.iter().position(|o| o == "chess:wQ").unwrap() as u32;
@@ -932,7 +932,8 @@ fn a_move_typed_narrows_the_legal_moves_with_their_squares_lit() {
         let t = block(a, PICK).expect("the moves listed");
         assert!(matches!(t.block, Block::Table { rows: Count::Exact(4), .. }));
         assert_eq!(a.head.focus.map(|f| f.1), Some(Target::Row(0)));
-        assert!(symbol(a, 1, 7).1.contains(Marks::PICKABLE) && symbol(a, 6, 7).1.contains(Marks::PICKABLE));
+        // Their squares to go to lit; a chess board marks no pieces pickable (#1566).
+        assert!(!symbol(a, 1, 7).1.contains(Marks::PICKABLE) && !symbol(a, 6, 7).1.contains(Marks::PICKABLE));
         assert!(symbol(a, 5, 5).1.contains(Marks::TARGET) && !symbol(a, 4, 4).1.contains(Marks::TARGET));
     });
     let rows = side_rows(&mut g, PICK);
@@ -1495,4 +1496,53 @@ fn the_games_views_smaller_losses_are_back() {
     let (_d2, p2) = Dir::new("two.pdn", "[White \"A\"]\n\n1. 32-28 19-23 *\n\n[White \"B\"]\n\n1. 31-27 *\n");
     let g = open(&p2, None);
     assert!(button(&g, "opening").is_none() && button(&g, "elo").is_some());
+}
+
+/// #1566: a shogi board keeps its place from the start: both hands are shown before the first
+/// capture too, so the board is never moved into a new part (the desktop app lost its keys).
+#[test]
+fn a_shogi_board_keeps_its_place_at_the_first_capture() {
+    let csa = "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n-3334FU\n+8822UM\n-3122GI\n";
+    let (_d, p) = Dir::new("g.csa", csa);
+    let mut g = open(&p, None);
+    let place = |g: &Games| with_view(g, |a| (a.blocks.iter().position(|b| b.id == BOARD), block(a, HANDS).is_some(), block(a, HANDS_BOTTOM).is_some()));
+    let start = place(&g);
+    assert_eq!((start.1, start.2), (true, true), "both hands at the start");
+    // The keys go to the board itself, not to the part it shares with the hands.
+    let focused = |g: &Games| with_view(g, |a| a.head.focus.as_ref().and_then(|(b, _)| a.blocks.get(*b as usize)).map(|b| b.id));
+    assert_eq!(focused(&g), Some(BOARD));
+    // The bishop takes on move 3: a piece in hand.
+    g.event(Event::Step(BOARD, Step::Last)).unwrap();
+    assert_eq!(place(&g), start);
+    assert_eq!(focused(&g), Some(BOARD));
+}
+
+/// #1566: the draughts heading names the side to move, not White at every step.
+#[test]
+fn draughts_says_who_is_to_move() {
+    let (_d, p) = Dir::new("i.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n");
+    let mut g = open(&p, None);
+    let side = |g: &Games| g.to_move(g.shown.as_ref().unwrap());
+    let start = side(&g);
+    g.event(Event::Step(BOARD, Step::By(1))).unwrap();
+    let after = side(&g);
+    assert_ne!(start, after, "the side to move changes with a move");
+    assert_eq!(after.as_deref(), Some(crate::t!("chess.black_to_move").as_ref()));
+}
+
+/// #1566: pieces the side to move can pick are marked on shogi, draughts and xiangqi boards
+/// only: a chess board keeps its plain squares (both apps draw a pickable cell).
+#[test]
+fn only_shogi_draughts_and_xiangqi_mark_the_pieces_that_can_move() {
+    let pickable = |name: &str, text: &str| {
+        let (_d, p) = Dir::new(name, text);
+        let g = open(&p, None);
+        with_view(&g, |a| {
+            let Some(Block::Grid { cells, .. }) = block(a, BOARD).map(|b| &b.block) else { panic!("{name}: no board") };
+            a.cells[cells.start as usize..cells.end as usize].iter().filter(|c| c.marks.contains(Marks::PICKABLE)).count()
+        })
+    };
+    assert_eq!(pickable("c.pgn", "[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 *\n"), 0, "chess");
+    assert!(pickable("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n") > 0, "draughts");
+    assert!(pickable("s.csa", "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n") > 0, "shogi");
 }
