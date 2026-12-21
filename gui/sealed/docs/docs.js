@@ -11,9 +11,12 @@
 //                             (an AsciiDoc document's diagrams, `preview::document`)
 //   { link: address }       the user clicked a web address: the page asks before opening it
 //   { shown } | { error }   drawn, or why not
+//   { key }                 one of the app's keys was pressed here (`appKey`): the page
+//                           presses it where the frame sits
 //
 // Every message carries `docs: true`. The kind of document is the address's fragment.
 
+import { appKey } from "../../src/frame-keys.js";
 import { clean, escape, renderMarkdown, renderMermaid, renderGraphviz, renderAsciidoc, renderDocx, renderNotebook, renderPptx, setTexts } from "../../src/docs-render.js";
 
 const main = document.getElementById("doc");
@@ -157,7 +160,16 @@ async function page(src) {
   root.removeAttribute("style");
   for (const el of document.head.querySelectorAll('link[rel="stylesheet"]')) el.remove();
   attributes(doc.documentElement, root);
-  if (!root.style.colorScheme) root.style.colorScheme = "light";
+  // Light unless the page says otherwise: by its `<meta name="color-scheme">` (taken over, and
+  // then no rule, since any rule would win over it), or by its own style sheets or its
+  // `<html style>`, which win over this rule of no weight.
+  const scheme = doc.querySelector('meta[name="color-scheme" i][content]');
+  if (scheme) {
+    const meta = document.createElement("meta");
+    meta.name = "color-scheme";
+    meta.content = scheme.getAttribute("content");
+    document.head.append(meta);
+  } else addStyle(":where(:root) { color-scheme: light; }");
   const body = document.createElement("body");
   body.innerHTML = clean(doc.body?.innerHTML ?? "");
   attributes(doc.body, body);
@@ -332,5 +344,18 @@ document.addEventListener("click", (e) => {
   }
   if (/^(https?|mailto):/i.test(raw)) post({ link: href });
 });
+
+// The app's keys go to the app (#1570); scrolling and Tab stay here.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    const key = appKey(e);
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    post({ key });
+  },
+  true,
+);
 
 post({ ready: true });

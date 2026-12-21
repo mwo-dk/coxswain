@@ -79,11 +79,11 @@ def pdf(path, words=True):
     path.write_bytes(out)
 
 
-def docx(path):
+def docx(path, body='<w:p><w:r><w:t>Rocket report</w:t></w:r></w:p>'):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Rocket report</w:t></w:r></w:p></w:body></w:document>')
+        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>')
 
 
 def files(d):
@@ -120,6 +120,18 @@ def files(d):
                                f"<script>const DATA = {data}; function search(q) {{ location.hash = q; }}</script>"
                                f'<h1>Launch report</h1><input type=search placeholder="Search" oninput="search(this.value)">'
                                f'<img alt="chart" src="data:image/png;base64,{big_png}"><table>{rows}</table><p id=end>End of report</p>')
+    # Wide tables, 14 columns of long words (#1569): their columns keep their words whole.
+    cols = range(14)
+    (d / "zl.md").write_text("| " + " | ".join(f"Column{j}" for j in cols) + " |\n|" + "---|" * 14 + "\n"
+                             + "".join("| " + " | ".join(f"value-{i}-{j}-longish" for j in cols) + " |\n" for i in range(5)))
+    (d / "zm.adoc").write_text("= Wide\n\n|===\n" + " ".join(f"|Column{j}" for j in cols) + "\n\n"
+                               + "".join(" ".join(f"|value-{i}-{j}-longish" for j in cols) + "\n" for i in range(5)) + "|===\n")
+    cell = lambda t: f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+    docx(d / "zn.docx", "<w:tbl>" + "".join("<w:tr>" + "".join(cell(f"value-{i}-{j}-longish") for j in cols) + "</w:tr>" for i in range(5)) + "</w:tbl>")
+    frame = "<table><tr>" + "".join(f"<th>Column{j}</th>" for j in cols) + "</tr>" + "".join("<tr>" + "".join(f"<td>value-{i}-{j}-longish</td>" for j in cols) + "</tr>" for i in range(5)) + "</table>"
+    (d / "zo.ipynb").write_text(json.dumps({"cells": [{"cell_type": "code", "execution_count": 1, "metadata": {}, "source": ["df"],
+                                            "outputs": [{"output_type": "execute_result", "execution_count": 1, "metadata": {}, "data": {"text/html": [frame], "text/plain": ["df"]}}]}],
+                                            "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
     # A body one screen high whose inner box scrolls, held by rules for body's own children.
     (d / "jb.html").write_text("<!doctype html><title>Shell</title><style>html, body { height: 100%; margin: 0; overflow: hidden }"
                                " body > .app { display: flex; height: 100% } .side { width: 8em } .main { flex: 1; overflow: auto }</style>"
@@ -129,6 +141,10 @@ def files(d):
     # A style sheet that imports itself 60 times over: put in place a bounded number of times.
     (d / "je.css").write_text('@import "je.css";\n' * 60 + "h1 { color: rgb(1, 2, 3) }\n")
     (d / "je.html").write_text('<!doctype html><title>Imports</title><link rel="stylesheet" href="je.css"><h1>Imported</h1>')
+    # A file of its own for F8 and F6 from its preview, and pages that ask for a dark scheme.
+    (d / "zp.md").write_text("# Keep me\n\nF8 from this preview asks first.\n")
+    (d / "jf.html").write_text("<!doctype html><title>Dark sheet</title><style>:root { color-scheme: dark }</style><p>Light text on dark</p>")
+    (d / "jg.html").write_text('<!doctype html><title>Dark meta</title><meta name="color-scheme" content="dark"><p>Light text on dark</p>')
     # A theme set on <html>: an attribute and a CSS variable.
     (d / "jc.html").write_text('<!doctype html><html data-theme="dark" style="--accent: rgb(1, 2, 3)"><title>Theme</title>'
                                "<style>[data-theme=dark] body { background: rgb(10, 20, 30) } h1 { color: var(--accent) }</style><h1>Night launch</h1></html>")
@@ -267,6 +283,48 @@ def files(d):
         "html_white": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("page", "[getComputedStyle(document.querySelector('.preview .docs')).backgroundColor === 'rgb(255, 255, 255)', getComputedStyle(document.querySelector('.preview .docs iframe')).colorScheme === 'light']")]}),
         "html_body_attrs": ("jd.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)', getComputedStyle(document.body).color === 'rgb(0, 255, 0)', getComputedStyle(document.querySelector('a')).color === 'rgb(255, 255, 0)']")]}),
         "html_imports": ("je.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
+        # Wide tables keep their columns and the page scrolls sideways (#1569): a cell breaks
+        # only between its words (here at its hyphens), never inside one.
+        "md_wide": ("zl.md", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
+        "adoc_wide": ("zm.adoc", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
+        "docx_wide": ("zn.docx", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
+        "ipynb_wide": ("zo.ipynb", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
+        # The app's keys from a rendered document with the focus (#1570), sent up as the viewer
+        # sends a key the user pressed (`frame-keys.js`; a made-up key event would not count):
+        # F1 opens Help, Esc gives the keys back to the panels and leaves the preview open.
+        "md_keys": ("a.md", ".docs[data-shown]", "", 20, {"steps": [
+            ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f1 ??= parent.postMessage({ docs: true, key: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
+            ("page", "[!!document.querySelector('.dialog.help')]"),
+            ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.esc ??= parent.postMessage({ docs: true, key: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
+            ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
+        ]}),
+        "html_keys": ("j.html", ".docs[data-shown]", "", 20, {"steps": [
+            ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f1 ??= parent.postMessage({ docs: true, key: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
+            ("page", "[!!document.querySelector('.dialog.help')]"),
+            ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.esc ??= parent.postMessage({ docs: true, key: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
+            ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
+        ]}),
+        # F8 and F6 from a document act as from the list: the same question, about the file under
+        # the cursor, and nothing deleted or moved without it (`keeps`: still there after).
+        "md_f8_f6": ("zp.md", ".docs[data-shown]", "", 20, {"keeps": "zp.md", "steps": [
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [!document.querySelector('.dialog'), document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f8 ??= parent.postMessage({ docs: true, key: { key: 'F8', code: 'F8' } }, '*') ?? 1, [true]"),
+            ("page", "[!!document.querySelector('.dialog.confirm'), (document.querySelector('.dialog.confirm')?.textContent ?? '').includes('zp.md')]"),
+            ("page", "window.esc8 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })) ?? 1, [!document.querySelector('.dialog')]"),
+            ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
+            ("frame", "window.f6 ??= parent.postMessage({ docs: true, key: { key: 'F6', code: 'F6' } }, '*') ?? 1, [true]"),
+            ("page", "[!!document.querySelector('.dialog.input'), (document.querySelector('.dialog.input')?.textContent ?? '').includes('zp.md')]"),
+            ("page", "window.esc6 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })) ?? 1, [!document.querySelector('.dialog')]"),
+        ]}),
+        # A dark scheme the page asks for, in a style sheet or by its <meta>, is the page's (#1560).
+        "html_dark_sheet": ("jf.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.documentElement).colorScheme === 'dark', getComputedStyle(document.body).color === 'rgb(255, 255, 255)']")]}),
+        "html_dark_meta": ("jg.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).color === 'rgb(255, 255, 255)']")]}),
         "html_theme": ("jc.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)', getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']")]}),
         "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
@@ -581,6 +639,9 @@ def main():
                         break
                     except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
                         ms, errors = f"the inspector did not answer ({type(e).__name__})", []
+                keeps = more[0].get("keeps") if more else None
+                if keeps and isinstance(ms, (int, float)) and not (d / keeps).exists():
+                    ms = f"{keeps} is gone"
                 ok = isinstance(ms, (int, float))
                 failed |= not ok
                 print(f"{kind:8} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors and not ok else ""))
