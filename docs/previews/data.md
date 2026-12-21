@@ -259,9 +259,10 @@ refused as damaged ([Limits](safety.md#limits)).
 
 At its end a Parquet file lists its columns and row groups, the footer, and the Parquet library
 makes room for every list in it by the length the list claims, before reading it. A few bytes could
-ask for gigabytes. So a preview reads a footer of at most 8 MB, with at most 100,000 fields,
-1,000,000 row groups and 500,000 columns over all row groups, and says which limit the file passed
-instead of showing the table ([Limits](safety.md#limits)). Files that programs write have footers of
+ask for gigabytes. So a preview first reads the whole footer itself, and every list in it must hold
+what it says. It reads a footer of at most 8 MB, with at most 100,000 fields, 1,000,000 row groups
+and 500,000 columns over all row groups, and says which limit the file passed instead of showing the
+table ([Limits](safety.md#limits)). Files that programs write have footers of
 some kilobytes; 8 MB is a few thousand columns in hundreds of row groups.
 
 #### Can I edit a cell in the table?

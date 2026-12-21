@@ -783,13 +783,21 @@ fn footers_within_bounds() {
     groups.extend(list(rows, 12));
     groups.extend(group.repeat(rows));
     check("columns", footer_of(columns, &groups, &[]), None);
-    // A list of keys and values that says it fills the footer: room for it all, then no key.
-    // (The crate makes room for as many as there are bytes left, each a key and value of 48 bytes.)
-    let left = FOOTER as usize - 64;
+    // Keys and values filling the footer, each as short as the crate takes (an empty key).
+    let left = (FOOTER as usize - 64) / 3;
     let mut kv = vec![0x19];
     kv.extend(list(left, 12));
-    kv.extend(vec![0; left]);
-    check("keys", footer_of(0, &[0x19, 0x0c], &kv), Some(&t!("preview.parquet_damaged")));
+    kv.extend([0x18, 0, 0].repeat(left));
+    check("keys", footer_of(0, &[0x19, 0x0c], &kv), None);
+    // A list of keys and values that says it fills the footer, and holds nothing: the crate
+    // would make room for all of it, 48 bytes each.
+    let mut kv = vec![0x19];
+    kv.extend(list(FOOTER as usize - 64, 12));
+    check("keys claimed", footer_of(0, &[0x19, 0x0c], &kv), Some(&t!("preview.parquet_damaged")));
+    // The row groups twice, the second as many as the footer holds: no writer gives a field twice.
+    let mut groups = vec![0x19, 0x0c, 0x09, 8];
+    groups.extend(list(FOOTER as usize - 64, 12));
+    check("row groups twice", footer_of(0, &groups, &[]), Some(&t!("preview.parquet_damaged")));
     // Lists that say they are longer than are read: refused before room is made for them.
     let mut meta = vec![0x15, 2, 0x19];
     meta.extend(list(FOOTER as usize - 64, 12));
