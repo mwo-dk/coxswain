@@ -99,20 +99,24 @@ pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::Parquet
     use parquet::file::metadata::{ParquetMetaDataOptions, ParquetMetaDataReader};
     caught(|| {
         let meta = footer(file)?;
-        let too_many = || said_so(crate::t!("preview.parquet_too_wide", "fields" => FIELDS.to_string(), "groups" => ROW_GROUPS.to_string(), "chunks" => CHUNKS.to_string()));
         let shape = shape(&meta, DEEPEST)?;
         if shape.deepest > DEEPEST {
             return Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string())));
         }
-        if shape.fields > FIELDS as u64 || shape.row_groups > ROW_GROUPS as u64 || shape.row_groups.saturating_mul(shape.columns) > CHUNKS as u64 {
-            return Err(too_many());
+        if shape.held > FOOTER_HOLDS as u64 {
+            return Err(said_so(crate::t!("preview.parquet_footer_too_much", "mb" => (FOOTER_HOLDS >> 20).to_string())));
         }
         // The crate builds the schema, found within the bounds, and is given it to read the rest.
         let schema = ParquetMetaDataReader::decode_schema(&meta)?;
-        debug_assert_eq!(schema.num_columns() as u64, shape.columns);
         let options = ParquetMetaDataOptions::new().with_schema(schema);
         ParquetMetaDataReader::decode_metadata_with_options(&meta, Some(&options))
     })
+}
+
+/// What reading `file`'s footer is counted to hold, for the tests that measure it.
+#[doc(hidden)]
+pub fn footer_held(file: &File) -> Option<u64> {
+    footer(file).ok().and_then(|meta| shape(&meta, DEEPEST).ok()).map(|s| s.held)
 }
 
 /// How deeply a file's fields may nest. The crate builds a schema, and later its rows, by
@@ -122,24 +126,20 @@ pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::Parquet
 /// it and a debug build about 576 KB, and the tests open and read this depth on a thread of 1 MB.
 pub const DEEPEST: usize = 100;
 
-/// What the crate makes of a footer is bounded here, so that it holds no more than [`FOOTER_HOLDS`]
-/// (the tests' worst cases measure it). The crate makes room for a list by the length its header
-/// says, before it reads it, and holds each of a footer's parts several times over. So:
+/// What the crate makes of a footer is bounded by what it will hold ([`FOOTER_HOLDS`]), counted
+/// before it reads it ([`shape`]). The crate makes room for a list by the length its header says,
+/// before it reads it, and holds each part of a footer several times over: a column chunk of some
+/// 150 bytes in the file takes 424, a key and value of 3 bytes 48, a row group of 7 bytes some
+/// 200, and every column a copy of the names of the groups above it, which the preview copies
+/// twice more. So every list is read to its end first, and what each part will take is added up,
+/// with some to spare; the tests check the count against what is held.
 ///
-/// - a footer is read whole, at most this long: one that says it is near 4 GB would ask for all
-///   of it at once, which ends the program;
-/// - every list in it is read here to its end first ([`shape`]), so the crate makes room only for
-///   elements there are, each some bytes long: a key and value of 3 bytes takes 48;
-/// - at most [`FIELDS`] fields in the schema, some 400 bytes each once built;
-/// - at most [`ROW_GROUPS`] row groups, and [`CHUNKS`] columns over all of them, some 430 bytes
-///   each.
-///
-/// Writers' footers take some kilobytes; 8 MB is a few thousand columns in hundreds of row groups.
-pub const FOOTER: u64 = 8 << 20;
-pub const FIELDS: usize = 100_000;
-pub const ROW_GROUPS: usize = 1_000_000;
-pub const CHUNKS: usize = 500_000;
-/// The most that reading a footer within those bounds holds at once.
+/// The footer itself is read whole first, at most this long: one that says it is near 4 GB would
+/// ask for all of it at once, which ends the program. Writers' footers take some kilobytes; 2,000
+/// columns in 300 row groups take some 50 to 100 MB, counted as about 400 MB.
+pub const FOOTER: u64 = 256 << 20;
+/// The most that reading a footer may hold at once, the footer itself included; the tests measure
+/// that the count is never below what it holds.
 pub const FOOTER_HOLDS: usize = 512 << 20;
 
 /// `file`'s footer, the Thrift compact FileMetaData before its last 8 bytes.
@@ -170,18 +170,14 @@ fn footer(file: &File) -> Result<Vec<u8>> {
 struct Shape {
     /// How deeply its schema nests, the root 0; once past the most asked, no further.
     deepest: usize,
-    /// How many fields its schema says it has, of them columns, and the row groups it says it
-    /// has, each with every column.
-    fields: u64,
-    columns: u64,
-    row_groups: u64,
+    /// What the crate and the preview will hold of it, in bytes, as counted by [`Thrift::held`].
+    held: u64,
 }
 
 /// The [`Shape`] of the Thrift compact FileMetaData `meta`, read whole, without recursion over
-/// what the file says, in steps bounded by `meta`'s length. The walk stops past `most` levels,
-/// [`FIELDS`] fields or [`ROW_GROUPS`] row groups. The schema's list of elements is flat: each
-/// group says how many follow as its children, so a stack of the children left of each open group
-/// gives the depth.
+/// what the file says, in steps bounded by `meta`'s length. The walk stops past `most` levels. The
+/// schema's list of elements is flat: each group says how many follow as its children, so a stack
+/// of the children left of each open group gives the depth, and the length of the names above.
 ///
 /// The crate reads a field by the type its id declares, whatever type the field says it has, and
 /// makes room for a list by the length its header says before it reads it. So this reads every
@@ -189,8 +185,8 @@ struct Shape {
 /// apart: a field whose type is not the declared one, a field the crate would pass over, fields
 /// not in increasing order, and a list cut short.
 fn shape(meta: &[u8], most: usize) -> Result<Shape> {
-    let mut t = Thrift(meta);
-    let mut shape = Shape { deepest: 0, fields: 0, columns: 0, row_groups: 0 };
+    let mut t = Thrift { bytes: meta, held: 0 };
+    let mut shape = Shape { deepest: 0, held: meta.len() as u64 };
     let mut last = 0;
     while let Some((ty, id)) = t.field(last)? {
         if id <= last {
@@ -199,59 +195,58 @@ fn shape(meta: &[u8], most: usize) -> Result<Shape> {
         match (id, ty) {
             (1, I32) => _ = t.int()?,
             (2, LIST | SET) => {
-                shape.fields = t.list(STRUCT)?;
-                if shape.fields > FIELDS as u64 {
-                    return Ok(shape);
-                }
-                let mut open = Vec::<u64>::new();
-                for i in 0..shape.fields {
-                    if let Some(left) = open.last_mut() {
+                // Each group open: the children it has left, and its name's part of a path.
+                let mut open = Vec::<(u64, u64)>::new();
+                let mut path = 0;
+                for i in 0..t.list(STRUCT)? {
+                    if let Some((left, _)) = open.last_mut() {
                         *left -= 1;
                     }
                     shape.deepest = shape.deepest.max(open.len());
                     if shape.deepest > most {
                         return Ok(shape);
                     }
-                    let (mut children, mut typed) = (0, false);
+                    let (mut children, mut typed, mut name) = (0, false, 0);
                     t.fields(ELEMENT, &mut |id, v| match id {
                         // The crate reads an i32 so: the low 32 bits.
                         5 => children = v as i32,
                         1 => typed = true,
+                        4 => name = v as u64,
                         _ => {}
                     })?;
+                    // The element as read, as a node of the tree with its name, and the name in
+                    // the preview's list of fields.
+                    t.held += ELEMENT_HOLDS + 2 * name;
+                    // The root is in no path.
+                    let part = if i == 0 { 0 } else { PART_HOLDS + name };
                     if children > 0 {
-                        open.push(children as u64);
-                    } else if typed && i > 0 {
-                        // A leaf with a type is a column; the root never is.
-                        shape.columns += 1;
+                        open.push((children as u64, part));
+                        path += part;
+                    } else if typed {
+                        // A column: its path in the crate, and in the preview's list of types twice
+                        // (the path joined, then with its type), and once more to spare.
+                        t.held += COLUMN_HOLDS + 4 * (path + part);
                     }
-                    while open.last() == Some(&0) {
+                    while let Some(&(0, part)) = open.last() {
                         open.pop();
+                        path -= part;
                     }
                 }
             }
             (3, I64) => _ = t.int()?,
-            (4, LIST | SET) => {
-                shape.row_groups = t.list(STRUCT)?;
-                // The crate takes a row group only with every column.
-                if shape.row_groups > ROW_GROUPS as u64 || shape.row_groups.saturating_mul(shape.columns) > CHUNKS as u64 {
-                    return Ok(shape);
-                }
-                for _ in 0..shape.row_groups {
-                    t.value(ROW_GROUP)?;
-                }
-            }
-            (5, LIST | SET) => t.value(Kind::List(&KEY_VALUE))?,
+            (4, LIST | SET) => t.value(Kind::List(&ROW_GROUP, ROW_GROUP_HOLDS))?,
+            (5, LIST | SET) => t.value(Kind::List(&KEY_VALUE, 64))?,
             (6, BINARY) => t.value(Kind::Binary)?,
-            (7, LIST | SET) => t.value(Kind::List(&COLUMN_ORDER))?,
+            (7, LIST | SET) => t.value(Kind::List(&COLUMN_ORDER, 8))?,
             _ => return Err(refused("a field the crate reads otherwise")),
         }
         last = id;
     }
     // Nothing may follow: the crate reads no further.
-    if !t.0.is_empty() {
+    if !t.bytes.is_empty() {
         return Err(refused("bytes after the footer's end"));
     }
+    shape.held += t.held;
     Ok(shape)
 }
 
@@ -280,7 +275,10 @@ enum Kind {
     Struct(&'static [(i16, Kind)]),
     /// A struct of one of these fields.
     Union(&'static [(i16, Kind)]),
-    List(&'static Kind),
+    /// A list, and what the crate holds for each element besides its texts.
+    List(&'static Kind, u64),
+    /// A value the crate holds this much for, besides its texts.
+    Held(u64, &'static Kind),
 }
 
 impl Kind {
@@ -295,7 +293,8 @@ impl Kind {
             Kind::Double => 7,
             Kind::Binary => BINARY,
             Kind::Empty | Kind::Struct(_) | Kind::Union(_) => STRUCT,
-            Kind::List(_) => LIST,
+            Kind::List(..) => LIST,
+            Kind::Held(_, of) => of.wire(),
         }
     }
 }
@@ -333,7 +332,7 @@ const KEY_VALUE: Kind = Kind::Struct(&[(1, B), (2, B)]);
 const COLUMN_ORDER: Kind = Kind::Union(&[(1, E), (2, E), (3, E)]);
 /// RowGroup: columns, total_byte_size, num_rows, sorting_columns, file_offset,
 /// total_compressed_size, ordinal.
-const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::List(&COLUMN_CHUNK)), (2, L), (3, L), (4, Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]))), (5, L), (6, L), (7, Kind::I16)]);
+const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::List(&COLUMN_CHUNK, 464)), (2, L), (3, L), (4, Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]), 8)), (5, L), (6, L), (7, Kind::I16)]);
 /// ColumnChunk: file_path, file_offset, meta_data, offset_index_offset and _length,
 /// column_index_offset and _length; no encryption, which this build of the crate does not read.
 const COLUMN_CHUNK: Kind = Kind::Struct(&[(1, B), (2, L), (3, COLUMN_META), (4, L), (5, N), (6, L), (7, N)]);
@@ -342,36 +341,47 @@ const COLUMN_CHUNK: Kind = Kind::Struct(&[(1, B), (2, L), (3, COLUMN_META), (4, 
 /// encoding_stats, the bloom filter's offset and length, size_statistics, geospatial_statistics.
 const COLUMN_META: Kind = Kind::Struct(&[
     (1, N),
-    (2, Kind::List(&N)),
-    (3, Kind::List(&B)),
+    (2, Kind::List(&N, 4)),
+    (3, Kind::List(&B, 24)),
     (4, N),
     (5, L),
     (6, L),
     (7, L),
-    (8, Kind::List(&KEY_VALUE)),
+    (8, Kind::List(&KEY_VALUE, 64)),
     (9, L),
     (10, L),
     (11, L),
     (12, Kind::Struct(&[(1, B), (2, B), (3, L), (4, L), (5, B), (6, B), (7, Z), (8, Z), (9, L)])),
-    (13, Kind::List(&Kind::Struct(&[(1, N), (2, N), (3, N)]))),
+    (13, Kind::List(&Kind::Struct(&[(1, N), (2, N), (3, N)]), 12)),
     (14, L),
     (15, N),
-    (16, Kind::Struct(&[(1, L), (2, Kind::List(&L)), (3, Kind::List(&L))])),
-    (17, Kind::Struct(&[(1, Kind::Struct(&[(1, D), (2, D), (3, D), (4, D), (5, D), (6, D), (7, D), (8, D)])), (2, Kind::List(&N))])),
+    (16, Kind::Struct(&[(1, L), (2, Kind::List(&L, 8)), (3, Kind::List(&L, 8))])),
+    (17, Kind::Held(256, &Kind::Struct(&[(1, Kind::Struct(&[(1, D), (2, D), (3, D), (4, D), (5, D), (6, D), (7, D), (8, D)])), (2, Kind::List(&N, 4))]))),
 ]);
 
-/// The Thrift compact protocol, read from a footer.
-struct Thrift<'m>(&'m [u8]);
+/// What the crate holds for a schema element as read (192) and as a node of its tree (144); for a
+/// column besides (its descriptor and lists); for each part of a column's path besides its name.
+const ELEMENT_HOLDS: u64 = 336;
+const COLUMN_HOLDS: u64 = 160;
+const PART_HOLDS: u64 = 32;
+/// A row group's metadata (96 bytes), which the crate holds twice as it reads them.
+const ROW_GROUP_HOLDS: u64 = 224;
+
+/// The Thrift compact protocol, read from a footer, and what the crate will hold of what is read.
+struct Thrift<'m> {
+    bytes: &'m [u8],
+    held: u64,
+}
 
 impl Thrift<'_> {
     fn byte(&mut self) -> Result<u8> {
-        let (&b, rest) = self.0.split_first().ok_or_else(|| refused("past the footer"))?;
-        self.0 = rest;
+        let (&b, rest) = self.bytes.split_first().ok_or_else(|| refused("past the footer"))?;
+        self.bytes = rest;
         Ok(b)
     }
 
     fn pass(&mut self, n: u64) -> Result<()> {
-        self.0 = usize::try_from(n).ok().and_then(|n| self.0.get(n..)).ok_or_else(|| refused("past the footer"))?;
+        self.bytes = usize::try_from(n).ok().and_then(|n| self.bytes.get(n..)).ok_or_else(|| refused("past the footer"))?;
         Ok(())
     }
 
@@ -406,6 +416,17 @@ impl Thrift<'_> {
         Ok(Some((b & 0x0f, id)))
     }
 
+    /// A text or binary, which the crate copies: its length.
+    fn binary(&mut self) -> Result<u64> {
+        let n = self.varint()?;
+        if n > i32::MAX as u64 {
+            return Err(refused("a binary too long"));
+        }
+        self.pass(n)?;
+        self.held += n;
+        Ok(n)
+    }
+
     /// The length of a list (or set) of the Thrift type `of`, as the crate reads its header.
     fn list(&mut self, of: u8) -> Result<u64> {
         let b = self.byte()?;
@@ -422,13 +443,14 @@ impl Thrift<'_> {
         let mut last = 0;
         while let Some((ty, id)) = self.field(last)? {
             let kind = match declared.iter().find(|d| d.0 == id) {
-                Some(&(_, kind)) if id > last && (ty == kind.wire() || matches!((kind, ty), (Kind::Bool, BOOL_FALSE) | (Kind::List(_), SET))) => kind,
+                Some(&(_, kind)) if id > last && (ty == kind.wire() || matches!((kind, ty), (Kind::Bool, BOOL_FALSE) | (Kind::List(..), SET))) => kind,
                 _ => return Err(refused("a field of another type, unknown, or out of order")),
             };
             match kind {
                 // A struct's boolean is in its type.
                 Kind::Bool => {}
                 Kind::I16 | Kind::I32 | Kind::I64 => each(id, self.int()?),
+                Kind::Binary => each(id, self.binary()? as i64),
                 _ => self.value(kind)?,
             }
             last = id;
@@ -443,13 +465,7 @@ impl Thrift<'_> {
             Kind::Bool | Kind::Byte => self.pass(1),
             Kind::I16 | Kind::I32 | Kind::I64 => self.varint().map(drop),
             Kind::Double => self.pass(8),
-            Kind::Binary => {
-                let n = self.varint()?;
-                if n > i32::MAX as u64 {
-                    return Err(refused("a binary too long"));
-                }
-                self.pass(n)
-            }
+            Kind::Binary => self.binary().map(drop),
             Kind::Empty => match self.byte()? {
                 0 => Ok(()),
                 _ => Err(refused("an empty struct with fields")),
@@ -470,11 +486,16 @@ impl Thrift<'_> {
             }
             // Every element is read, so a list longer than its bytes is refused here, before
             // the crate makes room for it.
-            Kind::List(of) => {
+            Kind::List(of, each) => {
                 for _ in 0..self.list(of.wire())? {
+                    self.held += each;
                     self.value(*of)?;
                 }
                 Ok(())
+            }
+            Kind::Held(n, of) => {
+                self.held += n;
+                self.value(*of)
             }
         }
     }
@@ -1207,15 +1228,11 @@ mod tests {
     #[test]
     fn a_schema_nested_thousands_deep_is_refused_before_the_crate_reads_it() {
         let too_deep = crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string());
-        for levels in [3_000, FIELDS - 1, DEEPEST + 1] {
+        for levels in [3_000, 100_000, DEEPEST + 1] {
             let file = chain(levels);
             assert_eq!(depth(footer(&file), DEEPEST).unwrap(), None, "{levels}");
             assert_eq!(on_small_stack(move || opened("deep.parquet", &file)).unwrap_err(), too_deep, "{levels}");
         }
-        // More fields than are read, however deep: refused before they are walked.
-        let file = chain(FIELDS);
-        let too_wide = crate::t!("preview.parquet_too_wide", "fields" => FIELDS.to_string(), "groups" => ROW_GROUPS.to_string(), "chunks" => CHUNKS.to_string());
-        assert_eq!(on_small_stack(move || opened("wide.parquet", &file)).unwrap_err(), too_wide);
         // The hand-written footer is one the crate reads, when shallow.
         let file = chain(5);
         assert_eq!(depth(footer(&file), DEEPEST).unwrap(), Some(5));

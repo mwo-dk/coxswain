@@ -255,15 +255,16 @@ this message instead of the table, in both apps. Files that programs write stay 
 of maps of groups is about six levels deep. A schema it cannot read exactly as the library would is
 refused as damaged ([Limits](safety.md#limits)).
 
-#### A Parquet file says its list of columns and row groups is too large, or it has more than a preview reads. Why?
+#### A Parquet file says its list of columns and row groups would take too much memory. Why?
 
-At its end a Parquet file lists its columns and row groups, the footer, and the Parquet library
-makes room for every list in it by the length the list claims, before reading it. A few bytes could
-ask for gigabytes. So a preview first reads the whole footer itself, and every list in it must hold
-what it says. It reads a footer of at most 8 MB, with at most 100,000 fields, 1,000,000 row groups
-and 500,000 columns over all row groups, and says which limit the file passed instead of showing the
-table ([Limits](safety.md#limits)). Files that programs write have footers of
-some kilobytes; 8 MB is a few thousand columns in hundreds of row groups.
+At its end a Parquet file lists its columns and row groups, the footer. The Parquet library makes
+room for every list in it by the length the list claims, before reading it, and holds each part
+several times over: every column, for one, keeps a copy of the names of the groups above it. A few
+bytes could ask for gigabytes. So a preview first reads the whole footer itself: every list in it
+must hold what it says, and what the library will hold of it is added up. Past 512 MB the preview
+says so instead of showing the table, and so it does for a footer over 256 MB
+([Limits](safety.md#limits)). Files that programs write stay far below: 2,000 columns in 300 row
+groups have a footer of some 50 to 100 MB and take about 400 MB.
 
 #### Can I edit a cell in the table?
 
