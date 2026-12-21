@@ -132,7 +132,7 @@ or conflicted, not for untracked or ignored ones. A file whose changes cancel ou
 - The status line under the lines names the language (*Python*, *Rust*, *x86 assembly*) and the
   count of lines; a text in no language says *plain text*.
 
-![The desktop app in the Nord theme previewing a COBOL program: the button Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour](../screenshots/gui-preview-cobol.png)
+![The desktop app in the Nord theme previewing a COBOL program: the button Show only lines with above its 18 numbered lines, the comment in italics, the level numbers and the PIC sizes each in their own colour, and the status line COBOL · 18 lines](../screenshots/gui-preview-cobol.png)
 - A hex dump in place of text for binary files: the whole file, read 16 bytes a row where you
   scroll (**End** goes to its last bytes). A local model's file shows its facts, not hex ([Your local models](../files/local-models.md)).
 
