@@ -13,7 +13,7 @@ The games of Chinese xiangqi websites come as **DhtmlXQ** files instead, one gam
 with no ending at all (`0001-对兵互进右马局`) or as `.che`: they open the same way, with their
 variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
-![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation, and the buttons Games, Previous game, Next game, Flip, Play a move (m), Save as new PGN and Tree](../screenshots/gui-xiangqi.png)
+![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, Black's pieces that can move ringed in the theme's accent, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation, and the buttons Games, Previous game, Next game, Flip, Play a move (m), Save as new PGN and Tree](../screenshots/gui-xiangqi.png)
 
 ![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on a pale square, the pieces as red and black characters, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it, and the buttons [f] Flip, [m] Play a move, [s] Save as new PGN and [t] Tree under them](../screenshots/tui-xiangqi.png)
 
