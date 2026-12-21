@@ -43,16 +43,19 @@
    *  the preview's buttons and the app have them as from any other part. */
   function pressed(init) {
     if (!init) return;
-    const frame = box?.querySelector("iframe");
-    if (init.key === "Escape") frame?.blur();
-    else box?.dispatchEvent(new KeyboardEvent("keydown", init));
+    if (init.key === "Escape") {
+      // Blurring the frame itself leaves it the keys in WebKit: the focus comes out to the box
+      // first, then goes.
+      box?.focus();
+      box?.blur();
+    } else box?.dispatchEvent(new KeyboardEvent("keydown", init));
   }
 </script>
 
 <!-- A web page is drawn on white whatever the theme, as a browser draws one with no background
      of its own; its frame is light too, so a page that asks for a dark scheme gets its own dark
      page, painted by the frame. -->
-<div class="docs" class:page={isPage} data-shown={shown || undefined} bind:this={box}>
+<div class="docs" class:page={isPage} data-shown={shown || undefined} bind:this={box} tabindex="-1">
   <SealedFrame open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
 </div>
 
@@ -65,6 +68,9 @@
     border: 1px solid var(--border-fg);
     border-radius: var(--r-sm);
     overflow: hidden;
+  }
+  .docs:focus {
+    outline: none;
   }
   .docs.page {
     background: #fff;
