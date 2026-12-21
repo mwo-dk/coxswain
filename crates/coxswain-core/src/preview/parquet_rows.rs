@@ -108,7 +108,8 @@ pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::Parquet
         }
         // The crate builds the schema, found within the bounds, and is given it to read the rest.
         let schema = ParquetMetaDataReader::decode_schema(&meta)?;
-        let options = ParquetMetaDataOptions::new().with_schema(schema);
+        // Encoding statistics as a mask, not a list: the count does not charge for them.
+        let options = ParquetMetaDataOptions::new().with_schema(schema).with_encoding_stats_as_mask(true);
         ParquetMetaDataReader::decode_metadata_with_options(&meta, Some(&options))
     })
 }
@@ -140,7 +141,7 @@ pub const DEEPEST: usize = 100;
 pub const FOOTER: u64 = 256 << 20;
 /// The most that reading a footer may hold at once, the footer itself included, each allocation
 /// as the allocator takes it; the tests measure that the count is never below what it holds. With
-/// pyarrow's statistics for every column, about 2,600 columns in 300 row groups is the edge.
+/// pyarrow's statistics for every column, about 2,300 columns in 300 row groups is the edge.
 pub const FOOTER_HOLDS: usize = 512 << 20;
 
 /// `file`'s footer, the Thrift compact FileMetaData before its last 8 bytes.
@@ -350,7 +351,7 @@ const KEY_VALUE: Kind = Kind::Struct(&[(1, B), (2, B)]);
 const COLUMN_ORDER: Kind = Kind::Union(&[(1, E), (2, E), (3, E)]);
 /// RowGroup: columns, total_byte_size, num_rows, sorting_columns, file_offset,
 /// total_compressed_size, ordinal.
-const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::Columns), (2, L), (3, L), (4, Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]), 8)), (5, L), (6, L), (7, Kind::I16)]);
+const ROW_GROUP: Kind = Kind::Struct(&[(1, Kind::Columns), (2, L), (3, L), (4, Kind::Held(48, &Kind::List(&Kind::Struct(&[(1, N), (2, Z), (3, Z)]), 8))), (5, L), (6, L), (7, Kind::I16)]);
 /// ColumnChunk: file_path, file_offset, meta_data, offset_index_offset and _length,
 /// column_index_offset and _length; no encryption, which this build of the crate does not read.
 /// What the crate holds for a column chunk besides its texts and lists.
@@ -396,8 +397,9 @@ fn block(n: u64) -> u64 {
 const ELEMENT_HOLDS: u64 = 336;
 const COLUMN_HOLDS: u64 = 160;
 const PART_HOLDS: u64 = 32;
-/// A row group's metadata (96 bytes), which the crate holds twice as it reads them.
-const ROW_GROUP_HOLDS: u64 = 224;
+/// A row group's metadata (96 bytes), which the crate holds twice as it reads them, and its list
+/// of column chunks' block.
+const ROW_GROUP_HOLDS: u64 = 256;
 
 /// The Thrift compact protocol, read from a footer, and what the crate will hold of what is read.
 struct Thrift<'m> {

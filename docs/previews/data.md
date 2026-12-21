@@ -265,7 +265,7 @@ must hold what it says, and what the library will hold of it is added up. Past 5
 says so instead of showing the table, and so it does for a footer over 256 MB
 ([Limits](safety.md#limits)). Most files that programs write stay below: 2,000 columns in 300 row
 groups have a footer of some 50 to 100 MB and take about 400 MB. With statistics for every column,
-as pyarrow writes them, the edge is about 2,600 columns in 300 row groups; a wider file opens in
+as pyarrow writes them, the edge is about 2,300 columns in 300 row groups; a wider file opens in
 its own program.
 
 #### Can I edit a cell in the table?

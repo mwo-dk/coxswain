@@ -843,6 +843,15 @@ fn footers_within_bounds() {
     groups.extend(list(rows, 12));
     groups.extend(group.repeat(rows));
     check("columns", footer_of(columns, &groups, &[]), None);
+    // Row groups of one column, each sorted by it.
+    let rows = under(900, 0);
+    let mut group = vec![0x19, 0x1c];
+    group.extend(&chunk);
+    group.extend([0x16, 0, 0x16, 0, 0x19, 0x1c, 0x15, 0, 0x11, 0x11, 0, 0]);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend(group.repeat(rows));
+    check("sorted row groups", footer_of(1, &groups, &[]), None);
     // Keys and values, each as short as the crate takes (an empty key).
     let n = under(70, 0);
     let mut kv = vec![0x19];
@@ -894,7 +903,8 @@ fn footers_within_bounds() {
         check(&format!("names nested over {leaves}"), footer_with(1, &elements, 99 + leaves, &[0x19, 0x0c], &[]), None);
     }
     // As a writer of today writes 2,000 columns in 300 row groups: statistics, their encodings, the
-    // dictionary page.
+    // dictionary page. Real files from pyarrow, with longer names and more statistics, count some
+    // 10 to 15% more than this one.
     let (columns, rows) = (2000, 300);
     let mut chunk = vec![0x26, 4, 0x1c, 0x15, 2, 0x19, 0x35, 0, 6, 0x10, 0x19, 0x18, 5];
     chunk.extend(b"c1234");
