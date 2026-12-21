@@ -2121,7 +2121,11 @@ mod tests {
                 let at = r.at;
                 let mut u = r.undo_until(&stop, |_| {});
                 one_by_one.insert(at, u.done);
-                u.again = None;
+                // Given up: its copies and the lock on their folder go, as `History::push` lets
+                // an old one go; else a wide run runs out of open files.
+                if let Some(r) = u.again.take() {
+                    r.forget();
+                }
                 h.undone(&mut u);
             }
             let (mut h, theirs, blocked, until) = make(&ours);
@@ -2141,6 +2145,7 @@ mod tests {
                 *done.entry(at).or_insert(0) += u.done;
                 h.undone(&mut u);
             }
+            h.list.drain(..).for_each(|r| r.forget());
             let now = mine(&ours);
             let less = one_by_one.iter().find(|&(at, &plain)| done.get(at).copied().unwrap_or(0) < plain);
             let why = match less {
