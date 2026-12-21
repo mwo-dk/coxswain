@@ -3086,6 +3086,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 st = st.fg(pen.alert);
             }
             // What can be picked (shogi's pieces in hand), as the boards mark it: over the tint.
+            #[cfg(feature = "games")]
             if marks.contains(Marks::PICKABLE) {
                 let (r, gr, bl) = boards::PICKABLE;
                 st = st.bg(mix(Color::Rgb(r, gr, bl), st.bg.unwrap_or(square)));
@@ -3119,6 +3120,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                     .collect();
                 put(buf, x, y + k, &chars, cw as usize, st);
             }
+            #[cfg(feature = "games")]
             if marks.contains(Marks::PICKABLE) {
                 boards::pick_mark(buf, Rect::new(x, y, cw, height));
             }

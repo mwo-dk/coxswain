@@ -151,7 +151,8 @@ fn every_block_comes_through_drawn_by_the_app() {
     let mut a = Arena::default();
     l.view(&mut a);
     assert_eq!(a.cells.len(), 2);
-    assert!(a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
+    // Only the app's own shogi, draughts and xiangqi mark what can move (#1566): a plugin's mark is dropped.
+    assert!(!a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
 }
 
 #[test]
