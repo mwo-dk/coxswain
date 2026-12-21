@@ -105,6 +105,15 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// Whether the preview is wide enough for parts side by side: 100 terminal cells, or 640 of
+    /// the desktop app's pixels (0, not known yet, counts as wide).
+    pub(crate) fn wide(&self) -> bool {
+        match self.app {
+            App::Terminal => self.width >= 100,
+            App::Desktop => self.width == 0 || self.width >= 640,
+        }
+    }
+
     /// The terminal app's offer: blocks only.
     pub fn terminal(language: impl Into<String>, width: u32, height: u32) -> Offer {
         Offer {

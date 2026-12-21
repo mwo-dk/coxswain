@@ -29,17 +29,6 @@ const MOST_PARAMETER_LINES: usize = 400;
 const MOST_ISSUES: usize = 200;
 /// The most changes of a compare listed.
 const MOST_CHANGES: usize = 500;
-/// From this width (terminal cells, or the desktop app's pixels) the tables sit side by side.
-const WIDE_CELLS: u32 = 100;
-const WIDE_PIXELS: u32 = 640;
-/// Whether the offer is wide enough for parts side by side (`WIDE_CELLS`, `WIDE_PIXELS`).
-pub(super) fn wide(offer: &Offer) -> bool {
-    match offer.app {
-        super::App::Terminal => offer.width >= WIDE_CELLS,
-        super::App::Desktop => offer.width == 0 || offer.width >= WIDE_PIXELS,
-    }
-}
-
 /// Where an embedded BOM's block ids start.
 const BOM_BASE: u32 = 100;
 
@@ -195,7 +184,7 @@ impl ProvenancePreview {
         };
         let a = provenance::load(&path).map_err(|e| Error::Failed(e.to_string()))?;
         let (tx, rx) = mpsc::channel();
-        let wide = wide(offer);
+        let wide = offer.wide();
         // The other pane's folder, when it is one on this machine (not only in the cloud).
         let other = offer.beside.clone().filter(|d| {
             Some(d.as_path()) != path.parent() && d.is_dir() && !crate::cloud::unasked(d)

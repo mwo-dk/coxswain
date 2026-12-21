@@ -877,7 +877,7 @@ fn compared_name(old: &Path, current: &Path) -> String {
 impl Preview for BomPreview {
     fn open(files: Files, _: &str, offer: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
         let mut b = BomPreview::open(files)?;
-        b.wide = super::provenance::wide(offer);
+        b.wide = offer.wide();
         Ok((b, Kind::Blocks))
     }
 
