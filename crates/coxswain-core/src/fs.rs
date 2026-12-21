@@ -1974,7 +1974,11 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
-    return trash::delete(path).map(|_| None).map_err(io::Error::other);
+    // The system's own words for why (a share with no Recycle Bin, say), not the crate's debug form.
+    return trash::delete(path).map(|_| None).map_err(|e| match e {
+        trash::Error::Os { description, .. } => io::Error::other(description),
+        e => io::Error::other(e),
+    });
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     crate::xdg_trash::put(path).map(Some)
 }
