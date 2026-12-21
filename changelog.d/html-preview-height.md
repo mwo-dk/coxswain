@@ -1,0 +1,1 @@
+| **Long HTML pages and documents fill the preview again.** In the desktop app a rendered page or document (HTML, Markdown, Word, notebooks, AsciiDoc, diagrams) showed only a strip a few centimetres high at the top of the preview since Coxswain 3.0.0; it fills the pane again and scrolls to its end. | [HTML pages](previews/html.md#what-you-see) |

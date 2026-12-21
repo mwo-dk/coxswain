@@ -802,7 +802,7 @@
 <style>
   .blk { min-height: 0; display: flex; flex-direction: column; outline: none; position: relative; }
   .blk:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-bg); }
-  .text, .bytes, .table, .tree, .timeline, .tabs, .split, .pager { flex: 1; }
+  .text, .bytes, .table, .tree, .timeline, .tabs, .split, .pager, .web { flex: 1; }
   p { margin: 0.2em 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 0.8em; margin: 0; }
   /* Fields and notes in a share too small for them scroll, never over the part below. */

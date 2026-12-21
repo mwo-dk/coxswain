@@ -101,6 +101,9 @@ def files(d):
     # A Graphviz graph by the ending Word templates share: drawn as a graph (`viewers::detect`).
     (d / "ia.dot").write_text("digraph { Fuel -> Ignition }\n")
     (d / "j.html").write_text('<!doctype html><title>Rocket</title><h1>Rocket page</h1><img src="h.png">')
+    # A self-contained report of several MB (its style and script inside): it fills the pane (#1560).
+    rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(60_000))
+    (d / "ja.html").write_text(f"<!doctype html><title>Report</title><style>.ok {{ color: green }}</style><script>var data = '{'x' * 1_000_000}';</script><h1>Launch report</h1><table>{rows}</table>")
     # Provenance whose first output is a file here ("foo" has the digest it names).
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
@@ -228,6 +231,8 @@ def files(d):
         "mmd": ("i.mmd", ".docs[data-shown]", "", 20),
         "dot": ("ia.dot", ".docs[data-shown]", "", 20),
         "html": ("j.html", ".docs[data-shown]", "", 20),
+        # Shown when its frame takes at least 0.9 of the preview's body, not a strip at the top.
+        "html_big": ("ja.html", ".docs[data-shown]", "", 20, 0.9),
         "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
         "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
@@ -377,7 +382,9 @@ def terminal(home, d, wanted):
 
 
 MEASURE = """(async () => {
-  const [name, ready, text, limit] = ARGS;
+  // `fill`: the share of the preview's body the element must take, beside being shown.
+  const [name, ready, text, limit, fill] = ARGS;
+  const tall = (e) => !fill || e.getBoundingClientRect().height >= fill * document.querySelector(".preview .body").getBoundingClientRect().height;
   const key = (k) => { document.activeElement?.blur?.(); window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true })); };
   const title = () => document.querySelector(".preview header b")?.textContent;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -389,9 +396,11 @@ MEASURE = """(async () => {
   key("ArrowUp"); await sleep(300);
   const t0 = performance.now(); key("ArrowDown");
   while (performance.now() - t0 < limit * 1000) {
-    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }))) return Math.round(performance.now() - t0);
+    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) return Math.round(performance.now() - t0);
     await sleep(20);
   }
+  const shown = document.querySelector(".preview .body " + ready);
+  if (shown && fill) return `shown ${Math.round(shown.getBoundingClientRect().height)} px high in a body of ${Math.round(document.querySelector(".preview .body").getBoundingClientRect().height)} px`;
   return "nothing shown: " + (document.querySelector(".preview .body")?.innerText ?? "").slice(0, 200);
 })()"""
 
@@ -490,13 +499,13 @@ def main():
             time.sleep(1)
         time.sleep(3)
         for kind in wanted:
-            name, ready, text, limit = kinds[kind]
+            name, ready, text, limit, *fill = kinds[kind]
             limit = max(limit, HANG)
             for look in ("first", "again") if kind == "tex" else ("first",):
                 # The inspector's connection can drop on a busy machine: asked once more.
                 for _ in range(2):
                     try:
-                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit])), limit + 30))
+                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit, *fill])), limit + 30))
                         break
                     except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
                         ms, errors = f"the inspector did not answer ({type(e).__name__})", []
