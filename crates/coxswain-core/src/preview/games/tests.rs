@@ -195,7 +195,7 @@ fn a_piece_picked_shows_its_moves_and_a_promotion_asks() {
     assert_eq!(g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap(), Next::View);
     with_view(&g, |a| {
         assert!(symbol(a, 0, 1).1.contains(Marks::SELECTED));
-        assert!(symbol(a, 7, 7).1.contains(Marks::PICKABLE), "the king can move");
+        assert!(!symbol(a, 7, 7).1.contains(Marks::PICKABLE), "a chess board marks no pieces pickable (#1566)");
         assert!(symbol(a, 0, 0).1.contains(Marks::TARGET));
     });
     g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
@@ -206,7 +206,7 @@ fn a_piece_picked_shows_its_moves_and_a_promotion_asks() {
     assert!(options.contains(&"chess:wQ".to_string()), "{options:?}");
     // Esc: back to the view before the pick, nothing picked; then a queen.
     g.event(Event::Answer(None)).unwrap();
-    with_view(&g, |a| assert!(a.head.ask.is_none() && symbol(a, 0, 1) == ("chess:wP".into(), Marks::PICKABLE)));
+    with_view(&g, |a| assert!(a.head.ask.is_none() && symbol(a, 0, 1) == ("chess:wP".into(), Marks::NONE)));
     g.event(Event::Pick(BOARD, Target::Cell(0, 1))).unwrap();
     g.event(Event::Pick(BOARD, Target::Cell(0, 0))).unwrap();
     let q = options.iter().position(|o| o == "chess:wQ").unwrap() as u32;
@@ -932,7 +932,8 @@ fn a_move_typed_narrows_the_legal_moves_with_their_squares_lit() {
         let t = block(a, PICK).expect("the moves listed");
         assert!(matches!(t.block, Block::Table { rows: Count::Exact(4), .. }));
         assert_eq!(a.head.focus.map(|f| f.1), Some(Target::Row(0)));
-        assert!(symbol(a, 1, 7).1.contains(Marks::PICKABLE) && symbol(a, 6, 7).1.contains(Marks::PICKABLE));
+        // Their squares to go to lit; a chess board marks no pieces pickable (#1566).
+        assert!(!symbol(a, 1, 7).1.contains(Marks::PICKABLE) && !symbol(a, 6, 7).1.contains(Marks::PICKABLE));
         assert!(symbol(a, 5, 5).1.contains(Marks::TARGET) && !symbol(a, 4, 4).1.contains(Marks::TARGET));
     });
     let rows = side_rows(&mut g, PICK);

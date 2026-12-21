@@ -99,13 +99,14 @@ fn the_games_as_a_table_then_a_game_on_its_points() {
     // Before the first move: the star points, nothing to play but points.
     assert_eq!(keys(&g), GridKeys::Step);
     assert_eq!(point(&g, 4, 4).0, "go:+");
-    assert!(point(&g, 0, 0).1.contains(Marks::PICKABLE));
+    // Every empty point is a move to try: none is marked pickable, which both apps would draw (#1566).
+    assert!(!point(&g, 0, 0).1.contains(Marks::PICKABLE));
     assert!(note(&g, HEADING).contains("Kim 3d – Lee  B+R") && note(&g, HEADING).contains("Komi 6.5"));
     // Two moves on: the stone last played marked, the two ways on lettered in red.
     step(&mut g, Step::By(2));
     assert_eq!(point(&g, 4, 2).0, "go:w");
     assert!(point(&g, 4, 2).1.contains(Marks::LAST));
-    assert_eq!(point(&g, 2, 2), ("text:A".into(), Marks::PICKABLE, Tint::Red));
+    assert_eq!(point(&g, 2, 2), ("text:A".into(), Marks::NONE, Tint::Red));
     assert_eq!(point(&g, 6, 2).0, "text:B");
     assert!(note(&g, COMMENT).contains("A comment"));
     assert!(note(&g, BRANCHES).contains("A 3 ● C7") && note(&g, BRANCHES).contains("B 3 ● G7"));
