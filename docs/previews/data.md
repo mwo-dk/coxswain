@@ -267,6 +267,28 @@ files stay far below: their pages are about a megabyte each. What comes near it 
 of hundreds of megabytes, or a list in one row of about 5 million values (some 40 MB of numbers):
 each value in a list is counted with what the preview keeps beside it.
 
+#### A Parquet file says its fields are nested more than 100 levels deep. Why?
+
+A Parquet file's schema can nest groups inside groups, and reading one costs room on the stack for
+every level. A file nested thousands of levels deep ended the app. So a preview first measures the
+schema at the end of the file, before the Parquet library reads it, and past 100 levels it shows
+this message instead of the table, in both apps. Files that programs write stay far below: a list
+of maps of groups is about six levels deep. A schema it cannot read exactly as the library would is
+refused as damaged ([Limits](safety.md#limits)).
+
+#### A Parquet file says its list of columns and row groups would take too much memory. Why?
+
+At its end a Parquet file lists its columns and row groups, the footer. The Parquet library makes
+room for every list in it by the length the list claims, before reading it, and holds each part
+several times over: every column, for one, keeps a copy of the names of the groups above it. A few
+bytes could ask for gigabytes. So a preview first reads the whole footer itself: every list in it
+must hold what it says, and what the library will hold of it is added up. Past 512 MB the preview
+says so instead of showing the table, and so it does for a footer over 256 MB
+([Limits](safety.md#limits)). Most files that programs write stay below: 2,000 columns in 300 row
+groups have a footer of some 50 to 100 MB and take about 400 MB. With statistics for every column,
+as pyarrow writes them, the edge is about 2,300 columns in 300 row groups; a wider file opens in
+its own program.
+
 #### Can I edit a cell in the table?
 
 No, previews only read. Open the file with **Enter** in its program.

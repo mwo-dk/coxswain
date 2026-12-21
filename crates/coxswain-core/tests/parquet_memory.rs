@@ -1,6 +1,7 @@
 //! A Parquet file says itself how large its pages are and how much they hold (#1542). What a
 //! crafted file says must not take the memory: each read here is measured by the bytes it
-//! allocated at most at once, with this program's own allocator.
+//! allocated at most at once, with this program's own allocator, each allocation counted as
+//! glibc's allocator takes it: at least 32 bytes, with its header, rounded to 16.
 #![cfg(feature = "data")]
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use coxswain_core::preview::parquet_rows::{MOST, cells, open};
+use coxswain_core::preview::parquet_rows::{FOOTER, FOOTER_HOLDS, MOST, cells, footer_held, open};
 use coxswain_core::t;
 use parquet::basic::{Compression, Encoding};
 use parquet::column::writer::ColumnCloseResult;
@@ -22,8 +23,18 @@ struct Counted;
 static NOW: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 
+/// What the allocator takes for `n` bytes.
+fn taken(n: usize) -> usize {
+    (n + 8).next_multiple_of(16).max(32)
+}
+
 fn grown(n: usize) {
+    let n = taken(n);
     PEAK.fetch_max(NOW.fetch_add(n, Relaxed) + n, Relaxed);
+}
+
+fn shrunk(n: usize) {
+    NOW.fetch_sub(taken(n), Relaxed);
 }
 
 // SAFETY: every call goes to the system's allocator as it came; only the sizes are counted.
@@ -37,12 +48,12 @@ unsafe impl GlobalAlloc for Counted {
         unsafe { System.alloc_zeroed(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        NOW.fetch_sub(l.size(), Relaxed);
+        shrunk(l.size());
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         grown(n);
-        NOW.fetch_sub(l.size(), Relaxed);
+        shrunk(l.size());
         unsafe { System.realloc(p, l, n) }
     }
 }
@@ -334,6 +345,8 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     ordinary_files_show();
     files_of_random_lies();
     damaged_files();
+    large_footers();
+    footers_within_bounds();
     assert_eq!(HOOKED.load(Relaxed), 0, "panics that reached the hook");
 }
 
@@ -681,4 +694,265 @@ fn damaged_files() {
         let (_, peak) = read(&p, MOST);
         assert!(peak <= bound(MOST), "{turn}: {} MB", peak / MB);
     }
+}
+
+/// A footer that says it is near 4 GB, in a sparse file that long, would take it all at once, and
+/// a failed allocation ends the program; one just past the limit is refused too.
+fn large_footers() {
+    let too_large = t!("preview.parquet_footer_too_large", "mb" => (FOOTER >> 20).to_string());
+    let mut sizes = vec![FOOTER + 1];
+    // Windows fills a file's gap with zeros on disk: there the limit's own case stands for it.
+    if cfg!(unix) {
+        sizes.push(0xbfff_fff8);
+    }
+    for len in sizes {
+        let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-footer.parquet", std::process::id()));
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(len + 12).unwrap();
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = f;
+        f.write_all(b"PAR1").unwrap();
+        f.seek(SeekFrom::End(-8)).unwrap();
+        f.write_all(&(len as u32).to_le_bytes()).unwrap();
+        f.write_all(b"PAR1").unwrap();
+        drop(f);
+        let (rows, peak) = read(&p, MOST);
+        assert_eq!(rows.unwrap_err(), too_large, "{len}");
+        assert!(peak < MB, "{len}: {peak} bytes");
+    }
+}
+
+/// A file of no data whose footer is `meta`.
+fn of_footer(name: &str, meta: &[u8]) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
+    let mut file = b"PAR1".to_vec();
+    file.extend(meta);
+    file.extend((meta.len() as u32).to_le_bytes());
+    file.extend(b"PAR1");
+    std::fs::write(&p, file).unwrap();
+    p
+}
+
+/// A list's header: `n` of the Thrift type `of`.
+fn list(n: usize, of: u8) -> Vec<u8> {
+    if n < 15 {
+        return vec![(n as u8) << 4 | of];
+    }
+    let mut out = vec![0xf0 | of];
+    varint(n as u64, &mut out);
+    out
+}
+
+/// A schema element: an int32 column or a group of `children`, named `name`.
+fn element(name: &[u8], children: Option<usize>) -> Vec<u8> {
+    let mut out = match children {
+        None => vec![0x15, 2, 0x25, 0, 0x18],
+        Some(_) => vec![0x35, 0, 0x18],
+    };
+    varint(name.len() as u64, &mut out);
+    out.extend(name);
+    if let Some(n) = children {
+        out.push(0x15);
+        varint(n as u64 * 2, &mut out);
+    }
+    out.push(0);
+    out
+}
+
+/// A footer: version 1, the schema `elements` under a root of `top` fields, no rows, `groups` as
+/// its row groups' list (header and all), then `rest` and its end.
+fn footer_with(top: usize, elements: &[u8], count: usize, groups: &[u8], rest: &[u8]) -> Vec<u8> {
+    let mut meta = vec![0x15, 2, 0x19];
+    meta.extend(list(count + 1, 12));
+    meta.extend([0x48, 1, b'm', 0x15]);
+    varint(top as u64 * 2, &mut meta);
+    meta.push(0);
+    meta.extend(elements);
+    meta.extend([0x16, 0]);
+    meta.extend(groups);
+    meta.extend(rest);
+    meta.push(0);
+    meta
+}
+
+/// A footer of `leaves` int32 columns named g under the root.
+fn footer_of(leaves: usize, groups: &[u8], rest: &[u8]) -> Vec<u8> {
+    footer_with(leaves, &element(b"g", None).repeat(leaves), leaves, groups, rest)
+}
+
+/// How many rows `p` has once opened as the preview opens it (its fields' names, its columns'
+/// paths and types), and the most memory that took.
+fn opened_as_tables(p: &Path) -> (Result<usize, String>, usize) {
+    let before = NOW.load(Relaxed);
+    PEAK.store(before, Relaxed);
+    let got = (|| {
+        let all = open(&std::fs::File::open(p).map_err(|e| e.to_string())?)?;
+        let meta = all.file_metadata();
+        let names: Vec<String> = meta.schema_descr().root_schema().get_fields().iter().map(|f| f.name().to_string()).collect();
+        let types: Vec<String> = meta.schema_descr().columns().iter().map(|c| format!("{} {}", c.path().string(), c.physical_type())).collect();
+        Ok(names.len() + types.len() + all.num_row_groups())
+    })();
+    let peak = PEAK.load(Relaxed) - before;
+    std::fs::remove_file(p).unwrap();
+    (got, peak)
+}
+
+/// What the crate makes of a footer, and the preview of it, is counted before the crate reads it
+/// and never above that count; past [`FOOTER_HOLDS`] it is refused, and a list that says it is
+/// longer than it is is refused before the crate makes room for it (#1550).
+fn footers_within_bounds() {
+    let too_much = t!("preview.parquet_footer_too_much", "mb" => (FOOTER_HOLDS >> 20).to_string());
+    let damaged = t!("preview.parquet_damaged");
+    // shown: whether the file shows (None: as counted).
+    let check = |name: &str, meta: Vec<u8>, shown: Option<&str>| {
+        assert!(meta.len() as u64 <= FOOTER, "{name}: {} bytes", meta.len());
+        let p = of_footer(name, &meta);
+        let held = footer_held(&std::fs::File::open(&p).unwrap());
+        let (rows, peak) = opened_as_tables(&p);
+        eprintln!("{name}: {} MB counted, {} MB held, {} MB footer", held.unwrap_or(0) >> 20, peak / MB, meta.len() / MB);
+        match (shown, held) {
+            (Some(said), _) => assert_eq!(rows.unwrap_err(), said, "{name}"),
+            (None, Some(held)) if held > FOOTER_HOLDS as u64 => assert_eq!(rows.unwrap_err(), too_much, "{name}"),
+            (None, Some(held)) => {
+                assert!(rows.is_ok(), "{name}: {rows:?}");
+                assert!(held as usize >= peak, "{name}: counted {held}, held {peak}");
+            }
+            (None, None) => panic!("{name}: not counted"),
+        }
+        assert!(peak <= FOOTER_HOLDS, "{name}: {} MB", peak / MB);
+    };
+    let budget = FOOTER_HOLDS as u64;
+    let under = |each: u64, base: u64| ((budget - base) / each * 9 / 10) as usize;
+    // Fields, each an int32 column: as many as the count allows.
+    check("fields", footer_of(under(1000, 0), &[0x19, 0x0c], &[]), None);
+    // Row groups of no columns.
+    let rows = under(240, 0);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend([0x19, 0x0c, 0x16, 0, 0x16, 0, 0].repeat(rows));
+    check("row groups", footer_of(0, &groups, &[]), None);
+    // Column chunks as short as the crate takes them, 100 columns in each row group.
+    let chunk = [0x26, 0, 0x1c, 0x15, 2, 0x19, 0x15, 0, 0x19, 0x18, 1, b'g', 0x15, 0, 0x16, 0, 0x16, 0, 0x16, 0, 0x26, 0, 0, 0];
+    let columns = 100;
+    let rows = under(500 * columns as u64, 0);
+    let mut group = vec![0x19];
+    group.extend(list(columns, 12));
+    group.extend(chunk.repeat(columns));
+    group.extend([0x16, 0, 0x16, 0, 0]);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend(group.repeat(rows));
+    check("columns", footer_of(columns, &groups, &[]), None);
+    // Row groups of one column, each sorted by it.
+    let rows = under(900, 0);
+    let mut group = vec![0x19, 0x1c];
+    group.extend(&chunk);
+    group.extend([0x16, 0, 0x16, 0, 0x19, 0x1c, 0x15, 0, 0x11, 0x11, 0, 0]);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend(group.repeat(rows));
+    check("sorted row groups", footer_of(1, &groups, &[]), None);
+    // Keys and values, each as short as the crate takes (an empty key).
+    let n = under(70, 0);
+    let mut kv = vec![0x19];
+    kv.extend(list(n, 12));
+    kv.extend([0x18, 0, 0].repeat(n));
+    check("keys", footer_of(0, &[0x19, 0x0c], &kv), None);
+    // Keys and values of one byte each: each a block of the allocator's, larger than what it holds.
+    for n in [7_000_000, under(160, 0)] {
+        let mut kv = vec![0x19];
+        kv.extend(list(n, 12));
+        kv.extend([0x18, 1, b'k', 0x18, 1, b'v', 0].repeat(n));
+        check(&format!("{n} keys of one byte"), footer_of(0, &[0x19, 0x0c], &kv), None);
+    }
+    // Many row groups of 16 text columns, each chunk with its path, min and max of one byte, an
+    // encoding's statistics and two histograms of one level.
+    let mut chunk = vec![0x26, 0, 0x1c, 0x15, 12, 0x19, 0x15, 0, 0x19, 0x18, 1, b'g', 0x15, 0, 0x16, 0, 0x16, 0, 0x16, 0, 0x26, 0];
+    chunk.extend([0x3c, 0x58, 1, b'z', 0x18, 1, b'a', 0]);
+    chunk.extend([0x19, 0x1c, 0x15, 0, 0x15, 0, 0x15, 2, 0]);
+    chunk.extend([0x3c, 0x29, 0x16, 2, 0x19, 0x16, 2, 0, 0, 0]);
+    let columns = 16;
+    let mut group = vec![0x19];
+    group.extend(list(columns, 12));
+    group.extend(chunk.repeat(columns));
+    group.extend([0x16, 0, 0x16, 0, 0]);
+    let texts = [0x15, 12, 0x25, 0, 0x18, 1, b'g', 0].repeat(columns);
+    for rows in [56_000, 30_000] {
+        let mut groups = vec![0x19];
+        groups.extend(list(rows, 12));
+        groups.extend(group.repeat(rows));
+        check(&format!("{rows} row groups of text columns"), footer_with(columns, &texts, columns, &groups, &[]), None);
+    }
+    // A group with a long name over many columns: every column holds the name, twice.
+    let long = vec![b'n'; 1 << 20];
+    let mut elements = element(&long, Some(4000));
+    elements.extend(element(b"g", None).repeat(4000));
+    check("a long name", footer_with(1, &elements, 4001, &[0x19, 0x0c], &[]), None);
+    for leaves in [20_000, 12_000] {
+        let mut elements = element(&long[..10_000], Some(leaves));
+        elements.extend(element(b"g", None).repeat(leaves));
+        check(&format!("a name of 10 KB over {leaves}"), footer_with(1, &elements, leaves + 1, &[0x19, 0x0c], &[]), None);
+    }
+    // Groups of long names nested 99 deep over many columns.
+    for leaves in [2000, 100] {
+        let mut elements = vec![];
+        for i in 0..99 {
+            elements.extend(element(&long[..10_000], Some(if i == 98 { leaves } else { 1 })));
+        }
+        elements.extend(element(b"g", None).repeat(leaves));
+        check(&format!("names nested over {leaves}"), footer_with(1, &elements, 99 + leaves, &[0x19, 0x0c], &[]), None);
+    }
+    // As a writer of today writes 2,000 columns in 300 row groups: statistics, their encodings, the
+    // dictionary page. Real files from pyarrow, with longer names and more statistics, count some
+    // 10 to 15% more than this one.
+    let (columns, rows) = (2000, 300);
+    let mut chunk = vec![0x26, 4, 0x1c, 0x15, 2, 0x19, 0x35, 0, 6, 0x10, 0x19, 0x18, 5];
+    chunk.extend(b"c1234");
+    chunk.extend([0x15, 2, 0x16, 0xd0, 0x0f, 0x16, 0xa0, 0x1f, 0x16, 0x90, 0x1c, 0x26, 0x80, 0x40, 0x26, 0x04, 0x1c]);
+    for _ in 0..2 {
+        chunk.extend([0x18, 8]);
+        chunk.extend(0x0102_0304_0506_0708_u64.to_le_bytes());
+    }
+    chunk.extend([0x16, 0, 0x28, 8]);
+    chunk.extend(1_u64.to_le_bytes());
+    chunk.extend([0x18, 8]);
+    chunk.extend(9_u64.to_le_bytes());
+    chunk.extend([0x11, 0x11, 0x16, 0, 0]);
+    chunk.extend([0x19, 0x3c, 0x15, 4, 0x15, 0, 0x15, 2, 0, 0x15, 0, 0x15, 0, 0x15, 2, 0, 0x15, 0, 0x15, 0x10, 0x15, 2, 0]);
+    chunk.extend([0x3c, 0x16, 0, 0]);
+    chunk.extend([0, 0x16, 0xa0, 0x1f, 0x15, 0x80, 0x01, 0x16, 0xc0, 0x1f, 0x15, 0x40, 0]);
+    let mut group = vec![0x19];
+    group.extend(list(columns, 12));
+    group.extend(chunk.repeat(columns));
+    group.extend([0x16, 0x80, 0x40, 0x16, 0xd0, 0x0f, 0]);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend(group.repeat(rows));
+    let mut elements = vec![];
+    for i in 0..columns {
+        elements.extend(element(format!("c{i:04}").as_bytes(), None));
+    }
+    check("2,000 columns in 300 row groups", footer_with(columns, &elements, columns, &groups, &[]), None);
+    // Lists that say they are longer than they are: refused before room is made for them.
+    let mut kv = vec![0x19];
+    kv.extend(list(FOOTER as usize - 64, 12));
+    check("keys claimed", footer_of(0, &[0x19, 0x0c], &kv), Some(&damaged));
+    let mut meta = vec![0x15, 2, 0x19];
+    meta.extend(list(FOOTER as usize - 64, 12));
+    check("fields claimed", meta, Some(&damaged));
+    // The row groups twice, the second as many as the footer holds: no writer gives a field twice.
+    let mut groups = vec![0x19, 0x0c, 0x09, 8];
+    groups.extend(list(FOOTER as usize - 64, 12));
+    check("row groups twice", footer_of(0, &groups, &[]), Some(&damaged));
+    // Groups that say they have more children than they have: the crate makes room for them all,
+    // at each level, before it reads one.
+    let children = 1_400_000;
+    let mut elements = element(b"n", Some(children)).repeat(99);
+    elements.extend(element(b"g", None).repeat(children));
+    check("children claimed", footer_with(1, &elements, 99 + children, &[0x19, 0x0c], &[]), Some(&damaged));
+    // A row group of fewer columns than the schema: the crate makes room for the schema's first.
+    let mut groups = vec![0x19];
+    groups.extend(list(1, 12));
+    groups.extend([0x19, 0x0c, 0x16, 0, 0x16, 0, 0]);
+    check("a row group short of columns", footer_of(100_000, &groups, &[]), Some(&damaged));
 }
