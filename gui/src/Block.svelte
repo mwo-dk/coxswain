@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -104,7 +104,7 @@
   /** A table's column widths in characters (`widen`): by their names until rows come. */
   const colW = $derived(b?.type === "table" ? (version, widen(st?.widths, b.columns, [])) : null);
   /** A table column's flex: its width, the last one taking what is left of the pane. */
-  const colFlex = (j) => (colW ? `${j === colW.length - 1 ? 1 : 0} 0 ${colW[j]}ch` : null);
+  const colFlex = (j) => (colW ? columnFlex(colW, j) : null);
   /** The first column a table shows: ← → and the wheel sideways move it a column at a time, as
    *  the terminal app does (#1561). Not a scroll of one wide row: WebKitGTK left cells unpainted
    *  thousands of pixels in. */
@@ -112,17 +112,24 @@
   const left = $derived(b?.type === "table" ? Math.max(0, Math.min(firstCol, b.columns.length - 1)) : 0);
   const shownCols = $derived(b?.type === "table" ? b.columns.slice(left) : (b?.columns ?? []));
   const sideways = (by) => (firstCol = Math.max(0, Math.min(b.columns.length - 1, left + by)));
-  /** The wheel turned sideways (or with Shift) over a table: a column a notch. */
-  let wheelX = 0;
+  // Another table, or this one sorted or filtered (a new revision), starts at its first column,
+  // as in the terminal app, whose place is kept by block and revision.
+  let colKey = "";
+  $effect(() => {
+    const k = b?.type === "table" ? `${b.id}:${b.revision}` : "";
+    if (k === colKey) return;
+    colKey = k;
+    firstCol = 0;
+    wheelCarry = null;
+  });
+  /** The wheel turned sideways (or with Shift) over a table: columns (`wheelColumns`). */
+  let wheelCarry = null;
   function wheelSideways(e) {
-    const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-    if (b.type !== "table" || Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+    const w = b.type === "table" ? wheelColumns(wheelCarry, e) : null;
+    if (!w) return;
     e.preventDefault();
-    wheelX += dx;
-    while (Math.abs(wheelX) >= 40) {
-      sideways(Math.sign(wheelX));
-      wheelX -= Math.sign(wheelX) * 40;
-    }
+    wheelCarry = w.carry;
+    if (w.by) sideways(w.by);
   }
   /** How far the lines are scrolled sideways: the header goes with them. */
   let headLeft = $state(0);

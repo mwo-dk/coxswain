@@ -93,12 +93,15 @@ every row once, and stop after 20 seconds with *Took too long*. A sort made whil
 still runs is made again once it is done. A column is a column of the table's first level: a
 Parquet file's nested field is one column.
 
-Each column is as wide as its name or its widest value shown, 40 characters at most, so a
-table of a hundred columns stays readable: what does not fit is left out on the right, and the
-table moves sideways a column at a time. **←** **→** do it while the table has the focus, in both
-apps, the header with the rows. In the desktop app the **‹** **›** buttons at the header's right
-end and the wheel sideways (or **Shift** and the wheel) do it too, and the columns only grow as
-you scroll down, so they do not jump. Both apps say **←** **→** *Scroll a table sideways* where it
+Each column is as wide as its name or its widest value shown, 40 characters at most (a Chinese,
+Japanese or Korean character or an emoji counts as two), so a table of a hundred columns stays
+readable: what does not fit is left out on the right, and the table moves sideways a column at a
+time. **←** **→** do it while the table has the focus, in both apps, the header with the rows. In
+the desktop app the **‹** **›** buttons at the header's right end and the wheel sideways (or
+**Shift** and the wheel, a column a notch) do it too. There the columns only grow as rows come in
+while you scroll down; after a sort or a filter they are measured again, and the table starts
+again at its first column, as in the terminal app. A column is never wider than the pane: in a
+narrow one a long value ends in `…`. Both apps say **←** **→** *Scroll a table sideways* where it
 applies: the key line and **Shift+F10** in the terminal app, the buttons' tooltips in the desktop
 app, and F1's *This preview* in both.
 

@@ -161,8 +161,16 @@ fi
 if command -v uv >/dev/null; then
   uv run -q --with pyarrow python -c 'import sys, pyarrow as pa, pyarrow.parquet as pq
 months = ["January", "February", "March", "April", "May", "June"] * 50
+# More columns than a pane shows, for the picture of a table moved sideways (gui-tables.png).
+pads = ["LC-39A", "SLC-40", "LC-1"] * 100
 pq.write_table(pa.table({"flight": list(range(1, 301)), "month": months,
-    "fuel_t": [round(38 + (i * 7) % 23 + 0.5, 1) for i in range(300)]}), sys.argv[1] + "/Documents/flights.parquet")' "$d" || true
+    "fuel_t": [round(38 + (i * 7) % 23 + 0.5, 1) for i in range(300)],
+    "vehicle": ["Rocket 1"] * 300, "pad": pads, "crew": [2 + i % 3 for i in range(300)],
+    "apogee_km": [round(180 + (i * 13) % 240, 1) for i in range(300)],
+    "max_q_kpa": [round(28 + (i * 5) % 9 + 0.25, 2) for i in range(300)],
+    "burn_s": [150 + (i * 11) % 40 for i in range(300)],
+    "weather": ["clear", "light wind", "high cloud"] * 100,
+    "outcome": ["nominal"] * 299 + ["early cut-off"]}), sys.argv[1] + "/Documents/flights.parquet")' "$d" || true
 fi
 
 # Duplicates, the way an old disk has them: a backup of Pictures, a PDF downloaded twice and a

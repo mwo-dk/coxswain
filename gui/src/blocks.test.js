@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE } from "./blocks.js";
 
 test("the links of an answer, each once, in their order", () => {
   const s = (href) => ({ k: "text", text: "x", href });
@@ -321,4 +321,39 @@ test("a table's columns: as wide as their content within a cap, never narrower a
   assert.deepEqual(widen(w, ["id", "a long column name"], [[cell("1"), cell("")]]), w);
   assert.deepEqual(keyAct("table", "Left"), { column: -1 });
   assert.deepEqual(keyAct("tree", "Right"), { open: true });
+});
+
+test("a table's widths count wide characters twice, as the terminal app does, and a column never outgrows the row", () => {
+  assert.equal(textWidth("abc"), 3);
+  assert.equal(textWidth("東京"), 4);
+  assert.equal(textWidth("🚀x"), 3);
+  assert.equal(textWidth("e\u0301"), 1);
+  assert.deepEqual(widen(null, ["名前"], [[[{ t: "東京都", r: "plain" }]]]), [6]);
+  assert.equal(columnFlex([10, 40], 0), "0 0 min(10ch, 100%)");
+  assert.equal(columnFlex([10, 40], 1), "1 0 min(40ch, 100%)");
+});
+
+test("the wheel over a table: the dominant axis, a column a notch in any unit, a turn back or a pause starts again", () => {
+  const ev = (o) => ({ deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, timeStamp: 1000, ...o });
+  // Up and down are the rows'.
+  assert.equal(wheelColumns(null, ev({ deltaY: 100 })), null);
+  // Shift with a diagonal that is mostly vertical stays the rows'; Shift and a plain wheel go sideways.
+  assert.equal(wheelColumns(null, ev({ shiftKey: true, deltaX: 5, deltaY: 100 })), null);
+  assert.equal(wheelColumns(null, ev({ shiftKey: true, deltaY: WHEEL_COLUMN })).by, 1);
+  // Lines (3 a notch) and pages: a column a notch.
+  assert.equal(wheelColumns(null, ev({ deltaX: 3, deltaMode: 1 })).by, 1);
+  assert.equal(wheelColumns(null, ev({ deltaX: -1, deltaMode: 2 })).by, -1);
+  // Pixels: a mouse notch (about 100 to 120) is one column, not two or three.
+  assert.equal(wheelColumns(null, ev({ deltaX: 120 })).by, 1);
+  // A trackpad's small steps add up.
+  let w = wheelColumns(null, ev({ deltaX: 60 }));
+  assert.equal(w.by, 0);
+  w = wheelColumns(w.carry, ev({ deltaX: 60, timeStamp: 1050 }));
+  assert.equal(w.by, 1);
+  // A turn the other way drops what was carried.
+  w = wheelColumns({ px: 90, at: 1000 }, ev({ deltaX: -20, timeStamp: 1010 }));
+  assert.deepEqual([w.by, w.carry.px], [0, -20]);
+  // So does a pause.
+  w = wheelColumns({ px: 90, at: 1000 }, ev({ deltaX: 20, timeStamp: 1000 + WHEEL_PAUSE + 1 }));
+  assert.deepEqual([w.by, w.carry.px], [0, 20]);
 });
