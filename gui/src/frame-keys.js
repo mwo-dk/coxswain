@@ -8,11 +8,13 @@
 const KEYS = /^(Escape|ContextMenu|F([1-9]|1[0-2]))$/;
 const FLAGS = ["ctrlKey", "shiftKey", "altKey", "metaKey"];
 
-/** In the frame: the key pressed, as a message to the page, when it is the app's: Esc (gives the
- *  keys back), the function keys and the menu key with any modifier, and Ctrl+Tab; else null. */
+/** In the frame: the key the user pressed, as a message to the page, when it is the app's: Esc
+ *  (gives the keys back), the function keys and the menu key with any modifier, and Ctrl+Tab;
+ *  else null. Whether it is held down (`repeat`) goes with it. */
 export function appKey(e) {
-  if (e.isComposing || !(KEYS.test(e.key) || (e.key === "Tab" && e.ctrlKey))) return null;
-  return { key: e.key, code: e.code, ...Object.fromEntries(FLAGS.map((f) => [f, !!e[f]])) };
+  // Only a key the user pressed: nothing the page itself could make up.
+  if (!e.isTrusted || e.isComposing || !(KEYS.test(e.key) || (e.key === "Tab" && e.ctrlKey))) return null;
+  return { key: e.key, code: e.code, repeat: !!e.repeat, ...Object.fromEntries(FLAGS.map((f) => [f, !!e[f]])) };
 }
 
 /** In the page: a key the frame sent, as a `KeyboardEvent`'s init, when it is one `appKey` sends;
@@ -22,5 +24,6 @@ export function fromFrame(k) {
   const flags = Object.fromEntries(FLAGS.map((f) => [f, k[f] === true]));
   if (!(KEYS.test(k.key) || (k.key === "Tab" && flags.ctrlKey))) return null;
   const code = typeof k.code === "string" && /^[A-Za-z0-9]{0,20}$/.test(k.code) ? k.code : "";
-  return { key: k.key, code, ...flags, bubbles: true, cancelable: true };
+  // Held down: the app's guards against a repeated key (a held Enter, F8) hold here too.
+  return { key: k.key, code, repeat: k.repeat === true, ...flags, bubbles: true, cancelable: true };
 }

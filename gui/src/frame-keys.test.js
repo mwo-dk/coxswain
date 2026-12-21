@@ -3,11 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appKey, fromFrame } from "./frame-keys.js";
 
-const press = (key, more = {}) => ({ key, code: key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false, ...more });
+const press = (key, more = {}) => ({ key, code: key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false, isTrusted: true, repeat: false, ...more });
 
 test("Esc, the function keys, the menu key and Ctrl+Tab are the app's", () => {
   for (const k of ["Escape", "F1", "F3", "F9", "F10", "F12", "ContextMenu"]) assert.equal(appKey(press(k)).key, k);
-  assert.deepEqual(appKey(press("F10", { shiftKey: true })), { key: "F10", code: "F10", ctrlKey: false, shiftKey: true, altKey: false, metaKey: false });
+  assert.deepEqual(appKey(press("F10", { shiftKey: true })), { key: "F10", code: "F10", repeat: false, ctrlKey: false, shiftKey: true, altKey: false, metaKey: false });
+  assert.equal(appKey(press("F8", { repeat: true })).repeat, true);
   assert.equal(appKey(press("Tab", { ctrlKey: true })).key, "Tab");
   assert.equal(appKey(press("Tab", { ctrlKey: true, shiftKey: true })).shiftKey, true);
 });
@@ -17,11 +18,15 @@ test("scrolling keys, Tab and typing stay in the frame", () => {
   assert.equal(appKey(press("Tab", { shiftKey: true })), null);
   assert.equal(appKey(press("c", { ctrlKey: true })), null);
   assert.equal(appKey(press("Escape", { isComposing: true })), null);
+  // A key the page's own script made up is never the app's.
+  assert.equal(appKey(press("F8", { isTrusted: false })), null);
 });
 
 test("the page takes only what appKey sends, every flag a real true", () => {
   for (const k of ["Escape", "F1", "F12", "ContextMenu"]) assert.equal(fromFrame(appKey(press(k))).key, k);
-  assert.deepEqual(fromFrame(appKey(press("F5", { altKey: true }))), { key: "F5", code: "F5", ctrlKey: false, shiftKey: false, altKey: true, metaKey: false, bubbles: true, cancelable: true });
+  assert.deepEqual(fromFrame(appKey(press("F5", { altKey: true }))), { key: "F5", code: "F5", repeat: false, ctrlKey: false, shiftKey: false, altKey: true, metaKey: false, bubbles: true, cancelable: true });
+  assert.equal(fromFrame(appKey(press("F8", { repeat: true }))).repeat, true);
+  assert.equal(fromFrame({ key: "F8", repeat: "yes" }).repeat, false);
   for (const bad of [null, "F1", 1, {}, { key: 1 }, { key: "Enter" }, { key: "Delete" }, { key: "ArrowDown" }, { key: "Tab" }, { key: "Tab", ctrlKey: "yes" }, { key: "f1" }, { key: "F1 " }]) assert.equal(fromFrame(bad), null, JSON.stringify(bad));
   assert.equal(fromFrame({ key: "F1", shiftKey: 1, code: "<b>" }).shiftKey, false);
   assert.equal(fromFrame({ key: "F1", code: "<b>" }).code, "");

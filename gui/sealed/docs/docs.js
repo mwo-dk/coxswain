@@ -160,7 +160,16 @@ async function page(src) {
   root.removeAttribute("style");
   for (const el of document.head.querySelectorAll('link[rel="stylesheet"]')) el.remove();
   attributes(doc.documentElement, root);
-  if (!root.style.colorScheme) root.style.colorScheme = "light";
+  // Light unless the page says otherwise: by its `<meta name="color-scheme">` (taken over, and
+  // then no rule, since any rule would win over it), or by its own style sheets or its
+  // `<html style>`, which win over this rule of no weight.
+  const scheme = doc.querySelector('meta[name="color-scheme" i][content]');
+  if (scheme) {
+    const meta = document.createElement("meta");
+    meta.name = "color-scheme";
+    meta.content = scheme.getAttribute("content");
+    document.head.append(meta);
+  } else addStyle(":where(:root) { color-scheme: light; }");
   const body = document.createElement("body");
   body.innerHTML = clean(doc.body?.innerHTML ?? "");
   attributes(doc.body, body);
