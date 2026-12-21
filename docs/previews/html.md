@@ -24,8 +24,10 @@ the page's text, with its headings, lists, tables and links.
 
 The page is drawn by the documents' viewer in the sealed web view, the same frame the other
 documents use ([Documents](documents.md)). The viewer reads the page, removes its scripts and
-puts its HTML and styles in its own frame, which has no origin, no network and none of the app's
-calls. Pictures, style sheets, video and sound the page names beside it are asked of the app one
+draws the rest as the page's own document, its `<html>` and `<body>` with their attributes (a
+theme set by `data-theme` on `<html>`, rules for `body > …` and a body one screen high whose
+inner box scrolls all work as in a browser), in its own frame, which has no origin, no network
+and none of the app's calls. Pictures, style sheets, video and sound the page names beside it are asked of the app one
 at a time, which serves them only from the page's folder and below.
 
 | | In the preview |
@@ -33,7 +35,7 @@ at a time, which serves them only from the page's folder and below.
 | The page's HTML and inline `<style>` | Shown |
 | Stylesheets, pictures, fonts, video and audio in the page's folder or below (`style.css`, `img/logo.png`) | Loaded; relative paths resolve from the page's folder (a style sheet's own `url(…)` from its folder). At most 1,024 files, eleven folders down; hidden files and folders (`.git/…`) never |
 | Files elsewhere on the disk (`../shared/style.css`, `/home/me/photo.jpg`) | Blocked: only the page's own folder is served |
-| `@import` inside a style sheet | Not followed |
+| `@import` inside a style sheet | Followed, four deep, from the page's folder or below |
 | Links | A web address (`https://`, `mailto:`) shows its whole address and asks *Open this address in your browser?* first; a link inside the page (`#part`) scrolls to it; others go nowhere. **Enter** opens the page in your browser |
 | Pictures and fonts written into the page as `data:` URLs | Shown |
 | `<script>`, `onclick=` and other scripts | Never run (the frame allows no scripts) |
@@ -101,8 +103,11 @@ a browser does.
 
 #### Is a very large HTML file cut off?
 
-No. The viewer reads the whole page, as a browser does. **Source** shows the first 512 KB of
-its text (*Showing the first 512 KB*). The terminal app draws up to 16 MB of it.
+No. The viewer reads the whole page, up to 64 MB, as a browser does: it fills the pane and
+scrolls to its end. A report that brings its own search box shows the box, but typing in it
+does nothing, since no script runs; use **Enter** to search it in your browser. **Source**
+shows the first 512 KB of its text (*Showing the first 512 KB*). The terminal app draws up to
+16 MB of it.
 
 ---
 [← Previous: Documents](documents.md) · [Next: PowerPoint and Office →](office.md)
