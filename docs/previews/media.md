@@ -134,7 +134,9 @@ installs it and **Settings → Previews**, as for other [previews made by tools]
 `.tar.bz2` / `.tbz` / `.tbz2`, `.tar.xz` / `.txz`, `.tar.zst` / `.tzst` and the other formats
 of [Archives as folders](../files/archives.md) show what is inside as a tree, in
 [blocks](blocks.md), in both apps: every folder and file with its *Size* and *Modified* date,
-folders first. A folder's size is that of the files in it.
+folders first. A folder's size is that of the files in it. The folders open from the top, level
+by level, as long as everything they show fits in 500 rows: a small archive shows every entry
+at once, a large one its first levels. A sort opens them so again.
 
 | Key | What it does |
 |---|---|

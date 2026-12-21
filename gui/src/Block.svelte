@@ -911,7 +911,7 @@
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
   /* A blank line keeps its height: the gap between a mail's paragraphs (#1573). */
-  .wline { min-height: 1.5em; }
+  .wline { min-height: 1em; }
   .blk :global(.lines.wrapped.prose) { font-family: inherit; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
   .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
@@ -930,20 +930,26 @@
   .sideways button:disabled { opacity: 0.35; cursor: default; }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
-  /* A tree's names take most of the row; its columns (a rating, a size) are short (#1573). */
-  .tree .label { flex-grow: 3; }
   .filter { margin-bottom: 0.3em; }
   .more { color: var(--hidden-fg); font-style: italic; }
   .pic { position: relative; max-width: 100%; }
   .tile { position: absolute; }
+  /* A tree's names take most of the row; its columns (a rating, a size) are short (#1573). */
+  .tree .label { flex-grow: 3; }
+  .tree .cell, .tree .col { min-width: 7em; }
   .region { all: unset; position: absolute; cursor: pointer; }
   .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
+  /* The block itself (class "buttons" too) is a column: its row of buttons starts at the left. */
+  .blk.buttons { align-items: stretch; }
   .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   .grid { --cell: 2.4em; display: grid; width: max-content; border: 1px solid var(--border-fg); }
   /* The block itself (class "grid" too) is a column as wide as its part, not the grid of cells. */
   .blk.grid { display: flex; width: auto; border: none; }
   .gridbox.fill { container-type: inline-size; width: 100%; }
+  /* A focused board is ringed itself, not the width it may grow to: no empty box beside it (#1573). */
+  .blk.grid:focus-visible { box-shadow: none; }
+  .blk.grid:focus-visible .grid { outline: 1px solid var(--accent-bg); }
   .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }

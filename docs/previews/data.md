@@ -23,7 +23,8 @@ certificates as the facts that matter, with expiry coloured.
 ## How to use it
 
 1. Put the cursor on the file and press **Space** or **F3**.
-2. In a tree, click a ▸ (or press **→** on it) to open a level, **←** to close it.
+2. A tree opens with its first level open (up to 500 entries of it). Click a ▸ (or press **→**
+   on it) to open a level, **←** to close it.
 3. **Tree / Source** (JSON, YAML, TOML) switches to the text.
 4. A workbook, a CSV or TSV file, a SQLite database, a dBase table and a Parquet file open as
    [tables in blocks](#tables-every-row): a tab per sheet or table, every row, sorted with **S** and
@@ -172,7 +173,7 @@ opens as [tables in blocks](#tables-every-row), full screen, and a workbook (`.x
 `.xlsb`, `.xls`, `.ods`) the same, a tab a sheet. Coxswain's own `index.bin` and `search.db` as
 [what they hold](#coxswains-own-index-and-store).
 
-![the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first node open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py)](../screenshots/tui-data-tree.png)
+![the terminal app (Classic blue) with mission.yaml full screen after F3: the tabs Tree and Source, the tree with its first level open (▾) and its keys in the file's order, counts in {} and [], the key line at the bottom (scene tui-data-tree.png in scenes.py)](../screenshots/tui-data-tree.png)
 
 ## Questions
 
