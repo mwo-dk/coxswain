@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "Sen tasot on koodattu muodossa BIT_PACKED, jota mikään nykyinen ohjelma ei kirjoita.",
  "preview.parquet_too_deep": "Sen kentät on sisäkkäin yli {levels} tason syvyydellä, syvemmällä kuin esikatselu lukee.",
  "preview.parquet_too_much": "Tähän tarvittaisiin enemmän kuin {mb} Mt muistia, jonka esikatselu saa käyttää yhteen sarakkeeseen.",
+ "preview.parquet_too_wide": "Siinä on enemmän kuin esikatselu lukee: enintään {fields} kenttää, {groups} riviryhmää ja {chunks} saraketta kaikissa riviryhmissä yhteensä.",
  "preview.sqlite_wal": "Muutoksia, jotka ovat vielä sen WAL-lokissa (-wal), ei näytetä.",
  "preview.count_stopped": "Laskenta pysähtyi ennen loppua: rivejä on vähintään näin monta.",
  "preview.first_row_header": "Ensimmäinen rivi on otsikko",

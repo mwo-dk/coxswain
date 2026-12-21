@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use coxswain_core::preview::parquet_rows::{FOOTER, MOST, cells, open};
+use coxswain_core::preview::parquet_rows::{CHUNKS, FIELDS, FOOTER, FOOTER_HOLDS, MOST, ROW_GROUPS, cells, open};
 use coxswain_core::t;
 use parquet::basic::{Compression, Encoding};
 use parquet::column::writer::ColumnCloseResult;
@@ -335,6 +335,7 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     files_of_random_lies();
     damaged_files();
     large_footers();
+    footers_within_bounds();
     assert_eq!(HOOKED.load(Relaxed), 0, "panics that reached the hook");
 }
 
@@ -708,4 +709,96 @@ fn large_footers() {
         assert_eq!(rows.unwrap_err(), too_large, "{len}");
         assert!(peak < MB, "{len}: {peak} bytes");
     }
+}
+
+/// A file of no data whose footer is `meta`.
+fn of_footer(name: &str, meta: &[u8]) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
+    let mut file = b"PAR1".to_vec();
+    file.extend(meta);
+    file.extend((meta.len() as u32).to_le_bytes());
+    file.extend(b"PAR1");
+    std::fs::write(&p, file).unwrap();
+    p
+}
+
+/// A list's header: `n` of the Thrift type `of`.
+fn list(n: usize, of: u8) -> Vec<u8> {
+    if n < 15 {
+        return vec![(n as u8) << 4 | of];
+    }
+    let mut out = vec![0xf0 | of];
+    varint(n as u64, &mut out);
+    out
+}
+
+/// A footer: version 1, a root over `leaves` int32 columns named g, no rows, `groups` as its row
+/// groups' list (header and all), then `rest` and its end.
+fn footer_of(leaves: usize, groups: &[u8], rest: &[u8]) -> Vec<u8> {
+    let mut meta = vec![0x15, 2, 0x19];
+    meta.extend(list(leaves + 1, 12));
+    meta.extend([0x48, 1, b'm', 0x15]);
+    varint(leaves as u64 * 2, &mut meta);
+    meta.push(0);
+    for _ in 0..leaves {
+        meta.extend([0x15, 2, 0x25, 0, 0x18, 1, b'g', 0]);
+    }
+    meta.extend([0x16, 0]);
+    meta.extend(groups);
+    meta.extend(rest);
+    meta.push(0);
+    meta
+}
+
+/// What the crate makes of a footer stays within its bound at each of the bounds, and a list that
+/// says it is longer is refused before the crate makes room for it (#1550).
+fn footers_within_bounds() {
+    let too_wide = t!("preview.parquet_too_wide", "fields" => FIELDS.to_string(), "groups" => ROW_GROUPS.to_string(), "chunks" => CHUNKS.to_string());
+    let check = |name: &str, meta: Vec<u8>, shown: Option<&str>| {
+        assert!(meta.len() as u64 <= FOOTER, "{name}: {} bytes", meta.len());
+        let (rows, peak) = read(&of_footer(name, &meta), MOST);
+        match shown {
+            None => assert!(rows.is_ok(), "{name}: {rows:?}"),
+            Some(said) => assert_eq!(rows.unwrap_err(), said, "{name}"),
+        }
+        eprintln!("{name}: {} MB", peak / MB);
+        assert!(peak <= FOOTER_HOLDS, "{name}: {} MB", peak / MB);
+    };
+    // As many fields as are read, each an int32 column.
+    check("fields", footer_of(FIELDS - 1, &[0x19, 0x0c], &[]), None);
+    // As many row groups as are read, of no columns.
+    let mut groups = vec![0x19];
+    groups.extend(list(ROW_GROUPS, 12));
+    groups.extend([0x19, 0x0c, 0x16, 0, 0x16, 0, 0].repeat(ROW_GROUPS));
+    check("row groups", footer_of(0, &groups, &[]), None);
+    // As many columns over the row groups as the footer holds, each as short as the crate takes.
+    let chunk = [0x26, 0, 0x1c, 0x15, 2, 0x19, 0x15, 0, 0x19, 0x18, 1, b'g', 0x15, 0, 0x16, 0, 0x16, 0, 0x16, 0, 0x26, 0, 0, 0];
+    let columns = 100;
+    let rows = ((FOOTER as usize - 4096) / (chunk.len() * columns + 10)).min(CHUNKS / columns);
+    let mut group = vec![0x19];
+    group.extend(list(columns, 12));
+    group.extend(chunk.repeat(columns));
+    group.extend([0x16, 0, 0x16, 0, 0]);
+    let mut groups = vec![0x19];
+    groups.extend(list(rows, 12));
+    groups.extend(group.repeat(rows));
+    check("columns", footer_of(columns, &groups, &[]), None);
+    // A list of keys and values that says it fills the footer: room for it all, then no key.
+    // (The crate makes room for as many as there are bytes left, each a key and value of 48 bytes.)
+    let left = FOOTER as usize - 64;
+    let mut kv = vec![0x19];
+    kv.extend(list(left, 12));
+    kv.extend(vec![0; left]);
+    check("keys", footer_of(0, &[0x19, 0x0c], &kv), Some(&t!("preview.parquet_damaged")));
+    // Lists that say they are longer than are read: refused before room is made for them.
+    let mut meta = vec![0x15, 2, 0x19];
+    meta.extend(list(FOOTER as usize - 64, 12));
+    meta.extend(vec![0; FOOTER as usize - 64]);
+    check("too many fields", meta, Some(&too_wide));
+    let mut groups = vec![0x19];
+    groups.extend(list(ROW_GROUPS + 1, 12));
+    check("too many row groups", footer_of(0, &groups, &vec![0; FOOTER as usize / 2]), Some(&too_wide));
+    let mut groups = vec![0x19];
+    groups.extend(list(CHUNKS / 1000 + 1, 12));
+    check("too many columns", footer_of(1000, &groups, &[]), Some(&too_wide));
 }

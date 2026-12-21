@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "Ihre Ebenen sind als BIT_PACKED kodiert, was heute kein Programm mehr schreibt.",
  "preview.parquet_too_deep": "Ihre Felder sind tiefer als {levels} Ebenen verschachtelt, tiefer, als eine Vorschau liest.",
  "preview.parquet_too_much": "Dafür wären mehr als die {mb} MB Speicher nötig, die eine Vorschau für eine Spalte belegen darf.",
+ "preview.parquet_too_wide": "Sie enthält mehr, als eine Vorschau liest: höchstens {fields} Felder, {groups} Zeilengruppen und {chunks} Spalten über alle Zeilengruppen.",
  "preview.sqlite_wal": "Änderungen, die noch in seinem Write-Ahead-Log (-wal) stehen, werden nicht gezeigt.",
  "preview.count_stopped": "Das Zählen stoppte vor dem Ende: Es sind mindestens so viele Zeilen.",
  "preview.first_row_header": "Erste Zeile ist Überschrift",

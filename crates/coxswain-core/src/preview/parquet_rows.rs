@@ -99,12 +99,21 @@ pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::Parquet
     use parquet::file::metadata::{ParquetMetaDataOptions, ParquetMetaDataReader};
     caught(|| {
         let meta = footer(file)?;
-        if depth(&meta, DEEPEST)?.is_none() {
+        let too_many = || said_so(crate::t!("preview.parquet_too_wide", "fields" => FIELDS.to_string(), "groups" => ROW_GROUPS.to_string(), "chunks" => CHUNKS.to_string()));
+        let shape = shape(&meta, DEEPEST)?;
+        if shape.deepest > DEEPEST {
             return Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string())));
         }
-        // The crate builds the first schema, found no deeper than DEEPEST, and is given it to
-        // read the rest, so that it skips every schema the footer holds.
-        let options = ParquetMetaDataOptions::new().with_schema(ParquetMetaDataReader::decode_schema(&meta)?);
+        if shape.fields > FIELDS as u64 || shape.row_groups > ROW_GROUPS as u64 {
+            return Err(too_many());
+        }
+        // The crate builds the first schema, found within the bounds, and is given it to read
+        // the rest, so that it skips every schema the footer holds.
+        let schema = ParquetMetaDataReader::decode_schema(&meta)?;
+        if shape.row_groups.saturating_mul(schema.num_columns() as u64) > CHUNKS as u64 {
+            return Err(too_many());
+        }
+        let options = ParquetMetaDataOptions::new().with_schema(schema);
         ParquetMetaDataReader::decode_metadata_with_options(&meta, Some(&options))
     })
 }
@@ -116,11 +125,24 @@ pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::Parquet
 /// it and a debug build about 576 KB, and the tests open and read this depth on a thread of 1 MB.
 pub const DEEPEST: usize = 100;
 
-/// The most a footer may take. The crate holds what it reads of one several times over, so this
-/// keeps it well within the 1 GB a column may take ([`MOST`]); a footer that says it is near
-/// 4 GB would otherwise ask for all of it at once, which ends the program. Writers' footers take
-/// some kilobytes, and a few megabytes for thousands of columns in hundreds of row groups.
-pub const FOOTER: u64 = 64 << 20;
+/// What the crate makes of a footer is bounded here, so that it holds no more than [`FOOTER_HOLDS`]
+/// (the tests' worst cases measure it). The crate makes room for a list by the length its header
+/// says, before it reads it, and holds each of a footer's parts several times over:
+///
+/// - a footer is read whole, at most this long: one that says it is near 4 GB would ask for all
+///   of it at once, which ends the program. The lists the crate reads by their own headers (the
+///   keys and values a file or column may carry) then take at most 48 times this;
+/// - at most [`FIELDS`] fields in the schema, some 400 bytes each once built;
+/// - at most [`ROW_GROUPS`] row groups, and [`CHUNKS`] columns over all of them, some 430 bytes
+///   each.
+///
+/// Writers' footers take some kilobytes; 8 MB is a few thousand columns in hundreds of row groups.
+pub const FOOTER: u64 = 8 << 20;
+pub const FIELDS: usize = 100_000;
+pub const ROW_GROUPS: usize = 1_000_000;
+pub const CHUNKS: usize = 500_000;
+/// The most that reading a footer within those bounds holds at once.
+pub const FOOTER_HOLDS: usize = 512 << 20;
 
 /// `file`'s footer, the Thrift compact FileMetaData before its last 8 bytes.
 fn footer(file: &File) -> Result<Vec<u8>> {
@@ -146,15 +168,25 @@ fn footer(file: &File) -> Result<Vec<u8>> {
     Ok(meta)
 }
 
-/// How deeply the first schema of the Thrift compact FileMetaData `meta` nests (the root is 0),
-/// or `None` past `most`; without recursion, in steps bounded by `meta`'s length. Its list of
-/// elements is flat: each group says how many follow as its children, so a stack of the children
-/// left of each open group gives the depth.
+/// What a footer holds, as far as the crate would make room for it.
+struct Shape {
+    /// How deeply its first schema nests, the root 0; once past the most asked, no further.
+    deepest: usize,
+    /// How many fields that schema says it has, and the row groups the footer says it has.
+    fields: u64,
+    row_groups: u64,
+}
+
+/// The [`Shape`] of the Thrift compact FileMetaData `meta`, read without recursion, in steps
+/// bounded by `meta`'s length; the walk stops past `most` levels or [`FIELDS`] fields. The schema's
+/// list of elements is flat: each group says how many follow as its children, so a stack of the
+/// children left of each open group gives the depth.
 ///
 /// The crate reads a field by the type its id declares, whatever type the field says it has, so
 /// that this reads it as the crate does only when the two agree: any field whose type is not the
-/// declared one, any field the crate would pass over, and any field given twice is refused.
-fn depth(meta: &[u8], most: usize) -> Result<Option<usize>> {
+/// declared one, any field the crate would pass over, any field given twice, and fields in
+/// another order than version, schema, rows and row groups are refused.
+fn shape(meta: &[u8], most: usize) -> Result<Shape> {
     let mut t = Thrift(meta);
     let mut last = 0;
     loop {
@@ -165,20 +197,19 @@ fn depth(meta: &[u8], most: usize) -> Result<Option<usize>> {
         }
         last = 1;
     }
-    let b = t.byte()?;
-    let n = if b >> 4 == 15 { t.varint()? } else { u64::from(b >> 4) };
-    if n > i32::MAX as u64 || (n > 0 && b & 0x0f != STRUCT) {
-        return Err(refused("schema elements are no structs"));
+    let fields = t.list(STRUCT)?;
+    let mut shape = Shape { deepest: 0, fields, row_groups: 0 };
+    if fields > FIELDS as u64 {
+        return Ok(shape);
     }
-    let (mut open, mut deepest) = (Vec::<u64>::new(), 0);
-    for _ in 0..n {
-        // Every element takes a byte at least, so a list that says more ends at the footer's end.
+    let mut open = Vec::<u64>::new();
+    for _ in 0..fields {
         if let Some(left) = open.last_mut() {
             *left -= 1;
         }
-        deepest = deepest.max(open.len());
-        if deepest > most {
-            return Ok(None);
+        shape.deepest = shape.deepest.max(open.len());
+        if shape.deepest > most {
+            return Ok(shape);
         }
         let mut children = 0;
         t.strict(ELEMENT, &mut |id, v| {
@@ -194,7 +225,16 @@ fn depth(meta: &[u8], most: usize) -> Result<Option<usize>> {
             open.pop();
         }
     }
-    Ok(Some(deepest))
+    // The rows, then the row groups, whose list the crate makes room for by its header.
+    match t.field(2)? {
+        Some((I64, 3)) => _ = t.int()?,
+        _ => return Err(refused("no row count where writers put it")),
+    }
+    match t.field(3)? {
+        Some((LIST | SET, 4)) => shape.row_groups = t.list(STRUCT)?,
+        _ => return Err(refused("no row groups where writers put them")),
+    }
+    Ok(shape)
 }
 
 // Thrift compact types, and the structs of a schema element (`kind`s below 16 are types).
@@ -202,6 +242,7 @@ const BOOL_TRUE: u8 = 1;
 const BOOL_FALSE: u8 = 2;
 const BYTE: u8 = 3;
 const I32: u8 = 5;
+const I64: u8 = 6;
 const BINARY: u8 = 8;
 const LIST: u8 = 9;
 const SET: u8 = 10;
@@ -266,6 +307,16 @@ impl Thrift<'_> {
             delta => last.checked_add(i16::from(delta)).ok_or_else(|| refused("field id overflows"))?,
         };
         Ok(Some((b & 0x0f, id)))
+    }
+
+    /// The length of a list of `of`, as the crate reads its header.
+    fn list(&mut self, of: u8) -> Result<u64> {
+        let b = self.byte()?;
+        let n = if b >> 4 == 15 { self.varint()? } else { u64::from(b >> 4) };
+        if n > i32::MAX as u64 || (n > 0 && b & 0x0f != of) {
+            return Err(refused("a list of something else"));
+        }
+        Ok(n)
     }
 
     /// A struct of the fields `declared`, each given once with its declared type; `each` is told
@@ -1053,6 +1104,11 @@ mod tests {
         got
     }
 
+    /// How deeply `meta`'s schema nests, or `None` past `most`.
+    fn depth(meta: &[u8], most: usize) -> Result<Option<usize>> {
+        shape(meta, most).map(|s| (s.deepest <= most).then_some(s.deepest))
+    }
+
     /// On a thread of 1 MB: the terminal app opens a file on its main thread, 1 MB on Windows.
     fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
         std::thread::Builder::new().stack_size(1 << 20).spawn(work).unwrap().join().unwrap()
@@ -1061,11 +1117,15 @@ mod tests {
     #[test]
     fn a_schema_nested_thousands_deep_is_refused_before_the_crate_reads_it() {
         let too_deep = crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string());
-        for levels in [3_000, 100_000, DEEPEST + 1] {
+        for levels in [3_000, FIELDS - 1, DEEPEST + 1] {
             let file = chain(levels);
             assert_eq!(depth(footer(&file), DEEPEST).unwrap(), None, "{levels}");
             assert_eq!(on_small_stack(move || opened("deep.parquet", &file)).unwrap_err(), too_deep, "{levels}");
         }
+        // More fields than are read, however deep: refused before they are walked.
+        let file = chain(FIELDS);
+        let too_wide = crate::t!("preview.parquet_too_wide", "fields" => FIELDS.to_string(), "groups" => ROW_GROUPS.to_string(), "chunks" => CHUNKS.to_string());
+        assert_eq!(on_small_stack(move || opened("wide.parquet", &file)).unwrap_err(), too_wide);
         // The hand-written footer is one the crate reads, when shallow.
         let file = chain(5);
         assert_eq!(depth(footer(&file), DEEPEST).unwrap(), Some(5));
@@ -1165,10 +1225,9 @@ mod tests {
         let mut file = chain(5);
         file[6] = 0x15;
         assert_eq!(opened("i32.parquet", &file).unwrap_err(), damaged);
-        // A second schema, a hundred thousand deep: only the first is built.
+        // A second schema, a hundred thousand deep: refused, as no writer gives two.
         let file = file_of(&[elements(5, I32), elements(100_000, I32)]);
-        let meta = on_small_stack(move || opened("twice.parquet", &file)).unwrap();
-        assert_eq!(meta.file_metadata().schema_descr().column(0).path().parts().len(), 5);
+        assert_eq!(on_small_stack(move || opened("twice.parquet", &file)).unwrap_err(), damaged);
         // A field the crate would pass over, or one given twice, in an element: refused.
         let group = |file: &[u8]| 6 + file[6..].iter().position(|&b| b == 0x35).unwrap();
         let mut file = chain(5);
@@ -1256,5 +1315,34 @@ mod tests {
         assert_eq!(depth(footer(&out), DEEPEST).unwrap(), Some(3));
         let meta = opened("types.parquet", &out).unwrap();
         assert_eq!(meta.file_metadata().schema_descr().num_columns(), 28);
+    }
+
+    /// The footer read here once gives what the crate's own reader gives.
+    #[test]
+    fn the_footer_read_once_is_the_crate_readers() {
+        use parquet::file::reader::{FileReader, SerializedFileReader};
+        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int32 x; optional group l (LIST) { repeated group list { optional binary element (UTF8); } } }").unwrap());
+        let mut out = vec![];
+        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_key_value_metadata(Some(vec![parquet::file::metadata::KeyValue::new("k".into(), "v".to_string())])).build());
+        let mut w = SerializedFileWriter::new(&mut out, schema, props).unwrap();
+        for g in 0..3 {
+            let mut group = w.next_row_group().unwrap();
+            let mut c = group.next_column().unwrap().unwrap();
+            c.typed::<Int32Type>().write_batch(&[g, g + 1], None, None).unwrap();
+            c.close().unwrap();
+            let mut c = group.next_column().unwrap().unwrap();
+            c.typed::<parquet::data_type::ByteArrayType>().write_batch(&["a".into(), "b".into()], Some(&[3, 3]), Some(&[0, 0])).unwrap();
+            c.close().unwrap();
+            group.close().unwrap();
+        }
+        w.close().unwrap();
+        let p = temp("same.parquet");
+        std::fs::write(&p, &out).unwrap();
+        let ours = open(&File::open(&p).unwrap()).unwrap();
+        let theirs = SerializedFileReader::new(File::open(&p).unwrap()).unwrap().metadata().clone();
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(ours.num_row_groups(), 3);
+        assert_eq!(format!("{:?}", ours.file_metadata()), format!("{:?}", theirs.file_metadata()));
+        assert_eq!(format!("{:?}", ours.row_groups()), format!("{:?}", theirs.row_groups()));
     }
 }

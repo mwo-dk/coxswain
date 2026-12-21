@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "De niveaus zijn gecodeerd als BIT_PACKED, wat geen programma van nu meer schrijft.",
  "preview.parquet_too_deep": "De velden zijn meer dan {levels} niveaus diep genest, dieper dan een voorbeeld leest.",
  "preview.parquet_too_much": "Hiervoor is meer nodig dan de {mb} MB geheugen die een voorbeeld voor één kolom mag gebruiken.",
+ "preview.parquet_too_wide": "Het bevat meer dan een voorbeeld leest: hoogstens {fields} velden, {groups} rijgroepen en {chunks} kolommen over al zijn rijgroepen.",
  "preview.sqlite_wal": "Wijzigingen die nog in het write-ahead-log (-wal) staan, worden niet getoond.",
  "preview.count_stopped": "Het tellen stopte voor het einde: er zijn minstens zoveel rijen.",
  "preview.first_row_header": "Eerste rij is de kop",

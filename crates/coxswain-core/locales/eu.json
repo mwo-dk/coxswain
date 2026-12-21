@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "Bere mailak BIT_PACKED gisa kodetuta daude, eta gaur egungo inongo programak ez du hori idazten.",
  "preview.parquet_too_deep": "Bere eremuak {levels} maila baino sakonago habiaratuta daude, aurrebista batek irakurtzen duena baino sakonago.",
  "preview.parquet_too_much": "Honek aurrebista batek zutabe baterako har dezakeen {mb} MB memoria baino gehiago behar du.",
+ "preview.parquet_too_wide": "Aurrebista batek irakurtzen duena baino gehiago du: gehienez {fields} eremu, {groups} errenkada-talde eta {chunks} zutabe errenkada-talde guztietan.",
  "preview.sqlite_wal": "Aurretiko idazketa-erregistroan (-wal) dauden aldaketak ez dira erakusten.",
  "preview.count_stopped": "Zenbaketa amaieraren aurretik gelditu da: gutxienez hainbat errenkada daude.",
  "preview.first_row_header": "Lehen errenkada goiburua da",

@@ -255,6 +255,15 @@ this message instead of the table, in both apps. Files that programs write stay 
 of maps of groups is about six levels deep. A schema it cannot read exactly as the library would is
 refused as damaged ([Limits](safety.md#limits)).
 
+#### A Parquet file says its list of columns and row groups is too large, or it has more than a preview reads. Why?
+
+At its end a Parquet file lists its columns and row groups, the footer, and the Parquet library
+makes room for every list in it by the length the list claims, before reading it. A few bytes could
+ask for gigabytes. So a preview reads a footer of at most 8 MB, with at most 100,000 fields,
+1,000,000 row groups and 500,000 columns over all row groups, and says which limit the file passed
+instead of showing the table ([Limits](safety.md#limits)). Files that programs write have footers of
+some kilobytes; 8 MB is a few thousand columns in hundreds of row groups.
+
 #### Can I edit a cell in the table?
 
 No, previews only read. Open the file with **Enter** in its program.

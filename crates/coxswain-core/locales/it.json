@@ -3398,6 +3398,7 @@
  "preview.parquet_old_levels": "I suoi livelli sono codificati come BIT_PACKED, che nessun programma di oggi scrive.",
  "preview.parquet_too_deep": "I suoi campi sono annidati per più di {levels} livelli, più di quanti un'anteprima ne legga.",
  "preview.parquet_too_much": "Servirebbero più dei {mb} MB di memoria che un'anteprima può occupare per una colonna.",
+ "preview.parquet_too_wide": "Contiene più di quanto un'anteprima legga: al massimo {fields} campi, {groups} gruppi di righe e {chunks} colonne in tutti i gruppi di righe.",
  "preview.sqlite_wal": "Le modifiche ancora nel suo registro write-ahead (-wal) non sono mostrate.",
  "preview.count_stopped": "Il conteggio si è fermato prima della fine: le righe sono almeno queste.",
  "preview.first_row_header": "La prima riga è l'intestazione",

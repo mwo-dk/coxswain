@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "Its levels are encoded as BIT_PACKED, which no program of today writes.",
  "preview.parquet_too_deep": "Its fields are nested more than {levels} levels deep, deeper than a preview reads.",
  "preview.parquet_too_much": "This needs more than the {mb} MB of memory a preview may take for one column.",
+ "preview.parquet_too_wide": "It has more than a preview reads: at most {fields} fields, {groups} row groups and {chunks} columns over all its row groups.",
  "preview.sqlite_wal": "Changes still in its write-ahead log (-wal) are not shown.",
  "preview.count_stopped": "Counting stopped before the end: there are at least this many rows.",
  "preview.first_row_header": "First row is a header",

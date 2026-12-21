@@ -3284,6 +3284,7 @@
  "preview.parquet_old_levels": "其層級以 BIT_PACKED 編碼，如今已沒有程式寫入這種編碼。",
  "preview.parquet_too_deep": "其欄位巢狀超過 {levels} 層，超出預覽能讀取的深度。",
  "preview.parquet_too_much": "這需要的記憶體超過預覽一欄可用的 {mb} MB。",
+ "preview.parquet_too_wide": "內容超過預覽讀取的範圍：最多 {fields} 個欄位、{groups} 個列群組，所有列群組合計 {chunks} 欄。",
  "preview.sqlite_wal": "仍在預寫日誌（-wal）中的變更未顯示。",
  "preview.count_stopped": "計數在結束前停止：列數至少有這麼多。",
  "preview.first_row_header": "第一列是標題",

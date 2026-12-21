@@ -3341,6 +3341,7 @@
  "preview.parquet_old_levels": "Nivåa er koda som BIT_PACKED, som ingen program skriv i dag.",
  "preview.parquet_too_deep": "Felta er nesta meir enn {levels} nivå djupt, djupare enn ei førehandsvising les.",
  "preview.parquet_too_much": "Dette krev meir enn dei {mb} MB minne ei førehandsvising kan bruke på éin kolonne.",
+ "preview.parquet_too_wide": "Han har meir enn ei førehandsvising les: høgst {fields} felt, {groups} radgrupper og {chunks} kolonnar i alle radgruppene til saman.",
  "preview.sqlite_wal": "Endringar som framleis ligg i loggen (-wal), blir ikkje viste.",
  "preview.count_stopped": "Teljinga stoppa før slutten: det er minst så mange rader.",
  "preview.first_row_header": "Første rad er overskrift",
