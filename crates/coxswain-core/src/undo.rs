@@ -84,9 +84,10 @@ struct Item {
     pin: Option<crate::pinned::Pin>,
     /// For a file written anew (`replace`, `preview::propose`): which file that took the place of.
     took: Option<Id>,
-    /// Refused for now, and its file was there in its folder at that undo: it holds back an older
-    /// operation that would take it away (`History::turn`). Looked at on the undo's thread, so that
-    /// the label of the next undo reads nothing from disk.
+    /// Its file was there in its folder when an undo last refused it, or it was not tried yet: a
+    /// kept change that is, holds back an older operation that would take its file away
+    /// (`History::turn`). Looked at on the undo's thread, so that the label of the next undo reads
+    /// nothing from disk.
     there: bool,
 }
 
@@ -290,7 +291,7 @@ impl Record {
             was: None,
             pin: None,
             took: None,
-            there: false,
+            there: true,
         });
     }
 
@@ -298,17 +299,17 @@ impl Record {
     /// as it was, kept aside), `file` the file, `pin` where and what it is now, `took` which file
     /// it was before.
     pub fn done_pinned(&mut self, from: &Path, file: &Path, pin: crate::pinned::Pin, took: Id) {
-        self.items.push(Item { from: from.to_path_buf(), to: file.to_path_buf(), stamp: None, was: None, pin: Some(pin), took: Some(took), there: false });
+        self.items.push(Item { from: from.to_path_buf(), to: file.to_path_buf(), stamp: None, was: None, pin: Some(pin), took: Some(took), there: true });
     }
 
     /// A file whose bits or times were changed (`attrs`), and what it had before.
     pub fn done_attrs(&mut self, path: &Path, before: crate::attrs::Was, after: crate::attrs::Was, pin: crate::pinned::Pin) {
-        self.items.push(Item { from: path.to_path_buf(), to: path.to_path_buf(), stamp: None, was: Some((before, after)), pin: Some(pin), took: None, there: false });
+        self.items.push(Item { from: path.to_path_buf(), to: path.to_path_buf(), stamp: None, was: Some((before, after)), pin: Some(pin), took: None, there: true });
     }
 
     /// `to` made like `from` (`compare::sync`), and how to undo it.
     pub fn done_sync(&mut self, from: &Path, u: std::sync::Arc<crate::compare::sync::Undo>) {
-        self.items.push(Item { from: from.to_path_buf(), to: u.touched(), stamp: None, was: None, pin: None, took: None, there: false });
+        self.items.push(Item { from: from.to_path_buf(), to: u.touched(), stamp: None, was: None, pin: None, took: None, there: true });
         self.sync = Some(u);
     }
 
@@ -1106,7 +1107,8 @@ impl History {
                 held = Some(n);
                 break;
             }
-            kept.extend(r.items.iter().filter(|i| keeps && i.there).map(|i| i.to.as_path()));
+            // Only one refused so far: one not tried yet is newer, so its turn comes first anyway.
+            kept.extend(r.items.iter().filter(|i| keeps && r.tried > 0 && i.there).map(|i| i.to.as_path()));
             if settled {
                 continue;
             }
@@ -2007,8 +2009,8 @@ mod tests {
         // files that kept taking turns before an older one (5811), and a new folder in a folder
         // whose rename waits for such a replace (12311, 18629; #1547).
         // With the bin (CI): a delete, a move or a new folder older than a held move (12107,
-        // 32566, 48251).
-        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251];
+        // 32566, 48251); a change that waited behind a newer one and so was never tried (36643).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251, 36643];
         // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
         let seeds: Vec<(u32, bool)> = match wide.clone() {
