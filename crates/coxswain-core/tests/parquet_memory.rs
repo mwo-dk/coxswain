@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use coxswain_core::preview::parquet_rows::{MOST, cells, open};
+use coxswain_core::preview::parquet_rows::{FOOTER, MOST, cells, open};
 use coxswain_core::t;
 use parquet::basic::{Compression, Encoding};
 use parquet::column::writer::ColumnCloseResult;
@@ -334,6 +334,7 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     ordinary_files_show();
     files_of_random_lies();
     damaged_files();
+    large_footers();
     assert_eq!(HOOKED.load(Relaxed), 0, "panics that reached the hook");
 }
 
@@ -680,5 +681,31 @@ fn damaged_files() {
         std::fs::write(&p, &file).unwrap();
         let (_, peak) = read(&p, MOST);
         assert!(peak <= bound(MOST), "{turn}: {} MB", peak / MB);
+    }
+}
+
+/// A footer that says it is near 4 GB, in a sparse file that long, would take it all at once, and
+/// a failed allocation ends the program; one just past the limit is refused too.
+fn large_footers() {
+    let too_large = t!("preview.parquet_footer_too_large", "mb" => (FOOTER >> 20).to_string());
+    let mut sizes = vec![FOOTER + 1];
+    // Windows fills a file's gap with zeros on disk: there the limit's own case stands for it.
+    if cfg!(unix) {
+        sizes.push(0xbfff_fff8);
+    }
+    for len in sizes {
+        let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-footer.parquet", std::process::id()));
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(len + 12).unwrap();
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = f;
+        f.write_all(b"PAR1").unwrap();
+        f.seek(SeekFrom::End(-8)).unwrap();
+        f.write_all(&(len as u32).to_le_bytes()).unwrap();
+        f.write_all(b"PAR1").unwrap();
+        drop(f);
+        let (rows, peak) = read(&p, MOST);
+        assert_eq!(rows.unwrap_err(), too_large, "{len}");
+        assert!(peak < MB, "{len}: {peak} bytes");
     }
 }

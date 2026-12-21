@@ -3280,6 +3280,7 @@
  "preview.parquet_brotli_window": "페이지가 Brotli의 큰 창을 사용하지만 Parquet은 이를 쓰지 않습니다.",
  "preview.parquet_codec": "행이 {codec}(으)로 압축되어 있으며, 이 Coxswain 빌드는 이를 읽지 못합니다.",
  "preview.parquet_damaged": "파일이 손상되었습니다.",
+ "preview.parquet_footer_too_large": "열과 행 그룹 목록이 미리 보기가 읽는 {mb}MB를 넘습니다.",
  "preview.parquet_old_levels": "레벨이 BIT_PACKED로 인코딩되어 있으며, 오늘날 이를 쓰는 프로그램은 없습니다.",
  "preview.parquet_too_deep": "필드가 {levels}단계보다 깊게 중첩되어 있어 미리 보기가 읽을 수 있는 깊이를 넘습니다.",
  "preview.parquet_too_much": "한 열의 미리 보기에 쓸 수 있는 메모리 {mb}MB보다 더 많이 필요합니다.",

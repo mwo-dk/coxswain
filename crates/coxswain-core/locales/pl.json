@@ -3451,6 +3451,7 @@
  "preview.parquet_brotli_window": "Strona używa dużego okna Brotli, którego Parquet nie używa.",
  "preview.parquet_codec": "Jego wiersze są skompresowane za pomocą {codec}, którego ta kompilacja Coxswaina nie odczytuje.",
  "preview.parquet_damaged": "Plik jest uszkodzony.",
+ "preview.parquet_footer_too_large": "Lista jego kolumn i grup wierszy zajmuje więcej niż {mb} MB, które czyta podgląd.",
  "preview.parquet_old_levels": "Jego poziomy są zakodowane jako BIT_PACKED, czego dziś nie zapisuje żaden program.",
  "preview.parquet_too_deep": "Jego pola są zagnieżdżone głębiej niż na {levels} poziomów, głębiej, niż czyta podgląd.",
  "preview.parquet_too_much": "Potrzeba więcej niż {mb} MB pamięci, które podgląd może zająć na jedną kolumnę.",

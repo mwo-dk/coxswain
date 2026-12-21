@@ -3337,6 +3337,7 @@
  "preview.parquet_brotli_window": "Een pagina gebruikt het grote venster van Brotli, dat Parquet niet gebruikt.",
  "preview.parquet_codec": "De rijen zijn gecomprimeerd met {codec}, dat deze build van Coxswain niet leest.",
  "preview.parquet_damaged": "Het bestand is beschadigd.",
+ "preview.parquet_footer_too_large": "De lijst van de kolommen en rijgroepen is groter dan de {mb} MB die een voorbeeld leest.",
  "preview.parquet_old_levels": "De niveaus zijn gecodeerd als BIT_PACKED, wat geen programma van nu meer schrijft.",
  "preview.parquet_too_deep": "De velden zijn meer dan {levels} niveaus diep genest, dieper dan een voorbeeld leest.",
  "preview.parquet_too_much": "Hiervoor is meer nodig dan de {mb} MB geheugen die een voorbeeld voor één kolom mag gebruiken.",

@@ -3337,6 +3337,7 @@
  "preview.parquet_brotli_window": "Ei side brukar det store vindauget til Brotli, som Parquet ikkje brukar.",
  "preview.parquet_codec": "Radene er komprimerte med {codec}, som denne utgåva av Coxswain ikkje les.",
  "preview.parquet_damaged": "Fila er skadd.",
+ "preview.parquet_footer_too_large": "Lista over kolonnane og radgruppene tek meir enn dei {mb} MB ei førehandsvising les.",
  "preview.parquet_old_levels": "Nivåa er koda som BIT_PACKED, som ingen program skriv i dag.",
  "preview.parquet_too_deep": "Felta er nesta meir enn {levels} nivå djupt, djupare enn ei førehandsvising les.",
  "preview.parquet_too_much": "Dette krev meir enn dei {mb} MB minne ei førehandsvising kan bruke på éin kolonne.",

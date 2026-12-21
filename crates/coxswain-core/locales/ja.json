@@ -3280,6 +3280,7 @@
  "preview.parquet_brotli_window": "ページが Brotli の大きなウィンドウを使っていますが、Parquet はこれを使いません。",
  "preview.parquet_codec": "行は {codec} で圧縮されています。この Coxswain のビルドはこれを読めません。",
  "preview.parquet_damaged": "ファイルが壊れています。",
+ "preview.parquet_footer_too_large": "列と行グループの一覧が、プレビューで読める {mb} MB を超えています。",
  "preview.parquet_old_levels": "レベルが BIT_PACKED でエンコードされていますが、現在これを書くプログラムはありません。",
  "preview.parquet_too_deep": "フィールドが {levels} 階層を超えて入れ子になっており、プレビューで読める深さを超えています。",
  "preview.parquet_too_much": "1 列のプレビューに使えるメモリ {mb} MB を超えてしまいます。",

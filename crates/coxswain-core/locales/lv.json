@@ -3394,6 +3394,7 @@
  "preview.parquet_brotli_window": "Lapa izmanto Brotli lielo logu, ko Parquet neizmanto.",
  "preview.parquet_codec": "Tā rindas ir saspiestas ar {codec}, ko šī Coxswain versija nelasa.",
  "preview.parquet_damaged": "Fails ir bojāts.",
+ "preview.parquet_footer_too_large": "Tā kolonnu un rindu grupu saraksts aizņem vairāk par {mb} MB, ko nolasa priekšskatījums.",
  "preview.parquet_old_levels": "Tā līmeņi ir kodēti kā BIT_PACKED, ko neviena mūsdienu programma neraksta.",
  "preview.parquet_too_deep": "Tā lauki ir ligzdoti dziļāk par {levels} līmeņiem, dziļāk, nekā priekšskatījums lasa.",
  "preview.parquet_too_much": "Tam vajadzētu vairāk par {mb} MB atmiņas, ko priekšskatījums drīkst aizņemt vienai kolonnai.",

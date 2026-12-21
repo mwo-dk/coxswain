@@ -96,24 +96,34 @@ fn caught<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, String>
 
 /// What `file` says of itself at its end.
 pub fn open(file: &File) -> std::result::Result<parquet::file::metadata::ParquetMetaData, String> {
-    use parquet::file::reader::FileReader;
-    use parquet::file::serialized_reader::ReadOptionsBuilder;
+    use parquet::file::metadata::{ParquetMetaDataOptions, ParquetMetaDataReader};
     caught(|| {
-        // The crate is given the schema read here, and so skips the footer's own.
-        let options = ReadOptionsBuilder::new().with_parquet_schema(schema(file)?).build();
-        Ok(parquet::file::reader::SerializedFileReader::new_with_options(file.try_clone()?, options)?.metadata().clone())
+        let meta = footer(file)?;
+        if depth(&meta, DEEPEST)?.is_none() {
+            return Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string())));
+        }
+        // The crate builds the first schema, found no deeper than DEEPEST, and is given it to
+        // read the rest, so that it skips every schema the footer holds.
+        let options = ParquetMetaDataOptions::new().with_schema(ParquetMetaDataReader::decode_schema(&meta)?);
+        ParquetMetaDataReader::decode_metadata_with_options(&meta, Some(&options))
     })
 }
 
 /// How deeply a file's fields may nest. The crate builds a schema, and later its rows, by
 /// recursion, so groups nested some thousands deep end the program by overflowing the stack
-/// (#1550). Lists of maps of groups that writers make stay well below; the tests read this depth
-/// on a thread of 2 MB, and twice as deep still reads there in a debug build.
+/// (#1550). Lists of maps of groups that writers make stay well below. The terminal app opens a
+/// file on its main thread, 1 MB on Windows: at this depth a release build takes some 100 KB of
+/// it and a debug build about 576 KB, and the tests open and read this depth on a thread of 1 MB.
 pub const DEEPEST: usize = 100;
 
-/// The schema in `file`'s footer, built by the crate once [`depth`] has found it no deeper than
-/// [`DEEPEST`]. Only the first schema is built: the crate is then told to skip every one.
-fn schema(file: &File) -> Result<parquet::schema::types::SchemaDescPtr> {
+/// The most a footer may take. The crate holds what it reads of one several times over, so this
+/// keeps it well within the 1 GB a column may take ([`MOST`]); a footer that says it is near
+/// 4 GB would otherwise ask for all of it at once, which ends the program. Writers' footers take
+/// some kilobytes, and a few megabytes for thousands of columns in hundreds of row groups.
+pub const FOOTER: u64 = 64 << 20;
+
+/// `file`'s footer, the Thrift compact FileMetaData before its last 8 bytes.
+fn footer(file: &File) -> Result<Vec<u8>> {
     use std::io::{Seek, SeekFrom};
     let mut f = file.try_clone()?;
     let size = f.seek(SeekFrom::End(0))?;
@@ -127,14 +137,13 @@ fn schema(file: &File) -> Result<parquet::schema::types::SchemaDescPtr> {
     if tail[4..] != *b"PAR1" || len + 8 > size {
         return Err(refused("no Parquet footer"));
     }
-    // As long as the crate reads it whole, and no longer than the file.
+    if len > FOOTER {
+        return Err(said_so(crate::t!("preview.parquet_footer_too_large", "mb" => (FOOTER >> 20).to_string())));
+    }
     let mut meta = vec![0; len as usize];
     f.seek(SeekFrom::Start(size - 8 - len))?;
     f.read_exact(&mut meta)?;
-    if depth(&meta, DEEPEST)?.is_none() {
-        return Err(said_so(crate::t!("preview.parquet_too_deep", "levels" => DEEPEST.to_string())));
-    }
-    parquet::file::metadata::ParquetMetaDataReader::decode_schema(&meta)
+    Ok(meta)
 }
 
 /// How deeply the first schema of the Thrift compact FileMetaData `meta` nests (the root is 0),
@@ -1044,9 +1053,9 @@ mod tests {
         got
     }
 
-    /// On a thread of 2 MB, the least a preview is read on.
+    /// On a thread of 1 MB: the terminal app opens a file on its main thread, 1 MB on Windows.
     fn on_small_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-        std::thread::Builder::new().stack_size(2 << 20).spawn(work).unwrap().join().unwrap()
+        std::thread::Builder::new().stack_size(1 << 20).spawn(work).unwrap().join().unwrap()
     }
 
     #[test]
@@ -1170,5 +1179,82 @@ mod tests {
         let i = group(&file) + 2;
         file.splice(i..i, [0x05, 6, 0]);
         assert_eq!(opened("again.parquet", &file).unwrap_err(), damaged, "field 3 twice");
+    }
+
+    /// Every logical and converted type the crate writes, with field ids, passes the check: a
+    /// crate that writes one this does not know fails here, not in a user's preview.
+    #[test]
+    fn every_type_the_crate_writes_is_read() {
+        use parquet::basic::{ConvertedType, EdgeInterpolationAlgorithm, LogicalType, Repetition, TimeUnit, Type as Physical};
+        let leaf = |name: &str, physical, logical: Option<LogicalType>, length| {
+            Arc::new(SchemaType::primitive_type_builder(name, physical).with_repetition(Repetition::OPTIONAL).with_logical_type(logical).with_length(length).with_id(Some(name.len() as i32)).build().unwrap())
+        };
+        let fields = vec![
+            leaf("enum", Physical::BYTE_ARRAY, Some(LogicalType::Enum), -1),
+            leaf("bson", Physical::BYTE_ARRAY, Some(LogicalType::Bson), -1),
+            leaf("json", Physical::BYTE_ARRAY, Some(LogicalType::Json), -1),
+            leaf("text", Physical::BYTE_ARRAY, Some(LogicalType::String), -1),
+            leaf("half", Physical::FIXED_LEN_BYTE_ARRAY, Some(LogicalType::Float16), 2),
+            leaf("uuid", Physical::FIXED_LEN_BYTE_ARRAY, Some(LogicalType::Uuid), 16),
+            leaf("unknown", Physical::INT32, Some(LogicalType::Unknown), -1),
+            leaf("date", Physical::INT32, Some(LogicalType::Date), -1),
+            leaf("ms", Physical::INT32, Some(LogicalType::time(true, TimeUnit::MILLIS)), -1),
+            leaf("us", Physical::INT64, Some(LogicalType::time(false, TimeUnit::MICROS)), -1),
+            leaf("ns", Physical::INT64, Some(LogicalType::timestamp(true, TimeUnit::NANOS)), -1),
+            leaf("i8", Physical::INT32, Some(LogicalType::integer(8, true)), -1),
+            leaf("u64", Physical::INT64, Some(LogicalType::integer(64, false)), -1),
+            leaf("shape", Physical::BYTE_ARRAY, Some(LogicalType::geometry(Some("OGC:CRS84".into()))), -1),
+            leaf("plain_shape", Physical::BYTE_ARRAY, Some(LogicalType::geometry(None)), -1),
+            leaf("earth", Physical::BYTE_ARRAY, Some(LogicalType::geography(Some("OGC:CRS84".into()), Some(EdgeInterpolationAlgorithm::VINCENTY))), -1),
+            leaf("plain_earth", Physical::BYTE_ARRAY, Some(LogicalType::geography(None, None)), -1),
+            leaf("old", Physical::INT96, None, -1),
+            leaf("yes", Physical::BOOLEAN, None, -1),
+            leaf("real", Physical::DOUBLE, None, -1),
+            Arc::new(SchemaType::primitive_type_builder("money", Physical::INT32).with_repetition(Repetition::REQUIRED).with_logical_type(Some(LogicalType::decimal(2, 9))).with_precision(9).with_scale(2).build().unwrap()),
+            Arc::new(SchemaType::primitive_type_builder("span", Physical::FIXED_LEN_BYTE_ARRAY).with_repetition(Repetition::OPTIONAL).with_converted_type(ConvertedType::INTERVAL).with_length(12).build().unwrap()),
+            Arc::new(SchemaType::primitive_type_builder("many", Physical::INT64).with_repetition(Repetition::REPEATED).build().unwrap()),
+            Arc::new(
+                SchemaType::group_type_builder("list")
+                    .with_repetition(Repetition::OPTIONAL)
+                    .with_logical_type(Some(LogicalType::List))
+                    .with_fields(vec![Arc::new(SchemaType::group_type_builder("list").with_repetition(Repetition::REPEATED).with_fields(vec![leaf("element", Physical::INT32, None, -1)]).build().unwrap())])
+                    .build()
+                    .unwrap(),
+            ),
+            Arc::new(
+                SchemaType::group_type_builder("map")
+                    .with_repetition(Repetition::OPTIONAL)
+                    .with_logical_type(Some(LogicalType::Map))
+                    .with_fields(vec![Arc::new(
+                        SchemaType::group_type_builder("key_value")
+                            .with_repetition(Repetition::REPEATED)
+                            .with_fields(vec![
+                                Arc::new(SchemaType::primitive_type_builder("key", Physical::BYTE_ARRAY).with_repetition(Repetition::REQUIRED).with_logical_type(Some(LogicalType::String)).build().unwrap()),
+                                leaf("value", Physical::INT32, None, -1),
+                            ])
+                            .build()
+                            .unwrap(),
+                    )])
+                    .build()
+                    .unwrap(),
+            ),
+            Arc::new(
+                SchemaType::group_type_builder("variant")
+                    .with_repetition(Repetition::OPTIONAL)
+                    .with_logical_type(Some(LogicalType::variant(Some(1))))
+                    .with_fields(vec![
+                        Arc::new(SchemaType::primitive_type_builder("metadata", Physical::BYTE_ARRAY).with_repetition(Repetition::REQUIRED).build().unwrap()),
+                        Arc::new(SchemaType::primitive_type_builder("value", Physical::BYTE_ARRAY).with_repetition(Repetition::REQUIRED).build().unwrap()),
+                    ])
+                    .build()
+                    .unwrap(),
+            ),
+        ];
+        let schema = Arc::new(SchemaType::group_type_builder("m").with_fields(fields).build().unwrap());
+        let mut out = vec![];
+        SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap().close().unwrap();
+        assert_eq!(depth(footer(&out), DEEPEST).unwrap(), Some(3));
+        let meta = opened("types.parquet", &out).unwrap();
+        assert_eq!(meta.file_metadata().schema_descr().num_columns(), 28);
     }
 }

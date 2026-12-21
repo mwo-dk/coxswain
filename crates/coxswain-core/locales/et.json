@@ -3337,6 +3337,7 @@
  "preview.parquet_brotli_window": "Leht kasutab Brotli suurt akent, mida Parquet ei kasuta.",
  "preview.parquet_codec": "Selle read on pakitud {codec}-ga, mida see Coxswaini versioon ei loe.",
  "preview.parquet_damaged": "Fail on vigane.",
+ "preview.parquet_footer_too_large": "Selle veergude ja reagruppide loend võtab rohkem kui {mb} MB, mida eelvaade loeb.",
  "preview.parquet_old_levels": "Selle tasemed on kodeeritud kui BIT_PACKED, mida ükski tänane programm ei kirjuta.",
  "preview.parquet_too_deep": "Selle väljad on pesastatud sügavamale kui {levels} taset, sügavamale, kui eelvaade loeb.",
  "preview.parquet_too_much": "Selleks kuluks rohkem kui {mb} MB mälu, mida eelvaade võib ühe veeru jaoks võtta.",

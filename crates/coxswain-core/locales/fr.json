@@ -3394,6 +3394,7 @@
  "preview.parquet_brotli_window": "Une page utilise la grande fenêtre de Brotli, que Parquet n'utilise pas.",
  "preview.parquet_codec": "Ses lignes sont compressées avec {codec}, que cette version de Coxswain ne lit pas.",
  "preview.parquet_damaged": "Le fichier est endommagé.",
+ "preview.parquet_footer_too_large": "La liste de ses colonnes et groupes de lignes dépasse les {mb} Mo qu'un aperçu lit.",
  "preview.parquet_old_levels": "Ses niveaux sont encodés en BIT_PACKED, qu'aucun programme actuel n'écrit.",
  "preview.parquet_too_deep": "Ses champs sont imbriqués sur plus de {levels} niveaux, plus qu'un aperçu n'en lit.",
  "preview.parquet_too_much": "Il faudrait plus que les {mb} Mo de mémoire qu'un aperçu peut prendre pour une colonne.",

@@ -3394,6 +3394,7 @@
  "preview.parquet_brotli_window": "Puslapis naudoja didelį Brotli langą, kurio Parquet nenaudoja.",
  "preview.parquet_codec": "Jo eilutės suglaudintos {codec}, kurio šis Coxswain leidinys neskaito.",
  "preview.parquet_damaged": "Failas sugadintas.",
+ "preview.parquet_footer_too_large": "Jo stulpelių ir eilučių grupių sąrašas užima daugiau nei {mb} MB, kuriuos nuskaito peržiūra.",
  "preview.parquet_old_levels": "Jo lygiai užkoduoti kaip BIT_PACKED, ko šiandien nerašo jokia programa.",
  "preview.parquet_too_deep": "Jo laukai įdėti giliau nei {levels} lygių, giliau, nei skaito peržiūra.",
  "preview.parquet_too_much": "Tam reikėtų daugiau nei {mb} MB atminties, kiek peržiūra gali užimti vienam stulpeliui.",

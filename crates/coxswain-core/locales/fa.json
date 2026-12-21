@@ -3324,6 +3324,7 @@
  "preview.parquet_brotli_window": "یک صفحه از پنجرهٔ بزرگ Brotli استفاده می‌کند که Parquet به کار نمی‌برد.",
  "preview.parquet_codec": "ردیف‌های آن با {codec} فشرده شده‌اند که این نسخهٔ Coxswain آن را نمی‌خواند.",
  "preview.parquet_damaged": "پرونده آسیب دیده است.",
+ "preview.parquet_footer_too_large": "فهرست ستون‌ها و گروه‌های ردیف آن بیش از {mb} مگابایتی است که پیش‌نمایش می‌خواند.",
  "preview.parquet_old_levels": "سطوح آن به صورت BIT_PACKED رمزگذاری شده‌اند که هیچ برنامهٔ امروزی آن را نمی‌نویسد.",
  "preview.parquet_too_deep": "فیلدهای آن بیش از {levels} سطح تودرتو هستند، عمیق‌تر از آنچه پیش‌نمایش می‌خواند.",
  "preview.parquet_too_much": "این کار به بیش از {mb} مگابایت حافظه نیاز دارد که پیش‌نمایش برای یک ستون می‌تواند بگیرد.",

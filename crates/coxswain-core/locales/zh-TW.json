@@ -3280,6 +3280,7 @@
  "preview.parquet_brotli_window": "某一頁使用了 Brotli 的大視窗，而 Parquet 不使用它。",
  "preview.parquet_codec": "其列以 {codec} 壓縮，此版本的 Coxswain 無法讀取。",
  "preview.parquet_damaged": "檔案已損壞。",
+ "preview.parquet_footer_too_large": "其欄與列群組的清單超過預覽讀取的 {mb} MB。",
  "preview.parquet_old_levels": "其層級以 BIT_PACKED 編碼，如今已沒有程式寫入這種編碼。",
  "preview.parquet_too_deep": "其欄位巢狀超過 {levels} 層，超出預覽能讀取的深度。",
  "preview.parquet_too_much": "這需要的記憶體超過預覽一欄可用的 {mb} MB。",

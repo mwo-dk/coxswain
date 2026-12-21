@@ -3337,6 +3337,7 @@
  "preview.parquet_brotli_window": "Sivu käyttää Brotlin suurta ikkunaa, jota Parquet ei käytä.",
  "preview.parquet_codec": "Sen rivit on pakattu {codec}:llä, jota tämä Coxswainin käännös ei lue.",
  "preview.parquet_damaged": "Tiedosto on vioittunut.",
+ "preview.parquet_footer_too_large": "Sen sarakkeiden ja riviryhmien luettelo vie enemmän kuin {mb} Mt, jonka esikatselu lukee.",
  "preview.parquet_old_levels": "Sen tasot on koodattu muodossa BIT_PACKED, jota mikään nykyinen ohjelma ei kirjoita.",
  "preview.parquet_too_deep": "Sen kentät on sisäkkäin yli {levels} tason syvyydellä, syvemmällä kuin esikatselu lukee.",
  "preview.parquet_too_much": "Tähän tarvittaisiin enemmän kuin {mb} Mt muistia, jonka esikatselu saa käyttää yhteen sarakkeeseen.",

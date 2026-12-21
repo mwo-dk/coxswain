@@ -187,7 +187,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
 | Git diff | First 512 KB | – |
 | Tables (spreadsheets, CSV, databases, dBase, Parquet) | None: every row, read where the screen is ([Data files](data.md#tables-every-row)) | – |
-| A Parquet file | 1 GB of memory for a column, whatever the file says of itself; a schema at most 100 levels deep | The table says what was too much, or how deep the fields are nested. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
+| A Parquet file | 1 GB of memory for a column, whatever the file says of itself; a schema at most 100 levels deep; a footer (the list of its columns and row groups) of at most 64 MB | The table says what was too much, how deep the fields are nested, or how large the footer is. Two things no writer of today makes are not read either: levels in the old `BIT_PACKED` encoding, and Brotli with its large-window extension |
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, PowerPoint quick view | 25 MB | *Too large to preview* |

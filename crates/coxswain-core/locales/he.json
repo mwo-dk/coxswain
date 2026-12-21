@@ -3394,6 +3394,7 @@
  "preview.parquet_brotli_window": "עמוד משתמש בחלון הגדול של Brotli, ש-Parquet אינו משתמש בו.",
  "preview.parquet_codec": "השורות שלו דחוסות ב-{codec}, שגרסה זו של Coxswain אינה קוראת.",
  "preview.parquet_damaged": "הקובץ פגום.",
+ "preview.parquet_footer_too_large": "רשימת העמודות וקבוצות השורות שלו תופסת יותר מ-{mb} MB שתצוגה מקדימה קוראת.",
  "preview.parquet_old_levels": "הרמות שלו מקודדות כ-BIT_PACKED, שאף תוכנה של היום אינה כותבת.",
  "preview.parquet_too_deep": "השדות שלו מקוננים לעומק של יותר מ-{levels} רמות, עמוק יותר ממה שתצוגה מקדימה קוראת.",
  "preview.parquet_too_much": "נדרש יותר מ-{mb} MB של זיכרון שתצוגה מקדימה רשאית לתפוס לעמודה אחת.",
