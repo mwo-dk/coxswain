@@ -7596,7 +7596,7 @@ mod tests {
             v.press("stop");
         }
         // Its answer comes a turn later when the session is slow to reply (#1553): it is queued
-        // behind any call out, never dropped. Turned until it has come; a lost press would hang.
+        // behind any call out, never dropped. Turned until it has come; a lost press lets the game be found, which fails below.
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(30));
         while has(&app, "stop") {
             assert!(Instant::now() < end, "Stop was never answered");
