@@ -681,7 +681,7 @@ pub(crate) struct Refused {
 pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
     let exact = !pinned::settles_ctime(path);
-    let mut e = match p.rewrite_from(seen.id, &mut from()?, exact, may) {
+    let mut e = match p.rewrite_from(seen, &mut from()?, exact, may) {
         Err(e) if is_changed(&e) => e,
         done => return done,
     };
@@ -691,7 +691,7 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
         if now.mode != seen.mode {
             break;
         }
-        match p.rewrite_from(now.id, &mut from()?, exact, may) {
+        match p.rewrite_from(&now, &mut from()?, exact, may) {
             Err(again) if is_changed(&again) => e = again,
             done => return done,
         }
@@ -1107,6 +1107,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// The file system's clock has ticked since `p` last changed, so a write now gives it another
+    /// ctime, on a coarse clock too: told by a file of its own beside it, `p` left as it is.
+    #[cfg(unix)]
+    pub(crate) fn clock_moves_past(p: &Path) {
+        use std::os::unix::fs::MetadataExt;
+        let probe = p.with_extension("clock");
+        std::fs::write(&probe, "").unwrap();
+        let ctime = |q: &Path| std::fs::metadata(q).map(|m| (m.ctime(), m.ctime_nsec())).unwrap();
+        while ctime(&probe) <= ctime(p) {
+            ctime_moves(&probe);
+        }
+        std::fs::remove_file(&probe).unwrap();
+    }
+
     /// The run's retry and undo: the same file with the same content is met whatever its ctime,
     /// one written since is not.
     #[cfg(unix)]
@@ -1128,7 +1142,7 @@ pub(crate) mod tests {
 
     /// A write planned just before the ctime moved by itself is still made, and undone from the
     /// start of the kept copy, wherever that was read to; a file written since, its size and
-    /// times put back, or made read-only is not.
+    /// times put back (where its ctime counts), or made read-only is not.
     #[cfg(unix)]
     #[test]
     fn a_file_whose_ctime_alone_moved_is_rewritten_but_not_one_changed() {
@@ -1140,7 +1154,7 @@ pub(crate) mod tests {
         let write = |seen: &pinned::Stat, new: &'static [u8]| rewrite_same(&p, &a, seen, || Ok(hash(b"x")), || Ok(new), &|| Ok(()));
         let seen = p.stat().unwrap();
         ctime_moves(&a);
-        assert!(p.rewrite(seen.id, b"lost").is_err());
+        assert!(p.rewrite(&seen, b"lost").is_err());
         let file = write(&seen, b"new").unwrap();
         assert_eq!(std::fs::read(&a).unwrap(), b"new");
         let kept = d.join("kept");
@@ -1159,18 +1173,22 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&a).unwrap(), b"new");
         std::fs::write(&a, "x").unwrap();
         // Written meanwhile with the same size, its time of last write put back, at the next try:
-        // not written over.
-        let seen = p.stat().unwrap();
-        let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
-        ctime_moves(&a);
-        let theirs = a.clone();
-        pinned::MEANWHILE.set(Some(("rename", Box::new(move || {
-            std::fs::write(&theirs, "z").unwrap();
-            std::fs::File::options().write(true).open(&theirs).unwrap().set_modified(modified).unwrap();
-        }))));
-        assert!(write(&seen, b"lost").is_err());
-        assert_eq!(std::fs::read(&a).unwrap(), b"z");
-        std::fs::write(&a, "x").unwrap();
+        // not written over. Only its ctime tells, so not where that moves by itself (FreeBSD's UFS,
+        // where the docs name it not caught), and only a tick after its last change.
+        if !pinned::settles_ctime(&a) {
+            let seen = p.stat().unwrap();
+            let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
+            ctime_moves(&a);
+            let theirs = a.clone();
+            pinned::MEANWHILE.set(Some(("rename", Box::new(move || {
+                clock_moves_past(&theirs);
+                std::fs::write(&theirs, "z").unwrap();
+                std::fs::File::options().write(true).open(&theirs).unwrap().set_modified(modified).unwrap();
+            }))));
+            assert!(write(&seen, b"lost").is_err());
+            assert_eq!(std::fs::read(&a).unwrap(), b"z");
+            std::fs::write(&a, "x").unwrap();
+        }
         let seen = p.stat().unwrap();
         let modified = std::fs::metadata(&a).unwrap().modified().unwrap();
         std::fs::write(&a, "y").unwrap();

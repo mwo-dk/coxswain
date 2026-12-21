@@ -628,7 +628,7 @@ mod imp {
         /// file's group and then its mode, filled, synced and renamed over
         /// it there. Only while the name is still `want` exactly (a regular file of this user's
         /// with no other hard links). What it is now, for undo.
-        pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
+        pub fn rewrite(&self, want: &Stat, bytes: &[u8]) -> std::io::Result<Id> {
             self.rewrite_from(want, &mut &bytes[..], true, &|| Ok(()))
         }
 
@@ -637,13 +637,15 @@ mod imp {
         /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
         /// looked at for what it was given meanwhile that a file written anew would lose. `may` is
         /// asked when the new file is whole: an error (the user's Esc) leaves the old one.
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
-            // First exactly `want`; right before the rename still the same file, not written or
+        pub fn rewrite_from(&self, want: &Stat, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
+            // First exactly `want`, its size and time of last write too (a coarse clock, OpenBSD's 10
+            // ms, leaves the ctime of a write made in the tick of its last change as it was); right
+            // before the rename still the same file, not written or
             // given other permissions meanwhile (`untouched`).
             let check = |old: Option<&Stat>| -> std::io::Result<Stat> {
                 let s = self.stat()?;
                 refuse_kind(s.kind)?;
-                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s) && (!exact || s.id == o.id)) {
+                if s.kind != Kind::File || !old.map_or(s.id == want.id && untouched(want, &s), |o| untouched(o, &s) && (!exact || s.id == o.id)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -732,7 +734,7 @@ mod imp {
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
-            Ok(fstat(f.as_raw_fd()).map_or(Id { ctime: (-1, 0), ..want }, |s| s.id))
+            Ok(fstat(f.as_raw_fd()).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
         }
     }
 
@@ -1238,7 +1240,7 @@ mod imp {
         /// renamed over it in that folder (`FileRenameInformation` relative to the folder's
         /// handle). Only while the name is still `want` exactly (a plain file with no other hard
         /// links). What it is now, for undo.
-        pub fn rewrite(&self, want: Id, bytes: &[u8]) -> std::io::Result<Id> {
+        pub fn rewrite(&self, want: &Stat, bytes: &[u8]) -> std::io::Result<Id> {
             self.rewrite_from(want, &mut &bytes[..], true, &|| Ok(()))
         }
 
@@ -1247,8 +1249,10 @@ mod imp {
         /// content and comes again, `replace::rewrite_same`); else a file whose ctime moved is
         /// looked at for what it was given meanwhile that a file written anew would lose. `may` is
         /// asked when the new file is whole: an error (the user's Esc) leaves the old one.
-        pub fn rewrite_from(&self, want: Id, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
-            // First exactly `want`; right before the rename still the same file, not written or
+        pub fn rewrite_from(&self, want: &Stat, from: &mut dyn std::io::Read, exact: bool, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
+            // First exactly `want`, its size and time of last write too (a coarse clock, OpenBSD's 10
+            // ms, leaves the ctime of a write made in the tick of its last change as it was); right
+            // before the rename still the same file, not written or
             // given other attributes meanwhile (`untouched`).
             let check = |s: Stat, old: Option<&Stat>| -> std::io::Result<Stat> {
                 match s.kind {
@@ -1256,7 +1260,7 @@ mod imp {
                     Kind::Other => return Err(other(t!("pinned.special"))),
                     _ => {}
                 }
-                if s.kind != Kind::File || !old.map_or(s.id == want, |o| untouched(o, &s) && (!exact || s.id == o.id)) {
+                if s.kind != Kind::File || !old.map_or(s.id == want.id && untouched(want, &s), |o| untouched(o, &s) && (!exact || s.id == o.id)) {
                     return Err(changed());
                 }
                 if s.nlink > 1 {
@@ -1271,7 +1275,7 @@ mod imp {
                 return Err(other(t!("pinned.remote")));
             }
             let old = self.open_in(READ_CONTROL | READ_ATTRIBUTES, FILE_OPEN, FILE_NON_DIRECTORY_FILE, SHARE_ALL)?;
-            if stat_of(&old)?.id != want {
+            if stat_of(&old)?.id != want.id {
                 return Err(changed());
             }
             let was = basic(&old)?;
@@ -1377,7 +1381,7 @@ mod imp {
             // Written: what it is now, for undo; never an error here, which would cost the kept
             // copy its undo. One not to be told is recorded with no time; undo then goes by its
             // content alone.
-            Ok(stat_of(&f).map_or(Id { ctime: (-1, 0), ..want }, |s| s.id))
+            Ok(stat_of(&f).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
         }
     }
 }
@@ -1631,10 +1635,26 @@ mod tests {
                 let a = a.clone();
                 move || written_in_place(&a, theirs)
             }))));
-            assert_eq!(p.rewrite(p.stat().unwrap().id, b"ours").unwrap_err().to_string(), t!("pinned.changed"));
+            assert_eq!(p.rewrite(&p.stat().unwrap(), b"ours").unwrap_err().to_string(), t!("pinned.changed"));
             assert_eq!(std::fs::read_to_string(&a).unwrap(), theirs);
             assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
         }
+    }
+
+    /// Written since it was seen, in the same tick of a coarse clock (OpenBSD's: 10 ms) as its last
+    /// change, a file keeps its ctime: its size or time of last write still tells at the first look.
+    #[test]
+    fn a_file_whose_size_or_time_is_not_as_seen_is_not_written_whatever_its_ctime() {
+        let d = crate::fs::Scratch::named("pinned-coarse-clock");
+        let a = d.join("a");
+        std::fs::write(&a, "before").unwrap();
+        let p = place(&a).unwrap();
+        let now = p.stat().unwrap();
+        for seen in [Stat { size: now.size + 1, ..now }, Stat { modified: (0, 0), ..now }] {
+            assert_eq!(p.rewrite(&seen, b"ours").unwrap_err().to_string(), t!("pinned.changed"));
+        }
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "before");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
     }
 
     /// Made read-only while the new file is written: not replaced by one that may be written.
@@ -1653,7 +1673,7 @@ mod tests {
                 std::fs::set_permissions(&a, m).unwrap();
             }
         }))));
-        assert!(p.rewrite(p.stat().unwrap().id, b"ours").is_err());
+        assert!(p.rewrite(&p.stat().unwrap(), b"ours").is_err());
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "before");
         std::fs::set_permissions(&a, was).unwrap();
     }
@@ -1668,13 +1688,13 @@ mod tests {
         std::fs::write(&a, "before").unwrap();
         let p = place(&a).unwrap();
         NO_POSIX.set(true);
-        p.rewrite(p.stat().unwrap().id, b"ours").unwrap();
+        p.rewrite(&p.stat().unwrap(), b"ours").unwrap();
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "ours");
         MEANWHILE.set(Some(("plain", Box::new({
             let a = a.clone();
             move || written_in_place(&a, "THEM")
         }))));
-        assert_eq!(p.rewrite(p.stat().unwrap().id, b"more").unwrap_err().to_string(), t!("pinned.changed"));
+        assert_eq!(p.rewrite(&p.stat().unwrap(), b"more").unwrap_err().to_string(), t!("pinned.changed"));
         NO_POSIX.set(false);
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "THEM");
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
@@ -1700,12 +1720,12 @@ mod tests {
             }
         }))));
         // ERROR_SHARING_VIOLATION: Windows' own words for it.
-        assert_eq!(p.rewrite(p.stat().unwrap().id, b"ours").unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(p.rewrite(&p.stat().unwrap(), b"ours").unwrap_err().raw_os_error(), Some(32));
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "THEIRS");
         drop(held.borrow_mut().take());
         // One that only reads it stops nothing.
         let reader = std::fs::File::open(&a).unwrap();
-        p.rewrite(p.stat().unwrap().id, b"ours").unwrap();
+        p.rewrite(&p.stat().unwrap(), b"ours").unwrap();
         drop(reader);
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "ours");
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
@@ -1721,29 +1741,29 @@ mod tests {
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
         let mut pins = vec![];
         walk(&[d.join("a")], &Walk::default(), &stop, &mut said, |n| {
-            let new = n.place.rewrite(n.stat.id, b"new").unwrap();
+            let new = n.place.rewrite(&n.stat, b"new").unwrap();
             assert!(!new.same_file(&n.stat.id));
             pins.push(Pin { dir: n.place.dir_id(), file: new, sum: None });
             // Not twice: it is not the file it was.
-            assert!(n.place.rewrite(n.stat.id, b"again").is_err());
+            assert!(n.place.rewrite(&n.stat, b"again").is_err());
             true
         });
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "new");
         assert_eq!(std::fs::metadata(d.join("a")).unwrap().permissions().mode() & 0o777, 0o640);
         // Undo: back in the same folder, only to the file as written.
         let p = Place::reopen(&d.join("a"), pins[0].dir).unwrap();
-        let now = p.stat().unwrap().id;
-        assert!(now.same_file(&pins[0].file));
+        let now = p.stat().unwrap();
+        assert!(now.id.same_file(&pins[0].file));
         // Its ctime may move by itself between the look and the write (`settles_ctime`): once more.
-        p.rewrite(now, b"old").or_else(|e| if settles_ctime(&d) { p.rewrite(p.stat()?.id, b"old") } else { Err(e) }).unwrap();
+        p.rewrite(&now, b"old").or_else(|e| if settles_ctime(&d) { p.rewrite(&p.stat()?, b"old") } else { Err(e) }).unwrap();
         assert_eq!(std::fs::read_to_string(d.join("a")).unwrap(), "old");
         // A hard link to someone else's file swapped in: refused.
         std::fs::write(d.join("theirs"), "theirs").unwrap();
-        let id = p.stat().unwrap().id;
+        let id = p.stat().unwrap();
         std::fs::remove_file(d.join("a")).unwrap();
         std::fs::hard_link(d.join("theirs"), d.join("a")).unwrap();
-        assert!(p.rewrite(id, b"ours").is_err());
-        assert!(p.rewrite(p.stat().unwrap().id, b"ours").is_err());
+        assert!(p.rewrite(&id, b"ours").is_err());
+        assert!(p.rewrite(&p.stat().unwrap(), b"ours").is_err());
         assert_eq!(std::fs::read_to_string(d.join("theirs")).unwrap(), "theirs");
         // No file beside is left behind.
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 2);
@@ -1753,7 +1773,7 @@ mod tests {
         let _ = std::fs::set_permissions(d.join("s"), std::fs::Permissions::from_mode(0o2755));
         let p = Place::reopen(&d.join("s"), pins[0].dir).unwrap();
         if p.stat().unwrap().mode & 0o2000 != 0 {
-            assert!(p.rewrite(p.stat().unwrap().id, b"new").is_err());
+            assert!(p.rewrite(&p.stat().unwrap(), b"new").is_err());
             assert_eq!(std::fs::read_to_string(d.join("s")).unwrap(), "old");
         }
     }
@@ -1771,11 +1791,11 @@ mod tests {
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
         let mut pins = vec![];
         walk(std::slice::from_ref(&a), &Walk::default(), &stop, &mut said, |n| {
-            let new = n.place.rewrite(n.stat.id, b"new").unwrap();
+            let new = n.place.rewrite(&n.stat, b"new").unwrap();
             assert!(!new.same_file(&n.stat.id));
             pins.push(Pin { dir: n.place.dir_id(), file: new, sum: None });
             // Not twice: it is not the file it was.
-            assert!(n.place.rewrite(n.stat.id, b"again").is_err());
+            assert!(n.place.rewrite(&n.stat, b"again").is_err());
             true
         });
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
@@ -1784,27 +1804,27 @@ mod tests {
         assert_eq!(m.creation_time(), created);
         // Undo: back in the same folder, only to the file as written.
         let p = Place::reopen(&a, pins[0].dir).unwrap();
-        let now = p.stat().unwrap().id;
-        assert!(now.same_file(&pins[0].file));
-        p.rewrite(now, b"old").unwrap();
+        let now = p.stat().unwrap();
+        assert!(now.id.same_file(&pins[0].file));
+        p.rewrite(&now, b"old").unwrap();
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "old");
         // Another data stream (as the mark of a download): refused, it would be lost.
         std::fs::write(d.join("s"), "old").unwrap();
         std::fs::write(PathBuf::from(format!("{}:Zone.Identifier", d.join("s").display())), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
         let p = Place::reopen(&d.join("s"), pins[0].dir).unwrap();
-        assert_eq!(p.rewrite(p.stat().unwrap().id, b"new").unwrap_err().to_string(), t!("pinned.extra"));
+        assert_eq!(p.rewrite(&p.stat().unwrap(), b"new").unwrap_err().to_string(), t!("pinned.extra"));
         assert_eq!(std::fs::read_to_string(d.join("s")).unwrap(), "old");
         // A hard link: refused, never written through.
         std::fs::write(d.join("b"), "b").unwrap();
         std::fs::hard_link(d.join("b"), d.join("c")).unwrap();
         let p = Place::reopen(&d.join("b"), pins[0].dir).unwrap();
-        assert!(p.rewrite(p.stat().unwrap().id, b"x").is_err());
+        assert!(p.rewrite(&p.stat().unwrap(), b"x").is_err());
         assert_eq!(std::fs::read_to_string(d.join("c")).unwrap(), "b");
         // A junction in a file's place: refused.
         std::fs::create_dir(d.join("t")).unwrap();
         link_dir(&d.join("t"), &d.join("j"));
         let p = Place::reopen(&d.join("j"), pins[0].dir).unwrap();
-        assert!(p.rewrite(p.stat().unwrap().id, b"x").is_err());
+        assert!(p.rewrite(&p.stat().unwrap(), b"x").is_err());
         // No file beside is left behind: a, s, b, c, t, j.
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 6);
     }
@@ -1840,7 +1860,7 @@ mod tests {
         let (stop, mut said) = (AtomicBool::new(false), Said::default());
         walk(&[d.join("sub/f")], &Walk::default(), &stop, &mut said, |n| {
             assert!(!extra_permissions(&n.open().unwrap().0));
-            assert!(n.place.rewrite(n.stat.id, b"new").is_err());
+            assert!(n.place.rewrite(&n.stat, b"new").is_err());
             true
         });
         assert_eq!(std::fs::read_to_string(d.join("sub/f")).unwrap(), "old");
