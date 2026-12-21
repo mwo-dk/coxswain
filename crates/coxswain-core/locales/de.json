@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Nächster Block",
  "preview.key.previous_block": "Vorheriger Block",
  "preview.key.move": "Im Block bewegen: Zeilen, Felder, Schritte, Seiten",
+ "preview.key.columns": "Tabelle seitwärts blättern",
  "preview.key.page": "Eine Seite hoch oder runter",
  "preview.key.ends": "Zum ersten oder letzten",
  "preview.key.pick": "Auswählen, den Link der Zeile öffnen oder die Schaltfläche drücken",

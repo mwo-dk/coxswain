@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Volgend blok",
  "preview.key.previous_block": "Vorig blok",
  "preview.key.move": "Bewegen in het blok: rijen, vakken, stappen, pagina’s",
+ "preview.key.columns": "Een tabel zijwaarts scrollen",
  "preview.key.page": "Een scherm omhoog of omlaag",
  "preview.key.ends": "Naar de eerste of de laatste",
  "preview.key.pick": "Kiezen, de koppeling van de regel openen, of de knop indrukken",

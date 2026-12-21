@@ -5504,6 +5504,7 @@
  "preview.key.next_block": "次のブロック",
  "preview.key.previous_block": "前のブロック",
  "preview.key.move": "ブロック内を移動：行、マス、手順、ページ",
+ "preview.key.columns": "表を横にスクロール",
  "preview.key.page": "1画面上または下へ",
  "preview.key.ends": "最初または最後へ",
  "preview.key.pick": "選ぶ、行のリンクを開く、またはボタンを押す",

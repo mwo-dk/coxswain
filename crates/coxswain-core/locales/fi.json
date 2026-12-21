@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Seuraava lohko",
  "preview.key.previous_block": "Edellinen lohko",
  "preview.key.move": "Liiku lohkossa: rivit, ruudut, vaiheet, sivut",
+ "preview.key.columns": "Vieritä taulukkoa sivuttain",
  "preview.key.page": "Näytöllinen ylös tai alas",
  "preview.key.ends": "Ensimmäiseen tai viimeiseen",
  "preview.key.pick": "Valitse, avaa rivin linkki tai paina painiketta",

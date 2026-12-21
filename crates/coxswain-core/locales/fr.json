@@ -5686,6 +5686,7 @@
  "preview.key.next_block": "Bloc suivant",
  "preview.key.previous_block": "Bloc précédent",
  "preview.key.move": "Se déplacer dans le bloc : lignes, cases, étapes, pages",
+ "preview.key.columns": "Faire défiler un tableau sur le côté",
  "preview.key.page": "Un écran plus haut ou plus bas",
  "preview.key.ends": "Au premier ou au dernier",
  "preview.key.pick": "Choisir, ouvrir le lien de la ligne, ou appuyer sur le bouton",

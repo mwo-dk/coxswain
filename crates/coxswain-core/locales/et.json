@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Järgmine plokk",
  "preview.key.previous_block": "Eelmine plokk",
  "preview.key.move": "Liikumine plokis: read, ruudud, sammud, leheküljed",
+ "preview.key.columns": "Keri tabelit külgsuunas",
  "preview.key.page": "Ekraanitäis üles või alla",
  "preview.key.ends": "Esimesele või viimasele",
  "preview.key.pick": "Vali, ava rea link või vajuta nuppu",

@@ -14,6 +14,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Tab", "preview.key.next_block"),
     ("Shift+Tab", "preview.key.previous_block"),
     ("↑ ↓ ← →", "preview.key.move"),
+    // In a table ← → scroll sideways by a column (#1561); listed of its own so it is not hidden.
+    ("← →", "preview.key.columns"),
     ("PgUp PgDn", "preview.key.page"),
     ("Home End", "preview.key.ends"),
     ("Enter", "preview.key.pick"),

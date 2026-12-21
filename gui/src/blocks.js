@@ -48,6 +48,8 @@ export function keyAct(type, key, steps = false) {
     const a = { Up: { move: [0, -1] }, Down: { move: [0, 1] }, PageUp: { screen: -1 }, PageDown: { screen: 1 }, Home: { ends: false }, End: { ends: true } }[key];
     if (a) return a;
     if (type === "tree" && (key === "Right" || key === "Left")) return { open: key === "Right" };
+    // A table's ← →: sideways a column at a time, as in the terminal app (#1561).
+    if (type === "table" && (key === "Right" || key === "Left")) return { column: key === "Right" ? 1 : -1 };
     if ((type === "table" || type === "tree") && key === "s") return "sort";
     if ((type === "table" || type === "text") && key === "/") return "filter";
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
@@ -62,6 +64,55 @@ export function keyAct(type, key, steps = false) {
   }
   if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
   return null;
+}
+
+/** The most characters a table's column is given, as in the terminal app (`draw_table`). */
+export const COLUMN_MOST = 40;
+
+/** How many character cells `s` takes, as the terminal app counts them (unicode-width): East
+ *  Asian wide characters and emoji 2, combining marks and joiners none, the rest 1.
+ *  shortcut: the main wide ranges only, not unicode-width's full table; widen it if a script
+ *  shows cut where the terminal app does not. */
+const WIDE = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFD}]|\p{Emoji_Presentation}/u;
+const ZERO = /[\p{Mn}\p{Me}\u200B-\u200F\uFE00-\uFE0F]/u;
+export function textWidth(s) {
+  let n = 0;
+  for (const c of s) n += ZERO.test(c) ? 0 : WIDE.test(c) ? 2 : 1;
+  return n;
+}
+
+/** A table's column widths in characters, as the terminal app has them: each as wide as its
+ *  name (and a sort arrow) or its widest cell seen so far (`rows`, each a list of cells as span
+ *  lists), within `COLUMN_MOST`. They only grow (`was`) while the rows come in. */
+export function widen(was, columns, rows) {
+  const w = columns.map((c, j) => Math.min(COLUMN_MOST, Math.max(was?.[j] ?? 0, textWidth(c) + 2)));
+  for (const r of rows) r?.forEach((cell, j) => j < w.length && (w[j] = Math.min(COLUMN_MOST, Math.max(w[j], (cell ?? []).reduce((n, s) => n + textWidth(s.t), 0)))));
+  return w;
+}
+
+/** A table column's flex: its width, but never wider than the row, so a pane narrower than it
+ *  shows the start of the value with `…`; the last column takes what is left. */
+export const columnFlex = (widths, j) => `${j === widths.length - 1 ? 1 : 0} 0 min(${widths[j]}ch, 100%)`;
+
+/** Pixels of a wheel turned sideways that move a table a column (about a mouse notch); a
+ *  pause longer than `WHEEL_PAUSE` ms starts the count again. */
+export const WHEEL_COLUMN = 100;
+export const WHEEL_PAUSE = 400;
+
+/** A wheel turned over a table: `{ by, carry }`, the columns it moves and what is carried to
+ *  the next turn (`carry`: `{ px, at }`), or null when it goes up or down (the rows'). The
+ *  dominant axis decides; Shift turns a plain wheel sideways. A wheel that counts lines or pages
+ *  moves a column a turn; pixels a column each `WHEEL_COLUMN`; a turn the other way or after a
+ *  pause drops what was carried. */
+export function wheelColumns(carry, { deltaX, deltaY, deltaMode, shiftKey, timeStamp }) {
+  const [x, y] = shiftKey && !deltaX ? [deltaY, 0] : [deltaX, deltaY];
+  if (Math.abs(x) <= Math.abs(y)) return null;
+  if (deltaMode !== 0) return { by: Math.sign(x), carry: { px: 0, at: timeStamp } };
+  let px = carry?.px ?? 0;
+  if (Math.sign(px) === -Math.sign(x) || timeStamp - (carry?.at ?? -Infinity) > WHEEL_PAUSE) px = 0;
+  px += x;
+  const by = Math.trunc(px / WHEEL_COLUMN) || 0;
+  return { by, carry: { px: px - by * WHEEL_COLUMN, at: timeStamp } };
 }
 
 /** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has

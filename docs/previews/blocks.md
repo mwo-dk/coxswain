@@ -60,7 +60,7 @@ with `--features plugins`.
 | Key | What it does |
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
-| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; in a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
 | **Home** / **End** | The first or the last |
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |

@@ -5606,6 +5606,7 @@
  "preview.key.next_block": "Next block",
  "preview.key.previous_block": "Previous block",
  "preview.key.move": "Move in the block: rows, cells, steps, pages",
+ "preview.key.columns": "Scroll a table sideways",
  "preview.key.page": "A screen up or down",
  "preview.key.ends": "To the first or the last",
  "preview.key.pick": "Pick, open the line's link, or press the button",

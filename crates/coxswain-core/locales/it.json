@@ -5686,6 +5686,7 @@
  "preview.key.next_block": "Blocco successivo",
  "preview.key.previous_block": "Blocco precedente",
  "preview.key.move": "Muoversi nel blocco: righe, caselle, passi, pagine",
+ "preview.key.columns": "Scorrere una tabella di lato",
  "preview.key.page": "Una schermata su o giù",
  "preview.key.ends": "Al primo o all’ultimo",
  "preview.key.pick": "Scegli, apri il collegamento della riga, o premi il pulsante",

@@ -82,7 +82,7 @@ every sheet while the preview is open.
 | Key | What it does |
 |---|---|
 | **↑** **↓**, **PgUp** **PgDn**, **Home** **End** | Move through the rows; only the rows on screen are read |
-| **←** **→** (in the table) | Scroll the columns sideways |
+| **←** **→** (in the table) | Scroll the columns sideways, a column at a time; the header goes with them |
 | **S** | Sort by the next column, again the other way: `▲` or `▼` after its name. Numbers sort as numbers |
 | **/** | Filter: type, then **Enter**; only the rows with the text in a cell stay (case does not matter). An empty filter shows every row again |
 | **N** / **Shift+N** | The next or the previous row of the filter |
@@ -93,10 +93,22 @@ every row once, and stop after 20 seconds with *Took too long*. A sort made whil
 still runs is made again once it is done. A column is a column of the table's first level: a
 Parquet file's nested field is one column.
 
+Each column is as wide as its name or its widest value shown, 40 characters at most (a Chinese,
+Japanese or Korean character or an emoji counts as two), so a table of a hundred columns stays
+readable: what does not fit is left out on the right, and the table moves sideways a column at a
+time. **←** **→** do it while the table has the focus, in both apps, the header with the rows. In
+the desktop app the **‹** **›** buttons at the header's right end and the wheel sideways (or
+**Shift** and the wheel, a column a notch) do it too. There the columns only grow as rows come in
+while you scroll down; after a sort or a filter they are measured again, and the table starts
+again at its first column, as in the terminal app. A column is never wider than the pane: in a
+narrow one a long value ends in `…`. Both apps say **←** **→** *Scroll a table sideways* where it
+applies: the key line and **Shift+F10** in the terminal app, the buttons' tooltips in the desktop
+app, and F1's *This preview* in both.
+
 A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
 read that far and shown cut; a line past 4,096 fields shows the first 4,096.
 
-![The desktop app with telemetry.csv under the cursor: the preview pane says CSV, with the tabs telemetry · 930 and Source, a Filter line, and the columns t, altitude and speed with their first rows](../screenshots/gui-tables.png)
+![The desktop app with flights.parquet under the cursor: the preview pane says Parquet, with the tabs flights · 300 and Schema, a Filter line, and the table moved three columns to the right with →, so it starts at vehicle, then pad, crew, apogee_km and max_q cut at the pane's edge, each column as wide as its values, the ‹ › buttons at the right end of the header and the cursor on the third row](../screenshots/gui-tables.png)
 
 ![The terminal app in Classic blue with launches.db full screen: the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1 and Schema above; the launch table sorted by date, newest first (▼ after date), the cursor on the fourth row, and the key line at the bottom](../screenshots/tui-tables.png)
 
@@ -181,6 +193,14 @@ change its formulas.
 Press **S** in the table (Shift+F10 or F9 list it under *This preview* too): it sorts by the first
 column, **S** again the other way, then by the next column. Press **/**, type, then **Enter** to
 keep only the rows with that text; **/** and **Enter** on an empty line show every row again.
+
+#### A table has many columns. How do I see the ones on the right?
+
+Press **→** in the table (**Tab** to it first): the table moves a column to the left, so one
+more shows on the right; **←** moves it back. In the desktop app the **‹** **›** buttons at the
+right end of the header, or the wheel sideways (**Shift** and the wheel), do the same. A column
+is as wide as its name or its widest value, at most 40 characters; a longer value is cut with
+`…`.
 
 #### Why does the row count say *at least*?
 
