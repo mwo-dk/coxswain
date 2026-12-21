@@ -1914,7 +1914,9 @@ mod tests {
             // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
             // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
             // rewrite could keep a moved file's time and its move go back, where the history's, a
-            // tick later, was refused (nightly 50885046133, OpenBSD).
+            // tick later, was refused (nightly 50885046133, OpenBSD). A rewrite within the same tick
+            // is not tested here, on purpose; what the history run keeps again during its undos
+            // (`u.again`) can only make it undo more, never less.
             let past_tick = |d: &Path| {
                 let mut all = vec![d.to_path_buf()];
                 walk(d, &mut all);
