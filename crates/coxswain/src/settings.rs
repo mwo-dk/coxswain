@@ -335,7 +335,7 @@ impl Settings {
         }
         #[cfg(feature = "plugins")]
         if area == Area::Plugins {
-            self.plugins = crate::settings_plugins::load();
+            self.plugins = crate::settings_plugins::load(self.path.as_deref());
         }
         let rows = rows(app, self);
         // With none of the user's own files kept, Disk use itself.
