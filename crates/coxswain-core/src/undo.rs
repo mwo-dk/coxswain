@@ -1996,12 +1996,20 @@ mod tests {
         let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251];
         // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
-        let seeds: Vec<(u32, bool)> = match wide {
-            Some(r) => r.clone().map(|s| (s, false)).chain(r.filter(|_| cfg!(unix)).map(|s| (s, true))).collect(),
+        let seeds: Vec<(u32, bool)> = match wide.clone() {
+            // COXSWAIN_UNDO_PERMS=0 or 1: only without or only with permissions.
+            Some(r) => {
+                let perms = std::env::var("COXSWAIN_UNDO_PERMS").ok();
+                let only = |p: bool| perms.as_deref().is_none_or(|v| v == if p { "1" } else { "0" });
+                let with = r.clone().filter(|_| cfg!(unix) && only(true)).map(|s| (s, true));
+                r.filter(|_| only(false)).map(|s| (s, false)).chain(with).collect()
+            }
             // With the bin and permissions: a copy written into by another program (15918).
             None => (0..40).chain(found).map(|s| (s, false)).chain((0..if cfg!(unix) { 20 } else { 0 }).chain(cfg!(unix).then_some(15918)).map(|s| (s, true))).collect(),
         };
-        for (seed, attrs) in seeds {
+        // A wide run says every seed that fails, and fails at the end.
+        let mut failed = vec![];
+        'seeds: for (seed, attrs) in seeds {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
@@ -2133,12 +2141,18 @@ mod tests {
                 *done.entry(at).or_insert(0) += u.done;
                 h.undone(&mut u);
             }
-            for (at, plain) in one_by_one {
-                assert!(done.get(&at).copied().unwrap_or(0) >= plain, "seed {seed} ({attrs}): operation {at} of {n}, {plain} one by one, here {:?}", done.get(&at));
-            }
             let now = mine(&ours);
-            assert!(theirs.iter().all(|t| now.contains(t)), "seed {seed} ({attrs}): {theirs:?}, now {now:?}");
+            let less = one_by_one.iter().find(|&(at, &plain)| done.get(at).copied().unwrap_or(0) < plain);
+            let why = match less {
+                Some((at, plain)) => format!("seed {seed} ({attrs}): operation {at} of {n}, {plain} one by one, here {:?}", done.get(at)),
+                None if !theirs.iter().all(|t| now.contains(t)) => format!("seed {seed} ({attrs}): {theirs:?}, now {now:?}"),
+                None => continue 'seeds,
+            };
+            assert!(wide.is_some(), "{why}");
+            eprintln!("FAILED {why}");
+            failed.push(why);
         }
+        assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
     }
 
     /// A file gone for good bars nothing older: the undos on it step back together, also one that
