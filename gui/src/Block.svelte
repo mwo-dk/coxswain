@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, userRange, keepNear, dropTiles, chosenTabs, widen, columnStep } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { load } from "./grammars.js";
 
@@ -91,6 +91,7 @@
           r.numbers.forEach((n, j) => s.numbers.set(a + j, n));
           s.widest = Math.max(s.widest ?? 0, ...r.numbers);
         }
+        if (table && r?.rows) s.widths = widen(s.widths, b.columns, r.rows);
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
         if (!table && b.language && r?.lines) colour(s, a, r.lines, b.language);
       });
@@ -100,10 +101,14 @@
   /** The numbers' width: the widest number the block has shown, so the header and every line
    *  start at the same place. */
   const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
-  /** How far the lines are scrolled sideways: the header goes with them. */
+  /** A table's column widths in characters (`widen`): by their names until rows come. */
+  const colW = $derived(b?.type === "table" ? (version, widen(st?.widths, b.columns, [])) : null);
+  /** A table column's flex: its width, the last one taking what is left of the pane. */
+  const colFlex = (j) => (colW ? `${j === colW.length - 1 ? 1 : 0} 0 ${colW[j]}ch` : null);
+  /** How far the lines are scrolled sideways: the header (a text's, a table's) goes with them. */
   let headLeft = $state(0);
   $effect(() => {
-    const box = b?.header ? el?.querySelector(".lines") : null;
+    const box = b?.header || b?.type === "table" ? el?.querySelector(".lines") : null;
     headLeft = box?.scrollLeft ?? 0;
     if (!box) return;
     const on = () => (headLeft = box.scrollLeft);
@@ -417,6 +422,10 @@
       const at = tree.at(cursor);
       if (act.open || st.open.has(at.node?.id)) toggle(at.node, act.open);
       else if (at.parent !== null) for (let i = cursor - 1; i >= 0; i--) if (tree.at(i).node?.id === at.parent) return void (to(i), e.preventDefault(), e.stopPropagation());
+    } else if (act.column) {
+      const box = el.querySelector(".lines");
+      const cols = [...el.querySelectorAll(".head .col")];
+      if (box && cols.length) box.scrollLeft = columnStep(cols.map((c) => c.offsetLeft - cols[0].offsetLeft), box.scrollLeft, act.column);
     } else if (act === "sort" && b.columns.length) {
       const [c, d] = nextSort(b.sorted, b.columns.length);
       ctx.send({ sort: [b.id, c, d] });
@@ -603,13 +612,14 @@
     {:else if b.type === "table" || b.type === "tree"}
       {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <div class="grid-a11y" role={b.type === "table" ? "grid" : "treegrid"} aria-label={view.title || undefined} aria-rowcount={b.count?.n ?? 0}>
-      <div class="head" role="row">
+      <!-- A table's header scrolls sideways with its rows (← →, #1561). -->
+      <div class="headwrap"><div class="head" role="row" title={b.type === "table" ? `${t("preview.key.columns")} (← →)` : undefined} style:transform={b.type === "table" ? `translateX(-${headLeft}px)` : null}>
         {#if b.type === "tree"}<span class="label"></span>{/if}
         {#each b.columns as c, j (j)}
           {@const on = b.sorted?.[0] === j}
-          <button class="col" role="columnheader" aria-sort={on ? (b.sorted[1] ? "descending" : "ascending") : "none"} onclick={() => ctx.send({ sort: [b.id, j, on ? !b.sorted[1] : false] })}>{c}{#if on}{b.sorted[1] ? " ▼" : " ▲"}{/if}</button>
+          <button class="col" role="columnheader" style:flex={colFlex(j)} aria-sort={on ? (b.sorted[1] ? "descending" : "ascending") : "none"} onclick={() => ctx.send({ sort: [b.id, j, on ? !b.sorted[1] : false] })}>{c}{#if on}{b.sorted[1] ? " ▼" : " ▲"}{/if}</button>
         {/each}
-      </div>
+      </div></div>
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "tree" ? fetchTree : fetchRange}>
         {#snippet row(e, i)}
           <!-- The block's own keys move the cursor and pick (Enter): a row takes no keys itself. -->
@@ -622,7 +632,7 @@
               </span>
               {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{e.node?.cells[j] ?? ""}</span>{/each}
             {:else}
-              {#each b.columns as _, j (j)}<span class="cell" role="gridcell">{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
+              {#each b.columns as _, j (j)}<span class="cell" role="gridcell" style:flex={colFlex(j)}>{#if e.v}{@render spans(e.v[j])}{/if}</span>{/each}
             {/if}
           </div>
         {/snippet}
@@ -818,7 +828,11 @@
   .no { color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
   .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
-  .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; }
+  .col { all: unset; cursor: pointer; flex: 1; font-weight: bold; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  /* A table: columns as wide as their content (`colW`), the rows and header as wide as all of
+     them, scrolled sideways in `.lines`; the header in the rows' font, so the widths agree. */
+  .table .head, .table .trow { width: max-content; min-width: 100%; box-sizing: border-box; }
+  .table .head { font-family: var(--mono-font); }
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
   .filter { margin-bottom: 0.3em; }

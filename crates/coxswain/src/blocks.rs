@@ -1056,6 +1056,11 @@ impl Viewer {
         self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
     }
 
+    /// Whether the focused block is a table, whose ← → scroll its columns sideways.
+    pub fn table_focused(&self) -> bool {
+        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Table { .. }))
+    }
+
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
     /// a menu over it must not act behind it.
     pub fn modal(&self) -> bool {
@@ -1878,7 +1883,9 @@ impl Viewer {
         f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
         // On a line with parts to pick, Enter chooses one of them.
         let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
-        let keys = format!("Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
+        // In a table ← → scroll its columns sideways: said first, where it applies (#1561).
+        let columns = if self.table_focused() { format!("← → {}  ", t!("preview.key.columns")) } else { String::new() };
+        let keys = format!("{columns}Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
         if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();

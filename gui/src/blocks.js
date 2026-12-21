@@ -48,6 +48,8 @@ export function keyAct(type, key, steps = false) {
     const a = { Up: { move: [0, -1] }, Down: { move: [0, 1] }, PageUp: { screen: -1 }, PageDown: { screen: 1 }, Home: { ends: false }, End: { ends: true } }[key];
     if (a) return a;
     if (type === "tree" && (key === "Right" || key === "Left")) return { open: key === "Right" };
+    // A table's ← →: sideways a column at a time, as in the terminal app (#1561).
+    if (type === "table" && (key === "Right" || key === "Left")) return { column: key === "Right" ? 1 : -1 };
     if ((type === "table" || type === "tree") && key === "s") return "sort";
     if ((type === "table" || type === "text") && key === "/") return "filter";
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
@@ -62,6 +64,29 @@ export function keyAct(type, key, steps = false) {
   }
   if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
   return null;
+}
+
+/** The most characters a table's column is given, as in the terminal app (`draw_table`). */
+export const COLUMN_MOST = 40;
+
+/** A table's column widths in characters, as the terminal app has them: each as wide as its
+ *  name (and a sort arrow) or its widest cell seen so far (`rows`, each a list of cells as span
+ *  lists), within `COLUMN_MOST`. They only grow (`was`), so columns do not jump back as rows
+ *  come and go. */
+export function widen(was, columns, rows) {
+  const w = columns.map((c, j) => Math.min(COLUMN_MOST, Math.max(was?.[j] ?? 0, c.length + 2)));
+  for (const r of rows) r?.forEach((cell, j) => j < w.length && (w[j] = Math.min(COLUMN_MOST, Math.max(w[j], (cell ?? []).reduce((n, s) => n + s.t.length, 0)))));
+  return w;
+}
+
+/** Where ← or → (`by`) scrolls a table shown from `scroll` (pixels) to: the start of the next
+ *  or the previous column, its columns starting at `lefts`; ← first to the start of a column
+ *  shown cut. */
+export function columnStep(lefts, scroll, by) {
+  let i = 0;
+  while (i + 1 < lefts.length && lefts[i + 1] <= scroll + 1) i++;
+  if (by < 0 && scroll > lefts[i] + 1) return lefts[i];
+  return lefts[Math.max(0, Math.min(lefts.length - 1, i + by))] ?? 0;
 }
 
 /** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has

@@ -5504,6 +5504,7 @@
  "preview.key.next_block": "다음 블록",
  "preview.key.previous_block": "이전 블록",
  "preview.key.move": "블록 안에서 이동: 행, 칸, 단계, 페이지",
+ "preview.key.columns": "표를 가로로 스크롤",
  "preview.key.page": "한 화면 위나 아래로",
  "preview.key.ends": "처음이나 마지막으로",
  "preview.key.pick": "고르기, 줄의 링크 열기, 또는 버튼 누르기",

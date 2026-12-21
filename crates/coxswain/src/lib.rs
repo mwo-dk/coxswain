@@ -2710,6 +2710,9 @@ impl App {
             .map(|(key, label, id, _)| MenuItem { key, label, run: MenuRun::Preview(PreviewRun::Press(id)), group: None })
             .collect();
         items.extend(self.text_items(v, false));
+        if v.table_focused() {
+            items.push(Self::key_item("← →", t!("preview.key.columns"), None));
+        }
         if v.capped().is_some() {
             items.push(MenuItem { key: "Enter".into(), label: coxswain_core::preview::Label::OpenAgain.text(), run: MenuRun::Preview(PreviewRun::OpenAgain), group: None });
         }

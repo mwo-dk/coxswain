@@ -5686,6 +5686,7 @@
  "preview.key.next_block": "Bloque siguiente",
  "preview.key.previous_block": "Bloque anterior",
  "preview.key.move": "Moverse en el bloque: filas, casillas, pasos, páginas",
+ "preview.key.columns": "Desplazar una tabla de costado",
  "preview.key.page": "Una pantalla arriba o abajo",
  "preview.key.ends": "Al primero o al último",
  "preview.key.pick": "Elegir, abrir el enlace de la línea, o presionar el botón",

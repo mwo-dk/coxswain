@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Nästa block",
  "preview.key.previous_block": "Föregående block",
  "preview.key.move": "Flytta i blocket: rader, rutor, steg, sidor",
+ "preview.key.columns": "Rulla en tabell i sidled",
  "preview.key.page": "En skärm upp eller ner",
  "preview.key.ends": "Till den första eller den sista",
  "preview.key.pick": "Välj, öppna radens länk, eller tryck på knappen",

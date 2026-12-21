@@ -5515,6 +5515,7 @@
  "preview.key.next_block": "下一個區塊",
  "preview.key.previous_block": "上一個區塊",
  "preview.key.move": "在區塊中移動：列、格、步驟、頁面",
+ "preview.key.columns": "橫向捲動表格",
  "preview.key.page": "向上或向下一個畫面",
  "preview.key.ends": "到第一個或最後一個",
  "preview.key.pick": "選取、開啟該行的連結，或按下按鈕",

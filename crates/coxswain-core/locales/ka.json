@@ -5588,6 +5588,7 @@
  "preview.key.next_block": "შემდეგი ბლოკი",
  "preview.key.previous_block": "წინა ბლოკი",
  "preview.key.move": "მოძრაობა ბლოკში: რიგები, უჯრები, ნაბიჯები, გვერდები",
+ "preview.key.columns": "ცხრილის გვერდულად გადახვევა",
  "preview.key.page": "ერთი ეკრანით ზემოთ ან ქვემოთ",
  "preview.key.ends": "პირველზე ან ბოლოზე",
  "preview.key.pick": "არჩევა, სტრიქონის ბმულის გახსნა, ან ღილაკზე დაჭერა",

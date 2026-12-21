@@ -1841,3 +1841,44 @@ fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
     assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
     assert!(events().is_empty());
 }
+
+#[test]
+fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_arrows() {
+    use coxswain_core::preview::Session;
+    let d = scratch("wide-table");
+    let p = d.join("wide.csv");
+    let head: Vec<String> = (0..100).map(|c| format!("column_{c}")).collect();
+    let row: Vec<String> = (0..100).map(|c| format!("value {c}")).collect();
+    std::fs::write(&p, format!("{}\n{}\n{}\n", head.join(","), row.join(","), row.join(","))).unwrap();
+    let mut host: Host<Session> = Host::open(Files::path(&p), "sheet", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while host.view(|a| a.head.busy).unwrap_or(false) {
+        assert!(Instant::now() < limit, "never settled");
+        let _ = host.event(Event::Tick, Instant::now());
+        std::thread::yield_now();
+    }
+    let mut v = Viewer::new(Box::new(host), "wide.csv".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 100, 20);
+    while !s.contains("value 0") {
+        assert!(Instant::now() < limit, "no rows:\n{s}");
+        v.poll();
+        s = screen(&mut v, 100, 20);
+    }
+    // Each column as wide as its name: whole, not cut to a few characters.
+    assert!(s.contains("column_0") && s.contains("column_1") && !s.contains("column_99"), "{s}");
+    while !v.focused().is_some_and(|(_, p)| matches!(p.block, B::Table { .. })) {
+        v.key(key(KeyCode::Tab), None);
+    }
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains(&t!("preview.key.columns")), "the key line says what ← → do here:\n{s}");
+    for _ in 0..120 {
+        v.key(key(KeyCode::Right), None);
+    }
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains("column_99") && s.contains("value 99") && !s.contains("column_98"), "the last column, at the left:\n{s}");
+    v.key(key(KeyCode::Left), None);
+    let s = screen(&mut v, 100, 20);
+    assert!(s.contains("column_98") && s.contains("column_99"), "one back:\n{s}");
+    std::fs::remove_dir_all(&d).ok();
+}

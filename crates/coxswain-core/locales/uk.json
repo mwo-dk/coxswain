@@ -5777,6 +5777,7 @@
  "preview.key.next_block": "Наступний блок",
  "preview.key.previous_block": "Попередній блок",
  "preview.key.move": "Рух у блоці: рядки, клітинки, кроки, сторінки",
+ "preview.key.columns": "Прокрутка таблиці вбік",
  "preview.key.page": "На екран вгору або вниз",
  "preview.key.ends": "До першого або останнього",
  "preview.key.pick": "Вибрати, відкрити посилання рядка або натиснути кнопку",

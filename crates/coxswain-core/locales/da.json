@@ -5595,6 +5595,7 @@
  "preview.key.next_block": "Næste blok",
  "preview.key.previous_block": "Forrige blok",
  "preview.key.move": "Flyt i blokken: rækker, felter, trin, sider",
+ "preview.key.columns": "Rul en tabel sidelæns",
  "preview.key.page": "En skærm op eller ned",
  "preview.key.ends": "Til den første eller den sidste",
  "preview.key.pick": "Vælg, åbn linjens link, eller tryk på knappen",

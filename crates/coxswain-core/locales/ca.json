@@ -5686,6 +5686,7 @@
  "preview.key.next_block": "Bloc següent",
  "preview.key.previous_block": "Bloc anterior",
  "preview.key.move": "Moure’s pel bloc: files, caselles, passos, pàgines",
+ "preview.key.columns": "Desplaçar una taula de costat",
  "preview.key.page": "Una pantalla amunt o avall",
  "preview.key.ends": "Al primer o a l’últim",
  "preview.key.pick": "Triar, obrir l'enllaç de la línia, o prémer el botó",

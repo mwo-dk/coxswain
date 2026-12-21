@@ -5689,6 +5689,7 @@
  "preview.key.next_block": "Další blok",
  "preview.key.previous_block": "Předchozí blok",
  "preview.key.move": "Pohyb v bloku: řádky, pole, kroky, stránky",
+ "preview.key.columns": "Posunout tabulku do stran",
  "preview.key.page": "O obrazovku nahoru nebo dolů",
  "preview.key.ends": "Na první nebo poslední",
  "preview.key.pick": "Vybrat, otevřít odkaz na řádku, nebo stisknout tlačítko",

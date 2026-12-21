@@ -5686,6 +5686,7 @@
  "preview.key.next_block": "הבלוק הבא",
  "preview.key.previous_block": "הבלוק הקודם",
  "preview.key.move": "תנועה בבלוק: שורות, משבצות, צעדים, עמודים",
+ "preview.key.columns": "גלילת טבלה הצידה",
  "preview.key.page": "מסך אחד למעלה או למטה",
  "preview.key.ends": "לראשון או לאחרון",
  "preview.key.pick": "בחירה, פתיחת הקישור שבשורה, או לחיצה על הכפתור",
