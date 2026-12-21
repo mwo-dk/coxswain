@@ -72,7 +72,7 @@ impl Marks {
     pub const LAST: Marks = Marks(1 << 2);
     pub const ALERT: Marks = Marks(1 << 3);
     pub const HIT: Marks = Marks(1 << 4);
-    /// A thing a pick goes to. On a grid cell both apps draw it (a ring, a violet square): the
+    /// A thing a pick goes to. On a grid cell both apps draw it (a ring, a magenta square): the
     /// games set it only on shogi, draughts and xiangqi pieces the side to move can pick, and a
     /// plugin's grid cells never carry it (#1566).
     pub const PICKABLE: Marks = Marks(1 << 5);

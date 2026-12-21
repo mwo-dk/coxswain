@@ -9,9 +9,9 @@ its squares numbered, stepped through move by move: the pieces a capture takes g
 that reaches the far row becomes a king. You can also [play your own moves](#playing-a-move) on
 it. Both apps have it.
 
-![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, the empty dark squares numbered, the last move's squares tinted, the two men that can take next ringed in the theme's accent, beside it the players, event, English draughts (checkers), 8×8, White to move and the moves with a comment, the move 17x10 highlighted, and the buttons Games, Previous game, Next game, Flip, Play a move (m) and Save as new PGN](../screenshots/gui-draughts.png)
+![English draughts in the desktop app's window (Alt+K): an 8×8 board in the Nord theme's colours, white and black men as discs, the empty dark squares numbered, the last move's squares tinted, the two men that can take next ringed in the theme's accent, beside it the players, event, English draughts (checkers), 8×8, Black to move and the moves with a comment, the move 17x10 highlighted, and the buttons Games, Previous game, Next game, Flip, Play a move (m) and Save as new PGN](../screenshots/gui-draughts.png)
 
-![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs, square numbers on the empty dark squares, the squares of the men that can move tinted violet, the move 18x9 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, the buttons [f] Flip, [m] Play a move and [s] Save as new PGN under them, and the key line below](../screenshots/tui-draughts.png)
+![The terminal app's draughts view in Classic blue: an English draughts game on an 8×8 board of coloured squares, men drawn from block characters as discs, square numbers on the empty dark squares, the squares of the men that can move tinted magenta, the move 18x9 highlighted among the moves beside it, English draughts (checkers), 8×8 above them, the buttons [f] Flip, [m] Play a move and [s] Save as new PGN under them, and the key line below](../screenshots/tui-draughts.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)
@@ -120,7 +120,7 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | A capture has several paths | *Move* asks which: each path as its squares (`30x21x14`); **↑** **↓** and **Enter** | A click on the path |
 | Put a piece down again | – | A click on it again, or on a square it cannot reach; **Esc** on the question |
 
-At whichever step is shown, the side to move's pieces that have a legal move are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their squares are tinted violet, with a ▸ in the corner where it has room. When a capture is compulsory, only the pieces that can take are marked.
+At whichever step is shown, the side to move's pieces that have a legal move are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their squares are tinted magenta, with a ▸ in the corner where it has room. When a capture is compulsory, only the pieces that can take are marked.
 
 In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line as PDN.
 

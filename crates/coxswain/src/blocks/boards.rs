@@ -24,11 +24,9 @@ const LAST: (u8, u8, u8) = (0xf6, 0xe0, 0x5a);
 /// A selected square's, a hit's and a king in check's.
 const SELECTED: (u8, u8, u8) = (0x30, 0xc0, 0xc0);
 const HIT: (u8, u8, u8) = (0xff, 0x9f, 0x1c);
-/// What the side to move can pick (a piece to move, one in hand to drop): violet, apart from
-/// the tints, the last move and the selection, and strong enough on the light boards too.
-pub(super) const PICKABLE: (u8, u8, u8) = (0x80, 0x30, 0xe0);
-/// The ▸ a pickable square also gets (`pick_mark`): its shape, not its colour alone.
-const PICK_INK: Color = Color::Rgb(0x2a, 0x08, 0x50);
+/// What the side to move can pick (a piece to move, one in hand to drop): magenta, apart from
+/// the tints, the last move and the selection, and from the blue and wood boards' squares.
+pub(super) const PICKABLE: (u8, u8, u8) = (0xd0, 0x30, 0xb0);
 const ALERT: (u8, u8, u8) = (220, 30, 30);
 /// The lines of a board of points (xiangqi) and the red of its Red side and of shogi's marks.
 const INK: (u8, u8, u8) = (70, 50, 30);
@@ -613,7 +611,12 @@ pub(super) fn pick_mark(buf: &mut Buffer, r: Rect) {
     if let Some(c) = buf.cell_mut((r.x, r.y))
         && c.symbol() == " "
     {
-        c.set_symbol("▸").set_fg(PICK_INK);
+        // Black on a light square, white on a dark one.
+        let light = match c.bg {
+            Color::Rgb(r, g, b) => 299 * r as u32 + 587 * g as u32 + 114 * b as u32 > 128_000,
+            _ => true,
+        };
+        c.set_symbol("▸").set_fg(if light { Color::Rgb(0, 0, 0) } else { Color::Rgb(255, 255, 255) });
         c.modifier.insert(Modifier::BOLD);
     }
 }

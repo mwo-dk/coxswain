@@ -2092,11 +2092,11 @@ fn wrapping_breaks_at_words() {
     assert_eq!(rows("    abcdefgh", 5), ["    a", "bcdef", "gh"]);
 }
 
-/// #1566: a pickable piece's square is violet over its tint (a comment's colour still shows),
+/// #1566: a pickable piece's square is magenta over its tint (a comment's colour still shows),
 /// with a ▸ in its free corner, so the mark does not rest on colour alone.
 #[cfg(feature = "games")]
 #[test]
-fn a_pickable_square_is_violet_over_its_tint_with_a_shape() {
+fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     use coxswain_core::mosaic::Pieces;
     let mut cells = cells_with(64, &[(36, "draughts:wM"), (44, "draughts:wM")]);
     cells[36].1 = Marks::PICKABLE;
@@ -2107,5 +2107,5 @@ fn a_pickable_square_is_violet_over_its_tint_with_a_shape() {
     let row = |r: usize| b.content.chunks(b.area.width as usize).nth(r).unwrap().to_vec();
     let (plain, tinted) = (row(4), row(5));
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
-    assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the violet");
+    assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
 }

@@ -15,7 +15,7 @@ variations and comments ([DhtmlXQ games](#dhtmlxq-games)).
 
 ![A xiangqi game in the desktop app's window (Alt+K): the board on the Nord theme's colours with the river 楚河 漢界 and the palaces, red and black pieces as discs with their characters, the last move's points ringed in yellow, Black's pieces that can move ringed in the theme's accent, beside it the players Mei Lin – Tomas Berg, the event and the moves in Chinese with a comment and a variation, and the buttons Games, Previous game, Next game, Flip, Play a move (m), Save as new PGN and Tree](../screenshots/gui-xiangqi.png)
 
-![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on a pale square, the pieces as red and black characters, those of the side to move that can move on violet, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it, and the buttons [f] Flip, [m] Play a move, [s] Save as new PGN and [t] Tree under them](../screenshots/tui-xiangqi.png)
+![The terminal app's xiangqi view in Classic blue: the board drawn with box lines on a pale square, the pieces as red and black characters, those of the side to move that can move on magenta, the river line 楚 河 漢 界, files numbered 1 to 9 at the top and 九 to 一 at the bottom, the moves beside it, and the buttons [f] Flip, [m] Play a move, [s] Save as new PGN and [t] Tree under them](../screenshots/tui-xiangqi.png)
 
 ![The terminal app's xiangqi view in Classic blue on a taller window: the same game with each piece a light disc drawn from block characters, its character in red or black on it, the lines running between them, the river the gap where only the edge files cross, the palaces' centres ╳, and [m] Play a move among the buttons](../screenshots/tui-xiangqi-discs.png)
 
@@ -133,7 +133,7 @@ From any position you can play your own moves, as on a [chess board](chess-play.
 | Play a move | *Play a move* (**m**) asks *Move (ICCS: h2e2)*: files `a` to `i` from Red's left, ranks `0` to `9` from Red's side, `h2e2`; **Enter** plays it. *no move fits* when it is no legal move here | A click on a piece of the side to move: it is marked and the points it can reach are marked; a click on one plays it |
 | Put a piece down again | – | A click on it again, or on a point it cannot reach |
 
-At whichever step is shown, the side to move's pieces that have a legal move are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their points are tinted violet, with a ▸ in the corner where it has room.
+At whichever step is shown, the side to move's pieces that have a legal move are marked in both apps: ringed in the theme's accent colour in the desktop app; in the terminal app their points are tinted magenta, with a ▸ in the corner where it has room.
 
 In the terminal app the arrows step through the game, so a move is typed with **m**. *Clear* (**c**) drops your moves, and *Save as new PGN* (**s**) saves the line.
 
