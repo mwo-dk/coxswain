@@ -14,10 +14,6 @@ main {
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-main.page {
-  padding: 0;
-  line-height: normal;
-}
 .wait,
 .error {
   color: var(--hidden-fg, GrayText);

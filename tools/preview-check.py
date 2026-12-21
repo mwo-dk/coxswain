@@ -25,7 +25,7 @@ kind is given is only a guard against a hang, at least `HANG` seconds, since a m
 other work (a build, another run) can take many times as long and still be right.
 """
 
-import asyncio, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
+import asyncio, base64, json, os, random, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
 from pathlib import Path
 
 import websockets
@@ -49,6 +49,12 @@ DPI = r"""
 double gdk_screen_get_resolution(void *screen) { (void)screen; return 96.0; }
 __attribute__((constructor)) static void only_here(void) { unsetenv("LD_PRELOAD"); }
 """
+
+
+def png_bytes(w, h, rgb):
+    raw = b"".join(b"\0" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
 def png(path):
@@ -101,9 +107,26 @@ def files(d):
     # A Graphviz graph by the ending Word templates share: drawn as a graph (`viewers::detect`).
     (d / "ia.dot").write_text("digraph { Fuel -> Ignition }\n")
     (d / "j.html").write_text('<!doctype html><title>Rocket</title><h1>Rocket page</h1><img src="h.png">')
-    # A self-contained report of several MB (its style and script inside): it fills the pane (#1560).
+    # Self-contained pages (#1560): one file each, styles, pictures, data and a script inside (the
+    # script never runs). A report of several MB: a large inline style sheet whose last rule
+    # applies, a large picture as a data: URL, a search box and its data for the script, a long
+    # table to its end.
+    noise = bytes(random.Random(1560).getrandbits(8) for _ in range(600 * 3 * 400))
+    big_png = base64.b64encode(png_bytes(600, 400, noise)).decode()
+    filler = "".join(f".unused-{i} {{ color: #{i % 4096:03x}; margin: {i % 9}px }}\n" for i in range(12_000))
     rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(60_000))
-    (d / "ja.html").write_text(f"<!doctype html><title>Report</title><style>.ok {{ color: green }}</style><script>var data = '{'x' * 1_000_000}';</script><h1>Launch report</h1><table>{rows}</table>")
+    data = json.dumps([{"id": i, "name": f"launch_check_{i}"} for i in range(20_000)])
+    (d / "ja.html").write_text(f"<!doctype html><title>Report</title><style>{filler}td.ok {{ color: rgb(0, 128, 0) }}</style>"
+                               f"<script>const DATA = {data}; function search(q) {{ location.hash = q; }}</script>"
+                               f'<h1>Launch report</h1><input type=search placeholder="Search" oninput="search(this.value)">'
+                               f'<img alt="chart" src="data:image/png;base64,{big_png}"><table>{rows}</table><p id=end>End of report</p>')
+    # A body one screen high whose inner box scrolls, held by rules for body's own children.
+    (d / "jb.html").write_text("<!doctype html><title>Shell</title><style>html, body { height: 100%; margin: 0; overflow: hidden }"
+                               " body > .app { display: flex; height: 100% } .side { width: 8em } .main { flex: 1; overflow: auto }</style>"
+                               "<div class=app><nav class=side>Menu</nav><div class=main>" + "<p>Countdown line</p>" * 2_000 + "<p id=end>Lift-off</p></div></div>")
+    # A theme set on <html>: an attribute and a CSS variable.
+    (d / "jc.html").write_text('<!doctype html><html data-theme="dark" style="--accent: rgb(1, 2, 3)"><title>Theme</title>'
+                               "<style>[data-theme=dark] body { background: rgb(10, 20, 30) } h1 { color: var(--accent) }</style><h1>Night launch</h1></html>")
     # Provenance whose first output is a file here ("foo" has the digest it names).
     (d / "dist").mkdir()
     (d / "dist/rocket-1.4.0.tar.gz").write_text("foo")
@@ -231,8 +254,11 @@ def files(d):
         "mmd": ("i.mmd", ".docs[data-shown]", "", 20),
         "dot": ("ia.dot", ".docs[data-shown]", "", 20),
         "html": ("j.html", ".docs[data-shown]", "", 20),
-        # Shown when its frame takes at least 0.9 of the preview's body, not a strip at the top.
-        "html_big": ("ja.html", ".docs[data-shown]", "", 20, 0.9),
+        # Self-contained pages (#1560): the frame fills the preview's body (`fill`), and inside it
+        # (`inside`, run in the viewer until true) the page is whole, in its own <html> and <body>.
+        "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.9, "inside": "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]"}),
+        "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.9, "inside": "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()"}),
+        "html_theme": ("jc.html", ".docs[data-shown]", "", 20, {"inside": "[getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)', getComputedStyle(document.querySelector('h1')).color === 'rgb(1, 2, 3)']"}),
         "math": ("l.md", ".docs[data-shown]", "", 20),
         # With maths, which draw.io's viewer cannot load here: the diagram must still show.
         "drawio": ("m.drawio", ".drawio[data-shown]", "", 20),
@@ -383,7 +409,7 @@ def terminal(home, d, wanted):
 
 MEASURE = """(async () => {
   // `fill`: the share of the preview's body the element must take, beside being shown.
-  const [name, ready, text, limit, fill] = ARGS;
+  const [name, ready, text, limit, { fill } = {}] = ARGS;
   const tall = (e) => !fill || e.getBoundingClientRect().height >= fill * document.querySelector(".preview .body").getBoundingClientRect().height;
   const key = (k) => { document.activeElement?.blur?.(); window.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, bubbles: true })); };
   const title = () => document.querySelector(".preview header b")?.textContent;
@@ -405,9 +431,11 @@ MEASURE = """(async () => {
 })()"""
 
 
-async def evaluate(expr, timeout):
+async def evaluate(expr, timeout, inside=None):
+    """`expr`'s answer in the app's page; with `inside`, also the list of checks that expression
+    gives in the documents' viewer's frame, each of which must come true."""
     async with websockets.connect(f"ws://127.0.0.1:{INSPECTOR}/socket/1/1/WebPage", max_size=None) as ws:
-        target, n, errors = None, 0, []
+        target, n, errors, contexts = None, 0, [], []
 
         async def until(pred, t):
             nonlocal target
@@ -420,6 +448,8 @@ async def evaluate(expr, timeout):
                         target = target or info["targetId"]
                 if m.get("method") == "Target.dispatchMessageFromTarget":
                     inner = json.loads(m["params"]["message"])
+                    if inner.get("method") == "Runtime.executionContextCreated":
+                        contexts.append(inner["params"]["context"]["id"])
                     if inner.get("method") == "Console.messageAdded" and inner["params"]["message"].get("level") == "error":
                         errors.append(inner["params"]["message"].get("text"))
                     if pred(inner):
@@ -431,6 +461,29 @@ async def evaluate(expr, timeout):
             await ws.send(json.dumps({"id": n, "method": "Target.sendMessageToTarget", "params": {"targetId": target, "message": json.dumps({"id": n, "method": method, "params": params})}}))
             return await until(lambda i, m=n: i.get("id") == m, 120)
 
+        async def in_viewer(ms):
+            # The viewer's frame has no origin: the inspector reaches it by its own context.
+            await send("Runtime.enable", {})
+            try:
+                await until(lambda i: False, 1.5)
+            except asyncio.TimeoutError:
+                pass
+            got = "no documents' viewer found"
+            for c in reversed(contexts):
+                here = (await send("Runtime.evaluate", {"expression": "location.href", "contextId": c, "returnByValue": True})).get("result", {}).get("result", {})
+                if "/web/index.html#html" not in str(here.get("value")):
+                    continue
+                # Until every check holds: a picture decodes after the page is shown. The time is
+                # only a guard against a hang.
+                end = time.time() + 30
+                while time.time() < end:
+                    got = (await send("Runtime.evaluate", {"expression": inside, "contextId": c, "returnByValue": True}))["result"]["result"].get("value")
+                    if isinstance(got, list) and all(got):
+                        return ms, errors
+                    await asyncio.sleep(0.25)
+                break
+            return f"inside the page: {got}", errors
+
         try:
             await until(lambda i: False, 1.5)
         except asyncio.TimeoutError:
@@ -441,7 +494,9 @@ async def evaluate(expr, timeout):
         while time.time() < end:
             v = (await send("Runtime.evaluate", {"expression": "window.__check", "returnByValue": True}))["result"]["result"]
             if v.get("type") != "undefined":
-                return v.get("value"), errors
+                if inside is None or not isinstance(v.get("value"), (int, float)):
+                    return v.get("value"), errors
+                return await in_viewer(v["value"])
             await asyncio.sleep(0.25)
         return "no answer", errors
 
@@ -499,13 +554,14 @@ def main():
             time.sleep(1)
         time.sleep(3)
         for kind in wanted:
-            name, ready, text, limit, *fill = kinds[kind]
+            name, ready, text, limit, *more = kinds[kind]
+            inside = more[0].get("inside") if more else None
             limit = max(limit, HANG)
             for look in ("first", "again") if kind == "tex" else ("first",):
                 # The inspector's connection can drop on a busy machine: asked once more.
                 for _ in range(2):
                     try:
-                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit, *fill])), limit + 30))
+                        ms, errors = asyncio.run(evaluate(MEASURE.replace("ARGS", json.dumps([name, ready, text, limit, *more])), limit + 30, inside))
                         break
                     except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
                         ms, errors = f"the inspector did not answer ({type(e).__name__})", []

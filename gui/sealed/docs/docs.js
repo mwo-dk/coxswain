@@ -144,17 +144,24 @@ async function draw() {
   }
 }
 
-/** A page as it is, without its scripts: its own style sheets and pictures, from its folder. */
+/** A page as it is, without its scripts: its own `<html>` and `<body>` with their attributes,
+ *  so its rules for them, for `body > …` and a theme set on `<html>` apply as written (#1560);
+ *  its own style sheets and pictures, from its folder. */
 async function page(src) {
-  // A page is drawn as a page, not in the app's theme.
-  document.documentElement.removeAttribute("style");
-  document.documentElement.style.colorScheme = "light";
   const doc = new DOMParser().parseFromString(src, "text/html");
   // Its style sheets in their order, each under its `media`; an alternate or disabled one is
   // left out, as a browser leaves it.
   const sheets = [...doc.querySelectorAll('style, link[rel~="stylesheet" i][href]')].filter((el) => !el.hasAttribute("disabled") && !/\balternate\b/i.test(el.getAttribute("rel") ?? ""));
-  main.className = "page " + (doc.body?.className ?? "");
-  main.innerHTML = clean(doc.body?.innerHTML ?? "");
+  // A page is drawn as a page: not in the app's theme, nor with the viewer's own style sheet.
+  const root = document.documentElement;
+  root.removeAttribute("style");
+  for (const el of document.head.querySelectorAll('link[rel="stylesheet"]')) el.remove();
+  attributes(doc.documentElement, root);
+  if (!root.style.colorScheme) root.style.colorScheme = "light";
+  const body = document.createElement("body");
+  body.innerHTML = clean(doc.body?.innerHTML ?? "");
+  attributes(doc.body, body);
+  document.body.replaceWith(body);
   for (const el of sheets) {
     let css = null;
     if (el.localName === "style") css = await urls(el.textContent, "");
@@ -167,7 +174,22 @@ async function page(src) {
     const media = el.getAttribute("media")?.trim();
     if (css != null) addStyle(media && media !== "all" ? `@media ${media} {\n${css}\n}` : css);
   }
-  await pictures(main, "");
+  await pictures(body, "");
+}
+
+/** `from`'s attributes on `to`, those the sanitizer keeps on any element (no `on…`). */
+function attributes(from, to) {
+  if (!from) return;
+  const probe = document.createElement("div");
+  for (const a of from.attributes) {
+    try {
+      probe.setAttribute(a.name, a.value);
+    } catch {
+      // A name no element can carry.
+    }
+  }
+  const kept = new DOMParser().parseFromString(clean(probe.outerHTML), "text/html").body.firstElementChild;
+  for (const a of kept?.attributes ?? []) to.setAttribute(a.name, a.value);
 }
 
 function addStyle(css) {
