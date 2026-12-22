@@ -282,7 +282,7 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
             let kind = if kind == Kind::LlamaCpp {
                 match get(&quick, &format!("{base}/props"), key) {
                     None => Kind::LocalAi,
-                    Some(props) => named_in(&format!("{props}{v}")).unwrap_or(kind),
+                    Some(props) => named_in(&props, &v).unwrap_or(kind),
                 }
             } else {
                 kind
@@ -297,12 +297,20 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
     }
 }
 
-/// Strata or Basalt, when a llama.cpp-style server's `/props` or model list names it.
-fn named_in(text: &str) -> Option<Kind> {
-    let t = text.to_lowercase();
-    [("basalt", Kind::Basalt), ("strata", Kind::Strata)]
-        .into_iter()
-        .find_map(|(w, k)| t.contains(w).then_some(k))
+/// Strata or Basalt, when the server names itself in a field made for it: `/props`' `model_alias`
+/// or `server_name`, or the `owned_by` of a model in the list. Paths and templates in
+/// `/props` are not looked at: a llama.cpp serving `~/strata/x.gguf` is llama.cpp.
+fn named_in(props: &serde_json::Value, models: &serde_json::Value) -> Option<Kind> {
+    let mut fields = vec![props["model_alias"].as_str(), props["server_name"].as_str()];
+    for m in models["data"].as_array().into_iter().flatten() {
+        fields.push(m["owned_by"].as_str());
+    }
+    fields.into_iter().flatten().find_map(|f| {
+        let f = f.to_lowercase();
+        [("basalt", Kind::Basalt), ("strata", Kind::Strata)]
+            .into_iter()
+            .find_map(|(w, k)| f.contains(w).then_some(k))
+    })
 }
 
 /// Whether the server takes `body` at `path` for the model.
@@ -3294,9 +3302,6 @@ mod tests {
         );
     }
 
-    /// On a Mac's GPU the built-in models are a good choice: a server there only says a tip,
-    /// when it has a larger chat model or a stronger embedding model; one with smaller models,
-    /// or none, says nothing.
     #[test]
     fn a_mac_with_memory_and_no_server_is_told_of_mlx() {
         let mac = |ram| Machine { gpu: Some((Vendor::Apple, "Apple M3".into(), None)), shared: true, ram, ..Default::default() };
@@ -3311,11 +3316,18 @@ mod tests {
 
     #[test]
     fn strata_and_basalt_are_named_where_they_say_so() {
-        assert_eq!(named_in(r#"{"model_alias":"Basalt","n_ctx":4096}"#), Some(Kind::Basalt));
-        assert_eq!(named_in(r#"{"owned_by":"strata"}"#), Some(Kind::Strata));
-        assert_eq!(named_in(r#"{"build_info":"b4567"}"#), None);
+        let j = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
+        let none = j(r#"{"data":[{"id":"qwen3-8b"}]}"#);
+        assert_eq!(named_in(&j(r#"{"model_alias":"Basalt"}"#), &none), Some(Kind::Basalt));
+        assert_eq!(named_in(&j("{}"), &j(r#"{"data":[{"id":"m","owned_by":"strata"}]}"#)), Some(Kind::Strata));
+        // A llama.cpp whose model path or template says strata stays llama.cpp.
+        let props = j(r#"{"model_path":"/home/u/strata/x.gguf","chat_template":"basalt","build_info":"b4567"}"#);
+        assert_eq!(named_in(&props, &none), None);
     }
 
+    /// On a Mac's GPU the built-in models are a good choice: a server there only says a tip,
+    /// when it has a larger chat model or a stronger embedding model; one with smaller models,
+    /// or none, says nothing.
     #[test]
     fn on_metal_a_larger_server_model_is_a_tip() {
         let mac = Machine {
