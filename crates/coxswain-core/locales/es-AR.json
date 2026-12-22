@@ -275,6 +275,8 @@
  "action.toggle_hidden": "Archivos ocultos",
  "action.toggle_panels": "Mostrar/ocultar paneles",
  "action.toggle_preview": "Vista previa",
+ "action.focus_preview": "Teclas a la vista previa",
+ "preview.web_keys": "{key}: las teclas a esta página y de vuelta · Esc: vuelven a los paneles",
  "action.toggle_sidebar": "Barra lateral",
  "action.toggle_view": "Detalles/columnas/miniaturas",
  "action.transcribe": "Transcribir el habla",

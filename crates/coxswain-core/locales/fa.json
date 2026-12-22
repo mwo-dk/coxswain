@@ -274,6 +274,8 @@
  "action.toggle_hidden": "فایل‌های پنهان",
  "action.toggle_panels": "روشن/خاموش‌کردن پنل‌ها",
  "action.toggle_preview": "پیش‌نمایش",
+ "action.focus_preview": "کلیدها به پیش‌نمایش",
+ "preview.web_keys": "{key}: کلیدها به این صفحه و برگشت · Esc: برگشت به پنل‌ها",
  "action.toggle_sidebar": "نوار کناری",
  "action.toggle_view": "جزئیات/ستون‌ها/تصویرک‌ها",
  "action.transcribe": "رونویسی گفتار",

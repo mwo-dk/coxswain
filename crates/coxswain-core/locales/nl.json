@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Verborgen bestanden",
  "action.toggle_panels": "Panelen aan/uit",
  "action.toggle_preview": "Voorvertoning",
+ "action.focus_preview": "Toetsen naar het voorbeeld",
+ "preview.web_keys": "{key}: de toetsen naar deze pagina en terug · Esc: terug naar de panelen",
  "action.toggle_sidebar": "Navigatiekolom",
  "action.toggle_view": "Details/kolommen/miniaturen",
  "action.transcribe": "Spraak uitschrijven",

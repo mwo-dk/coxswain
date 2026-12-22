@@ -275,6 +275,8 @@
  "action.toggle_hidden": "Fitxers ocults",
  "action.toggle_panels": "Mostra/amaga els plafons",
  "action.toggle_preview": "Previsualització",
+ "action.focus_preview": "Tecles a la previsualització",
+ "preview.web_keys": "{key}: les tecles a aquesta pàgina i de tornada · Esc: tornen als plafons",
  "action.toggle_sidebar": "Barra lateral",
  "action.toggle_view": "Detalls/columnes/miniatures",
  "action.transcribe": "Transcriu la parla",

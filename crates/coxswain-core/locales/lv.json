@@ -275,6 +275,8 @@
  "action.toggle_hidden": "Slēptie faili",
  "action.toggle_panels": "Paneļi ieslēgti/izslēgti",
  "action.toggle_preview": "Priekšskatījums",
+ "action.focus_preview": "Taustiņi priekšskatījumam",
+ "preview.web_keys": "{key}: taustiņi šai lapai un atpakaļ · Esc: atpakaļ paneļiem",
  "action.toggle_sidebar": "Sānjosla",
  "action.toggle_view": "Detaļas/kolonnas/sīktēli",
  "action.transcribe": "Pierakstīt runu",

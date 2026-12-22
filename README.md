@@ -74,8 +74,8 @@ and **Ctrl+Z** brings it all back (not on a Mac or in the Flatpak, where the bin
 
 ### Look into a file
 
-**Space** shows the preview pane in the desktop app; **F3** opens the preview full screen in the
-terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
+**Space** shows the preview pane in the desktop app, and **Shift+F3** gives it the keys (**Esc**
+hands them back); **F3** opens the preview full screen in the terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
 by a column and **/** filters. An archive or a container image is a tree of its entries, a document
 its text and pages. **Tab** moves between the parts of a preview, the arrows and **Enter** work in them, and
 **Shift+F10** lists its buttons. When a preview proposes a change, Compare shows it and nothing is

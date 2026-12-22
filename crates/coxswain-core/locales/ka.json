@@ -274,6 +274,8 @@
  "action.toggle_hidden": "დამალული ფაილები",
  "action.toggle_panels": "პანელები ჩართ./გამორთ.",
  "action.toggle_preview": "გადახედვა",
+ "action.focus_preview": "ღილაკები გადახედვაზე",
+ "preview.web_keys": "{key}: ღილაკები ამ გვერდზე და უკან · Esc: უკან პანელებზე",
  "action.toggle_sidebar": "გვერდითი პანელი",
  "action.toggle_view": "დეტალები/სვეტები/მინიატიურები",
  "action.transcribe": "მეტყველების ჩაწერა",
