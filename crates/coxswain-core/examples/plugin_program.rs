@@ -238,6 +238,24 @@ fn changes(dir: &std::path::Path) -> String {
         r => said(r),
     };
     out += &format!(";fork:{fork}");
+    // And vfork, which FreeBSD counts as a process too.
+    #[cfg(target_os = "freebsd")]
+    {
+        // SAFETY: the child only calls _exit, as vfork asks.
+        let pid = unsafe { libc::vfork() };
+        let v = match pid {
+            0 => unsafe { libc::_exit(0) },
+            p if p > 0 => {
+                unsafe { libc::waitpid(p, std::ptr::null_mut(), 0) };
+                "yes".to_string()
+            }
+            _ => match std::io::Error::last_os_error().raw_os_error() {
+                Some(libc::EAGAIN) => "no".into(),
+                e => format!("error {}", e.unwrap_or(0)),
+            },
+        };
+        out += &format!(";vfork:{v}");
+    }
     // A file system's own flags, asked of a file it may read (its own program).
     #[cfg(target_os = "linux")]
     {

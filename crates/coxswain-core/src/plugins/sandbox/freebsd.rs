@@ -13,6 +13,11 @@ const RTLD: &str = "/libexec/ld-elf.so.1";
 const LIBS: &[&str] = &["/lib", "/usr/lib", "/usr/local/lib"];
 
 pub(super) fn ready() -> Result<(), String> {
+    // Root may start processes past any limit, and capability mode allows fork.
+    // SAFETY: a plain call.
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("Coxswain runs as root, whose programs FreeBSD's sandbox cannot keep from starting processes".into());
+    }
     let mut on: libc::c_int = 0;
     let mut len = std::mem::size_of::<libc::c_int>();
     // SAFETY: a known name, and a buffer of the size given.
@@ -92,8 +97,13 @@ impl Prepared {
                     return io::Error::last_os_error();
                 }
             }
-            // Capability mode allows fork: no process of its own (its user has some already),
-            // so none can outlive the one Coxswain stops.
+            // Capability mode allows fork: no process of its own (its user has some already,
+            // and root is refused in `ready`), so none can outlive the one Coxswain stops; and
+            // should one be made, the program is its reaper, so Coxswain stops it too
+            // (`kill_under`).
+            if libc::procctl(libc::P_PID, 0, libc::PROC_REAP_ACQUIRE, std::ptr::null_mut()) != 0 {
+                return io::Error::last_os_error();
+            }
             let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
             if libc::setrlimit(libc::RLIMIT_NPROC, &none) != 0 {
                 return io::Error::last_os_error();
@@ -112,4 +122,23 @@ impl Prepared {
         }
         io::Error::last_os_error()
     }
+}
+
+/// `procctl`'s `PROC_REAP_KILL` argument (`sys/procctl.h`).
+#[repr(C)]
+struct ReaperKill {
+    sig: libc::c_int,
+    flags: libc::c_uint,
+    subtree: libc::pid_t,
+    killed: libc::c_uint,
+    first_failed: libc::pid_t,
+    pad: [libc::c_uint; 15],
+}
+
+/// Every process under `pid`, a sandboxed program that is their reaper, killed. Nothing when it
+/// is not one (a trusted program).
+pub(crate) fn kill_under(pid: u32) {
+    let mut k = ReaperKill { sig: libc::SIGKILL, flags: 0, subtree: 0, killed: 0, first_failed: 0, pad: [0; 15] };
+    // SAFETY: an argument of the kernel's layout, ours for the call.
+    unsafe { libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_KILL, (&raw mut k).cast()) };
 }

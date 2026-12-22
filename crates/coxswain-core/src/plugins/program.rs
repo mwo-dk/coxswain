@@ -159,7 +159,7 @@ impl Program {
         let (stdin, stdout) = match threads {
             Ok(t) => t,
             Err(e) => {
-                let _ = child.kill();
+                let _ = stop(&mut child);
                 let _ = child.wait();
                 return Err(Error::Load(e.to_string()));
             }
@@ -174,7 +174,7 @@ impl Program {
             Ok(d) => d,
             Err(e) => {
                 let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = c.kill();
+                let _ = stop(&mut c);
                 let _ = c.wait();
                 return Err(Error::Load(e.to_string()));
             }
@@ -281,7 +281,7 @@ impl Program {
         match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
-                let _ = child.kill();
+                let _ = stop(&mut child);
                 let _ = child.wait();
                 Err(std::io::Error::other("no pipes"))
             }
@@ -314,6 +314,15 @@ fn spawn(c: Command) -> std::io::Result<Child> {
     }
     #[allow(unreachable_code)]
     { c }.spawn()
+}
+
+/// The program stopped, by its own PID; on FreeBSD with every process under it first (a
+/// sandboxed program is the reaper of its own, `sandbox::Prepared::exec`), though it may make
+/// none there.
+fn stop(c: &mut Child) -> std::io::Result<()> {
+    #[cfg(target_os = "freebsd")]
+    super::sandbox::kill_under(c.id());
+    c.kill()
 }
 
 #[cfg(any(target_os = "android", target_os = "freebsd"))]
@@ -374,14 +383,14 @@ impl Watch {
             #[cfg(target_os = "macos")]
             if super::cache::resident(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
-                let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
             }
             let now = Instant::now();
             let wait = match w.until {
                 Some(t) if t <= now => {
                     w.late = true;
                     w.until = None;
-                    let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                    let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
                     continue;
                 }
                 Some(t) => Some(t - now),
@@ -438,7 +447,7 @@ impl Drop for Process {
         }
         // By its own PID, then reaped; never a group.
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = c.kill();
+        let _ = stop(&mut c);
         let _ = c.wait();
     }
 }
@@ -488,7 +497,7 @@ impl Process {
         let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
         if time.is_zero() {
             self.dead = true;
-            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()));
             return Err(Error::TimedOut);
         }
         let began = Instant::now();
@@ -513,7 +522,7 @@ impl Process {
                 // How it ended is asked first: a program that is just exiting is not taken for
                 // one this kill stopped.
                 let ended = if large || late { None } else { self.ended() };
-                let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()));
                 Err(if large {
                     Error::OutOfMemory
                 } else if late {
@@ -1024,6 +1033,9 @@ mod tests {
         }
         if cfg!(unix) {
             want.push("fork");
+        }
+        if cfg!(target_os = "freebsd") {
+            want.push("vfork");
         }
         if cfg!(target_os = "linux") {
             want.push("fsflags");

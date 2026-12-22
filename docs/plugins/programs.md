@@ -52,8 +52,10 @@ On each of them the program:
   its own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
   bind one.
 - **cannot start another program.** It may make threads, but no process (FreeBSD, Linux, macOS,
-  Windows; on FreeBSD its limit of processes is 0), and no program can be run from it (FreeBSD,
-  Linux, macOS). On Linux Landlock lets it run only its own
+  Windows; on FreeBSD its limit of processes is 0, and it is the reaper of any it might make, so
+  Coxswain stops them with it), and no program can be run from it (FreeBSD, Linux, macOS).
+  On FreeBSD, where root may start processes past any limit, a Coxswain running as root does
+  not sandbox programs: they run only once trusted. On Linux Landlock lets it run only its own
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
