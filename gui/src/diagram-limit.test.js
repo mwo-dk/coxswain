@@ -1,62 +1,99 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DIAGRAM_MEASURES, PAGE_MEASURES, SOURCE_LETTERS, WORD_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
+import { DIAGRAM_MEASURES, PAGE_MEASURES, SOURCE_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
 
-// A text and a shape as Mermaid measures them; counted once, for the life of the module.
-const proto = { getComputedTextLength: () => 7 };
+// A text, a shape and a segmenter as Mermaid uses them; counted once, for the life of the module.
+const text = { getComputedTextLength: () => 7 };
 const shape = { getBBox: () => ({ width: 7 }) };
-limitMeasures(proto, shape);
+const segmenter = { segment: (s) => [...s] };
+limitMeasures(text, shape, segmenter);
 const measure = (n) => {
-  for (let i = 0; i < n; i++) proto.getComputedTextLength();
+  for (let i = 0; i < n; i++) text.getComputedTextLength();
   return "svg";
 };
+const turn = () => new Promise((done) => setTimeout(done, 0));
 
-test("a diagram with a word too long is refused before it is drawn", async () => {
+test("a diagram without spaces in its syntax, or with a long address, is drawn", async () => {
   newDiagrams();
-  let drawn = false;
-  await assert.rejects(measured(`flowchart LR\n  A[" ${"a".repeat(WORD_LETTERS + 1)} "]`, () => (drawn = true), "Too large"), /^Error: Too large$/);
-  assert.equal(drawn, false);
-  assert.equal(await measured(`flowchart LR\n  A[" ${"a".repeat(WORD_LETTERS)} "]`, () => "svg", "Too large"), "svg");
-  // Mermaid's Markdown labels split on a space alone: a no-break space, a figure space or a tab
-  // leaves one word.
-  for (const space of ["\u00a0", "\u2007", "\t", "\u3000"]) {
-    const word = Array(WORD_LETTERS / 2 + 1).fill("a").join(space);
-    await assert.rejects(measured(`flowchart LR\n  A["\`${word}\`"]`, () => "svg", "Too large"), /Too large/, JSON.stringify(space));
-  }
+  const chain = "flowchart LR\n  " + Array.from({ length: 1200 }, (_, i) => `A${i}-->A${i + 1}`).join(";");
+  assert.equal(await measured(chain, () => measure(1201), "Too large"), "svg");
+  const click = `flowchart LR\n  A --> B\n  click A "https://example.org/?q=${"x".repeat(5000)}"\n  note "data:image/png;base64,${"QUJD".repeat(2000)}"`;
+  assert.equal(await measured(click, () => measure(3), "Too large"), "svg");
 });
 
 test("a diagram longer than Mermaid allows is refused before it is drawn", async () => {
   const words = (n) => "flowchart LR\n" + "a ".repeat(n);
   assert.equal(await measured(words(SOURCE_LETTERS / 2 - 7), () => "svg", "Too large"), "svg");
-  await assert.rejects(measured(words(SOURCE_LETTERS / 2), () => "svg", "Too large"), /Too large/);
+  let drawn = false;
+  await assert.rejects(measured(words(SOURCE_LETTERS / 2), () => (drawn = true), "Too large"), /^Error: Too large$/);
+  assert.equal(drawn, false);
 });
 
-test("the shapes Mermaid measures count with its texts", async () => {
-  newDiagrams();
-  const both = () => {
-    for (let i = 0; i < DIAGRAM_MEASURES / 2; i++) proto.getComputedTextLength(), shape.getBBox();
-    return shape.getBBox().width;
-  };
-  await assert.rejects(measured("x", both, "Too large"), /Too large/);
-  newDiagrams();
-  assert.equal(await measured("x", () => (measure(DIAGRAM_MEASURES - 1), shape.getBBox().width), "Too large"), 7);
-});
-
-test("a diagram that measures too many texts stops at the bound", async () => {
+test("a diagram that measures too much stops at the bound, texts and shapes together", async () => {
   newDiagrams();
   assert.equal(await measured("x", () => measure(DIAGRAM_MEASURES), "Too large"), "svg");
   let measures = 0;
-  const count = () => {
+  const forever = () => {
     for (;;) {
       measures++;
-      proto.getComputedTextLength();
+      if (measures % 2) text.getComputedTextLength();
+      else shape.getBBox();
     }
   };
-  await assert.rejects(measured("x", count, "Too large"), /^Error: Too large$/);
+  await assert.rejects(measured("x", forever, "Too large"), /^Error: Too large$/);
   assert.equal(measures, DIAGRAM_MEASURES + 1);
   // Outside a drawing nothing is counted, and another error stays as it was.
   assert.equal(measure(3 * PAGE_MEASURES), "svg");
   await assert.rejects(measured("x", () => Promise.reject(new Error("Parse error")), "Too large"), /Parse error/);
+});
+
+test("a long word split into letters stops at the bound", async () => {
+  newDiagrams();
+  // As Mermaid splits a word too wide for its line: what is left of it, a line at a time.
+  const split = (word, line) => {
+    for (let left = word.length; left > 0; left -= line) segmenter.segment(word.slice(word.length - left));
+    return "svg";
+  };
+  assert.equal(await measured("x", () => split("a".repeat(300), 25), "Too large"), "svg");
+  await assert.rejects(measured("x", () => split("a".repeat(49_000), 25), "Too large"), /Too large/);
+});
+
+test("a bound Mermaid catches still shows as too large", async () => {
+  newDiagrams();
+  const drawsOn = () => {
+    try {
+      measure(DIAGRAM_MEASURES + 1);
+    } catch {
+      // A broken layout, drawn anyway.
+    }
+    return "svg";
+  };
+  await assert.rejects(measured("x", drawsOn, "Too large"), /^Error: Too large$/);
+  assert.equal(await measured("x", () => measure(1), "Too large"), "svg");
+});
+
+test("diagrams drawn at once are counted each on its own", async () => {
+  newDiagrams();
+  const order = [];
+  // The first measures nearly all it may, a little at a time; the second, asked for meanwhile,
+  // waits and then gets its own count.
+  const slow = async () => {
+    for (let i = 0; i < 4; i++) {
+      measure(Math.floor((DIAGRAM_MEASURES - 1) / 4));
+      await turn();
+    }
+    order.push("slow");
+    return "slow";
+  };
+  const quick = async () => {
+    order.push("quick");
+    return measure(DIAGRAM_MEASURES - 1);
+  };
+  const [a, b] = await Promise.all([measured("x", slow, "Too large"), measured("y", quick, "Too large")]);
+  assert.deepEqual([a, b, order], ["slow", "svg", ["slow", "quick"]]);
+  // One that fails does not hold up the next.
+  const [c, d] = await Promise.allSettled([measured("x", () => measure(DIAGRAM_MEASURES + 1), "Too large"), measured("y", () => measure(1), "Too large")]);
+  assert.deepEqual([c.status, d.value], ["rejected", "svg"]);
 });
 
 test("the diagrams of one page share a bound", async () => {
@@ -69,10 +106,11 @@ test("the diagrams of one page share a bound", async () => {
   assert.equal(await measured("x", () => measure(each), "Too large"), "svg");
 });
 
-test("Mermaid still fits its labels by measuring them with getComputedTextLength", async () => {
+test("Mermaid still measures its labels as counted here", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const dir = new URL("./chunks/mermaid.core/", import.meta.resolve("mermaid"));
   const code = readdirSync(dir).filter((f) => f.endsWith(".mjs")).map((f) => readFileSync(new URL(f, dir), "utf8")).join("\n");
   assert.match(code, /function computeWidthOfText\([^]*?getComputedTextLength\(\)[^]*?\n}/);
-  assert.match(code, /function splitWordToFitWidthRecursion\(checkFit,/);
+  assert.match(code, /function splitTextToChars\(text\) {\s*if \(Intl\.Segmenter\) {\s*return \[\.\.\.new Intl\.Segmenter\(\)\.segment\(text\)\]/);
+  assert.match(code, /function splitWordToFitWidth\(checkFit, word\) {\s*const characters = splitTextToChars\(word\.content\);/);
 });

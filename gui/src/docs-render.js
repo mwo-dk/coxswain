@@ -107,7 +107,7 @@ export function formulas() {
 let mermaidReady;
 let mermaidSeq = 0;
 async function mermaid() {
-  mermaidReady ??= __MODULE_DIAGRAMS__ ? Promise.all([import("mermaid"), boundKatex()]).then(([{ default: m }]) => (limitMeasures(SVGTextContentElement.prototype, SVGGraphicsElement.prototype), m)) : notBuilt();
+  mermaidReady ??= __MODULE_DIAGRAMS__ ? Promise.all([import("mermaid"), boundKatex()]).then(([{ default: m }]) => (limitMeasures(SVGTextContentElement.prototype, SVGGraphicsElement.prototype, Intl.Segmenter?.prototype), m)) : notBuilt();
   const m = await mermaidReady;
   // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
   // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
