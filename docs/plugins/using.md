@@ -151,7 +151,8 @@ Each installed plugin is shown with what its manifest (`plugin.toml`) says:
 | Name and version | As the plugin names itself. |
 | Id | Its folder's name under the plugins folder. |
 | Publisher | What the plugin says. **Not checked**: anyone can write any name there. |
-| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* would run with your rights and is marked in red with that warning (not installable yet). |
+| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* runs with your rights and is marked in red: *not trusted: does not run* until you trust it, then *trusted: runs without a sandbox*. |
+| Trust it | For a separate program only: the tick box **Trust it: run it without a sandbox** in the desktop app (ticking it asks first, with **Trust it** and **Cancel**), the row of that name in the terminal app (**Space** or **Enter**; trusting asks first, **Enter** confirms, **Esc** does not). Taking the trust back does not ask. Installing it again drops the trust ([Separate programs](programs.md#trusting-a-program)). |
 | Views | What it shows: *Blocks Coxswain draws, in both apps*; *Its own web page in the desktop app, blocks in the terminal app*; or *Desktop app only* (a web page only, which the terminal app cannot show). |
 | Changes to files | *Never proposes any*, or *May propose changes to files*: it may propose a change, which you see in Compare and save or discard ([Proposed changes](../previews/proposed-edits.md)). |
 | Systems | The systems it is made for; a plugin for another system is listed with why it does not run here. |
@@ -231,6 +232,8 @@ types = { foo = "foo-reader/foo", pdf = "coxswain" }
 off = ["foo-reader/bar"]
 # Parts that also take files that are text.
 text = ["foo-reader/log"]
+# Separate programs trusted to run without a sandbox, by id.
+trusted = ["my-tool"]
 ```
 
 | Key | What it does |
@@ -238,6 +241,7 @@ text = ["foo-reader/log"]
 | `types` | Per extension (lower case, no dot): `"id/read"` for a plugin's part, `"coxswain"` for Coxswain's own viewer. A type not named follows *Not chosen* above. |
 | `off` | Parts of plugins turned off, as `"id/read"`. |
 | `text` | Parts of plugins that also take files that are text, as `"id/read"`: a text format told by its first bytes. |
+| `trusted` | Separate programs trusted to run without a sandbox, by id. Installing or removing one takes it off ([Separate programs](programs.md#trusting-a-program)). |
 
 ## Questions
 

@@ -5378,7 +5378,6 @@
  "plugin.not_plain": "{path} is een koppeling of geen gewoon bestand: de bestanden van een plug-in moeten gewone bestanden zijn",
  "plugin.too_large": "{path} is groter dan {size}",
  "plugin.not_package": "{path} is geen plug-in: geef de map op die zijn plugin.toml en zijn startbestand bevat, of een .zip met beide",
- "plugin.program_later": "Deze plug-in is een apart programma: tot nu toe kunnen alleen WebAssembly-plug-ins worden geïnstalleerd",
  "plugin.not_here": "Deze plug-in is gemaakt voor {systems}, niet voor {system}",
  "plugin.every_system": "alle systemen",
  "plugin.none": "geen",
@@ -5500,7 +5499,7 @@
  "feature.plugins.q2": "Vinden Zoeken en Vragen wat een plug-in toont?",
  "feature.plugins.a2": "Ja: de tekst die een plug-in voor Zoeken en Vragen geeft, los van het voorbeeld opgevraagd, is wat zij van dat bestand lezen. Een plug-in installeren leest alleen de bestanden van zijn typen die geen tekst hadden; hem voor een type kiezen leest dat type opnieuw.",
  "feature.plugins.q3": "Kan een plug-in mijn andere bestanden lezen?",
- "feature.plugins.a3": "Een verzegelde plug-in leest alleen het bestand dat het krijgt en de begeleidende bestanden die zijn manifest noemt, die Coxswain ervoor opent. Het ziet nooit een pad, een map of het netwerk.",
+ "feature.plugins.a3": "Een verzegelde plug-in leest alleen het bestand dat het krijgt en de begeleidende bestanden die zijn manifest noemt, die Coxswain ervoor opent. Het ziet nooit een pad, een map of het netwerk. Een apart programma is niet afgeschermd: het draait pas als je het vertrouwt in Instellingen → Plug-ins, en dan met jouw rechten.",
  "feature.plugins.try1": "Druk op {settings} en kies Plug-ins in de lijst links. Dit onderdeel bestaat alleen in een build gemaakt met --features plugins, en geen release heeft het nog.",
  "feature.plugins.try2": "Selecteer eerst de map of de .zip van een plug-in in een paneel en open Plug-ins: Installeren uit bestand bevat die al. Druk op Toon wat het is: naam, uitgever (gemarkeerd als niet gecontroleerd), wat het leest en de bijbehorende bestanden verschijnen, en er is nog niets geïnstalleerd.",
  "feature.plugins.try3": "Druk op Installeren. De plug-in verschijnt onder Geïnstalleerde plug-ins. Haal het vinkje weg bij een van zijn leesacties en zijn bestanden worden getoond alsof de plug-in er niet is.",
@@ -5749,5 +5748,17 @@
  "bom.more": {
   "one": "nog {n}",
   "other": "nog {n}"
- }
+ },
+ "plugin.program_trust": "Het draait pas als je het vertrouwt in Instellingen → Plug-ins; dan draait het met jouw rechten, zonder sandbox.",
+ "plugins.trust": "Vertrouwen: zonder sandbox draaien",
+ "plugins.trust_confirm": "{name} vertrouwen? Het draait dan met jouw rechten: het kan je bestanden lezen en wijzigen, het netwerk gebruiken en andere programma's starten. Vertrouw het alleen als je de maker vertrouwt.",
+ "plugins.trust_go": "Vertrouwen",
+ "plugins.untrusted": "{name} is een apart programma: het draait pas als je het vertrouwt in Instellingen → Plug-ins",
+ "plugins.trusted_short": "vertrouwd: draait zonder sandbox",
+ "plugins.untrusted_short": "niet vertrouwd: draait niet",
+ "plugins.tui_trust": "Spatie of Enter: vertrouwen of het vertrouwen intrekken (vertrouwen vraagt eerst).",
+ "plugins.tui_trust_confirm": "Enter: vertrouwen · Esc: niet vertrouwen",
+ "plugin.test_program": "een apart programma: deze test draait het met jouw rechten, zonder sandbox",
+ "plugin.program_zip": "een apart programma draait vanuit een map: test de uitgepakte map, of installeer het eerst",
+ "plugin.program_exe": "op Windows moet het startbestand van een programma een .exe zijn: {entry} is dat niet"
 }

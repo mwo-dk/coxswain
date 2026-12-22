@@ -5378,7 +5378,6 @@
  "plugin.not_plain": "{path} ist ein Link oder keine normale Datei: Die Dateien eines Plugins müssen normale Dateien sein",
  "plugin.too_large": "{path} ist größer als {size}",
  "plugin.not_package": "{path} ist kein Plugin: Gib den Ordner an, der seine plugin.toml und seine Einstiegsdatei enthält, oder eine .zip mit beidem",
- "plugin.program_later": "Dieses Plugin ist ein eigenes Programm: Bisher lassen sich nur WebAssembly-Plugins installieren",
  "plugin.not_here": "Dieses Plugin ist für {systems} gemacht, nicht für {system}",
  "plugin.every_system": "alle Systeme",
  "plugin.none": "keine",
@@ -5500,7 +5499,7 @@
  "feature.plugins.q2": "Finden Suchen und Fragen, was ein Plugin zeigt?",
  "feature.plugins.a2": "Ja: Der Text, den ein Plugin für Suchen und Fragen liefert, getrennt von seiner Vorschau abgefragt, ist das, was sie von der Datei lesen. Ein Plugin zu installieren liest nur die Dateien seiner Typen, die keinen Text hatten; es für einen Typ zu wählen, liest diesen Typ neu.",
  "feature.plugins.q3": "Kann ein Plugin meine anderen Dateien lesen?",
- "feature.plugins.a3": "Ein versiegeltes Plugin liest nur die Datei, die es bekommt, und die Begleitdateien, die sein Manifest nennt; Coxswain öffnet sie dafür. Es sieht nie einen Pfad, einen Ordner oder das Netzwerk.",
+ "feature.plugins.a3": "Ein versiegeltes Plugin liest nur die Datei, die es bekommt, und die Begleitdateien, die sein Manifest nennt; Coxswain öffnet sie dafür. Es sieht nie einen Pfad, einen Ordner oder das Netzwerk. Ein eigenes Programm ist nicht abgeschottet: Es läuft erst, wenn Sie ihm unter Einstellungen → Plugins vertrauen, und dann mit Ihren Rechten.",
  "feature.plugins.try1": "Drücken Sie {settings} und wählen Sie links in der Liste Plugins. Der Bereich existiert nur in einem mit --features plugins gebauten Programm, und noch keine Veröffentlichung enthält ihn.",
  "feature.plugins.try2": "Wählen Sie zuerst den Ordner oder die .zip eines Plugins in einem Bereich aus und öffnen Sie dann Plugins: Aus Datei installieren enthält ihn schon. Drücken Sie Zeigen, was es ist: Name, Herausgeber (als nicht geprüft markiert), was es liest und seine Begleitdateien erscheinen, installiert ist noch nichts.",
  "feature.plugins.try3": "Drücken Sie Installieren. Das Plugin erscheint unter Installierte Plugins. Nehmen Sie bei einer seiner Lesarten das Häkchen weg, und seine Dateien werden gezeigt, als gäbe es das Plugin nicht.",
@@ -5749,5 +5748,17 @@
  "bom.more": {
   "one": "{n} weiteres",
   "other": "{n} weitere"
- }
+ },
+ "plugin.program_trust": "Es läuft erst, wenn Sie ihm unter Einstellungen → Plugins vertrauen; dann läuft es mit Ihren Rechten, ohne Sandbox.",
+ "plugins.trust": "Vertrauen: ohne Sandbox ausführen",
+ "plugins.trust_confirm": "{name} vertrauen? Es läuft dann mit Ihren Rechten: Es kann Ihre Dateien lesen und ändern, das Netzwerk nutzen und andere Programme starten. Vertrauen Sie ihm nur, wenn Sie dem Hersteller vertrauen.",
+ "plugins.trust_go": "Vertrauen",
+ "plugins.untrusted": "{name} ist ein eigenes Programm: Es läuft erst, wenn Sie ihm unter Einstellungen → Plugins vertrauen",
+ "plugins.trusted_short": "vertraut: läuft ohne Sandbox",
+ "plugins.untrusted_short": "nicht vertraut: läuft nicht",
+ "plugins.tui_trust": "Leertaste oder Enter: vertrauen oder das Vertrauen zurücknehmen (Vertrauen fragt zuerst).",
+ "plugins.tui_trust_confirm": "Enter: vertrauen · Esc: nicht vertrauen",
+ "plugin.test_program": "ein eigenes Programm: Dieser Test führt es mit Ihren Rechten aus, ohne Sandbox",
+ "plugin.program_zip": "ein eigenes Programm läuft aus einem Ordner: Testen Sie den entpackten Ordner oder installieren Sie es zuerst",
+ "plugin.program_exe": "unter Windows muss der Einstieg eines Programms eine .exe sein: {entry} ist keine"
 }

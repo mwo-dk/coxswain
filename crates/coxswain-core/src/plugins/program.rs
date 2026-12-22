@@ -1,0 +1,617 @@
+//! A separate program as a plugin (#1203, #863 decision 2): the same contract as a WebAssembly
+//! plugin's (`wit/preview.wit`), carried as JSON lines over the program's stdin and stdout. One
+//! process is one session; `session::Live` drives it as it drives a sealed instance, and checks
+//! every answer the same way.
+//!
+//! The wire (`docs/plugins/programs.md`): Coxswain writes one line per call, `{"call":"open",…}`;
+//! the program answers with one line, `{"ok":…}` or `{"error":"…"}`. Before it answers it may ask
+//! for a file: `{"size":0}` is answered `{"size":1234}` (or `null`), `{"read":[file,offset,length]}`
+//! with `{"read":n}` and the n raw bytes after that line. The values are the `.wit`'s types in the
+//! serde form of the Rust types `bindgen!` makes of them (`wasm::bindings`), so the two kinds
+//! cannot drift apart.
+//!
+//! The process gets an empty environment, its own installed folder as its working folder, the
+//! three pipes and no other handle. Each call has its deadline (a watchdog stops the process past
+//! it), the session a store of call time that only the user's input fills, the process
+//! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
+//! session ends or a cap is passed; never a group.
+
+use super::{Error, Limits, Usage};
+use crate::preview::Files;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// A program's memory: private memory on Linux and OpenBSD (`RLIMIT_DATA`, so a runtime's
+/// reservations do not count), its address space on the other BSDs and illumos (`RLIMIT_AS`), a
+/// job's limit on Windows, and its footprint, watched, on macOS, which enforces neither.
+pub const MEMORY: u64 = 1 << 30;
+/// One answer at most, as JSON: a 32 MiB tile written as numbers fits.
+pub const MAX_ANSWER: u64 = 160 * 1024 * 1024;
+/// What the program writes to stderr is kept up to this, for `coxswain --plugin test`.
+const KEEP_ERR: usize = 64 * 1024;
+/// The session's store of call time: this many calls' deadlines, filled again by the user's input.
+const TANK_CALLS: u32 = 100;
+/// How often the watchdog looks at a program's footprint (macOS).
+#[cfg(target_os = "macos")]
+const LOOK: Duration = Duration::from_millis(250);
+
+/// A program plugin, ready to start: its entry and the folder it runs in.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub entry: PathBuf,
+    pub dir: PathBuf,
+}
+
+impl Program {
+    /// The installed program `m` names in `dir`.
+    pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Program {
+        Program { entry: dir.join(&m.entry), dir: dir.to_path_buf() }
+    }
+
+    /// The program of an installed plugin, when it may run: trusted by the user, as no system
+    /// sandboxes programs yet (#1204). Otherwise why not, for the preview to say.
+    pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
+        if !super::registry::now().trusted.contains(&c.manifest.id) {
+            return Err(crate::t!("plugins.untrusted", "name" => c.manifest.name));
+        }
+        Ok(Program::new(&c.manifest, &c.dir))
+    }
+
+    /// The program started on `files`: its `open` (or `open-text`) and the calls after it share
+    /// `limits.deadline` until `Process::deadline` is set.
+    pub(super) fn start(&self, files: Files, limits: &Limits) -> Result<Process, Error> {
+        let mut c = Command::new(&self.entry);
+        c.env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            // What DLLs need to load, and nothing else.
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                c.env("SystemRoot", root);
+            }
+            // CREATE_NO_WINDOW: the desktop app's child flashes no console.
+            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+        }
+        #[cfg(unix)]
+        // SAFETY: the closure runs in the child between fork and exec and calls only
+        // async-signal-safe functions (setrlimit, fcntl, getrlimit).
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+                limit_self();
+                close_others();
+                Ok(())
+            });
+        }
+        let mut child = c.spawn().map_err(|e| Error::Load(format!("the program cannot be started: {e}")))?;
+        #[cfg(windows)]
+        let job = job_for(&child);
+        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::Load("the program cannot be started".into()));
+        };
+        let pid = child.id();
+        let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
+        // Read and kept up to `KEEP_ERR`, the rest dropped: the program never blocks on stderr.
+        // Not joined: a child of a trusted program may hold the pipe open after it is gone.
+        {
+            let err = err.clone();
+            std::thread::Builder::new()
+                .name("plugin-stderr".into())
+                .spawn(move || drain(stderr, &err))
+                .map_err(|e| Error::Load(e.to_string()))?;
+        }
+        let child = Arc::new(Mutex::new(child));
+        let watch = Arc::new(Watch::default());
+        let dog = {
+            let (watch, child) = (watch.clone(), child.clone());
+            std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid)).map_err(|e| Error::Load(e.to_string()))?
+        };
+        Ok(Process {
+            child,
+            stdin,
+            stdout: BufReader::new(stdout),
+            files,
+            open: Vec::new(),
+            watch,
+            dog: Some(dog),
+            err,
+            limits: limits.clone(),
+            tank: limits.deadline * TANK_CALLS,
+            dead: false,
+            floor: Duration::ZERO,
+            opening: Some(Instant::now() + limits.deadline),
+            usage: Usage::default(),
+            #[cfg(windows)]
+            _job: job,
+        })
+    }
+}
+
+/// The calls of `preview.wit`'s session, as the program reads them: the function's name in
+/// `call`, its arguments by their names.
+#[derive(Serialize)]
+#[serde(tag = "call", rename_all = "kebab-case")]
+pub(super) enum Call<'a> {
+    Open { kind: &'a str, offer: &'a super::session::w::Offer, state: Option<&'a [u8]> },
+    OpenText { kind: &'a str },
+    Event { event: &'a super::session::w::Event },
+    Fetch { block: u32, revision: u32, want: &'a super::session::w::Want },
+    Text { cursor: u64 },
+    Proposed { offset: u64, length: u32 },
+    Decided { saved: bool },
+}
+
+/// One line from the program: its answer, or a request for a file before it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Said<T> {
+    Ok(T),
+    Error(String),
+    Size(u32),
+    Read(u32, u64, u32),
+}
+
+/// The watchdog's state: when the call under way must end, and what stopped the program.
+#[derive(Default)]
+struct Watch {
+    m: Mutex<Watched>,
+    cv: Condvar,
+}
+
+#[derive(Default)]
+struct Watched {
+    until: Option<Instant>,
+    /// The deadline passed and the program was stopped.
+    late: bool,
+    /// Its footprint passed `MEMORY` and it was stopped (macOS).
+    large: bool,
+    done: bool,
+}
+
+impl Watch {
+    /// Stops the program, by its own PID, when a call's deadline passes (or, on macOS, when its
+    /// footprint passes `MEMORY`), until the process is dropped.
+    fn run(&self, child: &Mutex<Child>, _pid: u32) {
+        let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
+        while !w.done {
+            #[cfg(target_os = "macos")]
+            if super::cache::resident(_pid).is_some_and(|r| r > MEMORY) {
+                w.large = true;
+                let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            }
+            let now = Instant::now();
+            let wait = match w.until {
+                Some(t) if t <= now => {
+                    w.late = true;
+                    w.until = None;
+                    let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                    continue;
+                }
+                Some(t) => Some(t - now),
+                None => None,
+            };
+            #[cfg(target_os = "macos")]
+            let wait = Some(wait.map_or(LOOK, |d| d.min(LOOK)));
+            w = match wait {
+                Some(d) => self.cv.wait_timeout(w, d).unwrap_or_else(|e| e.into_inner()).0,
+                None => self.cv.wait(w).unwrap_or_else(|e| e.into_inner()),
+            };
+        }
+    }
+
+    fn set(&self, until: Option<Instant>) {
+        self.m.lock().unwrap_or_else(|e| e.into_inner()).until = until;
+        self.cv.notify_all();
+    }
+}
+
+/// A running program: one session.
+pub(super) struct Process {
+    child: Arc<Mutex<Child>>,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    files: Files,
+    /// The files it asked for, each opened at its first `size` or `read`, with its size then.
+    open: Vec<Option<(crate::preview::Reader, u64)>>,
+    watch: Arc<Watch>,
+    dog: Option<std::thread::JoinHandle<()>>,
+    err: Arc<Mutex<(Vec<u8>, u64)>>,
+    limits: Limits,
+    /// Call time left in the session's store.
+    tank: Duration,
+    /// It ended, broke the wire or passed a cap: it takes no more calls.
+    dead: bool,
+    /// The least the next call takes from the store (`floor`).
+    floor: Duration,
+    /// While the session opens: when all of it must be done.
+    opening: Option<Instant>,
+    /// What the last call used (`coxswain --plugin test`): its stderr.
+    pub(super) usage: Usage,
+    #[cfg(windows)]
+    _job: Option<Job>,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        {
+            let mut w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
+            w.done = true;
+            self.watch.cv.notify_all();
+        }
+        if let Some(d) = self.dog.take() {
+            let _ = d.join();
+        }
+        // By its own PID, then reaped; never a group.
+        let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+impl Process {
+    /// The next call takes at least a twentieth of a call's deadline from the store: a call no
+    /// user asked for (a tick, a frame's message) that answers at once still empties it in time.
+    pub(super) fn floor(&mut self) {
+        self.floor = self.limits.deadline / 20;
+    }
+
+    /// The session is open: each call from now on ends at `d`.
+    pub(super) fn deadline(&mut self, d: Duration) {
+        self.opening = None;
+        self.limits.deadline = d;
+    }
+
+    /// One call: `input` when it is made for the user (it fills the store again). The answer,
+    /// or the program's own refusal; a broken wire, an end or a cap leaves the process dead.
+    pub(super) fn call<T: DeserializeOwned>(&mut self, input: bool, call: &Call<'_>) -> Result<Result<T, String>, Error> {
+        if self.dead {
+            return Err(Error::Trap("the plugin is not running".into()));
+        }
+        if input {
+            self.tank = self.limits.deadline * TANK_CALLS;
+        }
+        let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
+        if time.is_zero() {
+            self.dead = true;
+            return Err(Error::TimedOut);
+        }
+        let began = Instant::now();
+        self.watch.set(Some(began + time));
+        let got = self.exchange(call);
+        self.watch.set(None);
+        let spent = began.elapsed().max(std::mem::take(&mut self.floor));
+        self.tank = self.tank.saturating_sub(spent);
+        let (kept, dropped) = std::mem::take(&mut *self.err.lock().unwrap_or_else(|e| e.into_inner()));
+        self.usage = Usage { fuel: 0, memory: 0, output: kept, output_dropped: dropped };
+        let (late, large) = {
+            let w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
+            (w.late, w.large)
+        };
+        match got {
+            Ok(v) => Ok(v),
+            Err(why) => {
+                self.dead = true;
+                let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                Err(if large {
+                    Error::OutOfMemory
+                } else if late {
+                    Error::TimedOut
+                } else {
+                    Error::Trap(super::content::plain_error(&self.ended().unwrap_or(why)))
+                })
+            }
+        }
+    }
+
+    /// How the program ended, when it has: waited for a little, as its pipes close first.
+    fn ended(&self) -> Option<String> {
+        for _ in 0..50 {
+            if let Ok(Some(s)) = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
+                return Some(format!("the program ended ({s})"));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        None
+    }
+
+    /// The call written, the program's requests answered, and its answer read.
+    fn exchange<T: DeserializeOwned>(&mut self, call: &Call<'_>) -> Result<Result<T, String>, String> {
+        let mut line = serde_json::to_vec(call).map_err(|e| e.to_string())?;
+        line.push(b'\n');
+        self.stdin.write_all(&line).and_then(|()| self.stdin.flush()).map_err(|e| format!("the program does not read: {e}"))?;
+        loop {
+            match read_said::<T>(&mut self.stdout)? {
+                Said::Ok(v) => return Ok(Ok(v)),
+                Said::Error(m) => return Ok(Err(m)),
+                Said::Size(f) => {
+                    let size = self.file(f).map(|f| f.1);
+                    self.reply(&serde_json::json!({ "size": size }), &[])?;
+                }
+                Said::Read(f, offset, length) => {
+                    if length > super::limits::MAX_READ {
+                        return Err(format!("read of {length} bytes asked for, at most {}", super::limits::MAX_READ));
+                    }
+                    let bytes = match self.file(f) {
+                        Some((r, size)) if offset <= *size => {
+                            // Never past the size the program was told, even when the file grows.
+                            let take = u64::from(length).min(*size - offset);
+                            let mut buf = Vec::new();
+                            r.seek(SeekFrom::Start(offset)).and_then(|_| r.take(take).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
+                            Some(buf)
+                        }
+                        _ => None,
+                    };
+                    self.reply(&serde_json::json!({ "read": bytes.as_ref().map(Vec::len) }), bytes.as_deref().unwrap_or_default())?;
+                }
+            }
+        }
+    }
+
+    fn reply(&mut self, head: &serde_json::Value, bytes: &[u8]) -> Result<(), String> {
+        let mut line = head.to_string().into_bytes();
+        line.push(b'\n');
+        self.stdin.write_all(&line).and_then(|()| self.stdin.write_all(bytes)).and_then(|()| self.stdin.flush()).map_err(|e| format!("the program does not read: {e}"))
+    }
+
+    /// File `n`, opened at its first use as the apps open it, a plain file only.
+    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
+        let i = n as usize;
+        if n >= self.files.len() {
+            return None;
+        }
+        if i >= self.open.len() {
+            self.open.resize_with(i + 1, || None);
+        }
+        if self.open[i].is_none() {
+            let f = self.files.open(n).ok()?;
+            let meta = f.metadata().ok().filter(|m| m.is_file())?;
+            self.open[i] = Some((f, meta.len()));
+        }
+        self.open[i].as_mut()
+    }
+}
+
+/// One line from the program, decoded as it streams: at most `MAX_ANSWER` bytes, serde_json's
+/// nesting limit, nothing but spaces after the value on its line.
+fn read_said<T: DeserializeOwned>(r: &mut BufReader<ChildStdout>) -> Result<Said<T>, String> {
+    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER };
+    let said = {
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        serde::Deserialize::deserialize(&mut de).map_err(|e| {
+            if e.is_eof() { "the program closed its output".to_string() } else { format!("an answer that is not the contract's JSON: {e}") }
+        })?
+    };
+    if capped.left == 0 {
+        return Err(format!("an answer of more than {} MiB", MAX_ANSWER >> 20));
+    }
+    // The rest of its line: spaces only, at most a few.
+    let mut rest = Vec::new();
+    r.take(64).read_until(b'\n', &mut rest).map_err(|e| e.to_string())?;
+    if rest.last() != Some(&b'\n') || !rest.iter().all(|b| b.is_ascii_whitespace()) {
+        return Err("an answer that is not one JSON value on its own line".into());
+    }
+    Ok(said)
+}
+
+/// A reader that gives at most `left` bytes, then reads as at its end.
+struct Capped<'r, R> {
+    r: &'r mut R,
+    left: u64,
+}
+
+impl<R: Read> Read for Capped<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = (buf.len() as u64).min(self.left) as usize;
+        if n == 0 {
+            return Ok(0);
+        }
+        let got = self.r.read(&mut buf[..n])?;
+        self.left -= got as u64;
+        Ok(got)
+    }
+}
+
+/// Reads stderr to its end: the first `KEEP_ERR` bytes since the last call kept, the rest counted.
+fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = e.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let mut k = into.lock().unwrap_or_else(|e| e.into_inner());
+        let room = KEEP_ERR.saturating_sub(k.0.len()).min(n);
+        k.0.extend_from_slice(&buf[..room]);
+        k.1 += (n - room) as u64;
+    }
+}
+
+/// In the child before exec: no core file, and `MEMORY`.
+#[cfg(unix)]
+fn limit_self() {
+    let set = |what, n: u64| {
+        let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
+        // SAFETY: setrlimit reads the struct it is given.
+        unsafe { libc::setrlimit(what, &r) };
+    };
+    set(libc::RLIMIT_CORE, 0);
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
+    set(libc::RLIMIT_DATA, MEMORY);
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
+    set(libc::RLIMIT_AS, MEMORY);
+}
+
+/// In the child before exec: every handle from 3 up closes at exec, so the program gets the
+/// three pipes and nothing else, whatever another library left open without `O_CLOEXEC`.
+#[cfg(unix)]
+fn close_others() {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: close_range takes plain numbers; with CLOSE_RANGE_CLOEXEC it closes nothing now.
+    if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) } == 0 {
+        return;
+    }
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes the struct it is given.
+    let max = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) } == 0 { (r.rlim_cur as u64).min(1 << 20) as i32 } else { 1 << 16 };
+    for fd in 3..max {
+        // SAFETY: fcntl on a number that may be no handle fails with EBADF, harmlessly.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+}
+
+/// A job holding the program to `MEMORY`, which stops it (and anything it started) when
+/// Coxswain closes the job's handle (`Process`'s drop) or ends.
+#[cfg(windows)]
+struct Job(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+unsafe impl Send for Job {}
+
+#[cfg(windows)]
+impl Drop for Job {
+    fn drop(&mut self) {
+        // SAFETY: the job's own handle, closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+#[cfg(windows)]
+fn job_for(child: &Child) -> Option<Job> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    // SAFETY: a job of our own, its limit struct zeroed then filled, for the child's own handle.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return None;
+        }
+        let job = Job(job);
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.ProcessMemoryLimit = MEMORY as usize;
+        SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of_val(&info) as u32);
+        AssignProcessToJobObject(job.0, child.as_raw_handle() as _);
+        Some(job)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::session::Live;
+    use super::super::{manifest, registry};
+    use super::*;
+    use crate::preview::{Arena, Error as PE, Got, Offer, Preview, Want};
+
+    /// The sample program (`examples/plugin_program.rs`), which `cargo test` builds beside the
+    /// tests.
+    fn sample() -> Program {
+        let deps = std::env::current_exe().unwrap();
+        let entry = deps.parent().and_then(Path::parent).unwrap().join("examples").join(format!("plugin_program{}", std::env::consts::EXE_SUFFIX));
+        assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`", entry.display());
+        Program { dir: entry.parent().unwrap().to_path_buf(), entry }
+    }
+
+    /// The sample's claim, its read `kind` saying what it does.
+    fn claim(kind: &str) -> registry::Claim {
+        let toml = format!(
+            "[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"plugin_program{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"{kind}\"\nname = \"Sample\"\nextensions = [\"txt\"]\n",
+            std::env::consts::EXE_SUFFIX,
+            std::env::consts::ARCH
+        );
+        registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: sample().dir, read: kind.into() }
+    }
+
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn file(body: &str) -> Temp {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("coxswain-program-test-{}-{n}.txt", std::process::id()));
+        std::fs::write(&path, body).unwrap();
+        Temp(path)
+    }
+
+    fn open(kind: &str, body: &str, limits: &Limits) -> (Temp, Result<Live, PE>) {
+        let f = file(body);
+        let r = Live::start(&sample(), &claim(kind), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, limits, None).map(|l| l.0);
+        (f, r)
+    }
+
+    #[test]
+    fn a_program_shows_a_file_it_reads_through_the_host_and_gives_its_text() {
+        let body = "first line\nsecond line\nthird line\n";
+        let (f, l) = open("lines", body, &Limits::default());
+        let mut l = l.unwrap();
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert_eq!(a.str(&a.head.title), format!("{} bytes", body.len()));
+        let id = a.blocks[0].id;
+        drop(a);
+        l.fetch(id, 0, Want::Lines(1..3)).unwrap();
+        let mut a = Arena::default();
+        l.chunk(&mut a);
+        assert!(matches!(a.got, Got::Lines));
+        let got: Vec<&str> = a.spans.iter().map(|s| a.str(&s.text)).collect();
+        assert_eq!(got, ["second line", "third line"]);
+        let mut t = Live::open_text_with(&sample(), &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_stopped_at_its_deadline() {
+        let limits = Limits { deadline: Duration::from_millis(300), ..Limits::default() };
+        let (_f, l) = open("hang", "x\n", &limits);
+        match l {
+            Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_program_that_ends_or_writes_no_json_stops_its_session_and_says_why() {
+        let (_f, l) = open("crash", "x\n", &Limits::default());
+        match l {
+            Err(PE::Capped(m)) => assert!(m.contains("the program ended") && m.contains('3'), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        let (_f, l) = open("garbage", "x\n", &Limits::default());
+        match l {
+            Err(PE::Capped(m)) => assert!(m.contains("not the contract's JSON"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_answer_is_read_within_its_cap_and_alone_on_its_line() {
+        // A reader as the program's stdout would be: through `Capped`, a value then its line end.
+        let mut capped = Capped { r: &mut &b"{\"ok\":[1,2,3]}"[..], left: 6 };
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        assert!(<Said<Vec<u8>> as serde::Deserialize>::deserialize(&mut de).is_err(), "cut at 6 bytes");
+        let mut capped = Capped { r: &mut &b"{\"read\":[0,10,20]}"[..], left: 100 };
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        assert!(matches!(<Said<()> as serde::Deserialize>::deserialize(&mut de), Ok(Said::Read(0, 10, 20))));
+    }
+
+    #[test]
+    fn a_program_is_not_run_until_it_is_trusted() {
+        // The registry's choices are the process's own: one test at a time sets them.
+        let _one = super::super::tests::INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+        registry::set(&crate::config::PluginsConfig::default());
+        assert_eq!(Program::of(&claim("lines")).unwrap_err(), crate::t!("plugins.untrusted", "name" => "Sample program"));
+        registry::set(&crate::config::PluginsConfig { trusted: vec!["sample-program".into()], ..Default::default() });
+        assert!(Program::of(&claim("lines")).is_ok());
+        registry::set(&crate::config::PluginsConfig::default());
+    }
+}

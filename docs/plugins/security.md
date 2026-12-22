@@ -316,9 +316,10 @@ Coxswain's is compiled again.
 
 ## What is not covered yet
 
-- **Separate programs** are not installed yet. They will run in the system's sandbox where it has
-  one, and with a trust warning ([#1203](https://github.com/mwo-dk/coxswain/issues/1203),
-  [#1204](https://github.com/mwo-dk/coxswain/issues/1204)).
+- **Separate programs** have no sandbox yet: one runs only once you trust it, and then with your
+  rights ([Separate programs](programs.md)). The system's own sandbox for them comes with
+  [#1204](https://github.com/mwo-dk/coxswain/issues/1204). Coxswain still holds a program to its
+  deadlines, memory and answer caps, and checks its answers as a WebAssembly plugin's.
 - **A plugin's web view on macOS and Windows**: none. WKWebView lets a page's `preconnect` and
   WebRTC out, past any policy, and WebView2 sends WebRTC's STUN over UDP past the proxy that holds
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web

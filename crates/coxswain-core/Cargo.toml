@@ -52,6 +52,11 @@ plugins = ["dep:wasmtime", "dep:wasmparser"]
 name = "bom_check"
 required-features = ["bom"]
 
+# A separate program plugin the plugin tests run (`plugins::program`).
+[[example]]
+name = "plugin_program"
+required-features = ["plugins"]
+
 [dependencies]
 # Paths with their links followed, without Windows' `\\?\` in front (`fs::canonical`).
 dunce = "1"

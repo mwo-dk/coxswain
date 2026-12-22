@@ -1991,6 +1991,9 @@ pub struct PluginsConfig {
     /// first bytes reads a text format (Coxswain shows text itself unless a part is named here
     /// or chosen in `types`).
     pub text: Vec<String>,
+    /// Plugins that are separate programs the user trusts, by id: they run with the user's
+    /// rights, unsandboxed (#1203). Installing a plugin again drops its id from here.
+    pub trusted: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -530,6 +530,7 @@ mod tests {
         "plugins/interactive.md",
         "plugins/security.md",
         "plugins/install-and-test.md",
+        "plugins/programs.md",
     ];
 
     /// Every feature has a tour of three to five steps (#1240, #1248); a tour's steps are

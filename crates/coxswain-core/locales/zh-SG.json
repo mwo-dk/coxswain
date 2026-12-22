@@ -5298,7 +5298,6 @@
  "plugin.not_plain": "{path} 是链接，或不是普通文件：插件的文件必须是普通文件",
  "plugin.too_large": "{path} 大于 {size}",
  "plugin.not_package": "{path} 不是插件：请指定包含其 plugin.toml 和入口文件的文件夹，或包含它们的 .zip",
- "plugin.program_later": "此插件是独立的程序：目前只能安装 WebAssembly 插件",
  "plugin.not_here": "此插件是为 {systems} 制作的，不适用于 {system}",
  "plugin.every_system": "所有系统",
  "plugin.none": "无",
@@ -5420,7 +5419,7 @@
  "feature.plugins.q2": "查找和提问能找到插件显示的内容吗？",
  "feature.plugins.a2": "是的：插件为查找和提问单独提供的文本，就是它们从该文件读取的内容。安装插件只会读取其类型中原本没有文本的文件；为某类型选择它会重新读取该类型。",
  "feature.plugins.q3": "插件能读取我的其他文件吗？",
- "feature.plugins.a3": "封闭插件只读取交给它的文件和清单中列出的伴随文件，这些文件由 Coxswain 为它打开。它绝不会看到路径、文件夹或网络。",
+ "feature.plugins.a3": "封闭插件只读取交给它的文件和清单中列出的伴随文件，这些文件由 Coxswain 为它打开。它绝不会看到路径、文件夹或网络。独立程序并未隔离：要在 设置 → 插件 中信任它才会运行，而且是以你的权限运行。",
  "feature.plugins.try1": "按 {settings}，在左边的列表中选择插件。此项只在用 --features plugins 构建的版本中有，目前还没有任何发布版带有它。",
  "feature.plugins.try2": "先在窗格中选中插件的文件夹或 .zip，再打开插件：“从文件安装”中已经是它。按“显示内容”：会显示它的名称、发布者（标为未验证）、它读取什么以及它的附属文件，此时尚未安装任何东西。",
  "feature.plugins.try3": "按“安装”。插件出现在“已安装的插件”下。取消勾选它的某一项读取，它的文件就会像没有这个插件一样显示。",
@@ -5666,5 +5665,17 @@
  "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
  "bom.more": {
   "other": "还有 {n} 个"
- }
+ },
+ "plugin.program_trust": "在 设置 → 插件 中信任它之前不会运行；信任后它以你的权限运行，没有沙箱。",
+ "plugins.trust": "信任：不用沙箱运行",
+ "plugins.trust_confirm": "要信任 {name} 吗？它会以你的权限运行：能读取和更改你的文件、使用网络、启动其他程序。只有信任其作者时才信任它。",
+ "plugins.trust_go": "信任",
+ "plugins.untrusted": "{name} 是独立程序：要在 设置 → 插件 中信任它才会运行",
+ "plugins.trusted_short": "已信任：不用沙箱运行",
+ "plugins.untrusted_short": "未信任：不会运行",
+ "plugins.tui_trust": "空格键或 Enter：信任或收回信任（信任前会先询问）。",
+ "plugins.tui_trust_confirm": "Enter：信任 · Esc：不信任",
+ "plugin.test_program": "独立程序：这次测试以你的权限运行它，没有沙箱",
+ "plugin.program_zip": "独立程序从文件夹运行：请测试解压后的文件夹，或先安装它",
+ "plugin.program_exe": "在 Windows 上，程序的入口必须是 .exe：{entry} 不是"
 }

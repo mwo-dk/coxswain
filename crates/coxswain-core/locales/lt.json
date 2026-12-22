@@ -5469,7 +5469,6 @@
  "plugin.not_plain": "{path} yra nuoroda arba ne įprastas failas: papildinio failai turi būti įprasti failai",
  "plugin.too_large": "{path} yra didesnis nei {size}",
  "plugin.not_package": "{path} nėra papildinys: nurodykite aplanką, kuriame yra jo plugin.toml ir įvesties failas, arba juos turintį .zip",
- "plugin.program_later": "Šis papildinys yra atskira programa: kol kas galima įdiegti tik WebAssembly papildinius",
  "plugin.not_here": "Šis papildinys sukurtas sistemoms {systems}, o ne sistemai {system}",
  "plugin.every_system": "visos sistemos",
  "plugin.none": "nėra",
@@ -5591,7 +5590,7 @@
  "feature.plugins.q2": "Ar Ieškoti ir Klausti randa tai, ką rodo papildinys?",
  "feature.plugins.a2": "Taip: tekstas, kurį papildinys duoda Rasti ir Klausti, prašomas atskirai nuo peržiūros, yra tai, ką jos skaito iš failo. Įdiegus papildinį skaitomi tik jo tipų failai, kurie neturėjo teksto; pasirinkus jį tipui, tas tipas skaitomas iš naujo.",
  "feature.plugins.q3": "Ar papildinys gali skaityti kitus mano failus?",
- "feature.plugins.a3": "Užsandarintas papildinys skaito tik jam perduotą failą ir manifeste nurodytus lydimuosius failus, kuriuos jam atveria Coxswain. Jis niekada nemato kelio, aplanko ar tinklo.",
+ "feature.plugins.a3": "Užsandarintas papildinys skaito tik jam perduotą failą ir manifeste nurodytus lydimuosius failus, kuriuos jam atveria Coxswain. Jis niekada nemato kelio, aplanko ar tinklo. Atskira programa nėra izoliuota: ji veikia tik kai jai pasitikite skiltyje Nustatymai → Papildiniai, ir tada jūsų teisėmis.",
  "feature.plugins.try1": "Paspauskite {settings} ir kairiajame sąraše pasirinkite Papildiniai. Ši sritis yra tik versijoje, sukurtoje su --features plugins, ir joks leidimas jos dar neturi.",
  "feature.plugins.try2": "Pirmiausia skydelyje pasirinkite papildinio aplanką ar .zip ir atverkite Papildiniai: Įdiegti iš failo jį jau turi. Paspauskite Rodyti, kas tai: pasirodo jo pavadinimas, leidėjas (pažymėtas kaip nepatikrintas), ką jis skaito ir jo palydovai failai, o niekas dar neįdiegta.",
  "feature.plugins.try3": "Paspauskite Įdiegti. Papildinys atsiranda skiltyje Įdiegti papildiniai. Nuimkite varnelę nuo vieno jo skaitymo ir jo failai bus rodomi tarsi papildinio nebūtų.",
@@ -5843,5 +5842,17 @@
   "few": "dar {n}",
   "one": "dar {n}",
   "other": "dar {n}"
- }
+ },
+ "plugin.program_trust": "Ji neveikia, kol nepasitikėsite ja skiltyje Nustatymai → Papildiniai; tada ji veikia jūsų teisėmis, be smėliadėžės.",
+ "plugins.trust": "Pasitikėti: vykdyti be smėliadėžės",
+ "plugins.trust_confirm": "Pasitikėti {name}? Ji veiks jūsų teisėmis: galės skaityti ir keisti jūsų failus, naudotis tinklu ir paleisti kitas programas. Pasitikėkite ja tik jei pasitikite jos kūrėju.",
+ "plugins.trust_go": "Pasitikėti",
+ "plugins.untrusted": "{name} yra atskira programa: ji veikia tik kai jai pasitikite skiltyje Nustatymai → Papildiniai",
+ "plugins.trusted_short": "patikima: veikia be smėliadėžės",
+ "plugins.untrusted_short": "nepatikima: neveikia",
+ "plugins.tui_trust": "Tarpas arba Enter: pasitikėti arba atšaukti pasitikėjimą (pasitikėjimas pirma klausia).",
+ "plugins.tui_trust_confirm": "Enter: pasitikėti · Esc: nepasitikėti",
+ "plugin.test_program": "atskira programa: šis testas ją vykdo jūsų teisėmis, be smėliadėžės",
+ "plugin.program_zip": "atskira programa veikia iš aplanko: išbandykite jos išpakuotą aplanką arba pirma ją įdiekite",
+ "plugin.program_exe": "Windows sistemoje programos paleidžiamasis failas turi būti .exe: {entry} toks nėra"
 }

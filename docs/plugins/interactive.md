@@ -921,4 +921,4 @@ A built-in preview replaces code people use today, so it must not be slower. A p
 its caps hold it instead.
 
 ---
-[← Previous: The contract, preview.wit](contract.md) · [Next: The security model →](security.md)
+[← Previous: Separate programs](programs.md) · [Next: The security model →](security.md)

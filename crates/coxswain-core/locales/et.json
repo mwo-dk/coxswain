@@ -5378,7 +5378,6 @@
  "plugin.not_plain": "{path} on link või pole tavaline fail: pistikprogrammi failid peavad olema tavalised failid",
  "plugin.too_large": "{path} on suurem kui {size}",
  "plugin.not_package": "{path} pole pistikprogramm: anna kaust, kus on selle plugin.toml ja sisendfail, või neid sisaldav .zip",
- "plugin.program_later": "See pistikprogramm on eraldi programm: seni saab paigaldada ainult WebAssembly pistikprogramme",
  "plugin.not_here": "See pistikprogramm on tehtud süsteemidele {systems}, mitte süsteemile {system}",
  "plugin.every_system": "kõik süsteemid",
  "plugin.none": "puudub",
@@ -5500,7 +5499,7 @@
  "feature.plugins.q2": "Kas Otsi ja Küsi leiavad selle, mida pistikprogramm näitab?",
  "feature.plugins.a2": "Jah: tekst, mille plugin Leia ja Küsi jaoks annab, eelvaatest eraldi küsitud, on see, mida nad failist loevad. Plugina paigaldamine loeb ainult selle tüüpide faile, millel polnud teksti; selle valimine tüübile loeb tüübi uuesti.",
  "feature.plugins.q3": "Kas pistikprogramm saab lugeda mu teisi faile?",
- "feature.plugins.a3": "Pitseeritud pistikprogramm loeb ainult talle antud faili ja manifestis nimetatud kaasfaile, mille Coxswain talle avab. See ei näe kunagi teed, kausta ega võrku.",
+ "feature.plugins.a3": "Pitseeritud pistikprogramm loeb ainult talle antud faili ja manifestis nimetatud kaasfaile, mille Coxswain talle avab. See ei näe kunagi teed, kausta ega võrku. Eraldi programm ei ole suletud: see töötab alles siis, kui usaldad seda menüüs Seaded → Pistikprogrammid, ja siis sinu õigustega.",
  "feature.plugins.try1": "Vajuta {settings} ja vali vasakul loendis Pistikprogrammid. See ala on olemas ainult ehitises, mis tehti võtmega --features plugins, ning ükski väljalase seda veel ei sisalda.",
  "feature.plugins.try2": "Vali kõigepealt paneelis pistikprogrammi kaust või .zip ja ava Pistikprogrammid: Paigalda failist sisaldab seda juba. Vajuta Näita, mis see on: ilmuvad selle nimi, avaldaja (märgitud kontrollimata), mida see loeb ja selle kaasfailid, ning midagi pole veel paigaldatud.",
  "feature.plugins.try3": "Vajuta Paigalda. Pistikprogramm ilmub jaotisse Paigaldatud pistikprogrammid. Võta ühelt selle lugemiselt linnuke ära ja selle failid näidatakse nii, nagu pistikprogrammi poleks.",
@@ -5749,5 +5748,17 @@
  "bom.more": {
   "one": "veel {n}",
   "other": "veel {n}"
- }
+ },
+ "plugin.program_trust": "See ei tööta enne, kui usaldad seda menüüs Seaded → Pistikprogrammid; siis töötab see sinu õigustega, ilma liivakastita.",
+ "plugins.trust": "Usalda: käivita ilma liivakastita",
+ "plugins.trust_confirm": "Kas usaldad programmi {name}? See töötab sinu õigustega: see saab lugeda ja muuta sinu faile, kasutada võrku ja käivitada teisi programme. Usalda seda ainult siis, kui usaldad selle tegijat.",
+ "plugins.trust_go": "Usalda",
+ "plugins.untrusted": "{name} on eraldi programm: see töötab alles siis, kui usaldad seda menüüs Seaded → Pistikprogrammid",
+ "plugins.trusted_short": "usaldatud: töötab ilma liivakastita",
+ "plugins.untrusted_short": "usaldamata: ei tööta",
+ "plugins.tui_trust": "Tühik või Enter: usalda või võta usaldus tagasi (usaldamine küsib enne).",
+ "plugins.tui_trust_confirm": "Enter: usalda · Esc: ära usalda",
+ "plugin.test_program": "eraldi programm: see test käivitab selle sinu õigustega, ilma liivakastita",
+ "plugin.program_zip": "eraldi programm töötab kaustast: testi selle lahtipakitud kausta või paigalda see enne",
+ "plugin.program_exe": "Windowsis peab programmi käivitusfail olema .exe: {entry} ei ole"
 }

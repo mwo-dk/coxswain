@@ -6628,6 +6628,10 @@ fn plugin(rest: &[String]) {
             }
             let plugin = pkg.load().unwrap_or_else(|e| fail(e, 1));
             println!("{} {}: {}", pkg.manifest.id, pkg.manifest.version, t!("plugin.test_here"));
+            let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
+            if program {
+                println!("! {}", t!("plugin.test_program"));
+            }
             let limits = coxswain_core::plugins::Limits::default();
             let mut failed = 0;
             for f in files {
@@ -6651,7 +6655,8 @@ fn plugin(rest: &[String]) {
                         println!("  - {}", coxswain_core::plugins::content::plain_error(b));
                     }
                 }
-                if tried.read.is_some() {
+                // A program has no fuel, and its memory is the system's to hold (`program::MEMORY`).
+                if tried.read.is_some() && !program {
                     println!("  {}", t!("plugin.test_usage", "fuel" => count(tried.usage.fuel as usize), "fuel_limit" => count(limits.fuel as usize), "memory" => human(tried.usage.memory as u64), "memory_limit" => human(limits.memory as u64)));
                 }
                 // What the plugin wrote to stdout and stderr (WASI), the part the host kept: its

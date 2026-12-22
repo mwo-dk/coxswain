@@ -814,7 +814,7 @@ pub(super) fn run_child(
 
 /// A process's physical footprint in bytes, compressed memory included (macOS).
 #[cfg(target_os = "macos")]
-fn resident(pid: u32) -> Option<u64> {
+pub(super) fn resident(pid: u32) -> Option<u64> {
     let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
     // SAFETY: proc_pid_rusage writes a `rusage_info_v2` for `RUSAGE_INFO_V2` into the struct it
     // is given.

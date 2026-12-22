@@ -5469,7 +5469,6 @@
  "plugin.not_plain": "{path} ir saite vai nav parasts fails: spraudņa failiem jābūt parastiem failiem",
  "plugin.too_large": "{path} ir lielāks par {size}",
  "plugin.not_package": "{path} nav spraudnis: norādiet mapi, kurā ir tā plugin.toml un ieejas fails, vai tos saturošu .zip",
- "plugin.program_later": "Šis spraudnis ir atsevišķa programma: pagaidām var instalēt tikai WebAssembly spraudņus",
  "plugin.not_here": "Šis spraudnis ir veidots sistēmām {systems}, nevis sistēmai {system}",
  "plugin.every_system": "visas sistēmas",
  "plugin.none": "nav",
@@ -5591,7 +5590,7 @@
  "feature.plugins.q2": "Vai Meklēt un Jautāt atrod to, ko rāda spraudnis?",
  "feature.plugins.a2": "Jā: teksts, ko spraudnis dod Atrast un Jautāt, prasīts atsevišķi no priekšskatījuma, ir tas, ko tās lasa no faila. Spraudņa instalēšana lasa tikai tā tipu failus, kuriem nebija teksta; tā izvēle tipam lasa šo tipu vēlreiz.",
  "feature.plugins.q3": "Vai spraudnis var lasīt citus manus failus?",
- "feature.plugins.a3": "Aizzīmogots spraudnis lasa tikai tam nodoto failu un manifestā nosauktos pavadošos failus, ko Coxswain tam atver. Tas nekad neredz ceļu, mapi vai tīklu.",
+ "feature.plugins.a3": "Aizzīmogots spraudnis lasa tikai tam nodoto failu un manifestā nosauktos pavadošos failus, ko Coxswain tam atver. Tas nekad neredz ceļu, mapi vai tīklu. Atsevišķa programma nav izolēta: tā darbojas tikai pēc tam, kad tai uzticaties sadaļā Iestatījumi → Spraudņi, un tad ar jūsu tiesībām.",
  "feature.plugins.try1": "Nospiediet {settings} un kreisajā sarakstā izvēlieties Spraudņi. Šī sadaļa ir tikai versijā, kas būvēta ar --features plugins, un neviens laidiens to vēl nesatur.",
  "feature.plugins.try2": "Vispirms panelī izvēlieties spraudņa mapi vai .zip un atveriet Spraudņi: Instalēt no faila to jau satur. Nospiediet Parādīt, kas tas ir: parādās tā nosaukums, izdevējs (atzīmēts kā nepārbaudīts), ko tas lasa un tā papildfaili, un vēl nekas nav instalēts.",
  "feature.plugins.try3": "Nospiediet Instalēt. Spraudnis parādās sadaļā Instalētie spraudņi. Noņemiet atzīmi vienam no tā lasījumiem, un tā faili tiek rādīti tā, it kā spraudņa nebūtu.",
@@ -5843,5 +5842,17 @@
   "one": "vēl {n}",
   "other": "vēl {n}",
   "zero": "vēl {n}"
- }
+ },
+ "plugin.program_trust": "Tā nedarbojas, kamēr jūs tai neuzticaties sadaļā Iestatījumi → Spraudņi; tad tā darbojas ar jūsu tiesībām, bez smilškastes.",
+ "plugins.trust": "Uzticēties: palaist bez smilškastes",
+ "plugins.trust_confirm": "Uzticēties {name}? Tā darbosies ar jūsu tiesībām: tā var lasīt un mainīt jūsu failus, lietot tīklu un palaist citas programmas. Uzticieties tai tikai tad, ja uzticaties tās veidotājam.",
+ "plugins.trust_go": "Uzticēties",
+ "plugins.untrusted": "{name} ir atsevišķa programma: tā darbojas tikai pēc tam, kad tai uzticaties sadaļā Iestatījumi → Spraudņi",
+ "plugins.trusted_short": "uzticama: darbojas bez smilškastes",
+ "plugins.untrusted_short": "neuzticama: nedarbojas",
+ "plugins.tui_trust": "Atstarpe vai Enter: uzticēties vai atsaukt uzticību (uzticēšanās vispirms jautā).",
+ "plugins.tui_trust_confirm": "Enter: uzticēties · Esc: neuzticēties",
+ "plugin.test_program": "atsevišķa programma: šis tests to palaiž ar jūsu tiesībām, bez smilškastes",
+ "plugin.program_zip": "atsevišķa programma darbojas no mapes: pārbaudiet tās atpakoto mapi vai vispirms to instalējiet",
+ "plugin.program_exe": "operētājsistēmā Windows programmas palaišanas failam jābūt .exe: {entry} tāds nav"
 }

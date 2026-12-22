@@ -53,6 +53,9 @@ pub fn rows(v: &mut Vec<Row>, s: &Settings) {
     }
     for p in &l.plugins {
         v.push(Row::Plugin(Box::new(p.clone())));
+        if p.program {
+            v.push(Row::PluginTrust(p.id.clone(), p.trusted));
+        }
         for (part, label, on, text) in &p.parts {
             v.push(Row::PluginPart(part.clone(), label.clone(), *on));
             if *on {
@@ -133,6 +136,7 @@ pub fn explain(row: &Row) -> Option<String> {
         Row::Plugin(p) => about(p).join(" "),
         Row::PluginPart(..) => t!("plugins.tui_part"),
         Row::PluginText(..) => t!("plugins.tui_text"),
+        Row::PluginTrust(..) => format!("{} [plugins] trusted", t!("plugins.tui_trust")),
         Row::PluginInstall => format!("{} {}", t!("plugins.install_hint"), t!("plugins.tui_install")),
         Row::FileType(ft) if ft.by_bytes => format!("{} {}", t!("plugins.by_bytes_only"), t!("plugins.types_hint")),
         Row::FileType(_) => format!("{} {} [plugins] types · [plugins] off", t!("plugins.tui_type"), t!("plugins.types_hint")),
@@ -147,6 +151,10 @@ pub fn explain_mode(s: &Settings) -> Option<String> {
         Mode::PluginRemove(id) => {
             let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
             Some(format!("{} {}", t!("plugins.remove_confirm", "name" => p.name, "path" => p.folder.display()), t!("plugins.tui_remove")))
+        }
+        Mode::PluginTrust(id) => {
+            let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
+            Some(format!("{} {}", t!("plugins.trust_confirm", "name" => p.name), t!("plugins.tui_trust_confirm")))
         }
         Mode::PluginReading(_) => Some(t!("common.loading")),
         Mode::PluginPath(_) => Some(t!("plugins.install_hint")),
@@ -212,7 +220,12 @@ impl App {
                 s.selected = true;
                 return true;
             }
-            Row::PluginPart(..) | Row::PluginText(..) | Row::FileType(_) => row,
+            // Trusting asks first; taking the trust back does not.
+            Row::PluginTrust(id, false) => {
+                s.mode = Mode::PluginTrust(id.clone());
+                return true;
+            }
+            Row::PluginPart(..) | Row::PluginText(..) | Row::PluginTrust(..) | Row::FileType(_) => row,
             _ => return false,
         };
         let Some(path) = s.path.clone() else {
@@ -222,6 +235,7 @@ impl App {
         let saved = match saved {
             Row::PluginPart(part, _, on) => registry::set_part(&path, part, !on),
             Row::PluginText(part, on) => registry::set_text(&path, part, !on),
+            Row::PluginTrust(id, on) => registry::set_trust(&path, id, !on),
             Row::FileType(ft) => {
                 // The next choice: none (as it would be), Coxswain, then each plugin.
                 let order: Vec<String> = ["".to_string(), COXSWAIN.to_string()].into_iter().chain(ft.parts.iter().map(|(p, _)| p.clone())).collect();
@@ -231,6 +245,12 @@ impl App {
             }
             _ => unreachable!("the rows above"),
         };
+        self.plugins_saved(s, &path, saved);
+        true
+    }
+
+    /// A choice of Plugins saved to config.toml at `path`, or why not: taken into use.
+    fn plugins_saved(&mut self, s: &mut Settings, path: &std::path::Path, saved: Result<coxswain_core::config::Config, String>) {
         match saved {
             Ok(cfg) => {
                 registry::set(&cfg.plugins);
@@ -243,7 +263,6 @@ impl App {
             }
             Err(e) => s.said = Some((e, true)),
         }
-        true
     }
 
     /// The manifest shown or the plugin's row, whole, in the viewer (no file behind it: nothing
@@ -309,6 +328,14 @@ impl App {
                     s.plugins = load(s.path.as_deref());
                 }
                 _ => s.mode = Mode::PluginShown(p),
+            },
+            Mode::PluginTrust(id) => match key.code {
+                _ if esc => {}
+                KeyCode::Enter => match s.path.clone() {
+                    Some(path) => self.plugins_saved(&mut s, &path, registry::set_trust(&path, &id, true)),
+                    None => s.said = Some((t!("err.no_config_folder"), true)),
+                },
+                _ => s.mode = Mode::PluginTrust(id),
             },
             Mode::PluginRemove(id) => match key.code {
                 _ if esc => {}

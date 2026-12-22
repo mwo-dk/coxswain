@@ -467,6 +467,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          # The sample separate program (examples/plugin_program.rs) the program tests run.
+          cargo build -p coxswain-core --features plugins --example plugin_program --locked
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
       # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'

@@ -994,4 +994,4 @@ large (about 18 and 13 MB) and are compiled once, at install, in a few seconds
 ([Compiled once, and kept](security.md#compiled-once-and-kept)).
 
 ---
-[← Previous: The manifest](manifest.md) · [Next: Interactive previews, one contract →](interactive.md)
+[← Previous: The manifest](manifest.md) · [Next: Separate programs →](programs.md)

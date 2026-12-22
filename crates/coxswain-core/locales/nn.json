@@ -5378,7 +5378,6 @@
  "plugin.not_plain": "{path} er ei lenkje eller ikkje ei vanleg fil: filene til eit programtillegg må vere vanlege filer",
  "plugin.too_large": "{path} er større enn {size}",
  "plugin.not_package": "{path} er ikkje eit programtillegg: oppgi mappa som inneheld plugin.toml og inngangsfila, eller ein .zip med dei",
- "plugin.program_later": "Dette programtillegget er eit eige program: førebels kan berre WebAssembly-programtillegg installerast",
  "plugin.not_here": "Dette programtillegget er laga for {systems}, ikkje for {system}",
  "plugin.every_system": "alle system",
  "plugin.none": "ingen",
@@ -5500,7 +5499,7 @@
  "feature.plugins.q2": "Finn Finn og Spør det eit tillegg viser?",
  "feature.plugins.a2": "Ja: teksten eit programtillegg gjev til Finn og Spør, henta åtskilt frå førehandsvisinga, er det dei les av fila. Å installere eit tillegg les berre filer av typane som ikkje hadde tekst; å velje det for ein type les den typen på nytt.",
  "feature.plugins.q3": "Kan eit tillegg lese dei andre filene mine?",
- "feature.plugins.a3": "Eit forsegla tillegg les berre fila det får og følgjefilene manifestet nemner, som Coxswain opnar for det. Det ser aldri ein sti, ei mappe eller nettverket.",
+ "feature.plugins.a3": "Eit forsegla tillegg les berre fila det får og følgjefilene manifestet nemner, som Coxswain opnar for det. Det ser aldri ein sti, ei mappe eller nettverket. Eit eige program er ikkje forsegla: det køyrer først når du stolar på det under Innstillingar → Programtillegg, og då med rettane dine.",
  "feature.plugins.try1": "Trykk {settings} og vel Programtillegg i lista til venstre. Området finst berre i ei utgåve bygd med --features plugins, og inga utgjeving har det enno.",
  "feature.plugins.try2": "Marker fyrst mappa eller .zip til tillegget i eit panel, og opne så Programtillegg: Installer frå fil har ho allereie. Trykk Vis kva det er: namn, utgjevar (merkt som ikkje sjekka), kva det les og følgjefilene blir viste, og ingenting er installert enno.",
  "feature.plugins.try3": "Trykk Installer. Tillegget står under Installerte programtillegg. Fjern hakket ved ei av lesingane, så blir filene viste som om tillegget ikkje fanst.",
@@ -5749,5 +5748,17 @@
  "bom.more": {
   "one": "{n} til",
   "other": "{n} til"
- }
+ },
+ "plugin.program_trust": "Det køyrer ikkje før du stolar på det under Innstillingar → Programtillegg; då køyrer det med rettane dine, utan sandkasse.",
+ "plugins.trust": "Stol på det: køyr det utan sandkasse",
+ "plugins.trust_confirm": "Stole på {name}? Det køyrer då med rettane dine: det kan lese og endre filene dine, bruke nettverket og starte andre program. Stol berre på det om du stolar på den som har laga det.",
+ "plugins.trust_go": "Stol på det",
+ "plugins.untrusted": "{name} er eit eige program: det køyrer først når du stolar på det under Innstillingar → Programtillegg",
+ "plugins.trusted_short": "klarert: køyrer utan sandkasse",
+ "plugins.untrusted_short": "ikkje klarert: køyrer ikkje",
+ "plugins.tui_trust": "Mellomrom eller Enter: stol på det eller trekk tilliten tilbake (å stole på det spør først).",
+ "plugins.tui_trust_confirm": "Enter: stol på det · Esc: ikkje stol på det",
+ "plugin.test_program": "eit eige program: denne testen køyrer det med rettane dine, utan sandkasse",
+ "plugin.program_zip": "eit eige program køyrer frå ei mappe: test den utpakka mappa, eller installer det først",
+ "plugin.program_exe": "på Windows må startfila til eit program vere ei .exe: {entry} er ikkje det"
 }

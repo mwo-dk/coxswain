@@ -21,7 +21,39 @@ use wasmtime::component::{Component, Linker, ResourceAny};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap};
 
 pub(super) mod bindings {
-    wasmtime::component::bindgen!({ world: "previewer", path: "wit" });
+    // The serde derives carry the same types over a separate program's pipes (`program`): its
+    // JSON is these types' serde form, so it cannot drift from the `.wit`.
+    // Marks are flags, which take no derives: their serde form is below.
+    wasmtime::component::bindgen!({ world: "previewer", path: "wit", additional_derives: [serde::Serialize, serde::Deserialize] });
+
+    pub mod marks {
+        use super::coxswain::preview::types::Marks;
+
+        const NAMES: [(&str, Marks); 6] = [
+            ("Selected", Marks::SELECTED),
+            ("Target", Marks::TARGET),
+            ("Last", Marks::LAST),
+            ("Alert", Marks::ALERT),
+            ("Hit", Marks::HIT),
+            ("Pickable", Marks::PICKABLE),
+        ];
+
+        /// The names of the marks set, as a list.
+        impl serde::Serialize for Marks {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_seq(NAMES.iter().filter(|(_, m)| self.contains(*m)).map(|(n, _)| n))
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for Marks {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Marks, D::Error> {
+                let names: Vec<std::borrow::Cow<'de, str>> = serde::Deserialize::deserialize(d)?;
+                names.iter().try_fold(Marks::empty(), |all, n| {
+                    NAMES.iter().find(|(name, _)| name == n).map(|(_, m)| all | *m).ok_or_else(|| serde::de::Error::custom(format!("no mark {n}")))
+                })
+            }
+        }
+    }
 }
 
 use bindings::{Previewer, PreviewerPre};

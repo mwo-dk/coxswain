@@ -208,7 +208,9 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         return Text::Left { why };
     }
     let limits = helper_limits();
-    let plugin = match loaded(c) {
+    // A program the user does not trust is as one that cannot be loaded: its files wait.
+    let got = if c.manifest.kind == super::manifest::Kind::Program { super::program::Program::of(c).map(Err).map_err(Error::Plugin) } else { loaded(c).map(Ok) };
+    let plugin = match got {
         Ok(p) => p,
         // The plugin itself cannot run (it did not compile, its entry cannot be read): no file
         // of this scan goes through it, each is left for a later scan.
@@ -226,7 +228,13 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         files
     });
     let began = Instant::now();
-    let got = files.map_err(Error::Io).and_then(|files| super::session::Live::open_text_with(&plugin, c, files, &limits)?.all_text());
+    let got = files.map_err(Error::Io).and_then(|files| {
+        let runs = match &plugin {
+            Ok(p) => super::session::Runs::Wasm(p),
+            Err(q) => super::session::Runs::Program(q),
+        };
+        super::session::Live::open_text_with(runs, c, files, &limits)?.all_text()
+    });
     let spent = began.elapsed();
     let failed = match &got {
         Ok(_) => false,

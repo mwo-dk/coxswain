@@ -386,6 +386,8 @@ pub struct Listed {
     pub fields: Vec<install::Field>,
     /// A separate program: unsealed, with the trust warning.
     pub program: bool,
+    /// A program the user trusts (`[plugins] trusted`): it runs unsandboxed.
+    pub trusted: bool,
     /// Its reads: `id/read`, the name with its extensions, whether it is on, and whether it
     /// also takes files that are text (`[plugins] text`).
     pub parts: Vec<(String, String, bool, bool)>,
@@ -417,6 +419,7 @@ pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
                 version: m.version.clone(),
                 fields: install::shown(&m),
                 program: m.kind == Kind::Program,
+                trusted: m.kind == Kind::Program && cfg.trusted.contains(&m.id),
                 parts: m
                     .reads
                     .iter()
@@ -521,11 +524,22 @@ pub fn set_choice(path: &Path, ext: &str, value: &str) -> Result<crate::config::
     })
 }
 
-/// `[plugins]` without the plugin `id`, after it is removed: the types given to its parts and
-/// its parts in `off` and `text`, so none of them comes back for another plugin installed
+/// `[plugins]` without the plugin `id`, after it is removed: the types given to its parts, its
+/// parts in `off` and `text` and its trust, so none of them comes back for another plugin installed
 /// later under that id. Returns the config as saved.
 pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
-    drop_choices(path, id, true).map(|(cfg, _)| cfg)
+    let cfg = drop_choices(path, id, true)?.0;
+    if cfg.plugins.trusted.iter().any(|t| t == id) { set_trust(path, id, false) } else { Ok(cfg) }
+}
+
+/// The plugin `id` no longer trusted, when it was: trust is for the copy the user trusted, so an
+/// install drops it. Whether anything changed.
+pub(super) fn untrust(path: &Path, id: &str) -> Result<bool, String> {
+    let had = std::fs::read_to_string(path).is_ok_and(|t| crate::config::Config::lenient(&t).plugins.trusted.iter().any(|t| t == id));
+    if had {
+        set(&set_trust(path, id, false)?.plugins);
+    }
+    Ok(had)
 }
 
 /// What gives the plugin `id` files: the types given to its parts and its parts in `text`; with
@@ -551,6 +565,29 @@ pub(super) fn drop_choices(path: &Path, id: &str, off: bool) -> Result<(crate::c
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         let dropped = new != text;
         Ok((dropped.then_some(new), (cfg, dropped)))
+    })
+}
+
+/// `[plugins] trusted`: whether the program plugin `id` runs unsandboxed, with the user's rights.
+/// Returns the config as saved.
+pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::Config, String> {
+    if !manifest::is_id(id) {
+        return Err(crate::t!("err.unknown_setting", "name" => "plugins.trusted"));
+    }
+    crate::config::update_config(path, |text| {
+        let mut list = crate::config::Config::parse_saved(text, text)?.plugins.trusted;
+        list.retain(|t| t != id);
+        if trusted {
+            list.push(id.to_string());
+        }
+        let at = ["plugins", "trusted"];
+        let new = if list.is_empty() {
+            crate::config::Config::unset(text, &at)?
+        } else {
+            crate::config::Config::edit(text, &at, toml_edit::Value::Array(list.iter().map(String::as_str).collect()))?
+        };
+        let cfg = crate::config::Config::parse_saved(text, &new)?;
+        Ok((Some(new), cfg))
     })
 }
 

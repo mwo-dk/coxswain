@@ -5469,7 +5469,6 @@
  "plugin.not_plain": "{path} és un enllaç o no és un fitxer normal: els fitxers d’un connector han de ser fitxers normals",
  "plugin.too_large": "{path} és més gran que {size}",
  "plugin.not_package": "{path} no és un connector: indiqueu la carpeta que conté el seu plugin.toml i el seu fitxer d’entrada, o un .zip que els contingui",
- "plugin.program_later": "Aquest connector és un programa a part: de moment només es poden instal·lar connectors WebAssembly",
  "plugin.not_here": "Aquest connector està fet per a {systems}, no per a {system}",
  "plugin.every_system": "tots els sistemes",
  "plugin.none": "cap",
@@ -5591,7 +5590,7 @@
  "feature.plugins.q2": "Cerca i Pregunta troben el que mostra un connector?",
  "feature.plugins.a2": "Sí: el text que un connector dona a Cerca i Pregunta, demanat a part de la seva visualització, és el que llegeixen d’aquell fitxer. Instal·lar un connector només llegeix els fitxers dels seus tipus que no tenien text; triar-lo per a un tipus torna a llegir aquell tipus.",
  "feature.plugins.q3": "Un connector pot llegir els meus altres fitxers?",
- "feature.plugins.a3": "Un connector segellat només llegeix el fitxer que se li dona i els fitxers acompanyants que el manifest anomena, que el Coxswain obre per ell. Mai no veu un camí, una carpeta ni la xarxa.",
+ "feature.plugins.a3": "Un connector segellat només llegeix el fitxer que se li dona i els fitxers acompanyants que el manifest anomena, que el Coxswain obre per ell. Mai no veu un camí, una carpeta ni la xarxa. Un programa a part no està aïllat: només s'executa quan hi confieu a Configuració → Connectors, i aleshores amb els vostres permisos.",
  "feature.plugins.try1": "Premeu {settings} i trieu Connectors a la llista de l'esquerra. L'àrea només existeix en una compilació feta amb --features plugins, i cap versió publicada no la té encara.",
  "feature.plugins.try2": "Seleccioneu primer la carpeta o el .zip d'un connector en un tauler i obriu Connectors: Instal·la des d'un fitxer ja el conté. Premeu Mostra què és: apareixen el seu nom, el seu editor (marcat com a no verificat), què llegeix i els seus fitxers acompanyants, i encara no s'ha instal·lat res.",
  "feature.plugins.try3": "Premeu Instal·la. El connector apareix a Connectors instal·lats. Desmarqueu una de les seves lectures i els seus fitxers es mostren com si el connector no hi fos.",
@@ -5843,5 +5842,17 @@
   "many": "{n} més",
   "one": "{n} més",
   "other": "{n} més"
- }
+ },
+ "plugin.program_trust": "No s'executa fins que no hi confieu a Configuració → Connectors; aleshores s'executa amb els vostres permisos, sense entorn aïllat.",
+ "plugins.trust": "Confiar-hi: executar-lo sense entorn aïllat",
+ "plugins.trust_confirm": "Voleu confiar en {name}? S'executarà amb els vostres permisos: pot llegir i canviar els vostres fitxers, fer servir la xarxa i iniciar altres programes. Confieu-hi només si confieu en qui l'ha fet.",
+ "plugins.trust_go": "Confiar-hi",
+ "plugins.untrusted": "{name} és un programa a part: només s'executa quan hi confieu a Configuració → Connectors",
+ "plugins.trusted_short": "de confiança: s'executa sense entorn aïllat",
+ "plugins.untrusted_short": "sense confiança: no s'executa",
+ "plugins.tui_trust": "Espai o Retorn: confiar-hi o retirar la confiança (confiar-hi pregunta abans).",
+ "plugins.tui_trust_confirm": "Retorn: confiar-hi · Esc: no confiar-hi",
+ "plugin.test_program": "un programa a part: aquesta prova l'executa amb els vostres permisos, sense entorn aïllat",
+ "plugin.program_zip": "un programa a part s'executa des d'una carpeta: proveu la seva carpeta descomprimida, o instal·leu-lo primer",
+ "plugin.program_exe": "a Windows el fitxer d'entrada d'un programa ha de ser un .exe: {entry} no ho és"
 }

@@ -5469,7 +5469,6 @@
  "plugin.not_plain": "{path} es un enlace o no es un archivo normal: los archivos de un complemento deben ser archivos normales",
  "plugin.too_large": "{path} pesa más de {size}",
  "plugin.not_package": "{path} no es un complemento: indicá la carpeta que contiene su plugin.toml y su archivo de entrada, o un .zip que los contenga",
- "plugin.program_later": "Este complemento es un programa aparte: por ahora solo se pueden instalar complementos WebAssembly",
  "plugin.not_here": "Este complemento está hecho para {systems}, no para {system}",
  "plugin.every_system": "todos los sistemas",
  "plugin.none": "ninguno",
@@ -5591,7 +5590,7 @@
  "feature.plugins.q2": "¿Buscar y Preguntar encuentran lo que muestra un complemento?",
  "feature.plugins.a2": "Sí: el texto que un complemento da a Buscar y Preguntar, pedido aparte de su vista previa, es lo que leen de ese archivo. Instalar un complemento solo lee los archivos de sus tipos que no tenían texto; elegirlo para un tipo vuelve a leer ese tipo.",
  "feature.plugins.q3": "¿Un complemento puede leer mis otros archivos?",
- "feature.plugins.a3": "Un complemento sellado lee solo el archivo que recibe y los archivos acompañantes que nombra su manifiesto, que Coxswain abre por él. Nunca ve una ruta, una carpeta ni la red.",
+ "feature.plugins.a3": "Un complemento sellado lee solo el archivo que recibe y los archivos acompañantes que nombra su manifiesto, que Coxswain abre por él. Nunca ve una ruta, una carpeta ni la red. Un programa aparte no está aislado: se ejecuta solo cuando confiás en él en Ajustes → Plugins, y entonces con tus permisos.",
  "feature.plugins.try1": "Apretá {settings} y elegí Complementos en la lista de la izquierda. El área existe solo en una compilación hecha con --features plugins, y ninguna versión publicada la tiene todavía.",
  "feature.plugins.try2": "Primero seleccioná la carpeta o el .zip de un complemento en un panel y abrí Complementos: Instalar desde archivo ya lo contiene. Apretá Mostrar qué es: aparecen su nombre, su editor (marcado como no verificado), lo que lee y sus archivos acompañantes, y todavía no se instaló nada.",
  "feature.plugins.try3": "Apretá Instalar. El complemento aparece en Complementos instalados. Destildá una de sus lecturas y sus archivos se muestran como si el complemento no estuviera.",
@@ -5843,5 +5842,17 @@
   "many": "{n} más",
   "one": "{n} más",
   "other": "{n} más"
- }
+ },
+ "plugin.program_trust": "No se ejecuta hasta que confíes en él en Ajustes → Plugins; entonces se ejecuta con tus permisos, sin entorno aislado.",
+ "plugins.trust": "Confiar: ejecutarlo sin entorno aislado",
+ "plugins.trust_confirm": "¿Confiar en {name}? Se ejecutará con tus permisos: puede leer y cambiar tus archivos, usar la red y abrir otros programas. Confiá en él solo si confiás en quien lo hizo.",
+ "plugins.trust_go": "Confiar",
+ "plugins.untrusted": "{name} es un programa aparte: se ejecuta solo cuando confiás en él en Ajustes → Plugins",
+ "plugins.trusted_short": "de confianza: se ejecuta sin entorno aislado",
+ "plugins.untrusted_short": "sin confianza: no se ejecuta",
+ "plugins.tui_trust": "Espacio o Enter: confiar o retirar la confianza (confiar pregunta antes).",
+ "plugins.tui_trust_confirm": "Enter: confiar · Esc: no confiar",
+ "plugin.test_program": "un programa aparte: esta prueba lo ejecuta con tus permisos, sin entorno aislado",
+ "plugin.program_zip": "un programa aparte se ejecuta desde una carpeta: probá su carpeta descomprimida, o instalalo primero",
+ "plugin.program_exe": "en Windows la entrada de un programa debe ser un .exe: {entry} no lo es"
 }

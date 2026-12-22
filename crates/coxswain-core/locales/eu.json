@@ -5378,7 +5378,6 @@
  "plugin.not_plain": "{path} esteka bat da edo ez da fitxategi arrunta: plugin baten fitxategiek fitxategi arruntak izan behar dute",
  "plugin.too_large": "{path} {size} baino handiagoa da",
  "plugin.not_package": "{path} ez da plugin bat: eman bere plugin.toml eta sarrera-fitxategia dituen karpeta, edo horiek dituen .zip bat",
- "plugin.program_later": "Plugin hau programa bereizi bat da: oraingoz WebAssembly pluginak soilik instala daitezke",
  "plugin.not_here": "Plugin hau {systems} sistemetarako egina dago, ez {system} sistemarako",
  "plugin.every_system": "sistema guztiak",
  "plugin.none": "bat ere ez",
@@ -5500,7 +5499,7 @@
  "feature.plugins.q2": "Bilatu eta Galdetu-k aurkitzen dute plugin batek erakusten duena?",
  "feature.plugins.a2": "Bai: pluginak Bilatu eta Galdetu funtzioei ematen dien testua, aurrebistatik aparte eskatuta, da fitxategi horretatik irakurtzen dutena. Plugin bat instalatzeak testurik ez zuten bere moten fitxategiak soilik irakurtzen ditu; mota baterako aukeratzeak mota hori berriro irakurtzen du.",
  "feature.plugins.q3": "Plugin batek nire beste fitxategiak irakur ditzake?",
- "feature.plugins.a3": "Plugin zigilatu batek ematen zaion fitxategia eta bere manifestuak aipatzen dituen fitxategi lagungarriak soilik irakurtzen ditu, Coxswainek irekitzen dizkionak. Ez du inoiz biderik, karpetarik edo sarerik ikusten.",
+ "feature.plugins.a3": "Plugin zigilatu batek ematen zaion fitxategia eta bere manifestuak aipatzen dituen fitxategi lagungarriak soilik irakurtzen ditu, Coxswainek irekitzen dizkionak. Ez du inoiz biderik, karpetarik edo sarerik ikusten. Programa bereizia ez dago isolatuta: Ezarpenak → Pluginak atalean fidatzen zarenean bakarrik exekutatzen da, eta orduan zure baimenekin.",
  "feature.plugins.try1": "Sakatu {settings} eta aukeratu Pluginak ezkerreko zerrendan. Eremu hori --features plugins bidez eraikitako bertsioan baino ez dago, eta oraindik ez dauka argitaratutako bertsiorik.",
  "feature.plugins.try2": "Hautatu lehenik plugin baten karpeta edo .zip panel batean eta ireki Pluginak: Instalatu fitxategitik atalak badauka jada. Sakatu Erakutsi zer den: bere izena, argitaratzailea (egiaztatu gabe gisa markatua), zer irakurtzen duen eta bere fitxategi lagungarriak agertzen dira, eta ez da ezer instalatu oraindik.",
  "feature.plugins.try3": "Sakatu Instalatu. Plugina Instalatutako pluginak atalean agertzen da. Kendu markatzea bere irakurketetako bati eta bere fitxategiak plugina ez balego bezala erakusten dira.",
@@ -5749,5 +5748,17 @@
  "bom.more": {
   "one": "{n} gehiago",
   "other": "{n} gehiago"
- }
+ },
+ "plugin.program_trust": "Ez da exekutatzen Ezarpenak → Pluginak atalean fidatu arte; orduan zure baimenekin exekutatzen da, isolamendurik gabe.",
+ "plugins.trust": "Fidatu: isolamendurik gabe exekutatu",
+ "plugins.trust_confirm": "{name}(e)z fidatu? Zure baimenekin exekutatuko da: zure fitxategiak irakurri eta aldatu, sarea erabili eta beste programa batzuk abiarazi ditzake. Fidatu soilik egileaz fidatzen bazara.",
+ "plugins.trust_go": "Fidatu",
+ "plugins.untrusted": "{name} programa bereizia da: Ezarpenak → Pluginak atalean fidatzen zarenean bakarrik exekutatzen da",
+ "plugins.trusted_short": "fidagarria: isolamendurik gabe exekutatzen da",
+ "plugins.untrusted_short": "ez fidagarria: ez da exekutatzen",
+ "plugins.tui_trust": "Zuriunea edo Sartu: fidatu edo konfiantza kendu (fidatzeak lehenik galdetzen du).",
+ "plugins.tui_trust_confirm": "Sartu: fidatu · Esc: ez fidatu",
+ "plugin.test_program": "programa bereizia: proba honek zure baimenekin exekutatzen du, isolamendurik gabe",
+ "plugin.program_zip": "programa bereizia karpeta batetik exekutatzen da: probatu karpeta deskonprimitua, edo instalatu lehenik",
+ "plugin.program_exe": "Windows-en programaren sarrera-fitxategiak .exe izan behar du: {entry} ez da"
 }
