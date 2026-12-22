@@ -115,7 +115,10 @@ fn a_use_bomb_is_stopped() {
         defs += &format!(r#"<g id="u{i}">{}</g>"#, format!(r##"<use href="#u{}"/>"##, i - 1).repeat(10));
     }
     let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
-    assert!(drawn(&svg, 100, 100).is_err());
+    // usvg's limit of 1,000,000 elements, `<use>` copies counted, refuses it; a test build takes
+    // about 2 to 3 seconds to get there, so on a slow machine the deadline stops it first.
+    let got = run(child_command("draw"), svg.as_bytes(), (100, 100), crate::test_limit(DEADLINE));
+    assert!(matches!(&got, Err(Fail::Capped(_))) || matches!(&got, Err(Fail::Refused(m)) if m.contains("nodes limit")), "{got:?}");
 }
 
 /// A marker on each of a long path's vertices, and filters and masks layered deep: drawn within
