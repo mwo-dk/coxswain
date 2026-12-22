@@ -164,7 +164,7 @@ fn btrfs_on_linux_from_sys_and_scrub_status() {
     assert_eq!(b.errors, [("devid 1".to_string(), vec![("read_io_errs".to_string(), 3)])]);
 
     let mut f = facts(Os::Linux, "btrfs", "/");
-    f.btrfs = Some(Btrfs { sys: Some(b), scrub: Said::Text(fx("btrfs-scrub-clean.txt")) });
+    f.btrfs = Some(Btrfs { sys: Some(b), scrub: Said::Text(fx("btrfs-scrub-clean.txt")), timer: true });
     #[cfg(unix)]
     {
         let disk = read_disk(&sysd, &etc, "nvme0n1p2").unwrap();
@@ -194,14 +194,14 @@ fn btrfs_on_linux_from_sys_and_scrub_status() {
 #[test]
 fn btrfs_with_room_and_a_scrub_that_needs_root() {
     let mut f = facts(Os::Linux, "btrfs", "/home");
-    f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 300 << 30, errors: vec![] }), scrub: Said::Root });
+    f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 300 << 30, errors: vec![] }), scrub: Said::Root, timer: true });
     let h = assess(&f);
     assert_eq!(titled(&h, &t!("health.unallocated")).level, Level::Ok);
     assert_eq!(titled(&h, &t!("health.unallocated")).command, None);
     assert_eq!(titled(&h, &t!("health.device_errors")).level, Level::Ok);
     assert_eq!(titled(&h, &t!("health.scrub")).schedule.as_deref(), Some("sudo systemctl enable --now btrfs-scrub@home.timer"));
     assert_eq!(h.root, [t!("health.what_scrub")]);
-    f.btrfs = Some(Btrfs { sys: None, scrub: Said::Text(fx("btrfs-scrub-errors.txt")) });
+    f.btrfs = Some(Btrfs { sys: None, scrub: Said::Text(fx("btrfs-scrub-errors.txt")), timer: false });
     assert_eq!(titled(&assess(&f), &t!("health.scrub")).level, Level::Warn);
 }
 
@@ -266,7 +266,7 @@ const NASTY: [&str; 6] = ["/mnt/my disk", "/mnt/a;reboot", "/mnt/$(touch x)", "/
 fn every_line_to_copy_keeps_a_strange_mount_point_one_word() {
     for m in NASTY {
         let mut f = facts(Os::Linux, "btrfs", m);
-        f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![("devid 1".into(), vec![("read_io_errs".into(), 1)])] }), scrub: Said::Root });
+        f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![("devid 1".into(), vec![("read_io_errs".into(), 1)])] }), scrub: Said::Root, timer: true });
         f.disk = Some(Disk { name: "nvme0n1".into(), ssd: true, discard: true, timer: false, smartctl: true });
         let h = assess(&f);
         let lines: Vec<&String> = h.rows.iter().flat_map(|r| r.command.iter().chain(r.schedule.iter())).collect();
@@ -319,10 +319,30 @@ fn a_mount_point_not_in_utf8_gets_no_line_naming_it() {
     let m = std::ffi::OsStr::from_bytes(b"/mnt/caf\xe9");
     let mut f = facts(Os::Linux, "btrfs", "/");
     f.mount = m.into();
-    f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![] }), scrub: Said::Root });
+    f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![] }), scrub: Said::Root, timer: true });
     let h = assess(&f);
     let scrub = titled(&h, &t!("health.scrub"));
     assert_eq!(scrub.command, None);
     assert_eq!(scrub.schedule.as_deref(), Some("sudo systemctl enable --now 'btrfs-scrub@mnt-caf\\xe9.timer'"));
     assert_eq!(titled(&h, &t!("health.unallocated")).command, None);
+}
+
+#[test]
+fn timers_only_where_they_work_and_notices_keyed_by_what_lasts() {
+    // A pool name systemd would escape gets no timer line; a plain one does.
+    let mut f = facts(Os::Linux, "zfs", "/data");
+    f.zfs = Some(zfs("data-1", &fx("zpool-never.txt"), ""));
+    assert_eq!(titled(&assess(&f), &t!("health.scrub")).schedule, None);
+    // btrfs without btrfs-scrub@.timer: no line that would say "Unit not found".
+    let mut f = facts(Os::Linux, "btrfs", "/");
+    f.btrfs = Some(Btrfs { sys: None, scrub: Said::Root, timer: false });
+    assert_eq!(titled(&assess(&f), &t!("health.scrub")).schedule, None);
+    // A pool's notice is its state word; free space's is the same at every read.
+    let mut f = facts(Os::Linux, "zfs", "/tank");
+    f.zfs = Some(zfs("tank", &fx("zpool-linux-degraded.txt"), "capacity\t86\n"));
+    let h = assess(&f);
+    assert_eq!(titled(&h, &t!("health.pool", "pool" => "tank")).lasting.as_deref(), Some("DEGRADED"));
+    assert_eq!(titled(&h, &t!("health.capacity")).lasting, None);
+    // The largest row's errors, not the vdev's and its disk's added.
+    assert_eq!(parse_zpool_status(&fx("zpool-illumos-errors.txt")).unwrap().device_errors, 3);
 }

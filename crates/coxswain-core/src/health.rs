@@ -46,6 +46,11 @@ pub struct Row {
     pub command: Option<String>,
     /// The line that has the system run it by itself, where it can.
     pub schedule: Option<String>,
+    /// What names this problem for good (a pool's state word, a scrub's errors and date), for the
+    /// notice's id: a new one is a new notice. None for counts that change at every read (free
+    /// bytes, a percentage): that notice is said once a mount.
+    #[serde(skip)]
+    pub lasting: Option<String>,
 }
 
 /// The state of the file system a folder is on.
@@ -144,6 +149,8 @@ pub struct Btrfs {
     pub sys: Option<BtrfsSys>,
     /// `btrfs scrub status <mount>`.
     pub scrub: Said,
+    /// btrfs-progs installed `btrfs-scrub@.timer` (Arch does; Debian, Fedora and openSUSE not).
+    pub timer: bool,
 }
 
 /// The disk under a Linux file system, from `/sys/class/block`.
@@ -236,7 +243,8 @@ pub fn parse_zpool_status(text: &str) -> Option<Pool> {
             // `NAME STATE READ WRITE CKSUM` and a row per disk; counts may be `1.2K`.
             let w: Vec<&str> = t.split_whitespace().collect();
             if w.len() >= 5 && w[0] != "NAME" {
-                pool.device_errors += w[2..5].iter().map(|n| count(n)).sum::<u64>();
+                // The largest row's: a vdev's row may repeat its disks' counts.
+                pool.device_errors = pool.device_errors.max(w[2..5].iter().map(|n| count(n)).sum::<u64>());
             }
         }
     }
@@ -336,6 +344,8 @@ pub fn btrfs_dir(sys: &Path, dev: &str) -> Option<PathBuf> {
 /// partition's disk, an encrypted or LVM volume's first disk under it. `etc` for the timer.
 pub fn read_disk(sys: &Path, etc: &Path, dev: &str) -> Option<Disk> {
     let block = sys.join("class/block");
+    // A volume that passes no TRIM down (LUKS without allow-discards) says 0 itself.
+    let passes = std::fs::read_to_string(block.join(dev).join("queue/discard_max_bytes")).map_or(true, |n| n.trim() != "0");
     let mut name = dev.to_string();
     for _ in 0..4 {
         let at = block.join(&name);
@@ -352,7 +362,7 @@ pub fn read_disk(sys: &Path, etc: &Path, dev: &str) -> Option<Disk> {
     let rotational = read("rotational")?;
     Some(Disk {
         ssd: rotational == "0",
-        discard: read("discard_max_bytes").is_some_and(|n| n != "0"),
+        discard: passes && read("discard_max_bytes").is_some_and(|n| n != "0"),
         timer: etc.join("systemd/system/timers.target.wants/fstrim.timer").exists(),
         smartctl: false,
         name,
@@ -362,7 +372,7 @@ pub fn read_disk(sys: &Path, etc: &Path, dev: &str) -> Option<Disk> {
 // ---------------------------------------------------------------- what it means
 
 fn row(level: Level, title: String, state: String, advice: String) -> Row {
-    Row { level, title, state, advice, command: None, schedule: None }
+    Row { level, title, state, advice, command: None, schedule: None, lasting: None }
 }
 
 /// `dt` as a local date, in the language's digits.
@@ -413,6 +423,11 @@ fn systemd_escape(bytes: &[u8], path: bool) -> String {
     out
 }
 
+/// A unit instance systemd keeps as it is: `[A-Za-z0-9:_.]`, not starting with `.`.
+fn plain(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || ":_.".contains(c))
+}
+
 /// The unit name `btrfs-scrub@<the mount, escaped>.timer`, as a shell word.
 fn unit_path(prefix: &str, mount: &Path) -> String {
     sh(&format!("{prefix}@{}.timer", systemd_escape(mount.as_os_str().as_encoded_bytes(), true)))
@@ -429,7 +444,8 @@ fn scrub_row(f: &Facts, scan: &Scan, advice: String) -> Row {
             (if days > SCRUB_DAYS { Level::Due } else { Level::Ok }, t!("health.scrub_clean", "date" => shown(*at)))
         }
     };
-    row(level, t!("health.scrub"), state, advice)
+    let lasting = matches!(scan, Scan::Done { errors, .. } if *errors > 0).then(|| state.clone());
+    Row { lasting, ..row(level, t!("health.scrub"), state, advice) }
 }
 
 /// The rows for what was read.
@@ -461,7 +477,8 @@ pub fn assess(f: &Facts) -> Health {
                 if !p.errors.is_empty() && !p.errors.starts_with("No known data errors") {
                     state = format!("{state} {}", p.errors);
                 }
-                row(Level::Warn, title, state, t!("health.pool_advice"))
+                // Its state word only: the counts in the text may change from read to read.
+                Row { lasting: Some(p.state.clone()), ..row(Level::Warn, title, state, t!("health.pool_advice")) }
             }
         };
         r.command = Some(format!("zpool status -v {pool}"));
@@ -471,13 +488,17 @@ pub fn assess(f: &Facts) -> Health {
             r.command = Some(format!("{sudo} zpool scrub {pool}"));
             r.schedule = Some(match f.os {
                 Os::FreeBsd => format!("{sudo} sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES"),
-                Os::Linux => format!("{sudo} systemctl enable --now {}", sh(&format!("zfs-scrub-monthly@{}.timer", systemd_escape(z.pool.as_bytes(), false)))),
+                // A name systemd would escape (`-`, a space) reaches `zpool scrub` escaped through
+                // the unit's `%i`: none offered for it.
+                Os::Linux if plain(&z.pool) => format!("{sudo} systemctl enable --now zfs-scrub-monthly@{}.timer", z.pool),
+                Os::Linux => String::new(),
                 // Root's crontab (`crontab -e`): the first of the month at three at night.
                 _ => match word(&z.zpool) {
                     Some(zpool) => format!("0 3 1 * * {zpool} scrub {pool}"),
                     None => format!("0 3 1 * * zpool scrub {pool}"),
                 },
-            });
+            })
+            .filter(|l| !l.is_empty());
             h.rows.push(r);
         }
         if let Some(cap) = prop(&z.props, "capacity").and_then(|c| c.parse::<u64>().ok()) {
@@ -539,7 +560,7 @@ pub fn assess(f: &Facts) -> Health {
             Said::Failed => row(Level::Due, t!("health.scrub"), t!("health.scrub_unknown"), t!("health.scrub_advice_btrfs")),
         };
         r.command = mount.as_ref().map(|m| format!("{sudo} btrfs scrub start {m}"));
-        if f.os == Os::Linux {
+        if f.os == Os::Linux && b.timer {
             r.schedule = Some(format!("{sudo} systemctl enable --now {}", unit_path("btrfs-scrub", &f.mount)));
         }
         h.rows.push(r);
@@ -614,10 +635,14 @@ pub fn facts(dir: &Path) -> Option<Facts> {
         let dataset = d.device.clone();
         let pool = dataset.split('/').next().unwrap_or_default().to_string();
         let zpool = crate::zfs::program("zpool");
-        let props = match run(zpool.clone(), &["get", "-Hp", "-o", "property,value", "capacity,autotrim", &pool]) {
-            Said::Text(t) => t,
-            _ => String::new(),
-        };
+        // One at a time: an older ZFS without `autotrim` (NetBSD's) refuses the pair whole.
+        let props: String = ["capacity", "autotrim"]
+            .iter()
+            .filter_map(|p| match run(zpool.clone(), &["get", "-Hp", "-o", "property,value", p, &pool]) {
+                Said::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
         let snapshots = match run(crate::zfs::program("zfs"), &["get", "-Hp", "-o", "value", "usedbysnapshots", &dataset]) {
             Said::Text(t) => t.trim().parse().ok(),
             _ => None,
@@ -630,12 +655,13 @@ pub fn facts(dir: &Path) -> Option<Facts> {
         let (sys, etc) = (Path::new("/sys"), Path::new("/etc"));
         f.options = crate::machine::mount_options(dir).unwrap_or_default();
         // `/dev/mapper/root` is a link to `/dev/dm-0`: /sys knows the latter.
-        let dev = std::fs::canonicalize(&d.device).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+        let dev = d.device.starts_with("/dev/").then(|| std::fs::canonicalize(&d.device).ok()).flatten().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         if let Some(dev) = &dev {
             if fs == "btrfs" {
                 let sys = btrfs_dir(sys, dev).and_then(|p| read_btrfs_sys(&p));
                 let program = crate::tools::which("btrfs").or_else(|| ["/usr/bin/btrfs", "/usr/sbin/btrfs", "/sbin/btrfs"].iter().map(PathBuf::from).find(|p| p.is_file()));
-                f.btrfs = Some(Btrfs { sys, scrub: run(program, &["scrub", "status", &d.mount.to_string_lossy()]) });
+                let timer = ["/usr/lib/systemd/system/btrfs-scrub@.timer", "/lib/systemd/system/btrfs-scrub@.timer"].iter().any(|p| Path::new(p).exists());
+                f.btrfs = Some(Btrfs { sys, scrub: run(program, &["scrub", "status", &d.mount.to_string_lossy()]), timer });
             }
             if fs == "ext4" {
                 f.ext4_errors = std::fs::read_to_string(sys.join("fs/ext4").join(dev).join("errors_count")).ok().and_then(|s| s.trim().parse().ok());
@@ -669,13 +695,23 @@ pub fn found() -> Found {
 /// notices. `None` when no file system holds it.
 pub fn read(dir: &Path) -> Option<Health> {
     let h = assess(&facts(dir)?);
-    let problems = h
-        .rows
-        .iter()
-        .filter(|r| r.level == Level::Warn)
-        .map(|r| (format!("disk-health:{}:{}:{}", h.mount.display(), r.title, r.state), format!("{}: {}", r.title, r.state), h.mount.clone()))
-        .collect();
-    *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(Found { problems, missing: h.missing.clone(), root: h.root.clone() });
+    let problems = h.rows.iter().filter(|r| r.level == Level::Warn).map(|r| {
+        let id = format!("disk-health:{}:{}:{}", h.mount.display(), r.title, r.lasting.as_deref().unwrap_or(""));
+        (id, format!("{}: {}", r.title, r.state), h.mount.clone())
+    });
+    // Kept for every disk read this run, so a healthy second one does not hide the first's.
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let f = found.get_or_insert_default();
+    f.problems.retain(|(_, _, m)| *m != h.mount);
+    f.problems.extend(problems);
+    for (all, new) in [(&mut f.missing, &h.missing), (&mut f.root, &h.root)] {
+        for x in new {
+            if !all.contains(x) {
+                all.push(x.clone());
+            }
+        }
+    }
+    drop(found);
     Some(h)
 }
 

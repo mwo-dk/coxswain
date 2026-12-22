@@ -365,6 +365,7 @@
     if (!path) return;
     d.root = path;
     measure();
+    readHealth();
   }
 
   async function go(path) {

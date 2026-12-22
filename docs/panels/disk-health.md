@@ -55,15 +55,16 @@ Only what the system gives a user without root:
 
 | File system | Systems | What is read | From |
 |---|---|---|---|
-| ZFS | FreeBSD, NetBSD, illumos, Linux | The pool's state and the `status:` text when it is not ONLINE, read, write and checksum errors on its disks, the last scrub and its errors, how full the pool is, the space snapshots hold, `autotrim` | `zpool status <pool>`, `zpool get capacity,autotrim`, `zfs get usedbysnapshots` |
+| ZFS | FreeBSD, NetBSD, illumos, Linux, macOS with OpenZFS | The pool's state and the `status:` text when it is not ONLINE, read, write and checksum errors on its disks, the last scrub and its errors, how full the pool is, the space snapshots hold, `autotrim` | `zpool status <pool>`, `zpool get capacity,autotrim`, `zfs get usedbysnapshots` |
 | btrfs | Linux | Unallocated space (what is not yet given to chunks), each disk's error counts, the last scrub and its errors | `/sys/fs/btrfs/<uuid>`, `btrfs scrub status` |
 | ext4 | Linux | Errors the file system recorded | `/sys/fs/ext4/<device>/errors_count` |
 | Any, on an SSD | Linux | Whether it is trimmed: the `discard` mount option, or `fstrim.timer` enabled | `/sys/class/block`, the mount's options, `/etc/systemd` |
 | Any | Linux | SMART, the disk's own health record: only the line to read it, as it needs root | `smartctl` installed |
 | Any | All | Free space; on ZFS the pool's fill instead | statvfs |
 
-On OpenBSD, on NetBSD without ZFS, and on macOS and Windows, the tab shows free space only; the
-table below still says what to run there.
+On OpenBSD, on NetBSD without ZFS, on macOS without OpenZFS and on Windows, the tab shows free
+space only; the table below still says what to run there. An older ZFS without `autotrim` (NetBSD's)
+shows no TRIM row.
 
 The programs run in the C locale and only read; each may take four seconds at most.
 
@@ -76,7 +77,7 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer`; NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub tank` in root's crontab (`crontab -e`) |
+| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer` (offered only for a pool name of letters, digits, `:`, `_` and `.`, which systemd passes on unchanged); NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub tank` in root's crontab (`crontab -e`) |
 | Check a pool that is not ONLINE | At once | A lost disk or damaged data: the action line of `zpool status` says what to do | `zpool status -v tank` (names the disk and the damaged files) | – |
 | TRIM | Weekly, or all the time | Tells an SSD which blocks are free, so it stays fast and wears evenly. Seconds to minutes; hard disks need none | `sudo zpool trim tank` | `sudo zpool set autotrim=on tank` |
 | Keep space free | Always | ZFS slows down above 80 % full; Space shows what takes the room | – | – |
@@ -86,7 +87,7 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| Scrub | Once a month | Reads every block and checks its checksum, repairing from a second copy where there is one (RAID1, DUP). Minutes to hours; it slows the disk | `sudo btrfs scrub start /` | `sudo systemctl enable --now btrfs-scrub@-.timer` (the unit name is the mount point as `systemd-escape -p` writes it: `/home` is `home`); where btrfs-progs has no such timer, the btrfsmaintenance package's |
+| Scrub | Once a month | Reads every block and checks its checksum, repairing from a second copy where there is one (RAID1, DUP). Minutes to hours; it slows the disk | `sudo btrfs scrub start /` | `sudo systemctl enable --now btrfs-scrub@-.timer` (the unit name is the mount point as `systemd-escape -p` writes it: `/home` is `home`), offered only where btrfs-progs installed `btrfs-scrub@.timer` (Arch does; Debian, Fedora and openSUSE do not: there the btrfsmaintenance package's `btrfs-scrub.timer`) |
 | Filtered balance | When unallocated space runs low, not on a timer | When it runs out, btrfs says the disk is full while its chunks still have room; a balance packs half-empty data chunks together and frees theirs. Minutes to an hour; it loads the disk, so avoid it during heavy work | `sudo btrfs balance start -dusage=50 /` | btrfsmaintenance's `btrfs-balance.timer`, if you want one |
 | Look at disk errors | When the counts are not 0 | btrfs keeps them until reset, so an old fault shows too: look at SMART and the cable, scrub, then reset with `btrfs device stats -z` | `sudo btrfs device stats /` | – |
 
@@ -119,8 +120,9 @@ After Space has read a disk, the status line (terminal app) or *Settings → Ove
 (desktop app) says once:
 
 - for each row that needs attention: *Disk health: Scrub: Last on 2026-12-01, errors found: 3 on
-  /. Space (Alt+U) → Disk health says what to do.* A new state is a new notice, so a problem that
-  changes is said again; one dismissed stays dismissed;
+  /. Space (Alt+U) → Disk health says what to do.* Once for each disk and row: a pool whose state
+  changes (DEGRADED to FAULTED) or a new scrub that finds errors is said again, a fill or free
+  space that only moves is not; one dismissed stays dismissed;
 - when a program it would read with is missing (`btrfs`, `smartctl`, `zpool`): *Space's Disk
   health cannot read everything here: smartctl is not installed.*, with the install line to copy;
 - when something can only be read by root: *Reading the disk's SMART record needs root, which
@@ -149,7 +151,7 @@ health record: reading it needs root*, and gives the line that reads it with `su
 
 #### Why is there no Disk health for my disk?
 
-On macOS, Windows, OpenBSD and on NetBSD without ZFS only free space is shown. A folder on a
+On Windows, OpenBSD, on macOS without OpenZFS and on NetBSD without ZFS only free space is shown. A folder on a
 network share or inside an archive has none: Space does not open there. The tab says *Nothing to
 read for this folder's disk.* when no mounted file system holds the folder.
 

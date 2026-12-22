@@ -299,6 +299,8 @@ impl Viewer {
                             self.root = t.path(id);
                             self.tree = None;
                             self.measure();
+                            #[cfg(not(test))]
+                            self.read_health();
                         }
                     }
                     _ => {
@@ -786,7 +788,7 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("a.txt"), "x").unwrap();
         let mut v = Viewer::new(d.clone(), ["F3", "F4", "F8", "Ctrl+R"].map(String::from));
-        let row = |level, title: &str, command: Option<&str>| coxswain_core::health::Row { level, title: title.into(), state: "state".into(), advice: "advice".into(), command: command.map(String::from), schedule: Some("sudo systemctl enable --now fstrim.timer".into()) };
+        let row = |level, title: &str, command: Option<&str>| coxswain_core::health::Row { level, title: title.into(), state: "state".into(), advice: "advice".into(), command: command.map(String::from), schedule: Some("sudo systemctl enable --now fstrim.timer".into()), lasting: None };
         v.health = Some(Some(Health {
             fs: "btrfs".into(),
             mount: "/".into(),
