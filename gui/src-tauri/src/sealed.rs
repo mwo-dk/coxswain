@@ -666,6 +666,10 @@ mod tests {
         assert_eq!(put(""), tag);
         assert_eq!(put("<!doctype"), format!("{tag}<!doctype"), "no end to the doctype: first of all");
 
+        // Served from a folder's view, which only a plugin gets, and not on every system.
+        if !PLUGIN_VIEWS {
+            return;
+        }
         let d = dir("keys");
         std::fs::write(d.join("index.html"), b"<!doctype html><script src=a.js></script>").unwrap();
         std::fs::write(d.join("a.js"), b"<!doctype").unwrap();
