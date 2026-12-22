@@ -1936,8 +1936,9 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
         };
     }
     // What cannot be moved from another disk (a pipe, a socket, a device): refused at once
-    // (#978).
-    if !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
+    // (#978). Not asked on Windows, for each of many items: the Recycle Bin's put refuses by
+    // itself what it cannot take, deleting nothing.
+    if !cfg!(windows) && !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
         return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
     // Coxswain's own put, never the trash crate's: its copy from another disk follows a link to
@@ -1987,7 +1988,8 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
 /// nothing from another filesystem, such as the phone's storage or another ZFS dataset. A
 /// freedesktop.org bin that moves `path` into the home bin from another disk (`trash_renames`
 /// false) takes no pipe, socket or device, nor a folder that holds one: only files, folders and
-/// links can be moved across (#978, #997).
+/// links can be moved across (#978, #997). On Windows, a drive or share with no Recycle Bin (a
+/// network share, a USB stick) takes nothing (#1591).
 pub fn trash_takes(paths: &[PathBuf]) -> bool {
     paths.iter().all(|p| bin_takes(p, true))
 }
@@ -2009,11 +2011,30 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
             // make one).
             fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir() || m.is_symlink()) || trash_renames(path)
         };
-    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios")))))]
+    #[cfg(windows)]
+    return {
+        let _ = deep;
+        recycle_bin_takes(path)
+    };
+    #[cfg(not(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios"))))))]
     {
         let _ = (path, deep);
         true
     }
+}
+
+/// Whether the Recycle Bin has a place for `path`: the shell is asked about its folder, not its
+/// drive, as a folder redirected to a share has a bin though the share has none (#1591).
+#[cfg(windows)]
+fn recycle_bin_takes(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = without_verbatim(path.parent().unwrap_or(&path));
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
+    // SAFETY: `wide` ends in a nul and `info` is the size it says.
+    unsafe { SHQueryRecycleBinW(wide.as_ptr(), &mut info) >= 0 }
 }
 
 /// Whether a move across disks takes `path` as it is: a file, a link (as a link), or a folder
@@ -4313,6 +4334,23 @@ mod tests {
         assert_eq!((s.folders, s.files, s.bytes), (1, 1, 3));
         assert!(s.newest > 0);
         assert_eq!(summary(&d, true).unwrap().bytes, 8);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_recycle_bin_is_asked_whether_it_has_a_place() {
+        let d = std::env::temp_dir().join(format!("cx-recycle-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("a.txt"), b"a").unwrap();
+        assert!(trash_takes(&[d.join("a.txt")]));
+        // A drive that is not there has no bin: F8 asks before it deletes for good.
+        let gone = (b'D'..=b'Z').rev().map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|r| fs::metadata(r).is_err()).unwrap();
+        let file = gone.join("a.txt");
+        assert!(!trash_takes(std::slice::from_ref(&file)));
+        let plan = delete_plan(&[file], false, false);
+        assert!(plan.forever && plan.must_confirm);
+        assert_eq!(plan.question, "confirm.no_trash_here");
         let _ = fs::remove_dir_all(&d);
     }
 
