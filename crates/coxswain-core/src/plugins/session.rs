@@ -181,11 +181,9 @@ fn parts(c: &w::Chunk, want: &Want) -> Vec<((u8, u64, u64, u64), usize)> {
             .enumerate()
             .map(|(i, n)| ((3, p.unwrap_or(u64::MAX), start(r) + i as u64, 0), size_of::<w::Node>() + line_bytes(&n.label) + strings_bytes(&n.cells)))
             .collect(),
-        // A tile is kept as the picture it becomes, four bytes a pixel, however well it packs.
-        (Want::Tile(l, col, row), w::Got::Tile(t)) => {
-            let pixels = check::tile_size(t).map_or(0, |(wd, ht)| wd as usize * ht as usize);
-            vec![((4, u64::from(*l), u64::from(*col), u64::from(*row)), t.len().max(pixels.saturating_mul(4)))]
-        }
+        // A tile by its bytes: what it becomes on screen is bounded by `check::tile` (64
+        // megapixels) and by the tiles the apps keep at once (#1528).
+        (Want::Tile(l, col, row), w::Got::Tile(t)) => vec![((4, u64::from(*l), u64::from(*col), u64::from(*row)), t.len())],
         (Want::Page(n), w::Got::Page(v)) => vec![((5, *n, 0, 0), view_bytes(v))],
         // Anything else was refused by `check::chunk` before this.
         _ => vec![],

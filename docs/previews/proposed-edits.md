@@ -53,11 +53,12 @@ When a preview proposes a change, **Compare** opens over the preview, read only:
 | Save | **F2** or **Ctrl+S** | **F2**, **Ctrl+S**, or the **Save** button |
 | Discard | **Esc** | **Esc**, or the **Discard** button |
 
-Save takes a press of its own: a key held down since before the change was shown, or since the
-last change was saved, does nothing, nor, in the desktop app, does the second click of a double
-click on the button that proposed it. Most terminals send a key held down as presses of it again
-and again, so in the terminal app **F2** or **Ctrl+S** within a second and a half of the last, with
-no other key between, counts as held: let go, or press another key, then press it again.
+Save takes a press of its own: a key held down since before the change was shown does nothing,
+nor, in the desktop app, does the second click of a double click on the button that proposed it.
+Most terminals send a key held down as presses of it again and again, so in the terminal app
+**F2** or **Ctrl+S** within a second and a half of the last, with no other key between, counts as
+held, also when that last one saved the change before: the info line says *Let go of the key, then
+press it again to save*.
 
 In the terminal app, while a proposed change is still being fetched and the copy of a large file is made, the app keeps drawing, the status line says *Fetching …'s change… Esc: stop*, and **Esc** leaves it at once: nothing is written, and what was copied so far is removed.
 

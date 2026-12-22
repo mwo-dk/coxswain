@@ -5795,6 +5795,7 @@
  "propose.short": "Peržiūra nepateikė pasiūlyto pakeitimo",
  "propose.no_name": "Naujam failui nėra laisvo pavadinimo",
  "propose.changed": "Failas pasikeitė nuo tada, kai peržiūra jį perskaitė: nieko neišsaugota",
+ "propose.held": "Atleiskite klavišą ir paspauskite jį dar kartą, kad įrašytumėte",
  "propose.made": "Sukurta {name}",
  "propose.saved": "Išsaugota {name}",
  "propose.discarded": "Atmesta: niekas nepakeista",

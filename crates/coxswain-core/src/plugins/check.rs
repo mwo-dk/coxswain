@@ -485,7 +485,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// A tile's width and height, as its PNG header says them; an error when it is no PNG. PNG only
 /// (#1510): what decodes it, the desktop app's web view among them, is handed no other format, and
 /// its size is known before it is.
-pub(super) fn tile_size(d: &[u8]) -> Result<(u32, u32), &'static str> {
+fn tile_size(d: &[u8]) -> Result<(u32, u32), &'static str> {
     if !d.starts_with(PNG) {
         return Err("a tile that is no PNG");
     }

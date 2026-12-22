@@ -932,6 +932,7 @@ impl Viewer {
                 let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
                 let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
                 self.proposal = Some((s, Box::new(cmp)));
+                self.restamp();
             }
             Err(why) => {
                 self.said = Some(why);
@@ -1222,8 +1223,14 @@ impl Viewer {
                     self.decide(false);
                     Outcome::Stay
                 }
-                // F2 or Ctrl+S held down since before this change was shown: no Save.
-                crate::compare::Outcome::Save if held => Outcome::Stay,
+                // F2 or Ctrl+S held down since before this change was shown: no Save, and the
+                // line says how to save.
+                crate::compare::Outcome::Save if held => {
+                    if let Some((_, cmp)) = &mut self.proposal {
+                        cmp.say(t!("propose.held"));
+                    }
+                    Outcome::Stay
+                }
                 // From a file inside an archive: where, first.
                 crate::compare::Outcome::Save if self.proposal.as_ref().is_some_and(|(s, _)| s.is_new() && s.archived().is_some()) => {
                     self.asking_where = Some(None);
@@ -1845,7 +1852,16 @@ impl Viewer {
 
     /// The save has ended: said, the session told, and its record for the app's Undo; none when
     /// nothing was saved.
+    /// A held save key's time taken from now: a stall (a save, a slow plugin) between its
+    /// repeats is no gap a new press would leave.
+    fn restamp(&mut self) {
+        if let Some((_, t)) = &mut self.save_key {
+            *t = now();
+        }
+    }
+
     pub fn saved(&mut self, r: Result<propose::Saved, String>) -> Option<coxswain_core::undo::Record> {
+        self.restamp();
         self.saving = None;
         let (said, record) = match r {
             Ok(done) => {

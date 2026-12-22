@@ -273,6 +273,7 @@ test("a plugin's page that opens under a resting pointer is not entered (#1528)"
   assert.equal(entered(16), true, "moved onto it");
   assert.equal(entered(MOVED), false, "the pointer rested, and the page came under it");
   assert.equal(entered(Infinity), false, "never moved since the app started");
+  assert.equal(entered(Infinity, "touch"), true, "a finger on it is someone");
 });
 
 test("focus that a plugin's page takes by itself is nobody's, the pointer resting over it or not", () => {

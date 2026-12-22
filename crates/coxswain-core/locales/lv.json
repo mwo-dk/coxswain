@@ -5795,6 +5795,7 @@
  "propose.short": "Priekšskatījums nedeva ieteikto izmaiņu",
  "propose.no_name": "Jaunajam failam nav brīva nosaukuma",
  "propose.changed": "Fails ir mainījies kopš priekšskatījums to nolasīja: nekas nav saglabāts",
+ "propose.held": "Atlaidiet taustiņu un nospiediet to vēlreiz, lai saglabātu",
  "propose.made": "Izveidots {name}",
  "propose.saved": "Saglabāts {name}",
  "propose.discarded": "Atmests: nekas nav mainīts",

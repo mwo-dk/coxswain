@@ -5795,6 +5795,7 @@
  "propose.short": "La vista previa no dio el cambio que propuso",
  "propose.no_name": "No hay un nombre libre para el archivo nuevo",
  "propose.changed": "El archivo cambió desde que la vista previa lo leyó: no se guardó nada",
+ "propose.held": "Soltá la tecla y volvé a presionarla para guardar",
  "propose.made": "Se creó {name}",
  "propose.saved": "Se guardó {name}",
  "propose.discarded": "Descartado: no cambió nada",

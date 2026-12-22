@@ -5609,6 +5609,7 @@
  "propose.short": "プレビューが提案した変更を返しませんでした",
  "propose.no_name": "新しいファイルの空いている名前がありません",
  "propose.changed": "プレビューが読んだ後にファイルが変更されました: 何も保存していません",
+ "propose.held": "キーを離してから、もう一度押すと保存します",
  "propose.made": "{name} を作成しました",
  "propose.saved": "{name} を保存しました",
  "propose.discarded": "破棄しました: 何も変わっていません",

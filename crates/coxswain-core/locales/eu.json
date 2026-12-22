@@ -5702,6 +5702,7 @@
  "propose.short": "Aurrebistak ez du proposatutako aldaketa eman",
  "propose.no_name": "Ez dago izen librerik fitxategi berrirako",
  "propose.changed": "Fitxategia aldatu egin da aurrebistak irakurri zuenetik: ez da ezer gorde",
+ "propose.held": "Askatu tekla eta sakatu berriro gordetzeko",
  "propose.made": "{name} sortu da",
  "propose.saved": "{name} gorde da",
  "propose.discarded": "Baztertuta: ez da ezer aldatu",

@@ -567,6 +567,16 @@ fn a_cache_folder_that_cannot_be_used_stops_no_plugin() {
     assert!(!left.exists() && other.exists());
     assert!(t.0.join(format!("{prefix}-link")).symlink_metadata().is_ok(), "a link is left as it is");
     assert_eq!(std::fs::read(target.0.join("x")).unwrap(), b"theirs");
+    // The folder itself a link to another: nothing in that other one is touched.
+    let elsewhere = Tmp::new();
+    std::fs::create_dir_all(&elsewhere.0).unwrap();
+    let theirs = elsewhere.0.join(format!("{prefix}-1-x{SUFFIX}"));
+    std::fs::write(&theirs, b"code").unwrap();
+    let link = Tmp::new();
+    std::os::unix::fs::symlink(&elsewhere.0, &link.0).unwrap();
+    forget_in(&link.0, b"gone");
+    assert!(theirs.exists(), "not through a linked folder");
+    let _ = std::fs::remove_file(&link.0);
 }
 
 /// #1338: the child says why it gives up; one that ends without a word was ended from outside (on

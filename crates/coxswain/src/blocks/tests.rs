@@ -1398,6 +1398,7 @@ fn a_held_save_key_never_saves_a_proposed_change() {
     assert!(v.modal());
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay, "held since before");
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay, "still held");
+    assert!(screen(&mut v, 130, 30).contains(&coxswain_core::t!("propose.held")), "the line says how to save");
     // Another key between: let go, so the next press is meant.
     v.key(key(KeyCode::Down), None);
     assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);

@@ -5702,6 +5702,7 @@
  "propose.short": "Førehandsvisinga gav ikkje endringa ho føreslo",
  "propose.no_name": "Ikkje noko ledig namn for den nye fila",
  "propose.changed": "Fila er endra sidan førehandsvisinga las henne: ingenting lagra",
+ "propose.held": "Slepp tasten, og trykk på han igjen for å lagre",
  "propose.made": "Laga {name}",
  "propose.saved": "Lagra {name}",
  "propose.discarded": "Forkasta: ingenting endra",

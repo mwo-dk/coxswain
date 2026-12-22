@@ -5702,6 +5702,7 @@
  "propose.short": "Het voorbeeld gaf niet de wijziging die het voorstelde",
  "propose.no_name": "Geen vrije naam voor het nieuwe bestand",
  "propose.changed": "Het bestand is gewijzigd sinds het voorbeeld het las: niets opgeslagen",
+ "propose.held": "Laat de toets los en druk er opnieuw op om op te slaan",
  "propose.made": "{name} gemaakt",
  "propose.saved": "{name} opgeslagen",
  "propose.discarded": "Verworpen: niets gewijzigd",

@@ -5798,6 +5798,7 @@
  "propose.short": "Náhled nedodal navrženou změnu",
  "propose.no_name": "Pro nový soubor není volný název",
  "propose.changed": "Soubor se změnil od chvíle, kdy jej náhled přečetl: nic neuloženo",
+ "propose.held": "Pusťte klávesu a stiskněte ji znovu, chcete-li uložit",
  "propose.made": "Vytvořeno {name}",
  "propose.saved": "Uloženo {name}",
  "propose.discarded": "Zahozeno: nic se nezměnilo",

@@ -158,6 +158,15 @@ mod sys {
     }
 
     pub fn open_dir(path: &Path) -> io::Result<OwnedFd> {
+        let fd = open_dir_any(path)?;
+        if !alone(&stat(fd.as_raw_fd())?) {
+            return Err(not_alone(&path.display().to_string()));
+        }
+        Ok(fd)
+    }
+
+    /// The folder at `path`, never through a link, whoever owns it.
+    pub fn open_dir_any(path: &Path) -> io::Result<OwnedFd> {
         let p = CString::new(path.as_os_str().as_bytes())
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         // SAFETY: a NUL-terminated path; the descriptor is owned below.
@@ -171,11 +180,7 @@ mod sys {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: a descriptor just opened and owned by nobody else.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        if !alone(&stat(fd.as_raw_fd())?) {
-            return Err(not_alone(&path.display().to_string()));
-        }
-        Ok(fd)
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
     fn at(dir: &OwnedFd, name: &str, flags: i32, mode: libc::mode_t) -> io::Result<File> {
@@ -511,11 +516,17 @@ pub fn forget(wasm: &[u8]) {
 fn forget_in(folder: &Path, wasm: &[u8]) {
     let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
     let Ok(dir) = Dir::open(folder, false) else {
-        // A folder that cannot be used (#1335) still loses what this plugin left there before:
-        // only plain files by its own names, never through a link (#1528).
-        for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            if e.file_name().to_string_lossy().starts_with(&prefix) && e.file_type().is_ok_and(|t| t.is_file()) {
-                let _ = std::fs::remove_file(e.path());
+        // A folder others may write (#1335) still loses what this plugin left there before: only
+        // plain files by its own names, removed through the folder opened without following a
+        // link, the folder itself not one either (#1528). Elsewhere (Windows: a link or a folder
+        // that cannot be opened) nothing is touched.
+        #[cfg(unix)]
+        if let Ok(fd) = sys::open_dir_any(folder) {
+            for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) && e.file_type().is_ok_and(|t| t.is_file()) {
+                    let _ = sys::remove(&fd, &name);
+                }
             }
         }
         return;

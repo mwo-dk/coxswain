@@ -5713,6 +5713,7 @@
  "propose.short": "The preview did not give the change it proposed",
  "propose.no_name": "No free name for the new file",
  "propose.changed": "The file changed since the preview read it: nothing saved",
+ "propose.held": "Let go of the key, then press it again to save",
  "propose.made": "Made {name}",
  "propose.saved": "Saved {name}",
  "propose.discarded": "Discarded: nothing changed",

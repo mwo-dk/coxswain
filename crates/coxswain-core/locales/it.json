@@ -5795,6 +5795,7 @@
  "propose.short": "L’anteprima non ha fornito la modifica proposta",
  "propose.no_name": "Nessun nome libero per il nuovo file",
  "propose.changed": "Il file è cambiato da quando l’anteprima l’ha letto: nulla salvato",
+ "propose.held": "Rilascia il tasto, poi premilo di nuovo per salvare",
  "propose.made": "Creato {name}",
  "propose.saved": "Salvato {name}",
  "propose.discarded": "Scartato: nulla cambiato",

@@ -5888,6 +5888,7 @@
  "propose.short": "Podgląd nie podał zaproponowanej zmiany",
  "propose.no_name": "Brak wolnej nazwy dla nowego pliku",
  "propose.changed": "Plik zmienił się, odkąd podgląd go odczytał: nic nie zapisano",
+ "propose.held": "Puść klawisz i naciśnij go ponownie, aby zapisać",
  "propose.made": "Utworzono {name}",
  "propose.saved": "Zapisano {name}",
  "propose.discarded": "Odrzucono: nic nie zmieniono",

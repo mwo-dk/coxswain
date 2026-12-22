@@ -22,7 +22,7 @@
 //! | `huge-read` | asks to read 2 MiB at once |
 //! | `files` | file 0 whole as bytes, a picture and media, which the apps read themselves |
 //! | `text-forever`, `text-stuck` | text for Find and Ask that never ends: an empty one with a cursor one on each time, or the same cursor |
-//! | `nag`, `pick`, `bidi`, `big-tiles`, `dense-tiles` | a proposal on every tick; a file asked for; direction characters; tiles past what is kept, padded or as pictures of 4,096 pixels a side in a few bytes |
+//! | `nag`, `pick`, `bidi`, `big-tiles` | a proposal on every tick; a file asked for; direction characters; tiles past what is kept |
 //! | `big-pages`, `control-pages` | pages of 24 text headers of 1 MiB each: letters, or control characters |
 //! | `wide-lines`, `links`, `bad-link` | 1 MiB lines fetched again and by other kinds; links to encode; a link with a direction character |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
@@ -215,9 +215,6 @@ impl Plugin for Sample {
                 }
                 v.busy(true);
             }
-            "dense-tiles" => {
-                v.block(1, 0, Block::Picture(PictureBlock { width: 8192, height: 4096, source: PictureSource::Tiles(Some(4096)), alt: String::new(), regions: vec![] }));
-            }
             "busy" => {
                 v.block(1, 0, note(&format!("ticks {}", self.ticks)));
                 v.busy(true);
@@ -361,14 +358,6 @@ impl Plugin for Sample {
                 chunk(Got::Page(v.finish()))
             }
             ("pager", Want::Lines(_)) => chunk(Got::Lines(vec![plain("a line of a page")])),
-            ("dense-tiles", Want::Tile(_)) => {
-                // 4,096 pixels a side, 64 MiB as a picture, in the few bytes of a one-colour PNG.
-                let mut png = PNG[..16].to_vec();
-                png.extend(4096u32.to_be_bytes());
-                png.extend(4096u32.to_be_bytes());
-                png.extend(&PNG[24..]);
-                chunk(Got::Tile(png))
-            }
             ("big-tiles", Want::Tile(_)) => {
                 // A 2,048-pixel tile padded to 20 MiB: within a tile's limits, past what is kept.
                 let mut png = PNG[..16].to_vec();

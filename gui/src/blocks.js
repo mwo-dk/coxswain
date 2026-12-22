@@ -479,9 +479,11 @@ export const userIn = (over, focused, window, since) => window && (over || focus
  *  the user's entering it (ms): a page that opens under a resting pointer is not entered (#1528). */
 export const MOVED = 500;
 
-/** Whether the pointer coming over a plugin's web page is the user entering it: the pointer moved in
- *  the app `sinceMove` ms ago, on its way in. */
-export const entered = (sinceMove) => sinceMove < MOVED;
+/** Whether the pointer coming over a plugin's web page is the user entering it: a touch or a pen
+ *  (`type`, the event's `pointerType`), or a mouse that moved in the app `sinceMove` ms ago, on its
+ *  way in. A mouse that comes from outside the window straight onto the page enters with its first
+ *  click or key there. */
+export const entered = (sinceMove, type = "mouse") => type !== "mouse" || sinceMove < MOVED;
 
 /** Whether the focus that came into a plugin's web page (`inside`) was brought by the user: by Tab
  *  (`sinceTab`, ms) or a press or a key in the page (`acted`). Its own script can take it at any
