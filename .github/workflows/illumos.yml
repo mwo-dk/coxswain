@@ -89,7 +89,10 @@ jobs:
           LOCK: ${{ hashFiles('vendor/**') }}-${{ hashFiles('Cargo.lock') }}
           MATCHED: ${{ steps.target.outputs.matched-key }}
         run: |
-          rsync -a -e ssh "omnios:$GITHUB_WORKSPACE/out/" out/
+          # Where the VM's rsync may be: the action's own copy calls it the same way.
+          RSYNC_PATH="sh -c 'PATH=\$PATH:/usr/local/bin:/opt/ooce/bin:/opt/local/bin exec rsync \"\$@\"' rsync"
+          echo "RSYNC_PATH=$RSYNC_PATH" >> "$GITHUB_ENV"
+          rsync -a --rsync-path "$RSYNC_PATH" -e ssh "omnios:$GITHUB_WORKSPACE/out/" out/
           rustc=$(ssh omnios cat "$GITHUB_WORKSPACE/target.vm/rustc-v" | sha256sum | cut -c1-16)
           key="target-v1-omnios-r151058-debug-$LOCK-$rustc"
           if [ "$key" = "$MATCHED" ]; then echo "cache $key unchanged"; else echo "cache=new" >> "$GITHUB_OUTPUT"; fi
@@ -99,9 +102,9 @@ jobs:
         if: steps.back.outputs.cache == 'new'
         timeout-minutes: 25
         continue-on-error: true
-        run: rsync -a -e ssh "omnios:$GITHUB_WORKSPACE/target.vm" .
+        run: rsync -a --rsync-path "$RSYNC_PATH" -e ssh "omnios:$GITHUB_WORKSPACE/target.vm" .
       - name: Drop a part copy
-        if: steps.deps.outcome == 'failure'
+        if: always() && steps.back.outputs.cache == 'new' && steps.deps.outcome != 'success'
         run: rm -rf target.vm
       - if: steps.back.outputs.cache == 'new' && steps.deps.outcome == 'success'
         uses: ./.github/actions/target-cache
