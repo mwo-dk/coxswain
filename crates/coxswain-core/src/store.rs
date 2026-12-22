@@ -2140,7 +2140,7 @@ impl Store {
     /// A reader at a higher `content` than the plugin now gives (a newer one read them) is left.
     /// One pass over the files' names for every new reader together, in Rust, then one update;
     /// all in one transaction.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub(crate) fn plugin_readers(&self, now: &[crate::plugins::registry::Reader]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
         let had: Vec<(String, String)> = db
@@ -2208,7 +2208,7 @@ impl Store {
 
     /// What the readers this store was read with may take (`readers.plugin.*` in `meta`), for a
     /// scan that does not know what plugins read now: those files are left unread until one does.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub(crate) fn plugin_left(&self) -> rusqlite::Result<PluginLeft> {
         let keys: Vec<String> = self
             .db
@@ -2239,7 +2239,7 @@ impl Store {
     /// files a removed or changed reader read can be found (`plugin_readers`). A file whose
     /// reader changed (a plugin took it over, or gave it back) gets its passages made again;
     /// one read again by the same reader keeps them.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     fn plugin_read(&self, files: &[(i64, Option<String>)]) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -2261,7 +2261,7 @@ impl Store {
     }
 
     /// The part that read the file `id`, if a plugin did.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     fn plugin_part(&self, id: i64) -> Option<String> {
         self.db.lock().unwrap().query_row("SELECT part FROM plugin_files WHERE file = ?1", [id], |r| r.get(0)).ok()
     }
@@ -2286,12 +2286,12 @@ impl Store {
         db.execute("UPDATE files SET embedded = 1 WHERE path = ?1", [path.to_string_lossy()]).unwrap();
     }
 
-    #[cfg(all(test, feature = "plugins"))]
+    #[cfg(all(test, has_plugins))]
     pub(crate) fn part_of(&self, path: &Path) -> Option<String> {
         self.db.lock().unwrap().query_row("SELECT p.part FROM plugin_files p JOIN files f ON f.id = p.file WHERE f.path = ?1", [path.to_string_lossy()], |r| r.get(0)).ok()
     }
 
-    #[cfg(all(test, feature = "plugins"))]
+    #[cfg(all(test, has_plugins))]
     pub(crate) fn plugin_rows(&self) -> i64 {
         self.db.lock().unwrap().query_row("SELECT count(*) FROM plugin_files", [], |r| r.get(0)).unwrap()
     }
@@ -3458,7 +3458,7 @@ const WITH_VECTORS: &str =
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
 /// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
 /// as text that are not text (ticked to take text too: every one of them).
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 #[derive(Debug, Default)]
 pub(crate) struct PluginLeft {
     ends: Vec<String>,
@@ -3466,7 +3466,7 @@ pub(crate) struct PluginLeft {
     bytes_all: bool,
 }
 
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 impl PluginLeft {
     pub(crate) fn takes(&self, path: &str) -> bool {
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
@@ -3985,7 +3985,7 @@ fn scan_for(
 ) -> rusqlite::Result<bool> {
     let began = now();
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
@@ -4083,7 +4083,7 @@ fn scan_for(
     // Not when what plugins show is not known (config.toml did not load, the plugins folder
     // could not be listed): what they read stays as it is, rather than be dropped and redone.
     // The store says so once a scan.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     match &plugin_readers {
         Some(now) => store.plugin_readers(now)?,
         None => store.note_error(None, NOTED[4].0),
@@ -5027,7 +5027,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     let away: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
     let away = |p: &str| away.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
     // What plugins read not known this scan (`run::scan_started`): what they may take waits.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     let plugin_left = if crate::plugins::run::scan_knows() { None } else { Some(store.plugin_left()?) };
     loop {
         let batch = store.unread_disk(after, 200)?;
@@ -5040,7 +5040,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             .collect();
         let start = Instant::now();
         let (mut rows, mut held, mut whole) = (vec![], 0, vec![]);
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         let mut by_plugin: Vec<(i64, Option<String>)> = vec![];
         let halt = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed);
         let mut stopped = false;
@@ -5056,7 +5056,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             // not given another two minutes each time its program comes back, until it changes.
             // What plugins show not known this scan: a file a plugin read, or one a plugin may
             // take, is left as it is, for a scan that knows.
-            #[cfg(feature = "plugins")]
+            #[cfg(has_plugins)]
             if let Some(left) = &plugin_left
                 && (store.plugin_part(*id).is_some() || left.takes(path))
             {
@@ -5075,7 +5075,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 let text = if games { read_stoppably(&halt, read) } else { read() };
                 // A plugin that gets no more files this scan: the file stays unread for a later
                 // one, and the store says so once, naming the plugin and why.
-                #[cfg(feature = "plugins")]
+                #[cfg(has_plugins)]
                 {
                     let by = crate::extract::by_plugin();
                     if let Some((name, why)) = &by.first_left {
@@ -5114,7 +5114,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             }
         }
         store.read(&rows)?;
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         store.plugin_read(&by_plugin)?;
         store.mark_whole(&whole)?;
         if stopped {

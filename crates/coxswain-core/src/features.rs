@@ -359,7 +359,7 @@ impl Feature {
 
 /// Whether F1 shows `f`: plugins only in a build with them (the `plugins` feature, #863).
 pub fn shown(f: &Feature) -> bool {
-    cfg!(feature = "plugins") || f.area() != "plugins"
+    cfg!(has_plugins) || f.area() != "plugins"
 }
 
 /// The feature `id`.

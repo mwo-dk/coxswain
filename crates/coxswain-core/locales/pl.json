@@ -5403,6 +5403,7 @@
  "notice.bin_shadowed": "Prawdziwy folder o nazwie @bin w folderze domowym ({path}) zasłania Kosz: Kosz otwiera zamiast niego ten folder. Zmień jego nazwę lub przenieś go, aby znów widzieć Kosz.",
  "notice.bin_untrusted": "Kosz {path} nie należy tylko do Ciebie: inny użytkownik mógł go utworzyć lub może go zmienić. Jego elementy nie są wyświetlane, przywracane ani usuwane przy opróżnianiu. Sprawdź, kto jest właścicielem kosza i jego folderów files i info.",
  "notice.plugin_cache": "Skompilowanych wtyczek nie można przechowywać w {path}: {why}. Dopóki to nie zostanie naprawione, każda wtyczka jest kompilowana ponownie przy każdym uruchomieniu Coxswain, a duża się nie ładuje.",
+ "notice.plugins_no_engine": "Wtyczki nie mogą jeszcze działać w tym systemie: nie ma tu dla nich silnika. Coxswain pokazuje i przeszukuje pliki bez nich.",
  "hint.bin": "{key}: przywróć to, co pod kursorem, usuń na zawsze albo opróżnij Kosz",
  "feature.bin.title": "Kosz",
  "feature.bin.what": "{bin} pokazuje Kosz systemu w panelu, każdy plik z folderem, z którego pochodzi, i datą usunięcia. {bin_restore} odkłada pliki; {bin_delete} i {bin_empty} usuwają na zawsze.",

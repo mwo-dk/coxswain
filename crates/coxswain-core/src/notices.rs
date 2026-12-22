@@ -284,10 +284,13 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     if let Some((p, why)) = crate::plugins::cache::UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("plugin-cache:{}", p.display()), t!("notice.plugin_cache", "path" => p.display(), "why" => why), None));
     }
+    // Built with plugins on a system that has no engine for them yet (#1198): none can run. Once.
+    #[cfg(all(feature = "plugins", not(has_plugins)))]
+    all.push(Notice::new("plugins-no-engine", t!("notice.plugins_no_engine"), None));
     // A real folder named @bin in the home (another program made it): it hides the bin. Once.
     if let Some(p) = crate::bin::shadowed() {
         all.push(Notice::new("bin-shadowed", t!("notice.bin_shadowed", "path" => p.display()), None));
@@ -738,6 +741,12 @@ mod tests {
         assert!(!ids(&unset, false).contains(&"icons-check".to_string()));
         assert!(!ids(&Config::default(), true).contains(&"icons-check".to_string()));
         assert!(!ids(&Config { glyphs: "ascii".into(), ..unset }, true).contains(&"icons-check".to_string()));
+    }
+
+    #[test]
+    fn a_build_with_plugins_says_once_where_none_can_run() {
+        let ids: Vec<String> = all(&Config::default(), &Status::default(), &AppState::default(), true).into_iter().map(|n| n.id).collect();
+        assert_eq!(ids.iter().any(|i| i == "plugins-no-engine"), cfg!(all(feature = "plugins", not(has_plugins))));
     }
 
     #[test]

@@ -324,7 +324,7 @@ Coxswain's is compiled again.
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web
   view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
   [#1404](https://github.com/mwo-dk/coxswain/issues/1404)).
-- **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
+- **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)): a build with the feature has no plugin code there, as one without it, and says so once.
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
 - **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,

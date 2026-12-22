@@ -6,6 +6,7 @@
 //! commit, deflated. A published crate has no `docs/`: its guide is empty, and the apps open the
 //! guide on GitHub instead (`manual::built`).
 fn main() {
+    has_plugins();
     manual();
     let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let (file, base) = [
@@ -57,5 +58,16 @@ fn walk(root: &std::path::Path, rel: &str, out: &mut Vec<String>) {
         } else if name.ends_with(".md") {
             out.push(name);
         }
+    }
+}
+
+/// `cfg(has_plugins)`: the `plugins` feature, on a system with a WebAssembly engine for them.
+/// OpenBSD and NetBSD have none yet (#1198): there the feature builds as if it were off, and
+/// says so once (`notices`).
+fn has_plugins() {
+    println!("cargo:rustc-check-cfg=cfg(has_plugins)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if std::env::var_os("CARGO_FEATURE_PLUGINS").is_some() && os != "openbsd" && os != "netbsd" {
+        println!("cargo:rustc-cfg=has_plugins");
     }
 }

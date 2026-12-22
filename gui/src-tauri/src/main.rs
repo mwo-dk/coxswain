@@ -36,7 +36,7 @@ mod folders_sync;
 #[cfg(feature = "games")]
 mod chess;
 mod compare;
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 mod plugins;
 mod convert;
 mod ebook;
@@ -297,7 +297,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     coxswain_core::plugins::registry::now();
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
@@ -375,7 +375,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
         trash_restores: coxswain_core::undo::trash_restores(),
         speech_endings: coxswain_core::transcribe::FORMATS,
-        plugins: cfg!(feature = "plugins"),
+        plugins: cfg!(has_plugins),
         installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
     })
 }
@@ -3172,7 +3172,7 @@ fn refuse_in_pick_mode<R: tauri::Runtime>(picking: bool, handler: impl Fn(tauri:
 
 fn main() {
     // A run started only to compile a plugin (#1201) does that and nothing else.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     coxswain_core::plugins::start();
     coxswain_core::sizes::deep_stacks();
     coxswain_core::tools::flatpak_tmp();
@@ -3206,7 +3206,7 @@ fn main() {
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::modules::set_off(&cfg.modules.off);
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     coxswain_core::plugins::registry::set(&cfg.plugins);
     // Over ssh, or on a console: GTK cannot start, and would say so with a panic.
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -3346,7 +3346,7 @@ fn main() {
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(has_plugins)] plugins::plugins_list, #[cfg(has_plugins)] plugins::plugin_show, #[cfg(has_plugins)] plugins::plugin_install, #[cfg(has_plugins)] plugins::plugin_cancel, #[cfg(has_plugins)] plugins::plugin_remove, #[cfg(has_plugins)] plugins::plugin_choose, #[cfg(has_plugins)] plugins::plugin_part, #[cfg(has_plugins)] plugins::plugin_claims, #[cfg(has_plugins)] plugins::plugin_text, #[cfg(has_plugins)] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,

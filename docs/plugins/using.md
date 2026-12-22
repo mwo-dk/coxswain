@@ -310,5 +310,12 @@ the disk. In `config.toml` its choices under `[plugins]` go too (`coxswain --plu
 does the same). A plugin folder deleted by hand leaves its choices in `[plugins]`; a choice of a
 plugin that is gone counts as none.
 
+#### Why is there no Plugins section on OpenBSD or NetBSD?
+
+Coxswain has no WebAssembly engine for those systems yet
+([#1198](https://github.com/mwo-dk/coxswain/issues/1198)). A build with plugins is there the same
+as one without: Settings has no *Plugins* section, F1 → Features no plugins entry, and every file
+shows as Coxswain shows it itself. Both apps say so once, in a notice.
+
 ---
 [← Previous: Installing and testing a plugin](install-and-test.md) · [Next: Questions, collected →](../faq.md)

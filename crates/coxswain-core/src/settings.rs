@@ -46,7 +46,7 @@ impl Area {
         Area::Previews,
         Area::Modules,
         Area::Games,
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         Area::Plugins,
         Area::Looks,
         Area::Behaviour,
@@ -529,7 +529,7 @@ pub fn save_to(
     }
     crate::disk_image::set_open(cfg.archive.disk_images);
     crate::modules::set_off(&cfg.modules.off);
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     crate::plugins::registry::set(&cfg.plugins);
     Ok(cfg)
 }

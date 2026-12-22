@@ -1,0 +1,1 @@
+| **Coxswain built with plugins compiles on OpenBSD and NetBSD.** There it has no engine for them yet, so it builds as one without plugins: no *Plugins* section in Settings, no plugins entry in F1, and a notice says once that plugins cannot run on this system. | [Installing and testing a plugin](plugins/install-and-test.md#building-coxswain-with-plugins) |

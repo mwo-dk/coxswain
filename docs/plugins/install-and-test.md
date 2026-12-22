@@ -31,8 +31,11 @@ The program is `target/release/coxswain`. Without the feature, `coxswain --plugi
 *this coxswain is built without plugins: build it with --features plugins* and does nothing.
 
 On OpenBSD and NetBSD the WebAssembly engine is not built yet
-([#1198](https://github.com/mwo-dk/coxswain/issues/1198)): install and test refuse every plugin
-there with *plugins cannot run on this system yet*.
+([#1198](https://github.com/mwo-dk/coxswain/issues/1198)): there the feature builds as if it were
+off. Settings has no *Plugins* section, F1 → Features has no plugins entry, no file goes through a
+plugin, and `coxswain --plugin …` says *Plugins cannot run on this system yet: there is no engine
+for them here. Coxswain shows and searches files without them.* Both apps say the same once, as a
+notice (the terminal app in its status line, the desktop app under *Settings → What's new*).
 
 ## The commands
 

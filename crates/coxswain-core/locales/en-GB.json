@@ -5232,6 +5232,7 @@
  "notice.bin_shadowed": "A real folder named @bin in your home ({path}) hides the bin: Bin opens that folder instead. Rename or move it to see the bin again.",
  "notice.bin_untrusted": "The bin {path} is not yours alone: another user may have made it, or may change it. Its items are not listed, put back or emptied. Check who owns it and its files and info folders.",
  "notice.plugin_cache": "Compiled plugins cannot be kept in {path}: {why}. Until that is put right, each plugin is compiled again whenever Coxswain starts, and a large one does not load.",
+ "notice.plugins_no_engine": "Plugins cannot run on this system yet: there is no engine for them here. Coxswain shows and searches files without them.",
  "hint.bin": "{key}: restore what is under the cursor, delete it for good, or empty the bin",
  "feature.bin.title": "The bin",
  "feature.bin.what": "{bin} shows the system's bin as a panel, each file with the folder it came from and when it was deleted. {bin_restore} puts files back; {bin_delete} and {bin_empty} delete for good.",

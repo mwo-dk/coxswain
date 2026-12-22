@@ -5312,6 +5312,7 @@
  "notice.bin_shadowed": "Īsta mape ar nosaukumu @bin jūsu mājas mapē ({path}) aizsedz atkritni: Atkritne tās vietā atver šo mapi. Pārdēvējiet vai pārvietojiet to, lai atkal redzētu atkritni.",
  "notice.bin_untrusted": "Atkritne {path} nav tikai jūsu: cits lietotājs to var būt izveidojis vai var to mainīt. Tās vienumi netiek rādīti, atjaunoti vai iztukšoti. Pārbaudiet, kam pieder tā un tās mapes files un info.",
  "notice.plugin_cache": "Kompilētos spraudņus nevar glabāt {path}: {why}. Kamēr tas nav izlabots, katrs spraudnis tiek kompilēts no jauna ikreiz, kad Coxswain sāk darbu, un liels netiek ielādēts.",
+ "notice.plugins_no_engine": "Spraudņi šajā sistēmā vēl nevar darboties: šeit tiem nav dzinēja. Coxswain rāda un meklē failus bez tiem.",
  "hint.bin": "{key}: atjaunojiet to, kas zem kursora, dzēsiet neatgriezeniski vai iztukšojiet atkritni",
  "feature.bin.title": "Atkritne",
  "feature.bin.what": "{bin} rāda sistēmas atkritni panelī, katru failu ar mapi, no kuras tas nāca, un dzēšanas laiku. {bin_restore} liek failus atpakaļ; {bin_delete} un {bin_empty} dzēš neatgriezeniski.",

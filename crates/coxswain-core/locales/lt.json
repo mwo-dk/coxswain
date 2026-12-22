@@ -5312,6 +5312,7 @@
  "notice.bin_shadowed": "Tikras aplankas @bin namų aplanke ({path}) užstoja šiukšlinę: Šiukšlinė vietoj jos atveria tą aplanką. Pervardykite arba perkelkite jį, kad vėl matytumėte šiukšlinę.",
  "notice.bin_untrusted": "Šiukšlinė {path} nėra tik jūsų: kitas naudotojas galėjo ją sukurti arba gali ją pakeisti. Jos elementai nerodomi, negrąžinami ir neištuštinami. Patikrinkite, kam priklauso ji ir jos aplankai files ir info.",
  "notice.plugin_cache": "Sukompiliuotų papildinių negalima laikyti {path}: {why}. Kol tai nepataisyta, kiekvienas papildinys kompiliuojamas iš naujo kaskart paleidus „Coxswain“, o didelis neįkeliamas.",
+ "notice.plugins_no_engine": "Papildiniai šioje sistemoje dar negali veikti: čia jiems nėra variklio. Coxswain rodo ir ieško failų be jų.",
  "hint.bin": "{key}: atkurkite tai, kas po žymekliu, galutinai ištrinkite arba išvalykite šiukšlinę",
  "feature.bin.title": "Šiukšlinė",
  "feature.bin.what": "{bin} rodo sistemos šiukšlinę skydelyje, kiekvieną failą su aplanku, iš kurio atėjo, ir ištrynimo data. {bin_restore} grąžina failus; {bin_delete} ir {bin_empty} ištrina galutinai.",

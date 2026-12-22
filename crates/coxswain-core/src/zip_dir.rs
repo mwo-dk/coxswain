@@ -62,7 +62,7 @@ impl Central {
 
     /// Its Unix file type bits (`0o170000` of the mode), when the external attributes' upper
     /// half holds a mode, whichever system the archive says wrote it.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub fn unix_type(&self) -> Option<u32> {
         (self.external >> 16 != 0).then_some((self.external >> 16) & 0o170000)
     }
@@ -75,7 +75,7 @@ impl Central {
     /// field that gives a name or sizes of its own (Info-ZIP's Unicode path, zip64). `None` when
     /// they differ: such a zip is read one way by one tool and another way by the next. For a
     /// package only (`plugins::install`); browsing reads what tools write, as it is.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub fn local_record<R: Read + Seek>(&self, file: &mut R) -> io::Result<Option<(u64, u64)>> {
         let mut local = [0u8; 30];
         file.seek(SeekFrom::Start(self.at))?;
@@ -126,12 +126,12 @@ impl Central {
     /// bytes: its end then could only be told by the size the directory states, which a tool
     /// that reads the local header cannot know. An empty one (as Info-ZIP's zip and ditto write
     /// empty files) has nothing to tell.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub fn stored_later(&self) -> bool {
         self.method == 0 && self.flags & 0b1000 != 0 && (self.packed != 0 || self.size != 0)
     }
     /// Its packing method and CRC, for a caller that unpacks its bytes itself.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub fn method_and_crc(&self) -> (u16, u32) {
         (self.method, self.crc)
     }
@@ -373,7 +373,7 @@ pub(crate) fn entries<R: Read + Seek>(
 /// the file. Whether its local records tile the bytes before the directory is the caller's to
 /// check (`Central::local_record`). A package (`plugins::install`) must be; a zip with room for
 /// other readings is refused there.
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 pub(crate) fn plain_layout(file: &mut (impl Read + Seek)) -> io::Result<Option<u64>> {
     let (start, _, _, before) = directory(file)?;
     let len = file.seek(SeekFrom::End(0))?;

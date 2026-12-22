@@ -19,8 +19,8 @@ mod git_config;
 mod replace;
 mod guide;
 mod settings;
-#[cfg(feature = "plugins")]
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
+#[cfg(has_plugins)]
 mod settings_plugins;
 mod setup;
 mod space;
@@ -44,7 +44,7 @@ use coxswain_core::index::{self, State};
 use coxswain_core::preview::{Files, Host, Offer, Session};
 
 /// A plugin's session opened on its thread (`App::open_plugin`).
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 struct PluginOpened {
     file: PathBuf,
     name: String,
@@ -930,11 +930,11 @@ pub struct App {
     /// A plugin installed, removed or chosen in Settings: the search helper starts again once
     /// Settings is left, by any way (`settle_plugins`), so Find and Ask read with what shows
     /// each type now.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     pub(crate) plugins_changed: bool,
     /// F3 on a file a plugin shows: its session opened on a thread (`open_plugin`), the UI
     /// drawing on meanwhile; the file and the plugin's name come back with it.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     plugin_opening: Option<mpsc::Receiver<PluginOpened>>,
     /// Checksums being made or checked, on their thread.
     work: Option<Work>,
@@ -1318,9 +1318,9 @@ impl App {
             media_plan: None,
             ebook: None,
             ebook_plan: None,
-            #[cfg(feature = "plugins")]
+            #[cfg(has_plugins)]
             plugins_changed: false,
-            #[cfg(feature = "plugins")]
+            #[cfg(has_plugins)]
             plugin_opening: None,
             work: None,
             open_after: None,
@@ -2136,7 +2136,7 @@ impl App {
                     // (`viewers::detect`), as the desktop app's preview has it.
                     // A file a plugin shows (Coxswain does not read it itself, or the plugin
                     // was chosen for its type in Settings → Plugins): its session, in blocks.
-                    #[cfg(feature = "plugins")]
+                    #[cfg(has_plugins)]
                     if a == Action::View
                         && let Some(c) = coxswain_core::plugins::registry::claim(&e)
                     {
@@ -2432,7 +2432,7 @@ impl App {
     /// F3 on a file a plugin shows: its session opened on a thread (compiling the plugin, its
     /// `open`, a call ends at its fuel, memory or deadline), then shown in blocks with the
     /// plugin's name before its buttons. An error is said on the status line, never ends the app.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     fn open_plugin(&mut self, file: PathBuf, name: String, kind: String) {
         // One at a time: F3 again while one opens says so, and starts nothing.
         if self.plugin_opening.is_some() {
@@ -2451,7 +2451,7 @@ impl App {
         self.plugin_opening = Some(rx);
     }
 
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     fn poll_plugin_open(&mut self) {
         let Some(rx) = &self.plugin_opening else { return };
         let m = match rx.try_recv() {
@@ -6175,10 +6175,10 @@ impl App {
         self.poll_media_plan();
         self.poll_ebook();
         self.poll_ebook_plan();
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         self.settle_plugins();
-        #[cfg(feature = "plugins")]
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
+        #[cfg(has_plugins)]
         self.poll_plugin_open();
         self.poll_work();
         self.poll_remote();
@@ -6528,13 +6528,13 @@ const PLUGIN_USAGE: &str = "  --plugin install PATH    install a plugin from its
                            UI: what it read each as, what came back, whether the contract
                            is kept, the fuel and memory used; exit 1 when one failed";
 
-#[cfg(not(feature = "plugins"))]
+#[cfg(not(has_plugins))]
 fn plugin(_: &[String]) {
-    fail(t!("plugin.off"), 2)
+    fail(if cfg!(feature = "plugins") { t!("notice.plugins_no_engine") } else { t!("plugin.off") }, 2)
 }
 
 /// `--plugin install|list|remove|test`: plugins by hand (#1195, #1196), a preview.
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 fn plugin(rest: &[String]) {
     use coxswain_core::plugins::install::{self, Package};
     use coxswain_core::settings::{count, human};
@@ -7037,7 +7037,7 @@ fn take_terminal() -> std::io::Result<Box<dyn std::io::Write>> {
 /// The program, under both its names (`coxswain` and `cox`).
 pub fn main() {
     // A run started only to compile a plugin (#1201) does that and nothing else.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     coxswain_core::plugins::start();
     coxswain_core::sizes::deep_stacks();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -7091,7 +7091,7 @@ pub fn main() {
         Some("--help" | "-h") => {
             println!("{USAGE}");
             // Plugins are a preview, in a build with them only (#863).
-            if cfg!(feature = "plugins") {
+            if cfg!(has_plugins) {
                 println!("{PLUGIN_USAGE}");
             }
             return;
@@ -7138,7 +7138,7 @@ pub fn main() {
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::modules::set_off(&cfg.modules.off);
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     coxswain_core::plugins::registry::set(&cfg.plugins);
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let dir = |i: usize| {

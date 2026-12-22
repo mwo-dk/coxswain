@@ -445,7 +445,7 @@ fn serve_here() -> io::Result<()> {
     // Which plugin reads which type of file (#1288), as the apps have it, read again as each
     // scan begins; when config.toml does not load, not known: what plugins read in the store
     // is left as it is.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     crate::plugins::registry::follow_config();
     let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
     // First, or the store cannot be made on a machine that has no cache folder yet.

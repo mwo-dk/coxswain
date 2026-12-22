@@ -5221,6 +5221,7 @@
  "notice.bin_shadowed": "En ekte mappe som heter @bin i hjemmemappen din ({path}) skjuler papirkurven: Papirkurv åpner den mappen i stedet. Gi den nytt navn eller flytt den for å se papirkurven igjen.",
  "notice.bin_untrusted": "Papirkurven {path} er ikke bare din: en annen bruker kan ha laget den eller kan endre den. Elementene i den vises ikke, legges ikke tilbake og tømmes ikke. Sjekk hvem som eier den og mappene files og info.",
  "notice.plugin_cache": "Kompilerte tillegg kan ikke lagres i {path}: {why}. Til det er rettet, kompileres hvert tillegg på nytt hver gang Coxswain starter, og et stort lastes ikke.",
+ "notice.plugins_no_engine": "Tillegg kan ikke kjøre på dette systemet ennå: her finnes ingen motor for dem. Coxswain viser og søker i filer uten dem.",
  "hint.bin": "{key}: gjenopprett det under markøren, slett det for godt, eller tøm papirkurven",
  "feature.bin.title": "Papirkurven",
  "feature.bin.what": "{bin} viser systemets papirkurv som et panel, hver fil med mappen den kom fra og når den ble slettet. {bin_restore} legger filer tilbake; {bin_delete} og {bin_empty} sletter for godt.",

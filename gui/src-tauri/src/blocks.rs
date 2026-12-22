@@ -765,7 +765,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         let files = Files::path(path);
         let offer = Offer::desktop(coxswain_core::i18n::language(), width.unwrap_or(0), height.unwrap_or(0)).beside(beside.filter(|d| d.is_dir() && crate::here(d).is_ok()));
         // A plugin's file, by the plugin that claims it now: a reopen goes to it or to none.
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         let kind = match (kind.as_str(), files.source(0)) {
             (coxswain_core::plugins::KIND, Some(coxswain_core::preview::Source::Path(p))) => {
                 coxswain_core::plugins::registry::claim(&p).map_or(kind, |c| coxswain_core::plugins::kind_of(&c.manifest.id))
@@ -773,7 +773,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             _ => kind,
         };
         // A plugin is offered its web view only where it is sealed for plugins (`PLUGIN_WEB`).
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         let offer = if coxswain_core::plugins::plugin_kind(&kind).is_some() { Offer::desktop_plugin(offer.language.clone(), offer.width, offer.height) } else { offer };
         // `state`: a place in the file to open at (a Find hit's game, a game another preview found).
         let mut host = Host::<Session>::open_at(files, &kind, offer, state.as_deref().map(str::as_bytes), Instant::now()).map_err(|e| e.to_string())?;
@@ -812,7 +812,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
 /// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
 fn plugin_name(host: &Host<Session>) -> Option<String> {
     match host.session() {
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         Some(Session::Plugin(l)) => Some(shown(l.plugin())),
         _ => None,
     }
@@ -826,7 +826,7 @@ fn plugin_name(host: &Host<Session>) -> Option<String> {
 fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
     let (root, beside) = match host.session() {
         Some(Session::Models(m)) => (crate::sealed::Root::Bundled("vendor/netron"), Some(m.folder().to_path_buf())),
-        #[cfg(feature = "plugins")]
+        #[cfg(has_plugins)]
         Some(Session::Plugin(l)) => {
             // The package's own web/ folder, never a link to another (install writes none).
             let web = l.web_folder();
@@ -1281,7 +1281,7 @@ mod tests {
     /// A plugin's session in the desktop app, from the sample plugin (plugins/build.sh, its path in
     /// COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* builds it): `plugins::` in its path, so that
     /// job's filter runs it.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     mod plugins {
         use super::*;
         use coxswain_core::plugins::{Limits, Live, Plugin, manifest, registry::Claim};

@@ -981,7 +981,6 @@ pub fn entry(m: &Manifest, dir: &Path) -> Result<Vec<u8>, String> {
 /// the manifest's reads that takes it (by extension and magic), its companions after it; a
 /// session for each app the plugin gives a view to, its first view and the first part of each
 /// large block fetched, then its text for Find and Ask.
-#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub fn try_file(m: &Manifest, dir: &Path, plugin: &Plugin, file: &Path, limits: &Limits) -> Tried {
     let mut tried = Tried { read: None, missing: Vec::new(), shown: Vec::new(), failed: Vec::new(), usage: Usage::default() };
     let f = match open_shown(file) {

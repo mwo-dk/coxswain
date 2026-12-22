@@ -5221,6 +5221,7 @@
  "notice.bin_shadowed": "Ei ekte mappe som heiter @bin i heimemappa di ({path}) gøymer papirkorga: Papirkorg opnar den mappa i staden. Gje ho nytt namn eller flytt ho for å sjå papirkorga att.",
  "notice.bin_untrusted": "Papirkorga {path} er ikkje berre di: ein annan brukar kan ha laga ho eller kan endra ho. Elementa i ho blir ikkje viste, lagde tilbake eller tømde. Sjekk kven som eig ho og mappene files og info.",
  "notice.plugin_cache": "Kompilerte tillegg kan ikkje lagrast i {path}: {why}. Til det er retta, blir kvart tillegg kompilert på nytt kvar gong Coxswain startar, og eit stort blir ikkje lasta.",
+ "notice.plugins_no_engine": "Tillegg kan ikkje køyre på dette systemet enno: her finst ingen motor for dei. Coxswain viser og søkjer i filer utan dei.",
  "hint.bin": "{key}: gjenopprett det under markøren, slett det for godt, eller tøm papirkorga",
  "feature.bin.title": "Papirkorga",
  "feature.bin.what": "{bin} viser papirkorga til systemet som eit panel, kvar fil med mappa ho kom frå og når ho vart sletta. {bin_restore} legg filer tilbake; {bin_delete} og {bin_empty} slettar for godt.",

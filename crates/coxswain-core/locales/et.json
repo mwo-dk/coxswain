@@ -5221,6 +5221,7 @@
  "notice.bin_shadowed": "Kodukaustas olev päris kaust nimega @bin ({path}) varjab prügikasti: Prügikast avab selle asemel selle kausta. Nimeta see ümber või teisalda, et prügikasti jälle näha.",
  "notice.bin_untrusted": "Prügikast {path} ei ole ainult sinu: teine kasutaja võib selle olla teinud või seda muuta. Selle üksusi ei näidata, ei taastata ega tühjendata. Kontrolli, kellele kuuluvad see ning selle kaustad files ja info.",
  "notice.plugin_cache": "Kompileeritud pistikprogramme ei saa hoida kaustas {path}: {why}. Kuni see on parandamata, kompileeritakse iga pistikprogramm Coxswaini igal käivitamisel uuesti ja suurt ei laadita.",
+ "notice.plugins_no_engine": "Pistikprogrammid ei saa selles süsteemis veel töötada: siin pole neile mootorit. Coxswain näitab ja otsib faile ilma nendeta.",
  "hint.bin": "{key}: taasta kursori all olev, kustuta see jäädavalt või tühjenda prügikast",
  "feature.bin.title": "Prügikast",
  "feature.bin.what": "{bin} näitab süsteemi prügikasti paneelina, iga fail koos lähtekausta ja kustutamise ajaga. {bin_restore} paneb failid tagasi; {bin_delete} ja {bin_empty} kustutavad jäädavalt.",

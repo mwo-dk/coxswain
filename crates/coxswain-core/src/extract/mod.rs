@@ -189,7 +189,7 @@ pub fn text_of(path: &Path, size: u64, max: u64) -> Option<String> {
 /// What a plugin did with the file the search store last read on this thread (#1288): the part
 /// that read it, and whether the file is left unread because that plugin gets no more files in
 /// this scan (with its name and why the first time).
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ByPlugin {
     pub part: Option<String>,
@@ -197,13 +197,13 @@ pub struct ByPlugin {
     pub first_left: Option<(String, crate::plugins::run::Why)>,
 }
 
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 thread_local! {
     static BY_PLUGIN: std::cell::RefCell<ByPlugin> = std::cell::RefCell::new(ByPlugin::default());
 }
 
 /// `ByPlugin` of the last `text_up_to` on this thread, taken.
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 pub fn by_plugin() -> ByPlugin {
     BY_PLUGIN.with(|b| b.take())
 }
@@ -227,9 +227,9 @@ pub fn text_inside(path: &Path, size: u64, max: u64, cap: usize) -> Option<Strin
 
 /// `text_up_to`; `plugins`: a file a plugin claims is read through it (the search store only).
 fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Option<String> {
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     BY_PLUGIN.with(|b| b.take());
-    #[cfg(not(feature = "plugins"))]
+    #[cfg(not(has_plugins))]
     let _ = plugins;
     // A PGN file of any size: its reader stops after a line per game for MAX_TEXT bytes.
     let pgn = matches!(crate::chess::format(path), Some(crate::chess::Format::Pgn | crate::chess::Format::Pdn | crate::chess::Format::Kif | crate::chess::Format::Csa | crate::chess::Format::Pbn));
@@ -241,7 +241,7 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
     // A file a plugin shows (#1288): the text its preview gives, in the search helper's limits.
     // A file over `max` is not handed in (Coxswain's own reader takes it). A plugin that failed
     // too often or took its time this scan leaves the file unread, for a later scan.
-    #[cfg(feature = "plugins")]
+    #[cfg(has_plugins)]
     if plugins
         && size <= max
         && crate::plugins::run::scan_knows()
@@ -274,7 +274,7 @@ fn read_text(path: &Path, size: u64, max: u64, cap: usize, plugins: bool) -> Opt
 
 /// A plugin's text for the store: control characters and direction overrides taken out, not
 /// replaced (`content::shown` marks them for the eye; search needs them gone).
-#[cfg(feature = "plugins")]
+#[cfg(has_plugins)]
 fn strip(s: &str) -> String {
     use crate::plugins::content::unsafe_char;
     s.replace("\r\n", "\n").chars().filter(|&c| c == '\n' || c == '\t' || !unsafe_char(c)).collect()

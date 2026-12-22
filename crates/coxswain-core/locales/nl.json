@@ -5221,6 +5221,7 @@
  "notice.bin_shadowed": "Een echte map met de naam @bin in je thuismap ({path}) verbergt de prullenbak: Prullenbak opent in plaats daarvan die map. Hernoem of verplaats hem om de prullenbak weer te zien.",
  "notice.bin_untrusted": "De prullenbak {path} is niet alleen van u: een andere gebruiker kan hem hebben gemaakt of kan hem wijzigen. De items erin worden niet getoond, niet teruggezet en niet geleegd. Controleer van wie de prullenbak en zijn mappen files en info zijn.",
  "notice.plugin_cache": "Gecompileerde plug-ins kunnen niet worden bewaard in {path}: {why}. Tot dat is verholpen, wordt elke plug-in opnieuw gecompileerd als Coxswain start, en een grote wordt niet geladen.",
+ "notice.plugins_no_engine": "Plug-ins kunnen op dit systeem nog niet draaien: er is hier geen engine voor. Coxswain toont en doorzoekt bestanden zonder ze.",
  "hint.bin": "{key}: zet terug wat onder de cursor staat, verwijder het definitief of leeg de prullenbak",
  "feature.bin.title": "De prullenbak",
  "feature.bin.what": "{bin} toont de prullenbak van het systeem als paneel, elk bestand met de map waar het vandaan kwam en wanneer het verwijderd is. {bin_restore} zet bestanden terug; {bin_delete} en {bin_empty} verwijderen definitief.",
