@@ -1,0 +1,1 @@
+| **7z archives are read more safely.** The 7z library (sevenz-rust2 0.30) bounds the memory a hostile 7z header may ask for, checks the header's CRC, and reports a wrong password on a locked list of contents as a wrong password. | [Archives as folders](files/archives.md#formats) |
