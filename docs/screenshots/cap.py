@@ -26,7 +26,9 @@ demo-home.sh). `SANDBOX_ARGS` (extra bwrap arguments, e.g. `--ro-bind power /sys
 passed to sandbox.sh. The sandbox has a network of its own, so no service on the host's
 localhost shows in a picture; Broadway's page and WebKit's inspector reach this side through
 Unix sockets in the runtime folder, relayed by socat. `SANDBOX_NET=host` shares the host's
-network, for a picture that needs a server there. Run with
+network, for a picture that needs a server there; every service on the host's localhost then
+answers again, so pass a stand-in /etc/hosts and /etc/nsswitch.conf through `SANDBOX_ARGS` so
+that the name localhost leads nowhere. Run with
 `uv run --with websocket-client --with playwright python my-script.py` from this folder.
 Linux only; needs bwrap, broadwayd, chromium, socat, tmux and ffmpeg.
 """
@@ -54,7 +56,7 @@ def _env(**extra):
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "DEMO_HOME", "SANDBOX_ARGS", "SANDBOX_NET")}
     # A runtime folder of its own: no Wayland, no session bus, no systemd of the user's reachable.
-    env.update(XDG_RUNTIME_DIR=str(RUNTIME), WAYLAND_DISPLAY="", DISPLAY="", **extra)
+    env.update(XDG_RUNTIME_DIR=str(RUNTIME), SANDBOX_OWN_RUNTIME="1", WAYLAND_DISPLAY="", DISPLAY="", **extra)
     env.setdefault("DEMO_HOME", str(RUNTIME / "demo-home"))
     # Its own process namespace: when the sandbox stops, so does all it started (the search helper too).
     env["SANDBOX_ARGS"] = "--unshare-pid --die-with-parent " + env.get("SANDBOX_ARGS", "")
@@ -123,9 +125,11 @@ class Desktop:
             try:
                 return self.ready()
             except TimeoutError:
+                # Stopped also after the last try, or its Chromium and socat outlive the run;
+                # the last one's log is kept.
+                self.__exit__(1 if attempt == 2 else None)
                 if attempt == 2:
                     raise
-                self.__exit__()
                 self.procs, self.wk, self.target = [], None, None
 
     def _start(self):

@@ -319,7 +319,10 @@ shows (Linux, needs `bwrap`): build release, then
 `coxswain-gui --settings=<section>` opens Settings at a section. The sandbox has a network of
 its own (only its own loopback, no name lookups), so no server on the host's localhost (a model
 server, a database) answers or shows in a picture; `SANDBOX_NET=host` shares the host's network
-for a picture that needs one. `SANDBOX_ARGS` adds bwrap arguments (a fake
+for a picture that needs one; every service on the host's localhost then answers again (and the system bus is there), so pass
+a stand-in `/etc/hosts` and `/etc/nsswitch.conf` through `SANDBOX_ARGS`. `/run` is hidden (no
+system bus, no container sockets), and of the user's runtime folder only the Wayland socket is
+there (and the podman relay's). `SANDBOX_ARGS` adds bwrap arguments (a fake
 `/sys/class/power_supply`, a disk under `/run/media`).
 
 **Taking them without the desktop:** `docs/screenshots/cap.py` runs both apps in that sandbox on
