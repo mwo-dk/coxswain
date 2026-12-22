@@ -21,11 +21,10 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 /// web view but `main`.
 const LABEL: &str = "page-scripts";
 
-/// The page whose scripts run now: its file, its view's token and its window's label.
+/// The page whose scripts run now: its file and its view's token.
 struct Running {
     path: PathBuf,
     token: String,
-    label: String,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -151,7 +150,7 @@ pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, S
             return Err(e.to_string());
         }
     };
-    *running() = Some(Running { path, token: token.clone(), label });
+    *running() = Some(Running { path, token: token.clone() });
     // The app's window went while this one was made: its stop (`main.rs`) came too early to see
     // this one, so it goes now, before the page is in it.
     if app.get_webview_window("main").is_none() {

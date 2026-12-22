@@ -31,6 +31,9 @@ const CODES = { Period: ".", Comma: ",", Minus: "-", Equal: "=", Slash: "/", Sem
  *  belongs to the composition, not to Coxswain. WebKit marks some of them only by keyCode 229. */
 export const composing = (e) => e.isComposing || e.keyCode === 229;
 
+/** A key written as on the keyboard, for the eye: Ctrl+G, not the keymap's Ctrl+g. */
+export const keyShown = (k) => k.replace(/\+([a-z])$/, (_, c) => "+" + c.toUpperCase());
+
 /** The canonical key string, exactly as coxswain-core's `Key` displays it; "" while composing. */
 export function keyString(e) {
   if (composing(e)) return "";

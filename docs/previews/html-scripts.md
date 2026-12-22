@@ -16,7 +16,7 @@ network and reaches no other file. Leaving the file stops them.
 - [Settings and config.toml](#settings-and-configtoml)
 - [Questions](#questions)
 
-<!-- screenshot: previews-html-scripts.png: the desktop app with report.html under the cursor, the preview showing the page with the Run this page's scripts button (Alt+Q) above it, and the page's own window beside it with its search box working -->
+![The desktop app with test-report.html under the cursor: the preview shows the page without its scripts and the Run this page's scripts button with Alt+Q above it; the page's own window, titled test-report.html: scripts on, no network, has fuel typed in its search box and shows 2 of 7 tests](../screenshots/previews-html-scripts.png)
 
 ## How to use it
 
@@ -25,12 +25,13 @@ network and reaches no other file. Leaving the file stops them.
    key, **Alt+Q**.
 2. Press **Alt+Q**, click the button, or pick *Run this page's scripts* in the action menu
    (**Shift+F10**) or the command list (**F9**). The page opens in a window of its own, titled
-   *report.html: scripts on, no network*, with its scripts running; the status line says *Its
-   scripts run in a window of their own, with no network*.
+   *report.html: scripts on, no network*, with its scripts running; the status line says
+   *report.html: its scripts run in a window of their own, with no network. Leaving the file
+   closes it; Alt+Q again stops them.*
 3. Use the page there: its search box, its sorting, its tabs.
 4. Move the cursor to another file, or change folder or tab: the window closes and the scripts
    stop. **Alt+Q** again on the page, or closing the window, stops them too; the status line
-   then says *its scripts are stopped*. Closing the app's own window closes the page's too.
+   then says *report.html: its scripts are stopped.* Closing the app's own window closes the page's too.
    Holding **Alt+Q** down starts them once.
 
 | Key | Desktop app | Terminal app |

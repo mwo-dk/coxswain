@@ -6,7 +6,7 @@
   // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
-  import { invoke, keyString, keysToBoard } from "./lib.js";
+  import { invoke, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
@@ -371,7 +371,7 @@
       buttons: buttonsOf(view)
         .filter((b) => b.enabled)
         // A plugin's name before its labels, so none passes for one of Coxswain's own commands.
-        .map((b) => ({ label: opened.plugin ? t("preview.by", { name: opened.plugin, label: b.label }) : b.label, key: b.key ?? "", run: () => press(b) })),
+        .map((b) => ({ label: opened.plugin ? t("preview.by", { name: opened.plugin, label: b.label }) : b.label, key: keyShown(b.key ?? ""), run: () => press(b) })),
     };
   }
   function leave(e) {
