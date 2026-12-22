@@ -1392,7 +1392,7 @@ jobs:
             else
               echo "::notice title=Rehearsal passed::$TAG: every file built and checked, the crates, the tap and the FreeBSD port ready. Nothing was published."
             fi
-            gh api -X DELETE "repos/$REPO/git/refs/heads/rehearsal/$TAG" 2>/dev/null || true
+            gh api -X DELETE "repos/$REPO/git/refs/heads/rehearsal/$TAG-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" 2>/dev/null || true
           else
             failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
             echo "::error title=No release::$TAG is not released: $failed. Its draft is deleted. A passing fault: gh run rerun $GITHUB_RUN_ID (in full: --failed finds no draft); one of ours: fix it, then gh workflow run release.yml."
