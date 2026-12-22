@@ -154,7 +154,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const atMost = (p, ms, or) => Promise.race([p, wait(ms).then(() => or)]);
 
 /** A plugin's page that goes wrong (plugin_page.rs): `loop` loops once it has said so, `loop_now`
- *  before it answered anything, `flood` sends 1 MiB messages as fast as it can. The app's page
+ *  before it answered anything, `flood` sends 1 MiB messages as fast as it can, `flood_small` one-letter ones. The app's page
  *  must keep answering while it does, it must be ended, WebKit must say its process is gone, and
  *  no view may be left. */
 async function endsBadly(view, says) {
@@ -171,7 +171,11 @@ async function endsBadly(view, says) {
     await wait(1500);
     // Timers and the app's calls still run here while it goes wrong (it may have ended already).
     out.answered = await atMost(wait(0).then(() => invoke("sealed_check_plugin_pages")).then((n) => typeof n.open === "number"), 10000, false);
+    const t0 = Date.now();
     out.ended = await atMost(gone.then(() => true), 60000, false);
+    // For the reader: a flood ended by its limits goes within a few seconds, a loop by the
+    // watchdog's ten.
+    out.ms = Date.now() - t0;
     for (let i = 0; i < 50; i++) {
       const n = await invoke("sealed_check_plugin_pages");
       out.left = n.open;
@@ -210,6 +214,6 @@ async function keysHeard(view) {
 async function pluginPages(views) {
   const out = {};
   out.keys = await keysHeard(views.keys);
-  for (const [name, says] of [["loop", true], ["loop_now", false], ["flood", true]]) out[name] = await endsBadly(views[name], says);
+  for (const [name, says] of [["loop", true], ["loop_now", false], ["flood", true], ["flood_small", true]]) out[name] = await endsBadly(views[name], says);
   return out;
 }

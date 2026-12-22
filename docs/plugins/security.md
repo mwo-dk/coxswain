@@ -186,8 +186,8 @@ and from nowhere else.
 - **Files read-only, by range.** It gets only the ranges of the files handed in that its view
   names, at most 64, with range requests; never a path.
 - **One way out.** A message to its own session, at most 1 MiB and 256 a second (more are
-  dropped), which the plugin answers; and the page closes with the preview. On Linux and the
-  BSDs a page that sends a message longer than that, more than about 4 MiB of messages in one
+  dropped), which the plugin answers; and the page closes with the preview. On FreeBSD, the
+  other BSDs and Linux a page that sends a message longer than that, more than about 4 MiB of messages in one
   second, or more than 256 a second for three seconds in a row is closed as one that stopped
   answering.
 

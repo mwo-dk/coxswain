@@ -149,24 +149,30 @@ const MOST_UNITS: f64 = (2 * 1024 * 1024 + 64) as f64;
 /// (about 4 MiB of text). A page that sends more is ended (the app's page reads every message).
 const MOST_UNITS_A_SECOND: f64 = 2.0 * MOST_UNITS;
 
+/// The units the page may send since the count was last reset `secs` whole seconds ago: a second's
+/// worth for each, so a page is not ended for what it sent while the app's loop was held up.
+fn budget(secs: u64) -> f64 {
+    MOST_UNITS_A_SECOND * secs.max(1) as f64
+}
+
 /// What a message from the page does.
 #[derive(Debug, PartialEq)]
 enum Heard {
     /// Sent on to the app's page.
     Pass,
-    /// Not a text, or one more than `MOST_A_SECOND` this second: dropped.
+    /// Not a text, or one more than `MOST_A_SECOND` this second (its length not even asked):
+    /// dropped.
     Drop,
-    /// Longer than a message may be, or past this second's `MOST_UNITS_A_SECOND`: the page is
-    /// ended.
+    /// Longer than a message may be, or past the `budget`: the page is ended.
     End,
 }
 
-/// What the `sent`-th message this second (it counted) of `units` length (none: not a text) does,
-/// `before` units having come this second before it.
-fn heard(sent: u32, before: f64, units: Option<f64>) -> Heard {
+/// What the `sent`-th message since the count was reset (it counted) of `units` length (none: not
+/// a text, or not asked) does, `before` units having come since, of `budget`.
+fn heard(sent: u32, before: f64, budget: f64, units: Option<f64>) -> Heard {
     match units {
-        Some(n) if n.is_nan() || n > MOST_UNITS || before + n > MOST_UNITS_A_SECOND => Heard::End,
         _ if sent > MOST_A_SECOND => Heard::Drop,
+        Some(n) if n.is_nan() || n > MOST_UNITS || before + n > budget => Heard::End,
         Some(_) => Heard::Pass,
         None => Heard::Drop,
     }
@@ -222,7 +228,7 @@ mod gtk_page {
 
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
 mod gtk_page {
-    use super::{flooded, heard, tick, user_in, Heard, Place, Said, Tick, OPEN, PATIENCE};
+    use super::{budget, flooded, heard, tick, user_in, Heard, Place, Said, Tick, OPEN, PATIENCE};
     use gtk::glib;
     use gtk::prelude::*;
     use std::cell::{Cell, RefCell};
@@ -249,6 +255,8 @@ mod gtk_page {
         /// Messages sent this second, and their length together (UTF-16 units).
         sent: Cell<u32>,
         units: Cell<f64>,
+        /// When `sent` and `units` were last reset (none: not yet, the page just opened).
+        since: Cell<Option<Instant>>,
         /// Seconds in a row with more than `MOST_A_SECOND` messages.
         flood: Cell<u32>,
     }
@@ -268,15 +276,6 @@ mod gtk_page {
             }
             glib::ControlFlow::Break
         });
-    }
-
-    /// The page's process ends now, and nothing more it sends is heard; the view goes from its
-    /// place at once (`stopped`).
-    fn kill(view: &webkit2gtk::WebView) {
-        if let Some(ucm) = view.user_content_manager() {
-            ucm.unregister_script_message_handler("coxswain");
-        }
-        view.terminate_web_process();
     }
 
     struct Page {
@@ -349,7 +348,11 @@ mod gtk_page {
         DYING.with(|d| d.borrow_mut().push(p.view.clone()));
         let v = p.view.clone();
         glib::timeout_add_local_once(std::time::Duration::from_secs(10), move || DYING.with(|d| d.borrow_mut().retain(|x| x != &v)));
-        kill(&p.view);
+        // Nothing more it sends is heard: done here, not inside the handler's own signal.
+        if let Some(ucm) = p.view.user_content_manager() {
+            ucm.unregister_script_message_handler("coxswain");
+        }
+        p.view.terminate_web_process();
         let held = p.view.has_focus();
         p.overlay.remove(&p.view);
         if held {
@@ -575,7 +578,18 @@ mod gtk_page {
                 let s = state.clone();
                 view.connect_scroll_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
                 let s = state.clone();
-                view.connect_touch_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
+                // A tap wakes it as a click does, and is not the page's either.
+                view.connect_touch_event(move |v, ev| {
+                    if s.held.get() {
+                        return glib::Propagation::Proceed;
+                    }
+                    if ev.event_type() == gtk::gdk::EventType::TouchBegin {
+                        s.acted.set(Some(Instant::now()));
+                        s.allowed.set(true);
+                        v.grab_focus();
+                    }
+                    glib::Propagation::Stop
+                });
                 // Nor a key let go: a page without the keys learns nothing of the user's typing.
                 let s = state.clone();
                 view.connect_key_release_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
@@ -648,8 +662,9 @@ mod gtk_page {
                     s.sent.set(s.sent.get().saturating_add(1));
                     let value = r.js_value();
                     // Its length asked of JavaScriptCore, which holds it (WebKit has copied it here
-                    // already): its text is copied out only when it is let through.
-                    let units = value.as_ref().filter(|v| v.is_string()).and_then(|v| {
+                    // already): its text is copied out only when it is let through. Not asked of
+                    // one that is dropped for too many.
+                    let units = value.as_ref().filter(|v| v.is_string() && s.sent.get() <= super::MOST_A_SECOND).and_then(|v| {
                         let c = v.context()?;
                         c.set_value("coxswainMessage", v);
                         let n = c.evaluate("coxswainMessage.length").map(|n| n.to_double());
@@ -658,14 +673,15 @@ mod gtk_page {
                     });
                     let before = s.units.get();
                     s.units.set(before + units.unwrap_or(0.0));
-                    match heard(s.sent.get(), before, units) {
+                    let secs = s.since.get().map_or(0, |t| t.elapsed().as_secs());
+                    match heard(s.sent.get(), before, budget(secs), units) {
                         Heard::Drop => {}
                         // A page that sends more than a message may hold, or than a second may,
                         // is ended now, as one that stopped answering is.
                         Heard::End => {
                             s.waiting.set(Some(PATIENCE));
                             if let Some(v) = v.upgrade() {
-                                kill(&v);
+                                v.terminate_web_process();
                             }
                             let (m, a) = (m.clone(), a.clone());
                             soon(move || stopped(&a, &m, page));
@@ -701,7 +717,9 @@ mod gtk_page {
                     s.flood.set(flood);
                     s.sent.set(0);
                     s.units.set(0.0);
+                    s.since.set(Some(Instant::now()));
                     let (waiting, act) = tick(s.waiting.get(), crate::sealed::is_open(&format!("/{t}/")));
+                    s.waiting.set(waiting);
                     // Too many messages, second after second: ended as a silent page is.
                     let act = if too_many && waiting.is_some_and(|n| n < PATIENCE) {
                         s.waiting.set(Some(PATIENCE));
@@ -709,7 +727,6 @@ mod gtk_page {
                     } else {
                         act
                     };
-                    s.waiting.set(waiting);
                     match act {
                         Tick::Nothing => {}
                         Tick::Ask => {
@@ -721,7 +738,7 @@ mod gtk_page {
                             });
                         }
                         Tick::End => {
-                            kill(&v);
+                            v.terminate_web_process();
                             let (m, a) = (m.clone(), a.clone());
                             soon(move || stopped(&a, &m, page));
                         }
@@ -793,17 +810,21 @@ mod tests {
     /// the page.
     #[test]
     fn a_page_that_sends_too_much_is_ended() {
-        assert_eq!(heard(1, 0.0, Some(10.0)), Heard::Pass);
-        assert_eq!(heard(1, 0.0, None), Heard::Drop, "not a text");
-        assert_eq!(heard(MOST_A_SECOND, 0.0, Some(MOST_UNITS)), Heard::Pass, "the last allowed");
-        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, Some(1.0)), Heard::Drop, "one too many this second");
-        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, None), Heard::Drop, "dropped ones count too");
-        assert_eq!(heard(1, 0.0, Some(MOST_UNITS + 1.0)), Heard::End, "too long");
-        assert_eq!(heard(1, 0.0, Some(f64::NAN)), Heard::End, "a length that is no number");
-        // The second's budget: two of the longest fit, a third does not, dropped ones' too.
-        assert_eq!(heard(2, MOST_UNITS, Some(MOST_UNITS)), Heard::Pass);
-        assert_eq!(heard(3, 2.0 * MOST_UNITS, Some(MOST_UNITS)), Heard::End, "past the second's budget");
-        assert_eq!(heard(MOST_A_SECOND + 9, MOST_UNITS_A_SECOND, Some(1.0)), Heard::End, "a dropped one counts against it too");
+        let b = budget(0);
+        assert_eq!(heard(1, 0.0, b, Some(10.0)), Heard::Pass);
+        assert_eq!(heard(1, 0.0, b, None), Heard::Drop, "not a text");
+        assert_eq!(heard(MOST_A_SECOND, 0.0, b, Some(MOST_UNITS)), Heard::Pass, "the last allowed");
+        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, b, Some(1.0)), Heard::Drop, "one too many this second");
+        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, b, Some(MOST_UNITS + 1.0)), Heard::Drop, "too many: dropped, never read");
+        assert_eq!(heard(1, 0.0, b, Some(MOST_UNITS + 1.0)), Heard::End, "too long");
+        assert_eq!(heard(1, 0.0, b, Some(f64::NAN)), Heard::End, "a length that is no number");
+        // The budget: two of the longest a second fit, a third does not.
+        assert_eq!(heard(2, MOST_UNITS, b, Some(MOST_UNITS)), Heard::Pass);
+        assert_eq!(heard(3, 2.0 * MOST_UNITS, b, Some(MOST_UNITS)), Heard::End, "past the second's budget");
+        // After the app's loop was held up for 3 seconds, 3 seconds' worth.
+        assert_eq!(budget(1), b);
+        assert_eq!(heard(5, 4.0 * MOST_UNITS, budget(3), Some(MOST_UNITS)), Heard::Pass, "after a stall");
+        assert_eq!(heard(7, 6.0 * MOST_UNITS, budget(3), Some(MOST_UNITS)), Heard::End, "past even that");
         // Too many a second: dropped, then ended after `FLOOD_TICKS` seconds in a row.
         let mut over = 0;
         for i in 1..FLOOD_TICKS {

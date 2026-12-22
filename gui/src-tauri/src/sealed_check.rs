@@ -58,11 +58,14 @@ pub fn start() {
     std::fs::write(web.join("probe.js"), include_str!("sealed_check/probe.js")).expect("probe");
     // Plugins' pages that end badly, and one that listens to keys; their scripts come from their
     // session alone, as a plugin's do. `loop` loops once it has said so, `loop_now` before it
-    // has answered anything, `flood` sends 1 MiB messages as fast as it can.
+    // has answered anything, `flood` sends 1 MiB messages to the app as fast as it can and
+    // `flood_small` one-letter ones, both yielding between bursts, so that the watchdog hears them
+    // and only the limits on messages can end them.
     for (name, js) in [
         ("loop", "setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(() => { for (;;) {} }, 300); }, 100);"),
         ("loop_now", "parent.postMessage({ check: \"started\" }, \"*\"); for (;;) {}"),
-        ("flood", "const s = \"x\".repeat(1 << 20); setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(() => { for (;;) parent.postMessage({ message: s }, \"*\"); }, 300); }, 100);"),
+        ("flood", "const s = JSON.stringify({ message: \"x\".repeat(1 << 20) }); const h = webkit.messageHandlers.coxswain; const go = () => { for (let i = 0; i < 64; i++) h.postMessage(s); setTimeout(go, 0); }; setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(go, 300); }, 100);"),
+        ("flood_small", "const h = webkit.messageHandlers.coxswain; const go = () => { for (let i = 0; i < 4096; i++) h.postMessage(\"\\\"x\\\"\"); setTimeout(go, 0); }; setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(go, 300); }, 100);"),
         ("keys", "addEventListener(\"keydown\", (e) => parent.postMessage({ heard: \"down \" + e.key }, \"*\")); addEventListener(\"keyup\", (e) => parent.postMessage({ heard: \"up \" + e.key }, \"*\")); setTimeout(() => parent.postMessage({ check: \"started\" }, \"*\"), 100);"),
     ] {
         std::fs::write(web.join(format!("{name}.html")), format!("<!doctype html><title>{name}</title><script src=\"{name}.js\"></script>")).expect("a check page");
@@ -119,7 +122,7 @@ pub fn start() {
         let plugin_pages = CHILD.then(|| {
             let mut pages = serde_json::Map::new();
             pages.insert("probe".into(), probe_view.into());
-            for name in ["loop", "loop_now", "flood", "keys"] {
+            for name in ["loop", "loop_now", "flood", "flood_small", "keys"] {
                 pages.insert(name.into(), view(sealed::open(sealed::Root::Folder(web.clone()), &format!("{name}.html"), &Files::default(), vec![], None).expect("a check page's view")));
             }
             serde_json::Value::Object(pages)
@@ -251,7 +254,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // and heard them when it had.
     let ended = |p: &serde_json::Value| p["answered"] == true && p["ended"] == true && p["killed"] == true && p["left"] == 0;
     let loop_ok = c.plan["plugin_pages"].is_null()
-        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood"].iter().all(|k| ended(&p[*k])) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a")));
+        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood", "flood_small"].iter().all(|k| ended(&p[*k])) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a")));
     let pass = control && reads_ok && drawn && page_ok && loop_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
