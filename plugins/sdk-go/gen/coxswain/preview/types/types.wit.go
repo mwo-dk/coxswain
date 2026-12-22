@@ -1966,8 +1966,10 @@ func (self *Next) Reply() *string {
 // A new view of the other kind the app offered (`web` to blocks, or back); Coxswain
 // then
 // asks for it with `switching::switched` and draws the new kind. Refused, the view
-// kept, for a
-// kind not in the offer or the manifest, or from a plugin that does not export `switching`.
+// kept, for
+// the kind shown, a kind not in the offer or the manifest, or from a plugin that
+// does not
+// export `switching`. Switch only to a kind the offer holds.
 func NextSwitch(data Kind) Next {
 	return cm.New[Next](5, data)
 }

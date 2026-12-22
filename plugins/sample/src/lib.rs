@@ -46,6 +46,8 @@ struct Sample {
     ticks: u64,
     /// The `web` sample, opened by an app that draws web views.
     web: bool,
+    /// The app offers the web view: the sample switches to it only then.
+    can_web: bool,
 }
 
 /// Recursion without end, each frame kept by the addition after the call.
@@ -109,7 +111,7 @@ impl Plugin for Sample {
         }
         let count = state.and_then(|s| s.first().copied()).unwrap_or(0);
         let web = what == "web" && offer.kinds.contains(&Kind::Web);
-        Ok(Sample { kind: kind.to_string(), what, rows, reversed: false, count, ticks: 0, web })
+        Ok(Sample { kind: kind.to_string(), what, rows, reversed: false, count, ticks: 0, web, can_web: offer.kinds.contains(&Kind::Web) })
     }
 
     fn kind(&self, _offer: &Offer) -> Kind {
@@ -291,7 +293,7 @@ impl Plugin for Sample {
                 Reply::Switch(Kind::Blocks)
             }
             Event::Press((id, _)) if self.what == "web" && id == "to-web" => {
-                self.web = true;
+                self.web = self.can_web;
                 Reply::Switch(Kind::Web)
             }
             Event::Message(m) => Reply::Message(m.to_uppercase()),

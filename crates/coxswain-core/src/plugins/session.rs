@@ -464,6 +464,11 @@ impl Live {
                 if kind == self.kind || !self.offered.contains(&kind) || !self.kinds.contains(&kind) {
                     return Err(broken(vec![format!("a switch to a view of kind {kind:?}, which is the kind shown, or which the app did not offer or the manifest does not name")]));
                 }
+                // A switch on a tick or a frame's message pays its floor again: flipping kinds on
+                // every tick empties the store as fast as any busy view.
+                if !user {
+                    self.instance.floor();
+                }
                 let v = self
                     .instance
                     .switch_view(user, self.handle, k)

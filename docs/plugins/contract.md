@@ -205,10 +205,12 @@ A session opens with the kind of view it chose from the offer, and may change it
 deck shows its slides at once in the web view, then its pages as blocks once they are made. It
 answers an event (a tick, a press, a message from its frame) with `switch(kind)`, and Coxswain
 calls `switched(session, kind)` of the interface `switching` for the new kind's first view, checks
-it as a view of that kind, and draws it in place of the old one; what was fetched for the old view
-goes. A switch is refused, the call fails and the view stays, when the kind is the one shown, is
+it as a view of that kind, and draws it in place of the old one; what was fetched for blocks the
+new view does not keep goes, as after any new view. In the desktop app the sealed web view is opened
+anew for the new view's page, and closed when the view becomes blocks. A switch is refused, the call fails and the view stays, when the kind is the one shown, is
 not in the app's offer (the terminal app offers blocks only) or not in the manifest's `kinds`, and
-when the plugin does not export `switching`.
+when the plugin does not export `switching`. So a plugin changes its own kind only to one the
+offer holds: after a refused switch it is still drawn as the old kind.
 
 `switching` is optional, so plugins built for `previewer` before it existed load as before: it was
 added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
@@ -973,8 +975,9 @@ interface types {
     /// For the sealed web view: a message to its frame, at most 1 MiB.
     reply(string),
     /// A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
-    /// asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for a
-    /// kind not in the offer or the manifest, or from a plugin that does not export `switching`.
+    /// asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for
+    /// the kind shown, a kind not in the offer or the manifest, or from a plugin that does not
+    /// export `switching`. Switch only to a kind the offer holds.
     switch(kind),
   }
 

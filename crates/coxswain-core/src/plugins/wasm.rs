@@ -800,7 +800,7 @@ impl Plugin {
         let (p, par, v) = i.run(true, true, move |store, _| {
             let inst = pre.instance_pre().instantiate(&mut *store)?;
             let p = Previewer::new(&mut *store, &inst)?;
-            // Exports of those names with other types are refused like a missing contract part.
+            // Exports of those names with other types fail here, so the plugin does not start.
             let par = parallel.map(|(s, w)| Ok::<_, wasmtime::Error>((inst.get_typed_func(&mut *store, s)?, inst.get_typed_func(&mut *store, w)?))).transpose()?;
             let v = switching.map(|f| inst.get_typed_func(&mut *store, f)).transpose()?;
             Ok((p, par, v))

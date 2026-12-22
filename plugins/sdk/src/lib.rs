@@ -210,8 +210,9 @@ pub enum Reply {
     /// A message to the sealed web view.
     Message(String),
     /// The view is now of this kind, the other one the app offered (`web` to blocks, or back):
-    /// Coxswain is sent [`Plugin::view`] as the new kind's view. Refused, the view kept, for a
-    /// kind not in `offer.kinds` or in the manifest's `kinds`.
+    /// Coxswain is sent [`Plugin::view`] as the new kind's view. Refused, the view kept, for the
+    /// kind shown or one not in `offer.kinds` or the manifest's `kinds`: change the plugin's own
+    /// kind only to one `offer.kinds` holds, or its next view is of the wrong kind.
     Switch(Kind),
 }
 

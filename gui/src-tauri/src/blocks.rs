@@ -577,6 +577,7 @@ impl<P: Preview> Open<P> {
         if matches!(ev, Ev::Tick | Ev::View) && self.host.stopped() == Some(&Stop::Idle) {
             return Ok(json!({ "next": "same", "asleep": true }));
         }
+        let kind_before = self.host.view_kind();
         let r = match &ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
@@ -596,11 +597,22 @@ impl<P: Preview> Open<P> {
             }
             ev => self.host.event(event(ev), now),
         };
+        // The kind of view changed (a switch, or a reopen that chose another): `preview_event`
+        // opens a plugin's sealed web view anew for it, or closes it (#1434).
+        let switched = (self.host.view_kind() != kind_before).then(|| self.host.view_kind() == Kind::Web);
         if let Ok(Next::PickFile(_)) = &r {
             self.picking = true;
         }
+        let mut out = self.answered(r, now)?;
+        if let Some(to_web) = switched {
+            out["switched"] = to_web.into();
+        }
+        Ok(out)
+    }
+
+    fn answered(&mut self, r: Result<Next, Error>, now: Instant) -> Res<Value> {
         Ok(match r {
-            // The host took the switch of kind: the view says its kind.
+            // The host took a switch of kind as a new view (`Host::answer`): the view says its kind.
             Ok(Next::View | Next::Switch(_)) => json!({ "next": "view", "view": self.view() }),
             Ok(Next::Same) => json!({ "next": "same" }),
             Ok(Next::Propose(pr)) => self.propose(&pr, now),
@@ -809,6 +821,30 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
     .await
 }
 
+impl Open<Session> {
+    /// After a plugin's switch to `k`: the old sealed web view closed, and for `web` a new one
+    /// opened on the new view's page, as `preview_open` gives it (`{token, url}` or `{error}`).
+    /// None for a built-in, whose page opens its own (`preview_web`).
+    fn switched_web(&mut self, k: Kind) -> Option<Value> {
+        if self.host.session().is_none_or(Preview::built_in) {
+            return None;
+        }
+        if let Some(token) = self.web.take() {
+            crate::sealed::close(&token);
+        }
+        if k != Kind::Web {
+            return Some(Value::Null);
+        }
+        Some(match sealed(&mut self.host) {
+            Ok((token, url)) => {
+                self.web = Some(token.clone());
+                json!({ "token": token, "url": url })
+            }
+            Err(e) => json!({ "error": shown(&e) }),
+        })
+    }
+}
+
 /// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
 fn plugin_name(host: &Host<Session>) -> Option<String> {
     match host.session() {
@@ -909,7 +945,17 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
 #[tauri::command]
 pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
     let o = get(id)?;
-    crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).event(event, Instant::now())).await
+    crate::blocking(move || {
+        let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
+        let mut r = o.event(event, Instant::now())?;
+        if let Some(to_web) = r.as_object_mut().and_then(|m| m.remove("switched")).and_then(|v| v.as_bool())
+            && let Some(web) = o.switched_web(if to_web { Kind::Web } else { Kind::Blocks })
+        {
+            r["web"] = web;
+        }
+        Ok(r)
+    })
+    .await
 }
 
 /// Part of a large block: `{ lines }`, `{ rows }`, `{ nodes }`, `{ tile }` (PNG, base64),
@@ -1330,6 +1376,28 @@ mod tests {
             let Some((mut host, f)) = sample("table", Offer::desktop("en-GB", 800, 600)) else { return };
             std::fs::remove_file(&f).unwrap();
             assert!(sealed(&mut host).is_err(), "a blocks view names no page");
+        }
+
+        /// #1434: a switch to blocks closes the sealed web view; one back to web opens a new one.
+        #[test]
+        fn a_plugins_switch_opens_or_closes_its_web_view() {
+            let Some((host, f)) = sample("web", Offer::desktop("en-GB", 800, 600)) else { return };
+            if host.view_kind() != Kind::Web {
+                return;
+            }
+            let mut o = Open::new(host);
+            let first = o.switched_web(Kind::Web).unwrap();
+            let token = first["token"].as_str().unwrap().to_string();
+            let now = Instant::now();
+            let r = o.event(Ev::Message("blocks".into()), now).unwrap();
+            assert_eq!((&r["switched"], &r["view"]["kind"]), (&json!(false), &json!("blocks")));
+            assert_eq!(o.switched_web(Kind::Blocks), Some(Value::Null));
+            assert!(o.web.is_none());
+            let r = o.event(Ev::Press("to-web".into(), None), now).unwrap();
+            assert_eq!(r["switched"], json!(true));
+            let again = o.switched_web(Kind::Web).unwrap();
+            assert!(again["url"].as_str().is_some() && again["token"] != json!(token), "{again}");
+            std::fs::remove_file(&f).unwrap();
         }
     }
 }
