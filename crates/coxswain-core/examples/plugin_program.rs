@@ -242,7 +242,10 @@ fn changes(dir: &std::path::Path) -> String {
     #[cfg(target_os = "freebsd")]
     {
         // SAFETY: the child only calls _exit, as vfork asks.
-        let pid = unsafe { libc::vfork() };
+        unsafe extern "C" {
+            fn vfork() -> libc::pid_t;
+        }
+        let pid = unsafe { vfork() };
         let v = match pid {
             0 => unsafe { libc::_exit(0) },
             p if p > 0 => {
