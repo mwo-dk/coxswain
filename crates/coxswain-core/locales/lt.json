@@ -5913,5 +5913,8 @@
  "feature.disk_health.q2": "Kodėl rašoma, kad kažkam nuskaityti reikia root?",
  "feature.disk_health.a2": "Coxswain niekada neveikia kaip root. Paskutinį btrfs scrub rezultatą ir disko SMART duomenis daugumoje sistemų gali nuskaityti tik root, todėl eilutė pateikia komandą, kad nuskaitytumėte patys.",
  "feature.disk_health.q3": "Kaip tai atidaryti?",
- "feature.disk_health.a3": "Atidarykite Vieta su {space_view}, tada skirtuką Disko būklė šalia žemėlapio (Tab pereina į sąrašus). Enter nukopijuoja eilutės komandą."
+ "feature.disk_health.a3": "Atidarykite Vieta su {space_view}, tada skirtuką Disko būklė šalia žemėlapio (Tab pereina į sąrašus). Enter nukopijuoja eilutės komandą.",
+ "feature.disk_health.try1": "Atidarykite Vietą aplankui paspaudę {space_view}, tada spauskite Tab, kol sąrašai šalia žemėlapio gaus fokusą ir bus rodoma Disko būklė.",
+ "feature.disk_health.try2": "Kiekviena eilutė turi žymę: Gerai, Laikas atlikti arba Reikia dėmesio. Judėkite rodyklių klavišais: pasirinkta eilutė rodo, ką žingsnis daro, kada laikas jį atlikti ir kiek laiko jis trunka.",
+ "feature.disk_health.try3": "Paspauskite Enter, kad nukopijuotumėte eilutės vykdomą komandą, arba s – komandą, kuria sistema ją vykdys pati. Įklijuokite ją į terminalą: Coxswain pati jos niekada nevykdo."
 }

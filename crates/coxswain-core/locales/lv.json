@@ -5913,5 +5913,8 @@
  "feature.disk_health.q2": "Kāpēc tas saka, ka kaut kā nolasīšanai vajag root?",
  "feature.disk_health.a2": "Coxswain nekad nedarbojas kā root. Btrfs scrub pēdējo rezultātu un diska SMART datus vairumā sistēmu var nolasīt tikai root, tāpēc rinda dod komandu, lai jūs to nolasītu paši.",
  "feature.disk_health.q3": "Kā to atvērt?",
- "feature.disk_health.a3": "Atveriet skatu Vieta ar {space_view}, tad cilni Diska veselība blakus kartei (Tab pāriet uz sarakstiem). Enter nokopē rindas komandu."
+ "feature.disk_health.a3": "Atveriet skatu Vieta ar {space_view}, tad cilni Diska veselība blakus kartei (Tab pāriet uz sarakstiem). Enter nokopē rindas komandu.",
+ "feature.disk_health.try1": "Atveriet Vietu mapei ar {space_view}, pēc tam spiediet Tab, līdz fokusā ir saraksti blakus kartei un tiek rādīta Diska veselība.",
+ "feature.disk_health.try2": "Katrai rindai ir atzīme: Kārtībā, Laiks to darīt vai Nepieciešama uzmanība. Pārvietojieties ar bulttaustiņiem: izvēlētā rinda rāda, ko solis dara, kad to laiks darīt un cik ilgi tas aizņem.",
+ "feature.disk_health.try3": "Nospiediet Enter, lai kopētu rindas palaižamo komandu, vai s – komandu, ar kuru sistēma to palaiž pati. Ielīmējiet to terminālī: Coxswain pati to nekad nepalaiž."
 }

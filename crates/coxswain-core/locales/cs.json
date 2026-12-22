@@ -5916,5 +5916,8 @@
  "feature.disk_health.q2": "Proč píše, že čtení něčeho vyžaduje root?",
  "feature.disk_health.a2": "Coxswain nikdy neběží jako root. Poslední výsledek scrubu btrfs a záznam SMART disku může na většině systémů číst jen root, takže řádek dává příkaz, jak to přečíst sami.",
  "feature.disk_health.q3": "Jak to otevřu?",
- "feature.disk_health.a3": "Otevřete Místo pomocí {space_view}, pak kartu Stav disku vedle mapy (Tab přejde na seznamy). Enter zkopíruje příkaz řádku."
+ "feature.disk_health.a3": "Otevřete Místo pomocí {space_view}, pak kartu Stav disku vedle mapy (Tab přejde na seznamy). Enter zkopíruje příkaz řádku.",
+ "feature.disk_health.try1": "Otevřete Místo na složce klávesou {space_view} a pak tiskněte Tab, dokud seznamy vedle mapy nemají fokus a nezobrazí se Stav disku.",
+ "feature.disk_health.try2": "Každý řádek má značku: V pořádku, Na řadě nebo Vyžaduje pozornost. Pohybujte se šipkami: vybraný řádek ukáže, co krok dělá, kdy je na řadě a jak dlouho trvá.",
+ "feature.disk_health.try3": "Stiskněte Enter pro zkopírování příkazu z řádku, nebo s pro příkaz, kterým ho systém spustí sám. Vložte ho do terminálu: Coxswain sám ho nikdy nespustí."
 }

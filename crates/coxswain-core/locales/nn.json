@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Kvifor står det at det krev root å lese noko?",
  "feature.disk_health.a2": "Coxswain køyrer aldri som root. Det siste resultatet av ein btrfs-scrub og SMART-dataa til ein disk kan på dei fleste system berre lesast av root, så rada gjev linja for å lese det sjølv.",
  "feature.disk_health.q3": "Korleis opnar eg han?",
- "feature.disk_health.a3": "Opne Plassvising med {space_view}, og så fana Disktilstand ved sida av kartet (Tab flyttar til listene). Enter kopierer linja til ei rad."
+ "feature.disk_health.a3": "Opne Plassvising med {space_view}, og så fana Disktilstand ved sida av kartet (Tab flyttar til listene). Enter kopierer linja til ei rad.",
+ "feature.disk_health.try1": "Opna Plassvising på ei mappe med {space_view}, og trykk Tab til listene ved sida av kartet har fokus og Disktilstand blir vist.",
+ "feature.disk_health.try2": "Kvar rad har eit merke: I orden, På tide eller Treng tilsyn. Gå med piltastane: den valde rada viser kva steget gjer, når det er på tide, og kor lang tid det tek.",
+ "feature.disk_health.try3": "Trykk Enter for å kopiere kommandolinja til rada, eller s for linja som lèt systemet køyre ho av seg sjølv. Lim ho inn i ein terminal: Coxswain køyrer ho aldri sjølv."
 }

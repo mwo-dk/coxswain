@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Warum heißt es, dass das Lesen von etwas root erfordert?",
  "feature.disk_health.a2": "Coxswain läuft nie als root. Das letzte Ergebnis eines btrfs-Scrubs und die SMART-Werte eines Datenträgers kann auf den meisten Systemen nur root lesen, daher gibt die Zeile den Befehl, um es selbst zu lesen.",
  "feature.disk_health.q3": "Wie öffne ich es?",
- "feature.disk_health.a3": "Öffnen Sie Speicherplatz mit {space_view}, dann den Tab Datenträgerzustand neben der Karte (Tab wechselt zu den Listen). Enter kopiert die Zeile einer Reihe."
+ "feature.disk_health.a3": "Öffnen Sie Speicherplatz mit {space_view}, dann den Tab Datenträgerzustand neben der Karte (Tab wechselt zu den Listen). Enter kopiert die Zeile einer Reihe.",
+ "feature.disk_health.try1": "Öffnen Sie Speicherplatz auf einem Ordner mit {space_view}, und drücken Sie dann Tab, bis die Listen neben der Karte den Fokus haben und Datenträgerzustand angezeigt wird.",
+ "feature.disk_health.try2": "Jede Zeile hat eine Markierung: In Ordnung, Fällig oder Erfordert Aufmerksamkeit. Bewegen Sie sich mit den Pfeiltasten: Die gewählte Zeile zeigt, was der Schritt tut, wann er fällig ist und wie lange er dauert.",
+ "feature.disk_health.try3": "Drücken Sie Enter, um die auszuführende Befehlszeile der Zeile zu kopieren, oder s für die Zeile, mit der das System ihn selbst ausführt. Fügen Sie sie in ein Terminal ein: Coxswain selbst führt sie nie aus."
 }

@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Miks see ütleb, et millegi lugemiseks on vaja rooti?",
  "feature.disk_health.a2": "Coxswain ei tööta kunagi rootina. Btrfs-i scrubi viimast tulemust ja ketta SMART-andmeid saab enamikus süsteemides lugeda ainult root, nii et rida annab käsu, millega saad seda ise lugeda.",
  "feature.disk_health.q3": "Kuidas ma selle avan?",
- "feature.disk_health.a3": "Ava Kettaruum klahviga {space_view}, siis kaardi kõrval vaheleht Ketta tervis (Tab viib loenditesse). Enter kopeerib rea käsu."
+ "feature.disk_health.a3": "Ava Kettaruum klahviga {space_view}, siis kaardi kõrval vaheleht Ketta tervis (Tab viib loenditesse). Enter kopeerib rea käsu.",
+ "feature.disk_health.try1": "Ava kaustal {space_view} abil Kettaruum ja vajuta Tab, kuni kaardi kõrval olevad loendid on fookuses ja kuvatakse Ketta tervis.",
+ "feature.disk_health.try2": "Igal real on märk: Korras, Aeg teha või Vajab tähelepanu. Liigu nooleklahvidega: valitud rida näitab, mida samm teeb, millal on aeg seda teha ja kui kaua see kestab.",
+ "feature.disk_health.try3": "Vajuta Enter, et kopeerida rea käivitatav käsk, või s käsu jaoks, millega süsteem käivitab selle ise. Kleebi see terminali: Coxswain ise ei käivita seda kunagi."
 }

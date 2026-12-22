@@ -5736,5 +5736,8 @@
  "feature.disk_health.q2": "為什麼說讀取某些內容需要 root？",
  "feature.disk_health.a2": "Coxswain 從不以 root 身分執行。在大多數系統上，btrfs 清理的上次結果和磁碟的 SMART 記錄只有 root 能讀取，因此該列會提供讓你自行讀取的指令行。",
  "feature.disk_health.q3": "如何開啟？",
- "feature.disk_health.a3": "按 {space_view} 開啟空間，然後選地圖旁的「磁碟健康狀態」分頁（Tab 移到清單）。Enter 會複製某列的指令行。"
+ "feature.disk_health.a3": "按 {space_view} 開啟空間，然後選地圖旁的「磁碟健康狀態」分頁（Tab 移到清單）。Enter 會複製某列的指令行。",
+ "feature.disk_health.try1": "在資料夾上按 {space_view} 開啟空間，再按 Tab，直到地圖旁的清單取得焦點並顯示磁碟健康狀態。",
+ "feature.disk_health.try2": "每一列都有標記：良好、該執行了或需要注意。用方向鍵移動：選取的那一列會說明該步驟做什麼、何時該執行，以及需要多久。",
+ "feature.disk_health.try3": "按 Enter 複製該列要執行的指令，或按 s 複製讓系統自動執行它的指令。把它貼到終端機中執行：Coxswain 本身絕不會執行它。"
 }

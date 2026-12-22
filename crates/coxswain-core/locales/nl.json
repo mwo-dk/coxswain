@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Waarom staat er dat iets lezen root vraagt?",
  "feature.disk_health.a2": "Coxswain draait nooit als root. Het laatste resultaat van een btrfs-scrub en het SMART-overzicht van een schijf kan op de meeste systemen alleen root lezen, dus de rij geeft de regel om het zelf te lezen.",
  "feature.disk_health.q3": "Hoe open ik het?",
- "feature.disk_health.a3": "Open Ruimte met {space_view}, dan het tabblad Schijfstatus naast de kaart (Tab gaat naar de lijsten). Enter kopieert de regel van een rij."
+ "feature.disk_health.a3": "Open Ruimte met {space_view}, dan het tabblad Schijfstatus naast de kaart (Tab gaat naar de lijsten). Enter kopieert de regel van een rij.",
+ "feature.disk_health.try1": "Open Ruimte op een map met {space_view} en druk dan op Tab tot de lijsten naast de kaart de focus hebben en Schijfstatus wordt getoond.",
+ "feature.disk_health.try2": "Elke regel heeft een markering: In orde, Aan de beurt of Vraagt aandacht. Beweeg met de pijltoetsen: de gekozen regel toont wat de stap doet, wanneer hij aan de beurt is en hoe lang hij duurt.",
+ "feature.disk_health.try3": "Druk op Enter om de opdracht van de regel te kopiëren, of op s voor de opdracht die het systeem hem zelf laat uitvoeren. Plak hem in een terminal: Coxswain voert hem zelf nooit uit."
 }

@@ -5913,5 +5913,8 @@
  "feature.disk_health.q2": "Pourquoi dit-il que lire quelque chose demande root ?",
  "feature.disk_health.a2": "Coxswain ne tourne jamais en root. Le dernier résultat d’un scrub btrfs et le relevé SMART d’un disque ne peuvent être lus que par root sur la plupart des systèmes : la ligne donne donc la commande pour le lire vous-même.",
  "feature.disk_health.q3": "Comment l’ouvrir ?",
- "feature.disk_health.a3": "Ouvrez Espace avec {space_view}, puis l’onglet État du disque à côté de la carte (Tab passe aux listes). Enter copie la commande d’une ligne."
+ "feature.disk_health.a3": "Ouvrez Espace avec {space_view}, puis l’onglet État du disque à côté de la carte (Tab passe aux listes). Enter copie la commande d’une ligne.",
+ "feature.disk_health.try1": "Ouvrez Espace sur un dossier avec {space_view}, puis appuyez sur Tab jusqu’à ce que les listes à côté de la carte aient le focus et qu’État du disque s’affiche.",
+ "feature.disk_health.try2": "Chaque ligne porte une marque : Bon, À faire ou À surveiller. Déplacez-vous avec les flèches : la ligne choisie indique ce que fait l’étape, quand elle est à faire et combien de temps elle prend.",
+ "feature.disk_health.try3": "Appuyez sur Enter pour copier la commande à lancer de la ligne, ou sur s pour celle qui la fait lancer par le système lui-même. Collez-la dans un terminal : Coxswain ne la lance jamais lui-même."
 }

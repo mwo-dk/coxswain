@@ -219,5 +219,110 @@ fn nearly_full_ext4_errors_and_openbsd_doas() {
     f.ext4_errors = Some(0);
     assert!(assess(&f).rows.iter().all(|r| r.title != t!("health.fs_errors")));
     assert_eq!(Os::OpenBsd.root(), "doas");
-    assert_eq!(unit_path(Path::new("/mnt/data")), "mnt-data");
+    assert_eq!(unit_path("btrfs-scrub", Path::new("/mnt/data")), "btrfs-scrub@mnt-data.timer");
+}
+
+/// A line as a POSIX shell splits it into words: blanks between words, `'…'` taken as it is,
+/// `\x` as x outside quotes. Enough for what `sh` writes.
+fn split(line: &str) -> Vec<String> {
+    let (mut out, mut w, mut in_word) = (vec![], String::new(), false);
+    let mut c = line.chars();
+    while let Some(ch) = c.next() {
+        match ch {
+            ' ' | '\t' => {
+                if in_word {
+                    out.push(std::mem::take(&mut w));
+                    in_word = false;
+                }
+            }
+            '\'' => {
+                in_word = true;
+                for q in c.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    w.push(q);
+                }
+            }
+            '\\' => {
+                in_word = true;
+                w.extend(c.next());
+            }
+            _ => {
+                in_word = true;
+                w.push(ch);
+            }
+        }
+    }
+    if in_word {
+        out.push(w);
+    }
+    out
+}
+
+const NASTY: [&str; 6] = ["/mnt/my disk", "/mnt/a;reboot", "/mnt/$(touch x)", "/mnt/it's \"q\"", "/mnt/two\nlines", "/mnt/`id`|x&y"];
+
+#[test]
+fn every_line_to_copy_keeps_a_strange_mount_point_one_word() {
+    for m in NASTY {
+        let mut f = facts(Os::Linux, "btrfs", m);
+        f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![("devid 1".into(), vec![("read_io_errs".into(), 1)])] }), scrub: Said::Root });
+        f.disk = Some(Disk { name: "nvme0n1".into(), ssd: true, discard: true, timer: false, smartctl: true });
+        let h = assess(&f);
+        let lines: Vec<&String> = h.rows.iter().flat_map(|r| r.command.iter().chain(r.schedule.iter())).collect();
+        assert!(lines.len() >= 6, "{lines:?}");
+        for l in lines {
+            let words = split(l);
+            assert_eq!(words[0], "sudo", "{l}");
+            // The mount point is one word, whole, wherever it is named.
+            if l.contains("btrfs ") || l.contains("fstrim -v") {
+                assert_eq!(words.last().unwrap(), m, "{l}");
+            }
+            // A unit name is one word of systemd's escapes only.
+            if let Some(unit) = words.iter().find(|w| w.ends_with(".timer")) {
+                assert!(unit.chars().all(|c| c.is_ascii_alphanumeric() || "@-:_.\\".contains(c)), "{unit}");
+            }
+        }
+    }
+    assert_eq!(systemd_escape(b"/mnt/my disk;x", true), "mnt-my\\x20disk\\x3bx");
+    assert_eq!(systemd_escape(b"/.hidden//a/", true), "\\x2ehidden-a");
+    assert_eq!(systemd_escape(b"/", true), "-");
+}
+
+#[test]
+fn a_strange_pool_name_stays_one_word() {
+    for pool in ["tank;reboot", "my pool", "$(x)", "it's", "a\nb"] {
+        for os in [Os::FreeBsd, Os::Linux, Os::Illumos] {
+            let mut f = facts(os, "zfs", "/tank");
+            f.zfs = Some(zfs(pool, &fx("zpool-never.txt"), "capacity\t10\nautotrim\toff\n"));
+            let h = assess(&f);
+            for l in h.rows.iter().flat_map(|r| r.command.iter().chain(r.schedule.iter())) {
+                let words = split(l);
+                if l.contains("zpool ") && !l.contains("timer") {
+                    assert!(words.iter().any(|w| w == pool), "{l} → {words:?}");
+                }
+                if l.contains("zfs list") {
+                    assert_eq!(words.last().unwrap(), &format!("{pool}/home"), "{l}");
+                }
+                if let Some(unit) = words.iter().find(|w| w.ends_with(".timer")) {
+                    assert!(unit.chars().all(|c| c.is_ascii_alphanumeric() || "@-:_.\\".contains(c)), "{unit}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_mount_point_not_in_utf8_gets_no_line_naming_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let m = std::ffi::OsStr::from_bytes(b"/mnt/caf\xe9");
+    let mut f = facts(Os::Linux, "btrfs", "/");
+    f.mount = m.into();
+    f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![] }), scrub: Said::Root });
+    let h = assess(&f);
+    let scrub = titled(&h, &t!("health.scrub"));
+    assert_eq!(scrub.command, None);
+    assert_eq!(scrub.schedule.as_deref(), Some("sudo systemctl enable --now 'btrfs-scrub@mnt-caf\\xe9.timer'"));
+    assert_eq!(titled(&h, &t!("health.unallocated")).command, None);
 }

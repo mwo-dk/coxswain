@@ -5725,5 +5725,8 @@
  "feature.disk_health.q2": "왜 무언가를 읽으려면 root가 필요하다고 하나요?",
  "feature.disk_health.a2": "Coxswain은 절대 root로 실행되지 않습니다. 대부분의 시스템에서 btrfs 스크럽의 마지막 결과와 디스크의 SMART 기록은 root만 읽을 수 있으므로, 그 항목은 직접 읽을 수 있는 줄을 알려 줍니다.",
  "feature.disk_health.q3": "어떻게 여나요?",
- "feature.disk_health.a3": "{space_view}로 공간을 연 다음 맵 옆의 디스크 상태 탭을 엽니다(Tab으로 목록으로 이동). Enter는 항목의 줄을 복사합니다."
+ "feature.disk_health.a3": "{space_view}로 공간을 연 다음 맵 옆의 디스크 상태 탭을 엽니다(Tab으로 목록으로 이동). Enter는 항목의 줄을 복사합니다.",
+ "feature.disk_health.try1": "폴더에서 {space_view}를 눌러 공간을 연 다음, 지도 옆 목록에 포커스가 가고 디스크 상태가 표시될 때까지 Tab을 누르세요.",
+ "feature.disk_health.try2": "각 행에는 양호, 실행할 때, 주의 필요 중 하나의 표시가 있습니다. 화살표 키로 이동하세요: 선택한 행에 그 단계가 하는 일, 실행할 때, 걸리는 시간이 나옵니다.",
+ "feature.disk_health.try3": "Enter를 누르면 행의 실행 명령을, s를 누르면 시스템이 알아서 실행하게 하는 명령을 복사합니다. 터미널에 붙여 넣으세요: Coxswain은 직접 실행하지 않습니다."
 }

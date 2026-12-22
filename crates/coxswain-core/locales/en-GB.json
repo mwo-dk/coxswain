@@ -5830,5 +5830,8 @@
  "feature.disk_health.q2": "Why does it say reading something needs root?",
  "feature.disk_health.a2": "Coxswain never runs as root. A btrfs scrub's last result and a disk's SMART record can only be read by root on most systems, so the row gives the line to read it yourself.",
  "feature.disk_health.q3": "How do I open it?",
- "feature.disk_health.a3": "Open Space with {space_view}, then the Disk health tab beside the map (Tab moves to the lists). Enter copies a row's line."
+ "feature.disk_health.a3": "Open Space with {space_view}, then the Disk health tab beside the map (Tab moves to the lists). Enter copies a row's line.",
+ "feature.disk_health.try1": "Open Space on a folder with {space_view}, then press Tab until the lists beside the map have the focus and Disk health is shown.",
+ "feature.disk_health.try2": "Each row has a mark: fine, due or needs attention. Move with the arrow keys: the chosen row shows what the step does, when it is due and how long it takes.",
+ "feature.disk_health.try3": "Press Enter to copy the row's line to run, or s for the line that has the system run it by itself. Paste it into a terminal: Coxswain itself never runs it."
 }

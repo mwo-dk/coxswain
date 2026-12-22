@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::config::quote;
 use crate::settings::human;
 use crate::t;
 
@@ -371,13 +370,52 @@ fn shown(dt: DateTime) -> String {
     crate::clock::from_local(dt).map(|secs| crate::i18n::date(secs.max(0) as u64)).unwrap_or_else(|| dt.date().to_string())
 }
 
-/// `systemd-escape -p` of a mount point: `/` is `-`, `/home` is `home`, `/mnt/data` `mnt-data`.
-/// shortcut: escapes no other characters; a mount point with spaces or dashes gets a wrong
-/// unit name, rare enough for a line the user reads before running.
-fn unit_path(mount: &Path) -> String {
-    let p = mount.to_string_lossy();
-    let p = p.trim_matches('/');
-    if p.is_empty() { "-".into() } else { p.replace('/', "-") }
+/// `s` as one word for a POSIX shell: as it is when it holds only safe characters, else in single
+/// quotes (a `'` in it as `'\''`). Every value the system gives (a pool, a path, a device) goes
+/// through this before it is put in a line the user runs, with root.
+fn sh(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@=".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// A path as a shell word, or `None` when it is not UTF-8: a line naming another path would be
+/// wrong, so none is offered.
+fn word(p: &Path) -> Option<String> {
+    p.to_str().map(sh)
+}
+
+/// systemd's escaping of a unit instance (`systemd-escape`, with `path` `-p`), byte by byte:
+/// `[A-Za-z0-9:_.]` kept (a leading `.` escaped), `/` as `-` in a path, every other byte `\xNN`.
+/// A path loses its outer and doubled slashes first; `/` is `-`. `/mnt/data` is `mnt-data`.
+fn systemd_escape(bytes: &[u8], path: bool) -> String {
+    let joined: Vec<&[u8]>;
+    let bytes: Vec<u8> = if path {
+        joined = bytes.split(|&b| b == b'/').filter(|p| !p.is_empty()).collect();
+        if joined.is_empty() {
+            return "-".into();
+        }
+        joined.join(&b'/')
+    } else {
+        bytes.to_vec()
+    };
+    let mut out = String::new();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'/' if path => out.push('-'),
+            b'.' if i == 0 => out.push_str("\\x2e"),
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b':' | b'_' | b'.' => out.push(b as char),
+            _ => out.push_str(&format!("\\x{b:02x}")),
+        }
+    }
+    out
+}
+
+/// The unit name `btrfs-scrub@<the mount, escaped>.timer`, as a shell word.
+fn unit_path(prefix: &str, mount: &Path) -> String {
+    sh(&format!("{prefix}@{}.timer", systemd_escape(mount.as_os_str().as_encoded_bytes(), true)))
 }
 
 fn scrub_row(f: &Facts, scan: &Scan, advice: String) -> Row {
@@ -398,10 +436,11 @@ fn scrub_row(f: &Facts, scan: &Scan, advice: String) -> Row {
 pub fn assess(f: &Facts) -> Health {
     let mut h = Health { fs: f.fs.clone(), mount: f.mount.clone(), ..Health::default() };
     let sudo = f.os.root();
-    let mount = quote(&f.mount.to_string_lossy());
+    // `None` when the mount point is not UTF-8: no line names it then.
+    let mount = word(&f.mount);
     let pc = |used: u64, of: u64| if of == 0 { 0 } else { used.saturating_mul(100) / of };
     if let Some(z) = &f.zfs {
-        let pool = quote(&z.pool);
+        let pool = sh(&z.pool);
         let status = match &z.status {
             Said::Text(t) => parse_zpool_status(t),
             Said::Missing => {
@@ -432,9 +471,12 @@ pub fn assess(f: &Facts) -> Health {
             r.command = Some(format!("{sudo} zpool scrub {pool}"));
             r.schedule = Some(match f.os {
                 Os::FreeBsd => format!("{sudo} sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES"),
-                Os::Linux => format!("{sudo} systemctl enable --now zfs-scrub-monthly@{}.timer", z.pool),
+                Os::Linux => format!("{sudo} systemctl enable --now {}", sh(&format!("zfs-scrub-monthly@{}.timer", systemd_escape(z.pool.as_bytes(), false)))),
                 // Root's crontab (`crontab -e`): the first of the month at three at night.
-                _ => format!("0 3 1 * * {} scrub {pool}", z.zpool.display()),
+                _ => match word(&z.zpool) {
+                    Some(zpool) => format!("0 3 1 * * {zpool} scrub {pool}"),
+                    None => format!("0 3 1 * * zpool scrub {pool}"),
+                },
             });
             h.rows.push(r);
         }
@@ -445,7 +487,7 @@ pub fn assess(f: &Facts) -> Health {
         }
         if let Some(bytes) = z.snapshots.filter(|b| *b > 0) {
             let mut r = row(Level::Ok, t!("health.snapshots"), t!("health.snapshots_state", "size" => human(bytes), "dataset" => z.dataset), t!("health.snapshots_advice"));
-            r.command = Some(format!("zfs list -t snapshot -o name,used -s used -r {}", quote(&z.dataset)));
+            r.command = Some(format!("zfs list -t snapshot -o name,used -s used -r {}", sh(&z.dataset)));
             h.rows.push(r);
         }
         if let Some(on) = prop(&z.props, "autotrim") {
@@ -473,7 +515,7 @@ pub fn assess(f: &Facts) -> Health {
             let state = if low { t!("health.unallocated_low", "free" => free, "size" => size) } else { t!("health.unallocated_state", "free" => free, "size" => size) };
             let mut u = row(if low { Level::Warn } else { Level::Ok }, t!("health.unallocated"), state, t!("health.balance_advice"));
             if low {
-                u.command = Some(format!("{sudo} btrfs balance start -dusage=50 {mount}"));
+                u.command = mount.as_ref().map(|m| format!("{sudo} btrfs balance start -dusage=50 {m}"));
             }
             h.rows.push(u);
             if !s.errors.is_empty() {
@@ -481,7 +523,7 @@ pub fn assess(f: &Facts) -> Health {
                 e = Some(row(Level::Warn, t!("health.device_errors"), said.join("; "), t!("health.device_errors_advice")));
             }
             let mut e = e.unwrap_or_else(|| row(Level::Ok, t!("health.device_errors"), t!("health.device_errors_none"), t!("health.device_errors_advice")));
-            e.command = Some(format!("{sudo} btrfs device stats {mount}"));
+            e.command = mount.as_ref().map(|m| format!("{sudo} btrfs device stats {m}"));
             h.rows.push(e);
         }
         let mut r = match &b.scrub {
@@ -496,9 +538,9 @@ pub fn assess(f: &Facts) -> Health {
             }
             Said::Failed => row(Level::Due, t!("health.scrub"), t!("health.scrub_unknown"), t!("health.scrub_advice_btrfs")),
         };
-        r.command = Some(format!("{sudo} btrfs scrub start {mount}"));
+        r.command = mount.as_ref().map(|m| format!("{sudo} btrfs scrub start {m}"));
         if f.os == Os::Linux {
-            r.schedule = Some(format!("{sudo} systemctl enable --now btrfs-scrub@{}.timer", unit_path(&f.mount)));
+            r.schedule = Some(format!("{sudo} systemctl enable --now {}", unit_path("btrfs-scrub", &f.mount)));
         }
         h.rows.push(r);
     }
@@ -516,7 +558,7 @@ pub fn assess(f: &Facts) -> Health {
             };
             let mut r = row(level, t!("health.trim"), state, t!("health.trim_advice"));
             if level == Level::Due {
-                r.command = Some(format!("{sudo} fstrim -v {mount}"));
+                r.command = mount.as_ref().map(|m| format!("{sudo} fstrim -v {m}"));
                 r.schedule = Some(format!("{sudo} systemctl enable --now fstrim.timer"));
             }
             h.rows.push(r);
@@ -524,7 +566,7 @@ pub fn assess(f: &Facts) -> Health {
         if d.smartctl {
             h.root.push(t!("health.what_smart"));
             let mut r = row(Level::Ok, t!("health.smart"), t!("health.smart_root"), t!("health.smart_advice"));
-            r.command = Some(format!("{sudo} smartctl -H -A /dev/{}", d.name));
+            r.command = Some(format!("{sudo} smartctl -H -A {}", sh(&format!("/dev/{}", d.name))));
             h.rows.push(r);
         } else {
             h.missing.push("smartctl".into());

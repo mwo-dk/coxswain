@@ -6007,5 +6007,8 @@
  "feature.disk_health.q2": "Dlaczego pisze, że odczyt czegoś wymaga roota?",
  "feature.disk_health.a2": "Coxswain nigdy nie działa jako root. Ostatni wynik scrubu btrfs i zapis SMART dysku w większości systemów może odczytać tylko root, więc wiersz podaje polecenie, by odczytać to samemu.",
  "feature.disk_health.q3": "Jak to otworzyć?",
- "feature.disk_health.a3": "Otwórz Miejsce klawiszem {space_view}, potem kartę Stan dysku obok mapy (Tab przechodzi do list). Enter kopiuje polecenie z wiersza."
+ "feature.disk_health.a3": "Otwórz Miejsce klawiszem {space_view}, potem kartę Stan dysku obok mapy (Tab przechodzi do list). Enter kopiuje polecenie z wiersza.",
+ "feature.disk_health.try1": "Otwórz Miejsce na folderze klawiszem {space_view}, a potem naciskaj Tab, aż listy obok mapy dostaną fokus i pojawi się Stan dysku.",
+ "feature.disk_health.try2": "Każdy wiersz ma znacznik: W porządku, Do zrobienia lub Wymaga uwagi. Poruszaj się strzałkami: wybrany wiersz pokazuje, co robi dany krok, kiedy jest do zrobienia i ile trwa.",
+ "feature.disk_health.try3": "Naciśnij Enter, aby skopiować polecenie z wiersza, lub s, aby skopiować to, które każe systemowi uruchamiać je samemu. Wklej je w terminalu: Coxswain sam nigdy go nie uruchamia."
 }

@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Miksi se sanoo jonkin lukemisen vaativan rootin?",
  "feature.disk_health.a2": "Coxswain ei koskaan toimi rootina. Btrfs-scrubin viimeisimmän tuloksen ja levyn SMART-tiedot voi useimmissa järjestelmissä lukea vain root, joten rivi antaa komennon, jolla luet sen itse.",
  "feature.disk_health.q3": "Miten avaan sen?",
- "feature.disk_health.a3": "Avaa Tila painamalla {space_view} ja sitten kartan vieressä oleva Levyn kunto -välilehti (Tab siirtää luetteloihin). Enter kopioi rivin komennon."
+ "feature.disk_health.a3": "Avaa Tila painamalla {space_view} ja sitten kartan vieressä oleva Levyn kunto -välilehti (Tab siirtää luetteloihin). Enter kopioi rivin komennon.",
+ "feature.disk_health.try1": "Avaa Tila kansiolle painamalla {space_view} ja paina sitten Tab, kunnes kartan vieressä olevat luettelot ovat kohdistettuina ja Levyn kunto näkyy.",
+ "feature.disk_health.try2": "Jokaisella rivillä on merkki: Kunnossa, Aika tehdä tai Vaatii huomiota. Liiku nuolinäppäimillä: valittu rivi kertoo, mitä vaihe tekee, milloin se on aika tehdä ja kuinka kauan se kestää.",
+ "feature.disk_health.try3": "Paina Enter kopioidaksesi rivin suoritettavan komennon, tai s komennolle, jolla järjestelmä suorittaa sen itse. Liitä se päätteeseen: Coxswain ei koskaan suorita sitä itse."
 }

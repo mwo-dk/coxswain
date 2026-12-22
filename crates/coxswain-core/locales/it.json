@@ -5913,5 +5913,8 @@
  "feature.disk_health.q2": "Perché dice che leggere qualcosa richiede root?",
  "feature.disk_health.a2": "Coxswain non gira mai come root. L’ultimo risultato di uno scrub btrfs e il registro SMART di un disco possono essere letti solo da root sulla maggior parte dei sistemi, quindi la riga dà il comando per leggerlo tu.",
  "feature.disk_health.q3": "Come lo apro?",
- "feature.disk_health.a3": "Apri Spazio con {space_view}, poi la scheda Salute del disco accanto alla mappa (Tab passa agli elenchi). Enter copia il comando di una riga."
+ "feature.disk_health.a3": "Apri Spazio con {space_view}, poi la scheda Salute del disco accanto alla mappa (Tab passa agli elenchi). Enter copia il comando di una riga.",
+ "feature.disk_health.try1": "Apri Spazio su una cartella con {space_view}, poi premi Tab finché gli elenchi accanto alla mappa hanno il focus e compare Salute del disco.",
+ "feature.disk_health.try2": "Ogni riga ha un segno: Bene, Da fare o Richiede attenzione. Spostati con le frecce: la riga scelta mostra cosa fa il passo, quando è da fare e quanto dura.",
+ "feature.disk_health.try3": "Premi Enter per copiare il comando da eseguire della riga, oppure s per quello che lo fa eseguire al sistema da solo. Incollalo in un terminale: Coxswain non lo esegue mai da sé."
 }

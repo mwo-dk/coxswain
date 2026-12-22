@@ -5819,5 +5819,8 @@
  "feature.disk_health.q2": "Zergatik dio zerbait irakurtzeko root behar dela?",
  "feature.disk_health.a2": "Coxswain ez da inoiz root gisa exekutatzen. btrfs scrub baten azken emaitza eta disko baten SMART erregistroa root-ek bakarrik irakur ditzake sistema gehienetan, beraz errenkadak zuk zeuk irakurtzeko lerroa ematen du.",
  "feature.disk_health.q3": "Nola irekitzen dut?",
- "feature.disk_health.a3": "Ireki Espazioa {space_view} teklarekin, eta gero Diskoaren osasuna fitxa maparen ondoan (Tab-ek zerrendetara eramaten du). Enter-ek errenkada baten lerroa kopiatzen du."
+ "feature.disk_health.a3": "Ireki Espazioa {space_view} teklarekin, eta gero Diskoaren osasuna fitxa maparen ondoan (Tab-ek zerrendetara eramaten du). Enter-ek errenkada baten lerroa kopiatzen du.",
+ "feature.disk_health.try1": "Ireki Espazioa karpeta batean {space_view} sakatuta, eta sakatu Tab mapa ondoko zerrendek fokua izan eta Diskoaren osasuna agertu arte.",
+ "feature.disk_health.try2": "Errenkada bakoitzak marka bat du: Ondo, Egiteko edo Arreta behar du. Mugitu geziekin: hautatutako errenkadak urratsak zer egiten duen, noiz egin behar den eta zenbat irauten duen erakusten du.",
+ "feature.disk_health.try3": "Sakatu Enter errenkadaren komandoa kopiatzeko, edo s sistemak berak exekutatzeko komandorako. Itsatsi terminal batean: Coxswainek berak ez du inoiz exekutatzen."
 }

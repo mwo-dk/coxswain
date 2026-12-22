@@ -5913,5 +5913,8 @@
  "feature.disk_health.q2": "Per què diu que llegir una cosa requereix root?",
  "feature.disk_health.a2": "El Coxswain no s'executa mai com a root. L'últim resultat d'un scrub de btrfs i el registre SMART d'un disc només els pot llegir root a la majoria de sistemes, així que la fila dona la línia per llegir-ho vós mateix.",
  "feature.disk_health.q3": "Com l'obro?",
- "feature.disk_health.a3": "Obriu Espai amb {space_view}, després la pestanya Salut del disc al costat del mapa (Tab passa a les llistes). Enter copia la línia d'una fila."
+ "feature.disk_health.a3": "Obriu Espai amb {space_view}, després la pestanya Salut del disc al costat del mapa (Tab passa a les llistes). Enter copia la línia d'una fila.",
+ "feature.disk_health.try1": "Obriu Espai en una carpeta amb {space_view} i premeu Tab fins que les llistes del costat del mapa tinguin el focus i es mostri Salut del disc.",
+ "feature.disk_health.try2": "Cada fila té una marca: Bé, Pendent o Cal atenció. Moveu-vos amb les tecles de fletxa: la fila triada mostra què fa el pas, quan toca i quant dura.",
+ "feature.disk_health.try3": "Premeu Enter per copiar l'ordre de la fila, o s per la que fa que el sistema l'executi per si sol. Enganxeu-la en un terminal: Coxswain no l'executa mai per si mateix."
 }
