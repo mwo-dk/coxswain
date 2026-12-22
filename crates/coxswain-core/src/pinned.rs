@@ -67,6 +67,16 @@ impl Id {
     pub fn same_file(&self, other: &Id) -> bool {
         (self.dev, self.ino) == (other.dev, other.ino)
     }
+
+    /// A file written anew that the system would not tell about afterwards: no number and no
+    /// time, so undo knows it by its content alone (`replace::write_back`).
+    pub(crate) fn untold(dev: u64) -> Id {
+        Id { dev, ino: 0, ctime: (-1, 0) }
+    }
+
+    pub(crate) fn is_untold(&self) -> bool {
+        (self.ino, self.ctime) == (0, (-1, 0))
+    }
 }
 
 /// What an entry is.
@@ -734,7 +744,7 @@ mod imp {
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
-            Ok(fstat(f.as_raw_fd()).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
+            Ok(fstat(f.as_raw_fd()).map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 
@@ -1381,7 +1391,7 @@ mod imp {
             // Written: what it is now, for undo; never an error here, which would cost the kept
             // copy its undo. One not to be told is recorded with no time; undo then goes by its
             // content alone.
-            Ok(stat_of(&f).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
+            Ok(stat_of(&f).map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 }

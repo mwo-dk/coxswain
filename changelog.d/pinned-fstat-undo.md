@@ -1,0 +1,1 @@
+| **Undo still works when the system would not describe a file just written.** A find and replace or a kept change whose new file could not be read back right after it was written was recorded as the old file, so its undo was refused for good. Undo now goes by the content of that file. | [Undo](files/undo.md#what-is-checked-first) |
