@@ -120,7 +120,7 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `bytes` | Read by Coxswain | A range of a file handed in, drawn as hex and characters |
 | `table` | By range of rows | Columns, a row count, the column sorted by, whether a query may filter it |
 | `tree` | By parent and range | At most 16 columns after the label, a count of roots, the column sorted by |
-| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips |
+| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF, AVIF or SVG that Coxswain decodes or draws), an alt text, up to 4,096 regions with tips |
 | `pager` | By page | A page count and the page shown; each page is a view of its own |
 | `timeline` | By range of step labels | A step count and the current step |
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |
@@ -348,8 +348,8 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - a split's shares add up to 100, one a child; a grid has `columns` × `rows` cells and edge labels
   of that length, and its arrows stay inside it; tabs have one label a child;
 - a `file` is one handed in, and a range does not end before it starts;
-- a picture's file is JPEG, PNG, WebP, GIF or AVIF; never SVG from a plugin, until a plugin's SVG
-  can be drawn in a process of its own ([#1289](https://github.com/mwo-dk/coxswain/issues/1289));
+- a picture's file is JPEG, PNG, WebP, GIF, AVIF or SVG; an SVG is drawn by Coxswain in a
+  process of its own ([Security](security.md#an-svg-is-drawn-in-a-process-of-its-own));
   a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*`;
 - a tile starts with the PNG signature and header, and its header says at most 16,384 pixels a
   side and 64 megapixels;
@@ -601,9 +601,11 @@ interface types {
     /// pixels a side, 64 megapixels.
     tiles(option<u32>),
     /// A range of a file handed in, which Coxswain decodes itself as it does an image today
-    /// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of those;
-    /// SVG only from trusted code until a plugin's SVG can be drawn in a process of its own. An
-    /// app that cannot decode a type (the terminal app and AVIF) shows the alt text.
+    /// (JPEG, PNG, WebP, GIF with its animation, AVIF), or SVG (`image/svg+xml`), which Coxswain
+    /// draws at the block's size (at most 4,096 pixels a side) in a process of its own with a
+    /// memory cap and a 2-second limit, without fonts (text is not drawn) and without reading
+    /// anything the SVG names; at most 8 MiB. An app that cannot decode a type (the terminal app
+    /// and AVIF) shows the alt text.
     file(tuple<file, range, string>),
   }
 

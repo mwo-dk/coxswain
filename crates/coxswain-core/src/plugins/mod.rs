@@ -29,6 +29,8 @@ mod wasi;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub mod session;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod svg;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 mod wasm;
 
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
@@ -37,10 +39,14 @@ pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
 pub use wasm::Plugin;
 
 /// First thing in each app's `main`: a run started to compile a plugin (#1201) compiles and
-/// exits; any other makes the app the program that compiles plugins in a child process.
+/// exits, one started to draw a plugin's SVG (#1289) draws and exits; any other makes the app
+/// the program that does both in a child process.
 pub fn start() {
     #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-    cache::start();
+    {
+        svg::start();
+        cache::start();
+    }
 }
 
 /// What one call may use.
