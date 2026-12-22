@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, frameLeft, frameGuard, leaveFrame } from "./frame-keys.js";
+import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -93,4 +93,13 @@ test("a plugin's page is inert whenever it does not hold the focus", () => {
   const viewer = { inert: false };
   frameGuard(viewer, null, true);
   assert.equal(viewer.inert, false);
+});
+
+test("a plugin's page that takes the focus by itself is caught, one given the keys is not", () => {
+  assert.equal(frameStole({ inert: true }, null, false), false, "it does not hold the focus");
+  const asleep = { inert: true };
+  assert.equal(frameStole(asleep, asleep, false), true, "inert, yet focused: its own script");
+  const woken = { inert: false };
+  assert.equal(frameStole(woken, woken, false), false, "a click or the key gave it the keys");
+  assert.equal(frameStole(asleep, asleep, true), false, "a built-in viewer");
 });

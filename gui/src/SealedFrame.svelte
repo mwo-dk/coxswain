@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, frameLeft, frameGuard, leaveFrame } from "./frame-keys.js";
+  import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -86,17 +86,30 @@
   // A plugin's page with the keys: Esc is taken before it reaches the page (`sealed::esc_leaves`).
   const held = () => !trusted && !!frame && document.activeElement === frame;
   const tell = () => invoke("sealed_held", { held: held() }).catch(() => {});
+  /** Where the focus was before the page took it by itself: it goes back there. */
+  let outside = null;
+  function windowBlur() {
+    if (frameStole(frame, document.activeElement, trusted)) {
+      if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
+      else leave();
+    }
+    frameGuard(frame, document.activeElement, trusted);
+    if (!trusted) tell();
+  }
   onMount(() => {
     if (trusted) return;
+    const seen = (e) => e.target !== frame && (outside = e.target);
+    document.addEventListener("focusin", seen, true);
     const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
     return () => {
+      document.removeEventListener("focusin", seen, true);
       left.then((f) => f());
       invoke("sealed_held", { held: false }).catch(() => {});
     };
   });
 </script>
 
-<svelte:window onmessage={onwindowmessage} onblur={() => (frameGuard(frame, document.activeElement, trusted), !trusted && tell())} onfocus={() => !trusted && tell()} />
+<svelte:window onmessage={onwindowmessage} onblur={windowBlur} onfocus={() => !trusted && tell()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->

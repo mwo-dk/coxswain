@@ -39,3 +39,11 @@ export function leaveFrame(frame, box, trusted) {
   box?.focus();
   box?.blur();
 }
+
+/** A plugin's page took the focus by its own script: it holds the focus (`active`) while still
+ *  inert, as only a click on it or the key that gives it the keys wakes it. WebKit lets a frame
+ *  focus itself even then; the page's script and this check run on one thread, so the focus is
+ *  taken back before any key reaches the page. */
+export function frameStole(frame, active, trusted) {
+  return !trusted && !!frame && active === frame && frame.inert === true;
+}
