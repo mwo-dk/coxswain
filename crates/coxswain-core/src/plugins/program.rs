@@ -990,11 +990,22 @@ mod tests {
         let limits = Limits { deadline: Duration::from_secs(30), ..Limits::default() };
         let got = Live::start(p, &claim("escape"), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|l| l.0);
         let _ = std::fs::remove_dir_all(&secret);
-        let l = got.unwrap_or_else(|e| panic!("{e:?}"));
+        let l = got.unwrap_or_else(|e| panic!("{e:?}{}", permissions(&p.dir)));
         let mut a = Arena::default();
         l.view(&mut a);
         // The status as the apps show it: after the plugin's name.
         a.str(&a.head.status).trim_start_matches("Sample program: ").to_string()
+    }
+
+    /// On Windows, who may do what to `dir` and each folder above it (`icacls`), for a start
+    /// that failed; elsewhere nothing.
+    fn permissions(dir: &Path) -> String {
+        if !cfg!(windows) {
+            return String::new();
+        }
+        dir.ancestors()
+            .filter_map(|a| std::process::Command::new("icacls").arg(a).output().ok().map(|o| format!("\n{}", String::from_utf8_lossy(&o.stdout))))
+            .collect()
     }
 
     /// What the `escape` sample tried, each with what it got.
@@ -1058,9 +1069,9 @@ mod tests {
             eprintln!("no sandbox here: {why}");
             return;
         }
-        // A copy of its own, as an installed plugin is: in a folder that holds only it.
-        let (_root, c, _config) = copy("escape");
-        let boxed = Program::open(c.dir.join(&c.manifest.entry), c.dir.clone(), true).unwrap();
+        // From the build's own folder, not the temporary one: a plugins folder may be anywhere,
+        // on another drive too.
+        let boxed = Program::open(s.entry.clone(), s.dir.clone(), true).unwrap();
         let held = tried(&escape(&boxed));
         assert_eq!(held.len(), want.len(), "{held:?}");
         for (k, v) in &held {

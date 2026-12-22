@@ -129,7 +129,7 @@ fn container(dir: &Path) -> io::Result<Sid> {
         return Err(io::Error::from_raw_os_error(hr));
     }
     let sid = Sid(sid);
-    grant(dir, &sid)?;
+    grant(dir, &sid).map_err(|e| io::Error::new(e.kind(), format!("read access to {}: {e}", dir.display())))?;
     Ok(sid)
 }
 
@@ -247,7 +247,9 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
     let (in_r, in_w) = pipe(true)?;
     let (out_r, out_w) = pipe(false)?;
     let (err_r, err_w) = pipe(false)?;
-    let sid = if sandboxed { Some(container(dir)?) } else { None };
+    // Each step names itself in what fails, as which one did is not otherwise plain.
+    let step = |what: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("{what}: {e}"));
+    let sid = if sandboxed { Some(container(dir).map_err(step("its AppContainer"))?) } else { None };
     let job = job(memory, sandboxed)?;
     let inherit: [HANDLE; 3] = [in_r.as_raw_handle(), out_w.as_raw_handle(), err_w.as_raw_handle()];
     let caps = SECURITY_CAPABILITIES { AppContainerSid: sid.as_ref().map_or(std::ptr::null_mut(), |s| s.0), Capabilities: std::ptr::null_mut(), CapabilityCount: 0, Reserved: 0 };
@@ -288,12 +290,12 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         let e = io::Error::last_os_error();
         DeleteProcThreadAttributeList(list);
         if made == 0 {
-            return Err(e);
+            return Err(step("CreateProcessW")(e));
         }
         let process = OwnedHandle::from_raw_handle(pi.hProcess);
         let thread = OwnedHandle::from_raw_handle(pi.hThread);
         if AssignProcessToJobObject(job.0, process.as_raw_handle()) == 0 {
-            let e = io::Error::last_os_error();
+            let e = step("its job")(io::Error::last_os_error());
             TerminateProcess(process.as_raw_handle(), 1);
             return Err(e);
         }
