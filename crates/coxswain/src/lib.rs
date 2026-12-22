@@ -1973,6 +1973,8 @@ impl App {
             Action::Transcribe => self.transcribe(),
             Action::AdocPdf => self.export_menu(true),
             Action::DrawioExport => self.export_menu(false),
+            // A terminal has no web engine to run a page in: said plainly (#1565).
+            Action::PageScripts => self.status = Some(t!("page_scripts.terminal")),
             Action::ScanViruses => self.scan_viruses(),
             Action::PreviewWith => self.preview_with(),
             Action::FollowLog => {
@@ -2543,6 +2545,11 @@ impl App {
             coxswain_core::preview::AppAction::Copy(line) => {
                 crate::guide::copy(&line);
                 self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+            // The terminal app's page has no such button; said plainly all the same (#1565).
+            coxswain_core::preview::AppAction::PageScripts => {
+                self.status = Some(t!("page_scripts.terminal"));
                 false
             }
         }

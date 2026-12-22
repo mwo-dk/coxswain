@@ -5843,5 +5843,24 @@
   "one": "vēl {n}",
   "other": "vēl {n}",
   "zero": "vēl {n}"
- }
+ },
+ "action.page_scripts": "Palaist šīs lapas skriptus",
+ "hint.page_scripts": "{key} palaiž šīs lapas paša skriptus darbvirsmas lietotnē, atsevišķā noslēgtā logā bez tīkla",
+ "page_scripts.terminal": "Lapas skripti darbojas tikai darbvirsmas lietotnē: terminālim nav tīmekļa dzinēja, kurā tos palaist. Šeit lapa tiek rādīta kā teksts, bez tiem.",
+ "page_scripts.unavailable": "Šīs sistēmas tīmekļa skats nevar noturēt lapas skriptus prom no tīkla, tāpēc Coxswain šeit nepalaiž nevienu. Priekšskatījums rāda lapu bez tiem; Enter atver to jūsu pārlūkā.",
+ "page_scripts.not_page": "Palaist šīs lapas skriptus prasa tīmekļa lapu: .html, .htm vai .xhtml failu.",
+ "page_scripts.running": "{name}: tās skripti darbojas atsevišķā logā, bez tīkla. Izejot no faila, logs aizveras; vēlreiz nospiežot {key}, tie apstājas.",
+ "page_scripts.stopped": "{name}: tās skripti ir apturēti.",
+ "page_scripts.window": "{name}: skripti ieslēgti, tīkla nav",
+ "feature.page_scripts.title": "Palaist lapas paša skriptus, noslēgti",
+ "feature.page_scripts.what": "{page_scripts} palaiž HTML faila paša skriptus atsevišķā logā, bez tīkla un bez citiem failiem, līdz jūs izejat no faila.",
+ "feature.page_scripts.q1": "Vai lapa var kaut ko nosūtīt ārā vai lasīt manus failus?",
+ "feature.page_scripts.a1": "Nē. Tai nav nekāda tīkla: ne fetch, ne WebSocket, ne veidlapas, ne saites, ne pārejas uz āru. Tā saņem tikai savu failu un neko citu, pat ne blakus esošos attēlus, un nevar piekļūt lietotnei vai citām lapām.",
+ "feature.page_scripts.q2": "Kāpēc atsevišķs logs, nevis priekšskatījuma panelis?",
+ "feature.page_scripts.a2": "Skripts, kas griežas bezgalīgi, sasaldētu visu lietotni tās pašas tīmekļa skatā. Atsevišķā logā apstājas tikai šis logs; izeja no faila vai loga aizvēršana to beidz.",
+ "feature.page_scripts.q3": "Kāpēc tas netiek piedāvāts macOS vai Windows?",
+ "feature.page_scripts.a3": "To tīmekļa skati ļauj lapas WebRTC, bet macOS arī pirmssavienojumam, iziet ārā, apejot jebkuru politiku, tāpēc Coxswain tur nepalaiž nevienas lapas skriptus. Priekšskatījums rāda lapu bez tiem, un {open} atver to jūsu pārlūkā.",
+ "feature.page_scripts.try1": "Novietojiet kursoru uz HTML faila, kuram ir savi skripti, piemēram, atskaites ar meklēšanas lauku, un nospiediet {toggle_preview}: lapa tiek rādīta bez tiem, un virs tās ir Palaist šīs lapas skriptus.",
+ "feature.page_scripts.try2": "Nospiediet {page_scripts} vai pogu: lapa atveras atsevišķā logā ar darbojošiem skriptiem, un statusa rinda saka, ka tīkla nav.",
+ "feature.page_scripts.try3": "Pārvietojiet kursoru uz citu failu: logs aizveras, un skripti apstājas. {page_scripts} vēlreiz uz lapas tos arī apstādina."
 }

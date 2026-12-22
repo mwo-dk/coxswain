@@ -5749,5 +5749,24 @@
  "bom.more": {
   "one": "{n} lisää",
   "other": "{n} lisää"
- }
+ },
+ "action.page_scripts": "Suorita tämän sivun skriptit",
+ "hint.page_scripts": "{key} suorittaa tämän sivun omat skriptit työpöytäsovelluksessa, erillisessä suljetussa ikkunassa ilman verkkoa",
+ "page_scripts.terminal": "Sivun skriptit toimivat vain työpöytäsovelluksessa: päätteellä ei ole verkkomoottoria, jossa ne voisi suorittaa. Täällä sivu näytetään tekstinä ilman niitä.",
+ "page_scripts.unavailable": "Tämän järjestelmän verkkonäkymä ei pysty pitämään sivun skriptejä poissa verkosta, joten Coxswain ei suorita täällä yhtään. Esikatselu näyttää sivun ilman niitä; Enter avaa sen selaimessasi.",
+ "page_scripts.not_page": "Suorita tämän sivun skriptit vaatii verkkosivun: .html-, .htm- tai .xhtml-tiedoston.",
+ "page_scripts.running": "{name}: sen skriptit toimivat omassa ikkunassaan, ilman verkkoa. Tiedostosta poistuminen sulkee ikkunan; {key} uudelleen pysäyttää ne.",
+ "page_scripts.stopped": "{name}: sen skriptit on pysäytetty.",
+ "page_scripts.window": "{name}: skriptit päällä, ei verkkoa",
+ "feature.page_scripts.title": "Suorita sivun omat skriptit, suljettuina",
+ "feature.page_scripts.what": "{page_scripts} suorittaa HTML-tiedoston omat skriptit omassa ikkunassaan, ilman verkkoa ja ilman muita tiedostoja, kunnes poistut tiedostosta.",
+ "feature.page_scripts.q1": "Voiko sivu lähettää mitään ulos tai lukea tiedostojani?",
+ "feature.page_scripts.a1": "Ei. Sillä ei ole lainkaan verkkoa: ei fetchiä, WebSocketia, lomaketta, linkkiä eikä siirtymistä ulos. Se saa oman tiedostonsa eikä mitään muuta, ei edes vieressä olevia kuvia, eikä se pääse sovellukseen tai muille sivuille.",
+ "feature.page_scripts.q2": "Miksi oma ikkuna eikä esikatselupaneeli?",
+ "feature.page_scripts.a2": "Loputtomiin pyörivä skripti jäädyttäisi koko sovelluksen sovelluksen omassa verkkonäkymässä. Omassa ikkunassa pysähtyy vain se ikkuna; tiedostosta poistuminen tai ikkunan sulkeminen päättää sen.",
+ "feature.page_scripts.q3": "Miksi tätä ei tarjota macOS:ssä tai Windowsissa?",
+ "feature.page_scripts.a3": "Niiden verkkonäkymät päästävät sivun WebRTC:n, ja macOS:ssä esiyhteyden, ulos kaikkien sääntöjen ohi, joten Coxswain ei suorita siellä minkään sivun skriptejä. Esikatselu näyttää sivun ilman niitä, ja {open} avaa sen selaimessasi.",
+ "feature.page_scripts.try1": "Siirrä kohdistin HTML-tiedostoon, jolla on omia skriptejä, esimerkiksi raporttiin, jossa on hakukenttä, ja paina {toggle_preview}: sivu näytetään ilman niitä, ja sen yläpuolella on Suorita tämän sivun skriptit.",
+ "feature.page_scripts.try2": "Paina {page_scripts} tai painiketta: sivu avautuu omassa ikkunassaan skriptit käynnissä, ja tilarivi kertoo, ettei verkkoa ole.",
+ "feature.page_scripts.try3": "Siirrä kohdistin toiseen tiedostoon: ikkuna sulkeutuu ja skriptit pysähtyvät. {page_scripts} uudelleen sivulla pysäyttää ne myös."
 }

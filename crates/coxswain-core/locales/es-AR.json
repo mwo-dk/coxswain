@@ -5843,5 +5843,24 @@
   "many": "{n} más",
   "one": "{n} más",
   "other": "{n} más"
- }
+ },
+ "action.page_scripts": "Ejecutar los scripts de esta página",
+ "hint.page_scripts": "{key} ejecuta los scripts propios de esta página en la app de escritorio, en una ventana aislada y sin red",
+ "page_scripts.terminal": "Los scripts de una página corren solo en la app de escritorio: una terminal no tiene motor web donde ejecutarlos. Acá la página se muestra como texto, sin ellos.",
+ "page_scripts.unavailable": "La vista web de este sistema no puede mantener los scripts de una página fuera de la red, así que Coxswain no ejecuta ninguno acá. La vista previa muestra la página sin ellos; Enter la abre en tu navegador.",
+ "page_scripts.not_page": "Ejecutar los scripts de esta página necesita una página web: un archivo .html, .htm o .xhtml.",
+ "page_scripts.running": "{name}: sus scripts corren en una ventana propia, sin red. Al salir del archivo se cierra; {key} otra vez los detiene.",
+ "page_scripts.stopped": "{name}: sus scripts están detenidos.",
+ "page_scripts.window": "{name}: scripts activados, sin red",
+ "feature.page_scripts.title": "Ejecutar los scripts propios de una página, aislados",
+ "feature.page_scripts.what": "{page_scripts} ejecuta los scripts propios de un archivo HTML en una ventana propia, sin red y sin ningún otro archivo, hasta que salgas del archivo.",
+ "feature.page_scripts.q1": "¿Puede la página mandar algo hacia afuera o leer mis archivos?",
+ "feature.page_scripts.a1": "No. No tiene red de ningún tipo: ni fetch, ni WebSocket, ni formulario, ni enlace, ni navegación hacia afuera. Recibe su propio archivo y nada más, ni siquiera las imágenes que están al lado, y no puede llegar a la app ni a otras páginas.",
+ "feature.page_scripts.q2": "¿Por qué una ventana propia y no el panel de vista previa?",
+ "feature.page_scripts.a2": "Un script que da vueltas para siempre congelaría toda la app dentro de la vista web de la propia app. En una ventana propia solo se detiene esa ventana; salir del archivo o cerrar la ventana lo termina.",
+ "feature.page_scripts.q3": "¿Por qué no se ofrece en macOS ni en Windows?",
+ "feature.page_scripts.a3": "Sus vistas web dejan salir el WebRTC de una página, y en macOS una preconexión, salteándose cualquier política, así que Coxswain no ejecuta ahí los scripts de ninguna página. La vista previa muestra la página sin ellos, y {open} la abre en tu navegador.",
+ "feature.page_scripts.try1": "Poné el cursor en un archivo HTML que tenga scripts propios, como un informe con un cuadro de búsqueda, y apretá {toggle_preview}: la página se muestra sin ellos, con Ejecutar los scripts de esta página arriba.",
+ "feature.page_scripts.try2": "Apretá {page_scripts} o el botón: la página se abre en una ventana propia con sus scripts corriendo, y la línea de estado dice que no tiene red.",
+ "feature.page_scripts.try3": "Mové el cursor a otro archivo: la ventana se cierra y los scripts se detienen. {page_scripts} otra vez sobre la página también los detiene."
 }
