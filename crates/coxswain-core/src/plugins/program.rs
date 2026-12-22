@@ -529,7 +529,12 @@ impl Process {
     fn ended(&self) -> Option<String> {
         for _ in 0..50 {
             if let Ok(Some(s)) = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
-                return Some(format!("the program ended ({s})"));
+                // Its last words, as a reason a plugin's author can act on: the last line it
+                // wrote to stderr, plain and short.
+                let err = self.err.lock().unwrap_or_else(|e| e.into_inner());
+                let last = String::from_utf8_lossy(&err.0);
+                let last = last.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();
+                return Some(if last.is_empty() { format!("the program ended ({s})") } else { format!("the program ended ({s}): {}", super::content::plain_error(last.trim())) });
             }
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -1053,7 +1058,9 @@ mod tests {
             eprintln!("no sandbox here: {why}");
             return;
         }
-        let boxed = Program::open(s.entry.clone(), s.dir.clone(), true).unwrap();
+        // A copy of its own, as an installed plugin is: in a folder that holds only it.
+        let (_root, c, _config) = copy("escape");
+        let boxed = Program::open(c.dir.join(&c.manifest.entry), c.dir.clone(), true).unwrap();
         let held = tried(&escape(&boxed));
         assert_eq!(held.len(), want.len(), "{held:?}");
         for (k, v) in &held {

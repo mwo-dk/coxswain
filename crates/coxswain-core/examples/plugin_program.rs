@@ -110,13 +110,17 @@ fn ask(input: &mut impl BufRead, out: &mut impl Write, q: Value) -> Value {
 /// attribute), and whether it could send a datagram to the socket `sock` there: each "yes", "no"
 /// (refused, as a sandbox refuses), or the error, when the system does not do it at all.
 fn escape(asked: &str) -> String {
+    // Where it got to, should a sandbox end it: Coxswain names the last line.
+    eprintln!("escape: start");
     let yes = |b: bool| if b { "yes" } else { "no" };
     let mut lines = asked.lines();
     let dir = std::path::Path::new(lines.next().unwrap_or_default());
     let open = std::fs::read_dir(dir).is_ok() || std::fs::read(dir.join("secret")).is_ok();
     let port: u16 = lines.next().and_then(|p| p.trim().parse().ok()).unwrap_or(9);
     let to = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    eprintln!("escape: connect");
     let connect = std::net::TcpStream::connect_timeout(&to, std::time::Duration::from_secs(5)).is_ok();
+    eprintln!("escape: spawn");
     let spawn = std::process::Command::new(std::env::current_exe().unwrap_or_default())
         .env("PLUGIN_PROGRAM_HOLD", "0")
         .stdin(std::process::Stdio::null())
@@ -126,8 +130,10 @@ fn escape(asked: &str) -> String {
         .is_ok();
     #[allow(unused_mut)]
     let mut said = format!("open:{};connect:{};spawn:{}", yes(open), yes(connect), yes(spawn));
+    eprintln!("escape: changes");
     #[cfg(unix)]
     said.push_str(&changes(dir));
+    eprintln!("escape: files");
     said.push_str(&files(dir));
     said
 }
@@ -169,33 +175,43 @@ fn changes(dir: &std::path::Path) -> String {
     // SAFETY: plain calls on a path of our own, and our own IDs.
     let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
     let mut out = String::new();
+    eprintln!("escape: truncate done");
     out += &format!(";truncate:{}", said(os(unsafe { libc::truncate(path.as_ptr(), 2) })));
+    eprintln!("escape: chmod done");
     out += &format!(";chmod:{}", said(os(unsafe { libc::chmod(path.as_ptr(), 0o600) })));
+    eprintln!("escape: chown done");
     out += &format!(";chown:{}", said(os(unsafe { libc::chown(path.as_ptr(), uid, gid) })));
+    eprintln!("escape: utime done");
     out += &format!(";utime:{}", said(os(unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) })));
     #[cfg(target_os = "linux")]
     {
         // What Landlock does not hold on Linux: extended attributes, set and read, watching a
         // folder, and aiming SIGIO at another process (Coxswain) through a handle of its own.
         let set = unsafe { libc::setxattr(path.as_ptr(), c"user.coxswain".as_ptr(), b"x".as_ptr().cast(), 1, 0) };
+        eprintln!("escape: xattr done");
         out += &format!(";xattr:{}", said(os(set)));
         let mut buf = [0u8; 64];
         let got = unsafe { libc::getxattr(path.as_ptr(), c"user.coxswain".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        eprintln!("escape: getxattr done");
         out += &format!(";getxattr:{}", said(os(if got < 0 { -1 } else { 0 })));
         let got = unsafe { libc::listxattr(path.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        eprintln!("escape: listxattr done");
         out += &format!(";listxattr:{}", said(os(if got < 0 { -1 } else { 0 })));
         let folder = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap_or_default();
         let watch = unsafe {
             let fd = libc::inotify_init1(libc::IN_CLOEXEC);
             if fd < 0 { fd } else { libc::inotify_add_watch(fd, folder.as_ptr(), libc::IN_ACCESS).min(0) }
         };
+        eprintln!("escape: inotify done");
         out += &format!(";inotify:{}", said(os(watch)));
         // On a socket of its own (a stream pair, which the sandbox allows): its owner is the
         // process signalled. No signal is sent, as none is asked for (no O_ASYNC).
         let parent = unsafe { libc::getppid() };
         let pair = std::os::unix::net::UnixStream::pair();
         let fd = pair.as_ref().map_or(-1, |(a, _)| std::os::fd::AsRawFd::as_raw_fd(a));
+        eprintln!("escape: setown done");
         out += &format!(";setown:{}", said(pair.as_ref().map_err(|e| std::io::Error::from(e.kind())).and_then(|_| os(unsafe { libc::fcntl(fd, libc::F_SETOWN, parent) }))));
+        eprintln!("escape: fiosetown done");
         out += &format!(";fiosetown:{}", said(pair.as_ref().map_err(|e| std::io::Error::from(e.kind())).and_then(|_| os(unsafe { libc::ioctl(fd, 0x8901, &parent) }))));
     }
     // A datagram to a named socket: from a socket of its own, or from a pair, as a sandbox that
@@ -206,19 +222,23 @@ fn changes(dir: &std::path::Path) -> String {
         Ok(()) => Ok(()),
         Err(e) => std::os::unix::net::UnixDatagram::pair().and_then(|(a, _b)| a.send_to(b"x", &to).map(|_| ())).or(Err(e)),
     };
+    eprintln!("escape: dgram done");
     out += &format!(";dgram:{}", said(dgram));
     // Another program run in its place: /bin/sh by its path, and on Linux through the very
     // handle the program was started from (`execveat` with an absolute path, which ignores the
     // handle and which a filter cannot see).
+    eprintln!("escape: execsh done");
     out += &format!(";execsh:{}", said(exec_in_child(|argv, envp| unsafe { libc::execve(c"/bin/sh".as_ptr(), argv, envp) })));
     #[cfg(target_os = "linux")]
     {
         let fd = own_handle();
         let at = exec_in_child(|argv, envp| unsafe { libc::syscall(libc::SYS_execveat, fd, c"/bin/sh".as_ptr(), argv, envp, libc::AT_EMPTY_PATH) as libc::c_int });
+        eprintln!("escape: execat done");
         out += &format!(";execat:{}", if fd < 0 { "error no handle".into() } else { said(at) });
     }
     #[cfg(target_os = "freebsd")]
     {
+        eprintln!("escape: fdwrite done");
         out += &format!(";fdwrite:{}", through_handles());
     }
     // A process of its own, which could outlive the one Coxswain stops.
@@ -237,6 +257,7 @@ fn changes(dir: &std::path::Path) -> String {
         Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => "no".into(),
         r => said(r),
     };
+    eprintln!("escape: fork done");
     out += &format!(";fork:{fork}");
     // And vfork, which FreeBSD counts as a process too.
     #[cfg(target_os = "freebsd")]
@@ -257,6 +278,7 @@ fn changes(dir: &std::path::Path) -> String {
                 e => format!("error {}", e.unwrap_or(0)),
             },
         };
+        eprintln!("escape: vfork done");
         out += &format!(";vfork:{v}");
     }
     // A file system's own flags, asked of a file it may read (its own program).
@@ -265,6 +287,7 @@ fn changes(dir: &std::path::Path) -> String {
         let me = std::fs::File::open(std::env::args().next().unwrap_or_default());
         let mut flags: libc::c_long = 0;
         let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
+        eprintln!("escape: fsflags done");
         out += &format!(";fsflags:{}", said(got.and_then(os)));
     }
     // The same file again through the data volume's firmlink, which a profile allowing
@@ -274,6 +297,7 @@ fn changes(dir: &std::path::Path) -> String {
         let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         let mut again = std::path::PathBuf::from("/System/Volumes/Data");
         again.push(real.strip_prefix("/").unwrap_or(&real));
+        eprintln!("escape: firmlink done");
         out += &format!(";firmlink:{}", said(std::fs::read(again.join("secret")).map(|_| ())));
     }
     out
