@@ -155,6 +155,30 @@ fn every_block_comes_through_drawn_by_the_app() {
     assert!(!a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
 }
 
+/// #1289: a plugin's SVG picture reaches the apps as one PNG tile the host drew in a child
+/// process, at the block's size; the plugin is not asked for it, and it is drawn once a revision.
+#[test]
+fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#;
+    let f = file("svg", &format!("SAMPLE1 svg\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, crate::preview::Block::Picture { source: crate::preview::PictureSource::Tiles(None), .. }), "an app is never handed the SVG");
+    drop(a);
+    assert!(l.fetch(1, 0, Want::Tile(1, 0, 0)).is_err(), "one tile only");
+    for _ in 0..2 {
+        l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+        let mut a = Arena::default();
+        l.chunk(&mut a);
+        let crate::preview::Got::Tile(png) = a.got else { panic!("a tile") };
+        let img = image::load_from_memory(png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (40, 20));
+        assert_eq!(img.get_pixel(20, 10).0, [255, 0, 0, 255]);
+    }
+    assert_eq!(l.drawn.len(), 1, "drawn once");
+}
+
 #[test]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");

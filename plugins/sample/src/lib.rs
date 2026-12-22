@@ -129,6 +129,11 @@ impl Plugin for Sample {
             "picture" => {
                 v.block(1, 0, Block::Picture(PictureBlock { width: 2, height: 2, source: PictureSource::Tiles(None), alt: "four squares".into(), regions: vec![] }));
             }
+            // An SVG picture: the file after its first line, to its end, which the host draws.
+            "svg" => {
+                let range = Range { start: "SAMPLE1 svg\n".len() as u64, end: u64::MAX };
+                v.block(1, 0, Block::Picture(PictureBlock { width: 40, height: 20, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: "a red box".into(), regions: vec![] }));
+            }
             "pager" => {
                 v.block(1, 0, Block::Pager(PagerBlock { pages: exact(3), current: 0 }));
             }

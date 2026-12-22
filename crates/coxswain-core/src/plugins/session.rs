@@ -121,6 +121,9 @@ pub struct Live {
     pages: HashMap<(u32, u32), HashMap<u64, w::View>>,
     /// What the apps keep of each large block's revision, by (id, revision).
     fetched: HashMap<(u32, u32), Kept>,
+    /// Each SVG picture's revision drawn, or why it was not, by (id, revision): drawn once, however
+    /// often a redraw fetches it.
+    pub(super) drawn: HashMap<(u32, u32), Result<Vec<u8>, String>>,
     /// When a message from the web frame last filled the fuel store: at most once a minute.
     message_fill: Option<std::time::Instant>,
     /// The app's offer: which app draws it.
@@ -335,6 +338,7 @@ impl Live {
             chunk: None,
             pages: HashMap::new(),
             fetched: HashMap::new(),
+            drawn: HashMap::new(),
             message_fill: None,
             app: o.app,
             staging: None,
@@ -365,6 +369,7 @@ impl Live {
             chunk: None,
             pages: HashMap::new(),
             fetched: HashMap::new(),
+            drawn: HashMap::new(),
             message_fill: None,
             app: crate::preview::App::Terminal,
             staging: None,
@@ -426,6 +431,7 @@ impl Live {
                 self.pages.retain(|k, _| live.contains(k));
                 let in_pages: Vec<(u32, u32)> = self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter().map(|b| (b.id, b.revision))).collect();
                 self.fetched.retain(|k, _| live.contains(k) || in_pages.contains(k));
+                self.drawn.retain(|k, _| live.contains(k) || in_pages.contains(k));
                 Next::View
             }
             w::Next::Same => Next::Same,
@@ -610,6 +616,8 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                 let regions = start..out.regions.len() as u32;
                 let source = match &pic.source {
                     w::PictureSource::Tiles(n) => PictureSource::Tiles(*n),
+                    // Drawn by the host into the one tile the apps fetch (`Live::fetch`).
+                    w::PictureSource::File((_, _, mime)) if check::svg_picture(mime) => PictureSource::Tiles(None),
                     w::PictureSource::File((file, r, mime)) => PictureSource::File { file: *file, range: r.start..r.end, mime: out.text(mime.as_str()) },
                 };
                 Block::Picture { width: pic.width, height: pic.height, source, alt, regions }
@@ -877,6 +885,22 @@ fn block_bytes(b: &w::Block) -> usize {
     }
 }
 
+/// A plugin's SVG picture, the range of a file it handed in, drawn in a child process (`svg`).
+fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    // A range past the file's end (`0..u64::MAX` for all of it) reads to the end; at most one
+    // byte past the cap is read, and refused (`svg::run`).
+    let mut bytes = Vec::new();
+    files
+        .open(file)
+        .and_then(|mut f| {
+            f.seek(SeekFrom::Start(r.start))?;
+            f.take((r.end - r.start).min(super::svg::MAX_SVG + 1)).read_to_end(&mut bytes)
+        })
+        .map_err(|e| plain_error(&format!("the SVG cannot be read: {e}")))?;
+    super::svg::draw(&bytes, width, height)
+}
+
 /// The block of the last view a fetch names, by id.
 fn block_of(v: &w::View, id: u32) -> Option<&w::Block> {
     v.blocks.iter().find(|b| b.id == id).map(|b| &b.block)
@@ -947,6 +971,19 @@ impl Preview for Live {
             return Err(Error::Failed(format!("more than {} MiB fetched of one block", MAX_KEPT >> 20)));
         }
         let of = of.cloned();
+        if let Some(w::Block::Picture(w::PictureBlock { width, height, source: w::PictureSource::File((file, r, mime)), .. })) = &of
+            && check::svg_picture(mime)
+        {
+            if !matches!(want, Want::Tile(0, 0, 0)) {
+                return Err(broken(vec!["an SVG picture is fetched as tile (0, 0, 0) only".into()]));
+            }
+            let files = &self.files;
+            let png = self.drawn.entry((block, revision)).or_insert_with(|| svg_of(files, *file, r, *width, *height)).clone().map_err(Error::Failed)?;
+            let c = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
+            self.fetched.entry((block, revision)).or_default().add(parts(&c, &want));
+            self.chunk = Some(c);
+            return Ok(());
+        }
         let (wt, h) = (want_to(&want), self.handle);
         let asked = wt;
         // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
