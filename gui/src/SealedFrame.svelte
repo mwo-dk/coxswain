@@ -72,7 +72,9 @@
 
   function onwindowmessage(e) {
     if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
-    if (e.data.sealedKey) return pressed(fromFrame(e.data.sealedKey));
+    // Only while the frame has the keys: a page that only shows could take the focus from a
+    // field, or (a built-in viewer's flaw) press the app's keys unasked.
+    if (e.data.sealedKey) return void (document.activeElement === frame && pressed(fromFrame(e.data.sealedKey)));
     onmessage?.(e.data, reply);
   }
 
@@ -92,7 +94,7 @@
 <svelte:window onmessage={onwindowmessage} onblur={() => !trusted && tell()} onfocus={() => !trusted && tell()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="box" bind:this={box} tabindex="-1">
+<div class="box" bind:this={box} tabindex="-1" onfocusin={() => !trusted && tell()} onfocusout={() => !trusted && tell()}>
   {#if url}
     <iframe bind:this={frame} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
@@ -104,6 +106,8 @@
   .box {
     width: 100%;
     height: 100%;
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     outline: none;

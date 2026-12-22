@@ -53,9 +53,6 @@
     border-radius: var(--r-sm);
     overflow: hidden;
   }
-  .docs:focus {
-    outline: none;
-  }
   .docs.page {
     background: #fff;
   }

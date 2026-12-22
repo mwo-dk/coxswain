@@ -169,8 +169,8 @@ In the desktop app the preview stays in the preview pane:
   every key once it has them. The line under it says so: *Shift+F3: the keys to this page and
   back · Esc: back to the panels*. **Esc** always gives them back: on FreeBSD, the other BSDs and
   Linux the app takes it before a plugin's page sees it, so no page can keep it. In a plugin's
-  page only **Esc** and **Shift+F3** are the app's; in Netron, draw.io and a document the other
-  function keys, the menu key and **Ctrl+Tab** are too.
+  page only **Esc** and **Shift+F3** are the app's, and the other function keys, the menu key and
+  **Ctrl+Tab** do nothing there; in Netron, draw.io and a document they are the app's too.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
@@ -209,7 +209,8 @@ marked (its frame in the accent colour, or the item under its cursor). The arrow
 
 Press **Shift+F3** (*Keys to the preview*), or click in the page: from then on it has every key.
 **Esc** gives them back to the panels, and so does **Shift+F3** again; the line under the page
-says both. Rebind it as `focus_preview` in `[keys]`. The terminal app has no preview pane: its
+says both. Rebind it as `focus_preview` in `[keys]`; inside a page it gives the keys back only
+when it is a function key (with any modifier), as **Shift+F3** is, and **Esc** always does. The terminal app has no preview pane: its
 previews take the keys when they open.
 
 #### Where are a preview's buttons?

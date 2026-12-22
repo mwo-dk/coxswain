@@ -760,10 +760,15 @@
       if (!ui.showPreview) {
         output = null;
         ui.showPreview = true;
-        await tick();
       }
       // The first part that takes keys, or a web page: never the pane's own buttons or the notes.
-      here()?.querySelector("[data-index][tabindex='0'], iframe")?.focus();
+      // A pane just shown has none until its preview opens: up to two seconds.
+      for (let i = 0; i < 20; i++) {
+        await tick();
+        const to = here()?.querySelector("[data-index][tabindex='0'], iframe");
+        if (to) return to.focus();
+        await new Promise((r) => setTimeout(r, 100));
+      }
     },
     toggle_view: () => (tab().view = nextView(tab().view)),
     toggle_sidebar: () => (ui.showSidebar = !ui.showSidebar),
