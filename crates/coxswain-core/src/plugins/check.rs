@@ -532,6 +532,18 @@ fn tile(p: &mut Problems, d: &[u8]) -> Option<(u32, u32)> {
     Some((wd, ht))
 }
 
+/// The PNG the SVG child drew, held to a plugin tile's rules and to the size it was asked for:
+/// the child is the app's own, but it drew what a plugin wrote.
+pub(super) fn drawn_tile(d: &[u8], size: (u32, u32)) -> Result<(), Vec<String>> {
+    let mut p = Problems::default();
+    if let Some(got) = tile(&mut p, d)
+        && got != size
+    {
+        p.add(|| format!("the SVG was drawn at {} by {}, not {} by {}", got.0, got.1, size.0, size.1));
+    }
+    p.done()
+}
+
 /// A proposed change: its summary, and a new file's name plain (no separator, `..` or nothing).
 pub(super) fn proposal(pr: &w::Proposal) -> Result<(), Vec<String>> {
     let mut p = Problems::default();

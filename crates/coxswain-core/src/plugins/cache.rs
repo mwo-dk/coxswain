@@ -594,9 +594,9 @@ pub fn start() {
 }
 
 /// The child's own limits, set before it reads a byte: an address space of `CHILD_MEMORY`
-/// (`limit_memory`), no core file. Its compiling threads are at most `CHILD_THREADS`.
+/// (`limit_process`), no core file. Its compiling threads are at most `CHILD_THREADS`.
 fn limit_child() {
-    limit_memory(CHILD_MEMORY);
+    limit_process(CHILD_MEMORY, None);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(cores.min(CHILD_THREADS))
@@ -605,8 +605,10 @@ fn limit_child() {
 
 /// This process's memory held to `bytes`, and no core file: its address space on Unix (enforced
 /// on Linux, the BSDs and illumos; macOS does not enforce it, so a parent watches the child's
-/// footprint with `resident`), a job of its own on Windows. False when a limit could not be set.
-pub(super) fn limit_memory(bytes: u64) -> bool {
+/// footprint with `resident`), a job of its own on Windows. With `cpu`, its processor time too
+/// (user time on Windows), against a child its parent can no longer stop. False when a limit
+/// could not be set.
+pub(super) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
     #[cfg(unix)]
     {
         let set = |what, n: u64| {
@@ -618,14 +620,17 @@ pub(super) fn limit_memory(bytes: u64) -> bool {
             unsafe { libc::setrlimit(what, &r) == 0 }
         };
         set(libc::RLIMIT_CORE, 0);
-        set(libc::RLIMIT_AS, bytes)
+        // macOS may refuse an address space it would not enforce anyway: there the parent's
+        // watch on the footprint is the cap.
+        let space = set(libc::RLIMIT_AS, bytes) || cfg!(target_os = "macos");
+        space && cpu.is_none_or(|t| set(libc::RLIMIT_CPU, t.as_secs().max(1)))
     }
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
+            JOB_OBJECT_LIMIT_PROCESS_TIME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
         };
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         // SAFETY: a job of our own, its limit struct zeroed then filled, for this process; the
@@ -638,6 +643,11 @@ pub(super) fn limit_memory(bytes: u64) -> bool {
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
             info.ProcessMemoryLimit = bytes as usize;
+            if let Some(t) = cpu {
+                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME;
+                // In 100-nanosecond units.
+                info.BasicLimitInformation.PerProcessUserTimeLimit = (t.as_nanos() / 100) as i64;
+            }
             SetInformationJobObject(
                 job,
                 JobObjectExtendedLimitInformation,

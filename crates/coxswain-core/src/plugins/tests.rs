@@ -179,6 +179,36 @@ fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
     assert_eq!(l.drawn.len(), 1, "drawn once");
 }
 
+/// #1289: a plugin that makes twenty new SVG revisions on every tick cannot keep the host
+/// drawing: each draw takes a call's fuel from the session's store, which ticks never fill, so
+/// the draws stop within one store; the user's next key fills it again.
+#[test]
+fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let (mut draws, mut refused) = (0, None);
+    'ticks: for rev in 1..=super::wasm::TANK_CALLS as u32 {
+        l.event(Event::Tick).unwrap();
+        for id in 2..22 {
+            match l.fetch(id, rev, Want::Tile(0, 0, 0)) {
+                Ok(()) => draws += 1,
+                Err(e) => {
+                    refused = Some((rev, e));
+                    break 'ticks;
+                }
+            }
+        }
+    }
+    let (rev, e) = refused.expect("the draws stopped");
+    assert!(matches!(&e, PE::Failed(m) if m.contains("fuel")), "{e:?}");
+    assert!(draws < super::wasm::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::wasm::TANK_CALLS);
+    // A key fills the store: the picture refused is drawn now.
+    l.event(Event::Press("count", None)).unwrap();
+    let id = 2 + (draws % 20) as u32;
+    l.fetch(id, rev, Want::Tile(0, 0, 0)).unwrap();
+}
+
 #[test]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");

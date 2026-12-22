@@ -17,7 +17,7 @@ fn child_entry() {
         },
         // Past the memory cap: the child's own limit ends it (macOS: the parent's watch).
         Ok("eat") => {
-            assert!(super::super::cache::limit_memory(MEMORY));
+            assert!(super::super::cache::limit_process(MEMORY, None));
             let mut keep: Vec<Vec<u8>> = Vec::new();
             loop {
                 keep.push(std::hint::black_box(vec![1u8; 64 * 1024 * 1024]));
@@ -33,8 +33,8 @@ pub(super) fn child_command(what: &str) -> Command {
     c
 }
 
-/// Drawn in the child as the apps draw, the deadline only against a hang of a slow machine for
-/// what must draw; `DEADLINE` itself for what must be stopped.
+/// Drawn in the child as the apps draw, its deadline `DEADLINE` through `test_limit`, so a slow
+/// machine is given its time; what must be stopped is stopped by a cap all the same.
 fn drawn(svg: &str, w: u32, h: u32) -> Result<image::RgbaImage, String> {
     drawn_in(child_command("draw"), svg, w, h, crate::test_limit(DEADLINE))
 }
@@ -102,7 +102,7 @@ fn a_use_bomb_is_stopped() {
         defs += &format!(r#"<g id="u{i}">{}</g>"#, format!(r##"<use href="#u{}"/>"##, i - 1).repeat(10));
     }
     let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
-    assert!(drawn_in(child_command("draw"), &svg, 100, 100, DEADLINE).is_err());
+    assert!(drawn(&svg, 100, 100).is_err());
 }
 
 /// A marker on each of a long path's vertices, and filters and masks layered deep: drawn within
@@ -120,7 +120,7 @@ fn markers_filters_and_masks_stay_within_the_caps() {
     }
     let layered = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{masks}</svg>"#);
     for svg in [markers, layered] {
-        if let Ok(img) = drawn_in(child_command("draw"), &svg, 4096, 4096, DEADLINE) {
+        if let Ok(img) = drawn(&svg, 4096, 4096) {
             assert!(img.width() <= MAX_SIDE && img.height() <= MAX_SIDE);
         }
     }
@@ -166,6 +166,7 @@ fn nothing_an_svg_names_is_read() {
 
 #[test]
 fn a_child_that_hangs_is_stopped_at_its_deadline() {
+    // The deadline is what is tested here, not a guard: the child never ends by itself.
     let got = run(child_command("hang"), b"<svg/>", (10, 10), DEADLINE);
     assert!(matches!(&got, Err(m) if m.contains("longer")), "{got:?}");
 }
@@ -180,7 +181,7 @@ fn a_child_past_its_memory_cap_is_stopped() {
 #[test]
 fn an_svg_past_its_cap_and_a_broken_one_are_refused_plainly() {
     let big = vec![b' '; MAX_SVG as usize + 1];
-    assert!(run(child_command("draw"), &big, (10, 10), DEADLINE).unwrap_err().contains("MiB"));
+    assert!(run(child_command("draw"), &big, (10, 10), crate::test_limit(DEADLINE)).unwrap_err().contains("MiB"));
     let e = drawn("<svg", 10, 10).unwrap_err();
     assert!(!e.contains('\n') && !e.is_empty(), "{e:?}");
 }

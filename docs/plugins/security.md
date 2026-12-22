@@ -173,6 +173,7 @@ they show a plugin's own PNG tile.
 | The SVG | 8 MiB | *an SVG of more than 8 MiB* |
 | The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
 | Time | 2 seconds, as for any call; that process is stopped by its own PID | *drawing the SVG took longer than 2 s* |
+| Fuel | Each picture drawn takes one call's fuel from the session's store, which only your keys and clicks fill again | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
 | Memory | 1 GiB | That process ends; the picture shows why |
 
 How the memory cap is held, by system:
@@ -184,8 +185,15 @@ How the memory cap is held, by system:
 | macOS | The address space is not enforced there: Coxswain watches the process's footprint every 10 ms and stops it past 1 GiB, so it can pass the cap for that long |
 | Windows | A job object of its own |
 
-A process that cannot set its limit draws nothing and says so. On Unix it also gets 10 seconds
-of processor time at most, should Coxswain end while it draws, and no core file.
+The 1 GiB counts the program as well as the drawing. The terminal app is small, so nearly all of
+it is left for drawing; the desktop app's program, with its web engine's libraries, already
+takes about a third, which leaves it about 690 MiB. A layered SVG that the terminal app draws
+can therefore fail in the desktop app where the cap is the address space.
+
+A process that cannot set its limit draws nothing and says so. It also gets 10 seconds of
+processor time at most (user time on Windows), should Coxswain end while it draws, and on Unix
+no core file. The PNG it hands back is checked like a plugin's own tile, and must be the size
+asked for.
 
 The drawing is resvg's, built without fonts, raster pictures or gzip: **text in a plugin's SVG
 is not drawn** (draw it as paths, or send a PNG), a picture inside the SVG (`<image>`,

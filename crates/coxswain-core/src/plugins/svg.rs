@@ -26,6 +26,8 @@ pub const MEMORY: u64 = 1024 * 1024 * 1024;
 /// How long the child may take: the terminal app waits for a picture's tile as for any call
 /// (`session::CALL_TIME`).
 pub const DEADLINE: Duration = Duration::from_secs(2);
+/// The child's processor time at most, user time on Windows: against a child whose parent is gone.
+const CPU: Duration = Duration::from_secs(10);
 /// The largest picture drawn: a side, and pixels in all (64 MiB a layer). A larger block is
 /// drawn smaller, its regions still in the block's pixels.
 pub const MAX_SIDE: u32 = 4096;
@@ -155,16 +157,10 @@ pub(super) fn child(w: Option<u32>, h: Option<u32>) -> i32 {
         eprintln!("{ARG} is for Coxswain itself: it reads an SVG on its standard input");
         return 2;
     }
-    if !super::cache::limit_memory(MEMORY) {
+    // Its processor time too, should the parent that stops it at `DEADLINE` be gone.
+    if !super::cache::limit_process(MEMORY, Some(CPU)) {
         eprintln!("the SVG is not drawn: its memory cannot be limited on this system");
         return 1;
-    }
-    // Its processor time too, should the parent that stops it at `DEADLINE` be gone.
-    #[cfg(unix)]
-    {
-        let r = libc::rlimit { rlim_cur: 10, rlim_max: 10 };
-        // SAFETY: setrlimit reads the struct it is given.
-        unsafe { libc::setrlimit(libc::RLIMIT_CPU, &r) };
     }
     let (Some(w), Some(h)) = (w, h) else {
         eprintln!("{ARG} needs a width and a height");

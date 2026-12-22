@@ -742,6 +742,15 @@ impl Instance {
         self.floor = self.limits.fuel / 20;
     }
 
+    /// One call's worth of fuel taken from the session's store for host work the plugin asked
+    /// for (drawing its SVG), which only the user's input fills up again; false, and nothing
+    /// taken, when the store holds less.
+    pub(super) fn spend_call(&mut self) -> bool {
+        let Some(left) = self.tank.checked_sub(self.limits.fuel) else { return false };
+        self.tank = left;
+        true
+    }
+
     /// The session is open: each call from now on ends at `d`.
     pub(super) fn deadline(&mut self, d: Duration) {
         self.opening = None;

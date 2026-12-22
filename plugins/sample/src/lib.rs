@@ -8,6 +8,7 @@
 //! | `text`, `tree`, `picture`, `pager`, `grid` | that block, its parts fetched |
 //! | `state` | a count that Count raises and the view's state keeps |
 //! | `busy` | a busy view that burns fuel on every tick |
+//! | `svg`, `svg-ticks` | an SVG picture, the file after its first line; twenty of them, each a new revision on every tick |
 //! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
@@ -197,6 +198,14 @@ impl Plugin for Sample {
             "big-tiles" => {
                 v.block(1, 0, Block::Picture(PictureBlock { width: 4096, height: 4096, source: PictureSource::Tiles(Some(2048)), alt: String::new(), regions: vec![] }));
             }
+            "svg-ticks" => {
+                let root = v.block(1, 0, tabs());
+                for id in 2..22 {
+                    let range = Range { start: "SAMPLE1 svg-ticks\n".len() as u64, end: u64::MAX };
+                    v.child(root, "svg", id, self.ticks as u32, Block::Picture(PictureBlock { width: 8, height: 8, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: String::new(), regions: vec![] }));
+                }
+                v.busy(true);
+            }
             "busy" => {
                 v.block(1, 0, note(&format!("ticks {}", self.ticks)));
                 v.busy(true);
@@ -244,6 +253,10 @@ impl Plugin for Sample {
             Event::Press((id, _)) if id == "add" => Reply::Propose(Proposal { summary: "Add a row".into(), change: Change::Append(6) }),
             Event::Press((id, _)) if id == "count" => {
                 self.count = self.count.wrapping_add(1);
+                Reply::View
+            }
+            Event::Tick if self.what == "svg-ticks" => {
+                self.ticks += 1;
                 Reply::View
             }
             Event::Tick if self.what == "busy" => {

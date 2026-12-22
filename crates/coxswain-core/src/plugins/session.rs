@@ -898,7 +898,9 @@ fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Re
             f.take((r.end - r.start).min(super::svg::MAX_SVG + 1)).read_to_end(&mut bytes)
         })
         .map_err(|e| plain_error(&format!("the SVG cannot be read: {e}")))?;
-    super::svg::draw(&bytes, width, height)
+    let png = super::svg::draw(&bytes, width, height)?;
+    check::drawn_tile(&png, super::svg::size(width, height)).map_err(|m| m.join("; "))?;
+    Ok(png)
 }
 
 /// The block of the last view a fetch names, by id.
@@ -977,8 +979,16 @@ impl Preview for Live {
             if !matches!(want, Want::Tile(0, 0, 0)) {
                 return Err(broken(vec!["an SVG picture is fetched as tile (0, 0, 0) only".into()]));
             }
-            let files = &self.files;
-            let png = self.drawn.entry((block, revision)).or_insert_with(|| svg_of(files, *file, r, *width, *height)).clone().map_err(Error::Failed)?;
+            // Each draw costs a call's fuel from the session's store, so a plugin that makes new
+            // revisions on every tick cannot keep the host drawing: only the user's input fills it.
+            if !self.drawn.contains_key(&(block, revision)) {
+                if !self.instance.spend_call() {
+                    return Err(Error::Failed("the plugin's SVG is not drawn: its session has no fuel left until the next key or click".into()));
+                }
+                let got = svg_of(&self.files, *file, r, *width, *height);
+                self.drawn.insert((block, revision), got);
+            }
+            let png = self.drawn[&(block, revision)].clone().map_err(Error::Failed)?;
             let c = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
             self.fetched.entry((block, revision)).or_default().add(parts(&c, &want));
             self.chunk = Some(c);
