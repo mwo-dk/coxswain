@@ -152,6 +152,12 @@ pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, S
         }
     };
     *running() = Some(Running { path, token: token.clone(), label });
+    // The app's window went while this one was made: its stop (`main.rs`) came too early to see
+    // this one, so it goes now, before the page is in it.
+    if app.get_webview_window("main").is_none() {
+        stop(&app);
+        return Err("the app's window is gone".into());
+    }
     if let Err(e) = load(&window, page) {
         stop(&app);
         return Err(e.to_string());
