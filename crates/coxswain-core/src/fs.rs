@@ -2014,27 +2014,13 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
     #[cfg(windows)]
     return {
         let _ = deep;
-        recycle_bin_takes(path)
+        crate::os_bin::has_bin(path).is_ok()
     };
     #[cfg(not(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios"))))))]
     {
         let _ = (path, deep);
         true
     }
-}
-
-/// Whether the Recycle Bin has a place for `path`: the shell is asked about its folder, not its
-/// drive, as a folder redirected to a share has a bin though the share has none (#1591).
-#[cfg(windows)]
-fn recycle_bin_takes(path: &Path) -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = without_verbatim(path.parent().unwrap_or(&path));
-    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
-    // SAFETY: `wide` ends in a nul and `info` is the size it says.
-    unsafe { SHQueryRecycleBinW(wide.as_ptr(), &mut info) >= 0 }
 }
 
 /// Whether a move across disks takes `path` as it is: a file, a link (as a link), or a folder
@@ -4344,8 +4330,11 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("a.txt"), b"a").unwrap();
         assert!(trash_takes(&[d.join("a.txt")]));
-        // A drive that is not there has no bin: F8 asks before it deletes for good.
-        let gone = (b'D'..=b'Z').rev().map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|r| fs::metadata(r).is_err()).unwrap();
+        // A drive that is not there has no bin: F8 asks before it deletes for good. (Every
+        // letter taken: nothing more to check here.)
+        let Some(gone) = (b'D'..=b'Z').rev().map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|r| fs::metadata(r).is_err()) else {
+            return fs::remove_dir_all(&d).unwrap();
+        };
         let file = gone.join("a.txt");
         assert!(!trash_takes(std::slice::from_ref(&file)));
         let plan = delete_plan(&[file], false, false);
