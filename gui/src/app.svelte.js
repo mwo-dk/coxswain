@@ -23,6 +23,8 @@ export const ui = $state({
   preview: null,
   /** A log to follow once the preview pane shows it (the action Follow log). */
   followLog: "",
+  /** The page whose own scripts run in their sealed window (`pageScripts`): leaving it stops them. */
+  pageScripts: "",
   sidebarW: 230,
   previewW: 400,
   split: 50,
@@ -963,6 +965,29 @@ export function stopWork() {
   if (!ui.work) return;
   ui.work.stopping = true;
   invoke("work_stop");
+}
+
+/** *Run this page's scripts* (#1565, gui/src-tauri/src/page_scripts.rs) on `path`, else the file
+ *  under the cursor: in a sealed window of their own with no network; again on that page stops
+ *  them. The status line says which. */
+export async function pageScripts(path = null) {
+  const e = path ? null : item(tab());
+  path ??= e && !e.is_dir ? e.path : null;
+  if (!path) return void (ui.status = t("page_scripts.not_page"));
+  try {
+    const on = await invoke("page_scripts", { path });
+    ui.pageScripts = on ? path : "";
+    ui.status = t(on ? "page_scripts.running" : "page_scripts.stopped", { name: basename(path), key: keyOf("page_scripts") });
+  } catch (err) {
+    ui.status = String(err?.message ?? err);
+  }
+}
+
+/** The page's scripts stop once the cursor leaves its file (`pageScripts`). */
+export function pageScriptsFollow(here) {
+  if (!ui.pageScripts || here === ui.pageScripts) return;
+  ui.pageScripts = "";
+  invoke("page_scripts_stop").catch(() => {});
 }
 
 /** *Build PDF of AsciiDoc* (`op` "adoc_pdf") or *Export draw.io diagram* ("drawio_png",

@@ -134,7 +134,7 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `make_checksums` | **Alt+H** | `verify_checksums` | none |
 | `history_upstream` | **Alt+Y** | `long_files` | none |
 | `split_file` | **Alt+X** | `join_parts` | none |
-| `attrs` | **Alt+M** | | |
+| `attrs` | **Alt+M** | `page_scripts` | **Alt+Q** ³ |
 | `chess` | **Alt+K** | `edit_here` | **Shift+F4** |
 | `convert_ebook` | none | `preview_with` | none |
 | `space_view` | **Alt+U** | `export_kicad` | none |
@@ -148,6 +148,9 @@ says *… is available in the desktop app (coxswain-gui)* on the command line.
 
 ² Both apps. Most terminals never pass **Ctrl+,** on, so **F12** is there too; the terminal
 app shows it as *12 Settings* at the right end of the F-key bar.
+
+³ *Run this page's scripts*: the desktop app on FreeBSD, the other BSDs and Linux; the terminal
+app says why it does not ([Run a page's own scripts](../previews/html-scripts.md)).
 
 ## Keys you cannot change
 

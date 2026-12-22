@@ -13,7 +13,9 @@
 //!   tables, code, links: `preview::html`), and a *Source* tab with its text (a Word file's
 //!   bytes). Mermaid and Graphviz show their source.
 //!
-//! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`).
+//! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`). An HTML page has **Run this
+//! page's scripts** in the desktop app where its sealed window holds (`Action::PageScripts`,
+//! [`super::PAGE_SCRIPTS`]): the app opens it, the session only shows the button.
 //!
 //! A draw.io diagram (a `.drawio`, or one kept in a `.drawio.svg` or `.drawio.png`) is drawn by
 //! draw.io's own viewer in the desktop app (a `web` block whose entry is `drawio/`, served
@@ -25,8 +27,8 @@ use std::path::Path;
 
 use super::html::{self, Line};
 use super::{
-    App, Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span,
-    Want,
+    App, Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, PAGE_SCRIPTS, Preview, Role, Source,
+    Span, Want,
 };
 use crate::config::{Action, PreviewConfig};
 use crate::t;
@@ -125,8 +127,8 @@ pub struct Document {
     /// settings their programs run with.
     diagrams: Vec<crate::export::Block>,
     cfg: Option<PreviewConfig>,
-    /// AsciiDoc: the key of Build PDF, when it has one.
-    pdf_key: String,
+    /// The key of the button's action (Build PDF, Run this page's scripts), when it has one.
+    button_key: String,
     got: Ready,
 }
 
@@ -175,14 +177,23 @@ impl Document {
         Ok(Next::Reply(reply.to_string()))
     }
 
+    /// The app's action a button above the document asks for: Build PDF for AsciiDoc in both
+    /// apps; Run this page's scripts for a page the desktop app is served, where it runs them.
+    fn button(&self) -> Option<(Action, super::AppAction)> {
+        match self.kind {
+            "asciidoc" => Some((Action::AdocPdf, super::AppAction::AdocPdf)),
+            "html" if !self.terminal && self.served.is_some() && super::PAGE_SCRIPTS => Some((Action::PageScripts, super::AppAction::PageScripts)),
+            _ => None,
+        }
+    }
+
     fn buttons<'s>(&'s self, out: &mut Arena<'s>) -> Option<u32> {
-        (self.kind == "asciidoc").then(|| {
-            let label = out.make(format_args!("{}", t!("export.go_adoc")));
-            let start = out.buttons.len() as u32;
-            // Its key, when the user gave the action one: shown, and pressed in the preview.
-            out.buttons.push(Button { id: super::AppAction::AdocPdf.id_str().into(), label, key: self.pdf_key.as_str().into(), enabled: true, ..Button::default() });
-            out.block(BUTTONS, 0, Block::Buttons { buttons: start..start + 1 })
-        })
+        let (action, app) = self.button()?;
+        let label = if action == Action::AdocPdf { out.make(format_args!("{}", t!("export.go_adoc"))) } else { out.make(format_args!("{}", action.label())) };
+        let start = out.buttons.len() as u32;
+        // Its key, when the action has one: shown, and pressed in the preview.
+        out.buttons.push(Button { id: app.id_str().into(), label, key: self.button_key.as_str().into(), enabled: true, ..Button::default() });
+        Some(out.block(BUTTONS, 0, Block::Buttons { buttons: start..start + 1 }))
     }
 
     /// `first` above `second`, in a split of `shares`.
@@ -195,7 +206,7 @@ impl Document {
     }
 
     fn desktop<'s>(&'s self, out: &mut Arena<'s>) {
-        let root = (self.kind == "asciidoc").then(|| out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }) as usize);
+        let root = self.button().map(|_| out.block(ROOT, 0, Block::Split { across: false, children: 0..0, shares: 0..0 }) as usize);
         let body = match self.served {
             Some(len) => {
                 let entry = out.text(self.entry.as_str());
@@ -279,12 +290,18 @@ impl Preview for Document {
             return Err(Error::Failed("not text".into()));
         }
         files.work().made(1);
-        let pdf_key = if kind == "asciidoc" {
-            let c = crate::config::Config::load().unwrap_or_default();
-            let k = if terminal { c.tty_key(Action::AdocPdf) } else { c.keys.get(&Action::AdocPdf).and_then(|k| k.first()).map(String::as_str) };
-            k.unwrap_or_default().to_string()
-        } else {
-            String::new()
+        let action = match kind {
+            "asciidoc" => Some(Action::AdocPdf),
+            "html" if !terminal => Some(Action::PageScripts),
+            _ => None,
+        };
+        let button_key = match action {
+            Some(a) => {
+                let c = crate::config::Config::load().unwrap_or_default();
+                let k = if terminal { c.tty_key(a) } else { c.keys.get(&a).and_then(|k| k.first()).map(String::as_str) };
+                k.unwrap_or_default().to_string()
+            }
+            None => String::new(),
         };
         let (mut lines, mut source) = (vec![], None);
         if let Some(xml) = &diagram {
@@ -312,7 +329,7 @@ impl Preview for Document {
             source,
             diagrams: vec![],
             cfg: None,
-            pdf_key,
+            button_key,
             got: Ready::Nothing,
         };
         let gives: &[Kind] = if terminal { &[Kind::Blocks] } else { &[Kind::Web] };
@@ -448,6 +465,27 @@ mod tests {
         let mut t = Host::<Session>::open(Files::path(&a), "asciidoc", Offer::terminal("en-GB", 80, 24), now).unwrap();
         assert!(t.view(|a| a.blocks.iter().any(|b| matches!(b.block, Block::Buttons { .. }))).unwrap());
         assert!(lines(&mut t, RENDERED, 50).iter().flatten().any(|(t, ..)| t.contains("Guide")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A page has Run this page's scripts above it in the desktop app where the sealed window
+    /// holds, with the action's key; never in the terminal app.
+    #[test]
+    fn a_page_has_run_its_scripts_in_the_desktop_app_only() {
+        let d = folder("page-scripts");
+        let p = d.join("report.html");
+        std::fs::write(&p, "<p>Report<script>search()</script>").unwrap();
+        let buttons = |h: &mut Host<Session>| h.view(|a| a.buttons.iter().map(|b| (a.str(&b.id).to_string(), a.str(&b.key).to_string())).collect::<Vec<_>>()).unwrap();
+        let mut h = Host::<Session>::open(Files::path(&p), "html", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        let have = buttons(&mut h);
+        if PAGE_SCRIPTS {
+            assert_eq!(have, [("app:page_scripts".to_string(), "Alt+Q".to_string())]);
+            assert!(h.view(|a| a.blocks.iter().any(|b| matches!(b.block, Block::Web { .. }))).unwrap(), "the page itself stays");
+        } else {
+            assert!(have.is_empty(), "{have:?}");
+        }
+        let mut t = Host::<Session>::open(Files::path(&p), "html", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert!(buttons(&mut t).is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 

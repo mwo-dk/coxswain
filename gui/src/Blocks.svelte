@@ -7,7 +7,7 @@
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
   import { invoke, keyString, keysToBoard } from "./lib.js";
-  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport } from "./app.svelte.js";
+  import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
   import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
@@ -273,10 +273,12 @@
   }
 
   /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard;
-   *  `convert_ebook` and `adoc_pdf` ask Convert e-book's or Build PDF's question for the file shown. */
+   *  `convert_ebook` and `adoc_pdf` ask Convert e-book's or Build PDF's question for the file shown;
+   *  `page_scripts` runs its scripts (or stops them). */
   async function appAction(what) {
     if (what === "convert_ebook") convertEbook([opened.path]);
     else if (what === "adoc_pdf") makeExport(true, "adoc_pdf", [opened.path]);
+    else if (what === "page_scripts") pageScripts(opened.path);
     else if (what.startsWith("settings:")) ui.modal = { kind: "settings", section: what.slice(9) };
     else if (what.startsWith("copy:")) {
       try {
