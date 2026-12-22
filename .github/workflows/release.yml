@@ -13,7 +13,7 @@ name: Release
 #
 # Saturdays (and by hand with `rehearsal`), when changelog.d/ has rows: a rehearsal of
 # tomorrow's release. The draft job makes the release pull request's changes
-# (packaging/release-pr.py) on a branch of their own, rehearsal/vX.Y.Z, and everything runs as
+# (packaging/release-pr.py) on a branch of their own, rehearsal/vX.Y.Z-<run id>-<attempt>, and everything runs as
 # for a release, to the draft checked against every file; then the crates packed and built,
 # `brew audit` of the formula and cask and the FreeBSD port built from the branch's commit, and
 # nothing is published: the draft and the branch are deleted, no tag is made. A release of the same version meanwhile (a patch made by hand) stops
@@ -360,7 +360,7 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.version.outputs.sha }}
       # A rehearsal: the release pull request's changes (checked by `stage`), committed on
-      # rehearsal/vX.Y.Z (deleted again by `discard`). GITHUB_TOKEN's push starts no workflow.
+      # rehearsal/vX.Y.Z-<run id>-<attempt> (a branch of each run, so two rehearsals of one version never touch each other's; deleted again by `discard`). GITHUB_TOKEN's push starts no workflow.
       # release-pr.py runs no build code (`cargo update --workspace` resolves, it builds nothing).
       - id: stage
         if: needs.version.outputs.rehearsal == 'true'
@@ -380,7 +380,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: git push -q "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "HEAD:refs/heads/rehearsal/$TAG"
+        run: git push -q "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "HEAD:refs/heads/rehearsal/$TAG-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - id: create
         env:
           GH_TOKEN: ${{ github.token }}
