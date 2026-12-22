@@ -3372,6 +3372,7 @@
  "preview.changes_against_head": "Зміни відносно HEAD",
  "preview.close": "Закрити попередній перегляд ({key})",
  "preview.close_output": "Закрити вивід команди й знову показати попередній перегляд",
+ "preview.too_far_behind": "Попередній перегляд ще зайнятий попередніми клавішами: натисніть знову за мить",
  "preview.comic_empty": "У цьому коміксі немає зображень.",
  "preview.command_output": "Вивід команди",
  "preview.contents": "Вміст",

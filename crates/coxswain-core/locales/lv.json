@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Izmaiņas salīdzinājumā ar HEAD",
  "preview.close": "Aizvērt priekšskatījumu ({key})",
  "preview.close_output": "Aizvērt komandas izvadi un atkal rādīt priekšskatījumu",
+ "preview.too_far_behind": "Priekšskatījums vēl apstrādā iepriekšējos taustiņus: pēc brīža nospiediet vēlreiz",
  "preview.comic_empty": "Šajā komiksā nav attēlu.",
  "preview.command_output": "Komandas izvade",
  "preview.contents": "Saturs",

@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "שינויים מול HEAD",
  "preview.close": "סגירת התצוגה המקדימה ({key})",
  "preview.close_output": "סגירת הפלט של הפקודה וחזרה לתצוגה המקדימה",
+ "preview.too_far_behind": "התצוגה המקדימה עדיין עסוקה במקשים הקודמים: לחצו שוב בעוד רגע",
  "preview.comic_empty": "אין תמונות בקומיקס הזה.",
  "preview.command_output": "פלט הפקודה",
  "preview.contents": "תוכן",

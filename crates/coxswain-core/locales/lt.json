@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Pakeitimai, palyginti su HEAD",
  "preview.close": "Uždaryti peržiūrą ({key})",
  "preview.close_output": "Uždaryti komandos išvestį ir vėl rodyti peržiūrą",
+ "preview.too_far_behind": "Peržiūra dar užimta ankstesniais klavišais: po akimirkos paspauskite dar kartą",
  "preview.comic_empty": "Šiame komikse nėra paveikslėlių.",
  "preview.command_output": "Komandos išvestis",
  "preview.contents": "Turinys",

@@ -988,6 +988,7 @@
  "preview.media_missing_cmd": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá. Instálalos con: {cmd}. Después vuelve a abrir Coxswain.",
  "preview.online_hint": "Presiona {key} para descargarlo y abrirlo, o:",
  "preview.scanned": "Este PDF no tiene texto: parece un escaneo. Hazlo buscable y Buscar lee sus palabras.",
+ "preview.too_far_behind": "La vista previa sigue ocupada con las teclas anteriores: vuelve a presionarla en un momento",
  "provenance.source.missing": "no está en tu copia local (haz fetch primero)",
  "ptools.container_none": "Contenedor: sin imagen; pon una en [preview.images] {key} de config.toml",
  "ptools.hint": "Qué programa muestra cada tipo de archivo: uno instalado acá, o el mismo en un contenedor. Elige por tipo; un tipo en Predeterminado sigue Cómo se hacen las vistas previas.",

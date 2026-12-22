@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Ändringar mot HEAD",
  "preview.close": "Stäng förhandsvisningen ({key})",
  "preview.close_output": "Stäng kommandots utdata och visa förhandsvisningen igen",
+ "preview.too_far_behind": "Förhandsvisningen är fortfarande upptagen med de föregående tangenterna: tryck igen om en stund",
  "preview.comic_empty": "Inga bilder i den här serietidningen.",
  "preview.command_output": "Kommandots utdata",
  "preview.contents": "Innehåll",

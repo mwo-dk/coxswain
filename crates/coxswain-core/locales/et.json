@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Muudatused võrreldes HEAD-iga",
  "preview.close": "Sulge eelvaade ({key})",
  "preview.close_output": "Sulge käsu väljund ja näita taas eelvaadet",
+ "preview.too_far_behind": "Eelvaade on veel eelmiste klahvidega hõivatud: vajutage hetke pärast uuesti",
  "preview.comic_empty": "Selles koomiksis pole pilte.",
  "preview.command_output": "Käsu väljund",
  "preview.contents": "Sisu",

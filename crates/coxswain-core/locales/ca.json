@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Canvis respecte a HEAD",
  "preview.close": "Tanca la previsualització ({key})",
  "preview.close_output": "Tanca la sortida de l'ordre i torna a la previsualització",
+ "preview.too_far_behind": "La previsualització encara està ocupada amb les tecles anteriors: torneu a prémer-la d’aquí a un moment",
  "preview.comic_empty": "Aquest còmic no té imatges.",
  "preview.command_output": "Sortida de l'ordre",
  "preview.contents": "Contingut",

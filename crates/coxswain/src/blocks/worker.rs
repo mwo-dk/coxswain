@@ -271,6 +271,10 @@ impl Worker {
     }
 
     fn next(&mut self, c: Call) -> Result<Next, Error> {
+        // A key not sent is said, never lost without a word (#1559): Esc too, pressed again later.
+        if self.out >= MOST_OUT && !self.dead {
+            return Err(Error::Failed(t!("preview.too_far_behind")));
+        }
         match self.call(c) {
             Some(Answer::Next(r)) => r,
             Some(a) => {

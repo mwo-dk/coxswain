@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Změny oproti HEAD",
  "preview.close": "Zavřít náhled ({key})",
  "preview.close_output": "Zavřít výstup příkazu a znovu ukázat náhled",
+ "preview.too_far_behind": "Náhled ještě zpracovává předchozí klávesy: stiskněte ji za chvíli znovu",
  "preview.comic_empty": "V tomto komiksu nejsou žádné obrázky.",
  "preview.command_output": "Výstup příkazu",
  "preview.contents": "Obsah",

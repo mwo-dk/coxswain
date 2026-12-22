@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Cambios respecto de HEAD",
  "preview.close": "Cerrar la vista previa ({key})",
  "preview.close_output": "Cerrar la salida del comando y volver a la vista previa",
+ "preview.too_far_behind": "La vista previa sigue ocupada con las teclas anteriores: volvé a presionarla en un momento",
  "preview.comic_empty": "Esta historieta no tiene imágenes.",
  "preview.command_output": "Salida del comando",
  "preview.contents": "Contenido",

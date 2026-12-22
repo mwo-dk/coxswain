@@ -3257,6 +3257,7 @@
  "preview.changes_against_head": "تغییرات نسبت به HEAD",
  "preview.close": "بستن پیش‌نمایش ({key})",
  "preview.close_output": "بستن خروجی فرمان و نمایش دوباره‌ی پیش‌نمایش",
+ "preview.too_far_behind": "پیش‌نمایش هنوز سرگرم کلیدهای قبلی است: کمی بعد دوباره آن را بزنید",
  "preview.comic_empty": "در این کمیک تصویری نیست.",
  "preview.command_output": "خروجی فرمان",
  "preview.contents": "محتوا",

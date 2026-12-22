@@ -216,6 +216,14 @@ The part with the focus uses that key itself: **S** sorts a table, **N** finds t
 **PgDn** goes a screen down in a list. Press **Tab** to a part that does not use it (a board,
 the buttons) and press the key again, or press the button from **Shift+F10**, **F9** or **F1**.
 
+#### Why did a key not go to a slow preview?
+
+In the terminal app a preview that takes a while to answer is marked *Working on …*, and the
+keys go on to it, in the order typed. When eight of them are still waiting, the next is not
+sent, so a burst of keys is not replayed for minutes: the status line says *The preview is
+still busy with the keys before: press it again in a moment*. **Esc** too; press it again once
+the preview has answered.
+
 #### Why does a picture look coarse in the terminal app?
 
 Each character cell draws two pixels, one above the other, in half blocks: it shows what the

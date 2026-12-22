@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "HEAD との差分",
  "preview.close": "プレビューを閉じる ({key})",
  "preview.close_output": "コマンドの出力を閉じてプレビューに戻る",
+ "preview.too_far_behind": "プレビューはまだ前のキーを処理中です。少し待ってからもう一度押してください",
  "preview.comic_empty": "このコミックには画像がありません。",
  "preview.command_output": "コマンドの出力",
  "preview.contents": "内容",

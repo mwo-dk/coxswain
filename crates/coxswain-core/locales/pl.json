@@ -3372,6 +3372,7 @@
  "preview.changes_against_head": "Zmiany względem HEAD",
  "preview.close": "Zamknij podgląd ({key})",
  "preview.close_output": "Zamknij wynik polecenia i pokaż znów podgląd",
+ "preview.too_far_behind": "Podgląd wciąż obsługuje poprzednie klawisze: naciśnij go ponownie za chwilę",
  "preview.comic_empty": "W tym komiksie nie ma obrazów.",
  "preview.command_output": "Wynik polecenia",
  "preview.contents": "Zawartość",

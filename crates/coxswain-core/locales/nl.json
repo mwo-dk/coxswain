@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Wijzigingen ten opzichte van HEAD",
  "preview.close": "Voorvertoning sluiten ({key})",
  "preview.close_output": "De uitvoer van de opdracht sluiten en de voorvertoning weer tonen",
+ "preview.too_far_behind": "Het voorbeeld is nog bezig met de vorige toetsen: druk er zo dadelijk opnieuw op",
  "preview.comic_empty": "Geen afbeeldingen in deze strip.",
  "preview.command_output": "Opdrachtuitvoer",
  "preview.contents": "Inhoud",

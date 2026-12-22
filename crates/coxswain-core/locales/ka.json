@@ -3257,6 +3257,7 @@
  "preview.changes_against_head": "ცვლილებები HEAD-თან შედარებით",
  "preview.close": "გადახედვის დახურვა ({key})",
  "preview.close_output": "ბრძანების გამოტანის დახურვა და გადახედვის ისევ ჩვენება",
+ "preview.too_far_behind": "გადახედვა ჯერ კიდევ წინა ღილაკებითაა დაკავებული: ცოტა ხანში ისევ დააჭირეთ",
  "preview.comic_empty": "ამ კომიქსში სურათები არ არის.",
  "preview.command_output": "ბრძანების გამოტანა",
  "preview.contents": "შიგთავსი",

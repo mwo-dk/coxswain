@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Αλλαγές σε σχέση με το HEAD",
  "preview.close": "Κλείσιμο προεπισκόπησης ({key})",
  "preview.close_output": "Κλείσιμο της εξόδου της εντολής και επιστροφή στην προεπισκόπηση",
+ "preview.too_far_behind": "Η προεπισκόπηση είναι ακόμη απασχολημένη με τα προηγούμενα πλήκτρα: πατήστε το ξανά σε λίγο",
  "preview.comic_empty": "Δεν υπάρχουν εικόνες σε αυτό το κόμικ.",
  "preview.command_output": "Έξοδος εντολής",
  "preview.contents": "Περιεχόμενα",

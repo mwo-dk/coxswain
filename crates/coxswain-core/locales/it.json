@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Modifiche rispetto a HEAD",
  "preview.close": "Chiudi l’anteprima ({key})",
  "preview.close_output": "Chiudi l’output del comando e torna all’anteprima",
+ "preview.too_far_behind": "L’anteprima è ancora occupata con i tasti precedenti: premilo di nuovo tra un momento",
  "preview.comic_empty": "Nessuna immagine in questo fumetto.",
  "preview.command_output": "Output del comando",
  "preview.contents": "Contenuto",
