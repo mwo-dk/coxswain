@@ -1342,7 +1342,10 @@ mod tests {
             let dir = wasm.with_file_name("sample-plugin");
             let manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
             let c = Claim { manifest, dir, read: "sample".into() };
-            let f = std::env::temp_dir().join(format!("coxswain-gui-plugin-{what}-{}.sample", std::process::id()));
+            // A name of its own for each call: tests of the same sample run at once, and each removes its file.
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let f = std::env::temp_dir().join(format!("coxswain-gui-plugin-{what}-{}-{n}.sample", std::process::id()));
             std::fs::write(&f, format!("SAMPLE1 {what}\n")).unwrap();
             let files = Files::path(&f);
             let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
