@@ -2547,6 +2547,11 @@ impl App {
                 self.status = Some(t!("guide.copied", "command" => line));
                 false
             }
+            // The terminal app's page has no such button; said plainly all the same (#1565).
+            coxswain_core::preview::AppAction::PageScripts => {
+                self.status = Some(t!("page_scripts.terminal"));
+                false
+            }
         }
     }
 

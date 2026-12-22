@@ -182,7 +182,7 @@ impl Document {
     fn button(&self) -> Option<(Action, super::AppAction)> {
         match self.kind {
             "asciidoc" => Some((Action::AdocPdf, super::AppAction::AdocPdf)),
-            "html" if !self.terminal && self.served.is_some() && super::PAGE_SCRIPTS => Some((Action::PageScripts, super::AppAction::PageScripts)),
+            "html" if !self.terminal && self.served.is_some() && PAGE_SCRIPTS => Some((Action::PageScripts, super::AppAction::PageScripts)),
             _ => None,
         }
     }
