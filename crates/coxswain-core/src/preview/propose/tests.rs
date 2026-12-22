@@ -411,14 +411,27 @@ fn a_save_the_system_did_not_describe_is_still_the_sessions() {
     assert_eq!(second.record.undo(|_| {}).done, 1);
     assert_eq!(first.record.undo(|_| {}).done, 1);
     assert_eq!(read(&p), b"one");
-    // Written over in the instant after the rename: not the session's.
-    let (p, seen) = file(&d, "b.txt", b"one");
-    pinned::UNTOLD.set(true);
-    let q = p.clone();
-    pinned::MEANWHILE.set(Some(("renamed", Box::new(move || std::fs::write(&q, b"else").unwrap()))));
-    let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
-    assert!(stage(&saved.seen.unwrap(), &proposal(Change::Whole(1)), giving(b"x")).is_err());
-    assert_eq!(read(&p), b"else");
+    // Written over in the instant after the rename, with as many bytes: not the session's. (On
+    // Windows nothing can write it then: the new file is shared with no one until it is closed.)
+    #[cfg(unix)]
+    {
+        let (p, seen) = file(&d, "b.txt", b"one");
+        pinned::UNTOLD.set(true);
+        let q = p.clone();
+        pinned::MEANWHILE.set(Some(("renamed", Box::new(move || std::fs::write(&q, b"TWO").unwrap()))));
+        let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+        assert!(!pinned::UNTOLD.get() && pinned::MEANWHILE.take().is_none());
+        assert_eq!(stage(&saved.seen.unwrap(), &proposal(Change::Whole(1)), giving(b"x")).err(), Some(t!("propose.gone").to_string()));
+        assert_eq!(read(&p), b"TWO");
+        // Grown since: not read past what Save wrote.
+        let (p, seen) = file(&d, "c.txt", b"one");
+        pinned::UNTOLD.set(true);
+        let q = p.clone();
+        pinned::MEANWHILE.set(Some(("renamed", Box::new(move || std::fs::write(&q, b"two and more").unwrap()))));
+        let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+        assert!(saved.seen.unwrap().stat.is_none());
+        assert_eq!(read(&p), b"two and more");
+    }
 }
 
 /// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still

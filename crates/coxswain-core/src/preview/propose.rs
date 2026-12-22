@@ -689,14 +689,16 @@ impl Staged {
         // What the session reads from now on: the file written, as written; another file there
         // already (written over in this instant) leaves none, so the next Save refuses. One the
         // system would not describe (`Id::untold`) is taken by its content, read whole.
-        let ours = |s: &pinned::Stat| {
-            if id.is_untold() {
-                crate::replace::open_same(&place, &s.id).and_then(|(mut f, _)| crate::replace::sum_of(&mut f)).is_ok_and(|h| h == sum)
-            } else {
-                s.id.same_file(&id)
+        let told = place.stat().ok().filter(|s| s.kind == Entry::File).and_then(|s| {
+            if !id.is_untold() {
+                return s.id.same_file(&id).then_some(s);
             }
-        };
-        let seen = place.stat().ok().filter(|s| s.kind == Entry::File && ours(s)).map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None, sum: Some(sum) });
+            // No more read than Save wrote, and the file kept as the handle read has it.
+            let len = std::fs::metadata(&self.new).ok().map(|m| m.len()).filter(|&l| l == s.size)?;
+            let (f, at) = crate::replace::open_same(&place, &s.id).ok()?;
+            (at.size == len && crate::replace::sum_of(&mut std::io::Read::take(f, len + 1)).is_ok_and(|h| h == sum)).then_some(at)
+        });
+        let seen = told.map(|s| Seen { path: self.seen.path.clone(), stat: Some(s), archived: None, sum: Some(sum) });
         let mut record = Record::new(Kind::Edit);
         record.done_pinned(&was, &self.seen.path, pin, now.id);
         let said = t!("propose.saved", "name" => crate::meaning::printable(&self.seen.path.file_name().unwrap_or_default().to_string_lossy()));
