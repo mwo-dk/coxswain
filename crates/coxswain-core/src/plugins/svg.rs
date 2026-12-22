@@ -153,8 +153,8 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
             let said = String::from_utf8_lossy(&said);
             // What the child says, or that it ended without a word: out of memory or its stack.
             let why = super::content::plain_error(said.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("the SVG drawing stopped (out of memory?)"));
-            // The child's own refusals exit 1 or 2; anything else (a signal, an abort at its memory
-            // limit or on its stack) is a cap it ran into.
+            // The child's own refusals exit 1 or 2; anything else (`NO_ROOM`, a signal, an abort at
+            // its memory limit or on its stack) is a cap it ran into.
             Err(if matches!(s.code(), Some(1 | 2)) { Fail::Refused(why) } else { Fail::Capped(why) })
         }
     }
@@ -186,22 +186,36 @@ pub(super) fn child(w: Option<u32>, h: Option<u32>) -> i32 {
         return 2;
     };
     let mut svg = Vec::new();
-    let got = std::io::stdin().take(MAX_SVG + 1).read_to_end(&mut svg).map_err(|e| e.to_string()).and_then(|_| render(&svg, (w, h)));
-    match got.and_then(|png| std::io::stdout().write_all(&png).map_err(|e| e.to_string())) {
+    let got = std::io::stdin().take(MAX_SVG + 1).read_to_end(&mut svg).map_err(|e| Fail::Refused(e.to_string())).and_then(|_| render(&svg, (w, h)));
+    exit_code(got.and_then(|png| std::io::stdout().write_all(&png).map_err(|e| Fail::Refused(e.to_string()))))
+}
+
+/// The child's exit: 0 when drawn, 1 with the reason on stderr when refused, and `NO_ROOM` when its
+/// memory ran out at the cap where an allocation could say so (the picture's pixels): the parent
+/// counts that as the cap, as it does an abort or a signal.
+pub(super) fn exit_code(r: Result<(), Fail>) -> i32 {
+    match r {
         Ok(()) => 0,
-        Err(e) => {
+        Err(Fail::Refused(e)) => {
             eprintln!("{e}");
             1
+        }
+        Err(Fail::Capped(e)) => {
+            eprintln!("{e}");
+            NO_ROOM
         }
     }
 }
 
+/// The child's exit when its memory ran out at the cap and it could still say so.
+const NO_ROOM: i32 = 3;
+
 /// The drawing itself, in the child: `svg` fitted into `w` x `h` (at most `MAX_SIDE` a side and
 /// `MAX_PIXELS`), centred, as a PNG. Nothing the SVG names is read: no picture it links, no font.
-pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
+pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, Fail> {
     use resvg::{tiny_skia, usvg};
     if svg.len() as u64 > MAX_SVG {
-        return Err(format!("an SVG of more than {} MiB", MAX_SVG >> 20));
+        return Err(Fail::Refused(format!("an SVG of more than {} MiB", MAX_SVG >> 20)));
     }
     let (w, h) = size(w, h);
     let opt = usvg::Options {
@@ -209,13 +223,14 @@ pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> 
         resources_dir: None,
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(svg, &opt).map_err(|e| format!("not an SVG that can be drawn: {e}"))?;
+    let tree = usvg::Tree::from_data(svg, &opt).map_err(|e| Fail::Refused(format!("not an SVG that can be drawn: {e}")))?;
     let (tw, th) = (tree.size().width(), tree.size().height());
     let s = (w as f32 / tw).min(h as f32 / th);
     if !s.is_finite() || s <= 0.0 {
-        return Err("an SVG of no size".into());
+        return Err(Fail::Refused("an SVG of no size".into()));
     }
-    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("no room for the picture")?;
+    // Within MAX_PIXELS, so no room is the memory cap reached.
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or_else(|| Fail::Capped(format!("drawing the SVG took more than {} MiB", MEMORY >> 20)))?;
     let t = tiny_skia::Transform::from_scale(s, s).post_translate((w as f32 - tw * s) / 2.0, (h as f32 - th * s) / 2.0);
     resvg::render(&tree, t, &mut pm.as_mut());
     // tiny-skia keeps its colours premultiplied.
@@ -224,7 +239,7 @@ pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> 
         [c.red(), c.green(), c.blue(), c.alpha()]
     }).collect();
     let mut png = Vec::new();
-    image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &px, w, h, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
+    image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &px, w, h, image::ExtendedColorType::Rgba8).map_err(|e| Fail::Refused(e.to_string()))?;
     Ok(png)
 }
 
