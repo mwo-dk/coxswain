@@ -21,7 +21,7 @@ flowchart LR
   file -- "edited by hand, or changed<br/>in the other app: next start" --> both["Both apps"]
 ```
 
-![The Settings window in Cyber, at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
+![The Settings window at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
 *Settings at Finding files, opened with `coxswain-gui --settings=search`.*
 
 ## Contents
@@ -112,7 +112,7 @@ so `chess engines` lists the engine's options.
 | What a hit does | Its area opens, the groups around it unfold, and the option lights up for a moment | Its area opens with the cursor on the option |
 | Clear | **Esc** empties the field (a second **Esc** closes Settings) | **Esc** leaves the search, back where you were |
 
-![Find a setting in the desktop app, Cyber: engine time typed in the field above the areas, and four hits on the right, each with its area and group and its key: Engine stops after and Engine time (ms) under Games › Chess engines, Whole-game analysis stops after and Analysis time a move (ms) under Games › Game review, each with its explanation](../screenshots/gui-settings-find.png)
+![Find a setting in the desktop app: engine time typed in the field above the areas, and four hits on the right, each with its area and group and its key: Engine stops after and Engine time (ms) under Games › Chess engines, Whole-game analysis stops after and Analysis time a move (ms) under Games › Game review, each with its explanation](../screenshots/gui-settings-find.png)
 
 ![The same in the terminal app at 80×24, Classic blue: / engine at the top of the right side, the hits each with its area and group (Made by · Finding files › Meaning, Chess engine on · Games › Chess engines …), the first under the cursor and its explanation at the bottom](../screenshots/tui-settings-find.png)
 
@@ -230,7 +230,7 @@ on until you turn one off. `coxswain-gui --settings=modules` opens here. See
 
 ## Games
 
-![The desktop app's Settings at Games, in the Cyber theme: Games outlined between Modules and Looks on the left; the group Board with Chess board, Game pieces in the terminal and Move notation, then Chess engines with Chess engine on, Chess engine ~/engines/stockfish and the list of known engines with Stockfish chosen](../screenshots/gui-settings-games.png)
+![The desktop app's Settings at Games: Games outlined between Modules and Looks on the left; the group Board with Chess board, Game pieces in the terminal and Move notation, then Chess engines with Chess engine on unticked, Chess engine /home/demo/engines/stockfish and the list of known engines with Stockfish chosen](../screenshots/gui-settings-games.png)
 
 ![The terminal app's Settings at Games, Classic blue: the headings Board, Chess engines and Game review in yellow, the known engines with (•) Stockfish and the others not installed, [ Test engine ], then how long the engine thinks; the cursor on Chess board, its explanation and [chess] board at the bottom](../screenshots/tui-settings-games.png)
 
@@ -285,7 +285,7 @@ name open them here now.
 
 ## Looks
 
-![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), the fresh ones marked new, and Asia and the Pacific with 中文（台灣） and 中文（新加坡） marked new, then the button Suggest a better translation](../screenshots/settings-looks.png)
+![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), and Asia and the Pacific with 中文（台灣） and 中文（新加坡）, then the button Suggest a better translation](../screenshots/settings-looks.png)
 
 | Option | Does | Key |
 |---|---|---|
