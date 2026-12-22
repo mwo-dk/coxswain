@@ -128,7 +128,8 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
     match status {
         None if too_large => Err(format!("drawing the SVG took more than {} MiB", MEMORY >> 20)),
         None => Err(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32())),
-        Some(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") && png.len() as u64 <= MAX_PNG => Ok(png),
+        Some(s) if s.success() && png.len() as u64 > MAX_PNG => Err(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20)),
+        Some(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(png),
         Some(_) => {
             let said = String::from_utf8_lossy(&said);
             // What the child says, or that it ended without a word: out of memory or its stack.
