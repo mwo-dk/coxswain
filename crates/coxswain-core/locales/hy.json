@@ -4189,6 +4189,7 @@
  "undo.nothing": "Հետարկելու բան չկա",
  "undo.partly": "Հետարկել {what}. որոշ տարրեր մնացին ինչպես կային",
  "undo.taken": "այնտեղ հիմա այլ բան կա, ուստի ոչինչ չվերագրվեց",
+ "undo.waits": "{what} սպասում է մինչ այդ",
  "undo.what.copy": "պատճենել {what}՝ {dir}",
  "undo.what.extract": "հանել {what}՝ {dir}",
  "undo.what.mkdir": "նոր թղթապանակ {what}",

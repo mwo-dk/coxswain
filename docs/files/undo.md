@@ -121,7 +121,10 @@ For each item, before it goes back:
 
 - **Is it there, and unchanged?** The size and modification time it had right after the
   operation must still be the same. For a copy, a pack or an extract every file and folder inside
-  is compared, so an edit deep in a copied folder keeps the whole copy.
+  is compared, so an edit deep in a copied folder keeps the whole copy. A file rewritten with as
+  many bytes within a few thousandths of a second after the operation keeps its time too, as the
+  system's file clock ticks no finer, and so is not seen; what undo takes away still goes to the
+  bin, never away for good, and where the bin cannot take it, it is left as it is.
 - **Is the place free?** Nothing may be where the file goes back to. A rename that only changed
   the case (`Notes` → `notes`) goes back where case does not count.
 - **A new folder must be empty.**
@@ -164,10 +167,10 @@ line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z 
 | The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
 | The copy kept aside is gone | no |
 
-The first time something is refused, the next **Ctrl+Z** tries it again at once. When that undoes
-nothing either, the one after goes on to the next older operation, and comes back to what was kept
-once the older ones are through. The status line always names the operation the next **Ctrl+Z**
-works on, and how many of its files are ready.
+The first time something is refused, the next **Ctrl+Z** tries it again at once. When it is refused
+again, also when other files of it went back that time, the one after goes on to the next older
+operation, and comes back to what was kept once the older ones are through. The status line always
+names the operation the next **Ctrl+Z** works on, and how many of its files are ready.
 
 The order is kept file by file. While a find and replace or a preview's saved change of a file is
 kept to try again, an older one of the same file waits: it is not tried, and keeps its copy. The
@@ -176,10 +179,35 @@ its own older changes. A file counts as the same through a link to its folder to
 and macOS with other capitals in its name.
 
 Every other operation (a move, a rename, a copy, a delete, a new folder, changed permissions and
-dates) neither waits nor is kept. So a folder can be moved back while a change of a file in it is
-still kept. That change then no longer finds its file, and stays in the history with its copy: it
-goes back once the folder is where it was when the change was made, and never into a file in another
-folder that has that name by now.
+dates) is never kept, and only one thing makes it wait. A move, a rename, a copy, a pack, an extract,
+a new folder, a preview's new file or a sync waits while a kept change's file is there, still in the
+folder it was changed in, and that file, or a folder it is in, is what the undo would take away.
+Undone first, it would take the file away from the change, which could then never go back. While
+it waits, nothing older than it is undone either, so every operation still goes back in the order
+it was done.
+
+Say you renamed `Work` to `Projects`, then made a find and replace of `Projects/2026/report.txt`,
+and that file has a second name (a hard link) by now. **Ctrl+Z** is refused for `report.txt`, and
+the status line says *Undo: replace in "report.txt" · Ctrl+Z undoes it · rename Work → Projects
+waits until then*. Every **Ctrl+Z** tries the replace again, and nothing older is undone. Once the
+second name is gone, **Ctrl+Z** puts `report.txt` back as it was, the next one renames `Projects`
+back to `Work`, and the ones after that go on with the older operations. A file straight in the
+renamed or moved folder is no example: writing it changed the folder's date, so that rename or move
+is refused as *changed since* in any case, and waiting changes nothing for it.
+
+To get past a wait without clearing what blocks the change: change the file's content (the next
+**Ctrl+Z** then gives that change up: the file is not the one it wrote), move or rename the file, or quit the app,
+which ends the history. When the copy kept aside cannot be opened (its folder in the temporary
+folder made unreadable, say), only moving the file helps.
+
+Nothing waits for a change whose file is already gone (you moved or deleted it yourself), or whose
+folder is another one of that name by now (deleted and made again): the operations before it are
+undone as they come, and a folder can be moved back while that change is still kept. It stays in
+the history with its copy: it goes back once the file is back in the folder, where that folder was
+when the change was made, and never into a file in another folder that has that name by now. When
+you put the file back before the move or rename of its folder is undone, the **Ctrl+Z** that comes
+to that move or rename finds it there and undoes nothing: the status line names the change as what
+the next **Ctrl+Z** undoes, and says the move or rename waits until then.
 
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file

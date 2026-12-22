@@ -4235,6 +4235,7 @@
  "undo.nothing": "Intet at fortryde",
  "undo.partly": "Fortryd {what}: nogle elementer blev ladt være",
  "undo.taken": "der ligger noget andet nu, så intet blev overskrevet",
+ "undo.waits": "{what} venter til da",
  "undo.what.copy": "kopiér {what} til {dir}",
  "undo.what.extract": "udpak {what} til {dir}",
  "undo.what.mkdir": "ny mappe {what}",

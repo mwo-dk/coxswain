@@ -4235,6 +4235,7 @@
  "undo.nothing": "Niets om ongedaan te maken",
  "undo.partly": "{what} ongedaan maken: sommige items zijn gelaten zoals ze waren",
  "undo.taken": "daar staat nu iets anders, dus niets is overschreven",
+ "undo.waits": "{what} wacht tot dan",
  "undo.what.copy": "kopieer {what} naar {dir}",
  "undo.what.extract": "pak {what} uit naar {dir}",
  "undo.what.mkdir": "nieuwe map {what}",

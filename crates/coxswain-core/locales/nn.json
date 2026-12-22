@@ -4235,6 +4235,7 @@
  "undo.nothing": "Ingenting å angre",
  "undo.partly": "Angre {what}: nokre element fekk vere som dei var",
  "undo.taken": "noko anna ligg der no, så ingenting vart skrive over",
+ "undo.waits": "{what} ventar til då",
  "undo.what.copy": "kopier {what} til {dir}",
  "undo.what.extract": "pakk ut {what} til {dir}",
  "undo.what.mkdir": "ny mappe {what}",

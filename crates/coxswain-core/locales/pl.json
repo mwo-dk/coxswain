@@ -4391,6 +4391,7 @@
  "undo.nothing": "Nie ma czego cofnąć",
  "undo.partly": "Cofnij {what}: niektóre elementy pozostawiono bez zmian",
  "undo.taken": "jest tam teraz coś innego, więc nic nie zostało nadpisane",
+ "undo.waits": "{what} czeka do tego czasu",
  "undo.what.copy": "kopiuj {what} do {dir}",
  "undo.what.extract": "rozpakuj {what} do {dir}",
  "undo.what.mkdir": "nowy folder {what}",

@@ -4313,6 +4313,7 @@
  "undo.nothing": "Nav ko atsaukt",
  "undo.partly": "Atsaukt {what}: daži vienumi atstāti, kā ir",
  "undo.taken": "tur tagad ir kas cits, tāpēc nekas netika pārrakstīts",
+ "undo.waits": "{what} gaida līdz tam",
  "undo.what.copy": "kopēt {what} uz {dir}",
  "undo.what.extract": "izpakot {what} uz {dir}",
  "undo.what.mkdir": "jauna mape {what}",

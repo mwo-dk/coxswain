@@ -27,10 +27,14 @@ test("after a refused undo the status line names the next one", async () => {
   const at = src.indexOf("undo: async () => {");
   const undo = src.slice(at + "undo: ".length, src.indexOf("\n    },\n", at) + 6);
   const make = new Function("ui", "t", "invoke", "refreshUndo", "failure", "visibleTabs", "load", "parent", `return ${undo}`);
-  for (const [next, status] of [["replace in b", "undo.menu replace in b · undo.hint"], [null, "undo.done replace in a"]]) {
+  for (const [next, waits, status] of [
+    ["replace in b", null, "undo.menu replace in b · undo.hint"],
+    ["replace in b", "rename w", "undo.menu replace in b · undo.hint · undo.waits rename w"],
+    [null, null, "undo.done replace in a"],
+  ]) {
     const ui = { undo: "replace in a", cfg: { actions: {} } };
     const t = (key, { what } = {}) => (what ? `${key} ${what}` : key);
-    await make(ui, t, async () => ({ label: "replace in a", refused: next ? ["a: no"] : [], kept: !!next, next, back: [] }), async () => {}, () => ({}), () => [])();
+    await make(ui, t, async () => ({ label: "replace in a", refused: next ? ["a: no"] : [], kept: !!next, next, waits, back: [] }), async () => {}, () => ({}), () => [])();
     assert.equal(ui.status, status);
   }
 });

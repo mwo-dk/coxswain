@@ -4235,6 +4235,7 @@
  "undo.nothing": "Pole midagi tagasi võtta",
  "undo.partly": "{what} tagasivõtmine: mõned üksused jäeti puutumata",
  "undo.taken": "seal on nüüd midagi muud, seega midagi ei kirjutatud üle",
+ "undo.waits": "{what} ootab seni",
  "undo.what.copy": "kopeeri {what} kausta {dir}",
  "undo.what.extract": "paki {what} lahti kausta {dir}",
  "undo.what.mkdir": "uus kaust {what}",

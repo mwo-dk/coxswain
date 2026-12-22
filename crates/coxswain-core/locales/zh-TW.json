@@ -4168,6 +4168,7 @@
  "undo.nothing": "沒有可復原的動作",
  "undo.partly": "復原 {what}：部分項目維持原狀",
  "undo.taken": "那裡現在有別的東西，因此未覆寫任何內容",
+ "undo.waits": "{what}會等到那時",
  "undo.what.copy": "複製 {what} 到 {dir}",
  "undo.what.extract": "解壓縮 {what} 到 {dir}",
  "undo.what.mkdir": "新資料夾 {what}",

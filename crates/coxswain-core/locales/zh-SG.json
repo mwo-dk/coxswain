@@ -4168,6 +4168,7 @@
  "undo.nothing": "没有可撤销的操作",
  "undo.partly": "撤销 {what}：部分项目保持原样",
  "undo.taken": "那里现在有别的东西，因此未覆盖任何内容",
+ "undo.waits": "{what}会等到那时",
  "undo.what.copy": "复制 {what} 到 {dir}",
  "undo.what.extract": "解压 {what} 到 {dir}",
  "undo.what.mkdir": "新文件夹 {what}",
