@@ -3338,7 +3338,7 @@ fn main() {
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.on_navigation(local).on_download(|_, _| false);
             let window = sealed::no_network(builder).build()?;
             sealed::no_webrtc(&window);
-            sealed::esc_leaves(&window);
+            sealed::app_keys(&window);
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![

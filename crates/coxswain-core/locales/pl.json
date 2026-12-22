@@ -278,6 +278,7 @@
  "action.toggle_preview": "Podgląd",
  "action.focus_preview": "Klawisze do podglądu",
  "preview.web_keys": "{key}: klawisze do tej strony i z powrotem · Esc: z powrotem do paneli",
+ "preview.web_stole": "Ta strona ciągle przejmowała klawisze, więc została zamknięta.",
  "action.toggle_sidebar": "Pasek boczny",
  "action.toggle_view": "Szczegóły/kolumny/miniatury",
  "action.transcribe": "Transkrybuj mowę",

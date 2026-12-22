@@ -276,6 +276,7 @@
  "action.toggle_preview": "پیش‌نمایش",
  "action.focus_preview": "کلیدها به پیش‌نمایش",
  "preview.web_keys": "{key}: کلیدها به این صفحه و برگشت · Esc: برگشت به پنل‌ها",
+ "preview.web_stole": "این صفحه پیوسته کلیدها را می‌گرفت، پس بسته شد.",
  "action.toggle_sidebar": "نوار کناری",
  "action.toggle_view": "جزئیات/ستون‌ها/تصویرک‌ها",
  "action.transcribe": "رونویسی گفتار",

@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, reclaim } from "./frame-keys.js";
+  import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, reclaim, stealing, STEALS } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -19,8 +19,9 @@
    *  did not open. `light`: the frame draws in a light colour scheme whatever the theme (a web
    *  page, which expects a white page under it). `trusted`: a built-in viewer's page, whose
    *  app keys (keys.js) are pressed here; a plugin's page has only those that give the keys
-   *  back. */
-  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, trusted = false, token = $bindable(null) } = $props();
+   *  back. `held`: whether a plugin's page was given the keys and holds them now (a click on it or
+   *  the key that gives it them); a built-in viewer's, never. */
+  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, trusted = false, token = $bindable(null), held = $bindable(false) } = $props();
 
   let frame = $state();
   let box = $state();
@@ -58,23 +59,24 @@
    *  other way (`frameLeft`, `frameGuard`), until a click on it or the key that gives it the keys. */
   const leave = () => leaveFrame(frame, box, trusted);
 
-  /** One of the app's keys, pressed in the frame (keys.js): Esc and the key that gives the
-   *  preview the keys (`focus_preview`) give them back; a built-in viewer's others are pressed
-   *  here, where the frame sits, so the preview and the app have them as from any other part.
-   *  A plugin's page could send any key it likes by message, so it gets none of those. */
+  /** One of the app's keys, pressed in the frame: Esc and the key that gives the preview the
+   *  keys (`focus_preview`) give them back; the others are pressed here, where the frame sits,
+   *  so the preview and the app have them as from any other part. A built-in viewer's page
+   *  sends them (keys.js); a plugin's page could send any key it likes by message, so its keys
+   *  come from Rust alone, taken before the page sees them (`sealed::app_keys`, `sealed-key`). */
   function pressed(init, handled) {
     if (!init) return;
     // A built-in viewer's page used this Esc (closed its find bar or a dialog): the keys stay.
     if (escKept(init, handled, trusted)) return;
     if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") leave();
-    else if (trusted) box?.dispatchEvent(new KeyboardEvent("keydown", init));
+    else box?.dispatchEvent(new KeyboardEvent("keydown", init));
   }
 
   function onwindowmessage(e) {
     if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
     // Only while the frame has the keys: a page that only shows could take the focus from a
     // field, or (a built-in viewer's flaw) press the app's keys unasked.
-    if (e.data.sealedKey) return void (document.activeElement === frame && pressed(fromFrame(e.data.sealedKey), e.data.handled));
+    if (e.data.sealedKey) return void (trusted && document.activeElement === frame && pressed(fromFrame(e.data.sealedKey), e.data.handled));
     onmessage?.(e.data, reply);
   }
 
@@ -89,9 +91,27 @@
     if (document.activeElement !== frame) frame.inert = true;
   }
 
-  // A plugin's page with the keys: Esc is taken before it reaches the page (`sealed::esc_leaves`).
-  const held = () => !trusted && !!frame && document.activeElement === frame;
-  const tell = () => invoke("sealed_held", { held: held() }).catch(() => {});
+  // A plugin's page with the keys: the app's keys are taken before they reach it (`sealed::app_keys`).
+  const tell = () => {
+    if (trusted) return;
+    held = !trusted && !!frame && !frame.inert && document.activeElement === frame;
+    if (token && !stolen) invoke("sealed_held", { token, held }).catch(() => {});
+  };
+  // Known to Rust from the start: Esc tells every plugin view to give the keys back.
+  $effect(() => void (token && frame && tell()));
+  /** When the page last took the focus by itself; after a few in a few seconds the view closes
+   *  (`stealing`): each steal blurs whatever had the focus (a rename field, a menu). */
+  let steals = [];
+  let stolen = $state(false);
+  function stole() {
+    steals = stealing(steals, Date.now());
+    if (steals.length < STEALS) return;
+    stolen = true;
+    held = false;
+    url = "";
+    invoke("sealed_held", { token, held: null }).catch(() => {});
+    if (token) invoke("sealed_close", { token });
+  }
   /** Where the focus was before the page took it by itself: it goes back there. */
   let outside = null;
   /** Every focus change around the frame: a page that took the focus by itself gives it back
@@ -103,7 +123,7 @@
     // After this focus change is done: WebKit ignores a focus() made while one is under way.
     // A microtask still runs before the next task, so before any key reaches the page.
     queueMicrotask(() => {
-      reclaim(frame, box, outside, trusted, document);
+      if (reclaim(frame, box, outside, trusted, document)) stole();
       tell();
     });
   }
@@ -115,11 +135,13 @@
     document.addEventListener("focusin", seen, true);
     document.addEventListener("focusout", gone, true);
     const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
+    const keys = listen("sealed-key", (e) => token && e.payload?.token === token && pressed(fromFrame(e.payload.key)));
     return () => {
       document.removeEventListener("focusin", seen, true);
       document.removeEventListener("focusout", gone, true);
       left.then((f) => f());
-      invoke("sealed_held", { held: false }).catch(() => {});
+      keys.then((f) => f());
+      if (token) invoke("sealed_held", { token, held: null }).catch(() => {});
     };
   });
 </script>
@@ -129,7 +151,9 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="box" bind:this={box} tabindex="-1" onmousedown={wake} onfocusin={focusMoved} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
-  {#if url}
+  {#if stolen}
+    <p class="stolen">{t("preview.web_stole")}</p>
+  {:else if url}
     <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
     <p class="keys">{t("preview.web_keys", { key: keyOf("focus_preview") || "–" })}</p>
@@ -152,6 +176,10 @@
     min-height: 0;
     border: 0;
     display: block;
+  }
+  .stolen {
+    margin: 0;
+    padding: 1em;
   }
   .keys {
     margin: 0;

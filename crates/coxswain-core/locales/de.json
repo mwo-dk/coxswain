@@ -276,6 +276,7 @@
  "action.toggle_preview": "Vorschau",
  "action.focus_preview": "Tasten an die Vorschau",
  "preview.web_keys": "{key}: die Tasten an diese Seite und zurück · Esc: zurück an die Fenster",
+ "preview.web_stole": "Diese Seite hat immer wieder die Tasten an sich genommen und wurde deshalb geschlossen.",
  "action.toggle_sidebar": "Seitenleiste",
  "action.toggle_view": "Details/Spalten/Miniaturen",
  "action.transcribe": "Sprache abschreiben",

@@ -50,12 +50,21 @@ export function frameStole(frame, active, trusted) {
 
 /** The focus back from a plugin's page that took it by itself (`frameStole`): to where it was
  *  (`outside`), else, or when that cannot take it, out to the panels (`leaveFrame`). `doc`: the
- *  app's document. Run on every focus change around the frame. */
+ *  app's document. Run on every focus change around the frame; true when it took it back. */
 export function reclaim(frame, box, outside, trusted, doc) {
-  if (!frameStole(frame, doc.activeElement, trusted)) return;
+  if (!frameStole(frame, doc.activeElement, trusted)) return false;
   if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
   if (doc.activeElement === frame) leaveFrame(frame, box, trusted);
+  return true;
 }
+
+/** A page that takes the focus this many times within `STEAL_SPAN` ms is closed (#1639). */
+export const STEALS = 3;
+export const STEAL_SPAN = 5000;
+
+/** The times of a page's steals (`times`, ms) with one more at `now`, the older than
+ *  `STEAL_SPAN` dropped: the view closes when `STEALS` remain. */
+export const stealing = (times, now) => [...times.filter((t) => now - t < STEAL_SPAN), now];
 
 /** Whether an Esc pressed in a frame leaves the keys there: only a built-in viewer's page that
  *  used it (keys.js `handled`: it closed its find bar or a dialog). A plugin's Esc always gives

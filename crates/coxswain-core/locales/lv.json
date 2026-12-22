@@ -277,6 +277,7 @@
  "action.toggle_preview": "Priekšskatījums",
  "action.focus_preview": "Taustiņi priekšskatījumam",
  "preview.web_keys": "{key}: taustiņi šai lapai un atpakaļ · Esc: atpakaļ paneļiem",
+ "preview.web_stole": "Šī lapa atkal un atkal pārņēma taustiņus, tāpēc tā tika aizvērta.",
  "action.toggle_sidebar": "Sānjosla",
  "action.toggle_view": "Detaļas/kolonnas/sīktēli",
  "action.transcribe": "Pierakstīt runu",

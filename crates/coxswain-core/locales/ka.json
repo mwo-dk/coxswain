@@ -276,6 +276,7 @@
  "action.toggle_preview": "გადახედვა",
  "action.focus_preview": "ღილაკები გადახედვაზე",
  "preview.web_keys": "{key}: ღილაკები ამ გვერდზე და უკან · Esc: უკან პანელებზე",
+ "preview.web_stole": "ეს გვერდი ისევ და ისევ იღებდა კლავიშებს, ამიტომ დაიხურა.",
  "action.toggle_sidebar": "გვერდითი პანელი",
  "action.toggle_view": "დეტალები/სვეტები/მინიატიურები",
  "action.transcribe": "მეტყველების ჩაწერა",
