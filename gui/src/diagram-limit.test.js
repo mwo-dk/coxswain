@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DIAGRAM_MEASURES, PAGE_MEASURES, SOURCE_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
+import { DIAGRAM_LETTER_MEASURES, DIAGRAM_MEASURES, PAGE_MEASURES, SOURCE_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
 
 // A text, a shape and a segmenter as Mermaid uses them; counted once, for the life of the module.
-const text = { getComputedTextLength: () => 7 };
+const text = { getComputedTextLength: () => 7, textContent: "" };
 const shape = { getBBox: () => ({ width: 7 }) };
 const segmenter = { segment: (s) => [...s] };
 limitMeasures(text, shape, segmenter);
@@ -47,15 +47,40 @@ test("a diagram that measures too much stops at the bound, texts and shapes toge
   await assert.rejects(measured("x", () => Promise.reject(new Error("Parse error")), "Too large"), /Parse error/);
 });
 
-test("a long word split into letters stops at the bound", async () => {
+test("words split letter by letter stop at the bound, however wide their box", async () => {
   newDiagrams();
-  // As Mermaid splits a word too wide for its line: what is left of it, a line at a time.
+  // As Mermaid splits a word too wide for its line: what is left of it into letters, then a
+  // measure of each longer start of it, a line at a time, one past what fits.
+  let done = 0;
   const split = (word, line) => {
-    for (let left = word.length; left > 0; left -= line) segmenter.segment(word.slice(word.length - left));
+    for (let at = 0; at < word.length; at += line) {
+      segmenter.segment(word.slice(at));
+      for (let k = 1; k <= Math.min(line + 1, word.length - at); k++) {
+        text.textContent = word.slice(at, at + k);
+        text.getComputedTextLength();
+        done++;
+      }
+    }
     return "svg";
   };
-  assert.equal(await measured("x", () => split("a".repeat(300), 25), "Too large"), "svg");
-  await assert.rejects(measured("x", () => split("a".repeat(49_000), 25), "Too large"), /Too large/);
+  const tried = async (words, line) => {
+    newDiagrams();
+    done = 0;
+    const got = await measured("x", () => words.forEach((w) => split(w, line)) ?? "svg", "Too large").catch((e) => e.message);
+    return [got, done];
+  };
+  // A word of 2,500 letters in a box of the usual width, and 70 addresses of 200, draw.
+  assert.equal((await tried(["a".repeat(2500)], 25))[0], "svg");
+  assert.equal((await tried(Array(70).fill("a".repeat(200)), 25))[0], "svg");
+  // One of 49,000 letters stops after a few hundred of its letters; so does one of 10,000 in a
+  // box 5,000 letters wide (an `init` directive's `wrappingWidth`), whose lines bound nothing.
+  for (const [n, line] of [[49_000, 25], [10_000, 5000]]) {
+    const [got, measures] = await tried(["a".repeat(n)], line);
+    assert.equal(got, "Too large");
+    assert.ok(measures < 1000, `${n} in ${line}: ${measures}`);
+  }
+  // Words a little too wide for their box: one measure for each of their letters, to the bound.
+  assert.deepEqual(await tried(Array(1600).fill("a".repeat(30)), 25), ["Too large", DIAGRAM_LETTER_MEASURES]);
 });
 
 test("a bound Mermaid catches still shows as too large", async () => {

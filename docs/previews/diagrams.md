@@ -167,14 +167,17 @@ colours. **Source** shows the text, and **Enter** opens it in your Mermaid edito
 #### A Mermaid diagram says *Too large to preview*. Why?
 
 Mermaid fits a label to its box by measuring it on the page, a word at a time, and a word wider
-than the box a letter at a time. A label of one word of 49,000 letters held the desktop app for
-minutes, and nothing can stop Mermaid while it draws. So what Mermaid does is counted while it
-draws: past 40,000 measures of a text or a shape (160,000 for all the diagrams of one document),
-or past 100,000 letters of words split to fit their line (400,000 for a document), it stops. A
-diagram over 50,000 characters is not drawn either, as Mermaid's own limit. The diagram's place
-says *Too large to preview*; **Source** still shows its text. The largest diagrams Mermaid draws
-stay far below: a class diagram of 470 classes takes about 14,600 measures, a flowchart of 499
-boxes 6,600, and a word of 300 letters about 3,600 split letters ([Limits](safety.md#limits)).
+than the box a letter at a time, copying what is left of the word for each letter. A label of one
+word of 49,000 letters held the desktop app for minutes, and nothing can stop Mermaid while it
+draws. So what Mermaid does is counted while it draws, and it stops past any of these, for one
+diagram (and for all the diagrams of one document): 30,000 measures of a text or a shape
+(120,000), 15,000 of them letter by letter (60,000), 1 million letters of words split to fit their
+line (4 million), and 4 million letters copied while it measures (16 million). A diagram over
+50,000 characters is not drawn either, as Mermaid's own limit. The diagram's place says *Too
+large to preview*; **Source** still shows its text. The largest diagrams Mermaid draws stay far
+below: a class diagram of 470 classes takes about 14,600 measures, a flowchart of 499 boxes 6,600,
+and a word of 2,500 letters 2,900 measures and 3.9 million letters copied
+([Limits](safety.md#limits)).
 
 #### PlantUML never draws; the button says Render.
 
