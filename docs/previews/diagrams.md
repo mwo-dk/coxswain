@@ -164,6 +164,17 @@ SVG or PDF, and its thumbnail, need draw.io's container ([Export draw.io diagram
 So it reads well in every theme. The colours come from the theme's panel, border and status
 colours. **Source** shows the text, and **Enter** opens it in your Mermaid editor.
 
+#### A Mermaid diagram says *Too large to preview*. Why?
+
+Mermaid fits a label to its box by measuring it on the page, a word at a time, and a word wider
+than the box a letter at a time. A label of one word of 49,000 letters held the desktop app for
+minutes, and nothing can stop Mermaid while it draws. So a diagram with a word (letters without a
+space) longer than 1,000 letters is not drawn, and one whose labels Mermaid measures more than
+5,000 times stops there (20,000 for all the diagrams of one document). The diagram's place says
+*Too large to preview*; **Source** still shows its text. Ordinary diagrams stay far below: a
+flowchart of 300 boxes with seven words each takes about 3,600 measures
+([Limits](safety.md#limits)).
+
 #### PlantUML never draws; the button says Render.
 
 `plantuml` is not installed and the container image is not pulled yet. A pull never starts by

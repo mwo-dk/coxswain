@@ -1,0 +1,1 @@
+| **A Mermaid diagram can no longer freeze the desktop app.** A diagram with a word over 1,000 letters, or whose labels would take Mermaid too long to fit, shows *Too large to preview* in its place instead of holding the window for minutes; **Source** still shows its text. | [Diagrams](previews/diagrams.md#a-mermaid-diagram-says-too-large-to-preview-why) |
