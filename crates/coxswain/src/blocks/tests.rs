@@ -1197,6 +1197,8 @@ struct Slow {
     slow_hits: bool,
     /// And each part of its proposals.
     slow_bytes: bool,
+    /// Set once a part of a proposal is asked for: file 0's bytes before the change are copied by then.
+    asked: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Driver for Slow {
@@ -1223,6 +1225,7 @@ impl Driver for Slow {
         Driver::decided(&mut self.host, saved, now)
     }
     fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
         if self.slow_bytes {
             let _ = self.gate.recv();
         }
@@ -1281,7 +1284,7 @@ fn settle(v: &mut Viewer) {
 fn a_slow_session_never_holds_the_keys() {
     let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), Some("Rocket".into()));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), Some("Rocket".into()));
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1471,7 +1474,8 @@ fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
     for esc in [true, false] {
         let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
         let (go, gate) = std::sync::mpsc::channel();
-        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true }))), "a.txt".into(), Some("Rocket".into()));
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true, asked: asked.clone() }))), "a.txt".into(), Some("Rocket".into()));
         settle(&mut v);
         go.send(()).unwrap();
         v.send(Event::Press("splice", None));
@@ -1480,6 +1484,12 @@ fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
             assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "never staged");
             std::thread::sleep(Duration::from_millis(1));
             v.poll();
+        }
+        // The 4 MiB before the change are copied before the session is asked for a byte: until
+        // then a close stops the copy and its folder goes at once (#1595). Wait for the session.
+        while !asked.load(std::sync::atomic::Ordering::Relaxed) {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the session was never asked");
+            std::thread::sleep(Duration::from_millis(1));
         }
         wait(true);
         assert!(v.modal() && v.busy());
@@ -1817,7 +1827,7 @@ fn a_picture_is_decoded_off_the_draw() {
 fn n_goes_to_a_hit_that_comes_late() {
     let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 80, 12);
     settle(&mut v);
@@ -1836,7 +1846,7 @@ fn n_goes_to_a_hit_that_comes_late() {
 fn enter_on_a_tree_node_answered_late_opens_it() {
     let host: Host<Demo> = Host::open(Files::default(), "tree", Offer::terminal("en-GB", 60, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 60, 12);
     settle(&mut v);
