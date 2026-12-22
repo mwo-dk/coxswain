@@ -5,7 +5,7 @@
 
 use crate::pinned::Id;
 use crate::{fs as cfs, t, tn};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -109,6 +109,10 @@ pub struct Record {
     at: u64,
     /// Out of the history to be undone: its items that wait for a newer record, not tried.
     waiting: Vec<Item>,
+    /// Out of the history to be undone, for an operation that would take files away: the files of
+    /// newer kept changes in its way that were not there at their last try, each with its record's
+    /// `at` and folder. Looked at again on the undo's thread: one back by then holds it after all.
+    recheck: Vec<(u64, PathBuf, (u64, u128))>,
 }
 
 fn name(p: &Path) -> String {
@@ -258,12 +262,13 @@ impl Record {
             tried: 0,
             at: 0,
             waiting: vec![],
+            recheck: vec![],
         }
     }
 
     /// It without its items.
     fn bare(&self) -> Record {
-        Record { items: vec![], made: vec![], sync: None, tried: 0, waiting: vec![], ..*self }
+        Record { items: vec![], made: vec![], sync: None, tried: 0, waiting: vec![], recheck: vec![], ..*self }
     }
 
     pub fn kind(&self) -> Kind {
@@ -473,6 +478,28 @@ impl Record {
         let mut back = vec![];
         let mut again = None;
         let (mut renewed, mut dead) = (HashMap::new(), Dead { rec: self.bare(), last: false });
+        // A kept change's file is back since its last try: this would take it away, so it waits
+        // after all, untried; `History::undone` marks the file there, and the status line names
+        // the change as the next undo.
+        let found: Vec<(u64, PathBuf)> = (self.recheck.iter())
+            .filter(|(_, to, dir)| crate::pinned::Place::reopen(to, *dir).and_then(|p| p.stat()).is_ok())
+            .map(|(at, to, _)| (*at, to.clone()))
+            .collect();
+        if !found.is_empty() {
+            return Undone {
+                label: self.label(),
+                done: 0,
+                refused: vec![],
+                back: vec![],
+                touched: vec![],
+                again: Some(Record { recheck: vec![], ..self.clone() }),
+                next: None,
+                waits: None,
+                renewed,
+                dead,
+                found,
+            };
+        }
         // Out of the bin: no other Coxswain deletes or empties between a listing and its move,
         // after which the name may hold another file. Taken once, waiting, so a busy bin
         // refuses nothing (the record is used up either way).
@@ -493,6 +520,7 @@ impl Record {
                     waits: None,
                     renewed: HashMap::new(),
                     dead: Dead { rec: self.bare(), last: false },
+                    found: vec![],
                 };
             }
             held => held,
@@ -556,7 +584,7 @@ impl Record {
                 // other turn before the older ones (#1547).
                 let tried = if later.is_empty() { 0 } else { self.tried + 1 };
                 later.extend(self.waiting.iter().cloned());
-                again = Some(Record { items: later, waiting: vec![], made: self.made.clone(), sync: None, tried, ..*self });
+                again = Some(Record { items: later, waiting: vec![], recheck: vec![], made: self.made.clone(), sync: None, tried, ..*self });
             }
             for m in self.made.iter().rev() {
                 let _ = fs::remove_dir(m);
@@ -573,6 +601,7 @@ impl Record {
             again,
             renewed,
             dead,
+            found: vec![],
         }
     }
 
@@ -965,6 +994,9 @@ pub struct Undone {
     /// What can never be undone, as far as this undo could see.
     #[serde(skip)]
     dead: Dead,
+    /// The files of kept changes found back (`Record::recheck`), with their record's `at`.
+    #[serde(skip)]
+    found: Vec<(u64, PathBuf)>,
 }
 
 /// The last operations, the newest last; for the app run only.
@@ -991,6 +1023,16 @@ fn place(i: &Item) -> Option<Place> {
 
 /// Which file was where when a replace or a preview's change took its place.
 type Took = ((u64, u128), Place);
+
+/// A change kept with its copies, to try again when refused.
+fn keeps(k: Kind) -> bool {
+    matches!(k, Kind::Replace | Kind::Edit)
+}
+
+/// An operation whose undo takes away what it left, and with it what a kept change wrote there.
+fn takes(k: Kind) -> bool {
+    !matches!(k, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Trash)
+}
 
 fn took(i: &Item) -> Option<Took> {
     i.took.map(|t| (t.dev, t.ino)).zip(place(i))
@@ -1033,6 +1075,14 @@ impl History {
                 && let Some(pin) = &mut i.pin
             {
                 pin.file = now;
+                // Written over just now: it is there.
+                i.there = true;
+            }
+        }
+        for r in &mut self.list {
+            let at = r.at;
+            for i in r.items.iter_mut().filter(|i| u.found.iter().any(|(a, to)| *a == at && *to == i.to)) {
+                i.there = true;
             }
         }
         // Not what it wrote any more, and a newer change of the same file was made while this was
@@ -1064,13 +1114,22 @@ impl History {
         let mut r = self.list.remove(i)?;
         let mut waits = waits.into_iter();
         (r.waiting, r.items) = std::mem::take(&mut r.items).into_iter().partition(|_| waits.next() == Some(true));
+        if takes(r.kind) {
+            let to: HashSet<&Path> = r.items.iter().map(|i| i.to.as_path()).filter(|p| !p.as_os_str().is_empty()).collect();
+            let newer = self.list.iter().filter(|o| o.at > r.at && keeps(o.kind) && o.tried > 0);
+            r.recheck = (newer.flat_map(|o| o.items.iter().map(move |i| (o.at, i))))
+                .filter(|(_, i)| !i.there && i.to.ancestors().any(|a| to.contains(a)))
+                .filter_map(|(at, i)| Some((at, i.to.clone(), i.pin.as_ref()?.dir)))
+                .collect();
+        }
         Some(r)
     }
 
-    /// The operation that waits for a kept change, as `Record::label` says it: nothing older is
-    /// undone before it.
+    /// The operation that waits for the kept change the next undo takes, as `Record::label` says
+    /// it: nothing older is undone before it. One that waits for another kept change is named
+    /// once that one's turn comes.
     pub fn held(&self) -> Option<String> {
-        self.turn().and_then(|(_, _, held)| held).map(|i| self.list[i].label())
+        self.turn().and_then(|(_, _, held)| held).filter(|&(_, by_turn)| by_turn).map(|(i, _)| self.list[i].label())
     }
 
     /// What Ctrl+Z would undo, as `Record::label` says it.
@@ -1082,7 +1141,7 @@ impl History {
 
     /// Whose turn it is, and which of its items wait: the newest record with one that does not,
     /// refused at most once so far (so it is tried again at once); else the one refused least.
-    /// Third, the record held, if one is.
+    /// Third, the record held, if one is, and whether the change whose turn it is holds it.
     ///
     /// Held is the newest move, rename, copy, pack, extract, new folder, new file or sync whose undo
     /// would take away the file of a newer kept change, or a folder it is in: the change could
@@ -1092,27 +1151,36 @@ impl History {
     /// one waiting behind a newer change of that file, at the newer one's: in another folder of
     /// that name, or gone, it can never go back, and holds nothing. Reads nothing from
     /// disk: the apps ask it for the label of the next undo while they draw.
-    fn turn(&self) -> Option<(usize, Vec<bool>, Option<usize>)> {
+    fn turn(&self) -> Option<(usize, Vec<bool>, Option<(usize, bool)>)> {
         // Each place a newer kept change has a file in, and whether that file was there.
         let mut newer = HashMap::new();
         // shortcut: paths as recorded, so a move that reaches the file by another spelling (a link
         // to its folder) is not held, and undone as before.
-        let mut kept: Vec<&Path> = vec![];
+        // The files of the kept changes seen, each with its record's index: what is in a folder
+        // comes right after the folder in this order, so it is found without a scan.
+        let mut kept: BTreeSet<(&Path, usize)> = BTreeSet::new();
         let mut turn: Option<(u32, usize, Vec<bool>)> = None;
         // Whose turn it is is settled; the rest only looks for the one held.
         let mut settled = false;
+        // The record held, and whether the change whose turn it is holds it.
         let mut held = None;
+        // The oldest kept change refused so far: past it, with no kept file seen, none is held.
+        let oldest = self.list.iter().position(|r| keeps(r.kind) && r.tried > 0);
         for (n, r) in self.list.iter().enumerate().rev() {
-            let keeps = matches!(r.kind, Kind::Replace | Kind::Edit);
-            let takes = !matches!(r.kind, Kind::Replace | Kind::Edit | Kind::Attrs | Kind::Trash);
-            if takes && r.items.iter().any(|i| !i.to.as_os_str().is_empty() && kept.iter().any(|k| k.starts_with(&i.to))) {
-                held = Some(n);
+            if settled && kept.is_empty() && oldest.is_none_or(|o| o >= n) {
+                break;
+            }
+            let keeps = keeps(r.kind);
+            let under = |to: &Path| kept.range((to, 0)..).take_while(|(k, _)| k.starts_with(to)).map(|&(_, o)| o).collect::<Vec<_>>();
+            let holders: Vec<usize> = if takes(r.kind) { r.items.iter().filter(|i| !i.to.as_os_str().is_empty()).flat_map(|i| under(&i.to)).collect() } else { vec![] };
+            if !holders.is_empty() {
+                held = Some((n, turn.as_ref().is_some_and(|t| holders.contains(&t.1))));
                 break;
             }
             // Only one refused so far: one not tried yet is newer, so its turn comes first anyway.
             // One that waits behind a newer change of its file is there as that one found it.
             let there = |i: &Item| i.there && place(i).and_then(|p| newer.get(&p)).is_none_or(|&t| t);
-            kept.extend(r.items.iter().filter(|i| keeps && r.tried > 0 && there(i)).map(|i| i.to.as_path()));
+            kept.extend(r.items.iter().filter(|i| keeps && r.tried > 0 && there(i)).map(|i| (i.to.as_path(), n)));
             if !settled {
                 let waits: Vec<bool> = r.items.iter().map(|i| keeps && place(i).is_some_and(|p| newer.contains_key(&p))).collect();
                 let tried = r.tried.max(1);
@@ -1880,6 +1948,74 @@ mod tests {
             press(&mut h);
         }
         assert_eq!((d.join("Work/a/in").is_dir(), h.held()), (true, None));
+    }
+
+    /// `Work` renamed to `Projects`, then a replace of `Projects/a/in/f` refused twice with the file
+    /// moved aside, and the file put back.
+    fn rename_then_replace_of_a_file_back(d: &Path, h: &mut History) -> PathBuf {
+        fs::create_dir_all(d.join("Work/a/in")).unwrap();
+        fs::write(d.join("Work/a/in/f"), "1").unwrap();
+        let mut r = Record::new(Kind::Rename);
+        fs::rename(d.join("Work"), d.join("Projects")).unwrap();
+        r.done(&d.join("Work"), &d.join("Projects"));
+        h.push(r);
+        let f = d.join("Projects/a/in/f");
+        replaced(h, std::slice::from_ref(&f), "1", "2");
+        fs::rename(&f, d.join("aside")).unwrap();
+        assert_eq!([press(h), press(h)], [0, 0]);
+        fs::rename(d.join("aside"), &f).unwrap();
+        f
+    }
+
+    /// The status line names what waits only for the change the next undo takes: a rename held by
+    /// an older kept change is not said to wait for a newer one of another file.
+    #[test]
+    fn what_waits_is_named_with_the_change_it_waits_for() {
+        let d = tmp("held-named");
+        fs::create_dir_all(d.join("Work/a/in")).unwrap();
+        fs::write(d.join("Work/a/in/f"), "1").unwrap();
+        fs::write(d.join("g"), "1").unwrap();
+        let mut h = History::default();
+        let f = rename_then_blocked_replace(&d, &mut h);
+        replaced(&mut h, &[d.join("g")], "1", "2");
+        fs::hard_link(d.join("g"), d.join("other-g")).unwrap();
+        // Each refused twice: the replace of g, then the one of f.
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h), press(&mut h)], [0, 0, 0, 0]);
+        assert!(h.next().unwrap().contains("\"g\""), "{:?}", h.next());
+        assert_eq!(h.held(), None);
+        press(&mut h);
+        assert!(h.next().unwrap().contains("\"f\""), "{:?}", h.next());
+        assert!(h.held().is_some_and(|w| w.contains("Work")), "{:?}", h.held());
+        assert!(f.exists());
+    }
+
+    /// A kept change found gone at its last try, its file back since: the rename of its folder
+    /// waits again, found on the undo's thread at the rename's turn, which undoes nothing and says
+    /// so; then the change goes back, then the rename.
+    #[test]
+    fn a_kept_change_whose_file_came_back_holds_the_rename_again() {
+        let d = tmp("held-came-back");
+        let mut h = History::default();
+        rename_then_replace_of_a_file_back(&d, &mut h);
+        let mut u = h.pop().unwrap().undo(|_| {});
+        h.undone(&mut u);
+        assert_eq!((u.done, u.refused.len()), (0, 0));
+        assert!(u.next.as_ref().is_some_and(|n| n.contains("\"f\"")), "{:?}", u.next);
+        assert!(u.waits.as_ref().is_some_and(|w| w.contains("Work")), "{:?}", u.waits);
+        assert_eq!([press(&mut h), press(&mut h)], [1, 1], "the change, then the rename");
+        assert_eq!((fs::read_to_string(d.join("Work/a/in/f")).unwrap(), h.list.len()), ("1".into(), 0));
+    }
+
+    /// The same, the file changed again after it came back: undoing that newer change finds the
+    /// file there, so the older change holds the rename again at once and goes back next.
+    #[test]
+    fn a_kept_change_whose_file_came_back_and_changed_again_goes_back_before_the_rename() {
+        let d = tmp("held-came-back-changed");
+        let mut h = History::default();
+        let f = rename_then_replace_of_a_file_back(&d, &mut h);
+        replaced(&mut h, std::slice::from_ref(&f), "2", "3");
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h)], [1, 1, 1], "both changes, then the rename");
+        assert_eq!((fs::read_to_string(d.join("Work/a/in/f")).unwrap(), h.list.len()), ("1".into(), 0));
     }
 
     /// A folder moved back while a change in it is kept, its file taken away meanwhile: refused at

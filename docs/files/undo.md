@@ -204,7 +204,10 @@ Nothing waits for a change whose file is already gone (you moved or deleted it y
 folder is another one of that name by now (deleted and made again): the operations before it are
 undone as they come, and a folder can be moved back while that change is still kept. It stays in
 the history with its copy: it goes back once the file is back in the folder, where that folder was
-when the change was made, and never into a file in another folder that has that name by now.
+when the change was made, and never into a file in another folder that has that name by now. When
+you put the file back before the move or rename of its folder is undone, the **Ctrl+Z** that comes
+to that move or rename finds it there and undoes nothing: the status line names the change as what
+the next **Ctrl+Z** undoes, and says the move or rename waits until then.
 
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
