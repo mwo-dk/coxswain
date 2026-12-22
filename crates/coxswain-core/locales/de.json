@@ -5618,6 +5618,8 @@
  "preview.no_more_hits": "Keine weiteren passenden Zeilen",
  "preview.open_link": "Diese Adresse im Browser öffnen? {url} (von {by}) Enter: öffnen · Esc: nein",
  "preview.link_refused": "Der Link wurde nicht geöffnet: Seine Adresse ist keine einfache Web- oder Mailadresse, die Coxswain sicher anzeigen kann.",
+ "preview.link_enlarge": "Enter öffnet noch nichts: Vergrößere das Fenster, um die ganze Adresse zu sehen.",
+ "preview.link_wait": "Noch nicht geöffnet: Drücke gleich noch einmal Enter.",
  "preview.staging": "Änderung von {what} wird geholt … Esc: abbrechen",
  "preview.no_picture": "Dieses Bild kann hier nicht gezeigt werden: {alt}",
  "preview.media": "{alt} ({kind}, {size}): Die Desktop-App spielt oder zeigt es.",

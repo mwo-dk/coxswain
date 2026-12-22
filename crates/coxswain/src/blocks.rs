@@ -605,6 +605,8 @@ pub struct Viewer {
     link: Option<String>,
     /// Whether the link's whole address fitted on screen when last drawn.
     link_fits: bool,
+    /// When the link's question was asked (`crate::LINK_WAIT`).
+    link_at: Instant,
     /// The ASCII host of `link`, on a line of its own in the question.
     link_host: String,
     /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
@@ -706,6 +708,7 @@ impl Viewer {
             typing: None,
             link: None,
             link_fits: false,
+            link_at: Instant::now(),
             link_host: String::new(),
             app: None,
             help_key: "F1".into(),
@@ -1217,11 +1220,15 @@ impl Viewer {
             return Outcome::Close;
         }
         if let Some(url) = self.link.take() {
-            return match key.code {
-                // Only once the whole address has been on screen.
-                KeyCode::Enter | KeyCode::Char('y') if self.link_fits => Outcome::Browse(url),
-                _ => Outcome::Stay,
-            };
+            let yes = matches!(key.code, KeyCode::Enter | KeyCode::Char('y'));
+            // Only once the whole address has been on screen, and not by the Enter that asked
+            // (held, it repeats; a terminal tells no repeat from a press).
+            if yes && (!self.link_fits || self.link_at.elapsed() < crate::LINK_WAIT) {
+                self.said = Some(t!(if self.link_fits { "preview.link_wait" } else { "preview.link_enlarge" }));
+                self.link = Some(url);
+                return Outcome::Stay;
+            }
+            return if yes { Outcome::Browse(url) } else { Outcome::Stay };
         }
         let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
@@ -1709,6 +1716,7 @@ impl Viewer {
                     self.link = Some(w.href);
                     self.link_host = w.host;
                     self.link_fits = false;
+                    self.link_at = Instant::now();
                 }
                 None => self.said = Some(t!("preview.link_refused")),
             }

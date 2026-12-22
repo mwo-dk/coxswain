@@ -5618,6 +5618,8 @@
  "preview.no_more_hits": "Ingen fleire rader passar",
  "preview.open_link": "Opne denne adressa i nettlesaren? {url} (gjeven av {by}) Enter: opne · Esc: nei",
  "preview.link_refused": "Lenka vart ikkje opna: adressa er ikkje ei vanleg nett- eller e-postadresse som Coxswain kan vise trygt.",
+ "preview.link_enlarge": "Enter opnar ikkje noko enno: gjer vindauget større for å sjå heile adressa.",
+ "preview.link_wait": "Ikkje opna enno: trykk Enter igjen om eit augeblink.",
  "preview.staging": "Hentar endringa frå {what} … Esc: stopp",
  "preview.no_picture": "Biletet kan ikkje visast her: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivebordsappen spelar eller viser det.",
