@@ -1,6 +1,6 @@
 {
   "name": "coxswain-plugin",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Write Coxswain plugins in JavaScript: the preview contract's types, a Plugin base class, files handed in, and view builders that keep within the host's limits",
   "license": "MIT",
   "type": "module",
