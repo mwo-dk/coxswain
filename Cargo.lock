@@ -1239,6 +1239,7 @@ dependencies = [
  "drag",
  "getrandom 0.4.3",
  "gtk",
+ "javascriptcore-rs",
  "kamadak-exif",
  "lofty",
  "mimalloc",

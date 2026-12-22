@@ -1,6 +1,7 @@
 // The sealed views' self-check, on the app's page (gui/src-tauri/src/sealed_check.rs): only when
 // the app runs with COXSWAIN_SEALED_CHECK. It puts the probe, Netron and draw.io each in a sealed
 // frame, as the previews do, and hands the results back; the app then exits.
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "./lib.js";
 
 /** A frame sandboxed to scripts, as SealedFrame makes it, and its messages. */
@@ -11,6 +12,25 @@ function frame(url, onmessage) {
   document.body.append(f);
   return f;
 }
+
+/** A plugin's page in a web view of its own, as PluginPage.svelte shows it (plugin_page.rs), and
+ *  its messages; `ended` when its watchdog ended it. One at a time: a new one ends the last. */
+async function pluginPage(view, onmessage, ended) {
+  let page = 0;
+  const early = [];
+  const heard = await listen("plugin-page", ({ payload: p }) => {
+    if (page === 0) return void early.push(p);
+    if (p.page !== page) return;
+    if (p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
+    else if (p.kind === "stopped") ended?.();
+  });
+  page = await invoke("plugin_page_show", { token: view.token, url: view.url, place: { x: 0, y: 0, w: 600, h: 400, shown: true } });
+  for (const p of early.splice(0)) if (p.page === page && p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
+  return { page, stop: () => (heard(), invoke("plugin_page_stop", { page })) };
+}
+
+/** The probe's view, as plugins' pages are shown here. */
+const shown = (plan, view, onmessage) => (plan.child ? pluginPage(view, onmessage) : Promise.resolve(frame(view.url, onmessage)));
 
 /** Waits for `test` to give a result, at most `ms`. */
 const within = (ms, test) => Promise.race([new Promise(test), new Promise((ok) => setTimeout(() => ok("timed out"), ms))]);
@@ -24,7 +44,7 @@ export async function run(plan) {
   if (plan.probe) {
     let step = "loading";
     report.probe = await within(180000, (ok) => {
-      frame(plan.probe, (m, reply) => {
+      shown(plan, plan.probe, (m, reply) => {
         if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc } });
         else if (m.probe === "at") step = m.step;
         else if (m.probe && typeof m.probe === "object") ok(m.probe);
@@ -34,13 +54,16 @@ export async function run(plan) {
     // The probe's last act is to leave for the listener's page: give it the time to try.
     await new Promise((ok) => setTimeout(ok, 1500));
     // Views that leave for a data: and a blob: document of their own making.
-    plan.escapes.forEach((url, i) => {
+    // A plugin's page view shows one at a time: one after the other there.
+    for (const [i, view] of plan.escapes.entries()) {
       let sent = false;
-      frame(url, (m, reply) => {
+      await shown(plan, view, (m, reply) => {
         if (m.probe === "ready" && !sent) (sent = true), reply({ escape: { port: plan.port, to: ["data", "blob"][i] } });
       });
-    });
-    await new Promise((ok) => setTimeout(ok, 3000));
+      if (plan.child) await new Promise((ok) => setTimeout(ok, 3000));
+    }
+    if (!plan.child) await new Promise((ok) => setTimeout(ok, 3000));
+    if (plan.plugin_loop) report.plugin_loop = await pluginLoop(plan);
   } else report.probe = "not run: plugins get no sealed web view on macOS";
   for (const [viewer, path, start] of [
     ["netron", plan.model, (reply) => reply({ open: "tiny.onnx", file: 0 })],
@@ -115,6 +138,32 @@ async function pageScripts(plan) {
     await invoke("page_scripts_stop");
     const end = Date.now() + 10000;
     while ((out.left_after_stop = await invoke("sealed_check_page_windows")) > 0 && Date.now() < end) await new Promise((ok) => setTimeout(ok, 200));
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  return out;
+}
+
+/** A plugin's page that loops for ever (plugin_page.rs): the app's page keeps answering, and the
+ *  watchdog ends the page. */
+async function pluginLoop(plan) {
+  const out = { started: false, answered: false, ended: false };
+  try {
+    let started, ended;
+    const go = new Promise((ok) => (started = ok));
+    const gone = new Promise((ok) => (ended = ok));
+    await pluginPage(plan.plugin_loop, (m) => m?.loop === "started" && started(), ended);
+    out.started = (await Promise.race([go.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 30000))])) === true;
+    if (out.started) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      // Timers and the app's calls still run here while it loops.
+      out.answered = await Promise.race([
+        new Promise((ok) => setTimeout(ok, 0)).then(() => invoke("sealed_check_plugin_pages")).then((n) => n === 1),
+        new Promise((ok) => setTimeout(() => ok(false), 10000)),
+      ]);
+      out.ended = await Promise.race([gone.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 60000))]);
+    }
+    out.left = await invoke("sealed_check_plugin_pages");
   } catch (err) {
     out.error = String(err?.message ?? err);
   }

@@ -277,6 +277,8 @@
  "action.toggle_preview": "Anteprima",
  "action.focus_preview": "Tasti all’anteprima",
  "preview.web_keys": "{key}: i tasti a questa pagina e ritorno · Esc: ritorno ai pannelli",
+ "preview.web_stopped": "La pagina del plugin ha smesso di rispondere ed è stata chiusa.",
+ "preview.web_again": "Riaprila",
  "action.toggle_sidebar": "Barra laterale",
  "action.toggle_view": "Dettagli/colonne/miniature",
  "action.transcribe": "Trascrivi il parlato",

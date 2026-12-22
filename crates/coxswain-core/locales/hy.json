@@ -276,6 +276,8 @@
  "action.toggle_preview": "Նախադիտում",
  "action.focus_preview": "Ստեղները նախադիտմանը",
  "preview.web_keys": "{key}․ ստեղները այս էջին և հետ · Esc․ հետ վահանակներին",
+ "preview.web_stopped": "Հավելվածի էջը դադարեց պատասխանել և փակվեց։",
+ "preview.web_again": "Կրկին բացել",
  "action.toggle_sidebar": "Կողագոտի",
  "action.toggle_view": "Մանրամասներ/սյունակներ/մանրապատկերներ",
  "action.transcribe": "Գրի առնել խոսքը",

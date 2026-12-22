@@ -433,42 +433,6 @@ pub fn no_webrtc(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
-/// A plugin's page holds the keys (`sealed_held`): Esc then goes to the app's page, never to the
-/// page (`esc_leaves`).
-static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The app's page says whether a plugin's page has the keys now (SealedFrame.svelte).
-#[tauri::command]
-pub fn sealed_held(held: bool) {
-    HELD.store(held, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Esc always leaves a plugin's page (#1511). The page's script could keep the key from
-/// keys.js (by a document of its own making, which runs no keys.js), so the key is taken here,
-/// before WebKit hands it to any page: while a plugin's page has the keys, Esc tells the app's
-/// page (`sealed-leave`), which takes the keys back. Only WebKitGTK runs plugins' pages
-/// (`PLUGIN_VIEWS`).
-pub fn esc_leaves(window: &tauri::WebviewWindow) {
-    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
-    {
-        let to = window.clone();
-        let _ = window.with_webview(move |w| {
-            use gtk::prelude::WidgetExt;
-            w.inner().connect_key_press_event(move |_, ev| {
-                let plain = !ev.state().intersects(gtk::gdk::ModifierType::MODIFIER_MASK - gtk::gdk::ModifierType::LOCK_MASK - gtk::gdk::ModifierType::MOD2_MASK);
-                if ev.keyval() == gtk::gdk::keys::constants::Escape && plain && HELD.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                    use tauri::Emitter;
-                    let _ = to.emit("sealed-leave", ());
-                    return gtk::glib::Propagation::Stop;
-                }
-                gtk::glib::Propagation::Proceed
-            });
-        });
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    let _ = window;
-}
-
 /// Whether the web view's network was sent to the proxy that answers nothing (`no_network`).
 static PROXIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

@@ -276,6 +276,8 @@
  "action.toggle_preview": "Προεπισκόπηση",
  "action.focus_preview": "Πλήκτρα στην προεπισκόπηση",
  "preview.web_keys": "{key}: τα πλήκτρα σε αυτή τη σελίδα και πίσω · Esc: πίσω στα πάνελ",
+ "preview.web_stopped": "Η σελίδα του πρόσθετου σταμάτησε να αποκρίνεται και έκλεισε.",
+ "preview.web_again": "Άνοιγμα ξανά",
  "action.toggle_sidebar": "Πλαϊνή στήλη",
  "action.toggle_view": "Λεπτομέρειες/στήλες/μικρογραφίες",
  "action.transcribe": "Απομαγνητοφώνηση ομιλίας",

@@ -276,6 +276,8 @@
  "action.toggle_preview": "Førehandsvising",
  "action.focus_preview": "Tastar til førehandsvisinga",
  "preview.web_keys": "{key}: tastane til denne sida og tilbake · Esc: tilbake til panela",
+ "preview.web_stopped": "Sida til programtillegget slutta å svare og vart lukka.",
+ "preview.web_again": "Opna henne igjen",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljar/kolonnar/miniatyrbilete",
  "action.transcribe": "Skriv ut tale",

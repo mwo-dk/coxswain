@@ -276,6 +276,8 @@
  "action.toggle_preview": "Förhandsvisning",
  "action.focus_preview": "Tangenter till förhandsvisningen",
  "preview.web_keys": "{key}: tangenterna till den här sidan och tillbaka · Esc: tillbaka till panelerna",
+ "preview.web_stopped": "Insticksprogrammets sida slutade svara och stängdes.",
+ "preview.web_again": "Öppna den igen",
  "action.toggle_sidebar": "Sidofält",
  "action.toggle_view": "Detaljer/kolumner/miniatyrer",
  "action.transcribe": "Skriv ut tal",

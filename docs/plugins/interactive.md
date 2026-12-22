@@ -177,7 +177,10 @@ never does.
 Its `web` block names an entry page inside the package's `web/` folder (a relative path, no `..`,
 no link out of the folder) and the ranges of the files handed in that the frame may read. Coxswain
 serves them read-only, with range requests, at addresses of this session only, one for each range
-by its index in the list. The frame runs with `sandbox="allow-scripts"` and nothing more (no same
+by its index in the list. A plugin's page runs in a web view of its own, laid over the preview
+pane, so in a web process of its own, which Coxswain ends when it stops answering for ten seconds
+([What a web view can reach](security.md#what-a-web-view-can-reach)); Coxswain's own viewers run in
+a frame of the app's page. Either is sandboxed to scripts and nothing more (no same
 origin, no top navigation, no pop-ups), under a content security policy of `default-src 'none'`
 with the session's own addresses allowed for scripts, styles, pictures, fonts and fetches, and
 `form-action 'none'`. The app's own policy and its navigation handler let a frame go only to the

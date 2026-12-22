@@ -770,15 +770,10 @@
       const on = item()?.path;
       for (let i = 0; i < 20 && item()?.path === on; i++) {
         await tick();
-        const to = here()?.querySelector("[data-index][tabindex='0'], iframe");
-        // A plugin's page is inert until it is given the keys (SealedFrame.svelte).
-        if (to) {
-          to.inert = false;
-          to.focus();
-          // A page that cannot take the focus stays inert: it could take it later by itself.
-          if (to.tagName === "IFRAME" && document.activeElement !== to) to.inert = true;
-          return;
-        }
+        const to = here()?.querySelector("[data-index][tabindex='0'], iframe, [data-plugin-page], [data-plugin-again]");
+        // A plugin's page has a web view of its own (PluginPage.svelte), which takes the keys there.
+        if (to?.dataset.pluginPage) return void invoke("plugin_page_focus", { page: Number(to.dataset.pluginPage), take: true });
+        if (to) return void to.focus();
         await new Promise((r) => setTimeout(r, 100));
       }
     },

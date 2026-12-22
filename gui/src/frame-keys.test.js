@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, frameStole, reclaim } from "./frame-keys.js";
+import { fromFrame, escKept, leaveFrame } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -66,96 +66,11 @@ test("the page takes only what appKey sends, every flag a real true", () => {
   assert.equal(fromFrame({ key: "F1", code: "<b>" }).code, "");
 });
 
-test("a plugin's page turns inert whenever the focus leaves it, a built-in viewer's never", () => {
-  // A click elsewhere and Tab out of the page both leave the frame: the focus goes to another element.
-  for (const to of [{ tagName: "BUTTON" }, { tagName: "DIV" }, null]) {
-    const frame = { inert: false };
-    frameLeft(frame, { target: frame, relatedTarget: to }, false);
-    assert.equal(frame.inert, true, JSON.stringify(to));
-    const viewer = { inert: false };
-    frameLeft(viewer, { target: viewer, relatedTarget: to }, true);
-    assert.equal(viewer.inert, false);
-  }
-  // The box itself losing the focus (into the frame, as Shift+F3 gives it) is not the frame leaving.
-  const frame = { inert: false };
-  frameLeft(frame, { target: { tagName: "DIV" }, relatedTarget: frame }, false);
-  assert.equal(frame.inert, false);
-});
-
-test("leaving a plugin's page makes it inert even when no focus event follows", () => {
+test("leaving a frame puts the focus on its box, then out of it", () => {
   const did = [];
-  const box = { focus: () => did.push("focus"), blur: () => did.push("blur") };
-  const frame = { inert: false };
-  leaveFrame(frame, box, false);
-  assert.equal(frame.inert, true);
+  leaveFrame({ focus: () => did.push("focus"), blur: () => did.push("blur") });
   assert.deepEqual(did, ["focus", "blur"]);
-  const viewer = { inert: false };
-  leaveFrame(viewer, box, true);
-  assert.equal(viewer.inert, false, "a built-in viewer stays as it is");
-});
-
-test("a plugin's page is inert whenever it does not hold the focus", () => {
-  const frame = { inert: false };
-  frameGuard(frame, frame, false);
-  assert.equal(frame.inert, false, "it holds the focus");
-  for (const other of [{ tagName: "BODY" }, null]) {
-    const f = { inert: false };
-    frameGuard(f, other, false);
-    assert.equal(f.inert, true);
-  }
-  const viewer = { inert: false };
-  frameGuard(viewer, null, true);
-  assert.equal(viewer.inert, false);
-});
-
-test("a plugin's page that takes the focus by itself is caught, one given the keys is not", () => {
-  assert.equal(frameStole({ inert: true }, null, false), false, "it does not hold the focus");
-  const asleep = { inert: true };
-  assert.equal(frameStole(asleep, asleep, false), true, "inert, yet focused: its own script");
-  const woken = { inert: false };
-  assert.equal(frameStole(woken, woken, false), false, "a click or the key gave it the keys");
-  assert.equal(frameStole(asleep, asleep, true), false, "a built-in viewer");
-});
-
-test("the focus a plugin's page took goes back where it was, else to the panels", () => {
-  const box = { contains: () => false, focus() {}, blur() {} };
-  // It was in a field: the field gets it back.
-  {
-    const doc = {};
-    const frame = { inert: true };
-    const field = { isConnected: true, focus: () => (doc.activeElement = field) };
-    doc.activeElement = frame;
-    reclaim(frame, box, field, false, doc);
-    assert.equal(doc.activeElement, field);
-  }
-  // That field can no longer take it (hidden, disabled): the frame is left all the same.
-  {
-    const doc = {};
-    const frame = { inert: true };
-    const gone = { isConnected: true, focus() {} };
-    const left = [];
-    const b = { contains: () => false, focus: () => left.push("focus"), blur: () => (left.push("blur"), (doc.activeElement = null)) };
-    doc.activeElement = frame;
-    reclaim(frame, b, gone, false, doc);
-    assert.deepEqual(left, ["focus", "blur"]);
-    assert.notEqual(doc.activeElement, frame);
-  }
-  // The window gets the focus again while the inert page holds it: taken back too.
-  {
-    const doc = {};
-    const frame = { inert: true };
-    const b = { contains: () => false, focus() {}, blur: () => (doc.activeElement = null) };
-    doc.activeElement = frame;
-    reclaim(frame, b, null, false, doc);
-    assert.equal(doc.activeElement, null);
-  }
-  // A page given the keys keeps them; a built-in viewer is never touched.
-  for (const [frame, trusted] of [[{ inert: false }, false], [{ inert: true }, true]]) {
-    const doc = {};
-    doc.activeElement = frame;
-    reclaim(frame, box, null, trusted, doc);
-    assert.equal(doc.activeElement, frame);
-  }
+  leaveFrame(null);
 });
 
 /** What keys.js says about an Esc after the page has had it. */
@@ -176,11 +91,36 @@ test("Esc goes to the page first; one it used is said so, and a second in a row 
   assert.equal(esc(false, true), true, "after another key, the page may use the next");
 });
 
-test("only a built-in viewer keeps the keys for an Esc its page used", () => {
+test("a built-in viewer keeps the keys only for an Esc its page used", () => {
   const e = { key: "Escape" };
-  assert.equal(escKept(e, true, true), true);
-  assert.equal(escKept(e, false, true), false);
-  assert.equal(escKept(e, true, false), false, "a plugin's Esc always gives the keys back");
-  assert.equal(escKept(e, "yes", true), false);
-  assert.equal(escKept({ key: "F3" }, true, true), false);
+  assert.equal(escKept(e, true), true);
+  assert.equal(escKept(e, false), false);
+  assert.equal(escKept(e, "yes"), false);
+  assert.equal(escKept({ key: "F3" }, true), false);
+});
+
+test("a page with no frame above it hands what it posts to its view's handler, nothing made up", () => {
+  const handed = [];
+  let listener = null;
+  const win = { addEventListener: (type, f, capture) => type === "message" && capture === true && (listener = f), document: {}, JSON, setTimeout };
+  Object.assign(win, { self: win, top: win, parent: win, webkit: { messageHandlers: { coxswain: { postMessage: (m) => handed.push(m) } } } });
+  const ctx = vm.createContext(win);
+  vm.runInContext(readFileSync(new URL("../sealed/keys.js", import.meta.url), "utf8"), ctx);
+  // The page's window as its script sees it.
+  const me = vm.runInContext("self", ctx);
+  listener({ isTrusted: true, source: me, data: { message: "hi" } });
+  listener({ isTrusted: false, source: me, data: { message: "made up" } });
+  listener({ isTrusted: true, source: {}, data: { message: "another window's" } });
+  const loop = {};
+  loop.self = loop;
+  listener({ isTrusted: true, source: me, data: loop });
+  assert.deepEqual(handed, ['{"message":"hi"}']);
+  // In a frame, or with no handler: nothing is listened to.
+  for (const w of [{ top: {}, webkit: win.webkit }, { top: null }]) {
+    let heard = false;
+    Object.assign(w, { self: w, addEventListener: (type) => type === "message" && (heard = true), document: {}, JSON, setTimeout, parent: {} });
+    if (w.top === null) w.top = w;
+    vm.runInNewContext(readFileSync(new URL("../sealed/keys.js", import.meta.url), "utf8"), w);
+    assert.equal(heard, false);
+  }
 });

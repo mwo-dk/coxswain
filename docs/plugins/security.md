@@ -173,12 +173,20 @@ and from nowhere else.
 - **A strict policy on every answer.** Scripts, styles, pictures, fonts, media and fetches from
   that session's addresses alone; no other frames, no forms, no `base`. So it reaches no network,
   and nothing it reads leaves the machine.
-- **No origin.** The frame is sandboxed to scripts: no storage, no reach into Coxswain's page,
-  none of the app's calls.
+- **No origin, and a web view of its own.** The page is sandboxed to scripts: no storage, no
+  cookies, no pop-ups. It runs in a web view of its own, laid over the preview pane, so in a web
+  process of its own: that view has none of Coxswain's calls (no invoke key, no IPC script, no
+  handler for them), goes only to its own session's pages, opens no window, downloads nothing,
+  asks for no camera, microphone, place or notification, opens no file chooser, prints nothing
+  and shows no dialog or context menu, with WebRTC, name prefetching, the clipboard, storage and
+  the inspector off before it loads.
+- **It cannot stop Coxswain.** Coxswain asks the page's process for an answer every second; after
+  ten seconds without one it ends that process, and the pane says *The plugin's page stopped
+  answering and was closed.* with **Open it again**. The rest of the app answers all the while.
 - **Files read-only, by range.** It gets only the ranges of the files handed in that its view
   names, at most 64, with range requests; never a path.
-- **One way out.** A message to its own session, at most 1 MiB, which the plugin answers; and
-  the page closes with the preview.
+- **One way out.** A message to its own session, at most 1 MiB and 256 a second, which the
+  plugin answers; and the page closes with the preview.
 
 The terminal app shows no web view: a plugin with `kinds = ["web"]` alone is *Desktop app only*.
 On macOS the web view's network is not sealed yet, so there a plugin is offered blocks only, as
@@ -327,8 +335,9 @@ Coxswain's is compiled again.
 - **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
-- **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
-  not in a process of its own; a fault in the engine itself is not covered by them.
+- **A web view runs in the desktop app's web engine**, in a process of its own held by its
+  policy and settings; a fault in the engine itself is not covered by them, and the memory its
+  page takes is not limited.
 - **No signed packages** and no catalogue: the publisher is what the plugin says.
 
 ## Questions
@@ -359,7 +368,9 @@ them its plugins would not load.
 
 Its fuel runs out, or its time passes, and its preview stops with *This preview stopped:*
 and why, and **Open again**. Coxswain goes on. A plugin that keeps itself busy on ticks empties
-its session's fuel store the same way.
+its session's fuel store the same way. A plugin's web page that loops runs in a web process of
+its own: after ten seconds without an answer Coxswain ends it, and the pane says *The plugin's
+page stopped answering and was closed.* with **Open it again** (**Shift+F3**, then **Enter**).
 
 #### Can a plugin change my file?
 

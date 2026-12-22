@@ -277,6 +277,8 @@
  "action.toggle_preview": "תצוגה מקדימה",
  "action.focus_preview": "מקשים לתצוגה המקדימה",
  "preview.web_keys": "{key}: המקשים לדף הזה ובחזרה · Esc: חזרה ללוחות",
+ "preview.web_stopped": "דף התוסף הפסיק להגיב ונסגר.",
+ "preview.web_again": "לפתוח שוב",
  "action.toggle_sidebar": "סרגל צד",
  "action.toggle_view": "פרטים/עמודות/תמונות ממוזערות",
  "action.transcribe": "תמלול דיבור",

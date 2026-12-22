@@ -170,12 +170,17 @@ In the desktop app the preview stays in the preview pane:
   back · Esc: back to the panels*. **Esc** gives them back. In Netron, draw.io and a document it
   first goes to the page: when it closes something there (Netron's find bar, a draw.io dialog),
   the keys stay, and the next **Esc** gives them back. In a plugin's page **Esc** always gives
-  them back: on FreeBSD, the other BSDs and Linux the app takes it before the page sees it, so
-  no page can keep it. A plugin's page
+  them back: the app takes it before the page sees it, so no page can keep it. A plugin's page
   takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
   that, and after **Esc** it waits for the next one, so its own script cannot take the keys back. In a plugin's
   page only **Esc** and **Shift+F3** are the app's, and the other function keys, the menu key and
   **Ctrl+Tab** do nothing there; in Netron, draw.io and a document they are the app's too.
+- A plugin's page runs in a web view of its own, laid over the preview pane (on FreeBSD, the
+  other BSDs and Linux, the only systems that show plugins' pages), so a page that stops
+  answering stops only itself: after ten seconds without an answer the app ends it, and the
+  pane says *The plugin's page stopped answering and was closed.* with **Open it again**. Click
+  it, or press **Shift+F3** and then **Enter** (the focus is on it already when the page had
+  the keys). While a menu or a dialog of the app lies over the page, the page is hidden.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for

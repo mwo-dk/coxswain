@@ -277,6 +277,8 @@
  "action.toggle_preview": "Aperçu",
  "action.focus_preview": "Touches à l’aperçu",
  "preview.web_keys": "{key} : les touches à cette page et retour · Esc : retour aux panneaux",
+ "preview.web_stopped": "La page du module a cessé de répondre et a été fermée.",
+ "preview.web_again": "La rouvrir",
  "action.toggle_sidebar": "Barre latérale",
  "action.toggle_view": "Détails/colonnes/vignettes",
  "action.transcribe": "Transcrire la parole",

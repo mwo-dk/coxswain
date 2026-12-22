@@ -4,11 +4,33 @@
 // (`{ sealedKey }`), which takes only those (`fromFrame`, gui/src/frame-keys.js). They are Esc
 // (gives the keys back), the function keys and the menu key with any modifier, and Ctrl+Tab.
 // Scrolling keys, Tab and typing stay in the frame. A built-in viewer's page has them all; a
-// plugin's page only those that give the keys back (SealedFrame.svelte).
+// plugin's page only those that give the keys back (PluginPage.svelte).
 // Esc goes to the page first, so a viewer's find bar or dialog still closes on it: it is posted
 // once the page is done with it, saying whether the page did something with it (`handled`: it
 // called preventDefault or changed itself). Only a built-in viewer keeps the keys then, and a
 // second Esc in a row gives them back all the same.
+// A plugin's page has a web view of its own on WebKitGTK (gui/src-tauri/src/plugin_page.rs), with
+// no frame above it: its parent is itself. There every message it posts (its own, and the keys
+// here) goes on to that view's one handler, which hands it to the app; only those the page
+// really posted, none a script made up.
+(() => {
+  const handler = typeof self !== "undefined" && self === top ? self.webkit?.messageHandlers?.coxswain : null;
+  if (!handler) return;
+  const send = handler.postMessage.bind(handler);
+  const json = JSON.stringify;
+  addEventListener(
+    "message",
+    (e) => {
+      if (!e.isTrusted || e.source !== self) return;
+      try {
+        send(json(e.data));
+      } catch {
+        // Not a message as JSON can say it: nothing is sent.
+      }
+    },
+    true,
+  );
+})();
 (() => {
   const KEYS = /^(Escape|ContextMenu|F([1-9]|1[0-2]))$/;
   const FLAGS = ["ctrlKey", "shiftKey", "altKey", "metaKey"];

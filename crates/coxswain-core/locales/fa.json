@@ -276,6 +276,8 @@
  "action.toggle_preview": "پیش‌نمایش",
  "action.focus_preview": "کلیدها به پیش‌نمایش",
  "preview.web_keys": "{key}: کلیدها به این صفحه و برگشت · Esc: برگشت به پنل‌ها",
+ "preview.web_stopped": "صفحهٔ افزونه دیگر پاسخ نداد و بسته شد.",
+ "preview.web_again": "دوباره باز کن",
  "action.toggle_sidebar": "نوار کناری",
  "action.toggle_view": "جزئیات/ستون‌ها/تصویرک‌ها",
  "action.transcribe": "رونویسی گفتار",

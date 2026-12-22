@@ -17,47 +17,13 @@ export function fromFrame(k) {
   return { key: k.key, code, repeat: k.repeat === true, ...flags, bubbles: true, cancelable: true };
 }
 
-/** The focus left a sealed view's frame (`focusout` on its box, `e`): a plugin's page (not
- *  `trusted`) turns inert, however the focus left (Esc, a click elsewhere, Tab), so its own
- *  script cannot take the keys back; only a click on it or the key that gives it the keys
- *  wakes it (SealedFrame.svelte). */
-export function frameLeft(frame, e, trusted) {
-  if (!trusted && frame && e.target === frame) frame.inert = true;
-}
-
-/** A plugin's page (not `trusted`) turns inert unless it holds the focus now (`active`): checked
- *  on every focus change around it, as a second guard beside `frameLeft`. */
-export function frameGuard(frame, active, trusted) {
-  if (!trusted && frame && active !== frame) frame.inert = true;
-}
-
-/** The keys back to the panels from a sealed view (`box` holds its `frame`). A plugin's page
- *  turns inert first, whether or not a focus event follows. Blurring the frame itself leaves it
- *  the keys in WebKit: the focus comes out to the box first, then goes. */
-export function leaveFrame(frame, box, trusted) {
-  if (!trusted && frame) frame.inert = true;
+/** The keys back to the panels from a built-in viewer's frame inside `box`. Blurring the frame
+ *  itself leaves it the keys in WebKit: the focus comes out to the box first, then goes. */
+export function leaveFrame(box) {
   box?.focus();
   box?.blur();
 }
 
-/** A plugin's page took the focus by its own script: it holds the focus (`active`) while still
- *  inert, as only a click on it or the key that gives it the keys wakes it. WebKit lets a frame
- *  focus itself even then; the page's script and this check run on one thread, so the focus is
- *  taken back before any key reaches the page. */
-export function frameStole(frame, active, trusted) {
-  return !trusted && !!frame && active === frame && frame.inert === true;
-}
-
-/** The focus back from a plugin's page that took it by itself (`frameStole`): to where it was
- *  (`outside`), else, or when that cannot take it, out to the panels (`leaveFrame`). `doc`: the
- *  app's document. Run on every focus change around the frame. */
-export function reclaim(frame, box, outside, trusted, doc) {
-  if (!frameStole(frame, doc.activeElement, trusted)) return;
-  if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
-  if (doc.activeElement === frame) leaveFrame(frame, box, trusted);
-}
-
-/** Whether an Esc pressed in a frame leaves the keys there: only a built-in viewer's page that
- *  used it (keys.js `handled`: it closed its find bar or a dialog). A plugin's Esc always gives
- *  them back, whatever its page says. */
-export const escKept = (init, handled, trusted) => init?.key === "Escape" && handled === true && trusted === true;
+/** Whether an Esc pressed in a built-in viewer's frame leaves the keys there: only when its page
+ *  used it (keys.js `handled`: it closed its find bar or a dialog). */
+export const escKept = (init, handled) => init?.key === "Escape" && handled === true;

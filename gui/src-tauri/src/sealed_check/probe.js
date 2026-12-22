@@ -88,6 +88,9 @@ window.addEventListener("message", async (e) => {
     }
   }
   await check("parent", () => {
+    // A plugin's page in a web view of its own (plugin_page.rs) has no page above it: the app's
+    // page is in another web view, another process.
+    if (app === window && window.top === window) return true;
     try {
       return app.document === undefined;
     } catch {
