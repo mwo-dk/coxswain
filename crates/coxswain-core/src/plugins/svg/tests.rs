@@ -32,7 +32,7 @@ fn child_entry() {
     }
 }
 
-/// What `draw` starts as its child in a test, on this thread: `draw`, or `slow`.
+// What `draw` starts as its child in a test, on this thread: `draw`, or `slow`.
 thread_local! {
     pub(crate) static CHILD: std::cell::Cell<&'static str> = const { std::cell::Cell::new("draw") };
 }

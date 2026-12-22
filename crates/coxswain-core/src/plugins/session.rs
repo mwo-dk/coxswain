@@ -298,6 +298,7 @@ impl Live {
     }
 
     /// One call's fuel, and what the session's store holds now.
+    #[cfg(test)]
     pub(super) fn fuel(&self) -> (u64, u64) {
         self.instance.fuel()
     }
