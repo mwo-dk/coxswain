@@ -98,12 +98,7 @@ impl Prepared {
                 }
             }
             // Capability mode allows fork: no process of its own (its user has some already,
-            // and root is refused in `ready`), so none can outlive the one Coxswain stops; and
-            // should one be made, the program is its reaper, so Coxswain stops it too
-            // (`kill_under`).
-            if libc::procctl(libc::P_PID, 0, libc::PROC_REAP_ACQUIRE, std::ptr::null_mut()) != 0 {
-                return io::Error::last_os_error();
-            }
+            // and root is refused in `ready`), so none can outlive the one Coxswain stops.
             let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
             if libc::setrlimit(libc::RLIMIT_NPROC, &none) != 0 {
                 return io::Error::last_os_error();
@@ -121,46 +116,5 @@ impl Prepared {
             libc::fexecve(self.rtld.as_raw_fd(), argv.as_ptr(), envp.as_ptr());
         }
         io::Error::last_os_error()
-    }
-}
-
-/// `procctl`'s `PROC_REAP_KILL` argument (`sys/procctl.h`).
-#[repr(C)]
-struct ReaperKill {
-    sig: libc::c_int,
-    flags: libc::c_uint,
-    subtree: libc::pid_t,
-    killed: libc::c_uint,
-    first_failed: libc::pid_t,
-    pad: [libc::c_uint; 15],
-}
-
-/// `procctl`'s `PROC_REAP_STATUS` answer.
-#[repr(C)]
-struct ReaperStatus {
-    flags: libc::c_uint,
-    children: libc::c_uint,
-    descendants: libc::c_uint,
-    reaper: libc::pid_t,
-    pid: libc::pid_t,
-    pad: [libc::c_uint; 15],
-}
-
-/// Every process under `pid`, a running sandboxed program that is their reaper, killed: only
-/// when `pid` is a reaper itself. Asked of any other process, the kernel would take the reaper
-/// above it (init, for a trusted program), and kill every process of the user.
-pub(crate) fn kill_under(pid: u32) {
-    const OWNED: libc::c_uint = 1;
-    let mut st = ReaperStatus { flags: 0, children: 0, descendants: 0, reaper: 0, pid: 0, pad: [0; 15] };
-    // SAFETY: arguments of the kernel's layout, ours for each call.
-    unsafe {
-        if libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_STATUS, (&raw mut st).cast()) != 0 {
-            return;
-        }
-        if st.flags & OWNED == 0 || st.reaper != pid as libc::pid_t {
-            return;
-        }
-        let mut k = ReaperKill { sig: libc::SIGKILL, flags: 0, subtree: 0, killed: 0, first_failed: 0, pad: [0; 15] };
-        libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_KILL, (&raw mut k).cast());
     }
 }

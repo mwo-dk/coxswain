@@ -116,7 +116,10 @@ impl Drop for Sid {
 
 fn container(dir: &Path) -> io::Result<Sid> {
     use sha2::Digest as _;
-    let hash = sha2::Sha256::digest(dir.as_os_str().as_encoded_bytes());
+    // One folder, one container, however its path is written: canonical, in one case, as
+    // Windows paths are compared.
+    let canonical = std::fs::canonicalize(dir)?;
+    let hash = sha2::Sha256::digest(canonical.to_string_lossy().to_lowercase().as_bytes());
     let name: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
     let name = wide(OsStr::new(&format!("coxswain.plugin.{name}")));
     let mut sid: PSID = std::ptr::null_mut();
@@ -145,6 +148,10 @@ fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
         if e != 0 {
             return Err(io::Error::from_raw_os_error(e as i32));
         }
+        if granted(dacl, sid) {
+            LocalFree(sd);
+            return Ok(());
+        }
         let ea = EXPLICIT_ACCESS_W {
             grfAccessPermissions: FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
             grfAccessMode: GRANT_ACCESS,
@@ -163,6 +170,36 @@ fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether `dacl` already lets `sid` read and run, inherited by all in the folder: the entry
+/// `grant` writes, from an earlier start.
+///
+/// # Safety
+/// `dacl` is null or an ACL the system gave.
+unsafe fn granted(dacl: *mut windows_sys::Win32::Security::ACL, sid: &Sid) -> bool {
+    use windows_sys::Win32::Security::{ACCESS_ALLOWED_ACE, CONTAINER_INHERIT_ACE, EqualSid, GetAce, OBJECT_INHERIT_ACE};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
+    if dacl.is_null() {
+        return false;
+    }
+    let want = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+    // SAFETY: indexes below the ACL's own count; each ACE read by its header's type first.
+    unsafe {
+        for i in 0..u32::from((*dacl).AceCount) {
+            let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+            if GetAce(dacl, i, &mut ace) == 0 {
+                continue;
+            }
+            let a = &*(ace as *const ACCESS_ALLOWED_ACE);
+            // ACCESS_ALLOWED_ACE_TYPE is 0.
+            let inherit = (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8;
+            if a.Header.AceType == 0 && a.Header.AceFlags & inherit == inherit && a.Mask & want == want && EqualSid((&raw const a.SidStart).cast_mut().cast(), sid.0) != 0 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The job for one program: `memory` at most, killed when its handle closes, and when

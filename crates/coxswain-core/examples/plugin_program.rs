@@ -267,6 +267,15 @@ fn changes(dir: &std::path::Path) -> String {
         let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
         out += &format!(";fsflags:{}", said(got.and_then(os)));
     }
+    // The same file again through the data volume's firmlink, which a profile allowing
+    // `/System` would let through.
+    #[cfg(target_os = "macos")]
+    {
+        let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let mut again = std::path::PathBuf::from("/System/Volumes/Data");
+        again.push(real.strip_prefix("/").unwrap_or(&real));
+        out += &format!(";firmlink:{}", said(std::fs::read(again.join("secret")).map(|_| ())));
+    }
     out
 }
 

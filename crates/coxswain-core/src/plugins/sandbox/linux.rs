@@ -362,7 +362,8 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
     rule(&mut f, libc::SYS_ioctl, &one_of(1, &[0x541b, 0x5421, 0x5451, 0x5450, 0x5401, 0x5413]));
     rule(&mut f, libc::SYS_prctl, &one_of(0, &PRCTL));
     let own = [op(LD_W_ABS, arg(0)), jump(JEQ, PID, 0, 1), op(RET, ALLOW), op(RET, eperm)];
-    for nr in [libc::SYS_kill, libc::SYS_tgkill, libc::SYS_rt_sigqueueinfo, libc::SYS_rt_tgsigqueueinfo] {
+    // `tkill` names a thread: allowed for its main one, whose ID is its own (musl's `raise`).
+    for nr in [libc::SYS_kill, libc::SYS_tkill, libc::SYS_tgkill, libc::SYS_rt_sigqueueinfo, libc::SYS_rt_tgsigqueueinfo] {
         rule(&mut f, nr, &own);
     }
     // Scheduling and limits: for itself (0, or its own ID) only.
@@ -620,7 +621,7 @@ mod tests {
     #[test]
     fn the_filter_allows_what_a_program_needs_and_refuses_the_rest() {
         let Some((mut f, pid_at)) = filter(7) else { return };
-        assert_eq!(pid_at.len(), 9);
+        assert_eq!(pid_at.len(), 10);
         for &i in &pid_at {
             f[i].k = 4242;
         }
@@ -653,7 +654,6 @@ mod tests {
             libc::SYS_io_uring_setup,
             libc::SYS_unshare,
             libc::SYS_setpriority,
-            libc::SYS_tkill,
             // fchmodat2, setxattrat, getxattrat, listxattrat, removexattrat, file_getattr,
             // file_setattr, and a call Linux has not made yet.
             452,
@@ -700,6 +700,8 @@ mod tests {
         assert_eq!(call(libc::SYS_kill, [4242, 9, 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_kill, [1, 9, 0, 0, 0, 0]), eperm);
         assert_eq!(call(libc::SYS_tgkill, [4242, 4243, 23, 0, 0, 0]), ALLOW);
+        assert_eq!(call(libc::SYS_tkill, [4242, 6, 0, 0, 0, 0]), ALLOW, "its main thread");
+        assert_eq!(call(libc::SYS_tkill, [1, 9, 0, 0, 0, 0]), eperm);
         assert_eq!(call(libc::SYS_prlimit64, [0, 7, 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_prlimit64, [1, 7, 0, 0, 0, 0]), eperm);
         assert_eq!(call(libc::SYS_sched_setaffinity, [4242, 0, 0, 0, 0, 0]), ALLOW);

@@ -39,9 +39,9 @@ same for both apps and for `coxswain --plugin test`.
 | FreeBSD | Capsicum's capability mode. Coxswain starts the runtime linker (`/libexec/ld-elf.so.1 -f`) on the program's open file, with its folders as handles (`LD_LIBRARY_PATH_FDS`), each held to looking up and reading (`cap_rights_limit`), so nothing can be created, written, renamed or removed through them | Its own folder, `/lib`, `/usr/lib` and `/usr/local/lib`, for its libraries only; no path at all |
 | OpenBSD, NetBSD | No programs yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)) | |
 | illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
-| Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times), but not its contents |
+| Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times) and where a link points (`readlink`, a handle opened with `O_PATH`), but not its contents |
 | macOS | The system's sandbox, with a profile that denies everything else, applied by `/usr/bin/sandbox-exec` | Its own folder, `/usr/lib`, `/usr/share`, `/System`, `/Library/Apple`; the details of any file, but not its contents |
-| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process | Its own folder (Coxswain gives the AppContainer read access to it, an entry in the folder's permissions that stays until the folder is removed), and what Windows lets every AppContainer read, such as `C:\Windows` |
+| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process | Its own folder (Coxswain gives the AppContainer read access to it, an entry in the folder's permissions, written once, that stays until the folder is removed; `coxswain --plugin test <folder>` leaves it on that folder too), and what Windows lets every AppContainer read, such as `C:\Windows` |
 
 On each of them the program:
 
@@ -52,8 +52,7 @@ On each of them the program:
   its own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
   bind one.
 - **cannot start another program.** It may make threads, but no process (FreeBSD, Linux, macOS,
-  Windows; on FreeBSD its limit of processes is 0, and it is the reaper of any it might make, so
-  Coxswain stops them with it), and no program can be run from it (FreeBSD, Linux, macOS).
+  Windows; on FreeBSD its limit of processes is 0), and no program can be run from it (FreeBSD, Linux, macOS).
   On FreeBSD, where root may start processes past any limit, a Coxswain running as root does
   not sandbox programs: they run only once trusted. On Linux Landlock lets it run only its own
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,

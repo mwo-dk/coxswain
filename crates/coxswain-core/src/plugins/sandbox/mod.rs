@@ -24,7 +24,7 @@ mod macos;
 pub(super) mod windows;
 
 #[cfg(target_os = "freebsd")]
-pub(super) use freebsd::{Prepared, kill_under};
+pub(super) use freebsd::Prepared;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Prepared;
 #[cfg(target_os = "macos")]
