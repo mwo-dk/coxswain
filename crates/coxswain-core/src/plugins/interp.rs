@@ -250,11 +250,16 @@ struct Reader<'a> {
     sigs: std::cell::RefCell<HashMap<ComponentFuncTypeId, Arc<Sig>>>,
     /// The types made for the signature being made (`MAX_TYPE_NODES`).
     nodes: std::cell::Cell<usize>,
+    /// How deep in a type `ty` is now (`MAX_TYPE_DEPTH`).
+    depth: std::cell::Cell<usize>,
 }
 
 /// The most types one function's signature may hold, nested ones counted: the contract's and
 /// WASI's hold a few hundred, and a few bytes of nested tuples can name millions.
 const MAX_TYPE_NODES: usize = 20_000;
+/// The most types one type may hold within each other, wasmtime's limit: what lifts, lowers,
+/// lays out and checks a value walks it as deep, on the host's stack.
+const MAX_TYPE_DEPTH: usize = 100;
 
 impl<'a> Reader<'a> {
     fn new(engine: &'a Engine, t: TypesRef<'a>) -> Reader<'a> {
@@ -268,6 +273,7 @@ impl<'a> Reader<'a> {
             res: HashMap::new(),
             sigs: Default::default(),
             nodes: Default::default(),
+            depth: Default::default(),
         }
     }
 
@@ -293,6 +299,16 @@ impl<'a> Reader<'a> {
         if self.nodes.get() > MAX_TYPE_NODES {
             return Err(format!("a function whose types hold more than {MAX_TYPE_NODES} types"));
         }
+        if self.depth.get() >= MAX_TYPE_DEPTH {
+            return Err(format!("a type more than {MAX_TYPE_DEPTH} types deep"));
+        }
+        self.depth.set(self.depth.get() + 1);
+        let got = self.ty_within(v);
+        self.depth.set(self.depth.get() - 1);
+        got
+    }
+
+    fn ty_within(&self, v: &ComponentValType) -> Result<Ty, String> {
         let prim = |p: &P| -> Result<Ty, String> {
             Ok(match p {
                 P::Bool => Ty::Bool,
@@ -1606,5 +1622,70 @@ mod tests {
             std::thread::Builder::new().stack_size(CALL_THREAD_STACK).spawn_scoped(t, || call(&mut s, &f, &[W::I32(5_000)], &mut out).unwrap()).unwrap().join().unwrap()
         });
         assert!(matches!(out[0], W::I32(0)));
+    }
+
+    /// A component of 10,000 lists within each other: refused when it loads, before anything
+    /// walks the type on the host's stack.
+    #[test]
+    fn a_type_ten_thousand_deep_is_refused() {
+        fn leb(mut n: usize, out: &mut Vec<u8>) {
+            loop {
+                let b = (n & 0x7f) as u8;
+                n >>= 7;
+                if n == 0 {
+                    return out.push(b);
+                }
+                out.push(b | 0x80);
+            }
+        }
+        // A value type's index is signed (s33).
+        fn sleb(mut n: usize, out: &mut Vec<u8>) {
+            loop {
+                let b = (n & 0x7f) as u8;
+                n >>= 7;
+                if n == 0 && b & 0x40 == 0 {
+                    return out.push(b);
+                }
+                out.push(b | 0x80);
+            }
+        }
+        fn name(n: &str, out: &mut Vec<u8>) {
+            leb(n.len(), out);
+            out.extend_from_slice(n.as_bytes());
+        }
+        const N: usize = 10_000;
+        // An instance type: list<u8>, then each a list of the one before, a function taking the
+        // last, exported as `size`.
+        let mut decls = Vec::new();
+        leb(N + 2, &mut decls);
+        decls.extend_from_slice(&[0x01, 0x70, 0x7b]);
+        for i in 1..N {
+            decls.extend_from_slice(&[0x01, 0x70]);
+            sleb(i - 1, &mut decls);
+        }
+        decls.extend_from_slice(&[0x01, 0x40, 0x01]);
+        name("x", &mut decls);
+        sleb(N - 1, &mut decls);
+        decls.extend_from_slice(&[0x01, 0x00]);
+        decls.extend_from_slice(&[0x04, 0x00]);
+        name("size", &mut decls);
+        decls.push(0x01);
+        leb(N, &mut decls);
+        let mut types = vec![0x01, 0x42];
+        types.extend_from_slice(&decls);
+        let mut imports = vec![0x01, 0x00];
+        name(HOST, &mut imports);
+        imports.extend_from_slice(&[0x05, 0x00]);
+        let mut wasm = vec![0, 0x61, 0x73, 0x6d, 0x0d, 0, 0x01, 0];
+        for (id, body) in [(7u8, types), (10, imports)] {
+            wasm.push(id);
+            leb(body.len(), &mut wasm);
+            wasm.extend_from_slice(&body);
+        }
+        let got = std::thread::scope(|t| {
+            std::thread::Builder::new().stack_size(1 << 20).spawn_scoped(t, || Plugin::load(&wasm, &screen::IN_PROCESS).err()).unwrap().join().unwrap()
+        });
+        let e = got.expect("refused");
+        assert!(format!("{e:?}").contains("deep"), "{e:?}");
     }
 }

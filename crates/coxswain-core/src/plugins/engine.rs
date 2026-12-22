@@ -16,6 +16,16 @@ pub(super) const MAX_MEMORIES: usize = 1;
 /// the engine's own frames, so a deep plugin traps instead of overflowing the thread.
 pub(super) const WASM_STACK: usize = 512 * 1024;
 
+// The sealed WASI's, in both engines.
+/// What stdout and stderr keep, together.
+pub(super) const OUTPUT_KEPT: usize = 64 * 1024;
+/// Random bytes one call may ask for.
+pub(super) const MAX_RANDOM: u64 = 1024 * 1024;
+/// Handles the host has given that the plugin has not dropped.
+pub(super) const MAX_HANDLES: usize = 10_000;
+/// What a call costs, as `host.read` does: about a thousand plain instructions.
+pub(super) const CALL_FUEL: u64 = 1000;
+
 /// The stack of the thread each call runs on: room for the engine's own frames and the host's
 /// work between them, whatever the caller's thread has.
 pub(super) const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;

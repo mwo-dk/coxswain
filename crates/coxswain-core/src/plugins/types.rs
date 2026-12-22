@@ -330,12 +330,13 @@ macro_rules! contract {
     };
 }
 
+// Copy where bindgen makes them so, as the host's code counts on it.
 #[cfg(not(wasmtime))]
-pub type File = u32;
+impl Copy for Range {}
+#[cfg(not(wasmtime))]
+impl Copy for Want {}
 #[cfg(not(wasmtime))]
 pub type Line = Vec<Span>;
-#[cfg(not(wasmtime))]
-pub type Error = String;
 
 contract! {
     enum App { Terminal, Desktop }

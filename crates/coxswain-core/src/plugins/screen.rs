@@ -11,6 +11,7 @@ pub(super) struct Caps {
     pub wasm_bytes: usize,
     pub function_bytes: u64,
     /// Cranelift on every core.
+    #[cfg_attr(not(wasmtime), allow(dead_code))]
     pub parallel: bool,
     /// Blocks and branches in all the file's functions together, when nothing else bounds the
     /// compile's time (in this process: no deadline, no memory limit).

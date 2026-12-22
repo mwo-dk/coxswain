@@ -1012,10 +1012,10 @@ fn stdout_and_stderr_are_kept_up_to_a_bound() {
         return;
     };
     assert_eq!(text_of(p), "printed");
-    assert_eq!(usage.output.len(), wasi::OUTPUT_KEPT);
+    assert_eq!(usage.output.len(), super::engine::OUTPUT_KEPT);
     assert!(usage.output.starts_with(b"xxx"));
     // 4 MiB to each, all but what was kept dropped.
-    assert_eq!(usage.output_dropped, (8 << 20) - wasi::OUTPUT_KEPT as u64);
+    assert_eq!(usage.output_dropped, (8 << 20) - super::engine::OUTPUT_KEPT as u64);
 }
 
 #[test]

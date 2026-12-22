@@ -3,7 +3,7 @@
 //! read from the same `wit-wasi` files, unstable ones left out as wasmtime leaves them out.
 
 use super::cabi::{Ty, Val};
-use super::wasi::{CALL_FUEL, MAX_HANDLES, MAX_RANDOM, OUTPUT_KEPT};
+use super::engine::{CALL_FUEL, MAX_HANDLES, MAX_RANDOM, OUTPUT_KEPT};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
