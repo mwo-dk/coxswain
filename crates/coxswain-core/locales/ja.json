@@ -3565,6 +3565,7 @@
  "setup.context_use": "{n} を使う",
  "setup.code_poor_cpu": "{model} はここではプロセッサーで動きます。コードの質問は最初の語を長く待つことになります。「質問と同じ」のほうが速いです。",
  "setup.code_tip": "{model} はここでよく動き、コード向けに作られています。コードについての質問に答えられます。",
+ "setup.tip_mlx": "この Mac には {gb} GB のメモリがあります。LM Studio (lmstudio.ai) のような MLX 対応サーバーなら、内蔵モデルより大きなモデルを実行できます。",
  "setting.ask_model": "チャットモデル",
  "setting.ask_model.hint": "ファイルから質問に答え、出典を示すモデル。チャットできるモデルだけを表示します。 builtin:qwen3-1.7b、builtin:qwen3-4b と builtin:qwen3-14b はこのマシンで動きます。",
  "setting.ask_think": "先にモデルに考えさせる",

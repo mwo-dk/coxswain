@@ -224,15 +224,18 @@ ports are found too, under the name of the server that port belongs to:
 | LM Studio with its MLX engine (Mac) | 1234 | LM Studio | Yes, with an embedding model |
 | [oMLX](https://github.com/jundot/omlx) (Mac) | 8000 | OpenAI API | Yes, `/v1/embeddings` |
 | [`mlx_lm.server`](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md) (Mac) | 8080 | LocalAI | No |
-| [Strata](https://github.com/Niko1221/Strata/blob/main/docs/AI_REFERENCE.md) | 8080 | llama.cpp | No |
-| [Basalt](https://github.com/jesdga95/basalt/blob/main/docs/api.md) (NVIDIA Blackwell) | 8080 | llama.cpp | No |
+| [Strata](https://github.com/Niko1221/Strata/blob/main/docs/AI_REFERENCE.md) | 8080 | Strata | No |
+| [Basalt](https://github.com/jesdga95/basalt/blob/main/docs/api.md) (NVIDIA Blackwell) | 8080 | Basalt | No |
 
 MLX is Apple's framework and not a server, so a Mac needs one of these servers to use it. Strata
-and Basalt list their models at `/v1/models` and answer llama.cpp's `/props`, hence the name. A
+and Basalt list their models at `/v1/models` and answer llama.cpp's `/props`; they are shown by
+name when that answer or the model list says who they are, else as llama.cpp (this is not yet tried against
+a running Strata or Basalt). A
 server that makes no vectors cannot serve Ask here yet: Ask takes its model from the server that
 makes the vectors, or from Ollama beside the built-in model. A server on another port is given by
-its address under *A server with the OpenAI API*. No tip advises one of these servers: nobody has
-measured them against the built-in models here.
+its address under *A server with the OpenAI API*. No tip advises Strata, Basalt or an MLX server by speed: nobody has
+measured them against the built-in models here. A Mac with 32 GB or more and no server is told
+only that a server with MLX runs larger models ([On a Mac](ask-builtin.md#on-a-mac-a-tip-when-a-server-has-more)).
 
 #### The server was off for a while. Do I have to do anything?
 

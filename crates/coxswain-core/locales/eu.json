@@ -3634,6 +3634,7 @@
  "setup.context_use": "Erabili {n}",
  "setup.code_poor_cpu": "{model} prozesadorean dabil hemen: kodeari buruzko galdera batek luze itxarongo luke lehen hitza. Galdetu bezala azkarragoa da.",
  "setup.code_tip": "{model} ondo dabil hemen eta koderako egina dago: kodeari buruzko galderei erantzun diezaieke.",
+ "setup.tip_mlx": "Mac honek {gb} GB memoria ditu. MLX duen zerbitzari batek, adibidez LM Studio (lmstudio.ai), integratutakoak baino eredu handiagoak exekutatzen ditu.",
  "setting.ask_model": "Txat-eredua",
  "setting.ask_model.hint": "Zure fitxategietatik galderei erantzuten dien eta iturriak aipatzen dituen eredua. Txateatu dezaketen ereduak soilik eskaintzen dira. builtin:qwen3-1.7b, builtin:qwen3-4b eta builtin:qwen3-14b makina honetan dabiltza.",
  "setting.ask_think": "Utzi ereduari lehenik pentsatzen",

@@ -3634,6 +3634,7 @@
  "setup.context_use": "Use {n}",
  "setup.code_poor_cpu": "{model} runs on the processor here: a code question would wait long for its first word. Same as Ask is quicker.",
  "setup.code_tip": "{model} runs well here and is made for code: it can answer the questions about code.",
+ "setup.tip_mlx": "This Mac has {gb} GB of memory. A server with MLX, such as LM Studio (lmstudio.ai), runs larger models than the built-in ones.",
  "setting.ask_model": "Chat model",
  "setting.ask_model.hint": "The model that answers questions from your files and names its sources. Only models that can chat are offered. builtin:qwen3-1.7b, builtin:qwen3-4b and builtin:qwen3-14b run on this machine.",
  "setting.ask_think": "Let the model think first",

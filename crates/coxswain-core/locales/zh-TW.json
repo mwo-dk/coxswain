@@ -3565,6 +3565,7 @@
  "setup.context_use": "使用 {n}",
  "setup.code_poor_cpu": "{model} 在這裡會用處理器執行：程式碼問題要等很久才出現第一個字。「與提問相同」較快。",
  "setup.code_tip": "{model} 在這裡執行良好，且專為程式碼設計：可回答程式碼相關的問題。",
+ "setup.tip_mlx": "這台 Mac 有 {gb} GB 記憶體。具備 MLX 的伺服器，例如 LM Studio (lmstudio.ai)，能執行比內建模型更大的模型。",
  "setting.ask_model": "聊天模型",
  "setting.ask_model.hint": "根據你的檔案回答問題並註明來源的模型。只列出能聊天的模型。builtin:qwen3-1.7b、builtin:qwen3-4b 和 builtin:qwen3-14b 在本機執行。",
  "setting.ask_think": "讓模型先思考",
