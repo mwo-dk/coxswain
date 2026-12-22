@@ -87,6 +87,18 @@ pub fn put(path: &Path) -> io::Result<()> {
     }
 }
 
+/// The name a restore went to instead of the one asked for: only on positive evidence, the
+/// item's ID (`ours`, before the move) found under another name in its folder. Where IDs change
+/// on a move (FAT, exFAT, some shares), or are not known, nothing is found and the restore
+/// stands as done.
+fn renamed_to<T: PartialEq>(ours: Option<T>, at: impl FnOnce() -> Option<T>, others: impl IntoIterator<Item = (String, Option<T>)>) -> Option<String> {
+    let ours = ours?;
+    if at().as_ref() == Some(&ours) {
+        return None;
+    }
+    others.into_iter().find(|(_, id)| id.as_ref() == Some(&ours)).map(|(n, _)| n)
+}
+
 /// `text` inside an AppleScript string: `\` and `"` escaped.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn applescript_quoted(text: &str) -> String {
@@ -244,21 +256,18 @@ mod windows {
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(id.as_ptr()), None).map_err(err)?;
             let to: IShellItem = SHCreateItemFromParsingName(PCWSTR(parent.as_ptr()), None).map_err(err)?;
             op.MoveItem(&item, &to, PCWSTR(name.as_ptr()), None).map_err(err)?;
-            let ours = file_id(Path::new(&e.id));
+            let key = |p: &Path| file_id(p).map(|i| (i.dev, i.ino));
+            let ours = key(Path::new(&e.id));
             perform(&op)?;
             let at = e.parent.join(OsString::from_wide(&name[..name.len() - 1]));
-            match ours {
-                Some(o) if !file_id(&at).is_some_and(|x| x.same_file(&o)) => {
-                    let moved = std::fs::read_dir(&e.parent)
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .find(|d| file_id(&d.path()).is_some_and(|x| x.same_file(&o)))
-                        .map(|d| d.file_name().to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "?".into());
-                    Err(io::Error::other(format!("{} \u{2192} {moved}", crate::t!("undo.taken"))))
-                }
-                _ => Ok(()),
+            let others = std::fs::read_dir(&e.parent)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|d| (d.file_name().to_string_lossy().into_owned(), key(&d.path())));
+            match renamed_to(ours, || key(&at), others) {
+                Some(moved) => Err(io::Error::other(format!("{} \u{2192} {moved}", crate::t!("undo.taken")))),
+                None => Ok(()),
             }
         }
     }
@@ -547,5 +556,19 @@ mod tests {
         }
         let d = std::env::temp_dir();
         assert_eq!(place(&d.join("not-there")).unwrap(), d.canonicalize().unwrap().join("not-there"));
+        assert_eq!(applescript_quoted(r#"a"b\c"#), r#"a\"b\\c"#);
+    }
+
+    #[test]
+    fn a_restore_is_told_as_renamed_only_on_evidence() {
+        let others = || vec![("a.txt".to_string(), Some(1)), ("a (2).txt".to_string(), Some(7))];
+        // At the asked place: done.
+        assert_eq!(renamed_to(Some(7), || Some(7), others()), None);
+        // Found under another name: renamed, and named.
+        assert_eq!(renamed_to(Some(7), || Some(1), others()).as_deref(), Some("a (2).txt"));
+        // IDs changed by the move (FAT, exFAT, some shares), or unknown: done.
+        assert_eq!(renamed_to(Some(9), || Some(1), others()), None);
+        assert_eq!(renamed_to(Some(7), || None, vec![]), None);
+        assert_eq!(renamed_to(None::<u8>, || Some(1), vec![("x".into(), Some(1))]), None);
     }
 }
