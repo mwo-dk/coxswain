@@ -438,10 +438,57 @@ fn navigation(line: &str) -> bool {
     (l.starts_with("[← ") || l.contains(" →](")) && l.split(" · ").all(|p| p.starts_with('[') && p.ends_with(')') && p.matches("](").count() == 1)
 }
 
+const PIECE: usize = 1500;
+
+/// A line too long for one answer (a changelog row is up to 67 KB) in parts that put the line
+/// together again as they are: a table row at its cells, the `|` marks and the line's end parts
+/// of their own (not sent), a cell at its sentences, a part up to `PIECE`. Never inside code,
+/// a link or its text.
+fn split_long(line: &str) -> Vec<String> {
+    let body = line.trim_end_matches('\n');
+    let table = body.trim_start().starts_with('|');
+    let (mut cuts, mut code, mut depth, mut url, mut prev) = (vec![], false, 0i32, false, ' ');
+    for (i, c) in body.char_indices() {
+        match c {
+            '`' => code = !code,
+            '[' if !code => depth += 1,
+            ']' if !code => depth = (depth - 1).max(0),
+            '(' if !code && prev == ']' => url = true,
+            ')' => url = false,
+            _ => {}
+        }
+        if !code {
+            if table && c == '|' && prev != '\\' {
+                cuts.extend([i, i + 1]);
+            } else if c == ' ' && prev == '.' && depth == 0 && !url {
+                cuts.push(i);
+            }
+        }
+        prev = c;
+    }
+    cuts.push(body.len());
+    let (mut out, mut cur, mut at) = (vec![], String::new(), 0);
+    for cut in cuts {
+        let atom = &body[at..cut];
+        at = cut;
+        if atom == "|" || (cur.len() + atom.len() > PIECE && !cur.is_empty()) {
+            out.extend((!cur.is_empty()).then(|| std::mem::take(&mut cur)));
+        }
+        if atom == "|" {
+            out.push(atom.to_string());
+        } else {
+            cur.push_str(atom);
+        }
+    }
+    out.extend((!cur.is_empty()).then_some(cur));
+    out.push(line[body.len()..].to_string());
+    out.retain(|p| !p.is_empty());
+    out
+}
+
 /// A section's text in pieces for the model: paragraphs together up to about `PIECE` bytes, and
 /// fenced code and `navigation` on their own, marked `false`: they are kept as they are, not sent.
 fn pieces(text: &str) -> Vec<(bool, String)> {
-    const PIECE: usize = 1500;
     let mut out: Vec<(bool, String)> = vec![];
     let (mut fenced, mut cur) = (false, String::new());
     let flush = |cur: &mut String, out: &mut Vec<(bool, String)>, send: bool| {
@@ -461,6 +508,14 @@ fn pieces(text: &str) -> Vec<(bool, String)> {
             flush(&mut cur, &mut out, true);
             out.push((false, line.to_string()));
             continue;
+        }
+        if !fenced && line.len() > PIECE {
+            flush(&mut cur, &mut out, true);
+            out.extend(split_long(line).into_iter().map(|p| (true, p)));
+            continue;
+        }
+        if !fenced && cur.len() + line.len() > 2 * PIECE {
+            flush(&mut cur, &mut out, true);
         }
         cur.push_str(line);
         if fenced {
@@ -579,9 +634,12 @@ fn by_section(
                 done.push_str(&piece);
                 continue;
             }
-            // The blank lines around a piece, which the model may drop.
-            done.push_str(&piece[..piece.len() - piece.trim_start_matches('\n').len()]);
-            let end = if piece.ends_with("\n\n") { "\n\n" } else { "\n" };
+            // The blank lines around a piece, which the model may drop. A part of a long line
+            // (no line end) keeps its spaces and nothing else is added: they join as they were.
+            let part = !piece.ends_with('\n');
+            let lead = if part { piece.len() - piece.trim_start().len() } else { piece.len() - piece.trim_start_matches('\n').len() };
+            done.push_str(&piece[..lead]);
+            let end = if part { &piece[piece.trim_end().len()..] } else if piece.ends_with("\n\n") { "\n\n" } else { "\n" };
             let (mut out, mut go) = (String::new(), true);
             ask(&piece, &mut |t| {
                 let t = crate::meaning::printable(t);
@@ -608,7 +666,7 @@ fn by_section(
             if out.trim().is_empty() || out.ends_with(" …") {
                 return Err(crate::t!("manual.translate_cut"));
             }
-            done.push_str(out.trim_start_matches('\n').trim_end());
+            done.push_str(if part { out.trim() } else { out.trim_start_matches('\n').trim_end() });
             done.push_str(end);
         }
         if !shown(i, &done) {
@@ -697,6 +755,28 @@ mod tests {
         assert_eq!(follow(from, "../../../../etc/passwd"), None);
         assert_eq!(follow(from, "javascript:alert(1)"), None);
         assert_eq!(follow(from, "file:///etc/passwd"), None);
+    }
+
+    /// A changelog row of 67 KB goes in parts that each fit, and joins into the same row: the
+    /// README and the changelog, as they are, through a stub model that never leaves the test.
+    #[test]
+    fn long_table_rows_go_in_parts_and_join_whole() {
+        for path in ["README.md", "docs/changelog.md"] {
+            let english = sections(path);
+            let english: Vec<&str> = english.iter().map(|s| s.text).collect();
+            let mut biggest = 0;
+            let done = by_section(&english, |p, word| {
+                biggest = biggest.max(p.len());
+                // Words change, marks and spacing stay.
+                words(&p.replace("the", "TH"), word)
+            }, |_, _| true).unwrap().unwrap();
+            assert!(biggest <= 2 * PIECE + 100, "{path}: a part of {biggest} bytes");
+            let (a, b) = (english.concat(), done.concat());
+            assert_eq!(a.replace("the", "TH"), b, "{path}");
+            for (x, y) in a.lines().zip(b.lines()) {
+                assert_eq!(x.matches('|').count(), y.matches('|').count());
+            }
+        }
     }
 
     /// A page goes to the model in pieces of whole paragraphs; fenced code stays as it is.
