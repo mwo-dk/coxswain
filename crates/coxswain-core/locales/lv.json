@@ -5867,5 +5867,6 @@
  "feature.sql.try2": "Nospiediet Q (poga SQL…), ierakstiet SELECT count(*) FROM data un nospiediet Enter.",
  "feature.sql.try3": "Atbilde parādās cilnē SQL: nospiediet S, lai kārtotu pēc kolonnas.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL nevar atvērt failu, kura nosaukumā ir *, ? vai [: DuckDB nolasītu nosaukumu kā šablonu. Pārdēvējiet failu vai vaicājiet kopiju."
 }

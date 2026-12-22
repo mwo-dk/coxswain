@@ -5867,5 +5867,6 @@
  "feature.sql.try2": "Premeu Q (el botó SQL…), escriviu SELECT count(*) FROM data i premeu Retorn.",
  "feature.sql.try3": "La resposta apareix a la pestanya SQL: premeu S per ordenar-la per una columna.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "L'SQL no pot obrir un fitxer el nom del qual té *, ? o [: DuckDB llegiria el nom com un patró. Canvieu el nom del fitxer o consulteu-ne una còpia."
 }

@@ -64,6 +64,7 @@ fn cache_key(archive: &[u8]) -> String {
         .chain_update(archive)
         .chain_update(AUTOREGISTER_SOURCE)
         .chain_update(COXSWAIN_PATCH)
+        .chain_update(include_str!("bundled_sources.rs"))
         .finalize();
     // Short keeps deep source paths within Windows' MAX_PATH.
     digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()

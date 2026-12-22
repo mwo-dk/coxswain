@@ -91,9 +91,8 @@ pub fn main(out_dir: &str) {
             Some("1"),
         );
     }
-    // Coxswain: nothing installed or loaded by itself (upstream: 1 and 1).
-    cfg.define("DUCKDB_EXTENSION_AUTOINSTALL_DEFAULT", "0");
-    cfg.define("DUCKDB_EXTENSION_AUTOLOAD_DEFAULT", "0");
+    cfg.define("DUCKDB_EXTENSION_AUTOINSTALL_DEFAULT", "1");
+    cfg.define("DUCKDB_EXTENSION_AUTOLOAD_DEFAULT", "1");
 
     println!("cargo:rerun-if-changed=duckdb.tar.gz");
 

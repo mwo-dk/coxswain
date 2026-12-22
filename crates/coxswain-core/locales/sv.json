@@ -5773,5 +5773,6 @@
  "feature.sql.try2": "Tryck på Q (knappen SQL…), skriv SELECT count(*) FROM data och tryck på Enter.",
  "feature.sql.try3": "Svaret visas på fliken SQL: tryck på S för att sortera efter en kolumn.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL kan inte öppna en fil vars namn innehåller *, ? eller [: DuckDB skulle läsa namnet som ett mönster. Byt namn på filen eller fråga en kopia."
 }

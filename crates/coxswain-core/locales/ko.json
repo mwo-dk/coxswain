@@ -5679,5 +5679,6 @@
  "feature.sql.try2": "Q(SQL… 버튼)를 누르고 SELECT count(*) FROM data를 입력한 다음 Enter를 누릅니다.",
  "feature.sql.try3": "답이 SQL 탭에 표시됩니다. S를 누르면 열로 정렬합니다.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "이름에 *, ?, [가 들어 있는 파일은 SQL로 열 수 없습니다. DuckDB가 이름을 패턴으로 읽기 때문입니다. 파일 이름을 바꾸거나 사본에 쿼리하세요."
 }

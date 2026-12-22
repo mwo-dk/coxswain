@@ -68,11 +68,12 @@ drag = { path = "vendor/drag" }
 # crates.io, which this does not reach, reads the same files (`preview::parquet_rows`).
 parquet = { path = "vendor/parquet" }
 # vendor/libduckdb-sys is libduckdb-sys 1.20001.0 (DuckDB 2.0.1) as published, its duckdb.tar.gz
-# the same bytes, with three changes made to the sources as they are unpacked
+# the same bytes, with two changes made to the sources as they are unpacked
 # (`src/bundled_sources.rs`, `build_bundled_cc.rs`): `platform.hpp` leaves out glibc's
-# <features.h> on OpenBSD and NetBSD too, which have none (offered upstream, #1563); the built-in
-# HTTP client and the installer and loader of extensions are left out of the library; and
-# extensions are neither installed nor loaded by default. Coxswain opens DuckDB with every outside
-# access off anyway (`sql::open`); this takes the code that could reach the network out of the
-# program. Drop the first change when upstream has it; keep the others.
+# <features.h> on OpenBSD and NetBSD too, which have none (offered upstream, #1563); and the
+# built-in HTTP client and the installer and loader of extensions are left out of the library.
+# Coxswain opens DuckDB with every outside access off anyway (`sql::open`); this takes the code
+# that could reach the network out of the program. A build from crates.io (`cargo install`) does
+# not get this patch: it relies on those settings alone. Drop the first change when upstream has
+# it; keep the second.
 libduckdb-sys = { path = "vendor/libduckdb-sys" }

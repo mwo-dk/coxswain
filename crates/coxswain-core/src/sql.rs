@@ -28,9 +28,10 @@ pub const FIRST: &str = "SELECT * FROM data LIMIT 100";
 /// DuckDB's memory: a query that needs more ends with an error (nothing spills to disk).
 pub const MEMORY: &str = "512MB";
 
-/// The most rows and cells an answer keeps; the rest are left out and said so.
+/// The most rows, cells and bytes of text an answer keeps; the rest are left out and said so.
 pub const MOST_ROWS: usize = 100_000;
 pub const MOST_CELLS: usize = 2_000_000;
+pub const MOST_BYTES: usize = 64 << 20;
 
 /// Characters shown of a value.
 const CELL: usize = 200;
@@ -102,8 +103,12 @@ impl Query {
         self.stop.stop();
     }
 
-    /// The answer, once the query has ended.
+    /// The answer, once the query has ended. Asked while a stop is asked for, it sends the stop
+    /// again: DuckDB forgets one that came between two of its steps (a new transaction clears it).
     pub fn done(&self) -> Option<Result<Answer, String>> {
+        if self.stop.asked() {
+            self.stop.stop();
+        }
         match self.done.try_recv() {
             Ok(got) => Some(got),
             Err(mpsc::TryRecvError::Empty) => None,
@@ -119,6 +124,7 @@ impl Drop for Query {
 }
 
 /// A value as a cell shows it: on one line, cut to `CELL` characters.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn cell(s: &str) -> String {
     let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
     if out.chars().count() > CELL {
@@ -128,18 +134,34 @@ fn cell(s: &str) -> String {
 }
 
 /// A text as an SQL string literal.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// The user's SQL without the semicolons and blanks it ends in.
-fn statement(sql: &str) -> &str {
-    sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace())
+/// The user's SQL as it is run: without the semicolons and blanks it ends in, and inside a
+/// `SELECT * FROM (…)`, so it is one query and nothing else. DuckDB's `allowed_paths` lets a
+/// `COPY … TO` write the file it may read, and a prepare runs every statement before the last;
+/// a subquery can be neither (`DESCRIBE data`, `SUMMARIZE data` and `SHOW` still can). The line
+/// break keeps the `)` out of a `--` comment at the end.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
+fn statement(sql: &str) -> String {
+    format!("SELECT * FROM (\n{}\n)", sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace()))
+}
+
+/// Whether DuckDB would take the file's path for a glob, which `allowed_paths` (an exact path)
+/// then refuses: `*`, `?` and `[` in it.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
+fn globbed(path: &Path) -> bool {
+    path.to_string_lossy().contains(['*', '?', '['])
 }
 
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, String> {
     use duckdb::arrow::util::display::{ArrayFormatter, FormatOptions};
+    if globbed(path) {
+        return Err(crate::t!("sql.glob_name"));
+    }
     let conn = open(path, format).map_err(|e| e.to_string())?;
     {
         let mut h = stop.handle.lock().unwrap_or_else(|e| e.into_inner());
@@ -148,10 +170,14 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
         }
         *h = Some(conn.interrupt_handle());
     }
-    let mut q = conn.prepare(statement(sql)).map_err(|e| e.to_string())?;
+    let mut q = conn.prepare(&statement(sql)).map_err(|e| e.to_string())?;
+    // A stop that came while preparing: DuckDB's next transaction would forget it.
+    if stop.asked() {
+        return Err(crate::t!("sql.stopped"));
+    }
     let mut stream = q.stream_arrow([]).map_err(|e| e.to_string())?;
     let mut answer = Answer { columns: stream.get_schema().fields().iter().map(|f| cell(f.name())).collect(), ..Answer::default() };
-    let width = answer.columns.len().max(1);
+    let (width, mut bytes) = (answer.columns.len().max(1), 0);
     let options = FormatOptions::default().with_null("");
     for batch in stream.by_ref() {
         let batch = batch.map_err(|e| e.to_string())?;
@@ -160,12 +186,14 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
         }
         let shown: Vec<ArrayFormatter> = batch.columns().iter().map(|c| ArrayFormatter::try_new(c.as_ref(), &options)).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
         for r in 0..batch.num_rows() {
-            if answer.rows.len() >= MOST_ROWS || (answer.rows.len() + 1) * width > MOST_CELLS {
+            if answer.rows.len() >= MOST_ROWS || (answer.rows.len() + 1) * width > MOST_CELLS || bytes > MOST_BYTES {
                 answer.cut = true;
                 // The rest is not read: dropping the stream ends the query.
                 return Ok(answer);
             }
-            answer.rows.push(shown.iter().map(|f| cell(&f.value(r).to_string())).collect());
+            let row: Vec<String> = shown.iter().map(|f| cell(&f.value(r).to_string())).collect();
+            bytes += row.iter().map(|c| c.len() + 24).sum::<usize>();
+            answer.rows.push(row);
         }
     }
     Ok(answer)
@@ -183,6 +211,7 @@ fn run(_: &Path, _: Format, _: &str, _: &Stop) -> Result<Answer, String> {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 pub fn open(path: &Path, format: Format) -> duckdb::Result<duckdb::Connection> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4)) as i64;
+    // enable_autoload_extension(false) sets both autoinstall_ and autoload_known_extensions.
     let config = duckdb::Config::default()
         .enable_autoload_extension(false)?
         .with("allow_community_extensions", "false")?
@@ -298,6 +327,11 @@ mod tests {
             "LOAD httpfs".to_string(),
             "LOAD json".to_string(),
             format!("COPY (SELECT 1) TO {}", literal(&out.to_string_lossy())),
+            // The file itself: allowed_paths would let DuckDB write it.
+            format!("COPY (SELECT 1 AS x) TO {} (FORMAT parquet, USE_TMP_FILE false)", literal(&p.to_string_lossy())),
+            format!("COPY (SELECT 1 AS x) TO {} (FORMAT parquet, USE_TMP_FILE false); SELECT 1", literal(&p.to_string_lossy())),
+            "SELECT 1; SELECT 2".to_string(),
+            "PRAGMA version".to_string(),
             format!("ATTACH {} AS x", literal(&d.join("x.duckdb").to_string_lossy())),
             format!("EXPORT DATABASE {}", literal(&d.join("export").to_string_lossy())),
             "SET enable_external_access = true".to_string(),
@@ -308,10 +342,19 @@ mod tests {
             "SET temp_directory = '/tmp'".to_string(),
             "SET lock_configuration = false".to_string(),
         ];
+        let before = std::fs::read(&p).unwrap();
         for sql in &escapes {
             assert!(ask(&p, Format::Parquet, sql).is_err(), "refused: {sql}");
         }
         assert!(!out.exists() && !d.join("x.duckdb").exists() && !d.join("export").exists());
+        assert_eq!(std::fs::read(&p).unwrap(), before, "the file is unchanged");
+        // What a query may be: DESCRIBE, SUMMARIZE, a comment at its end, an ORDER BY kept.
+        assert_eq!(ask(&p, Format::Parquet, "DESCRIBE data").unwrap().rows.len(), 3);
+        assert_eq!(ask(&p, Format::Parquet, "SUMMARIZE data").unwrap().rows.len(), 3);
+        assert_eq!(ask(&p, Format::Parquet, "SELECT id FROM data ORDER BY id DESC -- newest first").unwrap().rows[0], ["9"]);
+        // A name DuckDB would take for a glob: said, not refused in DuckDB's words.
+        let odd = std::fs::copy(&p, d.join("t [1].parquet")).map(|_| d.join("t [1].parquet")).unwrap();
+        assert_eq!(ask(&odd, Format::Parquet, "SELECT 1").unwrap_err(), crate::t!("sql.glob_name"));
         // The file itself, by its view and by its name.
         assert_eq!(ask(&p, Format::Parquet, "SELECT count(*) FROM data").unwrap().rows, [["10"]]);
         let own = literal(&p.to_string_lossy());
@@ -335,7 +378,7 @@ mod tests {
 
     #[test]
     fn statements_lose_their_semicolons() {
-        assert_eq!(statement(" SELECT 1 ;; \n"), "SELECT 1");
+        assert_eq!(statement(" SELECT 1 ;; \n"), "SELECT * FROM (\nSELECT 1\n)");
         assert_eq!(literal("it's"), "'it''s'");
     }
 }

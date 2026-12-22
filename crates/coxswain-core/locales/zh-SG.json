@@ -5690,5 +5690,6 @@
  "feature.sql.try2": "按 Q（SQL… 按钮），输入 SELECT count(*) FROM data 后按 Enter。",
  "feature.sql.try3": "答案显示在 SQL 标签页中：按 S 按列排序。",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL 无法打开名称含有 *、? 或 [ 的文件：DuckDB 会把名称当成模式。请重命名文件，或查询副本。"
 }

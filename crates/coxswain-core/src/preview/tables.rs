@@ -1666,7 +1666,8 @@ mod tests {
         let mut s = open(&p, "sheet");
         s.event(Event::Tick).unwrap();
         let (names, _) = labels(&mut s);
-        assert_eq!(names.last().unwrap(), &crate::t!("preview.source"), "the text a tab of its own");
+        // The SQL tab, when built in, comes after it.
+        assert_eq!(names[names.len() - 1 - usize::from(crate::sql::BUILT)], crate::t!("preview.source"), "the text a tab of its own");
         let id = s.text_block().unwrap();
         s.fetch(id, 0, Want::Lines(0..10)).unwrap();
         let mut a = Arena::default();

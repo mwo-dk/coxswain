@@ -5773,5 +5773,6 @@
  "feature.sql.try2": "Drücken Sie Q (die Schaltfläche SQL…), geben Sie SELECT count(*) FROM data ein und drücken Sie Enter.",
  "feature.sql.try3": "Die Antwort erscheint im Reiter SQL: Drücken Sie S, um nach einer Spalte zu sortieren.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL kann keine Datei öffnen, deren Name *, ? oder [ enthält: DuckDB läse den Namen als Muster. Benennen Sie die Datei um oder fragen Sie eine Kopie ab."
 }

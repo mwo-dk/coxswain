@@ -5773,5 +5773,6 @@
  "feature.sql.try2": "Vajuta Q (nupp SQL…), kirjuta SELECT count(*) FROM data ja vajuta Enter.",
  "feature.sql.try3": "Vastus kuvatakse vahekaardil SQL: vajuta S, et sortida veeru järgi.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL ei saa avada faili, mille nimes on *, ? või [: DuckDB loeks nime mustrina. Nimeta fail ümber või päri koopiat."
 }

@@ -5784,5 +5784,6 @@
  "feature.sql.try2": "Press Q (the SQL… button), type SELECT count(*) FROM data and press Enter.",
  "feature.sql.try3": "The answer shows in the SQL tab: press S to sort it by a column.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL cannot open a file whose name holds *, ? or [: DuckDB would read the name as a pattern. Rename the file, or query a copy."
 }

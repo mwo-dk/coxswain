@@ -5867,5 +5867,6 @@
  "feature.sql.try2": "Appuyez sur Q (le bouton SQL…), tapez SELECT count(*) FROM data et appuyez sur Entrée.",
  "feature.sql.try3": "La réponse s'affiche dans l'onglet SQL : appuyez sur S pour la trier par une colonne.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "Le SQL ne peut pas ouvrir un fichier dont le nom contient *, ? ou [ : DuckDB lirait le nom comme un motif. Renommez le fichier ou interrogez une copie."
 }

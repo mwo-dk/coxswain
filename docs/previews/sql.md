@@ -43,7 +43,9 @@ it.
 The button is in the action menu (**Shift+F10**), the F9 command list and F1's *This preview*
 while the preview has the focus, with its key. Any SQL DuckDB knows can be used: `SELECT` with
 `WHERE`, `GROUP BY`, joins of `data` with itself, window functions, `DESCRIBE data`,
-`SUMMARIZE data`. One statement at a time; a `;` at the end is left out.
+`SUMMARIZE data`. One query at a time: it is run as `SELECT * FROM (` your query `)`, so a
+second statement, `COPY`, `SET`, `PRAGMA` or `CREATE` is refused as a mistake; a `;` at the end
+is left out.
 
 ## What a query can reach
 
@@ -52,15 +54,17 @@ This file and nothing else. DuckDB is opened by one function in `coxswain-core`
 
 | Setting | So that |
 |---|---|
-| `allowed_paths` is this file, `enable_external_access` off | No other file, folder, glob or URL can be read, and nothing can be written (`COPY … TO`, `ATTACH`, `EXPORT DATABASE` are refused) |
+| `allowed_paths` is this file, `enable_external_access` off | No other file, folder, glob or URL can be read, and `ATTACH` and `EXPORT DATABASE` are refused |
+| The query runs inside `SELECT * FROM (…)` | Only a query runs: `COPY … TO` (which could otherwise write over this very file), `SET` and a second statement are refused |
 | `autoinstall_known_extensions`, `autoload_known_extensions` and `allow_community_extensions` off | No extension is installed or loaded |
 | `temp_directory` empty | Nothing spills to disk |
 | `memory_limit` 512 MB, at most four threads | A heavy query ends with *Out of Memory Error* instead of taking the machine |
 | `lock_configuration` on | A query cannot change any of these back |
 
-The DuckDB built into Coxswain also has no HTTP client and no installer of extensions: they are
-left out of the program when it is built, so no query can reach the network whatever its
-settings say. A query that tries gets DuckDB's error, in the SQL tab and the status line.
+The DuckDB built into Coxswain's release builds and packages also has no HTTP client and no
+installer of extensions: they are left out of the program when it is built, so no query can
+reach the network whatever its settings say. A build from crates.io (`cargo install coxswain`)
+has DuckDB as published, with both, and relies on the settings above alone. A query that tries gets DuckDB's error, in the SQL tab and the status line.
 
 ## What you see
 
@@ -97,12 +101,12 @@ query and press **Enter**. The file is the table `data`. The answer opens in the
 #### Can a query read other files or reach the network?
 
 No. DuckDB is opened on this file alone: other files, globs, URLs and extensions are refused,
-nothing is written to disk, and its settings are locked so a query cannot change them. The
-program also has no HTTP client in its DuckDB. See [What a query can reach](#what-a-query-can-reach).
+only a query runs, so nothing is written to disk, and its settings are locked so a query cannot
+change them. The release builds also have no HTTP client in their DuckDB. See [What a query can reach](#what-a-query-can-reach).
 
 #### How do I stop a slow query?
 
-Press **Esc**, or **Stop the query**, while it runs: it stops within milliseconds and the status
+Press **Esc**, or **Stop the query**, while it runs: it stops at once, or after the step DuckDB is in (reading the file's header, say), and the status
 line says *Query stopped*. Closing the preview, or moving to another file, stops it too.
 
 #### Why did my query end with *Out of Memory Error*?
@@ -117,14 +121,18 @@ more came. Narrow the query to see others, or sort it with `ORDER BY`.
 
 #### Does the SQL tab change the file?
 
-No. DuckDB only reads the file; nothing can be written anywhere. A `CREATE TABLE` makes a table
-in DuckDB's memory, gone when the preview closes.
+No. Only a query runs (inside `SELECT * FROM (…)`), so `COPY … TO`, `CREATE` and `INSERT` are
+refused, and DuckDB only reads the file.
 
 #### Which files can I query?
 
 Parquet (`.parquet`) and CSV or TSV text (`.csv`, `.tsv`), whose separator and header DuckDB
 finds itself. SQLite databases, dBase tables and workbooks show their tables as before, without
 SQL.
+
+A file whose name holds `*`, `?` or `[` cannot be queried: DuckDB would read the name as a
+pattern, so the SQL tab says so instead of answering. Rename the file, or query a copy. On
+Linux and the BSDs a name that is not valid UTF-8 is not found either.
 
 #### Why is there no SQL button on illumos?
 

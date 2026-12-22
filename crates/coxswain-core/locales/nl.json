@@ -5773,5 +5773,6 @@
  "feature.sql.try2": "Druk op Q (de knop SQL…), typ SELECT count(*) FROM data en druk op Enter.",
  "feature.sql.try3": "Het antwoord verschijnt op het tabblad SQL: druk op S om op een kolom te sorteren.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL kan geen bestand openen waarvan de naam *, ? of [ bevat: DuckDB zou de naam als patroon lezen. Hernoem het bestand of bevraag een kopie."
 }

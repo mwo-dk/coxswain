@@ -5690,5 +5690,6 @@
  "feature.sql.try2": "按 Q（SQL… 按鈕），輸入 SELECT count(*) FROM data 後按 Enter。",
  "feature.sql.try3": "答案顯示在 SQL 分頁中：按 S 依欄位排序。",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL 無法開啟名稱含有 *、? 或 [ 的檔案：DuckDB 會把名稱當成樣式。請重新命名檔案，或查詢副本。"
 }

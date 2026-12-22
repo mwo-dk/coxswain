@@ -45,7 +45,7 @@ parent (candle, tauri, pdf-extract) moves.
   compiled from C has to build for musl too. Compression (zlib-rs, bzip2, xz, zstd, 7z, AES) and
   TLS (rustls) are pure Rust; SQLite and Oniguruma are the C libraries left, with DuckDB's C++
   for [SQL over Parquet and CSV](../previews/sql.md), all built from bundled sources, never taken
-  from the system. DuckDB's copy leaves out its HTTP client and its installer of extensions.
+  from the system. The release builds' copy of DuckDB leaves out its HTTP client and its installer of extensions (a build from crates.io has them, held off by its settings).
 - **Default features off where they pull in code Coxswain does not use.** The terminal app
   takes only the widgets it draws from ratatui.
 - **One version of a crate where the choice is ours.** Transitive duplicates (two `sha2`, two

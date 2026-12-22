@@ -5867,5 +5867,6 @@
  "feature.sql.try2": "Paspauskite Q (mygtukas SQL…), įrašykite SELECT count(*) FROM data ir paspauskite Enter.",
  "feature.sql.try3": "Atsakymas rodomas skirtuke SQL: paspauskite S, kad rikiuotumėte pagal stulpelį.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL negali atidaryti failo, kurio pavadinime yra *, ? ar [: DuckDB pavadinimą perskaitytų kaip šabloną. Pervadinkite failą arba užklauskite kopijos."
 }

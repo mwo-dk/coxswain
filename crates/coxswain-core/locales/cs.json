@@ -5870,5 +5870,6 @@
  "feature.sql.try2": "Stiskněte Q (tlačítko SQL…), napište SELECT count(*) FROM data a stiskněte Enter.",
  "feature.sql.try3": "Odpověď se zobrazí na kartě SQL: stiskem S ji seřadíte podle sloupce.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL neotevře soubor, jehož název obsahuje *, ? nebo [: DuckDB by název četlo jako vzor. Přejmenujte soubor, nebo se dotazujte kopie."
 }

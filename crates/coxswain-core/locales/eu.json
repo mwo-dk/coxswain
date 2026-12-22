@@ -5773,5 +5773,6 @@
  "feature.sql.try2": "Sakatu Q (SQL… botoia), idatzi SELECT count(*) FROM data eta sakatu Enter.",
  "feature.sql.try3": "Erantzuna SQL fitxan agertzen da: sakatu S zutabe baten arabera ordenatzeko.",
  "sql.button": "SQL…",
- "sql.tab": "SQL"
+ "sql.tab": "SQL",
+ "sql.glob_name": "SQL-k ezin du ireki izenean *, ? edo [ duen fitxategirik: DuckDB-k izena eredu gisa irakurriko luke. Aldatu fitxategiaren izena edo kontsultatu kopia bat."
 }

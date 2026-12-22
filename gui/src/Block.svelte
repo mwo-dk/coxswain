@@ -49,11 +49,13 @@
     moved = false;
     pointed = "";
   });
-  // A tab the user chose stays until the view shows another one.
+  // A tab the user chose stays until the view shows another one, or a new revision of the tabs
+  // shows one past the first (a session bringing a tab forward: an SQL answer, #1563).
   let lastShown;
   $effect(() => {
-    if (b?.shown !== lastShown) {
-      lastShown = b?.shown;
+    const now = b?.type === "tabs" && b.shown ? `${b.shown}:${b.revision}` : b?.shown;
+    if (now !== lastShown) {
+      lastShown = now;
       tab = -1;
     }
   });
