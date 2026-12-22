@@ -2409,11 +2409,13 @@ mod tests {
         let (path, got) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut c, _) = listener.accept().unwrap();
-            let mut buf = [0; 65536];
-            let n = c.read(&mut buf).unwrap();
-            let _ = path.send(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string());
+            let got = request(&mut c);
+            let _ = path.send(got.lines().next().unwrap_or("").to_string());
             let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
             let _ = write!(c, "data: {{\"choices\":[{{\"delta\":{{\"content\":\"fine [1]\"}}}}]}}\n\ndata: [DONE]\n\n");
+            // Closed only once the client has read it all (a reset on Windows otherwise).
+            let _ = c.shutdown(std::net::Shutdown::Write);
+            let _ = c.read_to_end(&mut Vec::new());
         });
         let cfg = crate::config::SearchConfig {
             meaning_engine: "ollama".into(),
