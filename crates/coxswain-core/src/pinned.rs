@@ -246,6 +246,12 @@ thread_local! {
     pub(crate) static MEANWHILE: std::cell::RefCell<Option<(&'static str, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
 }
 
+// For tests: the system will not describe the next file written (`Id::untold`). Once.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static UNTOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 // For tests on Windows: the rename with POSIX semantics fails, as on a disk that lacks it.
 #[cfg(all(test, windows))]
 thread_local! {
@@ -744,7 +750,10 @@ mod imp {
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
-            Ok(fstat(f.as_raw_fd()).map_or(Id::untold(want.id.dev), |s| s.id))
+            let told = fstat(f.as_raw_fd()).ok();
+            #[cfg(test)]
+            let told = told.filter(|_| !UNTOLD.take());
+            Ok(told.map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 
@@ -1391,7 +1400,10 @@ mod imp {
             // Written: what it is now, for undo; never an error here, which would cost the kept
             // copy its undo. One not to be told is recorded with no number and no time; undo then
             // goes by its content alone.
-            Ok(stat_of(&f).map_or(Id::untold(want.id.dev), |s| s.id))
+            let told = stat_of(&f).ok();
+            #[cfg(test)]
+            let told = told.filter(|_| !UNTOLD.take());
+            Ok(told.map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 }
