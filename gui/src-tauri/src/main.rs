@@ -3205,6 +3205,7 @@ fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);

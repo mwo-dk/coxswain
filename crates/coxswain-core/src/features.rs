@@ -248,6 +248,7 @@ pub const FEATURES: &[Feature] = &[
     f("delete", "files/delete.md", &[Delete, DeleteForever]),
     f("undo", "files/undo.md", &[Undo]),
     f("bin", "files/bin.md", &[Bin, BinRestore, BinDelete, BinEmpty]),
+    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     f(
         "clipboard",
         "files/clipboard.md",

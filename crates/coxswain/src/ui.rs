@@ -213,12 +213,16 @@ pub enum Place {
     Snapshots,
     /// The system's bin: what it holds (`bin::summary_text`).
     Bin(String),
+    /// Cloud storage (`storage`): read-only.
+    Storage,
     Plain,
 }
 
 impl Place {
     fn of(dir: &std::path::Path) -> Place {
-        if coxswain_core::archive::split(dir).is_some() {
+        if coxswain_core::storage::inside(dir) {
+            Place::Storage
+        } else if coxswain_core::archive::split(dir).is_some() {
             Place::Archive(coxswain_core::archive::nested_dir(dir))
         } else if let Some(at) = coxswain_core::history::split(dir) {
             let line = (at.scope == coxswain_core::history::Scope::Upstream && at.commit.is_none()).then(|| coxswain_core::history::upstream_line(&at.base)).flatten();
@@ -331,6 +335,8 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
             (None, coxswain_core::history::View::Worktrees) => format!("{} [{}]", p.dir.to_string_lossy(), t!("worktrees.badge")),
         },
         // The bin: what it holds, and the key of its actions.
+        // Cloud storage: where in it, and that it is read-only.
+        Place::Storage => format!("{} [{}]", storage_title(&p.dir), t!("storage.badge", "key" => app.key_label(Action::Copy))),
         Place::Bin(what) => format!("{} [{what} · {}]", t!("sidebar.bin"), t!("bin.badge_keys", "key" => app.key_label(Action::ActionMenu))),
         // Among a dataset's snapshots: which, of which dataset.
         _ => match (coxswain_core::zfs::in_snapshot(&p.dir), matches!(place, Place::Snapshots).then_some(()), &p.package) {
@@ -1903,4 +1909,10 @@ mod sty_tests {
 /// hidden style's background is the panel's).
 pub(crate) fn faint(theme: &config::Theme) -> Style {
     sty(&theme.hidden).fg.map_or_else(Style::default, |c| Style::default().fg(c))
+}
+
+/// A folder in cloud storage as its title shows it: `Cloud storage/<store>/<bucket>/…`.
+fn storage_title(dir: &std::path::Path) -> String {
+    let at = coxswain_core::storage::split(dir).unwrap_or_default();
+    [t!("sidebar.storage"), at.store, at.bucket, at.key].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("/")
 }

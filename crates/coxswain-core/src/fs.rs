@@ -299,6 +299,12 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
     if let Some(of) = crate::zfs::split(dir) {
         return Ok((crate::zfs::list(&of)?, None));
     }
+    // Cloud object stores (`storage`): their buckets and objects, asked of the store.
+    if crate::storage::inside(dir) {
+        let mut all = crate::storage::list(dir)?;
+        all.retain(|e| show_hidden || !e.hidden || e.is_parent());
+        return Ok((all, None));
+    }
     // The system's bin: its items where they are inside it.
     if crate::bin::is_bin(dir) {
         return Ok((crate::bin::entries(show_hidden)?, None));
@@ -360,6 +366,10 @@ pub struct Summary {
 
 /// `dir`'s `Summary`, from the same listing the panel has (an archive's, a history's too).
 pub fn summary(dir: &Path, show_hidden: bool) -> io::Result<Summary> {
+    // A folder in a cloud store is not listed for its preview: each would be a request.
+    if crate::storage::inside(dir) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("storage.no_summary")));
+    }
     let mut s = Summary::default();
     for e in list_with_archive(dir, show_hidden)?.0 {
         if e.is_parent() {
@@ -725,6 +735,9 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
     if crate::bin::inside(path) {
         return denied("bin.read_only");
     }
+    if crate::storage::inside(path) {
+        return denied("storage.read_only");
+    }
     if path.ancestors().any(|a| crate::bsd::split(a).is_some()) {
         return denied("pkg.read_only");
     }
@@ -770,6 +783,10 @@ fn copy_out_or_in(
     made: &mut Option<PathBuf>,
 ) -> io::Result<PathBuf> {
     writable(dst)?;
+    // Out of a cloud store: fetched, nothing there changes (a move is refused by `writable`).
+    if crate::storage::inside(src) {
+        return crate::storage::copy_out(src, dst);
+    }
     if !src.exists()
         && let Some(at) = crate::history::split(src)
     {

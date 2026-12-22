@@ -74,6 +74,7 @@ const TIPS: &[Pick] = &[
     p("find_replace", &[Replace], always),
     p("views", &[ToggleView, Columns], always),
     p("bin", &[Bin], always),
+    p("cloud_storage", &[CloudStorage], always),
     p("git_branches", &[Branches, Worktrees, SwitchBranch, NewBranch], git),
     p("editor", &[EditHere], always),
     p("user_menu", &[UserMenu], always),

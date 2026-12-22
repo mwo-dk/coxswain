@@ -125,6 +125,7 @@ pub mod space;
 pub mod spill;
 pub mod state;
 mod stop;
+pub mod storage;
 pub mod store;
 pub mod structured;
 pub mod terminals;

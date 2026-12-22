@@ -1173,6 +1173,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "hayro",
+ "hmac",
  "icu_collator",
  "icu_collections",
  "icu_locale",

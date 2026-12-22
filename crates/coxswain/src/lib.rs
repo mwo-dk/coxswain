@@ -358,6 +358,8 @@ impl Panel {
             Place::Package
         } else if coxswain_core::bin::is_bin(&self.dir) {
             Place::Bin
+        } else if coxswain_core::storage::inside(&self.dir) {
+            Place::Storage
         } else {
             Place::Disk
         };
@@ -1927,6 +1929,7 @@ impl App {
             Action::HistoryUpstream => self.history(history::Scope::Upstream),
             Action::Snapshots => self.snapshots(),
             Action::Bin => self.open_bin(self.active),
+            Action::CloudStorage => self.open_storage(self.active),
             Action::BinRestore => self.ask_bin(coxswain_core::bin::Op::Restore),
             Action::BinDelete => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::BinEmpty => self.ask_bin(coxswain_core::bin::Op::Empty),
@@ -2056,6 +2059,10 @@ impl App {
                 let bin = coxswain_core::bin::summary();
                 let what = if bin.open { coxswain_core::bin::summary_text(&bin) } else { t!("bin.finder_row") };
                 items.push(MenuItem { key: self.key_label(Action::Bin).to_string(), label: format!("{}: {what}", t!("sidebar.bin")), run: MenuRun::Bin(side), group: None });
+                // The cloud stores named in config.toml, each a folder of that place.
+                if let Some(p) = coxswain_core::storage::path().filter(|_| !self.cfg.storage.stores.is_empty()) {
+                    items.push(MenuItem { key: self.key_label(Action::CloudStorage).to_string(), label: t!("storage.goto_row", "n" => self.cfg.storage.stores.len()), run: MenuRun::Goto(side, Some(p)), group: None });
+                }
                 items.extend(places.into_iter().map(|p| {
                     let what = t!(if p.kind == "boot" { "bsd.boot_env" } else { "bsd.jail" });
                     let label = if p.note.is_empty() { format!("{what}: {}", p.name) } else { format!("{what}: {} ({})", p.name, p.note) };
@@ -2094,6 +2101,10 @@ impl App {
             }
             Action::View | Action::Edit | Action::EditHere => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_dir).map(|e| e.path.clone()) {
+                    // In cloud storage: F3 views a fetched copy; nothing is edited there.
+                    if coxswain_core::storage::inside(&e) {
+                        return if a == Action::View { self.storage_view(&e) } else { self.status = Some(t!("storage.read_only")) };
+                    }
                     // Inside an archive the file is not on disk: F3 views a copy of it, and
                     // editing waits until it is copied out.
                     if let Some((archive, _)) = coxswain_core::archive::split(&self.panel().dir) {
@@ -2157,6 +2168,10 @@ impl App {
             Action::Delete | Action::DeleteForever if coxswain_core::bin::is_bin(&self.panel().dir) => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::Move | Action::Rename | Action::NewFolder if coxswain_core::bin::is_bin(&self.panel().dir) => {
                 self.status = Some(t!("bin.read_only"));
+            }
+            // Cloud storage is read-only: nothing is changed there.
+            Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if coxswain_core::storage::inside(&self.panel().dir) => {
+                self.status = Some(t!("storage.read_only"));
             }
             // Nor in a git history: its commits and their files are as they were.
             Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if history::is_history(&self.panel().dir) => {
@@ -2980,6 +2995,10 @@ impl App {
 
     fn open(&mut self) {
         let Some(e) = self.panel().current() else { return };
+        // In cloud storage: into a folder, else the object fetched and viewed.
+        if coxswain_core::storage::inside(&e.path) {
+            return if e.is_dir || e.is_parent() { self.cd(self.active, e.path) } else { self.storage_view(&e.path) };
+        }
         // Enter goes into anything that holds things, and opens games on their board (`enter`).
         use coxswain_core::enter::{self, Enter};
         let inside = coxswain_core::archive::split(&self.panel().dir);
@@ -4498,6 +4517,24 @@ impl App {
         self.run = Some(Run::Shell { line: Line::from(cmd), typed: true, dir: self.panel().dir.clone(), wait: false });
     }
 
+    /// The cloud stores in panel `side` (`storage`); with none named, the status line says how to
+    /// name one.
+    fn open_storage(&mut self, side: usize) {
+        match coxswain_core::storage::path() {
+            Some(p) if !self.cfg.storage.stores.is_empty() => self.cd(side, p),
+            Some(_) => self.status = Some(t!("storage.none")),
+            None => self.status = Some(t!("storage.no_home")),
+        }
+    }
+
+    /// An object in a cloud store, fetched (to `[storage] preview_mb`) and viewed as F3 does.
+    fn storage_view(&mut self, path: &Path) {
+        match coxswain_core::storage::peek(path) {
+            Ok(copy) => self.view_or_edit(Action::View, &copy),
+            Err(e) => self.status = Some(e.to_string()),
+        }
+    }
+
     /// The bin in panel `side`; on a Mac without Full Disk Access, in Finder (the notice says
     /// why).
     fn open_bin(&mut self, side: usize) {
@@ -4591,6 +4628,10 @@ impl App {
         // would hide the bin. Said at once, before anything starts.
         if !matches!(op, Some(Transfer::Delete(_))) && coxswain_core::bin::inside(&dst) {
             return self.status = Some(t!("bin.read_only"));
+        }
+        // Nor into cloud storage, nor out of it but by a copy.
+        if coxswain_core::storage::inside(&dst) || !matches!(op, Some(Transfer::Copy) | None) && src.iter().any(|s| coxswain_core::storage::inside(s)) {
+            return self.status = Some(t!("storage.read_only"));
         }
         // Measured in `finish`: while it runs, a folder's size would be halfway.
         self.forget(&job_op(op).touches(&src, &dst));
@@ -7137,6 +7178,7 @@ pub fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);

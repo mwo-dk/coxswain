@@ -271,6 +271,12 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if crate::vcs::JJ_MISSING.load(std::sync::atomic::Ordering::Relaxed) {
         all.push(Notice::new("jj-missing", t!("notice.jj_missing"), None));
     }
+    // A cloud store named in config.toml that cannot be opened (its variable not set, say).
+    for store in crate::storage::shown(&cfg.storage) {
+        if let Some(why) = store.problem {
+            all.push(Notice::new(format!("storage-{}", store.name), t!("notice.storage_problem", "name" => store.name, "why" => why), Some("privacy")));
+        }
+    }
     // The bin was looked at where Coxswain sees only part of it: a Flatpak's own, a Mac's
     // without a way back (or, without Full Disk Access, not at all).
     if crate::bin::LIMITED.load(std::sync::atomic::Ordering::Relaxed) {
