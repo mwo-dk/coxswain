@@ -173,7 +173,7 @@ they show a plugin's own PNG tile.
 | The SVG | 8 MiB | *an SVG of more than 8 MiB* |
 | The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
 | Time | 2 seconds, as for any call; that process is stopped by its own PID, and the preview stops as at any cap: *This preview stopped:* with **Open again** | *drawing the SVG took longer than 2 s* |
-| Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all; past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call). A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
+| Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all (the draw that passes the 6 seconds still finishes, up to its 2 seconds); past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call), so the store's 100 calls pay for at most about 200 seconds more before pictures are refused until your next key or click. A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
 | Memory | 1 GiB | That process ends, and the preview stops as at any cap |
 
 How the memory cap is held, by system:
@@ -416,8 +416,11 @@ it. Turn the text into paths when you make the SVG, or draw the picture as a PNG
 No. It is drawn in a process of its own, which is stopped by its own PID after 2 seconds and held
 to 1 GiB of memory. The preview then stops, as at any cap: it says *This preview stopped:* and
 why, with **Open again**, so one such picture costs one wait of 2 seconds. Each revision of a
-picture is drawn once, and the pictures of a view get 6 seconds of drawing before each draw
-costs the plugin fuel. The terminal app draws them while it waits, so it can pause for that long.
+picture is drawn once. The pictures of a view get 6 seconds of drawing (and the one draw that
+passes them) before each draw costs the plugin fuel; the session's store then pays for about 200
+seconds more at most, as it does for the plugin's own calls, and after that no picture is drawn
+until your next key or click. The terminal app draws them while it waits, so it can pause for
+that long ([#1634](https://github.com/mwo-dk/coxswain/issues/1634)).
 
 #### Can a plugin change my file?
 
