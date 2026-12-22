@@ -5749,5 +5749,11 @@
  "bom.more": {
   "one": "nog {n}",
   "other": "nog {n}"
- }
+ },
+ "setting.ask_url": "Chatserver",
+ "setting.ask_url.hint": "Het adres van een server die alleen chat (Basalt, Strata, llama.cpp …), als hij de vectoren niet maakt. Leeg: Vragen gebruikt de server hierboven. Zoeken op betekenis houdt zijn eigen vectoren; er worden er geen opnieuw gemaakt.",
+ "setting.ask_engine": "De chatserver spreekt",
+ "setting.ask_engine.hint": "De OpenAI-API (Basalt, Strata, llama.cpp, LM Studio …) of die van Ollama zelf. Alleen gebruikt als er een chatserver is ingesteld.",
+ "setting.ask_key_env": "API-sleutel van de chatserver uit de omgevingsvariabele",
+ "setting.ask_key_env.hint": "De naam van de variabele die de sleutel van de chatserver bevat. De sleutel zelf wordt nooit in config.toml geschreven."
 }

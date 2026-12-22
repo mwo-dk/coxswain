@@ -5843,5 +5843,11 @@
   "many": "{n} más",
   "one": "{n} más",
   "other": "{n} más"
- }
+ },
+ "setting.ask_url": "Servidor de chat",
+ "setting.ask_url.hint": "La dirección de un servidor que solo chatea (Basalt, Strata, llama.cpp …), cuando no genera los vectores. Vacío: Preguntar usa el servidor de arriba. La búsqueda por significado conserva sus propios vectores; no se rehace ninguno.",
+ "setting.ask_engine": "El servidor de chat habla",
+ "setting.ask_engine.hint": "La API de OpenAI (Basalt, Strata, llama.cpp, LM Studio …) o la propia de Ollama. Solo se usa si hay un servidor de chat.",
+ "setting.ask_key_env": "Clave de API del servidor de chat desde la variable de entorno",
+ "setting.ask_key_env.hint": "El nombre de la variable que contiene la clave del servidor de chat. La clave en sí nunca se escribe en config.toml."
 }

@@ -5749,5 +5749,11 @@
  "bom.more": {
   "one": "veel {n}",
   "other": "veel {n}"
- }
+ },
+ "setting.ask_url": "Vestlusserver",
+ "setting.ask_url.hint": "Ainult vestleva serveri aadress (Basalt, Strata, llama.cpp …), kui see vektoreid ei tee. Tühi: Küsi kasutab ülaltoodud serverit. Tähenduspõhine otsing hoiab oma vektorid; ühtegi ei tehta uuesti.",
+ "setting.ask_engine": "Vestlusserver räägib",
+ "setting.ask_engine.hint": "OpenAI API-t (Basalt, Strata, llama.cpp, LM Studio …) või Ollama enda oma. Kasutatakse ainult siis, kui vestlusserver on määratud.",
+ "setting.ask_key_env": "Vestlusserveri API võti keskkonnamuutujast",
+ "setting.ask_key_env.hint": "Muutuja nimi, milles on vestlusserveri võti. Võtit ennast ei kirjutata kunagi faili config.toml."
 }

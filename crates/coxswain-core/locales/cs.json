@@ -5846,5 +5846,11 @@
   "few": "{n} další",
   "one": "{n} další",
   "other": "{n} dalších"
- }
+ },
+ "setting.ask_url": "Chatovací server",
+ "setting.ask_url.hint": "Adresa serveru, který jen chatuje (Basalt, Strata, llama.cpp …), když nevytváří vektory. Prázdné: Zeptat se používá server výše. Hledání podle významu si nechává vlastní vektory; žádný se nedělá znovu.",
+ "setting.ask_engine": "Chatovací server mluví",
+ "setting.ask_engine.hint": "Rozhraním OpenAI (Basalt, Strata, llama.cpp, LM Studio …) nebo vlastním rozhraním Ollamy. Použije se jen při nastaveném chatovacím serveru.",
+ "setting.ask_key_env": "Klíč API chatovacího serveru z proměnné prostředí",
+ "setting.ask_key_env.hint": "Název proměnné, která drží klíč chatovacího serveru. Samotný klíč se nikdy nezapisuje do config.toml."
 }

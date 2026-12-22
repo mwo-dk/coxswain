@@ -5843,5 +5843,11 @@
   "one": "עוד אחד",
   "other": "עוד {n}",
   "two": "עוד {n}"
- }
+ },
+ "setting.ask_url": "שרת שיחה",
+ "setting.ask_url.hint": "כתובת של שרת שרק משוחח (Basalt, Strata, llama.cpp …), כשהוא לא יוצר את הווקטורים. ריק: שאילה משתמשת בשרת שלמעלה. החיפוש לפי משמעות שומר על הווקטורים שלו; אף אחד מהם לא נוצר מחדש.",
+ "setting.ask_engine": "שרת השיחה מדבר",
+ "setting.ask_engine.hint": "ממשק OpenAI‏ (Basalt, Strata, llama.cpp, LM Studio …) או הממשק של Ollama עצמו. בשימוש רק כשהוגדר שרת שיחה.",
+ "setting.ask_key_env": "מפתח ה-API של שרת השיחה ממשתנה סביבה",
+ "setting.ask_key_env.hint": "שם המשתנה שמחזיק את מפתח שרת השיחה. המפתח עצמו אינו נכתב לעולם ל-config.toml."
 }

@@ -5843,5 +5843,11 @@
   "few": "dar {n}",
   "one": "dar {n}",
   "other": "dar {n}"
- }
+ },
+ "setting.ask_url": "Pokalbių serveris",
+ "setting.ask_url.hint": "Tik kalbančio serverio adresas (Basalt, Strata, llama.cpp …), kai jis nekuria vektorių. Tuščia: Klausti naudoja aukščiau nurodytą serverį. Paieška pagal prasmę išlaiko savo vektorius; nė vienas nekuriamas iš naujo.",
+ "setting.ask_engine": "Pokalbių serveris kalba",
+ "setting.ask_engine.hint": "OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) arba pačios Ollama. Naudojama tik nustačius pokalbių serverį.",
+ "setting.ask_key_env": "Pokalbių serverio API raktas iš aplinkos kintamojo",
+ "setting.ask_key_env.hint": "Kintamojo, kuriame laikomas pokalbių serverio raktas, pavadinimas. Pats raktas niekada nerašomas į config.toml."
 }

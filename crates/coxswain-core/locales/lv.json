@@ -5843,5 +5843,11 @@
   "one": "vēl {n}",
   "other": "vēl {n}",
   "zero": "vēl {n}"
- }
+ },
+ "setting.ask_url": "Tērzēšanas serveris",
+ "setting.ask_url.hint": "Tikai tērzējoša servera adrese (Basalt, Strata, llama.cpp …), kad tas neveido vektorus. Tukšs: Jautāt izmanto augstāk norādīto serveri. Meklēšana pēc nozīmes saglabā savus vektorus; neviens netiek veidots no jauna.",
+ "setting.ask_engine": "Tērzēšanas serveris runā",
+ "setting.ask_engine.hint": "OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) vai pašas Ollama API. Izmanto tikai tad, ja tērzēšanas serveris ir iestatīts.",
+ "setting.ask_key_env": "Tērzēšanas servera API atslēga no vides mainīgā",
+ "setting.ask_key_env.hint": "Mainīgā nosaukums, kurā ir tērzēšanas servera atslēga. Pati atslēga nekad netiek rakstīta failā config.toml."
 }

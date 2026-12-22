@@ -33,6 +33,7 @@ questions and answers exist only while Find is open, and closing it forgets them
 - [Formulas and formatting](#formulas-and-formatting)
 - [Settings and config.toml](#settings-and-configtoml)
 - [In the terminal app](#in-the-terminal-app)
+- [A chat-only server](#a-chat-only-server)
 - [Thinking](#thinking)
 - [Questions](#questions)
 
@@ -46,6 +47,9 @@ questions and answers exist only while Find is open, and closing it forgets them
      vLLM), the chat model is on **that same server**, with the same address and API key.
    - With the built-in model, the chat model is on **Ollama on this machine**
      (`http://localhost:11434`).
+   - With a server that only chats and makes no vectors (Basalt, for example), set it as the
+     *Chat server* ([A chat-only server](#a-chat-only-server)): search by meaning keeps its own
+     vector source.
 
    For example `qwen3:8b`, `llama3.1:8b` or `gemma3:12b` on Ollama (`ollama pull qwen3:8b`), or
    the name Lemonade or LM Studio lists. A model that reasons aloud (`<think> … </think>`) is
@@ -252,10 +256,13 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 |---|---|---|---|
 | *Chat model* | `[search] ask_model` | string, `""` | The model that writes the answers: a server's (`qwen3:8b`) or a built-in one (`builtin:qwen3-1.7b`, `builtin:qwen3-4b`, `builtin:qwen3-14b`, [Ask without a server](ask-builtin.md)). Empty: Ask is not set up |
 | *Chat model*, the list | none | | Every model Ask can take, by where it runs, the recommended one and those *slow here* marked; a built-in one is downloaded when picked. Deleting is under [Built-in models](models.md) |
+| *Chat server* | `[search] ask_url` | string, `""` | The address of a server that only chats; empty: Ask uses the server that makes the vectors ([A chat-only server](#a-chat-only-server)) |
+| *Chat server speaks* | `[search] ask_engine` | `"openai"` / `"ollama"`, `"openai"` | What the chat server speaks; used only when *Chat server* is set |
+| *Chat server's API key from the environment variable* | `[search] ask_key_env` | string, `""` | The variable that holds the chat server's key (OpenAI API only); the key itself is never in `config.toml` |
 | *Model for code questions* | `[search] ask_code_model` | string, `""` | The chat model for questions about code, on the same server; empty (*Same as Ask*): Ask's own ([A model for code questions](ask-code.md#a-model-for-code-questions)) |
 | *Let the model think first* | `[search] ask_think` | bool, `false` | Off: a model that thinks first (Qwen3, DeepSeek-R1, …) is asked not to. On: it thinks, many seconds before the first word ([Thinking](#thinking)) |
 | *Context for a server's model (tokens)* | `[search] ask_context` | number, `8192` (2,048 to 131,072) | The tokens a server's chat model is given, sources, question and answer together. Ollama is asked for this context (`num_ctx`); an OpenAI-style server must be set to at least as much. Not for the built-in models ([How much it reads](#how-much-it-reads)) |
-| *Meaning* → *Made by*, *Server*, *API key from the environment variable* | `meaning_engine`, `meaning_url`, `meaning_key_env` | | The server Ask talks to, as above |
+| *Meaning* → *Made by*, *Server*, *API key from the environment variable* | `meaning_engine`, `meaning_url`, `meaning_key_env` | | The server Ask talks to, unless *Chat server* is set |
 | (none) | `[keys] ask` | list of keys, `["Ctrl+F7"]` | The keys that open Find at Ask ([Changing keys](../customise/keys.md)) |
 
 ```toml
@@ -302,7 +309,40 @@ first* under *Settings → Finding files → Details → Ask* in the desktop app
 `[search]` in `config.toml` (both apps). The built-in Qwen3 1.7B and 14B think too then, on a
 Mac's GPU ([Ask without a server](ask-builtin.md#how-it-runs)).
 
+## A chat-only server
+
+Some servers only chat and make no vectors: Basalt and Strata (both on `http://127.0.0.1:8080`
+by default) and `mlx_lm.server` have no `/v1/embeddings`. Ask can still answer through one:
+
+1. Keep search by meaning on its own vector source (the built-in model, or Ollama, LM Studio or
+   another server that makes vectors) under *Meaning*.
+2. Under *Settings → Finding files → Details → Ask*, put the chat server's address in *Chat
+   server* (`http://localhost:8080/v1`; the terminal app has the same fields in its Settings), and
+   leave *Chat server speaks* at the OpenAI API (a server that wants a key: name its variable in
+   *Chat server's API key from the environment variable*).
+3. Pick the model in *Chat model*: the list now holds that server's models, then the built-in
+   ones.
+
+Settings says which server does what: the *Meaning* line names the server of the vectors, the
+*Ask* line says *model on host* for the chat, and a chat server that is not on this machine is
+named in the list of what leaves your machine. Setting or clearing *Chat server* changes no vector: nothing is
+made again, because it is not part of what identifies them.
+
+```toml
+[search]
+meaning_engine = "builtin"
+ask_url = "http://localhost:8080/v1"
+ask_engine = "openai"
+ask_model = "my-model"
+```
+
 ## Questions
+
+#### Can Ask use a server that makes no vectors, such as Basalt?
+
+Yes. Set *Chat server* to its address under *Settings → Finding files → Details → Ask*
+(`ask_url`). Questions and sources go to it; search by meaning keeps making and reading its
+vectors from the source under *Meaning*, and no file is read again.
 
 #### What is sent, and where?
 

@@ -5749,5 +5749,11 @@
  "bom.more": {
   "one": "{n} gehiago",
   "other": "{n} gehiago"
- }
+ },
+ "setting.ask_url": "Txat-zerbitzaria",
+ "setting.ask_url.hint": "Txateatu baino ez duen zerbitzari baten helbidea (Basalt, Strata, llama.cpp …), bektoreak egiten ez dituenean. Hutsik: Galdetu-k goiko zerbitzaria erabiltzen du. Esanahiaren bilaketak bere bektoreak gordetzen ditu; ez da bat ere berriro egiten.",
+ "setting.ask_engine": "Txat-zerbitzariak hitz egiten du",
+ "setting.ask_engine.hint": "OpenAI APIa (Basalt, Strata, llama.cpp, LM Studio …) edo Ollamaren berea. Txat-zerbitzaria ezarrita dagoenean bakarrik erabiltzen da.",
+ "setting.ask_key_env": "Txat-zerbitzariaren API gakoa ingurune-aldagaitik",
+ "setting.ask_key_env.hint": "Txat-zerbitzariaren gakoa daukan aldagaiaren izena. Gakoa bera ez da inoiz config.toml-en idazten."
 }

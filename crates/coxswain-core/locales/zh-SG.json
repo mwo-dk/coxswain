@@ -5666,5 +5666,11 @@
  "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
  "bom.more": {
   "other": "还有 {n} 个"
- }
+ },
+ "setting.ask_url": "聊天服务器",
+ "setting.ask_url.hint": "只聊天、不生成向量的服务器（Basalt、Strata、llama.cpp 等）的地址。留空：提问使用上面的服务器。按含义搜索保留自己的向量，不会重新生成任何向量。",
+ "setting.ask_engine": "聊天服务器使用的接口",
+ "setting.ask_engine.hint": "OpenAI API（Basalt、Strata、llama.cpp、LM Studio 等）或 Ollama 自己的接口。仅在设置了聊天服务器时使用。",
+ "setting.ask_key_env": "聊天服务器的 API 密钥（来自环境变量）",
+ "setting.ask_key_env.hint": "保存聊天服务器密钥的变量名。密钥本身绝不会写入 config.toml。"
 }

@@ -5843,5 +5843,11 @@
   "many": "{n} de plus",
   "one": "{n} de plus",
   "other": "{n} de plus"
- }
+ },
+ "setting.ask_url": "Serveur de discussion",
+ "setting.ask_url.hint": "L’adresse d’un serveur qui ne fait que discuter (Basalt, Strata, llama.cpp …), quand il ne produit pas les vecteurs. Vide : Demander utilise le serveur ci-dessus. La recherche par sens garde ses propres vecteurs ; aucun n’est refait.",
+ "setting.ask_engine": "Le serveur de discussion parle",
+ "setting.ask_engine.hint": "L’API OpenAI (Basalt, Strata, llama.cpp, LM Studio …) ou celle d’Ollama. Utilisé seulement si un serveur de discussion est défini.",
+ "setting.ask_key_env": "Clé d’API du serveur de discussion, depuis la variable d’environnement",
+ "setting.ask_key_env.hint": "Le nom de la variable qui contient la clé du serveur de discussion. La clé elle-même n’est jamais écrite dans config.toml."
 }

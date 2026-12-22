@@ -5749,5 +5749,11 @@
  "bom.more": {
   "one": "{n} til",
   "other": "{n} til"
- }
+ },
+ "setting.ask_url": "Chatserver",
+ "setting.ask_url.hint": "Adressen til en server som bare chatter (Basalt, Strata, llama.cpp …), når den ikke lager vektorene. Tom: Spør bruker serveren over. Søk etter betydning beholder sine egne vektorer; ingen lages på nytt.",
+ "setting.ask_engine": "Chatserveren snakker",
+ "setting.ask_engine.hint": "OpenAI-API-et (Basalt, Strata, llama.cpp, LM Studio …) eller Ollamas eget. Brukes bare når en chatserver er satt.",
+ "setting.ask_key_env": "Chatserverens API-nøkkel fra miljøvariabelen",
+ "setting.ask_key_env.hint": "Navnet på variabelen som holder chatserverens nøkkel. Selve nøkkelen skrives aldri i config.toml."
 }

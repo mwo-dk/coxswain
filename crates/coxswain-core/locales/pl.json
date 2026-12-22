@@ -5937,5 +5937,11 @@
   "many": "jeszcze {n}",
   "one": "jeszcze {n}",
   "other": "jeszcze {n}"
- }
+ },
+ "setting.ask_url": "Serwer czatu",
+ "setting.ask_url.hint": "Adres serwera, który tylko prowadzi czat (Basalt, Strata, llama.cpp …), gdy nie tworzy wektorów. Puste: Zapytaj używa serwera powyżej. Wyszukiwanie według znaczenia zachowuje własne wektory; żaden nie jest tworzony ponownie.",
+ "setting.ask_engine": "Serwer czatu mówi",
+ "setting.ask_engine.hint": "API OpenAI (Basalt, Strata, llama.cpp, LM Studio …) albo własnym API Ollamy. Używane tylko, gdy ustawiono serwer czatu.",
+ "setting.ask_key_env": "Klucz API serwera czatu ze zmiennej środowiskowej",
+ "setting.ask_key_env.hint": "Nazwa zmiennej, która przechowuje klucz serwera czatu. Sam klucz nigdy nie trafia do config.toml."
 }

@@ -6808,9 +6808,11 @@ fn meaning(what: Option<&str>, rest: &[String]) {
                 return save("ask_model", model);
             }
             let search = Config::load_search();
-            let openai = search.meaning_engine == "openai";
-            let url = if search.meaning_engine == "builtin" { "" } else { search.meaning_url.as_str() };
-            let have = meaning::server_models(openai, url, meaning::key_of(&search).as_deref()).unwrap_or_else(|e| fail(e));
+            // The chat server: `ask_url`'s when one is set, else the one that makes the vectors.
+            let view = meaning::chat_view(&search);
+            let openai = view.meaning_engine == "openai";
+            let url = if view.meaning_engine == "builtin" { "" } else { view.meaning_url.as_str() };
+            let have = meaning::server_models(openai, url, meaning::key_of(&view).as_deref()).unwrap_or_else(|e| fail(e));
             if !have.iter().any(|m| m == model || m.split(':').next() == Some(model)) {
                 if openai {
                     fail(t!("tui.ask_no_model", "model" => model));

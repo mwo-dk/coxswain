@@ -5655,5 +5655,11 @@
  "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません",
  "bom.more": {
   "other": "他 {n} 件"
- }
+ },
+ "setting.ask_url": "チャットサーバー",
+ "setting.ask_url.hint": "ベクトルを作らず、チャットだけを行うサーバー（Basalt、Strata、llama.cpp など）のアドレス。空欄：質問は上のサーバーを使います。意味検索は自分のベクトルを保ち、作り直されるものはありません。",
+ "setting.ask_engine": "チャットサーバーの方式",
+ "setting.ask_engine.hint": "OpenAI API（Basalt、Strata、llama.cpp、LM Studio など）または Ollama 独自の API。チャットサーバーを設定したときだけ使われます。",
+ "setting.ask_key_env": "チャットサーバーの API キー（環境変数から）",
+ "setting.ask_key_env.hint": "チャットサーバーのキーを保持する変数の名前。キー自体は config.toml には書き込まれません。"
 }

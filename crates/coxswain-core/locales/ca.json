@@ -5843,5 +5843,11 @@
   "many": "{n} més",
   "one": "{n} més",
   "other": "{n} més"
- }
+ },
+ "setting.ask_url": "Servidor de xat",
+ "setting.ask_url.hint": "L’adreça d’un servidor que només xateja (Basalt, Strata, llama.cpp …), quan no fa els vectors. Buit: Pregunta fa servir el servidor de dalt. La cerca per significat conserva els seus vectors; no se’n refà cap.",
+ "setting.ask_engine": "El servidor de xat parla",
+ "setting.ask_engine.hint": "L’API d’OpenAI (Basalt, Strata, llama.cpp, LM Studio …) o la pròpia d’Ollama. Només s’usa si hi ha un servidor de xat.",
+ "setting.ask_key_env": "Clau d’API del servidor de xat des de la variable d’entorn",
+ "setting.ask_key_env.hint": "El nom de la variable que conté la clau del servidor de xat. La clau mateixa no s’escriu mai a config.toml."
 }

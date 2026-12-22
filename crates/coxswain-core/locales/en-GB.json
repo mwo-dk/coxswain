@@ -5760,5 +5760,11 @@
  "bom.more": {
   "one": "{n} more",
   "other": "{n} more"
- }
+ },
+ "setting.ask_url": "Chat server",
+ "setting.ask_url.hint": "The address of a server that only chats (Basalt, Strata, llama.cpp …), when it does not make the vectors. Empty: Ask uses the server above. Search by meaning keeps its own vectors; none are made again.",
+ "setting.ask_engine": "Chat server speaks",
+ "setting.ask_engine.hint": "The OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) or Ollama’s own. Used only when a chat server is set.",
+ "setting.ask_key_env": "Chat server’s API key from the environment variable",
+ "setting.ask_key_env.hint": "The name of the variable that holds the chat server’s key. The key itself is never written to config.toml."
 }

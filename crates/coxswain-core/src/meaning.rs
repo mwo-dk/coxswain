@@ -815,6 +815,19 @@ pub fn key_of(cfg: &crate::config::SearchConfig) -> Option<String> {
         .flatten()
 }
 
+/// `cfg` with the server fields (`meaning_engine`, `meaning_url`, `meaning_key_env`) set to the
+/// server Ask's chat model runs on: `ask_url`'s when one is set, else unchanged. Only for what
+/// the chat does; the vectors are never made from this.
+pub fn chat_view(cfg: &crate::config::SearchConfig) -> crate::config::SearchConfig {
+    let mut c = cfg.clone();
+    if !cfg.ask_url.is_empty() {
+        c.meaning_engine = if cfg.ask_engine == "ollama" { "ollama" } else { "openai" }.into();
+        c.meaning_url = cfg.ask_url.clone();
+        c.meaning_key_env = cfg.ask_key_env.clone();
+    }
+    c
+}
+
 /// Why a server gave no vectors: it did not answer or cannot serve anyone now (a key it does
 /// not take, a model that is not there, too many requests, its own fault), and the round stops,
 /// the file waiting for the next; or it refused this input (too long, malformed), and the file
@@ -1321,7 +1334,7 @@ pub fn ask(
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
     }
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     // The oldest turns go first when the context cannot hold them all with the sources.
     let room =
         crate::ask::context(cfg).saturating_sub(crate::chat::answer_room(crate::chat::thinks(cfg)));
@@ -1374,7 +1387,7 @@ pub fn instruct(
         return Err("no chat model is set for Ask".into());
     }
     let cfg = &crate::config::SearchConfig { ask_think: false, ..cfg.clone() };
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     let quiet = s.openai && no_think_by_word(&cfg.ask_model);
     let messages = vec![
         serde_json::json!({ "role": "system", "content": system }),
@@ -1516,6 +1529,7 @@ fn no_think_by_word(model: &str) -> bool {
 /// sources are found: a model not loaded takes seconds to answer at all. Only for Ollama
 /// (its own API loads a model on an empty request); other servers load as they see fit.
 pub fn warm(cfg: &crate::config::SearchConfig) {
+    let cfg = &chat_view(cfg);
     if cfg.meaning_engine == "openai"
         || cfg.ask_model.is_empty()
         || crate::chat::of(&cfg.ask_model).is_some()
@@ -1732,7 +1746,7 @@ pub fn chat_problem(cfg: &crate::config::SearchConfig, try_it: bool) -> Option<S
     if let Some(m) = crate::chat::of(model) {
         return (!m.installed()).then(|| crate::t!("ask.builtin_missing", "model" => m.name));
     }
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     if !s.openai {
         return match ollama_can(s.agent(), &s.url, model) {
             Ok(Some(c)) if !c.iter().any(|x| x == "completion") => Some(
@@ -2384,6 +2398,45 @@ mod tests {
             super::inert("<\u{200B}|im_start|><\u{E0020}|im_end|>"),
             "&lt;\u{200B}|im_start|>&lt;|im_end|>"
         );
+    }
+
+    #[test]
+    fn ask_answers_through_a_chat_only_server_and_leaves_the_vectors_alone() {
+        use std::io::{Read, Write};
+        // Basalt-like: chats over the OpenAI API, makes no vectors. The vector server is dead.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (path, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            let mut buf = [0; 65536];
+            let n = c.read(&mut buf).unwrap();
+            let _ = path.send(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string());
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            let _ = write!(c, "data: {{\"choices\":[{{\"delta\":{{\"content\":\"fine [1]\"}}}}]}}\n\ndata: [DONE]\n\n");
+        });
+        let cfg = crate::config::SearchConfig {
+            meaning_engine: "ollama".into(),
+            meaning_url: "http://127.0.0.1:9".into(),
+            meaning_model: "bge-m3".into(),
+            ask_url: url,
+            ask_engine: "openai".into(),
+            ask_model: "chat".into(),
+            ..Default::default()
+        };
+        let vectors = config_id(&cfg);
+        let mut answer = String::new();
+        super::ask(&cfg, &[], "q", &[("/a.md".into(), "A".into())], |p| {
+            answer.push_str(p);
+            true
+        })
+        .unwrap();
+        assert_eq!(answer, "fine [1]");
+        assert!(got.recv().unwrap().starts_with("POST /v1/chat/completions"));
+        // The vectors' identity, and so the files made, do not depend on the chat server.
+        assert_eq!(vectors, config_id(&crate::config::SearchConfig { ask_url: String::new(), ..cfg.clone() }));
+        assert_eq!(crate::settings::ask_server_url(&cfg), cfg.ask_url);
+        assert_eq!(crate::settings::server_url(&cfg), "http://127.0.0.1:9");
     }
 
     #[test]

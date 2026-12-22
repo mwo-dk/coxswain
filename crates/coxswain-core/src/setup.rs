@@ -1183,11 +1183,12 @@ pub fn ask_servers<'a>(
     cfg: &crate::config::SearchConfig,
     look: &'a Look,
 ) -> Vec<(&'a Found, bool)> {
-    let url = crate::settings::server_url(cfg);
+    let url = crate::settings::ask_server_url(cfg);
     look.gpu_servers()
         .into_iter()
         .filter(|(f, _)| {
-            same_server(&f.url, &url) && (cfg.meaning_engine != "builtin" || f.kind == Kind::Ollama)
+            same_server(&f.url, &url)
+                && (!cfg.ask_url.is_empty() || cfg.meaning_engine != "builtin" || f.kind == Kind::Ollama)
         })
         .collect()
 }
@@ -1198,7 +1199,8 @@ fn meaning_servers<'a>(
     cfg: &crate::config::SearchConfig,
     look: &'a Look,
 ) -> Vec<(&'a Found, bool)> {
-    let server_ask = !cfg.ask_model.is_empty() && crate::chat::of(&cfg.ask_model).is_none();
+    // A chat-only server of its own (`ask_url`) leaves the vectors free to move.
+    let server_ask = !cfg.ask_model.is_empty() && crate::chat::of(&cfg.ask_model).is_none() && cfg.ask_url.is_empty();
     let url = crate::settings::server_url(cfg);
     look.gpu_servers()
         .into_iter()
@@ -1863,7 +1865,7 @@ pub struct AskGroup {
 /// sets `ask_model`. `look` None: the servers are still being asked.
 pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Vec<AskGroup> {
     use crate::t;
-    let url = crate::settings::server_url(cfg);
+    let url = crate::settings::ask_server_url(cfg);
     let host = crate::settings::host(&url).to_string();
     let recommended = recommend_ask(cfg, look);
     let at = look.and_then(|l| {
@@ -1874,7 +1876,7 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
     });
     let server = at.map(|(l, i)| &l.found[i]);
     let kind = server.map_or(
-        if cfg.meaning_engine == "openai" {
+        if crate::meaning::chat_view(cfg).meaning_engine == "openai" {
             Kind::Other
         } else {
             Kind::Ollama

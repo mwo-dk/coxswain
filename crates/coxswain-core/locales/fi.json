@@ -5749,5 +5749,11 @@
  "bom.more": {
   "one": "{n} lisää",
   "other": "{n} lisää"
- }
+ },
+ "setting.ask_url": "Chat-palvelin",
+ "setting.ask_url.hint": "Pelkästään keskusteleva palvelin (Basalt, Strata, llama.cpp …), kun se ei tee vektoreita. Tyhjä: Kysy käyttää yllä olevaa palvelinta. Merkitykseen perustuva haku pitää omat vektorinsa; mitään ei tehdä uudelleen.",
+ "setting.ask_engine": "Chat-palvelin puhuu",
+ "setting.ask_engine.hint": "OpenAI-rajapintaa (Basalt, Strata, llama.cpp, LM Studio …) tai Ollaman omaa. Käytössä vain, kun chat-palvelin on asetettu.",
+ "setting.ask_key_env": "Chat-palvelimen API-avain ympäristömuuttujasta",
+ "setting.ask_key_env.hint": "Sen muuttujan nimi, jossa chat-palvelimen avain on. Itse avainta ei koskaan kirjoiteta tiedostoon config.toml."
 }
