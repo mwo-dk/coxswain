@@ -9,7 +9,7 @@
 //! | `state` | a count that Count raises and the view's state keeps |
 //! | `busy` | a busy view that burns fuel on every tick |
 //! | `svg`, `svg-ticks`, `svg-many` | an SVG picture, the file after its first line; twenty of them, each a new revision on every tick; a hundred on each of three pages |
-//! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
+//! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case, but `blocks` switches to blocks and a press of `to-web` back |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
 //! | `read-loop` | reads a byte of file 0 without end when opened |
@@ -285,6 +285,15 @@ impl Plugin for Sample {
             Event::Press((id, _)) if id == "slow" => loop {
                 std::hint::black_box(0u8);
             },
+            // The web view's message "blocks" switches to blocks, and a press of `to-web` back.
+            Event::Message(m) if self.what == "web" && m == "blocks" => {
+                self.web = false;
+                Reply::Switch(Kind::Blocks)
+            }
+            Event::Press((id, _)) if self.what == "web" && id == "to-web" => {
+                self.web = true;
+                Reply::Switch(Kind::Web)
+            }
             Event::Message(m) => Reply::Message(m.to_uppercase()),
             _ => Reply::Same,
         })

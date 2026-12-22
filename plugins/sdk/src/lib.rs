@@ -99,10 +99,10 @@
 extern crate self as coxswain_plugin;
 
 wit_bindgen::generate!({
-    world: "previewer",
+    world: "switcher",
     path: "wit",
     pub_export_macro: true,
-    export_macro_name: "__export_previewer",
+    export_macro_name: "__export_switcher",
     default_bindings_module: "coxswain_plugin",
     runtime_path: "coxswain_plugin::__rt",
 });
@@ -137,6 +137,7 @@ pub mod limits {
 
 use coxswain::preview::host;
 use exports::coxswain::preview::preview as exported;
+use exports::coxswain::preview::switching;
 use limits::*;
 use std::cell::RefCell;
 use std::io;
@@ -157,7 +158,8 @@ pub trait Plugin: Sized + 'static {
         Kind::Blocks
     }
 
-    /// The view now. Called after `open` and after each event answered with [`Reply::View`].
+    /// The view now. Called after `open` and after each event answered with [`Reply::View`] or
+    /// [`Reply::Switch`].
     fn view(&self) -> View;
 
     /// A user event: by default nothing changes.
@@ -207,6 +209,10 @@ pub enum Reply {
     PickFile(String),
     /// A message to the sealed web view.
     Message(String),
+    /// The view is now of this kind, the other one the app offered (`web` to blocks, or back):
+    /// Coxswain is sent [`Plugin::view`] as the new kind's view. Refused, the view kept, for a
+    /// kind not in `offer.kinds` or in the manifest's `kinds`.
+    Switch(Kind),
 }
 
 #[doc(hidden)]
@@ -223,6 +229,7 @@ impl<T: Plugin> Session<T> {
             Reply::Propose(p) => Next::Propose(p),
             Reply::PickFile(p) => Next::PickFile(clip(p, MAX_NAME)),
             Reply::Message(m) => Next::Reply(m),
+            Reply::Switch(k) => Next::Switch(k),
         }
     }
 }
@@ -256,6 +263,15 @@ impl<T: Plugin> exported::GuestSession for Session<T> {
     }
 }
 
+#[doc(hidden)]
+pub use switching::Guest as __Switching;
+
+/// `switching::switched`: the session's view after its `Reply::Switch`.
+#[doc(hidden)]
+pub fn __switched<T: Plugin>(session: exported::SessionBorrow<'_>, _kind: Kind) -> Result<View, String> {
+    Ok(session.get::<Session<T>>().0.borrow().view())
+}
+
 /// Makes `$t`, a type implementing [`Plugin`], the component's export.
 #[macro_export]
 macro_rules! export {
@@ -265,7 +281,12 @@ macro_rules! export {
         impl $crate::__Guest for __CoxswainPlugin {
             type Session = $crate::Session<$t>;
         }
-        $crate::__export_previewer!(__CoxswainPlugin with_types_in $crate);
+        impl $crate::__Switching for __CoxswainPlugin {
+            fn switched(session: $crate::__SessionBorrow<'_>, kind: $crate::Kind) -> Result<$crate::View, String> {
+                $crate::__switched::<$t>(session, kind)
+            }
+        }
+        $crate::__export_switcher!(__CoxswainPlugin with_types_in $crate);
     };
 }
 
@@ -309,6 +330,9 @@ macro_rules! export_parallel {
         $crate::threads::__export_threads!(__CoxswainParallel with_types_in $crate::threads);
     };
 }
+
+#[doc(hidden)]
+pub use exported::SessionBorrow as __SessionBorrow;
 
 /// A file Coxswain handed in: read-only, by number. [`File::input`] is the file asked about;
 /// [`File::companion`] its companions, in the order the manifest's `companions` names them;

@@ -133,8 +133,9 @@ pub struct Live {
     user_view: bool,
     /// When a message from the web frame last filled the fuel store: at most once a minute.
     message_fill: Option<std::time::Instant>,
-    /// The app's offer: which app draws it.
+    /// The app's offer: which app draws it, and the kinds it draws (none for a text session).
     app: crate::preview::App,
+    offered: &'static [Kind],
     /// When the bytes of the last proposal began to be asked for: the whole staging has
     /// `STAGE_TIME` calls' deadlines.
     staging: Option<std::time::Instant>,
@@ -360,6 +361,7 @@ impl Live {
             free_draws: FREE_DRAWS,
             message_fill: None,
             app: o.app,
+            offered: o.kinds,
             staging: None,
             _slot: slot,
         };
@@ -399,6 +401,7 @@ impl Live {
             free_draws: FREE_DRAWS,
             message_fill: None,
             app: crate::preview::App::Terminal,
+            offered: &[],
             staging: None,
             _slot: None,
         })
@@ -449,21 +452,32 @@ impl Live {
         Ok(match n {
             w::Next::View(v) => {
                 check::view(&v, &Ctx { files: self.files.len(), web: self.kind == Kind::Web }, false).map_err(broken)?;
-                self.view = v;
                 self.user_view = user;
                 if user {
                     self.free_draws = FREE_DRAWS;
                 }
-                shown_view(&mut self.view, &self.name);
-                self.chunk = None;
-                // What the apps keep of a revision no longer shown goes with it; a page's blocks
-                // last as long as their pager's revision.
-                let live: std::collections::HashSet<(u32, u32)> = self.view.blocks.iter().map(|b| (b.id, b.revision)).collect();
-                self.pages.retain(|k, _| live.contains(k));
-                let in_pages: Vec<(u32, u32)> = self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter().map(|b| (b.id, b.revision))).collect();
-                self.fetched.retain(|k, _| live.contains(k) || in_pages.contains(k));
-                self.drawn.retain(|k, _| live.contains(k) || in_pages.contains(k));
+                self.show(v);
                 Next::View
+            }
+            w::Next::Switch(k) => {
+                let kind = view_kind(k);
+                if kind == self.kind || !self.offered.contains(&kind) || !self.kinds.contains(&kind) {
+                    return Err(broken(vec![format!("a switch to a view of kind {kind:?}, which is the kind shown, or which the app did not offer or the manifest does not name")]));
+                }
+                let v = self
+                    .instance
+                    .switch_view(user, self.handle, k)
+                    .ok_or_else(|| broken(vec!["a switch from a plugin that does not export `switching` (world `switcher`)".into()]))?
+                    .map_err(stopped)?
+                    .map_err(|m| Error::Failed(plain_error(&m)))?;
+                check::view(&v, &Ctx { files: self.files.len(), web: kind == Kind::Web }, false).map_err(broken)?;
+                self.kind = kind;
+                self.user_view = user;
+                if user {
+                    self.free_draws = FREE_DRAWS;
+                }
+                self.show(v);
+                Next::Switch(kind)
             }
             w::Next::Same => Next::Same,
             w::Next::Propose(_) if !self.edits => return Err(Error::Failed(crate::t!("plugins.no_edits", "name" => self.name))),
@@ -488,10 +502,21 @@ impl Live {
             w::Next::PickFile(prompt) => Next::PickFile(crate::preview_keys::button_label(Some(&self.name), &super::content::line(&prompt))),
             w::Next::Reply(r) if r.len() > MAX_MESSAGE || self.kind != Kind::Web => return Err(broken(vec!["a reply longer than 1 MiB, or for no web view".into()])),
             w::Next::Reply(r) => Next::Reply(r),
-            // The contract has no call that hands over the new kind's view: a plugin keeps the
-            // kind it opened with (#1325 follow-up).
-            w::Next::Switch(_) => return Err(broken(vec!["a plugin cannot switch its kind of view yet".into()])),
         })
+    }
+
+    /// A checked view, kept as the one shown.
+    fn show(&mut self, v: w::View) {
+        self.view = v;
+        shown_view(&mut self.view, &self.name);
+        self.chunk = None;
+        // What the apps keep of a revision no longer shown goes with it; a page's blocks
+        // last as long as their pager's revision.
+        let live: std::collections::HashSet<(u32, u32)> = self.view.blocks.iter().map(|b| (b.id, b.revision)).collect();
+        self.pages.retain(|k, _| live.contains(k));
+        let in_pages: Vec<(u32, u32)> = self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter().map(|b| (b.id, b.revision))).collect();
+        self.fetched.retain(|k, _| live.contains(k) || in_pages.contains(k));
+        self.drawn.retain(|k, _| live.contains(k) || in_pages.contains(k));
     }
 }
 

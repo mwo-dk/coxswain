@@ -6,7 +6,7 @@
 // - types/, the contract's TypeScript types, generated from it by `jco guest-types`;
 // - src/limits.js, the limits the host checks, from crates/coxswain-core/src/plugins/limits.rs.
 import { execSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,10 @@ copyFileSync(join(core, "wit/preview.wit"), join(here, "wit/preview.wit"));
 
 // `jco` from node_modules/.bin, which `npm run` puts on PATH.
 rmSync(join(here, "types"), { recursive: true, force: true });
-execSync("jco guest-types wit/preview.wit -o types -q", { cwd: here, stdio: "inherit" });
+// The world every plugin exports (the file also holds `switcher`, with the optional `switching`),
+// its types under the file's own name.
+execSync("jco guest-types wit/preview.wit --world-name previewer -o types -q", { cwd: here, stdio: "inherit" });
+renameSync(join(here, "types/previewer.d.ts"), join(here, "types/preview.d.ts"));
 
 // Each `pub const NAME: type = value;` with the `///` lines above it. A value is a number, or a
 // product of numbers and earlier constants.
