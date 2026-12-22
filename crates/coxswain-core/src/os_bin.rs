@@ -10,8 +10,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 /// `path` with its folder resolved (subst and mapped drives, links), absolute, its own name
-/// kept: the place the Recycle Bin is asked about. An error for an empty path, a root, one
-/// ending in `..`, or a folder that cannot be resolved; `has_bin` then asks about `path` as given.
+/// kept: the place the bin is given (`put`) and the Recycle Bin is asked about (`has_bin`). An
+/// error for an empty path, a root, one ending in `..`, or a folder that cannot be resolved:
+/// `put` refuses it, and `has_bin` asks about `path` as given.
 pub(crate) fn place(path: &Path) -> io::Result<PathBuf> {
     let bad = || io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash")));
     if matches!(path.components().next_back(), None | Some(Component::ParentDir)) {
