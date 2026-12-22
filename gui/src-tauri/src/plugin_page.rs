@@ -144,7 +144,7 @@ enum Heard {
 fn heard(sent: u32, units: Option<f64>) -> Heard {
     match units {
         _ if sent > MOST_A_SECOND => Heard::End,
-        Some(n) if !(n <= MOST_UNITS) => Heard::End,
+        Some(n) if n.is_nan() || n > MOST_UNITS => Heard::End,
         Some(_) => Heard::Pass,
         None => Heard::Drop,
     }
