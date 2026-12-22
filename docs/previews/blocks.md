@@ -168,7 +168,9 @@ In the desktop app the preview stays in the preview pane:
 - A web page in the preview (a plugin's own page, Netron, draw.io, a rendered document) takes
   every key once it has them. The line under it says so: *Shift+F3: the keys to this page and
   back · Esc: back to the panels*. **Esc** always gives them back: on FreeBSD, the other BSDs and
-  Linux the app takes it before a plugin's page sees it, so no page can keep it. In a plugin's
+  Linux the app takes it before a plugin's page sees it, so no page can keep it. A plugin's page
+  takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
+  that, and after **Esc** it waits for the next one, so its own script cannot take the keys back. In a plugin's
   page only **Esc** and **Shift+F3** are the app's, and the other function keys, the menu key and
   **Ctrl+Tab** do nothing there; in Netron, draw.io and a document they are the app's too.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row

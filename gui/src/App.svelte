@@ -766,7 +766,8 @@
       for (let i = 0; i < 20; i++) {
         await tick();
         const to = here()?.querySelector("[data-index][tabindex='0'], iframe");
-        if (to) return to.focus();
+        // A plugin's page is inert until it is given the keys (SealedFrame.svelte).
+        if (to) return void ((to.inert = false), to.focus());
         await new Promise((r) => setTimeout(r, 100));
       }
     },

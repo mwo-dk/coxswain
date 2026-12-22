@@ -56,6 +56,9 @@
   /** The keys back to the panels. Blurring the frame itself leaves it the keys in WebKit: the
    *  focus comes out to the box first, then goes. */
   function leave() {
+    // A plugin's page may take the focus back by its own script (WebKit lets a frame call
+    // focus()): inert, it cannot, until a click on it or the key that gives it the keys.
+    if (!trusted && frame) frame.inert = true;
     box?.focus();
     box?.blur();
   }
@@ -78,6 +81,13 @@
     onmessage?.(e.data, reply);
   }
 
+  /** A click on a plugin's inert page (it falls through to the box): the page gets the keys. */
+  function wake() {
+    if (!frame?.inert) return;
+    frame.inert = false;
+    frame.focus();
+  }
+
   // A plugin's page with the keys: Esc is taken before it reaches the page (`sealed::esc_leaves`).
   const held = () => !trusted && !!frame && document.activeElement === frame;
   const tell = () => invoke("sealed_held", { held: held() }).catch(() => {});
@@ -94,9 +104,10 @@
 <svelte:window onmessage={onwindowmessage} onblur={() => !trusted && tell()} onfocus={() => !trusted && tell()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="box" bind:this={box} tabindex="-1" onfocusin={() => !trusted && tell()} onfocusout={() => !trusted && tell()}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => !trusted && tell()} onfocusout={() => !trusted && tell()}>
   {#if url}
-    <iframe bind:this={frame} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
+    <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
     <p class="keys">{t("preview.web_keys", { key: keyOf("focus_preview") || "–" })}</p>
   {/if}
