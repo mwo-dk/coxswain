@@ -97,13 +97,17 @@
    *  holds the keys (`tell`). */
   function focusMoved() {
     if (trusted) return;
-    reclaim(frame, box, outside, trusted, document);
     frameGuard(frame, document.activeElement, trusted);
-    tell();
+    // After this focus change is done: WebKit ignores a focus() made while one is under way.
+    // Still before any key: the page's own script, which took the focus, has not returned yet.
+    queueMicrotask(() => {
+      reclaim(frame, box, outside, trusted, document);
+      tell();
+    });
   }
   onMount(() => {
     if (trusted) return;
-    const seen = (e) => e.target !== frame && (outside = e.target);
+    const seen = (e) => e.target !== frame && e.target !== box && (outside = e.target);
     // The focus went nowhere (the page's body): nothing to give it back to.
     const gone = (e) => !e.relatedTarget && e.target !== frame && (outside = null);
     document.addEventListener("focusin", seen, true);
