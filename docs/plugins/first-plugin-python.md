@@ -131,7 +131,7 @@ export(Table)
   -p . -p "$COXSWAIN/plugins/sdk-python" app -o package/csv-preview.wasm
 ```
 
-componentize-py generates the contract's Python bindings from `preview.wit` itself, and bundles
+This is the build of a plugin without `Parallel`. componentize-py generates the contract's Python bindings from `preview.wit` itself, and bundles
 `app.py`, the SDK and the parts of Python's standard library they use. The component is about
 18 MB. It imports WASI, which Coxswain gives [sealed](security.md#the-sealed-wasi).
 

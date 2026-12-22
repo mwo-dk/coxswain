@@ -233,9 +233,9 @@ func (lines) Work(kind string, offset, length, cursor uint64) (string, *uint64, 
 	}
 	end := cursor + uint64(len(data))
 	if end >= length || len(data) == 0 {
-		return string(data), nil, nil
+		return strings.ToValidUTF8(string(data), "\uFFFD"), nil, nil
 	}
-	return string(data), &end, nil
+	return strings.ToValidUTF8(string(data), "\uFFFD"), &end, nil
 }
 
 func init() {

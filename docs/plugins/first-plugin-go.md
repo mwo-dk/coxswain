@@ -207,11 +207,10 @@ It shows the manifest and asks `Install this plugin? [y/N]`. `coxswain --plugin 
 | `GotRows`, `GotLines`, `GotNodes`, `GotTile`, `GotPage`, `GotHits`, `MakeChunk` | A fetch's answer |
 | `MaxTitle`, `MaxList`, `MaxSpan`, ... | Every limit, made from the file Coxswain's host reads |
 | `View`, `Block`, `Event`, `Want`, ... | The contract's types under the SDK's name; the rest are in `gen/coxswain/preview/types` |
+| `Parallel`, `Part`, `ExportParallel` | Find and Ask's text of a large file on several threads: `Split` cuts file 0 into chunks, `Work` gives a chunk's text ([Text on several threads](contract.md#text-on-several-threads)) |
 
 The bindings in the SDK's `gen/` are made from `preview.wit` by `go generate` and checked in, so
 `go get` needs no tools; CI regenerates them and fails on a difference.
-
-| `Parallel`, `Part`, `ExportParallel` | Find and Ask's text of a large file on several threads: `Split` cuts file 0 into chunks, `Work` gives a chunk's text ([Text on several threads](contract.md#text-on-several-threads)) |
 
 ## Questions
 
@@ -234,9 +233,9 @@ Yes: implement `coxswain.Parallel` (`Split` returns the chunks, byte ranges of `
 in order and not overlapping; `Work` gives one chunk's text, read with `ReadAt`) and call
 `coxswain.ExportParallel(yours)` in `init`, beside `coxswain.Export`. Each chunk may run in another
 instance, so `Work` cannot see what `Split` or the opener kept in a variable. Coxswain joins the
-chunks' texts in order. The world must include `coxswain:preview/threads@0.2.0` and `build.sh`
-must copy `parallel.wit` beside `preview.wit`: copy both from `plugins/samples/tinygo/`, which
-cuts a TSV file after line ends. A plugin that does not call `ExportParallel` answers `Split` with
+chunks' texts in order. Every Go plugin, parallel or not, needs `coxswain:preview/threads@0.2.0` in its world and `parallel.wit` copied
+beside `preview.wit` by `build.sh`, because the SDK's bindings always export `parallel`: copy both from
+`plugins/samples/tinygo/`, which cuts a TSV file after line ends. A plugin that does not call `ExportParallel` answers `Split` with
 no chunks, and its text comes from `Text`.
 
 #### Can my plugin print, or read the clock?

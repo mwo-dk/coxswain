@@ -147,7 +147,7 @@ npx jco componentize plugin.js --bundle \
   --disable http fetch-event -o package/csv-preview.wasm
 ```
 
-`--bundle` puts the SDK into the one module the engine runs. `--disable http fetch-event` is
+This is the build of a plugin without `Parallel`. `--bundle` puts the SDK into the one module the engine runs. `--disable http fetch-event` is
 needed: without it the component imports `wasi:http`, which Coxswain refuses. The rest of WASI
 (stdout, clocks, random numbers) Coxswain gives [sealed](security.md#the-sealed-wasi). The
 component is about 13 MB.
