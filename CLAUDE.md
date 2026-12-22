@@ -316,14 +316,17 @@ Screenshots in `docs/screenshots/` are taken in a sandbox with a fake home, so n
 shows (Linux, needs `bwrap`): build release, then
 `docs/screenshots/sandbox.sh coxswain-gui /home/demo/projects/rocket` or
 `docs/screenshots/sandbox.sh alacritty -e coxswain`. `demo-home.sh` builds the demo files.
-`coxswain-gui --settings=<section>` opens Settings at a section. `SANDBOX_ARGS` adds bwrap
-arguments (a fake `/etc/hosts` so no server answers, a fake `/sys/class/power_supply`, a disk
-under `/run/media`).
+`coxswain-gui --settings=<section>` opens Settings at a section. The sandbox has a network of
+its own (only its own loopback, no name lookups), so no server on the host's localhost (a model
+server, a database) answers or shows in a picture; `SANDBOX_NET=host` shares the host's network
+for a picture that needs one. `SANDBOX_ARGS` adds bwrap arguments (a fake
+`/sys/class/power_supply`, a disk under `/run/media`).
 
 **Taking them without the desktop:** `docs/screenshots/cap.py` runs both apps in that sandbox on
 displays of their own, so nothing shows on screen and no key can reach another window. The
 desktop app runs on GTK's Broadway inside the sandbox (its pictures go through the sandbox's
-`/dev/shm`), shown by a headless Chromium; keys and clicks go to that page over the DevTools
+`/dev/shm`), shown by a headless Chromium (Broadway's page and WebKit's inspector come out of
+the sandbox's network through Unix sockets, relayed by `socat`); keys and clicks go to that page over the DevTools
 protocol, and pictures and GIF frames come from it. Broadway has no screen resolution, which
 WebKitGTK turns into a negative zoom, so the app gets a small preload that says 96 dpi. The
 terminal app runs in a tmux of its own, drawn in MesloLGM Nerd Font Mono. Each run gets its own
