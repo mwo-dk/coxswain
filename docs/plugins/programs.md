@@ -36,7 +36,7 @@ same for both apps and for `coxswain --plugin test`.
 
 | System | The sandbox | What the program may read |
 |---|---|---|
-| FreeBSD | Capsicum's capability mode. Coxswain starts the runtime linker (`/libexec/ld-elf.so.1 -f`) on the program's open file, with its folders as handles (`LD_LIBRARY_PATH_FDS`) | Its own folder, `/lib`, `/usr/lib` and `/usr/local/lib`, for its libraries only; no path at all |
+| FreeBSD | Capsicum's capability mode. Coxswain starts the runtime linker (`/libexec/ld-elf.so.1 -f`) on the program's open file, with its folders as handles (`LD_LIBRARY_PATH_FDS`), each held to looking up and reading (`cap_rights_limit`), so nothing can be created, written, renamed or removed through them | Its own folder, `/lib`, `/usr/lib` and `/usr/local/lib`, for its libraries only; no path at all |
 | OpenBSD, NetBSD | No programs yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)) | |
 | illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
 | Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times), but not its contents |
@@ -52,7 +52,9 @@ On each of them the program:
   own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
   bind one.
 - **cannot start another program.** It may make threads, but no process (Linux, Windows), and no
-  program can be run from it (FreeBSD, Linux, macOS).
+  program can be run from it (FreeBSD, Linux, macOS). On Linux Landlock lets it run only its own
+  file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
+  `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
   file's owner, `F_SETOWN`), no debugging, no reading their memory.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
@@ -66,8 +68,9 @@ does not run. The preview says *… cannot run in this system's sandbox (why): i
 trust it in Settings → Plugins*, and Settings shows it as *not trusted: does not run*.
 
 **What it means for a program:** it must be a native program that needs nothing but its own
-folder, the system's libraries and its stdin and stdout. On FreeBSD it must be a binary (ELF): a
-`#!` script cannot run in capability mode. A program that needs more, such as a Java program
+folder, the system's libraries and its stdin and stdout. On FreeBSD and Linux it must be a binary
+(ELF): a `#!` script does not run in the sandbox (on Linux, because the script names its own
+interpreter, which the sandbox would then have to let run), only once trusted. A program that needs more, such as a Java program
 reading its runtime from elsewhere, or one that writes temporary files, runs only once trusted.
 
 ## Trusting a program

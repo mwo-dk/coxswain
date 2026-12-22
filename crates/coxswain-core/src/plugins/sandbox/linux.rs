@@ -93,17 +93,14 @@ impl Prepared {
         }
         // SAFETY: the kernel just made this handle (with O_CLOEXEC), and it is ours alone.
         let ruleset = unsafe { OwnedFd::from_raw_fd(fd_rules as RawFd) };
-        // Run, nothing but the program itself and what the kernel starts for it: its loader
-        // (`PT_INTERP`), or a script's interpreter and that one's loader. Any other exec is
-        // refused here, whichever the filter lets by (`execveat` of an absolute path, say).
+        // Run, nothing but the program itself and its loader (`PT_INTERP`), each a file: any
+        // other exec is refused here, whichever the filter lets by (`execveat` of an absolute
+        // path, say).
         let read = READ_FILE | READ_DIR;
         allow(&ruleset, dir, read)?;
         allow_fd(&ruleset, fd, EXECUTE | READ_FILE)?;
-        for p in runs_with(fd) {
-            match allow(&ruleset, &p, EXECUTE | READ_FILE) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                other => other?,
-            }
+        if let Some(l) = loader_of(fd)? {
+            allow_fd(&ruleset, l.as_raw_fd(), EXECUTE | READ_FILE)?;
         }
         for p in SYSTEM {
             let p = Path::new(p);
@@ -161,29 +158,33 @@ fn allow_fd(ruleset: &OwnedFd, fd: RawFd, rights: u64) -> io::Result<()> {
 
 use std::os::unix::fs::OpenOptionsExt as _;
 
-/// What the kernel opens to run the program open as `fd`: an ELF program's loader, or a `#!`
-/// script's interpreter and its loader. Read with `pread`, so the handle's offset stays put.
-fn runs_with(fd: RawFd) -> Vec<std::path::PathBuf> {
+/// Where a program's loader may be: what the system installs, never a folder of the user's.
+const LOADERS: &[&str] = &["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/nix/store"];
+
+/// The loader the kernel runs the program open as `fd` with, opened: none for a static
+/// program. Refused: a `#!` script (its interpreter is named by the script, so the sandbox would
+/// grant what the script asks; trusted, it runs unsandboxed), and a loader that is not a plain
+/// file under `LOADERS` once its links are followed. Read with `pread`, so `fd`'s offset stays.
+fn loader_of(fd: RawFd) -> io::Result<Option<OwnedFd>> {
     use std::os::unix::fs::FileExt as _;
     // SAFETY: borrowed only for these reads, never closed here.
     let file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
-    let mut out = Vec::new();
-    let mut head = [0u8; 256];
-    let n = file.read_at(&mut head, 0).unwrap_or(0);
-    if let Some(script) = head[..n].strip_prefix(b"#!") {
-        let line = script.split(|&b| b == b'\n').next().unwrap_or_default();
-        let path = line.split(|b| b.is_ascii_whitespace()).find(|w| !w.is_empty()).unwrap_or_default();
-        if path.starts_with(b"/") {
-            let path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path));
-            if let Ok(f) = std::fs::File::open(&path) {
-                out.extend(loader(&f));
-            }
-            out.push(path);
-        }
-    } else {
-        out.extend(loader(&file));
+    let mut head = [0u8; 2];
+    if file.read_at(&mut head, 0)? == 2 && &head == b"#!" {
+        return Err(io::Error::other("a script (#!) cannot run in the sandbox; trusted, it runs without one"));
     }
-    out
+    let Some(named) = loader(&file) else { return Ok(None) };
+    let refused = || io::Error::other(format!("its loader {} is not a file of the system's", named.display()));
+    let real = std::fs::canonicalize(&named).map_err(|_| refused())?;
+    if !LOADERS.iter().any(|r| real.starts_with(r)) {
+        return Err(refused());
+    }
+    // Not through a link, never waiting on a FIFO; then a plain file, or nothing is granted.
+    let f = std::fs::File::options().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(&real).map_err(|_| refused())?;
+    if !f.metadata()?.file_type().is_file() {
+        return Err(refused());
+    }
+    Ok(Some(OwnedFd::from(f)))
 }
 
 /// An ELF 64 file's `PT_INTERP`, little-endian as both processors here are.
@@ -503,6 +504,56 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An ELF 64 head whose one program header names `interp` as its loader.
+    fn elf(interp: &[u8]) -> Vec<u8> {
+        let mut b = vec![0u8; 120];
+        b[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        b[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+        b[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+        b[0x38..0x3a].copy_from_slice(&1u16.to_le_bytes());
+        b[64..68].copy_from_slice(&3u32.to_le_bytes());
+        b[72..80].copy_from_slice(&120u64.to_le_bytes());
+        b[96..104].copy_from_slice(&(interp.len() as u64 + 1).to_le_bytes());
+        b.extend_from_slice(interp);
+        b.push(0);
+        b
+    }
+
+    fn loader_for(dir: &Path, bytes: &[u8]) -> io::Result<Option<OwnedFd>> {
+        let p = dir.join("program");
+        std::fs::write(&p, bytes).unwrap();
+        loader_of(std::fs::File::open(&p).unwrap().as_raw_fd())
+    }
+
+    /// The loader the sandbox lets run is a plain file of the system's, never what a program
+    /// names to widen it: a script's interpreter, a folder, a link or a FIFO out of the system.
+    #[test]
+    fn only_a_system_file_is_granted_as_a_loader() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let t = std::env::temp_dir().join(format!("coxswain-sandbox-loader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let d = t.as_path();
+        let refused = |b: &[u8]| loader_for(d, b).is_err();
+        assert!(refused(b"#!/home\n"), "a script, whatever it names");
+        assert!(refused(b"#!/bin/sh\necho\n"), "a script of the system's too");
+        assert!(refused(&elf(b"/home")), "a folder out of the system");
+        assert!(refused(&elf(b"/usr/lib")), "a folder of the system's");
+        let link = d.join("ld.so");
+        std::os::unix::fs::symlink(d, &link).unwrap();
+        assert!(refused(&elf(link.as_os_str().as_bytes())), "a link to a folder of the user's");
+        let fifo = std::ffi::CString::new(d.join("fifo").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(refused(&elf(fifo.as_bytes())), "a FIFO, refused without waiting on it");
+        assert!(loader_for(d, b"\x7fELF static, no header").unwrap().is_none(), "no loader");
+        // This test's own loader, a file of the system's, is granted.
+        let me = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        if let Some(named) = loader(&std::fs::File::open(std::env::current_exe().unwrap()).unwrap()) {
+            assert!(loader_for(d, &me).unwrap().is_some(), "{}", named.display());
+        }
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 
     /// The filter run as the kernel runs it, on one call: what it answers.
     fn run(f: &[libc::sock_filter], nr: libc::c_long, args: [u64; 6]) -> u32 {
