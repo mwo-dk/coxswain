@@ -8,7 +8,7 @@ e-books, certificates, slides and LaTeX. Most are drawn by libraries built into 
 need a real program (LaTeX, LibreOffice, PlantUML, pandoc, DuckDB, ffmpeg, ImageMagick, calibre for e-books), which Coxswain runs from
 your install or from a network-less container.
 
-![Five previews side by side: Markdown with a Mermaid flow chart and a typeset formula, a Jupyter notebook with its code and a plot, a spreadsheet, a Word document and a font sample, all in the Cyber theme](../screenshots/gui-previews.png)
+![Five previews side by side: Markdown with a Mermaid flow chart and a typeset formula, a Jupyter notebook with its code and a plot, a spreadsheet, a Word document and a font sample, all in the Nord theme](../screenshots/gui-previews.png)
 *The same pane, five files: architecture.md (Rendered), telemetry.ipynb, budget.xlsx, debrief.docx and NotoSans-Regular.ttf.*
 
 The preview pane is **desktop-only**. It is drawn by the app's webview: a PDF viewer, SVG
@@ -49,7 +49,7 @@ flowchart TD
    header (its tooltip: *Close the preview (Esc)*). The `×` is there with nothing selected too,
    above *Nothing selected*.
 
-![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Alt+letter jumps to a name: type how it starts](../screenshots/previews-close.png)
+![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Shift+F10 / Menu: what you can do with this](../screenshots/previews-close.png)
 
 Drag the pane's left edge to make it wider or narrower: from 240 pixels up to the whole window
 but the sidebar and 320 pixels left for the panes, so a wide screen can show a page wide. Whether it is open, its width, and every switch you set are kept in the
