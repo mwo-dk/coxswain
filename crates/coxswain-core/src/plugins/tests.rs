@@ -227,18 +227,20 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
     assert!(300 > super::wasm::TANK_CALLS as usize);
 }
 
-/// #1289: an SVG whose draw is stopped at its deadline or memory cap (a `<use>` bomb) stops the
-/// session as a capped call does, after that one stall: nothing else of it is drawn or called.
+/// #1289: an SVG whose draw is stopped at its deadline stops the session as a capped call does,
+/// after that one stall: nothing else of it is drawn or called. The child is stopped by the
+/// session itself, whatever exit it then reports. It is a
+/// child that hangs: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
+/// test build reaches in about 2 to 3 seconds, so it raced the deadline (`svg::tests`).
 #[test]
 fn an_svg_stopped_at_a_cap_stops_the_session() {
-    let mut defs = String::from(r#"<rect id="u0" width="1" height="1"/>"#);
-    for i in 1..10 {
-        defs += &format!(r#"<g id="u{i}">{}</g>"#, format!(r##"<use href="#u{}"/>"##, i - 1).repeat(10));
-    }
-    let bomb = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
-    let f = file("svg", &format!("SAMPLE1 svg\n{bomb}"));
+    let f = file("svg", r#"SAMPLE1 svg
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
     let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
-    assert!(matches!(l.fetch(1, 0, Want::Tile(0, 0, 0)), Err(PE::Capped(_))));
+    super::svg::tests::CHILD.with(|c| c.set("hang"));
+    let got = l.fetch(1, 0, Want::Tile(0, 0, 0)).err();
+    super::svg::tests::CHILD.with(|c| c.set("draw"));
+    assert!(matches!(&got, Some(PE::Capped(m)) if m.contains("longer")), "stopped at its deadline: {got:?}");
     assert!(matches!(l.event(Event::Press("count", None)), Err(PE::Capped(_))), "the session takes no more calls");
 }
 
