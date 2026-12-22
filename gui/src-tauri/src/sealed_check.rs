@@ -2,8 +2,11 @@
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
 //! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
 //! every way out it knows to a listener here on 127.0.0.1; then Netron and draw.io each draw a
-//! small file sealed. The app writes the report and exits: 0 when every read worked, every
-//! viewer drew and the listener heard nothing.
+//! small file sealed. Where pages' scripts run (`page_scripts`), a page of the check's own runs
+//! with its scripts in their window and tries the same, reporting by its title; then a page
+//! that loops for ever runs, and the app's page must keep answering. The app writes the report
+//! and exits: 0 when every read worked, every refusal held, every viewer drew, the app's page
+//! answered through the loop and the listener heard nothing.
 
 use crate::sealed;
 use coxswain_core::preview::Files;
@@ -96,8 +99,51 @@ pub fn start() {
     let enc: String = secret.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let asset = if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") };
     let drawio = r#"<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Lift-off" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
+    // A page run with its own scripts, and one that loops for ever: files of the check's own.
+    let (page, page_loop) = if PROBE && coxswain_core::preview::PAGE_SCRIPTS {
+        let js = |s: &str| serde_json::to_string(s).expect("a string");
+        let html = include_str!("sealed_check/page.html").replace("__PORT__", &port.to_string()).replace("__OTHER__", &js(&other)).replace("__SECRET__", &js(&asset));
+        let (page, page_loop) = (dir.join("page.html"), dir.join("loop.html"));
+        std::fs::write(&page, html).expect("page");
+        std::fs::write(&page_loop, "<!doctype html><title>loop</title><script>setTimeout(() => { document.title = \"loop:started\"; setTimeout(() => { for (;;) {} }, 300); }, 100);</script>").expect("loop");
+        (Some(page), Some(page_loop))
+    } else {
+        (None, None)
+    };
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
+}
+
+/// Whether the check runs.
+pub fn checking() -> bool {
+    CHECK.get().is_some()
+}
+
+/// The titles a page run with its scripts gave itself while the check ran: its only way to
+/// report (`page_scripts`).
+static TITLES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A page run with its scripts set its title.
+pub fn page_said(title: &str) {
+    TITLES.lock().unwrap_or_else(|e| e.into_inner()).push(title.chars().take(64 * 1024).collect());
+}
+
+/// The titles the check's pages gave themselves so far.
+#[tauri::command]
+pub fn sealed_check_titles() -> Vec<String> {
+    if !checking() {
+        return Vec::new();
+    }
+    TITLES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// How many page windows are open (`page_scripts`): none may be left after a stop.
+#[tauri::command]
+pub fn sealed_check_page_windows(app: tauri::AppHandle) -> usize {
+    if !checking() {
+        return 0;
+    }
+    crate::page_scripts::open_windows(&app)
 }
 
 /// The check's plan, when the app runs it; none otherwise.
@@ -141,7 +187,13 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let probe = report.get("probe");
     let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
-    let pass = control && reads_ok && drawn && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    // A page with its scripts: every refusal held, it stayed on its page, and the app's page
+    // answered while another looped.
+    let page_ok = c.plan["page"].is_null()
+        || report.get("page").is_some_and(|p| {
+            p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered" && p["left_after_stop"] == 0 && p["same_twice"].is_null() && p["at_most_one"].as_u64().is_some_and(|n| n <= 1)
+        });
+    let pass = control && reads_ok && drawn && page_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");

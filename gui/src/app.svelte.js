@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed } from "./lib.js";
+import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -23,6 +23,8 @@ export const ui = $state({
   preview: null,
   /** A log to follow once the preview pane shows it (the action Follow log). */
   followLog: "",
+  /** The page whose own scripts run in their sealed window (`pageScripts`): leaving it stops them. */
+  pageScripts: "",
   sidebarW: 230,
   previewW: 400,
   split: 50,
@@ -178,7 +180,7 @@ export function keysOf(name) {
     .filter(([, a]) => a === name)
     .map(([k]) => k)
     .sort((a, b) => (b === first) - (a === first))
-    .map((k) => k.replace(/\+([a-z])$/, (_, c) => "+" + c.toUpperCase()));
+    .map(keyShown);
 }
 
 let nextId = 1;
@@ -964,6 +966,29 @@ export function stopWork() {
   if (!ui.work) return;
   ui.work.stopping = true;
   invoke("work_stop");
+}
+
+/** *Run this page's scripts* (#1565, gui/src-tauri/src/page_scripts.rs) on `path`, else the file
+ *  under the cursor: in a sealed window of their own with no network; again on that page stops
+ *  them. The status line says which. */
+export async function pageScripts(path = null) {
+  const e = path ? null : item(tab());
+  path ??= e && !e.is_dir ? e.path : null;
+  if (!path) return void (ui.status = t("page_scripts.not_page"));
+  try {
+    const on = await invoke("page_scripts", { path });
+    ui.pageScripts = on ? path : "";
+    ui.status = t(on ? "page_scripts.running" : "page_scripts.stopped", { name: basename(path), key: keyOf("page_scripts") });
+  } catch (err) {
+    ui.status = String(err?.message ?? err);
+  }
+}
+
+/** The page's scripts stop once the cursor leaves its file (`pageScripts`). */
+export function pageScriptsFollow(here) {
+  if (!ui.pageScripts || here === ui.pageScripts) return;
+  ui.pageScripts = "";
+  invoke("page_scripts_stop").catch(() => {});
 }
 
 /** *Build PDF of AsciiDoc* (`op` "adoc_pdf") or *Export draw.io diagram* ("drawio_png",

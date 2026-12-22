@@ -557,6 +557,9 @@ pub(crate) fn menu_visible(items: &[MenuItem], filter: &str) -> Vec<usize> {
     shown.into_iter().map(|(_, i)| i).collect()
 }
 
+/// How long a link's question waits before Enter opens it: the Enter that asked, held, repeats.
+pub(crate) const LINK_WAIT: Duration = Duration::from_millis(400);
+
 pub enum Dialog {
     /// Show keys as they arrive: a line per key event, newest last; `esc`: the last was Esc,
     /// so another closes it.
@@ -584,8 +587,8 @@ pub enum Dialog {
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
     /// Open a link of an answer in the browser? Its host and whole address; `fits`: all of it has
-    /// been on screen. `back`: Find, where it stands.
-    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, back: Box<Dialog> },
+    /// been on screen; `at`: when it was asked (a held Enter must not open it, `LINK_WAIT`). `back`: Find, where it stands.
+    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, at: Instant, back: Box<Dialog> },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
     /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
     /// opened from (the guide's viewer), shown again on Esc.
@@ -1976,6 +1979,8 @@ impl App {
             Action::Transcribe => self.transcribe(),
             Action::AdocPdf => self.export_menu(true),
             Action::DrawioExport => self.export_menu(false),
+            // A terminal has no web engine to run a page in: said plainly (#1565).
+            Action::PageScripts => self.status = Some(t!("page_scripts.terminal")),
             Action::ScanViruses => self.scan_viruses(),
             Action::PreviewWith => self.preview_with(),
             Action::FollowLog => {
@@ -2558,6 +2563,11 @@ impl App {
             coxswain_core::preview::AppAction::Copy(line) => {
                 crate::guide::copy(&line);
                 self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+            // The terminal app's page has no such button; said plainly all the same (#1565).
+            coxswain_core::preview::AppAction::PageScripts => {
+                self.status = Some(t!("page_scripts.terminal"));
                 false
             }
         }
@@ -5301,14 +5311,19 @@ impl App {
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Server { title, text, server, to, feature }),
             },
-            Dialog::Link { link, fits, back } => match (key.code, ch) {
-                // Only once the whole address has been on screen.
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => {
+            Dialog::Link { link, fits, at, back } => match (key.code, ch) {
+                // Only once the whole address has been on screen, and not by the Enter that asked
+                // (held, it repeats): a terminal tells no repeat from a press.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits && at.elapsed() >= LINK_WAIT => {
                     self.status = Some(Self::show_me(&link.href));
                     self.dialog = Some(*back);
                 }
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                    self.status = Some(t!(if fits { "preview.link_wait" } else { "preview.link_enlarge" }));
+                    self.dialog = Some(Dialog::Link { link, fits, at, back });
+                }
                 _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
-                _ => self.dialog = Some(Dialog::Link { link, fits, back }),
+                _ => self.dialog = Some(Dialog::Link { link, fits, at, back }),
             },
             Dialog::Search { mut query, mut chip, mut here, found, mut cursor, mut offset, mut show } => {
                 let rows = self.find_rows(&query, chip, &found);
@@ -5383,7 +5398,7 @@ impl App {
                             return self.go_to_hit(&path);
                         } else if let Some(link) = self.chat.last().and_then(|t| t.link(cursor)).and_then(coxswain_core::preview::weblink::web_link) {
                             let back = Box::new(Dialog::Search { query, chip, here, found, cursor, offset, show });
-                            return self.dialog = Some(Dialog::Link { link, fits: false, back });
+                            return self.dialog = Some(Dialog::Link { link, fits: false, at: Instant::now(), back });
                         }
                     }
                     (KeyCode::Enter, _) => match rows.get(cursor) {
@@ -7801,9 +7816,19 @@ mod tests {
         draw(&mut app, 6);
         app.dialog_key(k(KeyCode::Enter, false));
         assert!(matches!(&app.dialog, Some(Dialog::Link { fits: false, .. })), "asked, not opened");
+        assert_eq!(app.status.as_deref(), Some(&t!("preview.link_enlarge")[..]), "says why");
         let screen = draw(&mut app, 24);
         assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
         assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
+        // Whole on screen, but just asked (an hour from now, whatever the clock): a held Enter
+        // opens nothing, and says so.
+        if let Some(Dialog::Link { at, .. }) = &mut app.dialog {
+            *at = Instant::now() + Duration::from_secs(3600);
+        }
+        app.status = None;
+        app.dialog_key(k(KeyCode::Enter, false));
+        assert!(matches!(&app.dialog, Some(Dialog::Link { .. })), "too soon");
+        assert_eq!(app.status.as_deref(), Some(&t!("preview.link_wait")[..]));
         app.dialog_key(k(KeyCode::Esc, false));
         assert_eq!(at(&app), 2);
         assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));

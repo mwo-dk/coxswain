@@ -5576,6 +5576,8 @@
  "preview.no_more_hits": "没有更多匹配的行",
  "preview.open_link": "在浏览器中打开这个网址吗？{url}（由 {by} 提供）Enter:打开 · Esc:否",
  "preview.link_refused": "未打开链接：其地址不是 Coxswain 能安全显示的普通网址或邮件地址。",
+ "preview.link_enlarge": "按 Enter 暂时不会打开任何内容：请把窗口调大，以看到完整的地址。",
+ "preview.link_wait": "尚未打开：请稍候再按一次 Enter。",
  "preview.staging": "正在获取 {what} 的更改… Esc：停止",
  "preview.no_picture": "这张图片无法在此显示：{alt}",
  "preview.media": "{alt}（{kind},{size}）:桌面应用程序会播放或显示它。",
@@ -5704,5 +5706,24 @@
  "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
  "bom.more": {
   "other": "还有 {n} 个"
- }
+ },
+ "action.page_scripts": "运行此页面的脚本",
+ "hint.page_scripts": "{key} 在桌面版中运行此页面自带的脚本，在没有网络的独立沙盒窗口里",
+ "page_scripts.terminal": "页面的脚本只能在桌面版中运行：终端没有可运行它们的网页引擎。这里页面以文本显示，不含脚本。",
+ "page_scripts.unavailable": "此系统的网页视图无法让页面的脚本与网络隔绝，因此 Coxswain 在这里不运行任何脚本。预览显示不含脚本的页面；按 Enter 会在你的浏览器中打开。",
+ "page_scripts.not_page": "运行此页面的脚本 需要一个网页：.html、.htm 或 .xhtml 文件。",
+ "page_scripts.running": "{name}：它的脚本在独立窗口中运行，没有网络。离开该文件会关闭窗口；再按一次 {key} 会停止脚本。",
+ "page_scripts.stopped": "{name}：它的脚本已停止。",
+ "page_scripts.window": "{name}：脚本已开启，无网络",
+ "feature.page_scripts.title": "运行页面自带的脚本（沙盒）",
+ "feature.page_scripts.what": "{page_scripts} 在独立窗口中运行 HTML 文件自带的脚本，没有网络，也没有其他文件，直到你离开该文件。",
+ "feature.page_scripts.q1": "页面能向外发送任何内容或读取我的文件吗？",
+ "feature.page_scripts.a1": "不能。它完全没有网络：没有 fetch、WebSocket、表单、链接，也不能向外导航。它只拿到自己的文件，别的什么都没有，连旁边的图片也没有，也无法访问应用或其他页面。",
+ "feature.page_scripts.q2": "为什么用独立窗口而不是预览窗格？",
+ "feature.page_scripts.a2": "一个无限循环的脚本会让整个应用在它自己的网页视图里卡死。在独立窗口里只有那个窗口会停；离开文件或关闭窗口即可结束它。",
+ "feature.page_scripts.q3": "为什么 macOS 和 Windows 上不提供？",
+ "feature.page_scripts.a3": "它们的网页视图会让页面的 WebRTC（在 macOS 上还有预连接）绕过任何策略向外发送数据，因此 Coxswain 在那里不运行任何页面的脚本。预览显示不含脚本的页面，{open} 会在你的浏览器中打开它。",
+ "feature.page_scripts.try1": "把光标移到带有自身脚本的 HTML 文件上，例如带搜索框的报告，然后按 {toggle_preview}：页面不含脚本地显示，上方有 运行此页面的脚本。",
+ "feature.page_scripts.try2": "按 {page_scripts} 或点按钮：页面在独立窗口中打开，脚本开始运行，状态行会说明它没有网络。",
+ "feature.page_scripts.try3": "把光标移到另一个文件：窗口关闭，脚本停止。在页面上再按一次 {page_scripts} 同样会停止它们。"
 }

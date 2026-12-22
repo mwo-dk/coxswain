@@ -5656,6 +5656,8 @@
  "preview.no_more_hits": "Ez dago bat datorren errenkada gehiagorik",
  "preview.open_link": "Helbide hau nabigatzailean ireki? {url} ({by}-k emana) Enter: ireki · Esc: ez",
  "preview.link_refused": "Esteka ez da ireki: bere helbidea ez da Coxswainek segurtasunez erakuts dezakeen web- edo posta-helbide arrunta.",
+ "preview.link_enlarge": "Enter-ek ez du ezer irekitzen oraindik: handitu leihoa helbide osoa ikusteko.",
+ "preview.link_wait": "Ez da oraindik ireki: sakatu Enter berriro une batean.",
  "preview.staging": "{what}(r)en aldaketa eskuratzen… Esc: gelditu",
  "preview.no_picture": "Irudi hau ezin da hemen erakutsi: {alt}",
  "preview.media": "{alt} ({kind}, {size}): mahaigaineko aplikazioak erreproduzitzen edo erakusten du.",
@@ -5787,5 +5789,24 @@
  "bom.more": {
   "one": "{n} gehiago",
   "other": "{n} gehiago"
- }
+ },
+ "action.page_scripts": "Exekutatu orri honen scriptak",
+ "hint.page_scripts": "{key} teklak orri honen script propioak exekutatzen ditu mahaigaineko aplikazioan, sarerik gabeko leiho zigilatu batean",
+ "page_scripts.terminal": "Orri baten scriptak mahaigaineko aplikazioan soilik exekutatzen dira: terminal batek ez du horiek exekutatzeko web-motorrik. Hemen orria testu gisa erakusten da, haiek gabe.",
+ "page_scripts.unavailable": "Sistema honen web-ikuskatzaileak ezin du orri baten scriptik sareratik kanpo eduki, beraz Coxswain-ek ez du hemen bat ere exekutatzen. Aurrebistak orria haiek gabe erakusten du; Enter teklak zure nabigatzailean irekitzen du.",
+ "page_scripts.not_page": "Exekutatu orri honen scriptak ekintzak web-orri bat behar du: .html, .htm edo .xhtml fitxategi bat.",
+ "page_scripts.running": "{name}: bere scriptak leiho propio batean exekutatzen dira, sarerik gabe. Fitxategitik irtetean leihoa ixten da; {key} berriro sakatuz gelditzen dira.",
+ "page_scripts.stopped": "{name}: bere scriptak geldituta daude.",
+ "page_scripts.window": "{name}: scriptak aktibo, sarerik ez",
+ "feature.page_scripts.title": "Exekutatu orri baten script propioak, zigilatuta",
+ "feature.page_scripts.what": "{page_scripts} ekintzak HTML fitxategi baten script propioak exekutatzen ditu leiho propio batean, sarerik eta beste fitxategirik gabe, fitxategitik irten arte.",
+ "feature.page_scripts.q1": "Orriak ezer bidal dezake kanpora edo nire fitxategiak irakur ditzake?",
+ "feature.page_scripts.a1": "Ez. Ez du sarerik batere: ez fetch, ez WebSocket, ez inprimaki, ez esteka, ez kanporako nabigaziorik. Bere fitxategia bakarrik jasotzen du eta ezer gehiago, ezta ondoko irudiak ere, eta ezin du aplikaziora edo beste orrietara iritsi.",
+ "feature.page_scripts.q2": "Zergatik leiho propioa eta ez aurrebistako panela?",
+ "feature.page_scripts.a2": "Betiko begizta batean dabilen script batek aplikazio osoa izoztuko luke aplikazioaren web-ikuskatzailean. Leiho propioan leiho hori bakarrik gelditzen da; fitxategitik irtetean edo leihoa ixtean amaitzen da.",
+ "feature.page_scripts.q3": "Zergatik ez da eskaintzen macOS-en edo Windows-en?",
+ "feature.page_scripts.a3": "Haien web-ikuskatzaileek orri baten WebRTC, eta macOS-en aurrekonexio bat, kanpora uzten dute edozein politika saihestuta, beraz Coxswain-ek ez du han orrien scriptik exekutatzen. Aurrebistak orria haiek gabe erakusten du, eta {open} teklak zure nabigatzailean irekitzen du.",
+ "feature.page_scripts.try1": "Jarri kurtsorea script propioak dituen HTML fitxategi batean, adibidez bilaketa-koadroa duen txosten batean, eta sakatu {toggle_preview}: orria haiek gabe erakusten da, gainean Exekutatu orri honen scriptak duela.",
+ "feature.page_scripts.try2": "Sakatu {page_scripts} edo botoia: orria leiho propio batean irekitzen da scriptak martxan dituela, eta egoera-lerroak dio ez duela sarerik.",
+ "feature.page_scripts.try3": "Eraman kurtsorea beste fitxategi batera: leihoa ixten da eta scriptak gelditzen dira. {page_scripts} berriro orrian ere gelditzen ditu."
 }

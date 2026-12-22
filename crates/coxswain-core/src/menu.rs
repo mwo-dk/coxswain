@@ -76,6 +76,8 @@ pub struct Subject {
     pub previewed: usize,
     /// Of the files, logs by their name (`logs::is_log_name`): *Follow log*.
     pub logs: usize,
+    /// Of the files, web pages by their name (`viewers::is_page`): *Run this page's scripts*.
+    pub pages: usize,
     /// The one entry is the one under the cursor (actions on a single entry take that one).
     pub one: bool,
     /// How many are marked.
@@ -133,6 +135,7 @@ impl Subject {
             drawios: count(&crate::export::is_drawio),
             previewed: count(&|p| crate::preview_tools::for_path(p).is_some()),
             logs: count(&|p| p.file_name().is_some_and(|n| crate::logs::is_log_name(&n.to_string_lossy()))),
+            pages: count(&crate::viewers::is_page),
             ..Subject::default()
         }
     }
@@ -203,6 +206,8 @@ impl Action {
             ScanViruses => n > 0 && disk,
             PreviewWith => s.single() && s.previewed == 1 && disk,
             FollowLog => s.single() && s.logs == 1 && disk,
+            // Where the desktop app runs them; the terminal app says why it does not.
+            PageScripts => s.single() && s.pages == 1 && disk && crate::preview::PAGE_SCRIPTS,
             LongFiles => s.single() && s.folders == 1 && disk,
             History => s.git && disk && (n == 0 || s.single()),
             HistoryAll | HistoryUpstream => s.place == Place::History || s.git && disk && (n == 0 || s.single()),
@@ -320,6 +325,8 @@ const HINTS: &[(&str, &[(&str, Action)])] = &[
     ("speech", &[("key", Action::ActionMenu)]),
     ("adoc", &[("menu", Action::ActionMenu)]),
     ("drawio", &[("menu", Action::ActionMenu)]),
+    // Before "file": that a page's scripts can run, sealed, is not guessed.
+    ("page_scripts", &[("key", Action::PageScripts)]),
     // Before "file": what the viewer does with a log, and following one, are not guessed.
     ("log", &[("view", Action::View), ("menu", Action::ActionMenu)]),
     (
@@ -375,6 +382,7 @@ fn fits(id: &str, s: &Subject) -> bool {
         "adoc" => disk && s.single() && s.adocs == 1,
         "drawio" => disk && s.single() && s.drawios == 1,
         "log" => disk && s.single() && s.logs == 1,
+        "page_scripts" => disk && s.single() && s.pages == 1 && crate::preview::PAGE_SCRIPTS,
         "archive" => disk && s.single() && s.archives == 1,
         "chess" => disk && s.single() && s.chess == 1,
         "image" => disk && s.single() && s.images == 1,
@@ -665,6 +673,24 @@ mod tests {
             assert_eq!((s.chess, s.disk_images + s.archives), (0, 0), "{name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A web page under the cursor offers its scripts where the desktop app runs them, in both
+    /// apps' menus (the terminal app says why it does not run them), with a hint naming the key.
+    #[test]
+    fn a_page_offers_its_scripts_where_they_can_run() {
+        let entry = crate::fs::Entry { path: "/w/report.HTML".into(), ..Default::default() };
+        let page = Subject { one: true, ..Subject::of(&[&entry]) };
+        assert_eq!(page.pages, 1);
+        for gui in [true, false] {
+            assert_eq!(names(&page, gui).contains(&"page_scripts"), crate::preview::PAGE_SCRIPTS, "gui {gui}");
+        }
+        let other = Subject { one: true, ..Subject::of(&[&crate::fs::Entry { path: "/w/notes.txt".into(), ..Default::default() }]) };
+        assert!(!names(&other, true).contains(&"page_scripts"));
+        // The general hints before it, used up.
+        let shown: BTreeMap<String, u32> = HINTS.iter().take_while(|(id, _)| *id != "page_scripts").map(|(id, _)| (id.to_string(), TIMES)).collect();
+        let hint = pick(&page, &Config::default(), &shown);
+        assert_eq!(hint.map(|(id, _)| id == "page_scripts"), Some(crate::preview::PAGE_SCRIPTS));
     }
 
     fn names(s: &Subject, gui: bool) -> Vec<&'static str> {
