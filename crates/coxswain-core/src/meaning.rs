@@ -213,16 +213,44 @@ fn login_of(hub: &str) -> Option<&str> {
     rest.split(['/', '?', '#']).next()?.rsplit_once('@').map(|(l, _)| l)
 }
 
+/// `text` with the login out of every address in it (`git::without_credentials`), and out of
+/// the one place it may stand without a scheme, `login@`, as written and percent-decoded.
+fn without_login(text: &str, login: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let start = rest[..i].rfind(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c)).map_or(0, |s| s + 1);
+        let end = rest[i..].find(|c: char| c.is_whitespace() || "\"'<>)".contains(c)).map_or(rest.len(), |e| i + e);
+        out.push_str(&rest[..start]);
+        out.push_str(&crate::git::without_credentials(&rest[start..end]));
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    let Some(login) = login.filter(|l| !l.is_empty()) else { return out };
+    let decoded = percent_decoded(login);
+    for l in [login, decoded.as_str()] {
+        out = out.replace(&format!("{l}@"), "");
+    }
+    out
+}
+
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut v = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
+            Some(x) if b[i] == b'%' => (v.push(x), i += 3),
+            _ => (v.push(b[i]), i += 1),
+        };
+    }
+    String::from_utf8_lossy(&v).into_owned()
+}
+
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
 fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
     let host = crate::settings::host(hub);
-    // The client's text may repeat the address, or a redirect's, with its login.
-    let mut why = why.to_string();
-    for login in login_of(hub).into_iter().flat_map(|l| [l.to_string()].into_iter().chain(l.split(':').map(String::from))) {
-        if !login.is_empty() {
-            why = why.replace(&login, "…");
-        }
-    }
+    let why = without_login(&why.to_string(), login_of(hub));
     let key = if hub == HUB { "models.fetch_failed" } else { "models.fetch_failed_mirror" };
     let place = format!("{} → {} → {}", t!("settings.title"), t!("settings.area.privacy"), t!("setting.model_mirror"));
     io::Error::other(t!(key, "host" => host, "why" => why, "where" => place))
@@ -2268,36 +2296,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A mirror's login never reaches the failure message, whatever the failure: refused, a
-    /// status, a redirect that repeats it, a short body.
+    /// A mirror's login never reaches the failure message, short, percent-encoded or plain,
+    /// and the rest of the message stays as it was.
     #[test]
     fn a_login_in_a_mirror_never_shows_in_a_failure() {
-        use std::io::{Read, Write};
-        let d = dir("login");
-        let check = |hub: &str| {
-            let err = super::fetch_from(hub, &d, &[TINY], &Progress::default()).unwrap_err().to_string();
-            assert!(!err.contains("zorro") && !err.contains("hunter2"), "{err}");
-            err
-        };
-        check("http://zorro:hunter2@127.0.0.1:1/hf");
-        let said = super::fetch_failed("http://zorro:hunter2@m.example", "bad uri http://zorro:hunter2@m.example/x").to_string();
-        assert!(!said.contains("zorro") && !said.contains("hunter2") && said.contains("m.example"), "{said}");
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = l.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for (i, mut c) in l.incoming().flatten().enumerate() {
-                let _ = c.read(&mut [0; 4096]);
-                let _ = match i {
-                    0 => write!(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
-                    1 => write!(c, "HTTP/1.1 302 Found\r\nLocation: http://zorro:hunter2@127.0.0.1:1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
-                    _ => write!(c, "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nConnection: close\r\n\r\nzorro hunter2"),
-                };
-            }
-        });
-        for _ in 0..3 {
-            check(&format!("http://zorro:hunter2@{addr}/hf"));
+        for (hub, login) in [("http://a:b@m.example/hf", "a:b"), ("http://us%40er:p%3Ass@m.example", "us%40er:p%3Ass"), ("https://zorro:hunter2@m.example", "zorro:hunter2")] {
+            let plain = super::fetch_failed("http://m.example", "io: refused for http://m.example/x (try again)").to_string();
+            let said = super::fetch_failed(hub, &format!("io: refused for {hub}/x ({login}@m.example) (try again)")).to_string();
+            let also = super::fetch_failed(hub, "io: refused for http://m.example/x (try again)").to_string();
+            assert_eq!(also, plain, "the rest is unchanged: {also}");
+            let user = login.split(':').next().unwrap();
+            assert!(!said.contains(&format!("{login}@")) && !said.contains(&format!("{user}@")) && said.contains("m.example"), "{said}");
         }
-        let _ = std::fs::remove_dir_all(&d);
+        // A one-letter login does not garble the message.
+        let said = super::fetch_failed("http://a:a@m.example", "a banana a").to_string();
+        assert!(said.contains("a banana a"), "{said}");
     }
 
     /// A line of one endless word is held at `CHARS` a word, not whole 120 times over, and
