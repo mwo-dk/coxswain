@@ -362,6 +362,21 @@ pub fn drives() -> Vec<Drive> {
     named(mounted_drives(), cfg!(windows))
 }
 
+/// The mounted file system `path` is on: the one with the longest mount point that holds it,
+/// the system's own mounts too. Unnamed.
+pub fn drive_of(path: &Path) -> Option<Drive> {
+    mounted_drives()
+        .into_iter()
+        .filter(|d| d.total > 0 && path.starts_with(&d.mount))
+        .max_by_key(|d| d.mount.as_os_str().len())
+}
+
+/// The file system's own options of the mount `path` is on (`rw,ssd,discard=async`): Linux.
+#[cfg(target_os = "linux")]
+pub fn mount_options(path: &Path) -> Option<String> {
+    holding(all_mounts(), path).map(|m| m.options)
+}
+
 /// `drives`, or none when it takes longer than `wait`: a dead network mount can hang the look
 /// at its free space, and the terminal app's go-to list must not hang with it.
 pub fn drives_within(wait: Duration) -> Option<Vec<Drive>> {
@@ -508,6 +523,8 @@ pub(crate) struct Mount {
     pub point: PathBuf,
     pub fstype: String,
     pub source: String,
+    /// The file system's own options (after the ` - `): `rw,ssd,discard=async,…`.
+    pub options: String,
 }
 
 /// `/proc/self/mountinfo` as it is, in bytes: a mount point or source need not be UTF-8, and
@@ -567,6 +584,7 @@ pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
             point: mountinfo_path(unescape_mountinfo(point)),
             fstype: text_of(fstype),
             source: text_of(source),
+            options: r.next().map(text_of).unwrap_or_default(),
         })
     })
 }

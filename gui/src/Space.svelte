@@ -7,13 +7,15 @@
 <script>
   // Space (coxswain-core's space.rs): where the bytes under a folder go. The folder is walked
   // once, then a treemap shows every file as a rectangle by its bytes inside its folder's,
-  // coloured by its kind; beside it the bytes by type and the largest files. Clean-up goes
+  // coloured by its kind; beside it the bytes by type, the largest files and the disk's health
+  // (health.rs: read only, a line to copy for each step, never run). Clean-up goes
   // through the app's own actions: Delete to the bin, Edit, and Enter to the file in its panel.
   import { onDestroy, untrack } from "svelte";
   import { ui, tab, showInTab, refreshUndo, reloadAll } from "./app.svelte.js";
   import { invoke, size, basename, parent } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { at, step, chain, fit, palette, mix, luma } from "./space.js";
+  import CopyLine from "./CopyLine.svelte";
 
   const d = ui.modal;
   const back = kept?.modal === d ? kept : null;
@@ -32,6 +34,16 @@
   let hl = $state(back?.hl ?? -1);
   let side = $state(back?.side ?? "types");
   let row = $state(0);
+  /** The disk's health: undefined while read, null when nothing holds the folder. */
+  let health = $state.raw(back?.health);
+  const readHealth = () => {
+    health = undefined;
+    invoke("disk_health", { dir: d.root }).then((h) => (health = h), () => (health = null));
+  };
+  if (back?.health === undefined) readHealth();
+  const healthRows = () => health?.rows ?? [];
+  const warn = $derived(healthRows().some((r) => r.level === "warn"));
+  const marks = { ok: "\u{f00c}", due: "\u{f017}", warn: "\u{f071}" };
 
   let box = $state();
   let base = $state();
@@ -77,7 +89,7 @@
         view = v;
         if (was && was.crumbs.at(-1)[0] !== v.crumbs.at(-1)[0]) fly(was, v);
         cursor = v.tiles.findIndex((x) => x.kind !== "folder");
-        row = Math.min(row, Math.max(0, (side === "types" ? v.types : v.largest).length - 1));
+        if (side !== "health") row = Math.min(row, Math.max(0, (side === "types" ? v.types : v.largest).length - 1));
         if (hl >= v.types.length) hl = -1;
       } catch (e) {
         failed = String(e);
@@ -107,7 +119,7 @@
   });
 
   onDestroy(() => {
-    kept = { modal: d, summary, zoom, view, hl, side };
+    kept = { modal: d, summary, zoom, view, hl, side, health };
     // Parked while F1 or a confirmation stands in for it (they come back to `d`): the tree
     // stays. Closed: it is let go.
     if (ui.modal?.back === d) {
@@ -398,7 +410,7 @@
       return true;
     }
     const tiles = view?.tiles ?? [];
-    const list = side === "types" ? (view?.types ?? []) : (view?.largest ?? []);
+    const list = side === "types" ? (view?.types ?? []) : side === "largest" ? (view?.largest ?? []) : healthRows();
     if (k === "Esc") {
       if (hl >= 0) hl = -1;
       else ui.modal = null;
@@ -406,6 +418,7 @@
       // The map, then the list beside it, then its other list.
       if (!d.list) d.list = true;
       else if (side === "types") side = "largest";
+      else if (side === "largest") side = "health";
       else (side = "types"), (d.list = false);
       row = 0;
     } else if (["Up", "Down", "Left", "Right"].includes(k) && !d.list) {
@@ -415,13 +428,15 @@
       row = Math.max(0, Math.min(list.length - 1, row + by));
       if (side === "largest") cursor = tiles.findIndex((x) => x.id === view.largest[row]?.[0]);
     } else if (k === "Enter") {
-      if (d.list && side === "types") hl = hl === row ? -1 : row;
+      if (d.list && side === "health") copyRow(healthRows()[row]?.command);
+      else if (d.list && side === "types") hl = hl === row ? -1 : row;
       else if (!d.list && tiles[cursor]?.kind === "mount") openDisk(info?.path);
       else if (!d.list && tiles[cursor]?.kind !== "file") zoomIn();
       else go(current());
-    } else if (k === "+" || k === "=") zoomIn();
+    } else if (k === "s" && d.list && side === "health") copyRow(healthRows()[row]?.schedule);
+    else if (k === "+" || k === "=") zoomIn();
     else if (k === "Backspace" || k === "-") zoomOut();
-    else if (act === "refresh") measure();
+    else if (act === "refresh") (measure(), readHealth());
     else if (act === "view") {
       const p = current();
       if (p) go(p).then(() => (ui.showPreview = true));
@@ -455,6 +470,11 @@
     e.preventDefault();
     move(e);
     zoomIn();
+  }
+
+  /** A health row's line to the clipboard, said on the status line. */
+  function copyRow(line) {
+    if (line) invoke("copy_text", { text: line }).then(() => (ui.status = t("guide.copied", { command: line })), (e) => (ui.status = String(e)));
   }
 
   /** A share in per cent: one decimal under 10 %, and "<0.1 %" rather than a 0 for a sliver. */
@@ -517,6 +537,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected={side === "types"} class:on={side === "types"} onclick={() => ((side = "types"), (row = 0))}>{t("space.by_type")}</button>
         <button role="tab" aria-selected={side === "largest"} class:on={side === "largest"} onclick={() => ((side = "largest"), (row = 0))}>{t("space.largest")}</button>
+        <button role="tab" aria-selected={side === "health"} class:on={side === "health"} class:warn title={t("health.tip")} onclick={() => ((side = "health"), (row = 0))}>{#if warn}{marks.warn} {/if}{t("health.title")}</button>
       </div>
       <ul class="list" class:focus={d.list}>
         {#if side === "types"}
@@ -532,6 +553,26 @@
               </button>
             </li>
           {/each}
+        {:else if side === "health"}
+          {#if health === undefined}
+            <li class="note">{t("health.reading")}</li>
+          {:else if !health}
+            <li class="note">{t("health.nothing")}</li>
+          {:else}
+            <li class="note">{t("health.on", { fs: health.fs, mount: shown(health.mount) })}</li>
+            {#each health.rows as r, i (r.title)}
+              <li class="health {r.level}" class:cur={d.list && i === row}>
+                <button class="head" onclick={() => (row = i)} title={t(`health.level_${r.level}`)}>
+                  <span class="mark" aria-label={t(`health.level_${r.level}`)}>{marks[r.level]}</span>
+                  <b>{r.title}</b>
+                </button>
+                <p>{r.state}</p>
+                <p class="advice">{r.advice}</p>
+                {#if r.command}<p class="line"><small>{t("health.command")}</small> <CopyLine line={r.command} /></p>{/if}
+                {#if r.schedule}<p class="line"><small>{t("health.schedule")}</small> <CopyLine line={r.schedule} /></p>{/if}
+              </li>
+            {/each}
+          {/if}
         {:else}
           {#each view?.largest ?? [] as [id, bytes, path, model], i (id)}
             <li>
@@ -564,7 +605,7 @@
       <button class="danger" disabled={!current()} onclick={() => remove(current())}>{ui.cfg.actions.delete?.[0]} <kbd>{key("delete")}</kbd></button>
     </span>
   </footer>
-  <p class="keys">{t("space.keys_gui")}</p>
+  <p class="keys">{d.list && side === "health" ? t("health.keys") : t("space.keys_gui")}</p>
 </div>
 
 <style>
@@ -818,6 +859,47 @@
     white-space: nowrap;
     direction: rtl;
     text-align: left;
+  }
+  .tabs .warn:not(.on) {
+    color: var(--git-deleted-fg);
+  }
+  .note {
+    padding: 3px 6px;
+    color: var(--hidden-fg);
+    font-size: 0.85em;
+  }
+  .health {
+    padding: 4px 0 8px;
+    border-bottom: 1px solid var(--border-fg);
+    font-size: 0.9em;
+  }
+  .list.focus .health.cur {
+    background: var(--dialog-input-bg);
+    border-radius: var(--r-sm);
+  }
+  .health p {
+    margin: 2px 6px 2px 28px;
+  }
+  .health .advice {
+    color: var(--hidden-fg);
+  }
+  .health .line small {
+    display: block;
+    color: var(--hidden-fg);
+  }
+  .mark {
+    width: 1.2em;
+    text-align: center;
+    flex: none;
+  }
+  .ok .mark {
+    color: var(--git-added-fg);
+  }
+  .due .mark {
+    color: var(--git-modified-fg);
+  }
+  .warn .mark {
+    color: var(--git-deleted-fg);
   }
   .info {
     flex: 1;

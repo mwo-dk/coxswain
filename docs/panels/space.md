@@ -47,6 +47,7 @@ Features has it.
 ## What you see
 
 ![Space in the desktop app: the demo home as a treemap in Cyber's greens and ambers: the Ollama models named llama3.2:3b, llama3.2:1b (framed in green under the pointer, its folders lit) and qwen3:0.6b, the Hugging Face models, the virtual machine freebsd-15.qcow2 with its name centred, the videos, Downloads with installer.iso, the music and the raw photos, each folder with its name on a title strip; By type on the right with .qcow2, .mp4, .iso and the rest, each with its colour, size and share](../screenshots/space.png)
+<!-- screenshot: space.png: retake (and space.gif): the tabs beside the map now read By type, Largest files, Disk health -->
 
 | Part | Desktop app | Terminal app |
 |---|---|---|
@@ -59,6 +60,7 @@ Features has it.
 | The cursor | Lit, framed in the theme's accent colour; the folders it is in light up too, each to the top, so you see where it sits; a small card by the pointer gives the name, size and type | Lit white |
 | By type | Each extension with its colour, its bytes, its share as a bar and in per cent, largest first (a share under 0.1 % shows as *<0.1 %* with a sliver of a bar, not 0); a click lights up its rectangles and dims the rest | The same list on the right, *<0.1%* the same; **Enter** on a row lights up its type (▶ marks it) |
 | Largest files | The 100 largest files under the folder shown, with their size and path (a model store's blob by its model, the path in its tooltip); moving over one lights up its rectangle | The same, on the right after **Tab**; a blob by its model |
+| Disk health | The third tab: the state of the disk the folder is on, what to do and when, and the lines to copy ([Disk health](disk-health.md)); a warning sign before its name when something needs attention | The same, ` !` after its name |
 | The line under it | The file's full path, size and type (*Videos (.mp4)*); in a model store the model's name first (*llama3.2:3b · …/sha256-925b… · 2.0 GB*); files only in the cloud, when there are some | The same |
 | The buttons | *Show* (**Enter**), *Edit* (**F4**), *Delete* (**F8**), each for the file under the cursor | The key line names them |
 
@@ -71,7 +73,7 @@ Features has it.
 | **Enter** | On a file: close Space, the panel's cursor on it; on a grey block or a folder: zoom in; on another disk: Space on that disk; on a row of *By type*: light up that type | The same |
 | **+** | Zoom into the folder under the cursor, one level | The same |
 | **Backspace**, **-** | Zoom out one level | The same |
-| **Tab** | From the map to the list beside it, then the other list, then back | The same |
+| **Tab** | From the map to the lists beside it: *By type*, *Largest files*, *Disk health* ([Disk health](disk-health.md)), then back | The same |
 | **F3** (`view`) | Close Space, the panel's cursor on the file, the preview pane open | The file in the built-in viewer (or your own, `viewer`); **Esc** there comes back to Space ([View and edit](../commands/view-and-edit.md)) |
 | **F4** (`edit`) | The file in your editor; Space stays | The file in your editor; Space comes back after |
 | **F8** (`delete`) | Delete the file, as in the panels (see [Cleaning up](#cleaning-up)) | The same |
@@ -125,10 +127,11 @@ anew with **Ctrl+R** or when it opens again.
 
 The same, full screen, drawn in whole cells of flat colour: each file's last column and its
 bottom line (▁) are a darker shade of it, so two files of one kind side by side or one above the
-other stay apart, and each folder big enough has a lighter title row. The treemap is on the left, *By type* or *Largest files* on the
+other stay apart, and each folder big enough has a lighter title row. The treemap is on the left, *By type*, *Largest files* or *Disk health* on the
 right, the file under the cursor and the key line at the bottom.
 
 ![Space in the terminal app, Classic blue: the demo home as a treemap in flat coloured cells with darker edges, the Ollama models by name, freebsd-15.qcow2, the flight videos and Music with their names on their title rows; By type on the right with each extension's colour, size and share; the key line at the bottom](../screenshots/tui-space.png)
+<!-- screenshot: tui-space.png: retake: the tabs on the right now read By type │ Largest files │ Disk health -->
 
 It has no mouse in Space. **F3** shows the file in the built-in viewer and **Esc** comes back;
 **F4** opens your editor in place of the screen, and Space comes back when it ends. After **F8**, Space comes back when the delete is done, without
@@ -215,4 +218,4 @@ Not directly: **F8** in Space deletes a file. **Enter** on a file in the folder 
 in the panel; there, **Backspace** goes up and **F8** deletes the folder, asking first.
 
 ---
-[← Previous: Folder sizes](folder-sizes.md) · [Next: Git in the panels →](git.md)
+[← Previous: Folder sizes](folder-sizes.md) · [Next: Disk health →](disk-health.md)

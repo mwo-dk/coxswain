@@ -1,9 +1,11 @@
 //! Space, full screen (Alt+U, F9 → Space view): where the bytes under a folder go. The folder
 //! is walked on a thread (coxswain-core's `space`), with its count on screen and Esc to stop;
 //! then a treemap in coloured half-blocks, every file a rectangle by its bytes, and beside it the
-//! bytes by type or the largest files. The desktop app shows the same.
+//! bytes by type, the largest files or the disk's health (coxswain-core's `health`, read on a
+//! thread when Space opens). The desktop app shows the same.
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
+use coxswain_core::health::{Health, Level};
 use coxswain_core::settings::{count, human};
 use coxswain_core::space::{self, Kind, Opts, Progress, Rect as SRect, Tile, Tree, TypeRow};
 use coxswain_core::t;
@@ -36,6 +38,7 @@ enum Focus {
     Map,
     Types,
     Largest,
+    Health,
 }
 
 /// The layout for one size and zoom, kept until either changes.
@@ -56,9 +59,14 @@ pub struct Viewer {
     /// The tile under the cursor: its id and kind (a small block's id is its folder's).
     cursor: Option<(u32, Kind)>,
     focus: Focus,
-    /// The list beside the map: by type, or the largest files.
+    /// The list beside the map: by type, the largest files or the disk's health.
     side: Focus,
-    rows: [usize; 2],
+    rows: [usize; 3],
+    /// The disk's health, being read, read, or `None` inside when nothing holds the folder.
+    health: Option<Option<Health>>,
+    health_rx: Option<mpsc::Receiver<Option<Health>>>,
+    /// What a copy said, on the line under the map.
+    said: Option<String>,
     /// The extension whose rectangles stand out.
     highlight: Option<String>,
     laid: Option<Laid>,
@@ -80,13 +88,31 @@ impl Viewer {
             cursor: None,
             focus: Focus::Map,
             side: Focus::Types,
-            rows: [0, 0],
+            rows: [0, 0, 0],
+            health: None,
+            health_rx: None,
+            said: None,
             highlight: None,
             laid: None,
             labels,
         };
         v.measure();
+        // Tests never read this machine's disks.
+        #[cfg(not(test))]
+        v.read_health();
         v
+    }
+
+    /// The disk's health, read on a thread: `zpool`, `btrfs` and /sys take a moment.
+    #[cfg_attr(test, allow(dead_code))]
+    fn read_health(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        let root = self.root.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(coxswain_core::health::read(&root));
+        });
+        self.health = None;
+        self.health_rx = Some(rx);
     }
 
     /// Walk the folder anew, on a thread.
@@ -102,6 +128,10 @@ impl Viewer {
 
     /// The walk has ended: its tree in.
     fn poll(&mut self) {
+        if let Some(h) = self.health_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.health = Some(h);
+            self.health_rx = None;
+        }
         let Some((_, rx, at)) = &self.scan else { return };
         if let Ok(tree) = rx.try_recv() {
             self.took = at.elapsed();
@@ -169,6 +199,7 @@ impl Viewer {
         let t = self.tree.as_ref()?;
         match self.focus {
             Focus::Largest => self.laid.as_ref()?.largest.get(self.rows[1]).map(|&i| t.path(i)),
+            Focus::Health => None,
             _ => match self.cursor? {
                 (id, Kind::File) => Some(t.path(id)),
                 _ => None,
@@ -204,8 +235,13 @@ impl Viewer {
             }
             return Outcome::Stay;
         }
-        let list = |v: &Viewer| v.laid.as_ref().map_or(0, |l| if v.focus == Focus::Types { l.types.len() } else { l.largest.len() });
+        let list = |v: &Viewer| match v.focus {
+            Focus::Health => v.health_rows().len(),
+            Focus::Types => v.laid.as_ref().map_or(0, |l| l.types.len()),
+            _ => v.laid.as_ref().map_or(0, |l| l.largest.len()),
+        };
         let ch = crate::typed(&key).filter(|_| !key.ctrl);
+        self.said = None;
         match key.code {
             KeyCode::Esc if self.highlight.is_some() => self.highlight = None,
             KeyCode::Esc => return Outcome::Close,
@@ -213,7 +249,8 @@ impl Viewer {
             KeyCode::Tab => {
                 self.focus = match (self.focus, key.shift) {
                     (Focus::Map, false) | (Focus::Largest, true) => Focus::Types,
-                    (Focus::Types, false) | (Focus::Map, true) => Focus::Largest,
+                    (Focus::Types, false) | (Focus::Health, true) => Focus::Largest,
+                    (Focus::Largest, false) | (Focus::Map, true) => Focus::Health,
                     _ => Focus::Map,
                 };
                 if self.focus != Focus::Map {
@@ -233,13 +270,18 @@ impl Viewer {
             }
             _ if action == Some(Action::Refresh) => {
                 self.measure();
+                #[cfg(not(test))]
+                self.read_health();
             }
+            // The row's line to schedule it, on the clipboard.
+            _ if ch == Some('s') && self.focus == Focus::Health => self.copy(true),
             _ if matches!(action, Some(Action::View | Action::Edit | Action::Delete)) => {
                 if let (Some(a), Some(p)) = (action, self.file()) {
                     return Outcome::Hand(a, p);
                 }
             }
             KeyCode::Enter => match self.focus {
+                Focus::Health => self.copy(false),
                 Focus::Types => {
                     let ext = self.laid.as_ref().and_then(|l| l.types.get(self.rows[0])).map(|r| r.ext.clone());
                     self.highlight = if self.highlight == ext { None } else { ext };
@@ -274,7 +316,7 @@ impl Viewer {
             },
             KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End => {
                 let n = list(self);
-                let i = &mut self.rows[(self.focus == Focus::Largest) as usize];
+                let i = &mut self.rows[self.list_index()];
                 let by: isize = match key.code {
                     KeyCode::Up => -1,
                     KeyCode::Down => 1,
@@ -288,6 +330,27 @@ impl Viewer {
             _ => {}
         }
         Outcome::Stay
+    }
+
+    fn list_index(&self) -> usize {
+        match self.focus {
+            Focus::Largest => 1,
+            Focus::Health => 2,
+            _ => 0,
+        }
+    }
+
+    fn health_rows(&self) -> &[coxswain_core::health::Row] {
+        self.health.as_ref().and_then(|h| h.as_ref()).map_or(&[], |h| &h.rows)
+    }
+
+    /// The health row's line (`schedule`: the one that schedules it) to the clipboard.
+    fn copy(&mut self, schedule: bool) {
+        let Some(r) = self.health_rows().get(self.rows[2]) else { return };
+        let Some(line) = (if schedule { r.schedule.clone() } else { r.command.clone() }) else { return };
+        #[cfg(not(test))]
+        crate::guide::copy(&line);
+        self.said = Some(t!("guide.copied", "command" => line));
     }
 
     /// The layout for a map of `w` × `h` cells, made when the size or the zoom changed.
@@ -304,7 +367,7 @@ impl Viewer {
             Some(l) if l.zoom == self.zoom => (l.types, l.largest),
             _ => (t.types(self.zoom), t.largest(self.zoom, LARGEST)),
         };
-        self.rows = [self.rows[0].min(types.len().saturating_sub(1)), self.rows[1].min(largest.len().saturating_sub(1))];
+        self.rows = [self.rows[0].min(types.len().saturating_sub(1)), self.rows[1].min(largest.len().saturating_sub(1)), self.rows[2]];
         self.laid = Some(Laid { size: (w, h), zoom: self.zoom, tiles, types, largest });
         if self.tile().is_none() {
             self.cursor = self.tiles().iter().find(|t| t.kind != Kind::Folder).map(|t| (t.id, t.kind));
@@ -392,12 +455,21 @@ impl Viewer {
             (_, Some((id, _))) => Some(t!("space.small", "folder" => self.shown(&t.path(id)))),
             _ => None,
         };
+        let about = match (self.focus, &self.said) {
+            (_, Some(said)) => Some(said.clone()),
+            (Focus::Health, _) => self.health_rows().get(self.rows[2]).map(|r| format!("{}: {}", r.title, r.state)),
+            _ => about,
+        };
         let mut about = about.unwrap_or_default();
         if t.online > 0 {
             about = format!("{about}  ·  {}", t!("space.online", "count" => count(t.online as usize)));
         }
         f.render_widget(Paragraph::new(fit(&format!(" {about}"), w)).style(base), info);
-        let keys = t!("space.keys", "view" => &self.labels[0], "edit" => &self.labels[1], "delete" => &self.labels[2], "refresh" => &self.labels[3]);
+        let keys = if self.focus == Focus::Health {
+            t!("health.keys")
+        } else {
+            t!("space.keys", "view" => &self.labels[0], "edit" => &self.labels[1], "delete" => &self.labels[2], "refresh" => &self.labels[3])
+        };
         f.render_widget(Paragraph::new(fit(&format!(" {keys}"), w)).style(dim), foot);
     }
 
@@ -482,9 +554,22 @@ impl Viewer {
         let t = self.tree.as_ref().unwrap();
         let w = side.width as usize;
         let tab = |on: bool, s: String| if on { ratatui::text::Span::styled(format!(" {s} "), sty(&theme.dialog_input)) } else { ratatui::text::Span::styled(format!(" {s} "), base) };
-        let head = Line::from(vec![tab(self.side == Focus::Types, t!("space.by_type")), ratatui::text::Span::styled("│", dim), tab(self.side == Focus::Largest, t!("space.largest"))]);
+        // The health tab is marked when something there needs attention.
+        let warn = self.health.as_ref().and_then(|h| h.as_ref()).is_some_and(|h| h.worst() == Level::Warn);
+        let health = if warn { format!("{} !", t!("health.title")) } else { t!("health.title") };
+        let head = Line::from(vec![
+            tab(self.side == Focus::Types, t!("space.by_type")),
+            ratatui::text::Span::styled("│", dim),
+            tab(self.side == Focus::Largest, t!("space.largest")),
+            ratatui::text::Span::styled("│", dim),
+            tab(self.side == Focus::Health, health),
+        ]);
         f.render_widget(Paragraph::new(head), Rect { height: 1, ..side });
         let rows = Rect { y: side.y + 1, height: side.height.saturating_sub(1), ..side };
+        if self.side == Focus::Health {
+            self.draw_health(f, rows, base, dim, theme);
+            return;
+        }
         let h = rows.height as usize;
         let focused = self.focus == self.side;
         let i = self.rows[(self.side == Focus::Largest) as usize];
@@ -510,6 +595,58 @@ impl Viewer {
             let line = Line::from(vec![ratatui::text::Span::styled("■", style.fg(col_of(rgb_hex(swatch)))), ratatui::text::Span::styled(fit(&text, w.saturating_sub(1)), style)]);
             f.render_widget(Paragraph::new(line), at);
         }
+    }
+}
+
+impl Viewer {
+    /// The disk's health: each row its mark, title and state; the chosen one also its advice,
+    /// the line to run and the line that schedules it.
+    fn draw_health(&self, f: &mut Frame, area: Rect, base: Style, dim: Style, theme: &Theme) {
+        let w = area.width as usize;
+        let h = match &self.health {
+            None => return f.render_widget(Paragraph::new(fit(&t!("health.reading"), w)).style(dim), area),
+            Some(None) => return f.render_widget(Paragraph::new(fit(&t!("health.nothing"), w)).style(dim), area),
+            Some(Some(h)) => h,
+        };
+        let focused = self.focus == Focus::Health;
+        let mut lines: Vec<Line> = vec![Line::styled(fit(&t!("health.on", "fs" => h.fs, "mount" => h.mount.display()), w), dim)];
+        let mut start = 0;
+        for (i, r) in h.rows.iter().enumerate() {
+            let (mark, colour) = match r.level {
+                Level::Ok => ("✓", Color::Rgb(110, 190, 120)),
+                Level::Due => ("•", Color::Rgb(220, 180, 80)),
+                Level::Warn => ("!", Color::Rgb(230, 90, 80)),
+            };
+            let chosen = i == self.rows[2];
+            if chosen {
+                start = lines.len();
+            }
+            let style = if chosen && focused { sty(&theme.dialog_input) } else { base };
+            lines.push(Line::from(vec![
+                ratatui::text::Span::styled(format!("{mark} "), style.fg(colour).add_modifier(Modifier::BOLD)),
+                ratatui::text::Span::styled(fit(&r.title, w.saturating_sub(2)), style.add_modifier(Modifier::BOLD)),
+            ]));
+            for l in crate::ui::wrap(&r.state, w.saturating_sub(2)) {
+                lines.push(Line::styled(format!("  {l}"), base));
+            }
+            if chosen {
+                for l in crate::ui::wrap(&r.advice, w.saturating_sub(2)) {
+                    lines.push(Line::styled(format!("  {l}"), dim));
+                }
+                for (label, line) in [(t!("health.command"), &r.command), (t!("health.schedule"), &r.schedule)] {
+                    if let Some(line) = line {
+                        lines.push(Line::styled(fit(&format!("  {label}:"), w), dim));
+                        for l in crate::ui::wrap(line, w.saturating_sub(4)) {
+                            lines.push(Line::styled(format!("  $ {l}"), base.add_modifier(Modifier::BOLD)));
+                        }
+                    }
+                }
+            }
+        }
+        // The chosen row in sight: from its first line when the list is longer than the room.
+        let skip = start.saturating_sub(1).min(lines.len().saturating_sub(area.height as usize));
+        let shown: Vec<Line> = lines.into_iter().skip(skip).collect();
+        f.render_widget(Paragraph::new(shown), area);
     }
 }
 
@@ -639,6 +776,44 @@ mod tests {
             term.draw(|f| v.draw(f, &Theme::default())).unwrap();
         }
         assert!(matches!(v.key(key(KeyCode::Esc), None), Outcome::Close));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn disk_health_is_the_third_list_and_enter_copies_its_line() {
+        let d = std::env::temp_dir().join(format!("coxswain-tui-health-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("a.txt"), "x").unwrap();
+        let mut v = Viewer::new(d.clone(), ["F3", "F4", "F8", "Ctrl+R"].map(String::from));
+        let row = |level, title: &str, command: Option<&str>| coxswain_core::health::Row { level, title: title.into(), state: "state".into(), advice: "advice".into(), command: command.map(String::from), schedule: Some("sudo systemctl enable --now fstrim.timer".into()) };
+        v.health = Some(Some(Health {
+            fs: "btrfs".into(),
+            mount: "/".into(),
+            rows: vec![row(Level::Ok, "Scrub", Some("sudo btrfs scrub start /")), row(Level::Warn, "Unallocated", Some("sudo btrfs balance start -dusage=50 /"))],
+            ..Health::default()
+        }));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30)).unwrap();
+        let start = Instant::now();
+        while v.tree.is_none() && start.elapsed() < coxswain_core::test_limit(Duration::from_secs(20)) {
+            term.draw(|f| v.draw(f, &Theme::default())).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for _ in 0..3 {
+            v.key(key(KeyCode::Tab), None);
+        }
+        assert!(v.focus == Focus::Health);
+        v.key(key(KeyCode::Down), None);
+        term.draw(|f| v.draw(f, &Theme::default())).unwrap();
+        let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains("!") && screen.contains("Unallocated") && screen.contains("$ sudo btrfs balance"), "{screen}");
+        v.key(key(KeyCode::Enter), None);
+        assert_eq!(v.said, Some(t!("guide.copied", "command" => "sudo btrfs balance start -dusage=50 /")));
+        v.key(key(KeyCode::Char('s')), None);
+        assert_eq!(v.said, Some(t!("guide.copied", "command" => "sudo systemctl enable --now fstrim.timer")));
+        // Shift+Tab goes back to Largest.
+        v.key(Key { shift: true, ..key(KeyCode::Tab) }, None);
+        assert!(v.focus == Focus::Largest);
         fs::remove_dir_all(d).unwrap();
     }
 

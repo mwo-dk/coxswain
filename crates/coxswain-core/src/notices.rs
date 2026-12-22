@@ -305,6 +305,25 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             all.push(Notice::new(id, t!("notice.wc_tool_missing", "system" => system, "program" => program), None));
         }
     }
+    // Space read a disk's health: what needs attention there, each once (a new state is a new
+    // notice); what it could not read without a program or without root, once each.
+    let found = crate::health::found();
+    let space_key = cfg.key_for(crate::config::Action::SpaceView).unwrap_or("Alt+U");
+    for (id, what, mount) in &found.problems {
+        all.push(Notice::new(id.clone(), t!("notice.health", "what" => what, "mount" => mount.display(), "key" => space_key), None));
+    }
+    for program in &found.missing {
+        let copy = crate::tools::install(program);
+        let text = t!("notice.health_missing", "program" => program);
+        let text = match (&copy, terminal) {
+            (Some(line), true) => format!("{text} {line}"),
+            _ => text,
+        };
+        all.push(Notice { copy, ..Notice::new(format!("disk-health-missing:{program}"), text, None) });
+    }
+    for what in &found.root {
+        all.push(Notice::new(format!("disk-health-root:{what}"), t!("notice.health_root", "what" => what, "key" => space_key), None));
+    }
     // Home is on ZFS: its snapshots are a key away.
     if !seen("zfs") && crate::dirs::home_dir().is_some_and(|h| crate::zfs::dataset_of(&h).is_some()) {
         let key = cfg
