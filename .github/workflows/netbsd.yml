@@ -84,6 +84,8 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             cargo build -p coxswain -p coxswain-gui --locked
+            # Built with plugins, as with none: no engine here yet (#1198, build.rs's has_plugins).
+            cargo check -p coxswain -p coxswain-gui --features coxswain/plugins,coxswain-gui/plugins --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug

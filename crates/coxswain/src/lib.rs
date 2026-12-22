@@ -20,7 +20,6 @@ mod replace;
 mod guide;
 mod settings;
 #[cfg(has_plugins)]
-#[cfg(has_plugins)]
 mod settings_plugins;
 mod setup;
 mod space;
