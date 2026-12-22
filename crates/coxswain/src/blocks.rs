@@ -2451,7 +2451,7 @@ impl Viewer {
                 }
                 let w = (*w).min(area.right().saturating_sub(x) as usize);
                 let line = cells.and_then(|r| r.get(c)).cloned().unwrap_or_else(|| if cells.is_none() { vec![Run { text: "…".into(), ..Run::default() }] } else { vec![] });
-                put(buf, x, y, &pen.cells(&line), w, st);
+                put_cell(buf, x, y, &pen.cells(&line), w, st);
                 x += w as u16 + 1;
             }
         }
@@ -2523,7 +2523,7 @@ impl Viewer {
             let indent = format!("{}{sign}", "  ".repeat(depth.min(32)));
             let mut cells: Vec<(char, Style)> = indent.chars().map(|c| (c, st)).collect();
             cells.extend(pen.cells(&node.label));
-            put(buf, area.x, y, &cells, label_w, st);
+            put_cell(buf, area.x, y, &cells, label_w, st);
             for (c, v) in node.cells.iter().take(cols.len().min(fits)).enumerate() {
                 let x = col_x(c);
                 {
@@ -3305,6 +3305,26 @@ fn mix(a: Color, b: Color) -> Color {
         (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => Color::Rgb(((r1 as u16 + r2 as u16) / 2) as u8, ((g1 as u16 + g2 as u16) / 2) as u8, ((b1 as u16 + b2 as u16) / 2) as u8),
         (a, _) => a,
     }
+}
+
+/// A cell's characters into `w` columns, as [`put`], but those that do not fit end in `…`, as
+/// `ui::fit` ends a plain cell: cut at a space (a move of an engine line) when that keeps half
+/// the column (#1614).
+fn put_cell(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize, fill: Style) {
+    let width = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+    let cols = |cells: &[(char, Style)]| cells.iter().map(|&(c, _)| width(c)).sum::<usize>();
+    if w == 0 || cols(cells) <= w {
+        return put(buf, x, y, cells, w, fill);
+    }
+    let (mut n, mut used) = (0, 0);
+    while n < cells.len() && used + width(cells[n].0) < w {
+        used += width(cells[n].0);
+        n += 1;
+    }
+    let n = cells[..n].iter().rposition(|&(c, _)| c == ' ').filter(|&i| cols(&cells[..i]) * 2 >= w).unwrap_or(n);
+    let mut cut = cells[..n].to_vec();
+    cut.push(('…', cells.get(n).map_or(fill, |&(_, st)| st)));
+    put(buf, x, y, &cut, w, fill);
 }
 
 /// Characters into `w` columns from `x`, the rest of the columns in `fill`'s style; a row

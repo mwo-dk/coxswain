@@ -2135,3 +2135,17 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
     assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
 }
+
+#[test]
+fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
+    let row = |s: &str| -> String {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
+        let cells: Vec<(char, Style)> = s.chars().map(|c| (c, Style::default())).collect();
+        put_cell(&mut buf, 0, 0, &cells, 12, Style::default());
+        (0..12).map(|x| buf[(x, 0)].symbol().to_string()).collect()
+    };
+    assert_eq!(row("e4 e5 Nf3 Nc6 Bb5"), "e4 e5 Nf3…  ");
+    assert_eq!(row("Qxd7+ Kxd7"), "Qxd7+ Kxd7  ");
+    assert_eq!(row("abcdefghijklmnop"), "abcdefghijk…");
+    assert_eq!(row("a bcdefghijklmnop"), "a bcdefghij…");
+}
