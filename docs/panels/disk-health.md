@@ -153,7 +153,9 @@ health record: reading it needs root*, and gives the line that reads it with `su
 
 On Windows, OpenBSD, on macOS without OpenZFS and on NetBSD without ZFS only free space is shown. A folder on a
 network share or inside an archive has none: Space does not open there. The tab says *Nothing to
-read for this folder's disk.* when no mounted file system holds the folder.
+read for this folder's disk.* when no mounted file system holds the folder. A folder on a
+tmpfs (`/tmp` on most Linux systems) shows that file system and its free space only, not the
+disk under it: Coxswain asks the system which mount holds the folder.
 
 #### Why is autotrim off on my ZFS pool not marked Due?
 
@@ -171,8 +173,8 @@ the system schedule it with the second line.
 It reads on its own thread while Space measures, and each program has four seconds at most; the
 tab says *Reading the disk's state…* until it is done. Nothing is read when Space is closed. A
 disk that does not answer (a network mount whose server has gone) is given 20 seconds, then the
-tab says *Not known: the disk did not answer in time*; **Ctrl+R** asks again, but not while the
-last read of that disk still hangs.
+tab says *Not known: the disk did not answer in time*. **Ctrl+R** while a read of that folder
+is under way waits for that read instead of starting another.
 
 #### Why is there no line to copy for my pool or mount point?
 

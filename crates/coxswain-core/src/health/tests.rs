@@ -401,21 +401,29 @@ fn needs_root_only_by_the_refusal_words() {
 }
 
 #[test]
-fn a_read_that_hangs_ends_in_time_and_is_not_started_twice() {
+fn a_second_read_waits_for_the_first_and_one_that_hangs_ends_in_time() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let named = |fs: &str| Some(Health { fs: fs.into(), ..Health::default() });
     let (go, wait) = std::sync::mpsc::channel::<()>();
-    let key = Path::new("/test/hangs");
-    // The first never answers in time; the thread it keeps still holds the disk.
-    assert_eq!(bounded(key, Duration::from_millis(20), move || wait.recv().ok()), None);
-    let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let key = Path::new("/test/slow");
+    // The first does not answer in time: "not known", its thread still reading.
+    assert_eq!(shared(key, Duration::from_millis(20), move || wait.recv().ok().and_then(|_| named("first"))), None);
+    // A second read of the same folder starts nothing: it waits for the first.
+    let ran = std::sync::Arc::new(AtomicBool::new(false));
     let r = ran.clone();
-    assert_eq!(bounded(key, crate::test_limit(Duration::from_secs(5)), move || r.store(true, std::sync::atomic::Ordering::SeqCst)), None);
-    assert!(!ran.load(std::sync::atomic::Ordering::SeqCst), "a second read of the same disk while one hangs");
-    // Another disk is read meanwhile; once the first ends, its disk is read again.
-    assert_eq!(bounded(Path::new("/test/other"), crate::test_limit(Duration::from_secs(5)), || 1), Some(1));
-    go.send(()).unwrap();
-    let end = std::time::Instant::now() + crate::test_limit(Duration::from_secs(5));
-    while bounded(key, crate::test_limit(Duration::from_secs(5)), || 2) != Some(2) {
-        assert!(std::time::Instant::now() < end, "the disk stayed busy");
+    let second = std::thread::spawn(move || shared(key, crate::test_limit(Duration::from_secs(5)), move || {
+        r.store(true, Ordering::SeqCst);
+        named("second")
+    }));
+    // Once it waits (the list, the reading thread and the second each hold the slot), the first ends.
+    let slot = RUNNING.lock().unwrap().iter().find(|(k, _)| k == key).map(|(_, s)| s.clone()).unwrap();
+    while std::sync::Arc::strong_count(&slot) < 4 {
         std::thread::yield_now();
     }
+    drop(slot);
+    // Another folder is read meanwhile.
+    assert_eq!(shared(Path::new("/test/other"), crate::test_limit(Duration::from_secs(5)), move || named("other")), Some(named("other")));
+    go.send(()).unwrap();
+    assert_eq!(second.join().unwrap(), Some(named("first")), "the first's result, not \"not known\"");
+    assert!(!ran.load(Ordering::SeqCst), "a second read of the same folder while one runs");
 }

@@ -12,7 +12,7 @@ use jiff::civil::DateTime;
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use crate::settings::human;
@@ -629,16 +629,15 @@ fn needs_root(stderr: &str) -> bool {
     ["permission denied", "operation not permitted", "eperm", "eacces"].iter().any(|w| why.contains(w))
 }
 
-/// How long the list of mounts may take (a dead network mount hangs it).
-const MOUNTS_WAIT: Duration = Duration::from_secs(2);
-/// How long a read may take past the list: at worst four programs (`zpool get` twice, `zfs get`,
-/// `zpool status`) of `BUDGET` each, 16 seconds, and the reads of `/sys`. Past it the disk's
-/// state is "not known", and a program that cannot be stopped keeps only its own thread.
+/// How long a read may take: at worst four programs (`zpool get` twice, `zfs get`, `zpool
+/// status`) of `BUDGET` each, 16 seconds, and the kernel's answer for the folder (a dead network
+/// mount can hang it) and the reads of `/sys`. Past it the disk's state is "not known", and a
+/// program or a mount that cannot be stopped keeps only its own thread.
 const READ_WAIT: Duration = Duration::from_secs(20);
 
-/// Everything there is to read about the file system `d`, which holds `dir`: runs `zpool` and
-/// `btrfs` (reading only), reads `/sys`. Not on the UI's thread.
-fn facts(dir: &Path, d: crate::machine::Drive) -> Facts {
+/// Everything there is to read about the file system `d` with its mount `options`: runs
+/// `zpool` and `btrfs` (reading only), reads `/sys`. Not on the UI's thread.
+fn facts(d: crate::machine::Drive, options: String) -> Facts {
     let fs = d.fstype.to_lowercase();
     let mut f = Facts {
         os: Os::here(),
@@ -646,7 +645,7 @@ fn facts(dir: &Path, d: crate::machine::Drive) -> Facts {
         mount: d.mount.clone(),
         total: d.total,
         free: d.free,
-        options: String::new(),
+        options,
         zfs: None,
         btrfs: None,
         ext4_errors: None,
@@ -675,7 +674,6 @@ fn facts(dir: &Path, d: crate::machine::Drive) -> Facts {
     #[cfg(target_os = "linux")]
     {
         let (sys, etc) = (Path::new("/sys"), Path::new("/etc"));
-        f.options = crate::machine::mount_options(dir).unwrap_or_default();
         // `/dev/mapper/root` is a link to `/dev/dm-0`: /sys knows the latter.
         let dev = d.device.starts_with("/dev/").then(|| std::fs::canonicalize(&d.device).ok()).flatten().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         if let Some(dev) = &dev {
@@ -713,51 +711,63 @@ pub fn found() -> Found {
     FOUND.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
-/// `work` on a thread of its own: its result when it ends within `wait`. One at a time for each
-/// `key`: while one still runs (a program that cannot be stopped), the next gets `None` at once,
-/// so pressing Ctrl+R again does not stack threads up.
-fn bounded<T: Send + 'static>(key: &Path, wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-    struct Done(PathBuf);
-    impl Drop for Done {
-        fn drop(&mut self) {
-            BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != self.0);
+/// A read under way, and its result once it is there.
+type Slot = Arc<(Mutex<Option<Option<Health>>>, Condvar)>;
+
+/// The reads under way, by folder.
+static RUNNING: Mutex<Vec<(PathBuf, Slot)>> = Mutex::new(Vec::new());
+
+/// `work` for `key` on a thread of its own: its result when it ends within `wait`, else `None`.
+/// While one runs for `key`, the next caller waits for that one's result instead of starting
+/// another: Ctrl+R during a slow read gets that read, and threads do not stack up behind a
+/// program or mount that cannot be stopped.
+fn shared(key: &Path, wait: Duration, work: impl FnOnce() -> Option<Health> + Send + 'static) -> Option<Option<Health>> {
+    let slot = {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        match running.iter().find(|(k, _)| k == key) {
+            Some((_, slot)) => slot.clone(),
+            None => {
+                let slot = Slot::default();
+                running.push((key.to_path_buf(), slot.clone()));
+                let (done, key) = (slot.clone(), key.to_path_buf());
+                std::thread::spawn(move || {
+                    // Gone from the list however the work ends, a panic too.
+                    struct Leave(PathBuf);
+                    impl Drop for Leave {
+                        fn drop(&mut self) {
+                            RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|(k, _)| *k != self.0);
+                        }
+                    }
+                    let _leave = Leave(key);
+                    let h = work();
+                    *done.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+                    done.1.notify_all();
+                });
+                slot
+            }
         }
-    }
-    {
-        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-        if busy.iter().any(|k| k == key) {
-            return None;
-        }
-        busy.push(key.to_path_buf());
-    }
-    let done = Done(key.to_path_buf());
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let r = work();
-        drop(done);
-        let _ = tx.send(r);
-    });
-    rx.recv_timeout(wait).ok()
+    };
+    let (result, ready) = &*slot;
+    let got = result.lock().unwrap_or_else(|e| e.into_inner());
+    let (got, _) = ready.wait_timeout_while(got, wait, |r| r.is_none()).unwrap_or_else(|e| e.into_inner());
+    got.clone()
 }
 
 /// What is shown when the disk did not answer in time.
-fn not_known(fs: String, mount: PathBuf) -> Health {
-    Health { fs, mount, rows: vec![row(Level::Due, t!("health.title"), t!("health.unknown"), String::new())], ..Health::default() }
+fn not_known(mount: PathBuf) -> Health {
+    Health { fs: "?".into(), mount, rows: vec![row(Level::Due, t!("health.title"), t!("health.unknown"), String::new())], ..Health::default() }
 }
 
-/// The disk health of the file system `dir` is on, read now (see `facts`), and kept for the
-/// notices. `None` when no file system holds it; "not known" when its disk does not answer in
-/// time (`MOUNTS_WAIT`, `READ_WAIT`).
+/// The disk health of the file system `dir` is on, as the kernel names it (a tmpfs or network
+/// mount itself, not the disk under it), read now (see `facts`), and kept for the notices.
+/// `None` when no file system holds it; "not known" when it does not answer in `READ_WAIT`.
 pub fn read(dir: &Path) -> Option<Health> {
-    let Some(d) = crate::machine::drive_of_within(dir, MOUNTS_WAIT) else {
-        return Some(not_known("?".into(), dir.to_path_buf()));
+    let d = dir.to_path_buf();
+    let work = move || crate::machine::drive_holding(&d).map(|(drive, options)| assess(&facts(drive, options)));
+    let Some(h) = shared(dir, READ_WAIT, work) else {
+        return Some(not_known(dir.to_path_buf()));
     };
-    let d = d?;
-    let (fs, mount, dir) = (d.fstype.to_lowercase(), d.mount.clone(), dir.to_path_buf());
-    let Some(h) = bounded(&mount.clone(), READ_WAIT, move || assess(&facts(&dir, d))) else {
-        return Some(not_known(fs, mount));
-    };
+    let h = h?;
     let problems = h.rows.iter().filter(|r| r.level == Level::Warn).map(|r| {
         let id = format!("disk-health:{}:{}:{}", h.mount.display(), r.title, r.lasting.as_deref().unwrap_or(""));
         (id, format!("{}: {}", r.title, r.state), h.mount.clone())
