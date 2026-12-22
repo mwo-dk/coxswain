@@ -58,6 +58,9 @@ jobs:
           usesh: true
           mem: 12288
           custom-shell-name: vmsh
+          # Copying the whole checkout back from OmniOS took 18 to 42 minutes and once ran the job
+          # out of time (the 3.1.0 Release run, 22 Dec): the next steps copy back only what is used.
+          copyback: "false"
           prepare: sh packaging/pkg-retry.sh pkg install build-essential ooce/developer/rust
           run: |
             set -e
@@ -77,11 +80,37 @@ jobs:
             cargo build -p coxswain --locked
             mkdir -p out && cp target/debug/coxswain out/
             sh packaging/target-cache.sh prune debug
-      - uses: ./.github/actions/target-cache
+      # The program, and the compiled dependencies only when the cache gets a new key (the key as
+      # .github/actions/target-cache makes it); unchanged, they would come back only to be dropped.
+      - id: back
+        name: Copy back the program, and the compiled dependencies when the cache is new
+        timeout-minutes: 5
+        env:
+          LOCK: ${{ hashFiles('vendor/**') }}-${{ hashFiles('Cargo.lock') }}
+          MATCHED: ${{ steps.target.outputs.matched-key }}
+        run: |
+          rsync -a -e ssh "omnios:$GITHUB_WORKSPACE/out/" out/
+          rustc=$(ssh omnios cat "$GITHUB_WORKSPACE/target.vm/rustc-v" | sha256sum | cut -c1-16)
+          key="target-v1-omnios-r151058-debug-$LOCK-$rustc"
+          if [ "$key" = "$MATCHED" ]; then echo "cache $key unchanged"; else echo "cache=new" >> "$GITHUB_OUTPUT"; fi
+      # A cache only: when it takes too long the job goes on without saving one.
+      - id: deps
+        name: Copy back the compiled dependencies for the cache
+        if: steps.back.outputs.cache == 'new'
+        timeout-minutes: 25
+        continue-on-error: true
+        run: rsync -a -e ssh "omnios:$GITHUB_WORKSPACE/target.vm" .
+      - name: Drop a part copy
+        if: steps.deps.outcome == 'failure'
+        run: rm -rf target.vm
+      - if: steps.back.outputs.cache == 'new' && steps.deps.outcome == 'success'
+        uses: ./.github/actions/target-cache
         with:
           name: omnios-r151058-debug
           save: true
           matched: ${{ steps.target.outputs.matched-key }}
+      # The restored target/, not needed any more: the next step in the machine would be sent it.
+      - run: rm -rf target
 
       - name: Pack the archive as a release does
         run: sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-illumos out dist packaging/illumos/coxswain-index.xml
@@ -95,9 +124,6 @@ jobs:
         shell: vmsh {0}
         run: |
           set -e
-          # Each vmsh step copies the VM's checkout back to the runner when it ends: the cached
-          # dependencies left here (target.vm/, already saved) would go back again, GBs of them.
-          rm -rf target.vm
           sh install/install-unix.sh --from dist --yes --prefix /usr/local
           /usr/local/bin/coxswain --version
           # The GCC runtime it links: in the base system, not only in build-essential?
