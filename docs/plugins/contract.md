@@ -29,6 +29,7 @@ contract](interactive.md).
 - [Events and answers](#events-and-answers)
 - [Proposed changes](#proposed-changes)
 - [Text for Find and Ask](#text-for-find-and-ask)
+- [Text on several threads](#text-on-several-threads)
 - [Limits](#limits)
 - [What Coxswain checks](#what-coxswain-checks)
 - [Versions](#versions)
@@ -43,6 +44,8 @@ contract](interactive.md).
 | `host` | Coxswain to the plugin | `size` and `read`: the files handed in, read-only, by number |
 | `preview` | the plugin to Coxswain | The resource `session`: `open`, `open-text`, `event`, `fetch`, `text`, `proposed`, `decided` |
 | world `previewer` | | Imports `host`, exports `preview`: what every plugin is |
+| `parallel` (in `parallel.wit`) | the plugin to Coxswain | `split` and `work`: Find and Ask's text on several threads, for a plugin that wants it |
+| world `threads` (in `parallel.wit`) | | Exports `parallel`, beside `previewer`'s |
 
 A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
 (no folders, sockets, environment or real time): other languages' toolchains import it for their
@@ -225,6 +228,69 @@ Those sessions run with less than a preview: 2 seconds a call, 64 MiB of memory 
 1,000,000,000 fuel ([Find and Ask](using.md#find-and-ask)).
 
 The Rust SDK gives no text unless the plugin says what: `Plugin::text`.
+
+## Text on several threads
+
+A large file's text can be made on several threads, each in a sealed instance of its own
+(`crates/coxswain-core/wit/parallel.wit`, the same package). A plugin that exports `parallel`
+beside `preview` is asked first: `split(kind, 64)` cuts file 0 into at most 64 chunks, each an
+offset and a length in bytes. Coxswain checks every chunk before any work starts: at least a
+byte each, in order, not overlapping, within the file; one that breaks a rule fails the file.
+Then `work(kind, offset, length, cursor)` gives each chunk's text call by call, as `text` does
+(at most 1 MiB a call, a cursor that grows), on 4 instances at once, a round of 4 chunks at a
+time. The texts are joined in the chunks' order and cut at 16 MiB as `text`'s are, so the text
+is the same on any number of threads.
+
+| | One instance | All of them together |
+|---|---|---|
+| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB |
+| Fuel | One call's, 1,000,000,000 | One text session's store, 100 calls' worth |
+| Time | 2 seconds a call | Four times one call's deadline |
+| Calls | | 256, `split` included |
+
+A part that fails (a refusal, a trap, a cap) fails the file, as one instance would at that
+chunk, and stops the parts after it; a Stop of the search helper stops every part at its next
+tenth of a second, and the file waits for a later scan. A plugin that does not export
+`parallel`, or whose `split` gives fewer than two chunks, is read through `open-text` and
+`text`. Each instance has its own memory: what one keeps is not seen by the others, so `work`
+reads its chunk itself.
+
+In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
+`export_parallel!` beside `export!`. The other SDKs do not have it yet.
+
+`parallel.wit`, word for word:
+
+```wit
+/// Text for Find and Ask on several threads (#863, decision 9): a plugin that exports `parallel`
+/// beside `preview` has file 0 cut into chunks, and each chunk's text made in a sealed instance
+/// of its own, at most 4 at once. Coxswain joins the chunks' texts in the chunks' order, so the
+/// text is the same however many threads there are. A plugin that does not export it, or whose
+/// `split` gives fewer than two chunks, is read through `open-text` and `text` as before.
+///
+/// Limits. `split` gives at most 64 chunks: byte ranges of file 0, each at least one byte, in
+/// order, not overlapping, within the file; Coxswain checks them all before any work starts, and
+/// fails the file otherwise. Each instance has the memory one text session has; one call's fuel
+/// and deadline are those of a `text` call; all the instances share one text session's store of
+/// fuel, its 256 calls and its time. A part that fails fails the whole file and stops the
+/// others, as a Stop does. As with `text`: at most 1 MiB a call, a cursor that grows, 16 MiB of
+/// text in all.
+interface parallel {
+  /// File 0 cut into at most `parts` chunks for the manifest's `[[reads]]` entry `kind`: each
+  /// an offset and a length in bytes.
+  split: func(kind: string, parts: u32) -> result<list<tuple<u64, u64>>, string>;
+
+  /// Text of the chunk at `offset`, `length` bytes long, from a cursor of the plugin's own (0 at
+  /// the chunk's start), at most 1 MiB: the text and the next cursor, none at the chunk's end.
+  /// An instance may be handed several chunks one after another, in no set order.
+  work: func(kind: string, offset: u64, length: u64, cursor: u64) -> result<tuple<string, option<u64>>, string>;
+}
+
+/// What a plugin that also works on threads exports beside `previewer`'s, whose `host` it reads
+/// file 0 with.
+world threads {
+  export parallel;
+}
+```
 
 ## Limits
 

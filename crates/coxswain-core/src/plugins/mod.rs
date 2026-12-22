@@ -20,6 +20,8 @@ pub mod content;
 pub mod install;
 pub mod limits;
 pub mod manifest;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod parallel;
 pub mod registry;
 pub mod run;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]

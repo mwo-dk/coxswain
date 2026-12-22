@@ -214,6 +214,7 @@ the table.
 | Item | What it does |
 |---|---|
 | `Plugin`, `export!` | The trait a plugin implements (`open`, `kind`, `view`, `event`, `fetch`, `open_text`, `text`, `proposed`, `decided`; all but `open` and `view` have a default), and the macro that makes it the component's export |
+| `Parallel`, `export_parallel!` | Find and Ask's text of a large file on several threads: `split` cuts file 0 into chunks, `work` gives a chunk's text; the macro adds the `parallel` export beside `export!`'s ([Text on several threads](contract.md#text-on-several-threads)) |
 | `Reply` | The answer to an event: `View`, `Same`, `Propose`, `PickFile`, `Message` (to the sealed web view) |
 | `File` | `File::input()`, `File::companion(n)`, `File::open(n)` (a file the user picked too), `number()`, `size()`, `read_at(offset, length)`, `Read` and `Seek`; reads of at most 1 MiB at a time |
 | `ViewBuilder` | A view block by block: `block` adds one at the root, `child` one under a split (which shares its space evenly) or tabs; `status`, `busy`, `state`, `ask`, `finish` |
@@ -245,6 +246,14 @@ No, and for a large file it should not: a session has 256 MiB of memory and each
 `File::read_at` reads any range, and the plugin keeps what it learned (where each row starts) from
 one call to the next. A view whose count is still growing says `Count::AtLeast` and `busy`, and
 Coxswain sends ticks while it counts on.
+
+#### Can Find and Ask read my large file on several threads?
+
+Yes: implement `Parallel` for your type and add `coxswain_plugin::export_parallel!(MyType);`
+under `export!`. `split` returns the chunks (byte ranges of `File::input()`, in order, not
+overlapping); `work` gives one chunk's text, reading the chunk with `File::read_at`. Each chunk
+may run in another instance, so `work` cannot see what `split` or `open` kept. Coxswain joins the
+chunks' texts in order; `plugins/sample/` cuts a file a line a chunk.
 
 #### How do I add a button?
 

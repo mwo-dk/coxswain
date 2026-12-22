@@ -1135,3 +1135,84 @@ Lift	4
     assert_eq!(names("mission"), ["launches.smp"], "Coxswain's text again");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The sample's text on `threads` threads (#1202), in the search helper's limits.
+fn parts(what: &str, body: &str, threads: usize, stop: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<Option<(String, parallel::Spent)>, Error> {
+    let f = file(what, &format!("SAMPLE1 {what}\n{body}"));
+    parallel::text(sample(), "sample", &Files::path(&f.0), &run::helper_limits(), threads, stop)
+}
+
+#[test]
+fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
+    let body: String = (0..40).map(|i| format!("line {i}\tcell\n")).collect();
+    let (one, one_spent) = parts("parts", &body, 1, None).unwrap().expect("cut into chunks");
+    let (four, four_spent) = parts("parts", &body, parallel::THREADS, None).unwrap().unwrap();
+    assert_eq!(one, body.to_uppercase(), "every chunk, in order");
+    assert_eq!(four, one);
+    assert_eq!((one_spent.instances, four_spent.instances), (1, parallel::THREADS));
+    // The same calls, and no more fuel than one instance takes, give or take an instance's
+    // warming up.
+    assert_eq!(four_spent.calls, one_spent.calls);
+    assert_eq!(one_spent.calls, 1 + 2 * 40, "split, then two calls a chunk");
+    assert!(four_spent.fuel <= one_spent.fuel + one_spent.fuel / 10, "{four_spent:?} against {one_spent:?}");
+    // And no more time than one thread, on the same machine and the same file.
+    crate::assert_costs_at_most(1.5, || drop(parts("parts", &body, 1, None)), || drop(parts("parts", &body, parallel::THREADS, None)));
+    // A plugin that gives no chunks is read through a session, as before.
+    assert_eq!(parts("table", &body, parallel::THREADS, None), Ok(None));
+}
+
+#[test]
+fn chunks_that_overlap_fail_before_any_work() {
+    let got = parts("parts-overlap", "a\nb\nc\n", parallel::THREADS, None);
+    assert_eq!(got, Err(Error::Contract(vec!["chunk 1 starts before the chunk ahead of it ends".into()])));
+}
+
+#[test]
+fn a_failing_part_fails_the_file_on_threads_as_on_one() {
+    let body = "1\n2\n3\n4\n5\n6\n";
+    for threads in [1, parallel::THREADS] {
+        assert_eq!(parts("parts-fail", body, threads, None), Err(Error::Plugin("chunk three refused".into())), "{threads}");
+    }
+}
+
+#[test]
+fn a_stop_stops_every_part() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let stop = Arc::new(AtomicBool::new(false));
+    let f = file("parts-loop", "SAMPLE1 parts-loop\na\nb\nc\nd\ne\n");
+    // Fuel and time enough for ever: only the Stop ends the parts.
+    let limits = Limits { fuel: u64::MAX / 1024, deadline: std::time::Duration::from_secs(3600), ..run::helper_limits() };
+    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
+    let limit = crate::test_limit(std::time::Duration::from_secs(10));
+    std::thread::scope(|s| {
+        let run = s.spawn(|| parallel::text(&p, "sample", &Files::path(&f.0), &limits, parallel::THREADS, Some(&stop)));
+        let began = std::time::Instant::now();
+        while p.calls_in_flight() < parallel::THREADS {
+            assert!(began.elapsed() < limit, "the parts did not start");
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::Relaxed);
+        while !run.is_finished() {
+            assert!(began.elapsed() < limit, "a part ran on after the Stop");
+            std::thread::yield_now();
+        }
+        assert_eq!(run.join().unwrap(), Err(Error::TimedOut));
+    });
+    assert_eq!(p.calls_in_flight(), 0);
+}
+
+#[test]
+fn a_stop_leaves_the_file_for_a_later_scan_and_counts_no_failure() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    let _g = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    let f = file("parts", "SAMPLE1 parts\na\nb\n");
+    let c = claim(false);
+    run::scan_started(&crate::config::SearchConfig::default());
+    let stopped = Arc::new(AtomicBool::new(true));
+    for _ in 0..run::FAILURES + 1 {
+        assert_eq!(crate::stop::during(&stopped, || run::text(&f.0, &c)), run::Text::Left { why: None });
+    }
+    assert_eq!(run::text(&f.0, &c), run::Text::Read(Some("A\nB\n".into())), "no failure counted: read once not stopped");
+}

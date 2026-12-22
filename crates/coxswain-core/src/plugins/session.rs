@@ -372,6 +372,11 @@ impl Live {
         })
     }
 
+    /// From now on a call ends at its next tick once `stop` is set (a Stop), and none starts.
+    pub fn stop_on(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.instance.stop_on(stop);
+    }
+
     /// All the text the plugin gives for Find and Ask, up to `MAX_TEXT`: `text` from cursor to
     /// cursor until it says there is no more. Bounded whatever the plugin answers: the first call
     /// fills the fuel store and no later one does, so the calls share it; at most `TEXT_CALLS`

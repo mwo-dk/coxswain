@@ -5070,8 +5070,10 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 crate::tools::took_too_long();
                 let read = || crate::extract::text_up_to(Path::new(path), *size, cfg.text_max_size, cap);
                 // Only a game file read through its games table (`chess::games::search_text`)
-                // waits long enough to need watching.
+                // waits long enough to need watching, and a plugin's calls (#1202).
                 let games = *size > crate::extract::MAX_TEXT as u64 && crate::chess::format(Path::new(path)).is_some();
+                #[cfg(feature = "plugins")]
+                let games = games || crate::plugins::run::scan_reads_some();
                 let text = if games { read_stoppably(&halt, read) } else { read() };
                 // A plugin that gets no more files this scan: the file stays unread for a later
                 // one, and the store says so once, naming the plugin and why.
