@@ -113,7 +113,7 @@ pub struct Pin {
     pub dir: (u64, u128),
     pub file: Id,
     /// For a file written anew, its content (BLAKE3): undo then asks for the same file (device
-    /// and inode) with that very content, not for its ctime, which some file systems move by
+    /// and inode; any file, when `file` is `Id::untold`) with that very content, not for its ctime, which some file systems move by
     /// themselves a little after a rename (FreeBSD's UFS with soft updates).
     #[serde(default)]
     pub sum: Option<String>,
@@ -740,7 +740,7 @@ mod imp {
             // system that settles a rename later (FreeBSD's UFS with soft updates gives the file
             // a new ctime when the rename's link counts are written out) has done so; and never
             // an error here, which would cost the kept copy its undo. One not to be told is
-            // recorded with no time; undo then goes by its content alone.
+            // recorded with no number and no time; undo then goes by its content alone.
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
@@ -1389,8 +1389,8 @@ mod imp {
             #[cfg(test)]
             meanwhile("renamed");
             // Written: what it is now, for undo; never an error here, which would cost the kept
-            // copy its undo. One not to be told is recorded with no time; undo then goes by its
-            // content alone.
+            // copy its undo. One not to be told is recorded with no number and no time; undo then
+            // goes by its content alone.
             Ok(stat_of(&f).map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }

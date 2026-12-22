@@ -1690,6 +1690,24 @@ mod tests {
         }
     }
 
+    /// A replace whose new file the system would not describe (#1589) goes back by its content, and
+    /// the replaces before it go back after it.
+    #[test]
+    fn a_replace_the_system_did_not_describe_goes_back_and_so_do_the_older_ones() {
+        let d = tmp("untold");
+        let a = d.join("a");
+        fs::write(&a, "v").unwrap();
+        let mut h = History::default();
+        for _ in 0..3 {
+            replaced(&mut h, &[a.clone()], "v", "vx");
+        }
+        h.list[1].items[0].pin.as_mut().unwrap().file = Id::untold(0);
+        for n in 0..3 {
+            assert_eq!(press(&mut h), 1, "{n}");
+            assert_eq!(fs::read_to_string(&a).unwrap(), format!("v{}", "x".repeat(2 - n)));
+        }
+    }
+
     /// A disk gives a freed file number out again: the file an undo wrote anew is handed to the one
     /// change whose file it had taken, not to another that once wrote a file of the same number.
     #[test]
