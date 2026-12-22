@@ -762,7 +762,8 @@
         ui.showPreview = true;
         await tick();
       }
-      here()?.querySelector("[data-index][tabindex='0'], iframe, [tabindex='0'], button, textarea")?.focus();
+      // The first part that takes keys, or a web page: never the pane's own buttons or the notes.
+      here()?.querySelector("[data-index][tabindex='0'], iframe")?.focus();
     },
     toggle_view: () => (tab().view = nextView(tab().view)),
     toggle_sidebar: () => (ui.showSidebar = !ui.showSidebar),
