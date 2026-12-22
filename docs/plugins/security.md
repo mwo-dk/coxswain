@@ -126,7 +126,7 @@ Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 M
 cursor that must grow at each, and four times 2 seconds for them all. A plugin that cuts a file
 into chunks for several threads gets 4 instances at most (fewer on fewer cores), each with its
 own 64 MiB, sharing that one fuel store, those 256 calls and that time; Coxswain itself holds at
-most about 36 MiB of their text while it joins it; its chunks are checked before any work starts
+most about 84 MiB of their text while it joins it (17 MiB a part and the 16 MiB joined, at worst); its chunks are checked before any work starts
 ([Text on several threads](contract.md#text-on-several-threads)). A plugin that keeps failing
 in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 

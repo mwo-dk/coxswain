@@ -762,7 +762,7 @@ impl Plugin {
         self.instance_stopped(files, limits, &[])
     }
 
-    /// `instance`, ended by any of `stops` from its start on (`Instance::stop_on`).
+    /// `instance`, ended by any of `stops` from its start on.
     pub(super) fn instance_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
         let mut state = State::new(files, limits.memory, limits.fuel);
         state.stops = stops.to_vec();

@@ -8,8 +8,9 @@
 //! one store of fuel (a text session's), make at most `TEXT_CALLS` calls and have `TEXT_TIME`
 //! deadlines of time. Memory: each instance the text session's cap, so at most `THREADS` times it
 //! in all. The parts of a round count their text together, and a part whose chunk begins past
-//! the 16 MiB the join keeps stops: the host holds at most `MAX_TEXT` and a call's text a part
-//! more, besides the join's own `MAX_TEXT`. A part that fails stops the parts after it, as a
+//! the 16 MiB the join keeps stops. A part counts only the parts before it, so while an early
+//! chunk is slow the later ones may each hold up to `MAX_TEXT` and a call's text: at worst the
+//! host holds `THREADS` times 17 MiB, besides the join's own `MAX_TEXT`, about 84 MiB. A part that fails stops the parts after it, as a
 //! Stop stops every part.
 //!
 //! The caveat: the parts of a round share the time and the fuel store, and a part after the

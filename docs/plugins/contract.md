@@ -245,7 +245,7 @@ call.
 
 | | One instance | All of them together |
 |---|---|---|
-| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB; in Coxswain, the round's text (16 MiB, and 1 MiB more a part) and the text joined so far (16 MiB), about 36 MiB at most |
+| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB; in Coxswain, the round's text and the text joined so far: at worst, when an early chunk is slow, 17 MiB a part and the 16 MiB joined, about 84 MiB |
 | Fuel | One call's, 1,000,000,000 | One text session's store, 100 calls' worth |
 | Time | 2 seconds a call | Four times one call's deadline |
 | Calls | | 256, `split` included |
