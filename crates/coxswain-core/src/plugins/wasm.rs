@@ -33,6 +33,8 @@ use bindings::{Previewer, PreviewerPre};
 const PARALLEL: &str = "coxswain:preview/parallel@0.2.0";
 type Split = TypedFunc<(String, u32), (Result<Vec<(u64, u64)>, String>,)>;
 type Work = TypedFunc<(String, u64, u64, u64), (Result<(String, Option<u64>), String>,)>;
+/// A `parallel` call's answer: none when not exported, else the call's outcome and the plugin's.
+pub(super) type Parallel<T> = Option<Result<Result<T, String>, Error>>;
 
 /// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
 /// plain instructions) and, for `read`, one per this many bytes read.
@@ -785,14 +787,14 @@ impl Instance {
     }
 
     /// `parallel::split`: none when the plugin does not export it.
-    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Result<Result<Vec<(u64, u64)>, String>, Error>> {
+    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Parallel<Vec<(u64, u64)>> {
         let (f, _) = self.parallel?;
         let kind = kind.to_string();
         Some(self.run(false, false, move |store, _| f.call(store, (kind, parts)).map(|(r,)| r)))
     }
 
     /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
-    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Option<Result<Result<(String, Option<u64>), String>, Error>> {
+    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Parallel<(String, Option<u64>)> {
         let (_, f) = self.parallel?;
         let kind = kind.to_string();
         Some(self.run(false, false, move |store, _| f.call(store, (kind, offset, length, cursor)).map(|(r,)| r)))
