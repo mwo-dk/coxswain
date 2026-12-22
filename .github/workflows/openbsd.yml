@@ -51,6 +51,20 @@ jobs:
           npm run build
           rm -rf node_modules
 
+      # The sample plugin for the plugin tests in the VM, built here, where Rust has the
+      # wasm32 target; only the component and its package go into the checkout the VM sees.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Sample plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/plugins-target" plugins/build.sh
+          mkdir -p vm-sample
+          cp -R "$RUNNER_TEMP/plugins-target/sample.wasm" "$RUNNER_TEMP/plugins-target/sample-plugin" vm-sample/
+
       # The compiled dependencies (target/), kept between runs: .github/actions/target-cache.
       # Cargo's downloads are not kept: a minute in the VM, against the room in the 10 GB.
       - id: target
@@ -82,6 +96,10 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             cargo build -p coxswain -p coxswain-gui --locked
+            # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample,
+            # then both apps built with them.
+            COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --features plugins --lib --locked plugins::
+            cargo check -p coxswain -p coxswain-gui --features coxswain/plugins,coxswain-gui/plugins --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug

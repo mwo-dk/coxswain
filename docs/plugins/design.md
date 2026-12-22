@@ -55,9 +55,9 @@ No plugin is ever loaded into Coxswain's own process: there are no DLLs or share
 plugin that crashes ends only itself.
 
 The runtime is wasmtime with Cranelift, built on FreeBSD, illumos, Linux, macOS and Windows. The
-spike found it does not build or run on NetBSD and OpenBSD; there the interpreter `wasmi` will run
-plugins ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)), and until then those systems
-have none.
+spike found it does not build or run on NetBSD and OpenBSD; there the interpreter `wasmi` runs
+plugins ([#1198](https://github.com/mwo-dk/coxswain/issues/1198),
+[On OpenBSD and NetBSD: interpreted](security.md#on-openbsd-and-netbsd-interpreted)).
 
 ## What a plugin may read
 

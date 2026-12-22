@@ -14,8 +14,8 @@ use super::check::{self, Ctx};
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_MESSAGE, MAX_NAME, MAX_TEXT};
 use super::registry::Claim;
-use super::wasm::bindings::coxswain::preview::types as w;
-use super::wasm::{Handle, Instance};
+use super::engine::{Handle, Instance};
+use super::types as w;
 use super::{Error as PluginError, Limits, Usage};
 use crate::preview::{
     Arena, Block, Button, Cell, Change, Count, Error, Event, Files, Got, GridOn, Head, Kind, Marks, Next, Node, Offer,
@@ -305,7 +305,7 @@ impl Live {
 
     /// What the last call used, against its limits (`coxswain --plugin test`).
     pub fn usage(&self) -> &Usage {
-        &self.instance.usage
+        self.instance.usage()
     }
 
     /// Opens a session of the plugin `c` names on `files`, for `offer`'s app, at `state` when
@@ -330,7 +330,7 @@ impl Live {
         let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
         let (read, wo) = (c.read.clone(), offer(o));
         let state = state.map(<[u8]>::to_vec);
-        let got = instance.call(true, move |store, p| p.coxswain_preview_preview().session().call_open(store, &read, &wo, state.as_deref())).map_err(stopped)?;
+        let got = instance.open(&read, &wo, state.as_deref()).map_err(stopped)?;
         let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
         let kind = view_kind(k);
         if !o.kinds.contains(&kind) || !m.kinds.contains(&kind) {
@@ -371,7 +371,7 @@ impl Live {
         let mut instance = plugin.instance(files.clone(), limits)?;
         let read = c.read.clone();
         let handle = instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
+            .open_text(&read)?
             .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
         instance.deadline(limits.deadline);
         Ok(Live {
@@ -415,7 +415,7 @@ impl Live {
             calls += 1;
             let (t, next) = self
                 .instance
-                .call(first, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, at))?
+                .text(first, h, at)?
                 .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
             if t.len() > MAX_CHUNK {
                 return Err(PluginError::Contract(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
@@ -974,7 +974,7 @@ impl Preview for Live {
         }
         let n = self
             .instance
-            .call(input, move |store, p| p.coxswain_preview_preview().session().call_event(store, h, &e))
+            .event(input, h, &e)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.next(n, user)
@@ -1051,7 +1051,7 @@ impl Preview for Live {
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
+            .fetch(h, block, revision, wt)
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
@@ -1123,7 +1123,7 @@ impl Preview for Live {
         let h = self.handle;
         let (t, next) = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
+            .text(false, h, cursor)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
@@ -1148,7 +1148,7 @@ impl Preview for Live {
         // The proposal's bytes share one fuel store: staging fills nothing.
         let b = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_proposed(store, h, offset, MAX_CHUNK as u32))
+            .proposed(h, offset, MAX_CHUNK as u32)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if b.len() > MAX_CHUNK {
@@ -1162,7 +1162,7 @@ impl Preview for Live {
         let h = self.handle;
         let n = self
             .instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_decided(store, h, saved))
+            .decided(h, saved)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.staging = None;

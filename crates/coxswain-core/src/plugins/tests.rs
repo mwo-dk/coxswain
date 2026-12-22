@@ -188,7 +188,7 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
     let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
     let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
     let (mut draws, mut refused) = (0, None);
-    'ticks: for rev in 1..=super::wasm::TANK_CALLS as u32 {
+    'ticks: for rev in 1..=super::engine::TANK_CALLS as u32 {
         l.event(Event::Tick).unwrap();
         for id in 2..22 {
             match l.fetch(id, rev, Want::Tile(0, 0, 0)) {
@@ -202,7 +202,7 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
     }
     let (rev, e) = refused.expect("the draws stopped");
     assert!(matches!(&e, PE::Failed(m) if m.contains("fuel")), "{e:?}");
-    assert!(draws < super::wasm::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::wasm::TANK_CALLS);
+    assert!(draws < super::engine::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::engine::TANK_CALLS);
     // A key fills the store: the picture refused is drawn now.
     l.event(Event::Press("count", None)).unwrap();
     let id = 2 + (draws % 20) as u32;
@@ -224,7 +224,7 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
         drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
     }
     assert_eq!(drawn, 300);
-    assert!(300 > super::wasm::TANK_CALLS as usize);
+    assert!(300 > super::engine::TANK_CALLS as usize);
 }
 
 /// #1289: an SVG whose draw is stopped at its deadline or memory cap (a `<use>` bomb) stops the
@@ -368,15 +368,15 @@ fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
 #[test]
 fn the_start_and_the_open_share_one_deadline() {
     let mut i = sample().instance(Files::default(), &Limits::default()).unwrap();
-    let end = i.opening.expect("the start's deadline, kept for the open");
-    i.call(true, |_, _| Ok(())).unwrap();
-    assert_eq!(i.opening, Some(end), "not moved by a call");
+    let end = i.opening().expect("the start's deadline, kept for the open");
+    i.noop(true).unwrap();
+    assert_eq!(*i.opening(), Some(end), "not moved by a call");
     i.deadline(Limits::default().deadline);
-    assert_eq!(i.opening, None, "open: each call its own");
-    i.call(true, |_, _| Ok(())).unwrap();
+    assert_eq!(*i.opening(), None, "open: each call its own");
+    i.noop(true).unwrap();
     // The start took all of it: nothing is left for the open.
-    i.opening = Some(std::time::Instant::now());
-    assert_eq!(i.call(true, |_, _| Ok(())).unwrap_err(), super::Error::TimedOut);
+    *i.opening() = Some(std::time::Instant::now());
+    assert_eq!(i.noop(true).unwrap_err(), super::Error::TimedOut);
 }
 
 /// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and

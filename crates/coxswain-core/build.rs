@@ -6,6 +6,7 @@
 //! commit, deflated. A published crate has no `docs/`: its guide is empty, and the apps open the
 //! guide on GitHub instead (`manual::built`).
 fn main() {
+    wasmtime();
     manual();
     let dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let (file, base) = [
@@ -57,5 +58,15 @@ fn walk(root: &std::path::Path, rel: &str, out: &mut Vec<String>) {
         } else if name.ends_with(".md") {
             out.push(name);
         }
+    }
+}
+
+/// `cfg(wasmtime)`: plugins run in wasmtime (Cranelift). Not on OpenBSD and NetBSD, where it does
+/// not build or run (#863's spike): there plugins run in wasmi (`plugins::interp`, #1198).
+fn wasmtime() {
+    println!("cargo:rustc-check-cfg=cfg(wasmtime)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if std::env::var_os("CARGO_FEATURE_PLUGINS").is_some() && os != "openbsd" && os != "netbsd" {
+        println!("cargo:rustc-cfg=wasmtime");
     }
 }

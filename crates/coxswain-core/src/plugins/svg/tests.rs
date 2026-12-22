@@ -22,7 +22,7 @@ fn child_entry() {
         },
         // Past the memory cap: the child's own limit ends it (macOS: the parent's watch).
         Ok("eat") => {
-            assert!(super::super::cache::limit_process(MEMORY, None));
+            assert!(super::super::process::limit_process(MEMORY, None));
             let mut keep: Vec<Vec<u8>> = Vec::new();
             loop {
                 keep.push(std::hint::black_box(vec![1u8; 64 * 1024 * 1024]));
@@ -201,7 +201,7 @@ fn an_svg_past_its_cap_and_a_broken_one_are_refused_plainly() {
 
 #[test]
 fn a_footprint_past_the_cap_or_unreadable_stops_the_child() {
-    let past = super::super::cache::past;
+    let past = super::super::process::past;
     assert!(!past(Some(MEMORY), MEMORY));
     assert!(past(Some(MEMORY + 1), MEMORY));
     assert!(past(None, MEMORY), "a watch that cannot read the footprint fails closed");

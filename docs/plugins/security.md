@@ -22,6 +22,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [What a web view can reach](#what-a-web-view-can-reach)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
 - [Compiled once, and kept](#compiled-once-and-kept)
+- [On OpenBSD and NetBSD: interpreted](#on-openbsd-and-netbsd-interpreted)
 - [What is not covered yet](#what-is-not-covered-yet)
 - [Questions](#questions)
 
@@ -40,7 +41,8 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 | Read a clock | Its own: it starts at 0 when the session starts and moves only as the plugin reads it or waits. Coxswain's own calls still tell it roughly how time goes ([below](#why-does-a-plugin-get-random-numbers-but-not-the-time)) |
 | Get random numbers | From the system, at most 1 MiB a call |
 
-That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift. Its
+That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift (on
+OpenBSD and NetBSD by wasmi, an interpreter: [below](#on-openbsd-and-netbsd-interpreted)). Its
 linker holds the contract's `host` interface and a [sealed WASI](#the-sealed-wasi), nothing else.
 
 ## The sealed WASI
@@ -180,8 +182,8 @@ How the memory cap is held, by system:
 
 | System | How |
 |---|---|
-| FreeBSD, illumos, Linux | The process's address space (`RLIMIT_AS`) |
-| OpenBSD, NetBSD | No plugins yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)) |
+| FreeBSD, NetBSD, illumos, Linux | The process's address space (`RLIMIT_AS`) |
+| OpenBSD | Its data size (`RLIMIT_DATA`: OpenBSD has no address-space limit; the data size holds the heap and every anonymous mapping), never above the hard limit of your login class, so a class below 1 GiB caps it lower |
 | macOS | The address space is not enforced there: Coxswain watches the process's footprint every 10 ms and stops it past 1 GiB, so it can pass the cap for that long |
 | Windows | A job object of its own |
 
@@ -358,6 +360,32 @@ Coxswain's is compiled again.
   whatever way you leave it, or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
   it.
 
+## On OpenBSD and NetBSD: interpreted
+
+wasmtime does not run on OpenBSD and NetBSD: on OpenBSD the code Cranelift makes stops at the
+system's branch protection, and the newest wasmtime needs a newer Rust than OpenBSD packages; on
+NetBSD wasmtime does not handle the system's signals. There Coxswain runs plugins in wasmi, an
+interpreter written in Rust ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)). A plugin
+needs nothing different: the same component, the same contract, the same
+[sealed WASI](#the-sealed-wasi) and the same [limits](#limits-on-every-call-and-session).
+
+| | With wasmi |
+|---|---|
+| Fuel | wasmi's own count, close to one per instruction as with wasmtime, so a plugin's fuel per call differs a little between the two; reads cost the same |
+| Wall time | A call runs a million fuel at a time; between those Coxswain looks at the clock, so a call stops at its deadline as it does with wasmtime. A module's start function runs the same way |
+| Memory, tables, instances, stack | The same caps: 256 MiB of memory, 100,000 table elements, 16 instances, 512 KiB of stack, each call on a thread of its own |
+| What comes back | Read and checked by Coxswain itself, value by value, within the same 64 MiB; a list is counted by what Coxswain makes of it, so a long list of empty items stops at the cap too |
+| Calls back into Coxswain | None from the plugin's `cabi_realloc`, a post-return or a destructor (the canonical ABI's rule), and at most 4 calls into the plugin within each other |
+| Compiling | None: wasmi translates the plugin when it loads, in the app's own process, under the same screens of each function as at install. Nothing is kept in the cache folder |
+| Speed | An interpreter: a plugin's own work takes many times longer than with wasmtime. A preview of a small file opens at once; one that computes a lot reaches its deadline sooner |
+
+wasmtime runs a component as it is; with wasmi Coxswain takes it apart itself, so it reads the
+shape the toolchains make (cargo-component and wit-bindgen, TinyGo, componentize-js,
+componentize-py) and refuses, when it loads, one it does not: async functions, strings not in
+UTF-8, a component start function or value, a component nested in any other way than
+wit-component's adapter. It refuses, too, an import of a WASI function whose type is not the one
+WASI 0.2 gives. CI runs every plugin test on both engines.
+
 ## What is not covered yet
 
 - **Separate programs** are not installed yet. They will run in the system's sandbox where it has
@@ -368,7 +396,6 @@ Coxswain's is compiled again.
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web
   view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
   [#1404](https://github.com/mwo-dk/coxswain/issues/1404)).
-- **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
 - **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
@@ -434,14 +461,23 @@ and writes nothing until you choose Save; **Ctrl+Z**, once the preview is closed
 That is Cranelift compiling it, once, in a process of its own, so that every preview after it
 starts at once. A Rust plugin takes well under a second; one from componentize-py or
 componentize-js, which carries a whole interpreter, a few seconds on a machine with several
-cores. See [Compiled once, and kept](#compiled-once-and-kept).
+cores. See [Compiled once, and kept](#compiled-once-and-kept). On OpenBSD and NetBSD nothing is
+compiled: the plugin is read when it is first used ([On OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted)).
 
 #### Does the engine install signal handlers in Coxswain?
 
 Yes: wasmtime's own, for SIGSEGV, SIGILL and SIGFPE, with which it turns a plugin's
 out-of-bounds access into a trap. Turning them off would need its Spectre mitigations off too.
 They act only on faults in the plugin's compiled code; any other fault goes on to Coxswain's
-usual handling.
+usual handling. On OpenBSD and NetBSD, where wasmi runs plugins, the engine installs none: an
+interpreter checks every access itself.
+
+#### Why are plugins slower on OpenBSD and NetBSD?
+
+wasmtime, which turns a plugin into machine code, does not run there, so wasmi interprets it
+instead. The limits are the same, so a plugin that does a lot of work in one call can reach its
+deadline there and say *the plugin took too long* where it would not elsewhere. See
+[On OpenBSD and NetBSD: interpreted](#on-openbsd-and-netbsd-interpreted).
 
 ---
 [← Previous: Interactive previews, one contract](interactive.md) · [Next: Installing and testing a plugin →](install-and-test.md)

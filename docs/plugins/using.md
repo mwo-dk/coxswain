@@ -82,7 +82,9 @@ A plugin is compiled once, when it is installed, and its machine code kept in Co
 folder, so its first preview starts at once. When that code is gone (the cache emptied, Coxswain
 updated), the next file it shows, or the next file Find and Ask read through it, compiles it
 again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
-[Compiled once, and kept](security.md#compiled-once-and-kept).
+[Compiled once, and kept](security.md#compiled-once-and-kept). On OpenBSD and NetBSD nothing is
+compiled: an interpreter runs the plugin
+([On OpenBSD and NetBSD](security.md#on-openbsd-and-netbsd-interpreted)).
 
 ![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
