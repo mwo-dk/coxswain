@@ -67,7 +67,7 @@ pub(crate) fn syntaxes() -> &'static SyntaxSet {
 /// knows its own grammar by. One it lacks is left out, and its files are shown plain.
 const SAME_AS: &[(&str, &str)] = &[
     ("actionscript", "as"), ("ada", "adb"), ("applescript", "applescript"), ("asciidoc", "adoc"),
-    ("awk", "awk"), ("bash", "sh"), ("c", "c"), ("clojure", "clj"), ("cmake", "cmake"),
+    ("awk", "awk"), ("bash", "sh"), ("c", "c"), ("clojure", "clj"), ("cmake", "cmake"), ("cobol", "cbl"),
     ("coffeescript", "coffee"), ("cpp", "cpp"), ("crystal", "cr"), ("csharp", "cs"), ("css", "css"),
     ("d", "d"), ("dart", "dart"), ("delphi", "pas"), ("diff", "diff"), ("django", "j2"),
     ("dockerfile", "Dockerfile"), ("dos", "bat"), ("elixir", "ex"), ("elm", "elm"), ("erb", "erb"),
@@ -1507,6 +1507,8 @@ mod tests {
             ("RUN.BAT", "@echo off\n", Some("Batch File")),
             ("rules.pl", ":- initialization(main).\n", None),
             ("PAYROLL.cbl", "       IDENTIFICATION DIVISION.\n", Some("COBOL")),
+            ("COPY.cpy", "       01  REC.\n", Some("COBOL")),
+            ("x.cobol", "       IDENTIFICATION DIVISION.\n", Some("COBOL")),
         ] {
             std::fs::write(d.join(name), text).unwrap();
             let v = Viewer::open(&d.join(name), ["F4", "F3"]).unwrap();

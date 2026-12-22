@@ -514,7 +514,7 @@ const GRAMMAR_NAMES: &[(&str, &str)] = &[
 ];
 
 /// The extensions two languages share, which `sniff` decides by the text.
-pub const SHARED: &[&str] = &["mod", "def", "pro", "v", "s", "inc", "m", "pl", "pp", "fs", "bas", "cl"];
+pub const SHARED: &[&str] = &["mod", "def", "pro", "v", "s", "inc", "m", "pl", "pp", "fs", "bas", "cl", "cpy"];
 
 /// The grammars `sniff` can name besides those in `LANGUAGES`.
 const SNIFFED: &[&str] = &["armasm", "mipsasm", "basic", "coq", "prolog", "puppet", "matlab"];
@@ -547,6 +547,8 @@ fn sniff(ext: &str, head: &str) -> Option<Option<&'static str>> {
         "pro" => (!has(&["SOURCES", "HEADERS", "QT +=", "TEMPLATE", "CONFIG +="])
             && has(&[":-", "?-"]))
         .then_some("prolog"),
+        // A COBOL copybook; syntect's own grammar for the ending is Python's.
+        "cpy" => Some("cobol"),
         // Coq's proofs, or Verilog.
         "v" => Some(if has(&["Theorem ", "Lemma ", "Proof.", "Qed.", "Require Import", "Inductive "]) {
             "coq"

@@ -77,6 +77,8 @@ fn fetch(f: &Real) -> Option<PathBuf> {
     if std::fs::read(&path).is_ok_and(|b| sha256(&b) == f.sha256) {
         return Some(path);
     }
+    // Deprecated since rustls 0.23.48 for the crate-feature route; ureq wants this provider handed over.
+    #[allow(deprecated)]
     let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
     let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(ring).build();
     let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(300))).build().into();

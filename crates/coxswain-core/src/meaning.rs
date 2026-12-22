@@ -1599,6 +1599,8 @@ fn read_tls() -> ureq::tls::TlsConfig {
     } else {
         RootCerts::new_with_certs(&termux)
     };
+    // Deprecated since rustls 0.23.48 for the crate-feature route; ureq wants this provider handed over.
+    #[allow(deprecated)]
     let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
     ureq::tls::TlsConfig::builder().root_certs(roots).unversioned_rustls_crypto_provider(ring).build()
 }
@@ -2151,6 +2153,51 @@ mod tests {
 
     /// ureq 3.6 falls back to aws-lc-rs (not built here) and panics at the first handshake
     /// when the TLS config names no provider.
+    #[test]
+    fn every_web_client_is_made_by_the_one_agent_function() {
+        fn rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    rs(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = vec![];
+        rs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        // Spelled in pieces so this list does not match itself.
+        let makers = [
+            concat!("Agent::config", "_builder"),
+            concat!("ureq::get", "("),
+            concat!("ureq::post", "("),
+            concat!("ureq::agent", "("),
+            concat!("Agent::new_with", "_defaults"),
+        ];
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            let is_meaning = f.ends_with("meaning.rs");
+            for m in makers {
+                let n = text.matches(m).count();
+                let allowed = usize::from(is_meaning && m == makers[0]);
+                assert_eq!(n, allowed, "{m} in {}: make clients with meaning::agent, which hands them the TLS provider", f.display());
+            }
+        }
+    }
+
+    /// A server that takes the connection and closes it: a refused handshake, never a panic
+    /// (ureq panics there when no crypto provider is named).
+    #[test]
+    fn a_handshake_with_nothing_behind_it_is_an_error() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || drop(l.accept()));
+        let a = super::agent(|b| b.timeout_global(Some(crate::test_limit(std::time::Duration::from_secs(10)))));
+        assert!(a.get(&format!("https://127.0.0.1:{port}/")).call().is_err());
+        t.join().unwrap();
+    }
+
     #[test]
     fn tls_names_its_crypto_provider() {
         assert!(super::tls().unversioned_rustls_crypto_provider().is_some());

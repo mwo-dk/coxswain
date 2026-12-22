@@ -4,7 +4,7 @@
 //! Nothing is downloaded here unless `pull` is called, and nothing leaves the machine but the
 //! requests to the servers asked about.
 
-use crate::meaning::{ollama_caps, ollama_show, said, shown, tls};
+use crate::meaning::{ollama_caps, ollama_show, said, shown};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -1986,12 +1986,7 @@ pub fn pull(f: &Found, model: &str, p: &crate::meaning::Progress) -> Result<(), 
         Kind::Ollama => crate::meaning::ollama_pull(&f.url, model, p).map_err(|e| e.to_string()),
         Kind::Lemonade => {
             // Lemonade answers when the download is done.
-            let a: ureq::Agent = ureq::Agent::config_builder()
-                .tls_config(tls())
-                .timeout_connect(Some(Duration::from_secs(10)))
-                .http_status_as_error(false)
-                .build()
-                .into();
+            let a = crate::meaning::agent(|b| b.timeout_connect(Some(Duration::from_secs(10))).http_status_as_error(false));
             let mut res = a
                 .post(&format!("{}/pull", f.url))
                 .header("Content-Type", "application/json")
