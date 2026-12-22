@@ -185,8 +185,11 @@ and from nowhere else.
   answering and was closed.* with **Open it again**. The rest of the app answers all the while.
 - **Files read-only, by range.** It gets only the ranges of the files handed in that its view
   names, at most 64, with range requests; never a path.
-- **One way out.** A message to its own session, at most 1 MiB and 256 a second, which the
-  plugin answers; and the page closes with the preview.
+- **One way out.** A message to its own session, at most 1 MiB and 256 a second (more are
+  dropped), which the plugin answers; and the page closes with the preview. On Linux and the
+  BSDs a page that sends a message longer than that, more than about 4 MiB of messages in one
+  second, or more than 256 a second for three seconds in a row is closed as one that stopped
+  answering.
 
 The terminal app shows no web view: a plugin with `kinds = ["web"]` alone is *Desktop app only*.
 On macOS the web view's network is not sealed yet, so there a plugin is offered blocks only, as

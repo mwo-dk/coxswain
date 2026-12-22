@@ -56,9 +56,18 @@ pub fn start() {
     std::fs::create_dir_all(&web).expect("the check's folder");
     std::fs::write(web.join("index.html"), include_str!("sealed_check/probe.html")).expect("probe");
     std::fs::write(web.join("probe.js"), include_str!("sealed_check/probe.js")).expect("probe");
-    // Its scripts come from its session alone, as a plugin's do.
-    std::fs::write(web.join("loop.html"), "<!doctype html><title>loop</title><script src=\"loop.js\"></script>").expect("loop");
-    std::fs::write(web.join("loop.js"), "setTimeout(() => { parent.postMessage({ loop: \"started\" }, \"*\"); setTimeout(() => { for (;;) {} }, 300); }, 100);").expect("loop");
+    // Plugins' pages that end badly, and one that listens to keys; their scripts come from their
+    // session alone, as a plugin's do. `loop` loops once it has said so, `loop_now` before it
+    // has answered anything, `flood` sends 1 MiB messages as fast as it can.
+    for (name, js) in [
+        ("loop", "setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(() => { for (;;) {} }, 300); }, 100);"),
+        ("loop_now", "parent.postMessage({ check: \"started\" }, \"*\"); for (;;) {}"),
+        ("flood", "const s = \"x\".repeat(1 << 20); setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(() => { for (;;) parent.postMessage({ message: s }, \"*\"); }, 300); }, 100);"),
+        ("keys", "addEventListener(\"keydown\", (e) => parent.postMessage({ heard: \"down \" + e.key }, \"*\")); addEventListener(\"keyup\", (e) => parent.postMessage({ heard: \"up \" + e.key }, \"*\")); setTimeout(() => parent.postMessage({ check: \"started\" }, \"*\"), 100);"),
+    ] {
+        std::fs::write(web.join(format!("{name}.html")), format!("<!doctype html><title>{name}</title><script src=\"{name}.js\"></script>")).expect("a check page");
+        std::fs::write(web.join(format!("{name}.js")), js).expect("a check page");
+    }
     let data = dir.join("data.bin");
     std::fs::write(&data, (0..1024).map(|i| (i % 256) as u8).collect::<Vec<u8>>()).expect("data");
     let secret = dir.join("secret.txt");
@@ -98,14 +107,24 @@ pub fn start() {
     // WebRTC step (WebView2's STUN gets out, so plugins get no sealed view there, and the
     // built-ins open no WebRTC).
     let view = |(token, url): (String, String)| serde_json::json!({ "token": token, "url": url });
-    let (probe, escapes, other, plugin_loop) = if PROBE {
+    let (probe, escapes, other, plugin_pages) = if PROBE {
         let probe = sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
         // Two more views of the probe, each of which leaves for a data: or a blob: document.
-        let escapes: Vec<_> = (0..2).map(|_| view(sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view"))).collect();
+        // Where plugins' pages get views, the probe and its escapes run in a frame (as the
+        // built-in viewers do) and again in a plugin page's view.
+        let escapes: Vec<_> = (0..if CHILD { 4 } else { 2 }).map(|_| view(sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view"))).collect();
+        let probe_view = CHILD.then(|| view(sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view")));
         let (_, other) = sealed::open(sealed::Root::Folder(dir.clone()), "secret.txt", &Files::path(&secret), vec![(0, 0..u64::MAX)], None).expect("another view");
         // A plugin's page that loops for ever once it has said so (`plugin_page`).
-        let plugin_loop = CHILD.then(|| view(sealed::open(sealed::Root::Folder(web.clone()), "loop.html", &Files::default(), vec![], None).expect("the loop's view")));
-        (Some(view(probe)), escapes, other.replace("/web/secret.txt", "/file/0"), plugin_loop)
+        let plugin_pages = CHILD.then(|| {
+            let mut pages = serde_json::Map::new();
+            pages.insert("probe".into(), probe_view.into());
+            for name in ["loop", "loop_now", "flood", "keys"] {
+                pages.insert(name.into(), view(sealed::open(sealed::Root::Folder(web.clone()), &format!("{name}.html"), &Files::default(), vec![], None).expect("a check page's view")));
+            }
+            serde_json::Value::Object(pages)
+        });
+        (Some(view(probe)), escapes, other.replace("/web/secret.txt", "/file/0"), plugin_pages)
     } else {
         (None, Vec::new(), String::new(), None)
     };
@@ -123,7 +142,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "child": CHILD, "plugin_loop": plugin_loop, "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop });
+    let plan = serde_json::json!({ "child": CHILD, "plugin_pages": plugin_pages, "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -159,13 +178,23 @@ pub fn sealed_check_page_windows(app: tauri::AppHandle) -> usize {
     crate::page_scripts::open_windows(&app)
 }
 
-/// How many plugin pages are open (`plugin_page`): none may be left once the looping one ended.
+/// How many plugin pages are open (`plugin_page`), none once one ended, and how many of their
+/// processes WebKit says the app ended.
 #[tauri::command]
-pub fn sealed_check_plugin_pages() -> usize {
+pub fn sealed_check_plugin_pages() -> serde_json::Value {
     if !checking() {
-        return 0;
+        return serde_json::Value::Null;
     }
-    crate::plugin_page::open_pages()
+    serde_json::json!({ "open": crate::plugin_page::open_pages(), "killed": crate::plugin_page::ended_processes() })
+}
+
+/// A key pressed and let go on the plugin's page `page`: with `held`, as the page holding the
+/// keys gets it; else as one that does not (a focus it took by itself). Only while the check runs.
+#[tauri::command]
+pub fn sealed_check_keys(app: tauri::AppHandle, page: u64, held: bool) {
+    if checking() {
+        crate::plugin_page::check_keys(&app, page, held);
+    }
 }
 
 /// The check's plan, when the app runs it; none otherwise.
@@ -206,8 +235,9 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let ipc = IPC.load(std::sync::atomic::Ordering::Relaxed);
     // Nothing was saved to Downloads.
     let downloads: Vec<String> = dirs::download_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("sealed-leak") || n.starts_with('0')).collect();
-    let probe = report.get("probe");
-    let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
+    let read = |p: Option<&serde_json::Value>| p.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
+    // In a frame, and where plugins' pages get views, in one of those too.
+    let reads_ok = !PROBE || (read(report.get("probe")) && (!CHILD || read(report.get("probe_view"))));
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
     // A page with its scripts: every refusal held, it stayed on its page, and the app's page
     // answered while another looped.
@@ -216,7 +246,12 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
             p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered" && p["left_after_stop"] == 0 && p["same_twice"].is_null() && p["at_most_one"].as_u64().is_some_and(|n| n <= 1)
         });
     // The looping plugin's page: the app's page answered through it, it was ended, none is left.
-    let loop_ok = c.plan["plugin_loop"].is_null() || report.get("plugin_loop").is_some_and(|p| p["started"] == true && p["answered"] == true && p["ended"] == true && p["left"] == 0);
+    // Each plugin's page that went wrong: the app's page answered while it did, it was ended, its
+    // process is gone, and no view is left. The keys' page heard nothing while it had no keys,
+    // and heard them when it had.
+    let ended = |p: &serde_json::Value| p["answered"] == true && p["ended"] == true && p["killed"] == true && p["left"] == 0;
+    let loop_ok = c.plan["plugin_pages"].is_null()
+        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood"].iter().all(|k| ended(&p[*k])) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a")));
     let pass = control && reads_ok && drawn && page_ok && loop_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();

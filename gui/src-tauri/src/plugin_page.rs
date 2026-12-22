@@ -46,6 +46,14 @@ pub struct Place {
 static OPEN: AtomicU64 = AtomicU64::new(0);
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// How many plugin pages' processes WebKit said were ended by the app (the self-check).
+static KILLED: AtomicU64 = AtomicU64::new(0);
+
+/// How many plugin pages' processes the app has ended so far, as WebKit says.
+pub fn ended_processes() -> u64 {
+    KILLED.load(Ordering::Relaxed)
+}
+
 /// How many plugin pages are open now (0 or 1).
 pub fn open_pages() -> usize {
     usize::from(OPEN.load(Ordering::Relaxed) != 0)
@@ -96,6 +104,12 @@ pub fn plugin_page_stop(app: tauri::AppHandle, page: u64) {
     gtk_page::on_main(&app, move |main| gtk_page::stop(main, page));
 }
 
+/// The self-check's keys (`sealed_check_keys`): "a" pressed and let go on the page `page`, as a
+/// page holding the keys gets it (`held`) or as one that does not.
+pub fn check_keys(app: &tauri::AppHandle, page: u64, held: bool) {
+    gtk_page::on_main(app, move |_| gtk_page::keys(page, held));
+}
+
 /// What the app's page hears (`plugin-page`): a message, the keys taken or given back, the
 /// page ended.
 #[derive(serde::Serialize, Clone)]
@@ -123,31 +137,46 @@ const IN_PAGE: std::time::Duration = std::time::Duration::from_secs(60);
 /// The seconds the page's process may go without an answer before it is ended: counted in ticks
 /// of the app's own loop, so a busy app never ends a page that did answer.
 const PATIENCE: u32 = 10;
-/// The most messages a second the page may send to the app's page; more are dropped.
+/// The most messages a second the page may send to the app's page: more are dropped, and a page
+/// that sends more in `FLOOD_TICKS` seconds in a row is ended.
 const MOST_A_SECOND: u32 = 256;
+/// The seconds in a row a page may send more than `MOST_A_SECOND` before it is ended.
+const FLOOD_TICKS: u32 = 3;
 /// The longest message, in JavaScript's units (UTF-16): a `message` of 1 MiB, as JSON, and room
 /// for its quotes and escapes.
 const MOST_UNITS: f64 = (2 * 1024 * 1024 + 64) as f64;
+/// The most a second the page's messages may hold together, in the same units: two of the longest
+/// (about 4 MiB of text). A page that sends more is ended (the app's page reads every message).
+const MOST_UNITS_A_SECOND: f64 = 2.0 * MOST_UNITS;
 
 /// What a message from the page does.
 #[derive(Debug, PartialEq)]
 enum Heard {
     /// Sent on to the app's page.
     Pass,
-    /// Not a text: dropped.
+    /// Not a text, or one more than `MOST_A_SECOND` this second: dropped.
     Drop,
-    /// The `sent`-th this second, or `units` long, is more than the page may send: it is ended.
+    /// Longer than a message may be, or past this second's `MOST_UNITS_A_SECOND`: the page is
+    /// ended.
     End,
 }
 
-/// What the `sent`-th message this second (it counted) of `units` length (none: not a text) does.
-fn heard(sent: u32, units: Option<f64>) -> Heard {
+/// What the `sent`-th message this second (it counted) of `units` length (none: not a text) does,
+/// `before` units having come this second before it.
+fn heard(sent: u32, before: f64, units: Option<f64>) -> Heard {
     match units {
-        _ if sent > MOST_A_SECOND => Heard::End,
-        Some(n) if n.is_nan() || n > MOST_UNITS => Heard::End,
+        Some(n) if n.is_nan() || n > MOST_UNITS || before + n > MOST_UNITS_A_SECOND => Heard::End,
+        _ if sent > MOST_A_SECOND => Heard::Drop,
         Some(_) => Heard::Pass,
         None => Heard::Drop,
     }
+}
+
+/// At the end of a second in which `sent` messages came, after `over` seconds in a row of too many:
+/// the seconds in a row now, and whether the page is ended for it.
+fn flooded(over: u32, sent: u32) -> (u32, bool) {
+    let over = if sent > MOST_A_SECOND { over + 1 } else { 0 };
+    (over, over >= FLOOD_TICKS)
 }
 
 /// What the watchdog does on a tick.
@@ -188,11 +217,12 @@ mod gtk_page {
     pub fn reply(_: u64, _: &serde_json::Value) {}
     pub fn focus(_: &Main, _: u64, _: bool) {}
     pub fn stop(_: &Main, _: u64) {}
+    pub fn keys(_: u64, _: bool) {}
 }
 
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
 mod gtk_page {
-    use super::{heard, tick, user_in, Heard, Place, Said, Tick, OPEN, PATIENCE};
+    use super::{flooded, heard, tick, user_in, Heard, Place, Said, Tick, OPEN, PATIENCE};
     use gtk::glib;
     use gtk::prelude::*;
     use std::cell::{Cell, RefCell};
@@ -216,8 +246,37 @@ mod gtk_page {
         acted: Cell<Option<Instant>>,
         /// Ticks the page's process has not answered the watchdog's question for.
         waiting: Cell<Option<u32>>,
-        /// Messages sent this second.
+        /// Messages sent this second, and their length together (UTF-16 units).
         sent: Cell<u32>,
+        units: Cell<f64>,
+        /// Seconds in a row with more than `MOST_A_SECOND` messages.
+        flood: Cell<u32>,
+    }
+
+    thread_local! {
+        /// Views whose process was ended, until WebKit says it is gone (`KILLED`).
+        static DYING: RefCell<Vec<webkit2gtk::WebView>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Runs `f` as soon as GTK's loop is free, before input and drawing (a page sending messages
+    /// as fast as it can must not hold an end back).
+    fn soon(f: impl FnOnce() + 'static) {
+        let mut f = Some(f);
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(f) = f.take() {
+                f();
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// The page's process ends now, and nothing more it sends is heard; the view goes from its
+    /// place at once (`stopped`).
+    fn kill(view: &webkit2gtk::WebView) {
+        if let Some(ucm) = view.user_content_manager() {
+            ucm.unregister_script_message_handler("coxswain");
+        }
+        view.terminate_web_process();
     }
 
     struct Page {
@@ -286,7 +345,11 @@ mod gtk_page {
             t.remove();
         }
         let _ = OPEN.compare_exchange(p.page, 0, Ordering::Relaxed, Ordering::Relaxed);
-        p.view.terminate_web_process();
+        // Kept until WebKit says its process is gone, so that it can say so.
+        DYING.with(|d| d.borrow_mut().push(p.view.clone()));
+        let v = p.view.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_secs(10), move || DYING.with(|d| d.borrow_mut().retain(|x| x != &v)));
+        kill(&p.view);
         let held = p.view.has_focus();
         p.overlay.remove(&p.view);
         if held {
@@ -327,10 +390,13 @@ mod gtk_page {
             let p = p.borrow();
             let Some(p) = p.as_ref().filter(|p| p.page == page) else { return };
             set_rect(place);
-            // Hidden with the keys (a dialog came over it): they go to the app's page, not nowhere.
-            if !place.shown && p.view.has_focus() {
+            // Hidden: it may take no focus. With the keys (a dialog came over it), they go to the
+            // app's page, not nowhere.
+            if !place.shown {
                 p.state.allowed.set(false);
-                main.grab_focus();
+                if p.view.has_focus() {
+                    main.grab_focus();
+                }
             }
             p.view.set_visible(place.shown);
             p.overlay.queue_resize();
@@ -363,6 +429,43 @@ mod gtk_page {
                 p.state.allowed.set(false);
                 main.grab_focus();
             }
+        });
+    }
+
+    /// The self-check's keys (`check_keys`): a press and a release of "a" sent to the view as GTK
+    /// would, through the same gates.
+    pub fn keys(page: u64, held: bool) {
+        use gtk::glib::translate::{FromGlibPtrFull, ToGlibPtr};
+        PAGE.with(|p| {
+            let p = p.borrow();
+            let Some(p) = p.as_ref().filter(|p| p.page == page) else { return };
+            let Some(window) = p.view.window() else { return };
+            if held {
+                p.state.allowed.set(true);
+                p.view.grab_focus();
+            }
+            let was = p.state.held.replace(held);
+            let keyval: u32 = *gtk::gdk::keys::constants::a;
+            let code = gtk::gdk::Keymap::for_display(&window.display()).and_then(|k| k.entries_for_keyval(keyval).first().map(|e| e.keycode() as u16)).unwrap_or(38);
+            for kind in [gtk::gdk::ffi::GDK_KEY_PRESS, gtk::gdk::ffi::GDK_KEY_RELEASE] {
+                // SAFETY: a key event made and filled here, owned by `event` from then on.
+                let event = unsafe {
+                    let e = gtk::gdk::ffi::gdk_event_new(kind);
+                    let k = &mut (*e).key;
+                    k.window = window.to_glib_full();
+                    k.send_event = 1;
+                    k.time = 0;
+                    k.keyval = keyval;
+                    k.hardware_keycode = code;
+                    let seat = gtk::gdk::ffi::gdk_display_get_default_seat(window.display().to_glib_none().0);
+                    if !seat.is_null() {
+                        gtk::gdk::ffi::gdk_event_set_device(e, gtk::gdk::ffi::gdk_seat_get_keyboard(seat));
+                    }
+                    gtk::gdk::Event::from_glib_full(e)
+                };
+                p.view.event(&event);
+            }
+            p.state.held.set(was);
         });
     }
 
@@ -449,6 +552,10 @@ mod gtk_page {
                 view.connect_print(|_, _| true);
                 view.connect_enter_fullscreen(|_| true);
                 view.connect_show_notification(|_, _| true);
+                view.connect_run_color_chooser(|_, r| {
+                    webkit2gtk::ColorChooserRequestExt::cancel(r);
+                    true
+                });
 
                 // Inert until the user gives it the keys: a click wakes it, and is not the page's.
                 let s = state.clone();
@@ -467,6 +574,11 @@ mod gtk_page {
                 view.connect_motion_notify_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
                 let s = state.clone();
                 view.connect_scroll_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
+                let s = state.clone();
+                view.connect_touch_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
+                // Nor a key let go: a page without the keys learns nothing of the user's typing.
+                let s = state.clone();
+                view.connect_key_release_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
                 let s = state.clone();
                 view.connect_enter_notify_event(move |_, _| {
                     s.over.set(true);
@@ -501,7 +613,7 @@ mod gtk_page {
                 view.connect_focus_in_event(move |_, _| {
                     if !s.allowed.get() {
                         let m = m.clone();
-                        glib::idle_add_local_once(move || m.grab_focus());
+                        soon(move || m.grab_focus());
                         return glib::Propagation::Stop;
                     }
                     s.held.set(true);
@@ -532,24 +644,31 @@ mod gtk_page {
                     if s.waiting.get().is_some_and(|n| n >= PATIENCE) {
                         return;
                     }
-                    // Counted before anything is copied, a message dropped too.
+                    // Counted before its text is copied out, a message dropped too.
                     s.sent.set(s.sent.get().saturating_add(1));
                     let value = r.js_value();
-                    // Its length asked of JavaScriptCore, which holds it: nothing is copied for a
-                    // message that is too long.
+                    // Its length asked of JavaScriptCore, which holds it (WebKit has copied it here
+                    // already): its text is copied out only when it is let through.
                     let units = value.as_ref().filter(|v| v.is_string()).and_then(|v| {
                         let c = v.context()?;
                         c.set_value("coxswainMessage", v);
-                        c.evaluate("coxswainMessage.length").map(|n| n.to_double())
+                        let n = c.evaluate("coxswainMessage.length").map(|n| n.to_double());
+                        c.set_value("coxswainMessage", &javascriptcore::Value::new_undefined(&c));
+                        n
                     });
-                    match heard(s.sent.get(), units) {
+                    let before = s.units.get();
+                    s.units.set(before + units.unwrap_or(0.0));
+                    match heard(s.sent.get(), before, units) {
                         Heard::Drop => {}
-                        // A page that floods the app, or sends more than a message may hold, is
-                        // ended as one that stopped answering is.
+                        // A page that sends more than a message may hold, or than a second may,
+                        // is ended now, as one that stopped answering is.
                         Heard::End => {
                             s.waiting.set(Some(PATIENCE));
+                            if let Some(v) = v.upgrade() {
+                                kill(&v);
+                            }
                             let (m, a) = (m.clone(), a.clone());
-                            glib::idle_add_local_once(move || stopped(&a, &m, page));
+                            soon(move || stopped(&a, &m, page));
                         }
                         Heard::Pass => {
                             let Some(text) = value.map(|v| v.to_str()) else { return };
@@ -563,10 +682,14 @@ mod gtk_page {
 
                 // Its process ended by itself (a crash, too much memory): said as stopped.
                 let (m, a) = (main.clone(), app.clone());
-                view.connect_web_process_terminated(move |_, why| {
-                    if why != webkit2gtk::WebProcessTerminationReason::TerminatedByApi {
+                view.connect_web_process_terminated(move |v, why| {
+                    if why == webkit2gtk::WebProcessTerminationReason::TerminatedByApi {
+                        // Ended by the app: gone now (the self-check counts them).
+                        super::KILLED.fetch_add(1, Ordering::Relaxed);
+                        DYING.with(|d| d.borrow_mut().retain(|x| x != v));
+                    } else {
                         let (m, a) = (m.clone(), a.clone());
-                        glib::idle_add_local_once(move || stopped(&a, &m, page));
+                        soon(move || stopped(&a, &m, page));
                     }
                 });
 
@@ -574,8 +697,18 @@ mod gtk_page {
                 let (s, v, m, a) = (state.clone(), view.clone(), main.clone(), app.clone());
                 let t = token.clone();
                 let timer = glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+                    let (flood, too_many) = flooded(s.flood.get(), s.sent.get());
+                    s.flood.set(flood);
                     s.sent.set(0);
+                    s.units.set(0.0);
                     let (waiting, act) = tick(s.waiting.get(), crate::sealed::is_open(&format!("/{t}/")));
+                    // Too many messages, second after second: ended as a silent page is.
+                    let act = if too_many && waiting.is_some_and(|n| n < PATIENCE) {
+                        s.waiting.set(Some(PATIENCE));
+                        Tick::End
+                    } else {
+                        act
+                    };
                     s.waiting.set(waiting);
                     match act {
                         Tick::Nothing => {}
@@ -588,14 +721,15 @@ mod gtk_page {
                             });
                         }
                         Tick::End => {
+                            kill(&v);
                             let (m, a) = (m.clone(), a.clone());
-                            glib::idle_add_local_once(move || stopped(&a, &m, page));
+                            soon(move || stopped(&a, &m, page));
                         }
                         // Its session closed (its preview did): the page goes with it, whatever
                         // the app's page did.
                         Tick::Gone => {
                             let m = m.clone();
-                            glib::idle_add_local_once(move || stop(&m, page));
+                            soon(move || stop(&m, page));
                         }
                     }
                     glib::ControlFlow::Continue
@@ -659,13 +793,26 @@ mod tests {
     /// the page.
     #[test]
     fn a_page_that_sends_too_much_is_ended() {
-        assert_eq!(heard(1, Some(10.0)), Heard::Pass);
-        assert_eq!(heard(1, None), Heard::Drop, "not a text");
-        assert_eq!(heard(MOST_A_SECOND, Some(MOST_UNITS)), Heard::Pass, "the last allowed");
-        assert_eq!(heard(MOST_A_SECOND + 1, Some(1.0)), Heard::End, "one too many this second");
-        assert_eq!(heard(MOST_A_SECOND + 1, None), Heard::End, "dropped ones count too");
-        assert_eq!(heard(1, Some(MOST_UNITS + 1.0)), Heard::End, "too long");
-        assert_eq!(heard(1, Some(f64::NAN)), Heard::End, "a length that is no number");
+        assert_eq!(heard(1, 0.0, Some(10.0)), Heard::Pass);
+        assert_eq!(heard(1, 0.0, None), Heard::Drop, "not a text");
+        assert_eq!(heard(MOST_A_SECOND, 0.0, Some(MOST_UNITS)), Heard::Pass, "the last allowed");
+        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, Some(1.0)), Heard::Drop, "one too many this second");
+        assert_eq!(heard(MOST_A_SECOND + 1, 0.0, None), Heard::Drop, "dropped ones count too");
+        assert_eq!(heard(1, 0.0, Some(MOST_UNITS + 1.0)), Heard::End, "too long");
+        assert_eq!(heard(1, 0.0, Some(f64::NAN)), Heard::End, "a length that is no number");
+        // The second's budget: two of the longest fit, a third does not, dropped ones' too.
+        assert_eq!(heard(2, MOST_UNITS, Some(MOST_UNITS)), Heard::Pass);
+        assert_eq!(heard(3, 2.0 * MOST_UNITS, Some(MOST_UNITS)), Heard::End, "past the second's budget");
+        assert_eq!(heard(MOST_A_SECOND + 9, MOST_UNITS_A_SECOND, Some(1.0)), Heard::End, "a dropped one counts against it too");
+        // Too many a second: dropped, then ended after `FLOOD_TICKS` seconds in a row.
+        let mut over = 0;
+        for i in 1..FLOOD_TICKS {
+            let end;
+            (over, end) = flooded(over, MOST_A_SECOND + 1);
+            assert!(!end, "second {i}");
+        }
+        assert!(flooded(over, MOST_A_SECOND + 1).1, "the last second in a row");
+        assert_eq!(flooded(over, MOST_A_SECOND), (0, false), "a quiet second starts the count again");
     }
 
     /// The watchdog asks, waits `PATIENCE` ticks, then ends the page once; a closed session ends
