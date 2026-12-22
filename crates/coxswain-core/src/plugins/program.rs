@@ -651,6 +651,8 @@ fn close_others() {
     }
     let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: getrlimit writes the struct it is given.
+    // rlim_t is u64 on some systems and not on others.
+    #[allow(clippy::unnecessary_cast)]
     let max = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) } == 0 { (r.rlim_cur as u64).min(1 << 20) as i32 } else { 1 << 16 };
     for fd in 3..max {
         // SAFETY: fcntl on a number that may be no handle fails with EBADF, harmlessly.

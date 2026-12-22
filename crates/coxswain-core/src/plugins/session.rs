@@ -1047,7 +1047,7 @@ impl Preview for Live {
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
             .engine
-            .call(false, Call::Fetch { block, revision, want: &wt }, |store, p, h| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt.clone()))
+            .call(false, Call::Fetch { block, revision, want: &wt }, |store, p, h| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
