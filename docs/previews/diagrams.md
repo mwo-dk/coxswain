@@ -168,12 +168,12 @@ colours. **Source** shows the text, and **Enter** opens it in your Mermaid edito
 
 Mermaid fits a label to its box by measuring it on the page, a word at a time, and a word wider
 than the box a letter at a time. A label of one word of 49,000 letters held the desktop app for
-minutes, and nothing can stop Mermaid while it draws. So a diagram with a word (letters without a
-space) longer than 1,000 letters is not drawn, and one whose labels Mermaid measures more than
-5,000 times stops there (20,000 for all the diagrams of one document). The diagram's place says
-*Too large to preview*; **Source** still shows its text. Ordinary diagrams stay far below: a
-flowchart of 300 boxes with seven words each takes about 3,600 measures
-([Limits](safety.md#limits)).
+minutes, and nothing can stop Mermaid while it draws. So a diagram over 50,000 characters
+(Mermaid's own limit) or with a word (letters without a space) over 1,000 letters is not drawn,
+and one that Mermaid measures more than 8,000 times stops there (32,000 for all the diagrams of
+one document). The diagram's place says *Too large to preview*; **Source** still shows its text.
+Ordinary diagrams stay far below: a flowchart of 300 boxes of seven words each, each joined to a
+box of its own, takes about 4,800 measures ([Limits](safety.md#limits)).
 
 #### PlantUML never draws; the button says Render.
 

@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DIAGRAM_MEASURES, PAGE_MEASURES, WORD_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
+import { DIAGRAM_MEASURES, PAGE_MEASURES, SOURCE_LETTERS, WORD_LETTERS, limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
 
-// A text element as Mermaid measures one; counted once, for the life of the module.
+// A text and a shape as Mermaid measures them; counted once, for the life of the module.
 const proto = { getComputedTextLength: () => 7 };
-limitMeasures(proto);
+const shape = { getBBox: () => ({ width: 7 }) };
+limitMeasures(proto, shape);
 const measure = (n) => {
   for (let i = 0; i < n; i++) proto.getComputedTextLength();
   return "svg";
@@ -16,6 +17,29 @@ test("a diagram with a word too long is refused before it is drawn", async () =>
   await assert.rejects(measured(`flowchart LR\n  A[" ${"a".repeat(WORD_LETTERS + 1)} "]`, () => (drawn = true), "Too large"), /^Error: Too large$/);
   assert.equal(drawn, false);
   assert.equal(await measured(`flowchart LR\n  A[" ${"a".repeat(WORD_LETTERS)} "]`, () => "svg", "Too large"), "svg");
+  // Mermaid's Markdown labels split on a space alone: a no-break space, a figure space or a tab
+  // leaves one word.
+  for (const space of ["\u00a0", "\u2007", "\t", "\u3000"]) {
+    const word = Array(WORD_LETTERS / 2 + 1).fill("a").join(space);
+    await assert.rejects(measured(`flowchart LR\n  A["\`${word}\`"]`, () => "svg", "Too large"), /Too large/, JSON.stringify(space));
+  }
+});
+
+test("a diagram longer than Mermaid allows is refused before it is drawn", async () => {
+  const words = (n) => "flowchart LR\n" + "a ".repeat(n);
+  assert.equal(await measured(words(SOURCE_LETTERS / 2 - 7), () => "svg", "Too large"), "svg");
+  await assert.rejects(measured(words(SOURCE_LETTERS / 2), () => "svg", "Too large"), /Too large/);
+});
+
+test("the shapes Mermaid measures count with its texts", async () => {
+  newDiagrams();
+  const both = () => {
+    for (let i = 0; i < DIAGRAM_MEASURES / 2; i++) proto.getComputedTextLength(), shape.getBBox();
+    return shape.getBBox().width;
+  };
+  await assert.rejects(measured("x", both, "Too large"), /Too large/);
+  newDiagrams();
+  assert.equal(await measured("x", () => (measure(DIAGRAM_MEASURES - 1), shape.getBBox().width), "Too large"), 7);
 });
 
 test("a diagram that measures too many texts stops at the bound", async () => {
