@@ -10,6 +10,7 @@
 
 use jiff::civil::DateTime;
 use serde::Serialize;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -382,20 +383,26 @@ fn shown(dt: DateTime) -> String {
 
 /// `s` as one word for a POSIX shell: as it is when it holds only safe characters, else in single
 /// quotes (a `'` in it as `'\''`). Every value the system gives (a pool, a path, a device) goes
-/// through this before it is put in a line the user runs, with root.
-fn sh(s: &str) -> String {
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@=".contains(c)) {
-        s.to_string()
+/// through this before it is put in a line the user runs, with root. `None` when it holds a
+/// control character (C0, DEL, C1): a pasted newline or ^C would cut the line, so none is offered.
+fn sh(s: &str) -> Option<String> {
+    if s.chars().any(char::is_control) {
+        None
+    } else if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@=".contains(c)) {
+        Some(s.to_string())
     } else {
-        format!("'{}'", s.replace('\'', "'\\''"))
+        Some(format!("'{}'", s.replace('\'', "'\\''")))
     }
 }
 
-/// A path as a shell word, or `None` when it is not UTF-8: a line naming another path would be
-/// wrong, so none is offered.
+/// A path as a shell word, or `None` when it is not UTF-8 or holds a control character: a line
+/// naming another path would be wrong, so none is offered.
 fn word(p: &Path) -> Option<String> {
-    p.to_str().map(sh)
+    p.to_str().and_then(sh)
 }
+
+/// Where a system keeps `zpool` itself: the only places root's crontab may name it from.
+const SYSTEM_BIN: &[&str] = &["/sbin", "/usr/sbin", "/usr/local/sbin", "/usr/local/zfs/bin"];
 
 /// systemd's escaping of a unit instance (`systemd-escape`, with `path` `-p`), byte by byte:
 /// `[A-Za-z0-9:_.]` kept (a leading `.` escaped), `/` as `-` in a path, every other byte `\xNN`.
@@ -429,7 +436,7 @@ fn plain(s: &str) -> bool {
 }
 
 /// The unit name `btrfs-scrub@<the mount, escaped>.timer`, as a shell word.
-fn unit_path(prefix: &str, mount: &Path) -> String {
+fn unit_path(prefix: &str, mount: &Path) -> Option<String> {
     sh(&format!("{prefix}@{}.timer", systemd_escape(mount.as_os_str().as_encoded_bytes(), true)))
 }
 
@@ -456,7 +463,9 @@ pub fn assess(f: &Facts) -> Health {
     let mount = word(&f.mount);
     let pc = |used: u64, of: u64| if of == 0 { 0 } else { used.saturating_mul(100) / of };
     if let Some(z) = &f.zfs {
+        // `None` (no line naming it) when it holds a control character.
         let pool = sh(&z.pool);
+        let on_pool = |line: &str| pool.as_ref().map(|p| format!("{line} -- {p}"));
         let status = match &z.status {
             Said::Text(t) => parse_zpool_status(t),
             Said::Missing => {
@@ -481,24 +490,27 @@ pub fn assess(f: &Facts) -> Health {
                 Row { lasting: Some(p.state.clone()), ..row(Level::Warn, title, state, t!("health.pool_advice")) }
             }
         };
-        r.command = Some(format!("zpool status -v {pool}"));
+        r.command = on_pool("zpool status -v");
         h.rows.push(r);
         if let Some(p) = &status {
             let mut r = scrub_row(f, &p.scan, t!("health.scrub_advice_zfs"));
-            r.command = Some(format!("{sudo} zpool scrub {pool}"));
-            r.schedule = Some(match f.os {
-                Os::FreeBsd => format!("{sudo} sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES"),
+            r.command = on_pool(&format!("{sudo} zpool scrub"));
+            r.schedule = match f.os {
+                Os::FreeBsd => Some(format!("{sudo} sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES")),
                 // A name systemd would escape (`-`, a space) reaches `zpool scrub` escaped through
                 // the unit's `%i`: none offered for it.
-                Os::Linux if plain(&z.pool) => format!("{sudo} systemctl enable --now zfs-scrub-monthly@{}.timer", z.pool),
-                Os::Linux => String::new(),
-                // Root's crontab (`crontab -e`): the first of the month at three at night.
-                _ => match word(&z.zpool) {
-                    Some(zpool) => format!("0 3 1 * * {zpool} scrub {pool}"),
-                    None => format!("0 3 1 * * zpool scrub {pool}"),
-                },
-            })
-            .filter(|l| !l.is_empty());
+                Os::Linux if plain(&z.pool) => Some(format!("{sudo} systemctl enable --now zfs-scrub-monthly@{}.timer", z.pool)),
+                Os::Linux => None,
+                // Root's crontab (`crontab -e`): the first of the month at three at night. Cron
+                // runs it as root, so `zpool` only from the system's own folders (one found on the
+                // user's PATH is the user's), and nothing with `%`, which cron reads as a newline.
+                _ if pool.as_deref().is_some_and(|p| p.contains('%')) => None,
+                _ => {
+                    let system = z.zpool.parent().and_then(Path::to_str).is_some_and(|d| SYSTEM_BIN.contains(&d)) && z.zpool.file_name().is_some_and(|n| n == "zpool");
+                    let zpool = word(&z.zpool).filter(|w| system && !w.contains('%')).unwrap_or_else(|| "zpool".into());
+                    on_pool(&format!("0 3 1 * * {zpool} scrub"))
+                }
+            };
             h.rows.push(r);
         }
         if let Some(cap) = prop(&z.props, "capacity").and_then(|c| c.parse::<u64>().ok()) {
@@ -508,15 +520,15 @@ pub fn assess(f: &Facts) -> Health {
         }
         if let Some(bytes) = z.snapshots.filter(|b| *b > 0) {
             let mut r = row(Level::Ok, t!("health.snapshots"), t!("health.snapshots_state", "size" => human(bytes), "dataset" => z.dataset), t!("health.snapshots_advice"));
-            r.command = Some(format!("zfs list -t snapshot -o name,used -s used -r {}", sh(&z.dataset)));
+            r.command = sh(&z.dataset).map(|d| format!("zfs list -t snapshot -o name,used -s used -r -- {d}"));
             h.rows.push(r);
         }
         if let Some(on) = prop(&z.props, "autotrim") {
             let on = on == "on";
             let mut r = row(Level::Ok, t!("health.trim"), if on { t!("health.autotrim_on") } else { t!("health.autotrim_off") }, t!("health.trim_advice"));
             if !on {
-                r.command = Some(format!("{sudo} zpool trim {pool}"));
-                r.schedule = Some(format!("{sudo} zpool set autotrim=on {pool}"));
+                r.command = on_pool(&format!("{sudo} zpool trim"));
+                r.schedule = on_pool(&format!("{sudo} zpool set autotrim=on"));
             }
             h.rows.push(r);
         }
@@ -536,7 +548,7 @@ pub fn assess(f: &Facts) -> Health {
             let state = if low { t!("health.unallocated_low", "free" => free, "size" => size) } else { t!("health.unallocated_state", "free" => free, "size" => size) };
             let mut u = row(if low { Level::Warn } else { Level::Ok }, t!("health.unallocated"), state, t!("health.balance_advice"));
             if low {
-                u.command = mount.as_ref().map(|m| format!("{sudo} btrfs balance start -dusage=50 {m}"));
+                u.command = mount.as_ref().map(|m| format!("{sudo} btrfs balance start -dusage=50 -- {m}"));
             }
             h.rows.push(u);
             if !s.errors.is_empty() {
@@ -544,7 +556,7 @@ pub fn assess(f: &Facts) -> Health {
                 e = Some(row(Level::Warn, t!("health.device_errors"), said.join("; "), t!("health.device_errors_advice")));
             }
             let mut e = e.unwrap_or_else(|| row(Level::Ok, t!("health.device_errors"), t!("health.device_errors_none"), t!("health.device_errors_advice")));
-            e.command = mount.as_ref().map(|m| format!("{sudo} btrfs device stats {m}"));
+            e.command = mount.as_ref().map(|m| format!("{sudo} btrfs device stats -- {m}"));
             h.rows.push(e);
         }
         let mut r = match &b.scrub {
@@ -559,9 +571,9 @@ pub fn assess(f: &Facts) -> Health {
             }
             Said::Failed => row(Level::Due, t!("health.scrub"), t!("health.scrub_unknown"), t!("health.scrub_advice_btrfs")),
         };
-        r.command = mount.as_ref().map(|m| format!("{sudo} btrfs scrub start {m}"));
+        r.command = mount.as_ref().map(|m| format!("{sudo} btrfs scrub start -- {m}"));
         if f.os == Os::Linux && b.timer {
-            r.schedule = Some(format!("{sudo} systemctl enable --now {}", unit_path("btrfs-scrub", &f.mount)));
+            r.schedule = unit_path("btrfs-scrub", &f.mount).map(|u| format!("{sudo} systemctl enable --now {u}"));
         }
         h.rows.push(r);
     }
@@ -579,7 +591,7 @@ pub fn assess(f: &Facts) -> Health {
             };
             let mut r = row(level, t!("health.trim"), state, t!("health.trim_advice"));
             if level == Level::Due {
-                r.command = mount.as_ref().map(|m| format!("{sudo} fstrim -v {m}"));
+                r.command = mount.as_ref().map(|m| format!("{sudo} fstrim -v -- {m}"));
                 r.schedule = Some(format!("{sudo} systemctl enable --now fstrim.timer"));
             }
             h.rows.push(r);
@@ -587,7 +599,7 @@ pub fn assess(f: &Facts) -> Health {
         if d.smartctl {
             h.root.push(t!("health.what_smart"));
             let mut r = row(Level::Ok, t!("health.smart"), t!("health.smart_root"), t!("health.smart_advice"));
-            r.command = Some(format!("{sudo} smartctl -H -A {}", sh(&format!("/dev/{}", d.name))));
+            r.command = sh(&format!("/dev/{}", d.name)).map(|dev| format!("{sudo} smartctl -H -A {dev}"));
             h.rows.push(r);
         } else {
             h.missing.push("smartctl".into());
@@ -599,24 +611,34 @@ pub fn assess(f: &Facts) -> Health {
 // ---------------------------------------------------------------- gathering
 
 /// What `program` says to `args`, in the C locale.
-fn run(program: Option<PathBuf>, args: &[&str]) -> Said {
+fn run<A: AsRef<OsStr>>(program: Option<PathBuf>, args: &[A]) -> Said {
     let Some(program) = program else { return Said::Missing };
     let mut c = crate::tools::command(program);
     c.args(args).env("LC_ALL", "C");
     match crate::tools::capture(c, BUDGET, 1 << 20) {
         Ok(o) if o.status.success() => Said::Text(String::from_utf8_lossy(&o.stdout).into_owned()),
-        Ok(o) => {
-            let why = String::from_utf8_lossy(&o.stderr).to_lowercase();
-            if why.contains("permission") || why.contains("not permitted") || why.contains("root") { Said::Root } else { Said::Failed }
-        }
-        Err(_) => Said::Failed,
+        Ok(o) if needs_root(&String::from_utf8_lossy(&o.stderr)) => Said::Root,
+        _ => Said::Failed,
     }
 }
 
-/// Everything there is to read about the file system `dir` is on: runs `zpool` and `btrfs`
-/// (reading only), reads `/sys`. A few seconds at most; not on the UI's thread.
-pub fn facts(dir: &Path) -> Option<Facts> {
-    let d = crate::machine::drive_of(dir)?;
+/// Whether a program's complaint says it was refused for want of rights (EPERM, EACCES): only
+/// those words, so a pool or path named "root" in another error is not taken for one.
+fn needs_root(stderr: &str) -> bool {
+    let why = stderr.to_lowercase();
+    ["permission denied", "operation not permitted", "eperm", "eacces"].iter().any(|w| why.contains(w))
+}
+
+/// How long the list of mounts may take (a dead network mount hangs it).
+const MOUNTS_WAIT: Duration = Duration::from_secs(2);
+/// How long a read may take past the list: at worst four programs (`zpool get` twice, `zfs get`,
+/// `zpool status`) of `BUDGET` each, 16 seconds, and the reads of `/sys`. Past it the disk's
+/// state is "not known", and a program that cannot be stopped keeps only its own thread.
+const READ_WAIT: Duration = Duration::from_secs(20);
+
+/// Everything there is to read about the file system `d`, which holds `dir`: runs `zpool` and
+/// `btrfs` (reading only), reads `/sys`. Not on the UI's thread.
+fn facts(dir: &Path, d: crate::machine::Drive) -> Facts {
     let fs = d.fstype.to_lowercase();
     let mut f = Facts {
         os: Os::here(),
@@ -638,16 +660,16 @@ pub fn facts(dir: &Path) -> Option<Facts> {
         // One at a time: an older ZFS without `autotrim` (NetBSD's) refuses the pair whole.
         let props: String = ["capacity", "autotrim"]
             .iter()
-            .filter_map(|p| match run(zpool.clone(), &["get", "-Hp", "-o", "property,value", p, &pool]) {
+            .filter_map(|p| match run(zpool.clone(), &["get", "-Hp", "-o", "property,value", "--", p, &pool]) {
                 Said::Text(t) => Some(t),
                 _ => None,
             })
             .collect();
-        let snapshots = match run(crate::zfs::program("zfs"), &["get", "-Hp", "-o", "value", "usedbysnapshots", &dataset]) {
+        let snapshots = match run(crate::zfs::program("zfs"), &["get", "-Hp", "-o", "value", "--", "usedbysnapshots", &dataset]) {
             Said::Text(t) => t.trim().parse().ok(),
             _ => None,
         };
-        let status = run(zpool.clone(), &["status", &pool]);
+        let status = run(zpool.clone(), &["status", "--", &pool]);
         f.zfs = Some(Zfs { zpool: zpool.unwrap_or_else(|| "zpool".into()), pool, dataset, status, props, snapshots });
     }
     #[cfg(target_os = "linux")]
@@ -661,7 +683,7 @@ pub fn facts(dir: &Path) -> Option<Facts> {
                 let sys = btrfs_dir(sys, dev).and_then(|p| read_btrfs_sys(&p));
                 let program = crate::tools::which("btrfs").or_else(|| ["/usr/bin/btrfs", "/usr/sbin/btrfs", "/sbin/btrfs"].iter().map(PathBuf::from).find(|p| p.is_file()));
                 let timer = ["/usr/lib/systemd/system/btrfs-scrub@.timer", "/lib/systemd/system/btrfs-scrub@.timer"].iter().any(|p| Path::new(p).exists());
-                f.btrfs = Some(Btrfs { sys, scrub: run(program, &["scrub", "status", &d.mount.to_string_lossy()]), timer });
+                f.btrfs = Some(Btrfs { sys, scrub: run(program, &[OsStr::new("scrub"), OsStr::new("status"), OsStr::new("--"), d.mount.as_os_str()]), timer });
             }
             if fs == "ext4" {
                 f.ext4_errors = std::fs::read_to_string(sys.join("fs/ext4").join(dev).join("errors_count")).ok().and_then(|s| s.trim().parse().ok());
@@ -672,7 +694,7 @@ pub fn facts(dir: &Path) -> Option<Facts> {
             });
         }
     }
-    Some(f)
+    f
 }
 
 /// What a read found worth a notice, kept for `notices` until the app asks.
@@ -691,10 +713,51 @@ pub fn found() -> Found {
     FOUND.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
+/// `work` on a thread of its own: its result when it ends within `wait`. One at a time for each
+/// `key`: while one still runs (a program that cannot be stopped), the next gets `None` at once,
+/// so pressing Ctrl+R again does not stack threads up.
+fn bounded<T: Send + 'static>(key: &Path, wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    struct Done(PathBuf);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != self.0);
+        }
+    }
+    {
+        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        if busy.iter().any(|k| k == key) {
+            return None;
+        }
+        busy.push(key.to_path_buf());
+    }
+    let done = Done(key.to_path_buf());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let r = work();
+        drop(done);
+        let _ = tx.send(r);
+    });
+    rx.recv_timeout(wait).ok()
+}
+
+/// What is shown when the disk did not answer in time.
+fn not_known(fs: String, mount: PathBuf) -> Health {
+    Health { fs, mount, rows: vec![row(Level::Due, t!("health.title"), t!("health.unknown"), String::new())], ..Health::default() }
+}
+
 /// The disk health of the file system `dir` is on, read now (see `facts`), and kept for the
-/// notices. `None` when no file system holds it.
+/// notices. `None` when no file system holds it; "not known" when its disk does not answer in
+/// time (`MOUNTS_WAIT`, `READ_WAIT`).
 pub fn read(dir: &Path) -> Option<Health> {
-    let h = assess(&facts(dir)?);
+    let Some(d) = crate::machine::drive_of_within(dir, MOUNTS_WAIT) else {
+        return Some(not_known("?".into(), dir.to_path_buf()));
+    };
+    let d = d?;
+    let (fs, mount, dir) = (d.fstype.to_lowercase(), d.mount.clone(), dir.to_path_buf());
+    let Some(h) = bounded(&mount.clone(), READ_WAIT, move || assess(&facts(&dir, d))) else {
+        return Some(not_known(fs, mount));
+    };
     let problems = h.rows.iter().filter(|r| r.level == Level::Warn).map(|r| {
         let id = format!("disk-health:{}:{}:{}", h.mount.display(), r.title, r.lasting.as_deref().unwrap_or(""));
         (id, format!("{}: {}", r.title, r.state), h.mount.clone())

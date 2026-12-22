@@ -770,7 +770,7 @@
  "feature.space.a1": "Son archivos demasiado pequeños para mostrarlos de a uno a este tamaño, unidos en un bloque por carpeta. Acerca la carpeta (+ o Enter en el bloque, clic derecho en la app de escritorio) y tendrán rectángulos propios.",
  "feature.space.try1": "Pon el cursor en una carpeta que puedas dejar medir un minuto (una carpeta de proyecto chica va bien) y presiona {space_view}: Espacio se abre a pantalla completa y cuenta Midiendo… archivos y bytes.",
  "feature.space.try2": "Al terminar, la carpeta es un mapa: cada archivo es un rectángulo tan grande como el archivo, coloreado según su tipo. Muévete con las flechas: la línea bajo el mapa dice el nombre del archivo, su tamaño y su tipo.",
- "feature.space.try3": "Presiona Tab para pasar a las listas junto al mapa: Por tipo, con la parte de cada extensión, y los archivos más grandes.",
+ "feature.space.try3": "Presiona Tab para pasar a las listas junto al mapa: Por tipo, con la parte de cada extensión, los archivos más grandes y Salud del disco, con el estado del disco.",
  "feature.space.try4": "Presiona Enter sobre un archivo: Espacio se cierra y el cursor del panel queda en ese archivo. Espacio no elimina nada por sí solo; Esc lo cierra desde el mapa.",
  "feature.split_and_join.a1": "Pon el cursor sobre la primera parte (nombre.001) y presiona Enter, o elige Unir partes en el menú de acciones ({action_menu}). Las partes se unen en nombre al lado y se comprueban con nombre.sha256.",
  "feature.split_and_join.try1": "Pon el cursor sobre un archivo descartable de unos pocos megabytes (una copia de algo que no necesites) y presiona {split_file}: un menú ofrece Partes de 100 MB, CD, pendrive FAT32 y así, y Otro tamaño….",

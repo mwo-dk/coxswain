@@ -77,9 +77,9 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer` (offered only for a pool name of letters, digits, `:`, `_` and `.`, which systemd passes on unchanged); NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub tank` in root's crontab (`crontab -e`) |
-| Check a pool that is not ONLINE | At once | A lost disk or damaged data: the action line of `zpool status` says what to do | `zpool status -v tank` (names the disk and the damaged files) | – |
-| TRIM | Weekly, or all the time | Tells an SSD which blocks are free, so it stays fast and wears evenly. Seconds to minutes; hard disks need none | `sudo zpool trim tank` | `sudo zpool set autotrim=on tank` |
+| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub -- tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer` (offered only for a pool name of letters, digits, `:`, `_` and `.`, which systemd passes on unchanged); NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub -- tank` in root's crontab (`crontab -e`; `zpool` by its full path only from `/sbin`, `/usr/sbin`, `/usr/local/sbin` or `/usr/local/zfs/bin`) |
+| Check a pool that is not ONLINE | At once | A lost disk or damaged data: the action line of `zpool status` says what to do | `zpool status -v -- tank` (names the disk and the damaged files) | – |
+| TRIM | Weekly, or all the time | Tells an SSD which blocks are free, so it stays fast and wears evenly. Seconds to minutes; hard disks need none | `sudo zpool trim -- tank` | `sudo zpool set autotrim=on -- tank` |
 | Keep space free | Always | ZFS slows down above 80 % full; Space shows what takes the room | – | – |
 | Old snapshots | When they hold much | Space held only by snapshots comes back when they are destroyed ([ZFS snapshots](../files/zfs-snapshots.md)) | `zfs list -t snapshot -o name,used -s used -r tank/home` | – |
 
@@ -87,9 +87,9 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| Scrub | Once a month | Reads every block and checks its checksum, repairing from a second copy where there is one (RAID1, DUP). Minutes to hours; it slows the disk | `sudo btrfs scrub start /` | `sudo systemctl enable --now btrfs-scrub@-.timer` (the unit name is the mount point as `systemd-escape -p` writes it: `/home` is `home`), offered only where btrfs-progs installed `btrfs-scrub@.timer` (Arch does; Debian, Fedora and openSUSE do not: there the btrfsmaintenance package's `btrfs-scrub.timer`) |
-| Filtered balance | When unallocated space runs low, not on a timer | When it runs out, btrfs says the disk is full while its chunks still have room; a balance packs half-empty data chunks together and frees theirs. Minutes to an hour; it loads the disk, so avoid it during heavy work | `sudo btrfs balance start -dusage=50 /` | btrfsmaintenance's `btrfs-balance.timer`, if you want one |
-| Look at disk errors | When the counts are not 0 | btrfs keeps them until reset, so an old fault shows too: look at SMART and the cable, scrub, then reset with `btrfs device stats -z` | `sudo btrfs device stats /` | – |
+| Scrub | Once a month | Reads every block and checks its checksum, repairing from a second copy where there is one (RAID1, DUP). Minutes to hours; it slows the disk | `sudo btrfs scrub start -- /` | `sudo systemctl enable --now btrfs-scrub@-.timer` (the unit name is the mount point as `systemd-escape -p` writes it: `/home` is `home`), offered only where btrfs-progs installed `btrfs-scrub@.timer` (Arch does; Debian, Fedora and openSUSE do not: there the btrfsmaintenance package's `btrfs-scrub.timer`) |
+| Filtered balance | When unallocated space runs low, not on a timer | When it runs out, btrfs says the disk is full while its chunks still have room; a balance packs half-empty data chunks together and frees theirs. Minutes to an hour; it loads the disk, so avoid it during heavy work | `sudo btrfs balance start -dusage=50 -- /` | btrfsmaintenance's `btrfs-balance.timer`, if you want one |
+| Look at disk errors | When the counts are not 0 | btrfs keeps them until reset, so an old fault shows too: look at SMART and the cable, scrub, then reset with `btrfs device stats -z` | `sudo btrfs device stats -- /` | – |
 
 *Low* is under 5 GB unallocated, or under a twentieth of a small file system.
 
@@ -97,7 +97,7 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| TRIM on an SSD (Linux) | Weekly | As above | `sudo fstrim -v /` | `sudo systemctl enable --now fstrim.timer` |
+| TRIM on an SSD (Linux) | Weekly | As above | `sudo fstrim -v -- /` | `sudo systemctl enable --now fstrim.timer` |
 | Check ext4 errors (Linux) | At once | ext4 recorded damage | `e2fsck -f` on the device while it is not mounted: from a rescue system or at the next start | – |
 | SMART (Linux) | Now and then, at once after disk errors | `-H` says whether the disk expects to fail, `-A` its wear and error counts | `sudo smartctl -H -A /dev/nvme0n1` | smartmontools' `smartd` |
 | Keep a tenth free | Always | A nearly full file system slows down and fragments; under 10 % free is marked | – | – |
@@ -169,7 +169,16 @@ the system schedule it with the second line.
 #### Does it slow down opening Space?
 
 It reads on its own thread while Space measures, and each program has four seconds at most; the
-tab says *Reading the disk's state…* until it is done. Nothing is read when Space is closed.
+tab says *Reading the disk's state…* until it is done. Nothing is read when Space is closed. A
+disk that does not answer (a network mount whose server has gone) is given 20 seconds, then the
+tab says *Not known: the disk did not answer in time*; **Ctrl+R** asks again, but not while the
+last read of that disk still hangs.
+
+#### Why is there no line to copy for my pool or mount point?
+
+A name holding a control character (a newline, ^C) or, for a mount point, bytes that are not
+UTF-8 gets no line: pasted into a terminal it would cut the line or name another path. Every
+other name is quoted for the shell, and `--` comes before it.
 
 ---
 [← Previous: Space: where the space goes](space.md) · [Next: Git in the panels →](git.md)

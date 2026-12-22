@@ -71,11 +71,11 @@ fn freebsd_zfs_healthy_pool_with_its_scrub_schedule() {
     let h = assess(&f);
     assert_eq!(h.worst(), Level::Ok, "{h:#?}");
     let scrub = titled(&h, &t!("health.scrub"));
-    assert_eq!(scrub.command.as_deref(), Some("sudo zpool scrub zroot"));
+    assert_eq!(scrub.command.as_deref(), Some("sudo zpool scrub -- zroot"));
     assert_eq!(scrub.schedule.as_deref(), Some("sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES"));
-    assert_eq!(titled(&h, &t!("health.pool", "pool" => "zroot")).command.as_deref(), Some("zpool status -v zroot"));
+    assert_eq!(titled(&h, &t!("health.pool", "pool" => "zroot")).command.as_deref(), Some("zpool status -v -- zroot"));
     // Snapshots: the space they hold, and how to list them.
-    assert!(titled(&h, &t!("health.snapshots")).command.as_deref().unwrap().ends_with("-r zroot/home"));
+    assert!(titled(&h, &t!("health.snapshots")).command.as_deref().unwrap().ends_with("-r -- zroot/home"));
     // Free space is the pool's, not statvfs's.
     assert!(h.rows.iter().all(|r| r.title != t!("health.free")));
 }
@@ -93,7 +93,7 @@ fn a_degraded_pool_a_full_pool_and_an_old_scrub_need_attention() {
     assert_eq!(scrub.schedule.as_deref(), Some("sudo systemctl enable --now zfs-scrub-monthly@tank.timer"));
     assert_eq!(titled(&h, &t!("health.capacity")).level, Level::Warn, "86 %");
     let trim = titled(&h, &t!("health.trim"));
-    assert_eq!(trim.schedule.as_deref(), Some("sudo zpool set autotrim=on tank"));
+    assert_eq!(trim.schedule.as_deref(), Some("sudo zpool set autotrim=on -- tank"));
 }
 
 #[test]
@@ -103,8 +103,8 @@ fn illumos_scrub_errors_and_a_crontab_line_with_pfexec() {
     let h = assess(&f);
     let scrub = titled(&h, &t!("health.scrub"));
     assert_eq!(scrub.level, Level::Warn);
-    assert_eq!(scrub.command.as_deref(), Some("pfexec zpool scrub rpool"));
-    assert_eq!(scrub.schedule.as_deref(), Some("0 3 1 * * /usr/sbin/zpool scrub rpool"));
+    assert_eq!(scrub.command.as_deref(), Some("pfexec zpool scrub -- rpool"));
+    assert_eq!(scrub.schedule.as_deref(), Some("0 3 1 * * /usr/sbin/zpool scrub -- rpool"));
     assert_eq!(titled(&h, &t!("health.pool", "pool" => "rpool")).level, Level::Warn, "3 checksum errors");
 }
 
@@ -174,10 +174,10 @@ fn btrfs_on_linux_from_sys_and_scrub_status() {
     let h = assess(&f);
     let u = titled(&h, &t!("health.unallocated"));
     assert_eq!(u.level, Level::Warn, "2 GB left of 500");
-    assert_eq!(u.command.as_deref(), Some("sudo btrfs balance start -dusage=50 /"));
+    assert_eq!(u.command.as_deref(), Some("sudo btrfs balance start -dusage=50 -- /"));
     assert_eq!(titled(&h, &t!("health.device_errors")).level, Level::Warn);
     let scrub = titled(&h, &t!("health.scrub"));
-    assert_eq!((scrub.level, scrub.command.as_deref()), (Level::Ok, Some("sudo btrfs scrub start /")));
+    assert_eq!((scrub.level, scrub.command.as_deref()), (Level::Ok, Some("sudo btrfs scrub start -- /")));
     assert_eq!(scrub.schedule.as_deref(), Some("sudo systemctl enable --now btrfs-scrub@-.timer"));
     #[cfg(unix)]
     {
@@ -219,7 +219,7 @@ fn nearly_full_ext4_errors_and_openbsd_doas() {
     f.ext4_errors = Some(0);
     assert!(assess(&f).rows.iter().all(|r| r.title != t!("health.fs_errors")));
     assert_eq!(Os::OpenBsd.root(), "doas");
-    assert_eq!(unit_path("btrfs-scrub", Path::new("/mnt/data")), "btrfs-scrub@mnt-data.timer");
+    assert_eq!(unit_path("btrfs-scrub", Path::new("/mnt/data")), Some("btrfs-scrub@mnt-data.timer".into()));
 }
 
 /// A line as a POSIX shell splits it into words: blanks between words, `'…'` taken as it is,
@@ -260,7 +260,7 @@ fn split(line: &str) -> Vec<String> {
     out
 }
 
-const NASTY: [&str; 6] = ["/mnt/my disk", "/mnt/a;reboot", "/mnt/$(touch x)", "/mnt/it's \"q\"", "/mnt/two\nlines", "/mnt/`id`|x&y"];
+const NASTY: [&str; 5] = ["/mnt/my disk", "/mnt/a;reboot", "/mnt/$(touch x)", "/mnt/it's \"q\"", "/mnt/`id`|x&y"];
 
 #[test]
 fn every_line_to_copy_keeps_a_strange_mount_point_one_word() {
@@ -291,7 +291,7 @@ fn every_line_to_copy_keeps_a_strange_mount_point_one_word() {
 
 #[test]
 fn a_strange_pool_name_stays_one_word() {
-    for pool in ["tank;reboot", "my pool", "$(x)", "it's", "a\nb"] {
+    for pool in ["tank;reboot", "my pool", "$(x)", "it's", "-n"] {
         for os in [Os::FreeBsd, Os::Linux, Os::Illumos] {
             let mut f = facts(os, "zfs", "/tank");
             f.zfs = Some(zfs(pool, &fx("zpool-never.txt"), "capacity\t10\nautotrim\toff\n"));
@@ -345,4 +345,77 @@ fn timers_only_where_they_work_and_notices_keyed_by_what_lasts() {
     assert_eq!(titled(&h, &t!("health.capacity")).lasting, None);
     // The largest row's errors, not the vdev's and its disk's added.
     assert_eq!(parse_zpool_status(&fx("zpool-illumos-errors.txt")).unwrap().device_errors, 3);
+}
+
+#[test]
+fn a_name_with_a_control_character_gets_no_line_naming_it() {
+    // A pasted newline or ^C would cut the line, so it is not offered at all.
+    for bad in ["\x03", "\n", "\x7f", "\u{85}"] {
+        let mut f = facts(Os::Linux, "btrfs", &format!("/mnt/a{bad}b"));
+        f.btrfs = Some(Btrfs { sys: Some(BtrfsSys { size: 500 << 30, allocated: 499 << 30, errors: vec![] }), scrub: Said::Root, timer: true });
+        f.disk = Some(Disk { name: "nvme0n1".into(), ssd: true, discard: true, timer: false, smartctl: true });
+        let h = assess(&f);
+        for r in &h.rows {
+            for l in r.command.iter().chain(r.schedule.iter()) {
+                assert!(!l.contains("/mnt/a"), "{l:?}");
+                assert!(!l.chars().any(char::is_control), "{l:?}");
+            }
+        }
+        // systemd's escape keeps the timer (no control byte is left in it).
+        assert!(titled(&h, &t!("health.scrub")).schedule.is_some());
+        for os in [Os::FreeBsd, Os::Linux, Os::Illumos] {
+            let mut f = facts(os, "zfs", "/tank");
+            f.zfs = Some(zfs(&format!("tank{bad}x"), &fx("zpool-never.txt"), "capacity\t10\nautotrim\toff\n"));
+            for r in &assess(&f).rows {
+                for l in r.command.iter().chain(r.schedule.iter()) {
+                    assert!(!l.contains("tank"), "{os:?}: {l:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_crontab_names_zpool_only_from_the_systems_own_folders() {
+    let line = |zpool: &str, pool: &str| {
+        let mut f = facts(Os::Illumos, "zfs", "/export/home");
+        f.zfs = Some(Zfs { zpool: zpool.into(), ..zfs(pool, &fx("zpool-never.txt"), "") });
+        titled(&assess(&f), &t!("health.scrub")).schedule.clone()
+    };
+    assert_eq!(line("/usr/sbin/zpool", "rpool").as_deref(), Some("0 3 1 * * /usr/sbin/zpool scrub -- rpool"));
+    assert_eq!(line("/sbin/zpool", "rpool").as_deref(), Some("0 3 1 * * /sbin/zpool scrub -- rpool"));
+    // One on the user's PATH (theirs to change) is not run by root's cron: plain `zpool`.
+    assert_eq!(line("/home/u/bin/zpool", "rpool").as_deref(), Some("0 3 1 * * zpool scrub -- rpool"));
+    assert_eq!(line("/usr/sbin/../../home/u/zpool", "rpool").as_deref(), Some("0 3 1 * * zpool scrub -- rpool"));
+    // `%` ends a crontab command.
+    assert_eq!(line("/usr/sbin/zpool", "a%b"), None);
+}
+
+#[test]
+fn needs_root_only_by_the_refusal_words() {
+    assert!(needs_root("ERROR: cannot read /dev/sda: Permission denied"));
+    assert!(needs_root("ioctl: Operation not permitted"));
+    assert!(needs_root("open failed: EACCES"));
+    assert!(!needs_root("cannot open 'root': no such pool"));
+    assert!(!needs_root("ERROR: not a btrfs filesystem: /root"));
+}
+
+#[test]
+fn a_read_that_hangs_ends_in_time_and_is_not_started_twice() {
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let key = Path::new("/test/hangs");
+    // The first never answers in time; the thread it keeps still holds the disk.
+    assert_eq!(bounded(key, Duration::from_millis(20), move || wait.recv().ok()), None);
+    let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let r = ran.clone();
+    assert_eq!(bounded(key, crate::test_limit(Duration::from_secs(5)), move || r.store(true, std::sync::atomic::Ordering::SeqCst)), None);
+    assert!(!ran.load(std::sync::atomic::Ordering::SeqCst), "a second read of the same disk while one hangs");
+    // Another disk is read meanwhile; once the first ends, its disk is read again.
+    assert_eq!(bounded(Path::new("/test/other"), crate::test_limit(Duration::from_secs(5)), || 1), Some(1));
+    go.send(()).unwrap();
+    let end = std::time::Instant::now() + crate::test_limit(Duration::from_secs(5));
+    while bounded(key, crate::test_limit(Duration::from_secs(5)), || 2) != Some(2) {
+        assert!(std::time::Instant::now() < end, "the disk stayed busy");
+        std::thread::yield_now();
+    }
 }

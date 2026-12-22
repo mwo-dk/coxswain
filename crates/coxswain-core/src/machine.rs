@@ -363,12 +363,13 @@ pub fn drives() -> Vec<Drive> {
 }
 
 /// The mounted file system `path` is on: the one with the longest mount point that holds it,
-/// the system's own mounts too. Unnamed.
-pub fn drive_of(path: &Path) -> Option<Drive> {
-    mounted_drives()
-        .into_iter()
-        .filter(|d| d.total > 0 && path.starts_with(&d.mount))
-        .max_by_key(|d| d.mount.as_os_str().len())
+/// the system's own mounts too. Unnamed. `None` when the list takes longer than `wait` (a dead
+/// network mount hangs the look at its free space); while that look still hangs, none is
+/// started again and every call gets `None` at once.
+pub fn drive_of_within(path: &Path, wait: Duration) -> Option<Option<Drive>> {
+    static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let list = crate::clouds::within(&LOOKING, wait, mounted_drives)?;
+    Some(list.into_iter().filter(|d| d.total > 0 && path.starts_with(&d.mount)).max_by_key(|d| d.mount.as_os_str().len()))
 }
 
 /// The file system's own options of the mount `path` is on (`rw,ssd,discard=async`): Linux.

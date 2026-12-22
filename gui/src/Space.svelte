@@ -568,7 +568,7 @@
                   <b>{r.title}</b>
                 </button>
                 <p>{r.state}</p>
-                <p class="advice">{r.advice}</p>
+                {#if r.advice}<p class="advice">{r.advice}</p>{/if}
                 {#if r.command}<p class="line"><small>{t("health.command")}</small> <CopyLine line={r.command} /></p>{/if}
                 {#if r.schedule}<p class="line"><small>{t("health.schedule")}</small> <CopyLine line={r.schedule} /></p>{/if}
               </li>
