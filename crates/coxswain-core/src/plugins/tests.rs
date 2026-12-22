@@ -229,7 +229,7 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
 
 /// #1289: an SVG whose draw is stopped at its deadline stops the session as a capped call does,
 /// after that one stall: nothing else of it is drawn or called. The child is stopped by the
-/// session itself, whatever exit it then reports (Windows says 1, as a refusal would). It is a
+/// session itself, whatever exit it then reports. It is a
 /// child that hangs: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
 /// test build reaches in about 2 to 3 seconds, so it raced the deadline (`svg::tests`).
 #[test]
