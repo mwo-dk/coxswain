@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -43,6 +43,15 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.equal(keyAct("text", "l"), "numbers");
   assert.equal(keyAct("text", "p"), "pager");
   assert.equal(keyAct("table", "g"), null);
+  // G's line: within the text, past its end the last, not yet while it is still read.
+  assert.equal(goLine("5", { n: 10, exact: true }), 4);
+  assert.equal(goLine("0", { n: 10, exact: true }), 0);
+  assert.equal(goLine("99", { n: 10, exact: true }), 9);
+  assert.equal(goLine("99", { n: 10, exact: false }), "later");
+  assert.equal(goLine("5", undefined), "later");
+  assert.equal(goLine("five", { n: 10, exact: true }), "no");
+  assert.equal(goLine("", { n: 10, exact: true }), "no");
+  assert.equal(goLine("3", { n: 0, exact: true }), null);
   assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
   assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
   assert.equal(keyAct("fields", "Down"), null);

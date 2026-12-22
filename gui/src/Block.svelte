@@ -9,7 +9,7 @@
   import { keyString, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
@@ -106,18 +106,24 @@
   let numbersOff = $state(false);
   /** G: the line to go to, being typed; null while not asked. */
   let goingTo = $state(null);
-  /** Enter on the line typed after G: the cursor goes to that line, kept within the text. */
+  /** Enter on the line typed after G: the cursor goes to that line, kept within the text (a
+   *  text the session wraps, with no cursor, scrolls to it). A line past those read so far, while
+   *  the text is still read, is not found yet; text that is no number is not found. */
   function goKey(ev) {
     if (ev.key !== "Enter" && ev.key !== "Escape") return;
     ev.preventDefault();
     ev.stopPropagation();
     const typed = goingTo.trim();
     goingTo = null;
-    if (ev.key === "Enter") {
-      if (/^\d+$/.test(typed) && rows.length > 0) (moved = true), (cursor = Math.min(rows.length - 1, Math.max(0, Number(typed) - 1)));
-      else ctx.say(t("viewer.not_found", { text: typed }));
-    }
     el.focus();
+    if (ev.key !== "Enter") return;
+    const i = goLine(typed, b.count);
+    if (i === "no") return ctx.say(t("viewer.not_found", { text: typed }));
+    if (i === "later") return ctx.say(t("viewer.still_reading"));
+    if (i === null) return;
+    moved = true;
+    if (wrapped && !ownWrap) tick().then(() => wrapEl?.children[i]?.scrollIntoView({ block: "start" }));
+    else cursor = i;
   }
   /** The numbers' width: the widest number the block has shown, so the header and every line
    *  start at the same place. */
@@ -663,6 +669,7 @@
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
   <div class="blk {b.type}" class:nonums={numbersOff} data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+    {#if goingTo !== null}<input class="filter goto" inputmode="numeric" placeholder={t("viewer.go_to_line")} aria-label={t("viewer.go_to_line")} bind:value={goingTo} onkeydown={goKey} onblur={() => (goingTo = null)} spellcheck="false" />{/if}
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
@@ -680,7 +687,6 @@
       </div>
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
-      {#if goingTo !== null}<input class="filter goto" inputmode="numeric" placeholder={t("viewer.go_to_line")} aria-label={t("viewer.go_to_line")} bind:value={goingTo} onkeydown={goKey} onblur={() => (goingTo = null)} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp} style="--longest: calc({(version, st.longest ?? 0)}ch + {noW} + 1ch)">

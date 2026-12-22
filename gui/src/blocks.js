@@ -71,6 +71,17 @@ export function keyAct(type, key, steps = false) {
   return null;
 }
 
+/** G's line typed, for a text of `count` lines (`{ n, exact }`): the row to go to (past the last
+ *  line, the last), "later" for one past the lines read so far while the count is not done, "no"
+ *  for text that is no number, null for an empty text. */
+export function goLine(typed, count) {
+  if (!/^\d+$/.test(typed)) return "no";
+  const line = Math.max(1, Number(typed));
+  const n = count?.n ?? 0;
+  if (line > n && !count?.exact) return "later";
+  return n > 0 ? Math.min(n, line) - 1 : null;
+}
+
 /** The most characters a table's column is given, as in the terminal app (`draw_table`). */
 export const COLUMN_MOST = 40;
 

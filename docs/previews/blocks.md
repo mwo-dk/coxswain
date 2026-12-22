@@ -70,7 +70,7 @@ with `--features plugins`.
 | **S** | In a table or tree: sort by the next column; again the other way |
 | **/** | In a table that filters, or a text: filter, type, then **Enter** |
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
-| **G** | In text: go to a line. Type its number, then **Enter**: on the line above the key line in the terminal app, in a box above the lines in the desktop app; **Esc** drops it. A number that is no line says *Not found* on the status line |
+| **G** | In text: go to a line. Type its number, then **Enter**: on the line above the key line in the terminal app, in a box above the lines in the desktop app; **Esc** drops it. A number past the last line goes to the last; one past the lines read so far, while the file is still read, says *Not found yet: the file is still being read*, and text that is no number says *Not found* on the status line. In the desktop app a text the preview wraps itself (a game's moves) scrolls to the line |
 | **L** | In text: line numbers on or off. In the terminal app for every text of the preview, in the desktop app for the text with the focus |
 | **W** | In text: wrap long lines on or off. The terminal app wraps a text of any length. The desktop app wraps a text of up to 2,000 lines, not a log shown in columns; otherwise the status line says why, and **←** **→** read the long lines. A followed log that grows past 2,000 lines unwraps and says so |
 | **P** | In text, terminal app only: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over. The desktop app has no terminal to run a pager in: there **P** says so on the status line |
@@ -105,6 +105,8 @@ reached only by a key:
 
 - **Shift+F10** lists them, each with its key, under the title *This preview*.
 - **F9** lists them first, then every command.
+- While a text has the focus, both menus also list its own keys after the buttons: **G**, **L**
+  and **W** in both apps, and **P** in the terminal app when the preview's file is on disk.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
   runs it in the preview.
@@ -221,7 +223,8 @@ the buttons) and press the key again, or press the button from **Shift+F10**, **
 
 A pager (`less`, `$PAGER`) runs in a terminal, and the desktop app has none to run it in: **P**
 there says so on the status line, and F1's *This preview* leaves it out. **G** (go to a line)
-and **L** (line numbers) work in both apps.
+and **L** (line numbers) work in both apps, and are listed with **W** in **Shift+F10** and
+**F9** under *This preview* while a text has the focus.
 
 #### Why does a picture look coarse in the terminal app?
 
