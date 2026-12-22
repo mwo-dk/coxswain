@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame } from "./frame-keys.js";
+import { fromFrame, frameLeft } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -51,4 +51,20 @@ test("the page takes only what appKey sends, every flag a real true", () => {
   for (const bad of [null, "F1", 1, {}, { key: 1 }, { key: "Enter" }, { key: "Delete" }, { key: "ArrowDown" }, { key: "Tab" }, { key: "Tab", ctrlKey: "yes" }, { key: "f1" }, { key: "F1 " }]) assert.equal(fromFrame(bad), null, JSON.stringify(bad));
   assert.equal(fromFrame({ key: "F1", shiftKey: 1, code: "<b>" }).shiftKey, false);
   assert.equal(fromFrame({ key: "F1", code: "<b>" }).code, "");
+});
+
+test("a plugin's page turns inert whenever the focus leaves it, a built-in viewer's never", () => {
+  // A click elsewhere and Tab out of the page both leave the frame: the focus goes to another element.
+  for (const to of [{ tagName: "BUTTON" }, { tagName: "DIV" }, null]) {
+    const frame = { inert: false };
+    frameLeft(frame, { target: frame, relatedTarget: to }, false);
+    assert.equal(frame.inert, true, JSON.stringify(to));
+    const viewer = { inert: false };
+    frameLeft(viewer, { target: viewer, relatedTarget: to }, true);
+    assert.equal(viewer.inert, false);
+  }
+  // The box itself losing the focus (into the frame, as Shift+F3 gives it) is not the frame leaving.
+  const frame = { inert: false };
+  frameLeft(frame, { target: { tagName: "DIV" }, relatedTarget: frame }, false);
+  assert.equal(frame.inert, false);
 });

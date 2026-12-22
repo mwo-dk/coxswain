@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame } from "./frame-keys.js";
+  import { fromFrame, frameLeft } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -57,8 +57,7 @@
    *  focus comes out to the box first, then goes. */
   function leave() {
     // A plugin's page may take the focus back by its own script (WebKit lets a frame call
-    // focus()): inert, it cannot, until a click on it or the key that gives it the keys.
-    if (!trusted && frame) frame.inert = true;
+    // focus()): inert, it cannot (`frameLeft`, on the focus leaving it any way at all).
     box?.focus();
     box?.blur();
   }
@@ -105,7 +104,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => !trusted && tell()} onfocusout={() => !trusted && tell()}>
+<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => !trusted && tell()} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
   {#if url}
     <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->

@@ -16,3 +16,11 @@ export function fromFrame(k) {
   // Held down: the app's guards against a repeated key (a held Enter, F8) hold here too.
   return { key: k.key, code, repeat: k.repeat === true, ...flags, bubbles: true, cancelable: true };
 }
+
+/** The focus left a sealed view's frame (`focusout` on its box, `e`): a plugin's page (not
+ *  `trusted`) turns inert, however the focus left (Esc, a click elsewhere, Tab), so its own
+ *  script cannot take the keys back; only a click on it or the key that gives it the keys
+ *  wakes it (SealedFrame.svelte). */
+export function frameLeft(frame, e, trusted) {
+  if (!trusted && frame && e.target === frame) frame.inert = true;
+}
