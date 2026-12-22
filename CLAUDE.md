@@ -51,11 +51,12 @@ These rules hold for every contributor and every Claude session in this reposito
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file under a
-  `mac`, `macos` or `darwin` name or with a `target_os = "macos"` or `target_vendor = "apple"` cfg,
+  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file with `mac`,
+  `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
+  (in the file or in its diff),
   `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
   `.github/actions/` (`ci.yml`'s `changes` job); every push to `master` and every Release run test
-  macOS in full. The ARM machines
+  macOS in full and catch the rest (`cfg(unix)` code that acts differently there). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.

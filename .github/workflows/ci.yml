@@ -33,11 +33,12 @@ jobs:
       native: ${{ steps.files.outputs.native }}
       mac: ${{ steps.files.outputs.mac }}
     steps:
-      # The macOS test below reads the changed files themselves.
+      # The macOS test below reads the changed files and their diff (the merge and its base).
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,22 +60,29 @@ jobs:
             echo native=true >> "$GITHUB_OUTPUT"
           fi
           # macOS runners are few and shared, so a pull request runs its macOS jobs only when it
-          # touches macOS code: a file under a mac, macos or darwin name or with a macOS cfg, the
-          # desktop app (gui/src-tauri: bundle, signing), the Homebrew taps, the macOS self-test,
-          # Cargo.lock, this workflow and its actions. master, nightly and every Release run test
-          # macOS in full (the `-z "$PR"` line above).
+          # touches macOS code: a file with mac, macos or darwin as a word of its path, or with a
+          # macOS cfg (in it now, or added or removed by the diff), the desktop app (gui/src-tauri:
+          # bundle, signing), the Homebrew taps, the macOS self-test, Cargo.lock, this workflow and
+          # its actions. A moved file counts by both its names. Every push to master and every
+          # Release run test macOS in full (the `-z "$PR"` line above).
+          cfg='target_os *= *"macos"|target_vendor *= *"apple"'
           mac=false
-          if [ -z "$files" ]; then mac=true; fi
-          while IFS= read -r f; do
-            f=${f#page:}
-            [ -n "$f" ] || continue
-            if grep -qP '^(gui/src-tauri/|packaging/taps/|tools/selftest/macos\.sh$|Cargo\.lock$|\.github/workflows/ci\.yml$|\.github/actions/)|(^|/)(mac|macos|darwin)([./_-]|$)' <<<"$f" \
-              || { [ -f "$f" ] && grep -qE 'target_os *= *"macos"|target_vendor *= *"apple"' "$f"; }; then
-              echo "macOS: $f"
-              mac=true
-              break
-            fi
-          done <<<"$files"
+          if ! changed=$(git diff --name-only --no-renames HEAD^1 HEAD) || [ -z "$changed" ]; then
+            echo "macOS: the diff is not known"
+            mac=true
+          elif [ -n "$(git diff --name-only --no-renames -G"$cfg" HEAD^1 HEAD)" ]; then
+            echo "macOS: a macOS cfg added or removed"
+            mac=true
+          else
+            while IFS= read -r f; do
+              if grep -qP '^(gui/src-tauri/|packaging/taps/|tools/selftest/macos\.sh$|Cargo\.lock$|\.github/workflows/ci\.yml$|\.github/actions/)|(^|[/._-])(mac|macos|darwin)([./_-]|$)' <<<"$f" \
+                || { [ -f "$f" ] && grep -qE "$cfg" "$f"; }; then
+                echo "macOS: $f"
+                mac=true
+                break
+              fi
+            done <<<"$changed"
+          fi
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
 
   test:
