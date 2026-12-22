@@ -813,6 +813,8 @@ mod tests {
         dismiss(&mut state, "bin-limited");
         // Nor whether the home folder is on ZFS (it is on illumos and many FreeBSD machines).
         dismiss(&mut state, "zfs");
+        // Nor whether this system can run plugins (OpenBSD and NetBSD built with them, #1198).
+        dismiss(&mut state, "plugins-no-engine");
         // The desktop app's changed defaults are told to whoever never set them.
         let earlier = AppState { guide_seen: true, ..state.clone() };
         assert!(all(&cfg, &status, &earlier, false).iter().any(|n| n.id == "right-click-menu") && !all(&cfg, &status, &earlier, true).iter().any(|n| n.id == "right-click-menu"));
