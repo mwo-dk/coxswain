@@ -5552,6 +5552,7 @@
  "preview.wrap_too_long": "{count}줄 이하의 텍스트만 줄바꿈됩니다. ← →로 긴 줄을 옆으로 스크롤합니다",
  "preview.wrap_columns": "열로 나뉜 줄은 줄바꿈되지 않습니다. ← →로 옆으로 스크롤합니다",
  "preview.key.pager": "페이저에서 파일 보기",
+ "preview.pager_terminal_app": "P로 페이저에서 파일을 보는 것은 터미널 앱에서만 됩니다. 데스크톱 앱에는 페이저를 실행할 터미널이 없습니다",
  "preview.key.edit": "파일 편집",
  "preview.no_file_here": "이 미리 보기에는 페이저로 보거나 편집할 자체 파일이 없습니다",
  "chess.prev_game": "이전 대국",

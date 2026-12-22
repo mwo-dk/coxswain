@@ -102,9 +102,26 @@
     }
   }
 
+  /** L: a text's line numbers off, as the terminal app's L turns them (#1576). */
+  let numbersOff = $state(false);
+  /** G: the line to go to, being typed; null while not asked. */
+  let goingTo = $state(null);
+  /** Enter on the line typed after G: the cursor goes to that line, kept within the text. */
+  function goKey(ev) {
+    if (ev.key !== "Enter" && ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const typed = goingTo.trim();
+    goingTo = null;
+    if (ev.key === "Enter") {
+      if (/^\d+$/.test(typed) && rows.length > 0) (moved = true), (cursor = Math.min(rows.length - 1, Math.max(0, Number(typed) - 1)));
+      else ctx.say(t("viewer.not_found", { text: typed }));
+    }
+    el.focus();
+  }
   /** The numbers' width: the widest number the block has shown, so the header and every line
    *  start at the same place. */
-  const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
+  const noW = $derived(numbersOff ? "0ch" : (version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
   /** A table's column widths in characters (`widen`): by their names until rows come. */
   const colW = $derived(b?.type === "table" ? (version, widen(st?.widths, b.columns, [])) : null);
   /** A table column's flex: its width, the last one taking what is left of the pane. */
@@ -471,6 +488,10 @@
     }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act === "wrap") toggleWrap();
+    else if (act === "numbers") numbersOff = !numbersOff;
+    else if (act === "goto") (goingTo = ""), tick().then(() => el.querySelector(".goto")?.focus());
+    // The pager runs in a terminal: the desktop app has none to run it in.
+    else if (act === "pager") ctx.say(t("preview.pager_terminal_app"));
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
     else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
@@ -641,7 +662,7 @@
 
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+  <div class="blk {b.type}" class:nonums={numbersOff} data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
@@ -659,6 +680,7 @@
       </div>
     {:else if b.type === "text" || b.type === "bytes"}
       {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if goingTo !== null}<input class="filter goto" inputmode="numeric" placeholder={t("viewer.go_to_line")} aria-label={t("viewer.go_to_line")} bind:value={goingTo} onkeydown={goKey} onblur={() => (goingTo = null)} spellcheck="false" />{/if}
       <!-- The header (a log's column names), above the lines and scrolled sideways with them. -->
       {#if b.header}<div class="headwrap"><div class="line headline" style:transform="translateX(-{headLeft}px)"><span class="no" style:min-width={noW}></span><span>{b.header}</span></div></div>{/if}
       <Rows class="lines" items={rows} rowH={ROW} {cursor} onrange={b.type === "text" ? fetchRange : fetchBytes} onwheel={wheelUp} style="--longest: calc({(version, st.longest ?? 0)}ch + {noW} + 1ch)">
@@ -925,6 +947,7 @@
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
   .filter { margin-bottom: 0.3em; }
+  .nonums :global(.no) { display: none; }
   .more { color: var(--hidden-fg); font-style: italic; }
   .pic { position: relative; max-width: 100%; }
   .tile { position: absolute; }

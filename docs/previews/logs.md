@@ -92,6 +92,8 @@ The format is told from the first 50 lines. Empty lines are left out.
 | W3C extended (IIS) | Its `#Fields:` line | The fields that line names |
 | Plain text | Anything else | None: the lines as they are |
 
+Each column is as wide as its widest value in the first lines, 40 characters at most: a
+longer value (a JSON Lines message) is cut with `…`, so the columns after it stay in view.
 A field that has no column (a key only some lines have) shows after the columns as
 `name=value`. A line without fields (the next line of a stack trace) shows as it is.
 
@@ -230,6 +232,13 @@ lines are gone from the view; open `app.log.1` for them.
 Folding means going through every line first. A log over 64 MB opens unfolded, so its end
 shows at once. Press **z** to fold it; the title says *so far* until every line is gone
 through.
+
+#### Why is a long message cut with … in columns?
+
+A column is 40 characters wide at most, in both apps, so one long message does not push the
+other columns off the screen. To read the whole line, press **c** (**Columns** in the desktop
+app) to show the lines as they are; **W** then wraps them, and **←** **→** scroll them
+sideways.
 
 #### Why does a filter show only a part of the file at first?
 

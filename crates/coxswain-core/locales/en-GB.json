@@ -5654,6 +5654,7 @@
  "preview.wrap_too_long": "Only texts of up to {count} lines wrap; ← → scroll long lines sideways",
  "preview.wrap_columns": "Lines in columns do not wrap; ← → scroll them sideways",
  "preview.key.pager": "Show the file in your pager",
+ "preview.pager_terminal_app": "P shows the file in your pager in the terminal app only: the desktop app has no terminal to run it in",
  "preview.key.edit": "Edit the file",
  "preview.no_file_here": "This preview has no file of its own to page or edit",
  "chess.prev_game": "Previous game",

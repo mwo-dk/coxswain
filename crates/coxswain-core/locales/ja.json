@@ -5552,6 +5552,7 @@
  "preview.wrap_too_long": "折り返すのは {count} 行までのテキストのみです。← → で長い行を横にスクロールします",
  "preview.wrap_columns": "列表示の行は折り返しません。← → で横にスクロールします",
  "preview.key.pager": "ファイルをページャーで表示",
+ "preview.pager_terminal_app": "P でページャーにファイルを表示できるのはターミナル版だけです。デスクトップ版にはページャーを動かすターミナルがありません",
  "preview.key.edit": "ファイルを編集",
  "preview.no_file_here": "このプレビューにはページャーや編集で開ける自身のファイルがありません",
  "chess.prev_game": "前の対局",

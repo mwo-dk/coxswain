@@ -37,6 +37,12 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct("pager", "PageDown"), { step: { by: 1 } });
   assert.equal(keyAct("table", "s"), "sort");
   assert.equal(keyAct("text", "/"), "filter");
+  // Every key a text block takes (`preview_keys::taken_by`) does something there (#1576).
+  for (const k of ["g", "l", "w", "p", "/", "n", "Shift+N"]) assert.ok(keyAct("text", k), k);
+  assert.equal(keyAct("text", "g"), "goto");
+  assert.equal(keyAct("text", "l"), "numbers");
+  assert.equal(keyAct("text", "p"), "pager");
+  assert.equal(keyAct("table", "g"), null);
   assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
   assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
   assert.equal(keyAct("fields", "Down"), null);

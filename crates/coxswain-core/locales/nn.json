@@ -5643,6 +5643,7 @@
  "preview.wrap_too_long": "Berre tekstar på opptil {count} linjer blir brotne; ← → rullar lange linjer sidelengs",
  "preview.wrap_columns": "Linjer i kolonnar blir ikkje brotne; ← → rullar dei sidelengs",
  "preview.key.pager": "Vis fila i pageren din",
+ "preview.pager_terminal_app": "P viser fila i sidevisingsprogrammet ditt berre i terminalappen: skrivebordsappen har ingen terminal å køyra det i",
  "preview.key.edit": "Rediger fila",
  "preview.no_file_here": "Denne førehandsvisinga har inga eiga fil å bla i eller redigere",
  "chess.prev_game": "Førre parti",
