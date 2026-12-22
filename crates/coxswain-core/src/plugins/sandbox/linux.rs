@@ -241,9 +241,6 @@ const fn arg(i: u32) -> u32 {
 }
 const AT_EMPTY_PATH: u32 = 0x1000;
 const CLONE_THREAD: u32 = 0x0001_0000;
-/// The `ioctl` commands that make a process the owner of a file's `SIGIO` and `SIGURG`.
-const FIOSETOWN: u32 = 0x8901;
-const SIOCSPGRP: u32 = 0x8902;
 /// `prctl`'s options a program may use: on its name (`PR_SET_NAME`, `PR_GET_NAME`), a memory
 /// area's name (`PR_SET_VMA`), and reading its own state (`PR_GET_DUMPABLE`, `PR_GET_PDEATHSIG`,
 /// `PR_GET_SECCOMP`, `PR_CAPBSET_READ`, `PR_GET_NO_NEW_PRIVS`, `PR_GET_THP_DISABLE`,
@@ -536,6 +533,10 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `ioctl` commands that make a process the owner of a file's `SIGIO` and `SIGURG`.
+    const FIOSETOWN: u32 = 0x8901;
+    const SIOCSPGRP: u32 = 0x8902;
 
     /// An ELF 64 head whose one program header names `interp` as its loader.
     fn elf(interp: &[u8]) -> Vec<u8> {

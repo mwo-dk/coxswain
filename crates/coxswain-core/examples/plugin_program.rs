@@ -244,7 +244,7 @@ fn changes(dir: &std::path::Path) -> String {
         let me = std::fs::File::open(std::env::args().next().unwrap_or_default());
         let mut flags: libc::c_long = 0;
         let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
-        out += &format!(";fsflags:{}", said(got.and_then(|r| os(r))));
+        out += &format!(";fsflags:{}", said(got.and_then(os)));
     }
     out
 }
