@@ -99,7 +99,7 @@
     if (trusted) return;
     frameGuard(frame, document.activeElement, trusted);
     // After this focus change is done: WebKit ignores a focus() made while one is under way.
-    // Still before any key: the page's own script, which took the focus, has not returned yet.
+    // A microtask still runs before the next task, so before any key reaches the page.
     queueMicrotask(() => {
       reclaim(frame, box, outside, trusted, document);
       tell();
