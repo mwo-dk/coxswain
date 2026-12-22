@@ -102,6 +102,9 @@ changes). A taken name gets the next free one, inside the archive too.
   says *The file changed since the preview read it: nothing saved*. Save looks again right before
   the new file takes the old one's place, so a write made while a large file is being saved is
   kept too ([what is not caught](#what-if-another-program-writes-the-file-while-save-is-at-work)).
+  After a Save, the file it wrote is the one the next Save goes over; when the system would not
+  describe that file right after writing it (a network share that dropped), Coxswain knows it by
+  its content: a file of that name and size with the very content Save wrote.
 - **All or nothing.** The new content is kept aside while you read it in `proposed/` in
   Coxswain's cache folder (`~/.cache/coxswain/` on the BSDs, illumos and Linux), on disk and
   readable by you alone, never in your folder. On Save it is written beside your file under a passing name, synced,

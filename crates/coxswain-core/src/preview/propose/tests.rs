@@ -396,6 +396,44 @@ fn two_changes_saved_to_one_file_are_undone_one_after_the_other() {
     assert_eq!(read(&p), b"one");
 }
 
+/// A Save whose new file the system would not describe (#1608): the session goes on from it by
+/// its content, the next Save works and both are undone; another file there is not taken.
+#[test]
+fn a_save_the_system_did_not_describe_is_still_the_sessions() {
+    let d = Dir::new("untold", false);
+    let (p, seen) = file(&d, "a.txt", b"one");
+    pinned::UNTOLD.set(true);
+    let first = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+    assert!(!pinned::UNTOLD.get(), "the write asked");
+    let seen = first.seen.clone().unwrap();
+    let second = stage(&seen, &proposal(Change::Append(4)), giving(b"more")).unwrap().save().unwrap();
+    assert_eq!(read(&p), b"twomore");
+    assert_eq!(second.record.undo(|_| {}).done, 1);
+    assert_eq!(first.record.undo(|_| {}).done, 1);
+    assert_eq!(read(&p), b"one");
+    // Written over in the instant after the rename, with as many bytes: not the session's. (On
+    // Windows nothing can write it then: the new file is shared with no one until it is closed.)
+    #[cfg(unix)]
+    {
+        let (p, seen) = file(&d, "b.txt", b"one");
+        pinned::UNTOLD.set(true);
+        let q = p.clone();
+        pinned::MEANWHILE.set(Some(("renamed", Box::new(move || std::fs::write(&q, b"TWO").unwrap()))));
+        let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+        assert!(!pinned::UNTOLD.get() && pinned::MEANWHILE.take().is_none());
+        assert_eq!(stage(&saved.seen.unwrap(), &proposal(Change::Whole(1)), giving(b"x")).err(), Some(t!("propose.gone").to_string()));
+        assert_eq!(read(&p), b"TWO");
+        // Grown since: not read past what Save wrote.
+        let (p, seen) = file(&d, "c.txt", b"one");
+        pinned::UNTOLD.set(true);
+        let q = p.clone();
+        pinned::MEANWHILE.set(Some(("renamed", Box::new(move || std::fs::write(&q, b"two and more").unwrap()))));
+        let saved = stage(&seen, &proposal(Change::Whole(3)), giving(b"two")).unwrap().save().unwrap();
+        assert!(saved.seen.unwrap().stat.is_none());
+        assert_eq!(read(&p), b"two and more");
+    }
+}
+
 /// FreeBSD's UFS moves a saved file's ctime by itself a little later: the next change is still
 /// staged and saved, and both undone. A file made read-only since, or written with the same
 /// size, is refused at either step; one Save wrote also when its times were put back.

@@ -1,1 +1,0 @@
-| **Installing in Termux: upgrade first.** On a phone with older Termux packages, `cargo` did not start (*library "libssl.so.4" not found*). The guide now says to run `pkg upgrade` first, and what the message means. | [Termux](systems/termux.md#installing) |
