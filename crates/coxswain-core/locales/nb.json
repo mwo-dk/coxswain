@@ -5753,6 +5753,7 @@
  "plugins.trust": "Stol på det: kjør det uten sandkasse",
  "plugins.trust_confirm": "Stole på {name}? Det kjører da med dine rettigheter: det kan lese og endre filene dine, bruke nettverket og starte andre programmer. Stol bare på det hvis du stoler på den som har laget det.",
  "plugins.trust_go": "Stol på det",
+ "plugins.stray": "{name} kjører ikke: mappen inneholder {file}, som ikke er en del av programtillegget. Fjern den, eller installer programtillegget på nytt.",
  "plugins.untrusted": "{name} er et eget program: det kjører først når du stoler på det under Innstillinger → Programtillegg",
  "plugins.trusted_short": "klarert: kjører uten sandkasse",
  "plugins.untrusted_short": "ikke klarert: kjører ikke",

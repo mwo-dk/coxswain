@@ -5847,6 +5847,7 @@
  "plugins.trust": "Pasitikėti: vykdyti be smėliadėžės",
  "plugins.trust_confirm": "Pasitikėti {name}? Ji veiks jūsų teisėmis: galės skaityti ir keisti jūsų failus, naudotis tinklu ir paleisti kitas programas. Pasitikėkite ja tik jei pasitikite jos kūrėju.",
  "plugins.trust_go": "Pasitikėti",
+ "plugins.stray": "{name} nepaleidžiamas: jo aplanke yra {file}, kuris nėra papildinio dalis. Pašalinkite jį arba įdiekite papildinį iš naujo.",
  "plugins.untrusted": "{name} yra atskira programa: ji veikia tik kai jai pasitikite skiltyje Nustatymai → Papildiniai",
  "plugins.trusted_short": "patikima: veikia be smėliadėžės",
  "plugins.untrusted_short": "nepatikima: neveikia",

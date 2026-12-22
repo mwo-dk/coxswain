@@ -5753,6 +5753,7 @@
  "plugins.trust": "Vertrouwen: zonder sandbox draaien",
  "plugins.trust_confirm": "{name} vertrouwen? Het draait dan met jouw rechten: het kan je bestanden lezen en wijzigen, het netwerk gebruiken en andere programma's starten. Vertrouw het alleen als je de maker vertrouwt.",
  "plugins.trust_go": "Vertrouwen",
+ "plugins.stray": "{name} draait niet: de map bevat {file}, dat niet bij de plug-in hoort. Verwijder het of installeer de plug-in opnieuw.",
  "plugins.untrusted": "{name} is een apart programma: het draait pas als je het vertrouwt in Instellingen → Plug-ins",
  "plugins.trusted_short": "vertrouwd: draait zonder sandbox",
  "plugins.untrusted_short": "niet vertrouwd: draait niet",

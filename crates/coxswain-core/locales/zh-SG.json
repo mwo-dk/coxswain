@@ -5670,6 +5670,7 @@
  "plugins.trust": "信任：不用沙箱运行",
  "plugins.trust_confirm": "要信任 {name} 吗？它会以你的权限运行：能读取和更改你的文件、使用网络、启动其他程序。只有信任其作者时才信任它。",
  "plugins.trust_go": "信任",
+ "plugins.stray": "{name} 不会运行：它的文件夹中有 {file}，它不属于该插件。请删除它，或重新安装该插件。",
  "plugins.untrusted": "{name} 是独立程序：要在 设置 → 插件 中信任它才会运行",
  "plugins.trusted_short": "已信任：不用沙箱运行",
  "plugins.untrusted_short": "未信任：不会运行",

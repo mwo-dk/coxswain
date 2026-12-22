@@ -5850,6 +5850,7 @@
  "plugins.trust": "Důvěřovat: spouštět bez sandboxu",
  "plugins.trust_confirm": "Důvěřovat {name}? Poběží s vašimi právy: může číst a měnit vaše soubory, používat síť a spouštět jiné programy. Důvěřujte mu, jen když důvěřujete jeho autorovi.",
  "plugins.trust_go": "Důvěřovat",
+ "plugins.stray": "{name} se nespustí: jeho složka obsahuje {file}, který není součástí zásuvného modulu. Odeberte ho, nebo zásuvný modul nainstalujte znovu.",
  "plugins.untrusted": "{name} je samostatný program: běží až poté, co mu budete důvěřovat v Nastavení → Zásuvné moduly",
  "plugins.trusted_short": "důvěryhodný: běží bez sandboxu",
  "plugins.untrusted_short": "nedůvěryhodný: neběží",

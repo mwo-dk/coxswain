@@ -5847,6 +5847,7 @@
  "plugins.trust": "Lui faire confiance : l'exécuter sans bac à sable",
  "plugins.trust_confirm": "Faire confiance à {name} ? Il s'exécutera avec vos droits : il pourra lire et modifier vos fichiers, utiliser le réseau et lancer d'autres programmes. Ne lui faites confiance que si vous faites confiance à son auteur.",
  "plugins.trust_go": "Lui faire confiance",
+ "plugins.stray": "{name} ne s'exécute pas : son dossier contient {file}, qui ne fait pas partie du plugin. Supprimez-le ou réinstallez le plugin.",
  "plugins.untrusted": "{name} est un programme séparé : il ne s'exécute qu'une fois que vous lui faites confiance dans Réglages → Plugins",
  "plugins.trusted_short": "de confiance : s'exécute sans bac à sable",
  "plugins.untrusted_short": "pas de confiance : ne s'exécute pas",

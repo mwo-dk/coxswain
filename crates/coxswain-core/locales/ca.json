@@ -5847,6 +5847,7 @@
  "plugins.trust": "Confiar-hi: executar-lo sense entorn aïllat",
  "plugins.trust_confirm": "Voleu confiar en {name}? S'executarà amb els vostres permisos: pot llegir i canviar els vostres fitxers, fer servir la xarxa i iniciar altres programes. Confieu-hi només si confieu en qui l'ha fet.",
  "plugins.trust_go": "Confiar-hi",
+ "plugins.stray": "{name} no s'executa: la seva carpeta conté {file}, que no forma part del connector. Elimineu-lo o torneu a instal·lar el connector.",
  "plugins.untrusted": "{name} és un programa a part: només s'executa quan hi confieu a Configuració → Connectors",
  "plugins.trusted_short": "de confiança: s'executa sense entorn aïllat",
  "plugins.untrusted_short": "sense confiança: no s'executa",

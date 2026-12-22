@@ -5753,6 +5753,7 @@
  "plugins.trust": "Vertrauen: ohne Sandbox ausführen",
  "plugins.trust_confirm": "{name} vertrauen? Es läuft dann mit Ihren Rechten: Es kann Ihre Dateien lesen und ändern, das Netzwerk nutzen und andere Programme starten. Vertrauen Sie ihm nur, wenn Sie dem Hersteller vertrauen.",
  "plugins.trust_go": "Vertrauen",
+ "plugins.stray": "{name} wird nicht ausgeführt: Sein Ordner enthält {file}, das nicht zum Plugin gehört. Entfernen Sie es oder installieren Sie das Plugin erneut.",
  "plugins.untrusted": "{name} ist ein eigenes Programm: Es läuft erst, wenn Sie ihm unter Einstellungen → Plugins vertrauen",
  "plugins.trusted_short": "vertraut: läuft ohne Sandbox",
  "plugins.untrusted_short": "nicht vertraut: läuft nicht",

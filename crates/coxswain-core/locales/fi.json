@@ -5753,6 +5753,7 @@
  "plugins.trust": "Luota siihen: aja ilman hiekkalaatikkoa",
  "plugins.trust_confirm": "Luotetaanko {name}? Se toimii sinun oikeuksillasi: se voi lukea ja muuttaa tiedostojasi, käyttää verkkoa ja käynnistää muita ohjelmia. Luota siihen vain, jos luotat sen tekijään.",
  "plugins.trust_go": "Luota",
+ "plugins.stray": "{name} ei käynnisty: sen kansiossa on {file}, joka ei kuulu laajennukseen. Poista se tai asenna laajennus uudelleen.",
  "plugins.untrusted": "{name} on erillinen ohjelma: se toimii vasta, kun luotat siihen kohdassa Asetukset → Laajennukset",
  "plugins.trusted_short": "luotettu: toimii ilman hiekkalaatikkoa",
  "plugins.untrusted_short": "ei luotettu: ei toimi",

@@ -5753,6 +5753,7 @@
  "plugins.trust": "Stol på det: kør det uden sandkasse",
  "plugins.trust_confirm": "Stol på {name}? Det kører så med dine rettigheder: det kan læse og ændre dine filer, bruge netværket og starte andre programmer. Stol kun på det, hvis du stoler på den, der har lavet det.",
  "plugins.trust_go": "Stol på det",
+ "plugins.stray": "{name} kører ikke: dens mappe indeholder {file}, som ikke er en del af plugin'et. Fjern den, eller installer plugin'et igen.",
  "plugins.untrusted": "{name} er et separat program: det kører først, når du stoler på det under Indstillinger → Plugins",
  "plugins.trusted_short": "betroet: kører uden sandkasse",
  "plugins.untrusted_short": "ikke betroet: kører ikke",

@@ -42,10 +42,11 @@ const TANK_CALLS: u32 = 100;
 #[cfg(target_os = "macos")]
 const LOOK: Duration = Duration::from_millis(250);
 
-/// A program plugin, ready to start: its entry, opened, and the folder it runs in. On Linux and
-/// FreeBSD the process runs the very file opened (`fexecve`), so the copy whose hash trust
-/// checked is the one that runs; on Windows the file is open without sharing writes or renames
-/// until it has started.
+/// A program plugin, ready to start: its entry, opened, and the folder it runs in. On FreeBSD,
+/// illumos, Linux and Android the process runs the very file opened (`fexecve`), so the copy
+/// whose hash trust checked is the one that runs, and the program keeps that descriptor, open
+/// for reading only, as a `#!` script's interpreter reads it; on Windows the file is open
+/// without sharing writes or renames until it has started.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub entry: PathBuf,
@@ -67,7 +68,7 @@ impl Program {
             use std::os::windows::fs::OpenOptionsExt as _;
             let f = std::fs::OpenOptions::new().read(true).share_mode(1).custom_flags(0x0020_0000).open(&entry)?;
             let t = f.metadata()?;
-            if !t.is_file() || t.file_type().is_symlink() {
+            if !t.is_file() || super::install::is_link(&t) {
                 return Err(std::io::Error::other("not a plain file"));
             }
             f
@@ -97,8 +98,14 @@ impl Program {
         if !trusted.iter().any(|t| t.id == c.manifest.id) {
             return Err(untrusted());
         }
+        // Nothing beside it that trust did not hash, named so a stray `.DS_Store` can be found.
+        match super::registry::stray(&c.dir, &c.manifest.entry) {
+            Ok(None) => {}
+            Ok(Some(file)) => return Err(crate::t!("plugins.stray", "name" => c.manifest.name, "file" => super::content::plain_error(&file))),
+            Err(_) => return Err(untrusted()),
+        }
         // The manifest hashed is the one in use: read once, and the same as the claim's.
-        let toml = std::fs::read(c.dir.join("plugin.toml")).map_err(|_| untrusted())?;
+        let toml = super::install::read_plain(&c.dir.join("plugin.toml"), super::manifest::MAX_BYTES).map_err(|_| untrusted())?;
         if super::manifest::parse(&toml).ok().as_ref() != Some(&c.manifest) {
             return Err(untrusted());
         }
@@ -366,10 +373,12 @@ impl Process {
         self.floor = self.limits.deadline / 20;
     }
 
-    /// The session is open: each call from now on ends at `d`.
+    /// The session is open: each call from now on ends at `d`, and the store holds no more
+    /// than `TANK_CALLS` of them (not of the longer open's).
     pub(super) fn deadline(&mut self, d: Duration) {
         self.opening = None;
         self.limits.deadline = d;
+        self.tank = self.tank.min(d * TANK_CALLS);
     }
 
     /// One call's time and what the session's store holds now, in nanoseconds: the units in
@@ -389,7 +398,20 @@ impl Process {
     /// The session stops, as at a cap: the program is stopped and takes no more calls.
     pub(super) fn stop(&mut self) {
         self.dead = true;
-        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+        // Anything it started goes with it, as the job's limit holds them all.
+        #[cfg(windows)]
+        // SAFETY: the job's own handle, open while `self` is.
+        unsafe {
+            windows_sys::Win32::System::JobObjects::TerminateJobObject(self._job.0, 1);
+        }
+        self.kill();
+    }
+
+    /// Stopped by its own PID and reaped; never a group.
+    fn kill(&self) {
+        let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = c.kill();
+        let _ = c.wait();
     }
 
     /// One call: `input` when it is made for the user (it fills the store again). The answer,
@@ -404,7 +426,7 @@ impl Process {
         let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
         if time.is_zero() {
             self.dead = true;
-            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            self.kill();
             return Err(Error::TimedOut);
         }
         let began = Instant::now();
@@ -429,7 +451,7 @@ impl Process {
                 // How it ended is asked first: a program that is just exiting is not taken for
                 // one this kill stopped.
                 let ended = if large || late { None } else { self.ended() };
-                let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                self.kill();
                 Err(if large {
                     Error::OutOfMemory
                 } else if late {
@@ -664,9 +686,17 @@ fn limit_self() {
 /// three pipes and nothing else, whatever another library left open without `O_CLOEXEC`.
 #[cfg(unix)]
 fn close_others() {
+    // Linux's and FreeBSD's value; the libc crate has no constant for Android.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    const CLOSE_RANGE_CLOEXEC: libc::c_uint = 4;
     #[cfg(any(target_os = "linux", target_os = "android"))]
     // SAFETY: close_range takes plain numbers; with CLOSE_RANGE_CLOEXEC it closes nothing now.
-    if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) } == 0 {
+    if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, CLOSE_RANGE_CLOEXEC) } == 0 {
+        return;
+    }
+    #[cfg(target_os = "freebsd")]
+    // SAFETY: as above (FreeBSD 13.1 and later; older ones fail, and the loop below runs).
+    if unsafe { libc::close_range(3, u32::MAX, CLOSE_RANGE_CLOEXEC as libc::c_int) } == 0 {
         return;
     }
     let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -729,7 +759,7 @@ mod tests {
     use super::super::session::Live;
     use super::super::{manifest, registry};
     use super::*;
-    use crate::preview::{Arena, Error as PE, Got, Offer, Preview, Want};
+    use crate::preview::{Arena, Error as PE, Event, Got, Offer, Preview, Want};
 
     /// The sample program (`examples/plugin_program.rs`), which `cargo test` builds beside the
     /// tests.
@@ -953,7 +983,8 @@ mod tests {
         trust(&c, &config, "");
         assert!(Program::of_in(&c, Some(&config)).is_ok());
         std::fs::write(&lib, b"dropped in after").unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        let stray = crate::t!("plugins.stray", "name" => "Sample program", "file" => "libhelper.so");
+        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), stray, "the file is named");
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
         std::fs::remove_file(&lib).unwrap();
         assert!(Program::of_in(&c, Some(&config)).is_ok());
@@ -1001,5 +1032,23 @@ mod tests {
             m.entry = "plugin_program".into();
             assert!(Program::new(&m, &c.dir).is_err());
         }
+    }
+
+    /// The twin of the sealed plugins' fuel store (`tests.rs`): after the longer open, a
+    /// program's store of call time holds `TANK_CALLS` calls of its session's deadline, not of
+    /// the open's, and only the user's input fills it again.
+    #[test]
+    fn a_programs_store_holds_as_many_calls_as_a_sealed_plugins() {
+        let (_f, l) = open("lines", "x\n", &Limits::default());
+        let mut l = l.unwrap();
+        let (call, store) = l.fuel();
+        assert_eq!(call, 2_000_000_000, "a call's deadline after the open, in nanoseconds");
+        assert!(store <= call * u64::from(TANK_CALLS), "{store} ns of store for {call} ns calls");
+        // Ticks take from it, at least a twentieth of a call each; a key fills it again.
+        l.event(Event::Tick).unwrap();
+        let after = l.fuel().1;
+        assert!(after <= store - call / 20, "{store} then {after}");
+        l.event(Event::Press("count", None)).unwrap();
+        assert!(l.fuel().1 >= call * u64::from(TANK_CALLS) - call, "{}", l.fuel().1);
     }
 }

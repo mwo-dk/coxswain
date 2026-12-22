@@ -115,7 +115,7 @@ fn plain(path: &Path) -> String {
 }
 
 /// A plain file (no link, no folder) of at most `max` bytes.
-fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+pub(super) fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     let shown = plain(path);
     let cannot = |e: std::io::Error| t!("plugin.cannot_read", "path" => shown, "error" => e);
     let meta = fs::symlink_metadata(path).map_err(cannot)?;
@@ -164,10 +164,23 @@ pub(crate) fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File>
     #[cfg(not(any(unix, windows)))]
     let _ = no_link;
     let f = o.open(path)?;
-    if no_link && f.metadata()?.file_type().is_symlink() {
+    if no_link && is_link(&f.metadata()?) {
         return Err(std::io::Error::other("a link"));
     }
     Ok(f)
+}
+
+/// Whether `m` is a link: on Windows any reparse point (a symbolic link, a junction, an app
+/// execution alias or another kind), not only those Rust names links.
+pub(crate) fn is_link(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if std::os::windows::fs::MetadataExt::file_attributes(m) & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    m.file_type().is_symlink()
 }
 
 /// Why a plugin does not run here, or none (#863 decision 16).

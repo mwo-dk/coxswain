@@ -5847,6 +5847,7 @@
  "plugins.trust": "Fidati: eseguilo senza sandbox",
  "plugins.trust_confirm": "Fidarti di {name}? Girerà con i tuoi permessi: potrà leggere e modificare i tuoi file, usare la rete e avviare altri programmi. Fidati solo se ti fidi di chi l'ha fatto.",
  "plugins.trust_go": "Fidati",
+ "plugins.stray": "{name} non viene eseguito: la sua cartella contiene {file}, che non fa parte del plugin. Rimuovilo o reinstalla il plugin.",
  "plugins.untrusted": "{name} è un programma separato: gira solo dopo che ti fidi di lui in Impostazioni → Plugin",
  "plugins.trusted_short": "fidato: gira senza sandbox",
  "plugins.untrusted_short": "non fidato: non gira",

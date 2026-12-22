@@ -5670,6 +5670,7 @@
  "plugins.trust": "信任：不用沙箱執行",
  "plugins.trust_confirm": "要信任 {name} 嗎？它會以你的權限執行：能讀取和變更你的檔案、使用網路、啟動其他程式。只有信任其作者時才信任它。",
  "plugins.trust_go": "信任",
+ "plugins.stray": "{name} 不會執行：它的資料夾中有 {file}，它不屬於這個外掛。請移除它，或重新安裝這個外掛。",
  "plugins.untrusted": "{name} 是獨立程式：要在 設定 → 外掛 中信任它才會執行",
  "plugins.trusted_short": "已信任：不用沙箱執行",
  "plugins.untrusted_short": "未信任：不會執行",

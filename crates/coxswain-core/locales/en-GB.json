@@ -5764,6 +5764,7 @@
  "plugins.trust": "Trust it: run it without a sandbox",
  "plugins.trust_confirm": "Trust {name}? It will run with your rights: it can read and change your files, use the network and start other programs. Trust it only if you trust who made it.",
  "plugins.trust_go": "Trust it",
+ "plugins.stray": "{name} does not run: its folder holds {file}, which is not part of the plugin. Remove it, or install the plugin again.",
  "plugins.untrusted": "{name} is a separate program: it runs only once you trust it in Settings → Plugins",
  "plugins.trusted_short": "trusted: runs without a sandbox",
  "plugins.untrusted_short": "not trusted: does not run",

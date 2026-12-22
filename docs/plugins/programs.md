@@ -43,7 +43,9 @@ files, use the network and start other programs.
 - **The folder holds nothing else.** A program's version folder may hold only `plugin.toml`, its
   entry and `web/`. Anything else beside them (a library the program would load, another
   program) is not hashed, so Coxswain refuses to trust the program, or to start it, while it is
-  there. The entry must be a plain file, not a link; on Windows it must end in `.exe`.
+  there; the preview names the file it found, so a stray `.DS_Store` or `Thumbs.db` can be
+  removed. The entry must be a plain file, not a link (on Windows no reparse point of any kind);
+  on Windows it must end in `.exe`.
 - **What the program itself loads from elsewhere is not pinned.** Libraries of the system, or
   files the program reads outside its folder, are not hashed. The sandboxes of
   [#1204](https://github.com/mwo-dk/coxswain/issues/1204) are for that.
@@ -74,7 +76,9 @@ files, use the network and start other programs.
   DLLs need to load.
 - **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
 - **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
-  other handle closes when the program starts. On Windows it may also get a handle Coxswain
+  other handle closes when the program starts, but for one on FreeBSD, illumos, Linux and
+  Android: its own entry file, open for reading only, as the program is started from it
+  (`fexecve`) and a `#!` script's interpreter reads it. On Windows it may also get a handle Coxswain
   marked to be inherited by another program it starts at that moment; the sandbox
   ([#1204](https://github.com/mwo-dk/coxswain/issues/1204)) passes the three pipes alone.
 - **One process is one session:** one open preview, or one file read for Find and Ask. The

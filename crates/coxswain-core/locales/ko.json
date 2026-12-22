@@ -5659,6 +5659,7 @@
  "plugins.trust": "신뢰: 샌드박스 없이 실행",
  "plugins.trust_confirm": "{name}을(를) 신뢰할까요? 사용자 권한으로 실행됩니다: 파일을 읽고 바꾸고, 네트워크를 쓰고, 다른 프로그램을 시작할 수 있습니다. 만든 사람을 신뢰할 때만 신뢰하세요.",
  "plugins.trust_go": "신뢰",
+ "plugins.stray": "{name}이(가) 실행되지 않습니다: 폴더에 플러그인에 속하지 않는 {file}이(가) 있습니다. 그것을 제거하거나 플러그인을 다시 설치하세요.",
  "plugins.untrusted": "{name}은(는) 별도 프로그램입니다: 설정 → 플러그인에서 신뢰해야 실행됩니다",
  "plugins.trusted_short": "신뢰함: 샌드박스 없이 실행",
  "plugins.untrusted_short": "신뢰 안 함: 실행되지 않음",

@@ -5847,6 +5847,7 @@
  "plugins.trust": "Uzticēties: palaist bez smilškastes",
  "plugins.trust_confirm": "Uzticēties {name}? Tā darbosies ar jūsu tiesībām: tā var lasīt un mainīt jūsu failus, lietot tīklu un palaist citas programmas. Uzticieties tai tikai tad, ja uzticaties tās veidotājam.",
  "plugins.trust_go": "Uzticēties",
+ "plugins.stray": "{name} netiek palaists: tā mapē ir {file}, kas nav spraudņa daļa. Noņemiet to vai instalējiet spraudni no jauna.",
  "plugins.untrusted": "{name} ir atsevišķa programma: tā darbojas tikai pēc tam, kad tai uzticaties sadaļā Iestatījumi → Spraudņi",
  "plugins.trusted_short": "uzticama: darbojas bez smilškastes",
  "plugins.untrusted_short": "neuzticama: nedarbojas",

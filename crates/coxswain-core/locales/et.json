@@ -5753,6 +5753,7 @@
  "plugins.trust": "Usalda: käivita ilma liivakastita",
  "plugins.trust_confirm": "Kas usaldad programmi {name}? See töötab sinu õigustega: see saab lugeda ja muuta sinu faile, kasutada võrku ja käivitada teisi programme. Usalda seda ainult siis, kui usaldad selle tegijat.",
  "plugins.trust_go": "Usalda",
+ "plugins.stray": "{name} ei käivitu: selle kaustas on {file}, mis ei kuulu pistikprogrammi juurde. Eemalda see või paigalda pistikprogramm uuesti.",
  "plugins.untrusted": "{name} on eraldi programm: see töötab alles siis, kui usaldad seda menüüs Seaded → Pistikprogrammid",
  "plugins.trusted_short": "usaldatud: töötab ilma liivakastita",
  "plugins.untrusted_short": "usaldamata: ei tööta",

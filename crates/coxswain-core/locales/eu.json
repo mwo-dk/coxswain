@@ -5753,6 +5753,7 @@
  "plugins.trust": "Fidatu: isolamendurik gabe exekutatu",
  "plugins.trust_confirm": "{name}(e)z fidatu? Zure baimenekin exekutatuko da: zure fitxategiak irakurri eta aldatu, sarea erabili eta beste programa batzuk abiarazi ditzake. Fidatu soilik egileaz fidatzen bazara.",
  "plugins.trust_go": "Fidatu",
+ "plugins.stray": "{name} ez da exekutatzen: bere karpetak {file} dauka, eta hori ez da pluginaren parte. Kendu, edo instalatu berriro plugina.",
  "plugins.untrusted": "{name} programa bereizia da: Ezarpenak → Pluginak atalean fidatzen zarenean bakarrik exekutatzen da",
  "plugins.trusted_short": "fidagarria: isolamendurik gabe exekutatzen da",
  "plugins.untrusted_short": "ez fidagarria: ez da exekutatzen",
