@@ -6,8 +6,9 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-/// `path` as the bin is given it: absolute, its folder resolved, its own name kept (a link goes
-/// in as a link). Empty, a root, or ending in `..` is refused: it would name another item.
+/// `path` with its folder resolved (subst and mapped drives, links), absolute, its own name
+/// kept: the place the Recycle Bin is asked about. An error for an empty path, a root, one
+/// ending in `..`, or a folder that cannot be resolved; `has_bin` then asks about `path` as given.
 pub(crate) fn place(path: &Path) -> io::Result<PathBuf> {
     let bad = || io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash")));
     if matches!(path.components().next_back(), None | Some(Component::ParentDir)) {
@@ -85,7 +86,8 @@ pub(crate) fn has_bin(path: &Path) -> Result<(), i32> {
     let folder: Vec<u16> = full.parent().unwrap_or(&full).as_os_str().encode_wide().collect();
     let folder = plain(&folder);
     let ask = || {
-        let mut last = 0;
+        // E_FAIL when there is nothing to ask about.
+        let mut last = 0x8000_4005_u32 as i32;
         for p in probes(&folder) {
             let wide: Vec<u16> = p.into_iter().chain(Some(0)).collect();
             let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
