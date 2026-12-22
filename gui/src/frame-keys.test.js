@@ -1,7 +1,28 @@
-// node --test (npm test): which keys the documents' viewer hands to the app (#1570).
+// node --test (npm test): which keys a sealed view's page hands to the app (#1570, #1511).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appKey, fromFrame } from "./frame-keys.js";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { fromFrame } from "./frame-keys.js";
+
+/** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
+function frame() {
+  const sent = [];
+  let listener = null;
+  const win = { parent: { postMessage: (m, to) => sent.push([m, to]) }, addEventListener: (type, f, capture) => type === "keydown" && capture === true && (listener = f) };
+  vm.runInNewContext(readFileSync(new URL("../sealed/keys.js", import.meta.url), "utf8"), win);
+  return { sent, listener };
+}
+const { sent, listener } = frame();
+/** What keys.js posts for `e`, and whether it kept the key from the page. */
+function appKey(e) {
+  sent.length = 0;
+  let stopped = false;
+  listener({ ...e, preventDefault() {}, stopImmediatePropagation: () => (stopped = true) });
+  assert.equal(stopped, sent.length === 1, "a key sent is kept from the page");
+  // As a message carries it: a copy, in this realm.
+  return sent.length ? (assert.equal(sent[0][1], "*"), JSON.parse(JSON.stringify(sent[0][0])).sealedKey) : null;
+}
 
 const press = (key, more = {}) => ({ key, code: key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false, isTrusted: true, repeat: false, ...more });
 

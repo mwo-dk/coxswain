@@ -345,6 +345,9 @@ actions! {
     // The built-in editor (`edit`), whatever F4 starts: mc's Shift+F4, free here.
     EditHere = "edit_here", "Edit here", Viewing, ["Shift+F4"];
     TogglePreview = "toggle_preview", "Preview", Viewing, ["Space"];
+    // The keys into the preview pane and back (#1511): a web page in it takes every key once
+    // clicked. Beside F3 (View), and free.
+    FocusPreview = "focus_preview", "Keys to the preview", Viewing, ["Shift+F3"];
     // Which program shows this kind of file (`preview_tools`): from the action menu, F9 and F1;
     // no key of its own.
     PreviewWith = "preview_with", "Preview with…", Viewing, [];
@@ -412,7 +415,7 @@ impl Action {
         use Action::*;
         matches!(
             self,
-            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
+            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | FocusPreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
                 | ClipCopy | ClipCut | Paste | Columns | Duplicates
         )
     }

@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Κρυφά αρχεία",
  "action.toggle_panels": "Πάνελ ναι/όχι",
  "action.toggle_preview": "Προεπισκόπηση",
+ "action.focus_preview": "Πλήκτρα στην προεπισκόπηση",
+ "preview.web_keys": "{key}: τα πλήκτρα σε αυτή τη σελίδα και πίσω · Esc: πίσω στα πάνελ",
  "action.toggle_sidebar": "Πλαϊνή στήλη",
  "action.toggle_view": "Λεπτομέρειες/στήλες/μικρογραφίες",
  "action.transcribe": "Απομαγνητοφώνηση ομιλίας",

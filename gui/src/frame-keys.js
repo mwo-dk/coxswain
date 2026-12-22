@@ -1,24 +1,13 @@
-// The app's keys pressed in the documents' viewer (#1570). The viewer (gui/sealed/docs) runs in a
-// sealed frame, which takes every key while it has the focus. It hands the app's own keys to the
-// page by message (`appKey`); the page takes only those (`fromFrame`) and presses them where the
-// frame sits, so they reach the preview and the app as from any other part of it. Scrolling keys
-// (the arrows, Space, PgUp, PgDn, Home, End) and Tab, from link to link and then out of the
-// frame, stay in the frame.
+// The app's keys pressed in a sealed view (#1570, #1511). The frame takes every key while it has
+// the focus; the script the protocol puts first in each of its pages (gui/sealed/keys.js) hands
+// the app's own keys to this page by message (`{ sealedKey }`), and this page takes only those
+// (`fromFrame`): Esc, the function keys and the menu key with any modifier, and Ctrl+Tab.
 
 const KEYS = /^(Escape|ContextMenu|F([1-9]|1[0-2]))$/;
 const FLAGS = ["ctrlKey", "shiftKey", "altKey", "metaKey"];
 
-/** In the frame: the key the user pressed, as a message to the page, when it is the app's: Esc
- *  (gives the keys back), the function keys and the menu key with any modifier, and Ctrl+Tab;
- *  else null. Whether it is held down (`repeat`) goes with it. */
-export function appKey(e) {
-  // Only a key the user pressed: nothing the page itself could make up.
-  if (!e.isTrusted || e.isComposing || !(KEYS.test(e.key) || (e.key === "Tab" && e.ctrlKey))) return null;
-  return { key: e.key, code: e.code, repeat: !!e.repeat, ...Object.fromEntries(FLAGS.map((f) => [f, !!e[f]])) };
-}
-
-/** In the page: a key the frame sent, as a `KeyboardEvent`'s init, when it is one `appKey` sends;
- *  anything else the frame says is no key (null). */
+/** A key the frame sent, as a `KeyboardEvent`'s init, when it is one keys.js sends; anything
+ *  else the frame says is no key (null). */
 export function fromFrame(k) {
   if (!k || typeof k !== "object" || typeof k.key !== "string") return null;
   const flags = Object.fromEntries(FLAGS.map((f) => [f, k[f] === true]));

@@ -160,10 +160,17 @@ texts and F1's entry are the same.
 
 In the desktop app the preview stays in the preview pane:
 
-- **Click** into the preview to give it the keys; the part with the focus has a thin outline in
-  the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
-  leaves the pane open, or first goes back where a button has **Esc** (a game to its table);
-  the function keys work as everywhere.
+- **Click** into the preview, or press **Shift+F3** (*Keys to the preview*, in **F9** too), to
+  give it the keys; the part with the focus has a thin outline in the accent colour. **Esc**
+  (when no question is open) gives the keys back to the panels and leaves the pane open, or first
+  goes back where a button has **Esc** (a game to its table); **Shift+F3** gives them back too.
+  The function keys work as everywhere.
+- A web page in the preview (a plugin's own page, Netron, draw.io, a rendered document) takes
+  every key once it has them. The line under it says so: *Shift+F3: the keys to this page and
+  back · Esc: back to the panels*. **Esc** always gives them back: on FreeBSD, the other BSDs and
+  Linux the app takes it before a plugin's page sees it, so no page can keep it. In a plugin's
+  page only **Esc** and **Shift+F3** are the app's; in Netron, draw.io and a document the other
+  function keys, the menu key and **Ctrl+Tab** are too.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
@@ -197,6 +204,13 @@ In the desktop app the preview stays in the preview pane:
 **Tab** goes to the next part and **Shift+Tab** to the one before; the part with the focus is
 marked (its frame in the accent colour, or the item under its cursor). The arrows, **PgUp**,
 **PgDn**, **Home** and **End** move inside it, and **Enter** picks a row, a square or a step.
+
+#### How do I get the keys into a web page in the preview, and out again?
+
+Press **Shift+F3** (*Keys to the preview*), or click in the page: from then on it has every key.
+**Esc** gives them back to the panels, and so does **Shift+F3** again; the line under the page
+says both. Rebind it as `focus_preview` in `[keys]`. The terminal app has no preview pane: its
+previews take the keys when they open.
 
 #### Where are a preview's buttons?
 

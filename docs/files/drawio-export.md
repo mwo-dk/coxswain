@@ -45,6 +45,7 @@ image is large; the preview needs none of it. Both apps.
 | **Shift+F10**, **F9** | *Export draw.io diagram* in the action menu (on a diagram, or with one marked) and in the command list | The same |
 | **1**, **2**, **3** | PNG, SVG or PDF, in the menu of formats | The same |
 | **Space** / **F3** | The preview: the diagram's pages as tabs, and the **PNG**, **SVG**, **PDF** buttons | **F3** shows the diagram's XML |
+| **Shift+F3**, **Esc** | **Shift+F3** gives the diagram the keys (as a click in it does); **Esc** or **Shift+F3** gives them back to the panels | – |
 
 Nothing is ever written over: when `flow.png` is there already, the next is `flow 2.png`. A
 page's name goes into its file's name with `/`, `\`, `:` and the other characters a file name

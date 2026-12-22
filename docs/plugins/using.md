@@ -38,12 +38,12 @@ takes the keys; the plugin answers each thing you do (a pick, a step, a button, 
 next view. Of a large table, text or tree only what is on screen is asked for.
 
 - **Desktop app:** when the cursor stops on the file, the preview pane says *Reading it with its
-  plugin…*, then shows the view. Click into the preview to give it the keys; the keys, the clicks,
+  plugin…*, then shows the view. Click into the preview, or press **Shift+F3**, to give it the keys; the keys, the clicks,
   the questions and F1's *This preview* are those of
   [Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app). A plugin that gives a
   web view (`kinds` with `web` in its manifest) shows its own page there instead: from its
   package's `web/` folder, in a sealed frame that reaches no network, no file but the ranges of the
-  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)).
+  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)). **Esc** always gives the keys back from it, and the app keeps every other key from it but **Shift+F3**.
 - **Terminal app:** **F3** on the file opens the plugin's session (the status line says *Reading
   with …* meanwhile) and shows its view full screen, with the keys of
   [Previews in blocks](../previews/blocks.md#keys); **Esc** goes back to the panels. While a

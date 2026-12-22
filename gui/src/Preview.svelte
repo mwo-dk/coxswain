@@ -792,7 +792,7 @@
         {/if}
         {#if drawioError}<p class="more">{drawioError}</p>{/if}
         <div class="drawio" data-shown={drawioShown || undefined}>
-          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
+          {#key rich.drawio}<SealedFrame trusted viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
         </div>
     {/if}
   {:else}

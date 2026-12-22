@@ -753,6 +753,17 @@
       output = null;
       ui.showPreview = !ui.showPreview;
     },
+    // The keys to the preview pane (its first part, or the web page in it), and back (#1511).
+    focus_preview: async () => {
+      const here = () => document.querySelector("aside.preview");
+      if (here()?.contains(document.activeElement)) return document.activeElement.blur();
+      if (!ui.showPreview) {
+        output = null;
+        ui.showPreview = true;
+        await tick();
+      }
+      here()?.querySelector("[data-index][tabindex='0'], iframe, [tabindex='0'], button, textarea")?.focus();
+    },
     toggle_view: () => (tab().view = nextView(tab().view)),
     toggle_sidebar: () => (ui.showSidebar = !ui.showSidebar),
     edit_path: () => panes[ui.dual ? ui.activePane : 0]?.editPath(),

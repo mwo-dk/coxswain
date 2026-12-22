@@ -32,6 +32,7 @@ one without starting the program it belongs to.
 | **Space** / **F3** | Shows or hides the pane | **F3** opens the document's preview full screen, in [blocks](blocks.md); a PDF its pages ([PDFs in the terminal app](#pdfs-in-the-terminal-app)) |
 | **Tab** | Moves through the preview's parts | The same; to the *Source* (or *Bytes*) tab too |
 | **↑** **↓** **PgUp** **PgDn** **Home** **End** **Space** | After a click in the document: scroll it; **←** **→** scroll a wide one (a wide table) sideways | Move through the text |
+| **Shift+F3** | Gives the document the keys (as a click in it does), and gives them back | – |
 | **Esc** | After a click in the document: gives the keys back to the panels (from a web page's own search field too); a second **Esc** hides the pane | Closes the preview |
 | **F1** … **F12**, **Menu**, **Ctrl+Tab** | The app's, after a click in the document too: **F5** copies and **F8** deletes the file under the cursor, as from the list | The same |
 | **Enter** | Opens the file in its program | The same |

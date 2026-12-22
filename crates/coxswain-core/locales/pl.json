@@ -276,6 +276,8 @@
  "action.toggle_hidden": "Pliki ukryte",
  "action.toggle_panels": "Panele wł./wył.",
  "action.toggle_preview": "Podgląd",
+ "action.focus_preview": "Klawisze do podglądu",
+ "preview.web_keys": "{key}: klawisze do tej strony i z powrotem · Esc: z powrotem do paneli",
  "action.toggle_sidebar": "Pasek boczny",
  "action.toggle_view": "Szczegóły/kolumny/miniatury",
  "action.transcribe": "Transkrybuj mowę",

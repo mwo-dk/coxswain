@@ -6,17 +6,24 @@
   // policy lets it load and fetch from its session alone, so nothing it reads leaves the machine.
   // Its one other way out is a message, which reaches `onmessage` here, with `reply` to answer it.
   import { onMount } from "svelte";
-  import { invoke } from "./lib.js";
+  import { listen } from "@tauri-apps/api/event";
+  import { invoke, keyString } from "./lib.js";
+  import { fromFrame } from "./frame-keys.js";
+  import { ui, keyOf } from "./app.svelte.js";
+  import { t } from "./i18n.svelte.js";
 
   /** `viewer`: a built-in viewer opened here by name ("drawio", `sealed_open`); `open`: instead,
    *  how a preview session's `web` block opens it (the documents' viewer, `preview_web`); or
    *  `opened`, the `{ token, url }` of a session's `web` view opened with it (Netron), which closes
    *  with its session. `onmessage(data, reply)`: a message from the frame. `failed(error)`: the view
    *  did not open. `light`: the frame draws in a light colour scheme whatever the theme (a web
-   *  page, which expects a white page under it). */
-  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, token = $bindable(null) } = $props();
+   *  page, which expects a white page under it). `trusted`: a built-in viewer's page, whose
+   *  app keys (keys.js) are pressed here; a plugin's page has only those that give the keys
+   *  back. */
+  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, trusted = false, token = $bindable(null) } = $props();
 
   let frame = $state();
+  let box = $state();
   let url = $state("");
   /** The frame draws light or dark as its colour scheme says: the theme's. */
   const theme = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "dark" : "light";
@@ -46,23 +53,72 @@
 
   const reply = (message, transfer) => frame?.contentWindow?.postMessage(message, "*", transfer);
 
+  /** The keys back to the panels. Blurring the frame itself leaves it the keys in WebKit: the
+   *  focus comes out to the box first, then goes. */
+  function leave() {
+    box?.focus();
+    box?.blur();
+  }
+
+  /** One of the app's keys, pressed in the frame (keys.js): Esc and the key that gives the
+   *  preview the keys (`focus_preview`) give them back; a built-in viewer's others are pressed
+   *  here, where the frame sits, so the preview and the app have them as from any other part.
+   *  A plugin's page could send any key it likes by message, so it gets none of those. */
+  function pressed(init) {
+    if (!init) return;
+    if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") leave();
+    else if (trusted) box?.dispatchEvent(new KeyboardEvent("keydown", init));
+  }
+
   function onwindowmessage(e) {
     if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
+    if (e.data.sealedKey) return pressed(fromFrame(e.data.sealedKey));
     onmessage?.(e.data, reply);
   }
+
+  // A plugin's page with the keys: Esc is taken before it reaches the page (`sealed::esc_leaves`).
+  const held = () => !trusted && !!frame && document.activeElement === frame;
+  const tell = () => invoke("sealed_held", { held: held() }).catch(() => {});
+  onMount(() => {
+    if (trusted) return;
+    const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
+    return () => {
+      left.then((f) => f());
+      invoke("sealed_held", { held: false }).catch(() => {});
+    };
+  });
 </script>
 
-<svelte:window onmessage={onwindowmessage} />
+<svelte:window onmessage={onwindowmessage} onblur={() => !trusted && tell()} onfocus={() => !trusted && tell()} />
 
-{#if url}
-  <iframe bind:this={frame} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
-{/if}
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="box" bind:this={box} tabindex="-1">
+  {#if url}
+    <iframe bind:this={frame} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
+    <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
+    <p class="keys">{t("preview.web_keys", { key: keyOf("focus_preview") || "–" })}</p>
+  {/if}
+</div>
 
 <style>
-  iframe {
+  .box {
     width: 100%;
     height: 100%;
+    display: flex;
+    flex-direction: column;
+    outline: none;
+  }
+  iframe {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
     border: 0;
     display: block;
+  }
+  .keys {
+    margin: 0;
+    padding: 2px 4px;
+    font-size: 0.85em;
+    color: var(--hidden-fg);
   }
 </style>
