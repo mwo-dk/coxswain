@@ -2166,6 +2166,9 @@ impl Viewer {
             }
             B::Choice { .. } => 1,
             B::Fields { pairs, .. } => part(&view.pairs, pairs).len(),
+            // A wide chart (a graph over a game) gets rows enough to read, not a share's sliver:
+            // six of half blocks, its tip and its frame (#1615).
+            B::Picture { width, height, regions, .. } if width > height && is_chart((*width, *height), part(&view.regions, regions)) => 9,
             _ => return None,
         };
         Some(n.min(usize::from(u16::MAX)) as u16)
@@ -2611,7 +2614,7 @@ impl Viewer {
         };
         let (w, h) = (pic_area.width, pic_area.height);
         if pic.drawn.as_ref().is_none_or(|(at, _)| *at != (w, h)) {
-            pic.drawn = Some(((w, h), fit_pixels(img, u32::from(w), u32::from(h) * 2)));
+            pic.drawn = Some(((w, h), fit_pixels(img, u32::from(w), u32::from(h) * 2, is_chart(size, regions))));
         }
         let Some((_, small)) = &pic.drawn else { return };
         let (pw, ph) = small.dimensions();
@@ -2736,11 +2739,23 @@ fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     (img.width() <= side && img.height() <= side && u64::from(img.width()) * u64::from(img.height()) <= PICTURE_PIXELS).then(|| img.to_rgba8())
 }
 
-/// The picture scaled to fit `w` × `h` pixels, its sides in proportion.
-fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+/// Whether a picture is a chart drawn to fill its area: every part to pick spans its whole height,
+/// as an evaluation bar or the columns of a graph over a game do (#1615). A photo has no parts,
+/// and a map's parts are not all columns, so they keep their proportions.
+fn is_chart(size: (u32, u32), regions: &[Region]) -> bool {
+    !regions.is_empty() && regions.iter().all(|r| r.rect.1 == 0 && r.rect.3 >= size.1)
+}
+
+/// The picture scaled to fit `w` × `h` pixels, its sides in proportion, or to fill them for a
+/// chart: a bar one column wide beside a board, or a graph a few rows high, is unreadable in
+/// proportion.
+fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32, chart: bool) -> image::RgbaImage {
     let (iw, ih) = img.dimensions();
     if iw == 0 || ih == 0 || w == 0 || h == 0 {
         return image::RgbaImage::new(0, 0);
+    }
+    if chart {
+        return image::imageops::resize(img, w, h, image::imageops::FilterType::Triangle);
     }
     let scale = (w as f64 / iw as f64).min(h as f64 / ih as f64);
     let (nw, nh) = (((iw as f64 * scale) as u32).clamp(1, w), ((ih as f64 * scale) as u32).clamp(1, h));

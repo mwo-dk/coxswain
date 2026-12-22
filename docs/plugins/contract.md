@@ -117,7 +117,7 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `bytes` | Read by Coxswain | A range of a file handed in, drawn as hex and characters |
 | `table` | By range of rows | Columns, a row count, the column sorted by, whether a query may filter it |
 | `tree` | By parent and range | At most 16 columns after the label, a count of roots, the column sorted by |
-| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips |
+| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips. The terminal app keeps a picture's proportions, but stretches a chart to fill its area: a picture whose every region spans its whole height (a bar, the columns of a graph) |
 | `pager` | By page | A page count and the page shown; each page is a view of its own |
 | `timeline` | By range of step labels | A step count and the current step |
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |

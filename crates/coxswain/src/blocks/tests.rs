@@ -2135,3 +2135,18 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
     assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
 }
+
+#[test]
+fn a_chart_fills_its_area_and_a_photo_keeps_its_proportions() {
+    let bar = image::RgbaImage::new(16, 400);
+    let whole = Region { rect: (0, 0, 16, 400), tip: String::new() };
+    assert!(is_chart((16, 400), std::slice::from_ref(&whole)));
+    assert_eq!(fit_pixels(&bar, 1, 64, true).dimensions(), (1, 64));
+    assert_eq!(fit_pixels(&bar, 1, 64, false).dimensions(), (1, 25));
+    let columns: Vec<Region> = (0..31).map(|i| Region { rect: (i * 6, 0, 6, 100), tip: String::new() }).collect();
+    assert!(is_chart((186, 100), &columns));
+    assert_eq!(fit_pixels(&image::RgbaImage::new(186, 100), 60, 20, true).dimensions(), (60, 20));
+    // A photo, and a map whose parts are not columns.
+    assert!(!is_chart((400, 300), &[]));
+    assert!(!is_chart((400, 300), &[Region { rect: (10, 10, 50, 50), tip: String::new() }]));
+}
