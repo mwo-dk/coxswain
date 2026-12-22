@@ -158,9 +158,18 @@ pub trait Plugin: Sized + 'static {
         Kind::Blocks
     }
 
-    /// The view now. Called after `open` and after each event answered with [`Reply::View`] or
-    /// [`Reply::Switch`].
+    /// The view now. Called after `open` and after each event answered with [`Reply::View`], as
+    /// the new kind's view after a [`Plugin::switch`].
     fn view(&self) -> View;
+
+    /// A kind of view to change to, asked after each answer of [`Reply::View`]: the other one the
+    /// app offered (`web` to blocks, or back). Coxswain is then sent [`Plugin::view`] as the new
+    /// kind's view. Refused, the view kept, for the kind shown or one not in `offer.kinds` or the
+    /// manifest's `kinds`: change the plugin's own kind only to one `offer.kinds` holds, or its
+    /// next view is of the wrong kind. By default none: the kind stays.
+    fn switch(&mut self) -> Option<Kind> {
+        None
+    }
 
     /// A user event: by default nothing changes.
     fn event(&mut self, _event: Event) -> Result<Reply, String> {
@@ -209,11 +218,6 @@ pub enum Reply {
     PickFile(String),
     /// A message to the sealed web view.
     Message(String),
-    /// The view is now of this kind, the other one the app offered (`web` to blocks, or back):
-    /// Coxswain is sent [`Plugin::view`] as the new kind's view. Refused, the view kept, for the
-    /// kind shown or one not in `offer.kinds` or the manifest's `kinds`: change the plugin's own
-    /// kind only to one `offer.kinds` holds, or its next view is of the wrong kind.
-    Switch(Kind),
 }
 
 #[doc(hidden)]
@@ -225,12 +229,18 @@ pub struct Session<T>(RefCell<T>);
 impl<T: Plugin> Session<T> {
     fn next(&self, r: Reply) -> Next {
         match r {
-            Reply::View => Next::View(self.0.borrow().view()),
+            Reply::View => {
+                // Its own statement: a `match` on it would hold the mutable borrow into `view`.
+                let switch = self.0.borrow_mut().switch();
+                match switch {
+                    Some(k) => Next::Switch(k),
+                    None => Next::View(self.0.borrow().view()),
+                }
+            }
             Reply::Same => Next::Same,
             Reply::Propose(p) => Next::Propose(p),
             Reply::PickFile(p) => Next::PickFile(clip(p, MAX_NAME)),
             Reply::Message(m) => Next::Reply(m),
-            Reply::Switch(k) => Next::Switch(k),
         }
     }
 }
@@ -267,7 +277,7 @@ impl<T: Plugin> exported::GuestSession for Session<T> {
 #[doc(hidden)]
 pub use switching::Guest as __Switching;
 
-/// `switching::switched`: the session's view after its `Reply::Switch`.
+/// `switching::switched`: the session's view after its `Plugin::switch`.
 #[doc(hidden)]
 pub fn __switched<T: Plugin>(session: exported::SessionBorrow<'_>, _kind: Kind) -> Result<View, String> {
     Ok(session.get::<Session<T>>().0.borrow().view())

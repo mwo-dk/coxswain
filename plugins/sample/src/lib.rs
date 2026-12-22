@@ -48,6 +48,8 @@ struct Sample {
     web: bool,
     /// The app offers the web view: the sample switches to it only then.
     can_web: bool,
+    /// The kind of view the last event asked for, given once to `switch`.
+    switch: Option<Kind>,
 }
 
 /// Recursion without end, each frame kept by the addition after the call.
@@ -111,7 +113,7 @@ impl Plugin for Sample {
         }
         let count = state.and_then(|s| s.first().copied()).unwrap_or(0);
         let web = what == "web" && offer.kinds.contains(&Kind::Web);
-        Ok(Sample { kind: kind.to_string(), what, rows, reversed: false, count, ticks: 0, web, can_web: offer.kinds.contains(&Kind::Web) })
+        Ok(Sample { kind: kind.to_string(), what, rows, reversed: false, count, ticks: 0, web, can_web: offer.kinds.contains(&Kind::Web), switch: None })
     }
 
     fn kind(&self, _offer: &Offer) -> Kind {
@@ -255,6 +257,10 @@ impl Plugin for Sample {
         v.finish()
     }
 
+    fn switch(&mut self) -> Option<Kind> {
+        self.switch.take()
+    }
+
     fn event(&mut self, event: Event) -> Result<Reply, String> {
         Ok(match event {
             Event::Press((id, _)) if id == "reverse" => {
@@ -290,11 +296,13 @@ impl Plugin for Sample {
             // The web view's message "blocks" switches to blocks, and a press of `to-web` back.
             Event::Message(m) if self.what == "web" && m == "blocks" => {
                 self.web = false;
-                Reply::Switch(Kind::Blocks)
+                self.switch = Some(Kind::Blocks);
+                Reply::View
             }
             Event::Press((id, _)) if self.what == "web" && id == "to-web" => {
                 self.web = self.can_web;
-                Reply::Switch(Kind::Web)
+                self.switch = Some(Kind::Web);
+                Reply::View
             }
             Event::Message(m) => Reply::Message(m.to_uppercase()),
             _ => Reply::Same,

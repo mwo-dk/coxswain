@@ -214,7 +214,8 @@ offer holds: after a refused switch it is still drawn as the old kind.
 
 `switching` is optional, so plugins built for `previewer` before it existed load as before: it was
 added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
-SDK does, and answers `switched` with `Plugin::view`; the Go, JavaScript and Python SDKs build
+SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names the new kind, and
+`switched` is answered with `Plugin::view`; the Go, JavaScript and Python SDKs build
 for `previewer` and cannot switch yet.
 
 ## Proposed changes
@@ -1104,7 +1105,7 @@ a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a 
 
 #### Can a plugin change from its web view to blocks while the preview is open?
 
-Yes, if it exports `switching` (the Rust SDK's `Reply::Switch`): it answers an event with
+Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an event with
 `switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
 the manifest names, so the terminal app never switches to a web view. A plugin without
 `switching`, such as one built with the Go, JavaScript or Python SDK, keeps the kind it opened

@@ -131,8 +131,8 @@ coxswain_plugin::export!(Csv);
   on.
 - **Events.** This preview has none. A plugin with buttons, a sort or a pager answers `event` with
   `Reply::View` (Coxswain then draws `view` again) or `Reply::Same`. A plugin that gives both
-  kinds of view can change between them with `Reply::Switch(kind)`, to a kind in `offer.kinds`:
-  Coxswain then draws `view` as the new kind ([Switching the kind of
+  kinds of view can change between them: after an answer of `Reply::View`, `switch` names the
+  new kind, one in `offer.kinds`, and Coxswain draws `view` as that kind ([Switching the kind of
   view](contract.md#switching-the-kind-of-view)).
 
 (A real CSV preview handles quotes; this one splits on commas to stay short.)
