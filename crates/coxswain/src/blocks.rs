@@ -2557,7 +2557,7 @@ impl Viewer {
             };
             let mut cells: Vec<(char, Style)> = format!("{:>5} ", step + 1).chars().map(|c| (c, if cur { st } else { pen.dim })).collect();
             cells.extend(pen.cells(&s.lines.get(step).cloned().unwrap_or_default()));
-            put(buf, area.x, area.y + i as u16, &cells, area.width as usize, st);
+            put_cell(buf, area.x, area.y + i as u16, &cells, area.width as usize, st);
         }
     }
 
@@ -3126,7 +3126,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 let chars: Vec<(char, Style)> = std::iter::repeat_n((' ', st), pad)
                     .chain(printable(line).chars().map(|ch| (ch, if matches!(ch, '♥' | '♦') { st.fg(Color::Rgb(190, 20, 30)) } else { st })))
                     .collect();
-                put(buf, x, y + k, &chars, cw as usize, st);
+                put_cell(buf, x, y + k, &chars, cw as usize, st);
             }
             #[cfg(feature = "games")]
             if marks.contains(Marks::PICKABLE) {
@@ -3322,6 +3322,8 @@ fn put_cell(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize,
         n += 1;
     }
     let n = cells[..n].iter().rposition(|&(c, _)| c == ' ').filter(|&i| cols(&cells[..i]) * 2 >= w).unwrap_or(n);
+    // No space left before the `…`: "a  b" cut after its spaces is "a…".
+    let n = cells[..n].iter().rposition(|&(c, _)| c != ' ').map_or(0, |i| i + 1);
     let mut cut = cells[..n].to_vec();
     cut.push(('…', cells.get(n).map_or(fill, |&(_, st)| st)));
     put(buf, x, y, &cut, w, fill);
