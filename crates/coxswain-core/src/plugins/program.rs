@@ -1014,13 +1014,20 @@ mod tests {
             want.extend(["xattr", "getxattr", "listxattr", "inotify", "setown", "fiosetown"]);
         }
         if cfg!(unix) {
-            want.push("dgram");
+            want.extend(["dgram", "execsh"]);
+        }
+        if cfg!(target_os = "linux") {
+            want.push("execat");
+        }
+        if cfg!(target_os = "freebsd") {
+            want.push("fdwrite");
         }
         assert_eq!(free.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), want, "{free:?}");
         // Each is done unsandboxed, or (an extended attribute on a disk without them) fails for
         // a reason of the disk's own, never as refused.
         for (k, v) in &free {
-            assert!(v == "yes" || (k.ends_with("xattr") && v.starts_with("error")), "unsandboxed, {k}: {v}");
+            // What it can do through its handles counts only in the sandbox, which gives it some.
+            assert!(v == "yes" || k == "fdwrite" || (k.ends_with("xattr") && v.starts_with("error")), "unsandboxed, {k}: {v}");
         }
         if !super::super::sandbox::HAS {
             return;
@@ -1225,31 +1232,33 @@ mod tests {
     fn a_program_with_an_unhashed_file_beside_it_or_a_changed_web_folder_is_not_trusted() {
         let (_root, c, config) = copy("beside");
         let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
+        // Trusted: it runs, unsandboxed. Not trusted: in the sandbox, where there is one.
+        let unsandboxed = || Program::of_in(&c, Some(&config)).is_ok_and(|p| !p.sandboxed());
         let lib = c.dir.join("libhelper.so");
         std::fs::write(&lib, b"not hashed").unwrap();
         let f = registry::open_entry(&c.dir.join(&c.manifest.entry)).unwrap();
         assert!(registry::fingerprint(&c.manifest, &c.dir, &f).is_err(), "not trusted with it there");
         std::fs::remove_file(&lib).unwrap();
         trust(&c, &config, "");
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(unsandboxed());
         std::fs::write(&lib, b"dropped in after").unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(Program::of_in(&c, Some(&config)).is_err(), "not started at all, in the sandbox neither");
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
         std::fs::remove_file(&lib).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(unsandboxed());
         // A web/ folder that was not there, then one changed after it was trusted.
         let web = c.dir.join("web");
         std::fs::create_dir_all(web.join("js")).unwrap();
         std::fs::write(web.join("js/app.js"), b"one").unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err(), "web/ added");
+        assert!(!unsandboxed(), "web/ added");
         trust(&c, &config, "");
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(unsandboxed());
         std::fs::write(web.join("js/app.js"), b"two").unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err(), "web/ changed");
+        assert!(!unsandboxed(), "web/ changed");
         std::fs::write(web.join("js/app.js"), b"one").unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(unsandboxed());
         std::fs::rename(web.join("js/app.js"), web.join("js/other.js")).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err(), "a file renamed in web/");
+        assert!(!unsandboxed(), "a file renamed in web/");
     }
 
     /// The entry is a plain file, never a link or a folder; on Windows an `.exe`, as anything

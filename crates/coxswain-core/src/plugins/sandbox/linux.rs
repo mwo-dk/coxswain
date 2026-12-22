@@ -6,6 +6,7 @@
 
 use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 
 // Landlock's rights on files (`linux/landlock.h`).
@@ -92,8 +93,18 @@ impl Prepared {
         }
         // SAFETY: the kernel just made this handle (with O_CLOEXEC), and it is ours alone.
         let ruleset = unsafe { OwnedFd::from_raw_fd(fd_rules as RawFd) };
-        let read = EXECUTE | READ_FILE | READ_DIR;
+        // Run, nothing but the program itself and what the kernel starts for it: its loader
+        // (`PT_INTERP`), or a script's interpreter and that one's loader. Any other exec is
+        // refused here, whichever the filter lets by (`execveat` of an absolute path, say).
+        let read = READ_FILE | READ_DIR;
         allow(&ruleset, dir, read)?;
+        allow_fd(&ruleset, fd, EXECUTE | READ_FILE)?;
+        for p in runs_with(fd) {
+            match allow(&ruleset, &p, EXECUTE | READ_FILE) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                other => other?,
+            }
+        }
         for p in SYSTEM {
             let p = Path::new(p);
             let rights = if p.starts_with("/dev") { READ_FILE | WRITE_FILE } else { read };
@@ -135,7 +146,12 @@ impl Prepared {
 fn allow(ruleset: &OwnedFd, path: &Path, rights: u64) -> io::Result<()> {
     let f = std::fs::File::options().read(true).custom_flags(libc::O_PATH | libc::O_CLOEXEC).open(path)?;
     let rights = if f.metadata()?.is_dir() { rights } else { rights & !READ_DIR };
-    let rule = PathBeneath { allowed: rights, parent_fd: f.as_raw_fd() };
+    allow_fd(ruleset, f.as_raw_fd(), rights)
+}
+
+/// `rights` on the file or folder open as `fd`.
+fn allow_fd(ruleset: &OwnedFd, fd: RawFd, rights: u64) -> io::Result<()> {
+    let rule = PathBeneath { allowed: rights, parent_fd: fd };
     // SAFETY: our ruleset, and a rule that names our own open handle.
     if unsafe { libc::syscall(libc::SYS_landlock_add_rule, ruleset.as_raw_fd(), RULE_PATH_BENEATH, &raw const rule, 0u32) } != 0 {
         return Err(io::Error::last_os_error());
@@ -144,6 +160,62 @@ fn allow(ruleset: &OwnedFd, path: &Path, rights: u64) -> io::Result<()> {
 }
 
 use std::os::unix::fs::OpenOptionsExt as _;
+
+/// What the kernel opens to run the program open as `fd`: an ELF program's loader, or a `#!`
+/// script's interpreter and its loader. Read with `pread`, so the handle's offset stays put.
+fn runs_with(fd: RawFd) -> Vec<std::path::PathBuf> {
+    use std::os::unix::fs::FileExt as _;
+    // SAFETY: borrowed only for these reads, never closed here.
+    let file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
+    let mut out = Vec::new();
+    let mut head = [0u8; 256];
+    let n = file.read_at(&mut head, 0).unwrap_or(0);
+    if let Some(script) = head[..n].strip_prefix(b"#!") {
+        let line = script.split(|&b| b == b'\n').next().unwrap_or_default();
+        let path = line.split(|b| b.is_ascii_whitespace()).find(|w| !w.is_empty()).unwrap_or_default();
+        if path.starts_with(b"/") {
+            let path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path));
+            if let Ok(f) = std::fs::File::open(&path) {
+                out.extend(loader(&f));
+            }
+            out.push(path);
+        }
+    } else {
+        out.extend(loader(&file));
+    }
+    out
+}
+
+/// An ELF 64 file's `PT_INTERP`, little-endian as both processors here are.
+fn loader(f: &std::fs::File) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::FileExt as _;
+    let mut h = [0u8; 64];
+    f.read_exact_at(&mut h, 0).ok()?;
+    if &h[..4] != b"\x7fELF" || h[4] != 2 || h[5] != 1 {
+        return None;
+    }
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as u64;
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap_or_default());
+    let (phoff, size, count) = (u64_at(&h, 0x20), u16_at(&h, 0x36), u16_at(&h, 0x38));
+    if size < 56 {
+        return None;
+    }
+    for i in 0..count.min(64) {
+        let mut ph = [0u8; 56];
+        f.read_exact_at(&mut ph, phoff.checked_add(i * size)?).ok()?;
+        if u32::from_le_bytes([ph[0], ph[1], ph[2], ph[3]]) == 3 {
+            let (at, len) = (u64_at(&ph, 8), u64_at(&ph, 0x20));
+            if len == 0 || len > 4096 {
+                return None;
+            }
+            let mut name = vec![0u8; len as usize];
+            f.read_exact_at(&mut name, at).ok()?;
+            let name = name.split(|&b| b == 0).next()?;
+            return Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(name)));
+        }
+    }
+    None
+}
 
 // The filter, as `linux/filter.h` and `linux/seccomp.h` spell it.
 const LD_W_ABS: u16 = 0x20;

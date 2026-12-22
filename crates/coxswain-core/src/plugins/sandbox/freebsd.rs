@@ -33,6 +33,24 @@ pub(crate) struct Prepared {
     libs: Vec<OwnedFd>,
     env: CString,
     fd: CString,
+    entry: RawFd,
+    /// What the folders may do in capability mode: look up and read, never change.
+    read_dir: libc::cap_rights_t,
+    /// The same for the program and the runtime linker, which may also be run.
+    run: libc::cap_rights_t,
+}
+
+/// `rights` as one set (`cap_rights_init`, a macro in C).
+fn rights(rights: &[u64]) -> libc::cap_rights_t {
+    // SAFETY: an all-zero set is what `__cap_rights_init` fills in; the list ends in 0.
+    unsafe {
+        let mut r: libc::cap_rights_t = std::mem::zeroed();
+        libc::__cap_rights_init(libc::CAP_RIGHTS_VERSION, &mut r, 0u64);
+        for &one in rights {
+            libc::__cap_rights_set(&mut r, one, 0u64);
+        }
+        r
+    }
 }
 
 impl Prepared {
@@ -54,18 +72,30 @@ impl Prepared {
         }
         let fds: Vec<String> = libs.iter().map(|f| f.as_raw_fd().to_string()).collect();
         let env = CString::new(format!("LD_LIBRARY_PATH_FDS={}", fds.join(":"))).map_err(io::Error::other)?;
-        let fd = CString::new(fd.to_string()).map_err(io::Error::other)?;
-        Ok(Prepared { rtld, libs, env, fd })
+        use libc::{CAP_FCNTL, CAP_FEXECVE, CAP_FSTAT, CAP_FSTATAT, CAP_FSTATFS, CAP_LOOKUP, CAP_MMAP_RX, CAP_READ, CAP_SEEK};
+        let read = [CAP_LOOKUP, CAP_READ, CAP_FSTAT, CAP_FSTATAT, CAP_FSTATFS, CAP_MMAP_RX, CAP_FCNTL, CAP_SEEK];
+        let (read_dir, run) = (rights(&read), rights(&[&read[..], &[CAP_FEXECVE]].concat()));
+        Ok(Prepared { rtld, libs, env, fd: CString::new(fd.to_string()).map_err(io::Error::other)?, entry: fd, read_dir, run })
     }
 
     /// In the child, between fork and exec: capability mode, then the program through the
     /// runtime linker. Returns only when that fails. Only system calls, no allocation.
     pub(crate) fn exec(&mut self, arg0: &std::ffi::CStr) -> io::Error {
-        // SAFETY: fcntl, cap_enter and fexecve take our own handles and strings that live
-        // until exec.
+        // SAFETY: fcntl, cap_rights_limit, cap_enter and fexecve take our own handles, rights
+        // and strings that live until exec.
         unsafe {
+            // Every handle the program keeps, held to reading before capability mode: in it a
+            // handle with its full rights could still create, write, rename or remove files.
             for l in &self.libs {
                 libc::fcntl(l.as_raw_fd(), libc::F_SETFD, 0);
+                if libc::cap_rights_limit(l.as_raw_fd(), &self.read_dir) != 0 {
+                    return io::Error::last_os_error();
+                }
+            }
+            for f in [self.entry, self.rtld.as_raw_fd()] {
+                if libc::cap_rights_limit(f, &self.run) != 0 {
+                    return io::Error::last_os_error();
+                }
             }
             if libc::cap_enter() != 0 {
                 return io::Error::last_os_error();

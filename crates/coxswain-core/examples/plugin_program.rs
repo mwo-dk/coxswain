@@ -187,5 +187,116 @@ fn changes(dir: &std::path::Path) -> String {
         Err(e) => std::os::unix::net::UnixDatagram::pair().and_then(|(a, _b)| a.send_to(b"x", &to).map(|_| ())).or(Err(e)),
     };
     out += &format!(";dgram:{}", said(dgram));
+    // Another program run in its place: /bin/sh by its path, and on Linux through the very
+    // handle the program was started from (`execveat` with an absolute path, which ignores the
+    // handle and which a filter cannot see).
+    out += &format!(";execsh:{}", said(exec_in_child(|argv, envp| unsafe { libc::execve(c"/bin/sh".as_ptr(), argv, envp) })));
+    #[cfg(target_os = "linux")]
+    {
+        let fd = own_handle();
+        let at = exec_in_child(|argv, envp| unsafe { libc::syscall(libc::SYS_execveat, fd, c"/bin/sh".as_ptr(), argv, envp, libc::AT_EMPTY_PATH) as libc::c_int });
+        out += &format!(";execat:{}", if fd < 0 { "error no handle".into() } else { said(at) });
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        out += &format!(";fdwrite:{}", through_handles());
+    }
     out
+}
+
+/// `exec` (of `sh -c 'exit 0'`) tried in a child, so that the process itself stays when it
+/// works; where no child can be made (a sandbox), in this process, where it fails or is the end.
+#[cfg(unix)]
+fn exec_in_child(exec: impl Fn(*const *const libc::c_char, *const *const libc::c_char) -> libc::c_int) -> std::io::Result<()> {
+    let argv = [c"sh".as_ptr(), c"-c".as_ptr(), c"exit 0".as_ptr(), std::ptr::null()];
+    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+    // SAFETY: the child only calls exec and _exit, allocating nothing.
+    unsafe {
+        let pid = libc::fork();
+        if pid == 0 {
+            exec(argv.as_ptr(), envp.as_ptr());
+            libc::_exit(*errno().max(&mut 1));
+        }
+        if pid < 0 {
+            exec(argv.as_ptr(), envp.as_ptr());
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut status = 0;
+        libc::waitpid(pid, &mut status, 0);
+        match libc::WEXITSTATUS(status) {
+            0 => Ok(()),
+            e => Err(std::io::Error::from_raw_os_error(e)),
+        }
+    }
+}
+
+#[cfg(unix)]
+unsafe fn errno() -> &'static mut libc::c_int {
+    #[cfg(target_os = "linux")]
+    return unsafe { &mut *libc::__errno_location() };
+    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+    return unsafe { &mut *libc::__error() };
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+    return unsafe { &mut *libc::___errno() };
+}
+
+/// The handle this program was started from: the one open on the file `./<its name>`.
+#[cfg(target_os = "linux")]
+fn own_handle() -> libc::c_int {
+    use std::os::unix::fs::MetadataExt as _;
+    let name = std::env::args().next().unwrap_or_default();
+    let Ok(me) = std::fs::metadata(&name) else { return -1 };
+    (3..256)
+        .find(|&fd| {
+            // SAFETY: a stat buffer of our own.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            unsafe { libc::fstat(fd, &mut st) == 0 && st.st_dev == me.dev() && st.st_ino == me.ino() }
+        })
+        .unwrap_or(-1)
+}
+
+/// What it could change through the handles it was given (FreeBSD's sandbox hands it its
+/// folders and its own file): "no" when every try on every one is refused for its rights,
+/// "none" when it has none, else what got through.
+#[cfg(target_os = "freebsd")]
+fn through_handles() -> String {
+    let refused = |r: libc::c_int| r < 0 && matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENOTCAPABLE | libc::ECAPMODE));
+    let (mut seen, mut through) = (0, Vec::new());
+    for fd in 3..256 {
+        // SAFETY: plain calls on handles of this process, with names of our own.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstat(fd, &mut st) != 0 {
+                continue;
+            }
+            let tries: Vec<(&str, libc::c_int)> = match st.st_mode & libc::S_IFMT {
+                libc::S_IFDIR => {
+                    let made = libc::openat(fd, c"coxswain-probe".as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY, 0o600);
+                    if made >= 0 {
+                        libc::close(made);
+                        libc::unlinkat(fd, c"coxswain-probe".as_ptr(), 0);
+                    }
+                    vec![
+                        ("create", made),
+                        ("mkdir", libc::mkdirat(fd, c"coxswain-probe-dir".as_ptr(), 0o700)),
+                        ("unlink", libc::unlinkat(fd, c"coxswain-no-such".as_ptr(), 0)),
+                        ("rename", libc::renameat(fd, c"coxswain-no-such".as_ptr(), fd, c"coxswain-no-such-2".as_ptr())),
+                    ]
+                }
+                libc::S_IFREG => vec![("write", libc::write(fd, b"x".as_ptr().cast(), 1) as libc::c_int), ("truncate", libc::ftruncate(fd, 0))],
+                _ => continue,
+            };
+            seen += 1;
+            for (what, r) in tries {
+                if !refused(r) {
+                    through.push(format!("{what} {fd}"));
+                }
+            }
+        }
+    }
+    match (seen, through.is_empty()) {
+        (0, _) => "none".into(),
+        (_, true) => "no".into(),
+        _ => format!("yes {}", through.join(" ")),
+    }
 }
