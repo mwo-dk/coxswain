@@ -263,6 +263,11 @@ fn a_plugin_naming_coxswain_is_said_not_to_be_it() {
     assert!(!names_coxswain("Cox files") && !names_coxswain("Swain"));
     let a = asked(&manifest("Foo", "Coxswain", "1.0.0", "\"foo\""), None, &PluginsConfig::default());
     assert_eq!((a.old, a.warnings), (None, vec![t!("plugin.not_coxswain")]));
+    // Its id too, which Settings and `--plugin list` show (#1528).
+    let mut m = manifest("Foo", "Foo", "1.0.0", "\"foo\"");
+    m.id = "c0xswain-tools".into();
+    let a = asked(&m, None, &PluginsConfig::default());
+    assert_eq!(a.warnings, vec![t!("plugin.not_coxswain")]);
 }
 
 /// #1509: the choices are dropped before the new version is in place, a part turned off stays

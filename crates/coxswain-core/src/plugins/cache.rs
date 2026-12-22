@@ -503,10 +503,23 @@ fn trim(dir: &Dir, cap: u64, keep: &str) {
 /// Deletes every compiled copy of the plugin whose `.wasm` is `wasm`, and their locks (its
 /// removal, or an install declined).
 pub fn forget(wasm: &[u8]) {
-    let Some(dir) = folder().and_then(|f| Dir::open(&f, false).ok()) else {
+    if let Some(f) = folder() {
+        forget_in(&f, wasm);
+    }
+}
+
+fn forget_in(folder: &Path, wasm: &[u8]) {
+    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
+    let Ok(dir) = Dir::open(folder, false) else {
+        // A folder that cannot be used (#1335) still loses what this plugin left there before:
+        // only plain files by its own names, never through a link (#1528).
+        for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefix) && e.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
         return;
     };
-    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
     for (name, ..) in dir.entries() {
         if name.starts_with(&prefix) {
             dir.remove(&name);
@@ -808,7 +821,8 @@ pub(super) fn run_child(
         Some(s) => {
             // The child says why it gives up. One that ended with an exit code and no word did not
             // (Task Manager ends a program with code 1, the child's own): may pass (#1338).
-            let mute = said.trim().is_empty() && s.code().is_some();
+            // Twice in a run is no passing fault: it is not tried a third time (#1528).
+            let mute = said.trim().is_empty() && s.code().is_some() && first_mute(key);
             let said = super::content::plain_error(
                 said.lines()
                     .next()
@@ -834,6 +848,19 @@ pub(super) fn run_child(
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn past(footprint: Option<u64>, cap: u64) -> bool {
     footprint.is_none_or(|r| r > cap)
+}
+
+/// Keys whose compile child ended without a word in this run.
+static MUTE: Mutex<Vec<[u8; 32]>> = Mutex::new(Vec::new());
+
+/// Whether this is the first time in this run that `key`'s compile ended without a word.
+fn first_mute(key: &Key) -> bool {
+    let mut m = MUTE.lock().unwrap_or_else(|e| e.into_inner());
+    let first = !m.contains(&key.full);
+    if first {
+        m.push(key.full);
+    }
+    first
 }
 
 /// A process's physical footprint in bytes, compressed memory included (macOS).

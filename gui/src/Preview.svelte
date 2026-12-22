@@ -7,7 +7,7 @@
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
-  import { frameFocus, usedInside, userIn } from "./blocks.js";
+  import { entered, frameFocus, usedInside, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -172,6 +172,8 @@
    *  press or the key that opened this preview included. */
   let actedAt = 0;
   let aroundAt = Date.now();
+  /** When the pointer last moved in the app: the frame is entered only on the pointer's way in (`entered`). */
+  let movedAt = -Infinity;
   /** A click or a key in the frame is seen here only as the page having been used (`usedInside`). */
   const acted = () => usedInside(!!navigator.userActivation?.isActive, Date.now() - aroundAt);
   const focusInside = () => !!frameBox?.contains(document.activeElement);
@@ -191,9 +193,11 @@
     window.addEventListener("keydown", key, true);
     const acts = ["pointerdown", "pointerup", "keyup"];
     for (const name of acts) window.addEventListener(name, around, true);
+    const moved = () => (movedAt = Date.now());
+    window.addEventListener("pointermove", moved, true);
     window.addEventListener("blur", blur);
     window.addEventListener("focus", focus);
-    return () => (acts.forEach((name) => window.removeEventListener(name, around, true)), window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
+    return () => (acts.forEach((name) => window.removeEventListener(name, around, true)), window.removeEventListener("keydown", key, true), window.removeEventListener("pointermove", moved, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
   });
   // A new session: no pointer or focus carried over from the last frame.
   $effect(() => {
@@ -878,7 +882,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => ((overFrame = true), (actedAt = Date.now()))} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => ((overFrame = true), entered(Date.now() - movedAt) && (actedAt = Date.now()))} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, entered, MOVED, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -267,6 +267,12 @@ test("a pointer resting over a plugin's page is nobody (#1510)", () => {
   assert.equal(userIn(true, true, true, IN_FRAME), false, "nothing done there for a minute");
   assert.equal(userIn(true, true, false, 0), false, "another window in front");
   assert.equal(userIn(false, false, true, 0), false, "elsewhere in the app");
+});
+
+test("a plugin's page that opens under a resting pointer is not entered (#1528)", () => {
+  assert.equal(entered(16), true, "moved onto it");
+  assert.equal(entered(MOVED), false, "the pointer rested, and the page came under it");
+  assert.equal(entered(Infinity), false, "never moved since the app started");
 });
 
 test("focus that a plugin's page takes by itself is nobody's, the pointer resting over it or not", () => {

@@ -1385,6 +1385,34 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// #1528: F2 or Ctrl+S held down comes as new presses from most terminals: one held since
+/// before a change was shown, or since the last was saved, saves nothing.
+#[test]
+fn a_held_save_key_never_saves_a_proposed_change() {
+    let d = scratch("propose-held");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let mut v = viewer("mixed", Files::path(&p));
+    v.key(key(KeyCode::F(2)), None);
+    v.send(Event::Press("edit", None));
+    assert!(v.modal());
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay, "held since before");
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Stay, "still held");
+    // Another key between: let go, so the next press is meant.
+    v.key(key(KeyCode::Down), None);
+    assert_eq!(v.key(key(KeyCode::F(2)), None), Outcome::Save);
+    wait_saved(&mut v).unwrap();
+    // Held on after that save: the next change is not saved by it either.
+    v.send(Event::Press("line", None));
+    let ctrl_s = Key { ctrl: true, ..key(KeyCode::Char('s')) };
+    v.key(ctrl_s, None);
+    assert!(wait_saved(&mut v).is_some());
+    v.send(Event::Press("line", None));
+    assert_eq!(v.key(ctrl_s, None), Outcome::Stay);
+    assert!(v.modal());
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn a_new_file_from_a_file_inside_an_archive_asks_where_it_goes() {
     let d = scratch("propose-zip");

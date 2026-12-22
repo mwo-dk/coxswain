@@ -658,7 +658,15 @@ pub struct Viewer {
     /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
     /// the session answers that it does nothing with it.
     toggle_wanted: Option<Toggle>,
+    /// The last key, when it was F2 or Ctrl+S, and when it came: the same again soon after is the
+    /// key held down, which most terminals send as new presses (`HELD`).
+    save_key: Option<(Key, Instant)>,
 }
+
+/// F2 or Ctrl+S again within this of the last, with no other key between, is the key held down:
+/// it never saves a proposed change. Longer than the longest wait before a key repeats (a second
+/// on Windows, at its slowest).
+const HELD: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// A tree node Enter opens or closes: block, revision, node, its parent, index and children, and
 /// the tree's roots.
@@ -733,6 +741,7 @@ impl Viewer {
             asking_where: None,
             hit_wanted: None,
             toggle_wanted: None,
+            save_key: None,
         };
         v.refresh();
         v
@@ -1142,6 +1151,8 @@ impl Viewer {
 
     /// Presses a button by its id: asks for its line first when it has a prompt.
     pub fn press(&mut self, id: &str) {
+        // A button pressed (by its key, from a menu, by a click) is another act than a held key.
+        self.save_key = None;
         if self.modal() {
             return;
         }
@@ -1181,6 +1192,10 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        let saves = key.code == KeyCode::F(2) || key.ctrl && !key.alt && key.code == KeyCode::Char('s');
+        let at = now();
+        let held = self.save_key.is_some_and(|(k, t)| k == key && at.duration_since(t) < HELD);
+        self.save_key = saves.then_some((key, at));
         // The app keeps the keys until the save has ended (`App::hold`).
         if self.saving.is_some() {
             return Outcome::Stay;
@@ -1207,6 +1222,8 @@ impl Viewer {
                     self.decide(false);
                     Outcome::Stay
                 }
+                // F2 or Ctrl+S held down since before this change was shown: no Save.
+                crate::compare::Outcome::Save if held => Outcome::Stay,
                 // From a file inside an archive: where, first.
                 crate::compare::Outcome::Save if self.proposal.as_ref().is_some_and(|(s, _)| s.is_new() && s.archived().is_some()) => {
                     self.asking_where = Some(None);

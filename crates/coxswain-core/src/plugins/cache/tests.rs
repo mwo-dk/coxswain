@@ -553,6 +553,20 @@ fn a_cache_folder_that_cannot_be_used_stops_no_plugin() {
     assert!(matches!(&e, Error::Again(m) if m.contains("cannot be used") && m.contains("alone")), "{e:?}");
     // What no folder would mend is said as itself.
     assert!(matches!(Plugin::load_kept_in(&t.0, b"no component", &limits).err().unwrap(), Error::Load(_)));
+    // #1528: what a removed plugin left there before goes all the same; nothing else, and no
+    // link is followed.
+    let prefix = hex(&Sha256::digest(b"gone"));
+    let (left, other) = (t.0.join(format!("{prefix}-1-x{SUFFIX}")), t.0.join(format!("{}-1-x{SUFFIX}", hex(&Sha256::digest(b"kept")))));
+    std::fs::write(&left, b"code").unwrap();
+    std::fs::write(&other, b"code").unwrap();
+    let target = Tmp::new();
+    std::fs::create_dir_all(&target.0).unwrap();
+    std::fs::write(target.0.join("x"), b"theirs").unwrap();
+    std::os::unix::fs::symlink(target.0.join("x"), t.0.join(format!("{prefix}-link"))).unwrap();
+    forget_in(&t.0, b"gone");
+    assert!(!left.exists() && other.exists());
+    assert!(t.0.join(format!("{prefix}-link")).symlink_metadata().is_ok(), "a link is left as it is");
+    assert_eq!(std::fs::read(target.0.join("x")).unwrap(), b"theirs");
 }
 
 /// #1338: the child says why it gives up; one that ends without a word was ended from outside (on
@@ -569,6 +583,8 @@ fn a_child_that_ends_without_a_word_is_tried_again() {
         run_child(c, &dir, &key, b"\0asm", limit, &|_, w| w < limit)
     };
     assert!(matches!(run("exit 1"), Err(Error::Again(_))));
+    // #1528: twice in a run is no passing fault.
+    assert!(matches!(run("exit 1"), Err(Error::Load(_))));
     assert!(matches!(run("echo no such thing >&2; exit 1"), Err(Error::Load(m)) if m == "no such thing"));
     // Stopped by itself on its memory limit: an abort, the plugin's doing.
     assert!(matches!(run("kill -ABRT $$"), Err(Error::Load(_))));

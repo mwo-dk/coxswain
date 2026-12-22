@@ -501,6 +501,14 @@ fn what_the_apps_keep_of_one_block_is_bounded() {
     assert_eq!(fetched, 4, "64 MiB kept: the fourth 20 MiB tile passes it, the fifth is refused");
 }
 
+/// #1528: a tile counts as the picture it becomes, not by its compressed bytes.
+#[test]
+fn a_tile_counts_as_its_picture() {
+    let (_f, mut l) = live("dense-tiles");
+    l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+    assert!(l.fetch(1, 0, Want::Tile(0, 1, 0)).is_err(), "64 MiB kept by one tile of 4,096 by 4,096");
+}
+
 #[test]
 fn a_pages_own_blocks_are_fetched() {
     let (_f, mut l) = live("pager");
