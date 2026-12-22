@@ -344,6 +344,7 @@ export async function load(t, dir = t.dir, focus) {
     t.snapshot = r.snapshot;
     t.package = r.package;
     t.bin = r.bin;
+    t.storage = r.storage;
     t.packages = r.packages;
     // In a model store's folder: the model each entry is, shown beside its name.
     t.models = r.models ?? null;
@@ -1384,6 +1385,14 @@ export async function refreshBin() {
   if (changed) for (const v of visibleTabs()) if (v.bin) load(v);
 }
 
+/** Cloud storage (the stores named in config.toml) in the active tab; with none named, the
+ *  status bar says how to name one. */
+export async function openStorage(tb = tab()) {
+  const place = await invoke("storage_place").catch(() => null);
+  if (!place) return void (ui.status = t("storage.none"));
+  return cd(tb, place[0]);
+}
+
 /** The bin in the active tab; on a Mac without Full Disk Access, in Finder. */
 export function openBin(tb = tab()) {
   if (ui.bin && !ui.bin.open) return invoke("bin_finder").then(() => (ui.status = t("bin.in_finder")), (err) => (ui.status = String(err)));
@@ -1433,6 +1442,8 @@ export async function openItem(tb, i = tb.cursor, really = false) {
   const e = tb.items.at(i);
   if (!e) return;
   if (e.is_dir) return cd(tb, e.path);
+  // An object in cloud storage: the preview shows it; to open it, copy it out.
+  if (tb.storage) return void (ui.status = t("storage.open_hint"));
   const inside = !!tb.archive;
   let on;
   try {
@@ -1600,7 +1611,7 @@ export function subject(tb = tab()) {
   // Marked: what they are, as the backend counted them (`Subject::of`).
   const list = tb.marks.count ? [] : cur ? [cur] : [];
   const h = tb.history;
-  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : "disk";
+  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : tb.storage ? "storage" : "disk";
   const files = list.filter((x) => !x.is_dir);
   return {
     files: files.length,

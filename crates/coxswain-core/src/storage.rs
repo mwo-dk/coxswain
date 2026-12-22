@@ -34,6 +34,9 @@ pub const MARKER: &str = "@storage";
 const MAX_ENTRIES: usize = 100_000;
 /// The most bytes of a listing's or an error's answer read.
 const MAX_XML: u64 = 32 << 20;
+/// The deepest a listing's XML may nest: S3's and Azure's are about 4 deep. Deeper is refused
+/// before anything is built, so a hostile answer cannot exhaust the stack.
+const MAX_XML_DEPTH: usize = 32;
 /// The x-ms-version of the Azure requests.
 const AZURE_VERSION: &str = "2021-08-06";
 /// Azurite's well-known account and key (`UseDevelopmentStorage=true`): public, in Microsoft's
@@ -51,6 +54,11 @@ pub fn configure(cfg: &StorageConfig) {
 
 fn config() -> StorageConfig {
     CONFIG.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+/// How many stores config.toml names.
+pub fn named() -> usize {
+    CONFIG.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |c| c.stores.len())
 }
 
 /// Where the panels show the stores.
@@ -806,7 +814,8 @@ struct Xml {
 }
 
 impl Xml {
-    /// The answer's root element; none when it is no XML. A DTD ends it: no store sends one, and
+    /// The answer's root element; none when it is no XML or nests deeper than `MAX_XML_DEPTH`
+    /// (the caller says the answer could not be read). A DTD ends it: no store sends one, and
     /// refusing it rules out entity expansion.
     fn parse(text: &str) -> Option<Xml> {
         use quick_xml::events::Event;
@@ -815,6 +824,7 @@ impl Xml {
         let mut root = None;
         loop {
             match r.read_event().ok()? {
+                Event::Start(_) if stack.len() >= MAX_XML_DEPTH => return None,
                 Event::Start(e) => stack.push(Xml { name: e.local_name().as_ref().to_string(), ..Xml::default() }),
                 Event::Empty(e) => {
                     let el = Xml { name: e.local_name().as_ref().to_string(), ..Xml::default() };

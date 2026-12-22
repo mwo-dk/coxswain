@@ -448,3 +448,15 @@ fn the_xml_reader_takes_what_the_stores_send_and_no_dtd() {
     assert_eq!(x.all("b").map(|b| b.text.as_str()).collect::<Vec<_>>(), ["1 & 2", "A"]);
     assert!(Xml::parse("<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>").is_none());
 }
+
+#[test]
+fn a_deeply_nested_answer_is_refused_not_a_crash() {
+    let deep = format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000));
+    assert!(Xml::parse(&deep).is_none());
+    let ok = format!("{}{}", "<a>".repeat(MAX_XML_DEPTH), "</a>".repeat(MAX_XML_DEPTH));
+    assert!(Xml::parse(&ok).is_some());
+    // As a listing's answer: the error the user sees.
+    let (addr, _) = serve(move |_| xml(format!("{}{}", "<a>".repeat(100_000), "</a>".repeat(100_000))));
+    let e = get_xml(&Req { url: format!("http://{addr}/"), headers: vec![] }).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+}

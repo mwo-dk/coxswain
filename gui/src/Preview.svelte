@@ -28,8 +28,11 @@
   // A file inside an archive is not on disk: it is previewed through a copy out of it, made
   // when the cursor rests on it. A locked one waits for its password.
   // So is one in a history: the copy is the file as it was at that commit.
-  const inside = $derived((!!pane?.archive || !!pane?.history) && !!raw && !raw.is_dir && raw.name !== "..");
+  // And one in cloud storage: the copy is the object, fetched up to `[storage] preview_mb`.
+  const inside = $derived((!!pane?.archive || !!pane?.history || !!pane?.storage) && !!raw && !raw.is_dir && raw.name !== "..");
   const inHistory = $derived(!!pane?.history && inside);
+  /** Only a copy shows these: nothing is read from memory or as it is unpacked. */
+  const copyOnly = $derived(inHistory || (!!pane?.storage && inside));
   /** Text and pictures inside an archive are read as they are unpacked, no copy made
    *  (`archive::head`, through `read_text` and `asset:`); logs, JSON Lines and a text over what
    *  `read_text` reads go to the log view, which pages through the entry as it is unpacked
@@ -43,7 +46,7 @@
    *  memory whole (`games::in_memory`), as a book is (a `.bin`, told by `chess_is_book` below);
    *  ChessBase and SCID come from a copy. */
   const chessInside = $derived(
-    inside && !inHistory && !moduleOff("chess") && (/\.(pgn|pgn\.gz|pgn\.zst|pdn|pbn|kif|kifu|csa|epd|fen)$/i.test(raw.name) || (/\.sgf$/i.test(raw.name) && raw.size <= MAX_WHOLE)) && !copied.includes(raw.path),
+    inside && !copyOnly && !moduleOff("chess") && (/\.(pgn|pgn\.gz|pgn\.zst|pdn|pbn|kif|kifu|csa|epd|fen)$/i.test(raw.name) || (/\.sgf$/i.test(raw.name) && raw.size <= MAX_WHOLE)) && !copied.includes(raw.path),
   );
   /** What the kind's viewer needs (`viewers::reads`): a stream or the whole file, read from
    *  memory as the archive unpacks it, or else a copy. */
@@ -55,7 +58,7 @@
   /** The documents with a Source switch (in the header): their source is drawn here. */
   const SOURCED = ["markdown", "mermaid", "graphviz", "asciidoc", "html"];
   const sourced = (k) => SOURCED.includes(k) && ui.previewSource === true;
-  const direct = $derived(inside && !inHistory && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= MAX_WHOLE)) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
+  const direct = $derived(inside && !copyOnly && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= MAX_WHOLE)) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
    *  (`tries`, which also makes the web view ask anew). The password is proved before anything
    *  shows: the core reads the file to its checksum first (`archive::head`). */
