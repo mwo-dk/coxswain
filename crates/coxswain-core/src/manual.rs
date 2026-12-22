@@ -442,12 +442,13 @@ const PIECE: usize = 1500;
 
 /// A line too long for one answer (a changelog row is up to 67 KB) in parts that put the line
 /// together again as they are: a table row at its cells, the `|` marks and the line's end parts
-/// of their own (not sent), a cell at its sentences, a part up to `PIECE`. Never inside code,
-/// a link or its text.
+/// of their own (not sent), a cell at its sentences, a part up to `PIECE`. A `|` cuts even in
+/// link text (a table does there too). Without a sentence end, a space cuts after `PIECE`
+/// bytes; inside code or a link only after `2 * PIECE`, so no part grows without limit.
 fn split_long(line: &str) -> Vec<String> {
     let body = line.trim_end_matches('\n');
     let table = body.trim_start().starts_with('|');
-    let (mut cuts, mut code, mut depth, mut url, mut prev) = (vec![], false, 0i32, false, ' ');
+    let (mut cuts, mut code, mut depth, mut url, mut prev, mut last) = (vec![], false, 0i32, false, ' ', 0);
     for (i, c) in body.char_indices() {
         match c {
             '`' => code = !code,
@@ -457,12 +458,15 @@ fn split_long(line: &str) -> Vec<String> {
             ')' => url = false,
             _ => {}
         }
-        if !code {
-            if table && c == '|' && prev != '\\' {
-                cuts.extend([i, i + 1]);
-            } else if c == ' ' && prev == '.' && depth == 0 && !url {
-                cuts.push(i);
-            }
+        let (plain, since) = (!code && depth == 0 && !url, i - last);
+        if !code && table && c == '|' && prev != '\\' {
+            // A new cell starts clean, whatever an unbalanced `[` or `(` left open.
+            (depth, url) = (0, false);
+            cuts.extend([i, i + 1]);
+            last = i + 1;
+        } else if c == ' ' && ((plain && (prev == '.' || since > PIECE - 100)) || since > 2 * PIECE) {
+            cuts.push(i);
+            last = i;
         }
         prev = c;
     }
@@ -666,6 +670,11 @@ fn by_section(
             if out.trim().is_empty() || out.ends_with(" …") {
                 return Err(crate::t!("manual.translate_cut"));
             }
+            // A part of a table row keeps its `|` marks: a model that added or dropped one
+            // would break the row, so that part stays English.
+            if part && out.matches('|').count() != piece.matches('|').count() {
+                out = piece.clone();
+            }
             done.push_str(if part { out.trim() } else { out.trim_start_matches('\n').trim_end() });
             done.push_str(end);
         }
@@ -777,6 +786,23 @@ mod tests {
                 assert_eq!(x.matches('|').count(), y.matches('|').count());
             }
         }
+    }
+
+    /// A line with no sentence end, an unbalanced backtick or bracket: still in parts of a
+    /// limited size, joined as it was; a model that adds a `|` to a part loses that part.
+    #[test]
+    fn a_line_without_cuts_still_goes_in_parts() {
+        let plain = format!("| 1.0.0 | {} |\n", "word ".repeat(2000).trim_end());
+        let odd = format!("| 1.0.1 | `open [{} |\n", "word ".repeat(2000).trim_end());
+        for (row, limit) in [(plain, PIECE), (odd, 2 * PIECE + 10)] {
+            let p = pieces(&row);
+            assert_eq!(p.iter().map(|(_, t)| t.as_str()).collect::<String>(), row);
+            assert!(p.iter().all(|(_, t)| t.len() <= limit), "{:?}", p.iter().map(|(_, t)| t.len()).collect::<Vec<_>>());
+            assert!(p.len() > 2);
+        }
+        let row = format!("| a | {} |\n", "word ".repeat(1000).trim_end());
+        let done = by_section(&[&row], |p, word| words(&if p.contains("word") { format!("{p} |") } else { p.to_string() }, word), |_, _| true).unwrap().unwrap();
+        assert_eq!(done[0], row);
     }
 
     /// A page goes to the model in pieces of whole paragraphs; fenced code stays as it is.
