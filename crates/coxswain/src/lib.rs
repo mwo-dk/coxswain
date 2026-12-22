@@ -6635,7 +6635,7 @@ fn plugin(rest: &[String]) {
             println!("{} {}: {}", pkg.manifest.id, pkg.manifest.version, t!("plugin.test_here"));
             let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
             if program {
-                println!("! {}", t!("plugin.test_program"));
+                println!("! {}", if coxswain_core::plugins::registry::sandbox_ready() { t!("plugin.test_sandboxed") } else { t!("plugin.test_program") });
             }
             let limits = coxswain_core::plugins::Limits::default();
             let mut failed = 0;

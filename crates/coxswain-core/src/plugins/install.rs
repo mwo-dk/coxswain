@@ -355,7 +355,7 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
         .collect();
     let mut warnings = Vec::new();
     if new.kind == Kind::Program {
-        warnings.push(t!("plugin.program_trust"));
+        warnings.push(if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
     }
     if [&new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
         warnings.push(t!("plugin.not_coxswain"));
@@ -646,7 +646,11 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
         (
             "kind",
             t!("plugin.field_kind"),
-            if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+            match m.kind {
+                Kind::Program if super::registry::sandbox_ready() => t!("plugin.kind_program_sandboxed"),
+                Kind::Program => t!("plugin.kind_program"),
+                _ => t!("plugin.kind_wasm"),
+            },
         ),
         (
             "views",

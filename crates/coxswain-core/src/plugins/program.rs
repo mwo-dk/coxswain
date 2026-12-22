@@ -11,9 +11,9 @@
 //! cannot drift apart.
 //!
 //! The process gets an empty environment, its own installed folder as its working folder, and
-//! the three pipes (on Unix no other handle; on Windows std's spawn passes the handles marked
-//! inheritable, which #1204's CreateProcess with a handle list ends). Each call has its deadline (a watchdog stops the process past
-//! it), the session a store of call time that only the user's input fills, the process
+//! the three pipes and no other handle (on Windows through a handle list, `sandbox::windows`).
+//! Unless the user trusts it, it runs in the system's sandbox (`sandbox`). Each call has its
+//! deadline (a watchdog stops the process past it), the session a store of call time that only the user's input fills, the process
 //! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
 //! session ends or a cap is passed; never a group.
 
@@ -23,7 +23,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+#[cfg(unix)]
+use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -42,20 +43,26 @@ const TANK_CALLS: u32 = 100;
 #[cfg(target_os = "macos")]
 const LOOK: Duration = Duration::from_millis(250);
 
-/// A program plugin, ready to start: its entry, opened, and the folder it runs in. On Linux and
-/// FreeBSD the process runs the very file opened (`fexecve`), so the copy whose hash trust
-/// checked is the one that runs; on Windows the file is open without sharing writes or renames
-/// until it has started.
+/// A program plugin, ready to start: its entry, opened, the folder it runs in, and whether it
+/// runs in the system's sandbox (`sandbox`). On Linux and FreeBSD the process runs the very file
+/// opened (`execveat`, `fexecve`), so the copy whose hash trust checked is the one that runs; on
+/// Windows the file is open without sharing writes or renames until it has started.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub entry: PathBuf,
     pub dir: PathBuf,
     file: Arc<std::fs::File>,
+    sandboxed: bool,
 }
 
+#[cfg(unix)]
+use std::process::Child;
+#[cfg(windows)]
+use super::sandbox::windows::Child;
+
 impl Program {
-    /// The program `entry`, opened, to run in `dir`.
-    pub fn open(entry: PathBuf, dir: PathBuf) -> std::io::Result<Program> {
+    /// The program `entry`, opened, to run in `dir`, in the sandbox when `sandboxed`.
+    pub fn open(entry: PathBuf, dir: PathBuf, sandboxed: bool) -> std::io::Result<Program> {
         // Absolute: the program starts in `dir`, where a relative entry would not be found.
         let (entry, dir) = (std::path::absolute(entry)?, std::path::absolute(dir)?);
         // Never through a link. On Windows also with FILE_SHARE_READ alone: nothing writes,
@@ -72,109 +79,72 @@ impl Program {
             }
             f
         };
-        Ok(Program { entry, dir, file: Arc::new(file) })
+        Ok(Program { entry, dir, file: Arc::new(file), sandboxed })
     }
 
-    /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder).
+    /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder):
+    /// in the sandbox when this system can run one, as an untrusted program runs.
     pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Result<Program, String> {
         if !super::registry::runnable(&m.entry, cfg!(windows)) {
             return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
         }
-        Program::open(dir.join(&m.entry), dir.to_path_buf()).map_err(|e| format!("{}: {e}", m.entry))
+        Program::open(dir.join(&m.entry), dir.to_path_buf(), super::sandbox::ready().is_ok()).map_err(|e| format!("{}: {e}", m.entry))
+    }
+
+    /// Whether it runs in the system's sandbox.
+    pub fn sandboxed(&self) -> bool {
+        self.sandboxed
     }
 
     /// The program of an installed plugin, when it may run: the very copy the user trusted (its
-    /// entry and manifest hashed now, from the file that will run), as no system sandboxes
-    /// programs yet (#1204). Otherwise why not, for the preview to say.
+    /// entry and manifest hashed now, from the file that will run), unsandboxed; any other in the
+    /// system's sandbox. Otherwise why not, for the preview to say: this system has no sandbox,
+    /// or it cannot be set up here.
     pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
         Program::of_in(c, crate::config::Config::path().as_deref())
     }
 
     /// `of`, with trust read from the config.toml at `config` (none: nothing is trusted).
     fn of_in(c: &super::registry::Claim, config: Option<&Path>) -> Result<Program, String> {
-        let untrusted = || crate::t!("plugins.untrusted", "name" => c.manifest.name);
+        if let Some(p) = Program::trusted_in(c, config) {
+            return Ok(p);
+        }
+        match super::sandbox::ready() {
+            Ok(()) => {
+                // As a trusted one: a plain entry, with nothing unhashed beside it, which the
+                // program would load from its own folder.
+                let p = Program::new(&c.manifest, &c.dir)?;
+                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                Ok(Program { sandboxed: true, ..p })
+            }
+            Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
+            Err(_) => Err(crate::t!("plugins.untrusted", "name" => c.manifest.name)),
+        }
+    }
+
+    /// The program, unsandboxed, when the user trusts this very copy.
+    fn trusted_in(c: &super::registry::Claim, config: Option<&Path>) -> Option<Program> {
         let trusted = super::registry::trusted_in(config);
         if !trusted.iter().any(|t| t.id == c.manifest.id) {
-            return Err(untrusted());
+            return None;
         }
         // The manifest hashed is the one in use: read once, and the same as the claim's.
-        let toml = std::fs::read(c.dir.join("plugin.toml")).map_err(|_| untrusted())?;
+        let toml = std::fs::read(c.dir.join("plugin.toml")).ok()?;
         if super::manifest::parse(&toml).ok().as_ref() != Some(&c.manifest) {
-            return Err(untrusted());
+            return None;
         }
-        let p = Program::new(&c.manifest, &c.dir)?;
-        match super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file) {
-            Ok(now) if trusted.contains(&now) => Ok(p),
-            _ => Err(untrusted()),
-        }
+        let mut p = Program::new(&c.manifest, &c.dir).ok()?;
+        p.sandboxed = false;
+        let now = super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file).ok()?;
+        trusted.contains(&now).then_some(p)
     }
 
     /// The program started on `files`: its `open` (or `open-text`) and the calls after it share
     /// `limits.deadline` until `Process::deadline` is set.
     pub(super) fn start(&self, files: Files, limits: &Limits) -> Result<Process, Error> {
-        let mut c = Command::new(&self.entry);
-        c.env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            // What DLLs need to load, and nothing else.
-            if let Some(root) = std::env::var_os("SystemRoot") {
-                c.env("SystemRoot", root);
-            }
-            // CREATE_NO_WINDOW: the desktop app's child flashes no console.
-            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-        }
-        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
-        let (fd, arg0) = {
-            use std::os::unix::ffi::OsStrExt as _;
-            let name = self.entry.file_name().unwrap_or_default().as_bytes();
-            (std::os::fd::AsRawFd::as_raw_fd(&*self.file), std::ffi::CString::new(name).map_err(|e| Error::Load(e.to_string()))?)
-        };
-        #[cfg(unix)]
-        // SAFETY: the closure runs in the child between fork and exec and calls only
-        // async-signal-safe functions (setrlimit, fcntl, getrlimit, fexecve), allocating nothing.
-        unsafe {
-            std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
-                limit_self();
-                close_others();
-                // Stopped when Coxswain ends, however it ends (FreeBSD's is the process's, not
-                // the spawning thread's as Linux's is).
-                #[cfg(target_os = "freebsd")]
-                {
-                    let sig: libc::c_int = libc::SIGKILL;
-                    libc::procctl(libc::P_PID, 0, libc::PROC_PDEATHSIG_CTL, (&raw const sig).cast_mut().cast());
-                }
-                // The file whose hash was checked, not whatever its path names by now; open in
-                // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
-                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
-                {
-                    libc::fcntl(fd, libc::F_SETFD, 0);
-                    // From its start: FreeBSD's /dev/fd/n shares this offset with a script's
-                    // interpreter.
-                    libc::lseek(fd, 0, libc::SEEK_SET);
-                    let argv = [arg0.as_ptr(), std::ptr::null()];
-                    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
-                    fexecve(fd, argv.as_ptr(), envp.as_ptr());
-                    return Err(std::io::Error::last_os_error());
-                }
-                #[allow(unreachable_code)]
-                Ok(())
-            });
-        }
-        let mut child = c.spawn().map_err(|e| Error::Load(format!("the program cannot be started: {e}")))?;
-        #[cfg(windows)]
-        let job = match job_for(&child) {
-            Some(j) => j,
-            None => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Error::Load(format!("the program cannot be held to its limits: {}", std::io::Error::last_os_error())));
-            }
-        };
-        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Error::Load("the program cannot be started".into()));
-        };
+        let (mut child, stdin, stdout, stderr) = self.spawn().map_err(|e| {
+            Error::Load(if self.sandboxed { format!("the program cannot be started in its sandbox: {e}") } else { format!("the program cannot be started: {e}") })
+        })?;
         let pid = child.id();
         let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
         // The pipes are read and written by threads of their own, never joined: a child the
@@ -224,13 +194,129 @@ impl Program {
             floor: Duration::ZERO,
             opening: Some(Instant::now() + limits.deadline),
             usage: Usage::default(),
-            #[cfg(windows)]
-            _job: job,
         })
+    }
+
+    /// The process started, with its three pipes: an empty environment, its folder as its
+    /// working folder, no other handle, held to `MEMORY`, and in the sandbox when `sandboxed`.
+    #[cfg(windows)]
+    fn spawn(&self) -> std::io::Result<(Child, std::fs::File, std::fs::File, std::fs::File)> {
+        let s = super::sandbox::windows::spawn(&self.entry, &self.dir, MEMORY, self.sandboxed)?;
+        Ok((s.child, s.stdin, s.stdout, s.stderr))
+    }
+
+    #[cfg(unix)]
+    fn spawn(&self) -> std::io::Result<(Child, std::process::ChildStdin, ChildStdout, std::process::ChildStderr)> {
+        #[cfg(target_os = "macos")]
+        let mut c = if self.sandboxed { super::sandbox::command(&self.entry, &self.dir)? } else { Command::new(&self.entry) };
+        #[cfg(not(target_os = "macos"))]
+        let mut c = Command::new(&self.entry);
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+        if self.sandboxed {
+            return Err(std::io::Error::other("this system has no sandbox for programs"));
+        }
+        c.env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
+        let (fd, arg0) = {
+            use std::os::unix::ffi::OsStrExt as _;
+            let name = self.entry.file_name().unwrap_or_default().as_bytes();
+            (std::os::fd::AsRawFd::as_raw_fd(&*self.file), std::ffi::CString::new(name).map_err(std::io::Error::other)?)
+        };
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
+        #[cfg(target_os = "linux")]
+        let parent = std::process::id();
+        // SAFETY: the closure runs in the child between fork and exec and calls only
+        // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
+        // sandbox's system calls, execveat, fexecve), allocating nothing.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
+                limit_self();
+                close_others();
+                // Stopped when Coxswain ends, however it ends: on Linux when the thread that
+                // started it ends, which is why every program is started from one that lives as
+                // long as Coxswain (`spawn`); FreeBSD's is the process's.
+                #[cfg(target_os = "linux")]
+                {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0);
+                    if libc::getppid() as u32 != parent {
+                        return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                    }
+                }
+                #[cfg(target_os = "freebsd")]
+                {
+                    let sig: libc::c_int = libc::SIGKILL;
+                    libc::procctl(libc::P_PID, 0, libc::PROC_PDEATHSIG_CTL, (&raw const sig).cast_mut().cast());
+                }
+                // The file whose hash was checked, not whatever its path names by now; open in
+                // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
+                {
+                    libc::fcntl(fd, libc::F_SETFD, 0);
+                    // From its start: FreeBSD's /dev/fd/n shares this offset with a script's
+                    // interpreter.
+                    libc::lseek(fd, 0, libc::SEEK_SET);
+                    #[cfg(target_os = "freebsd")]
+                    if let Some(s) = &mut sandbox {
+                        return Err(s.exec(&arg0));
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(s) = &mut sandbox {
+                        s.enter()?;
+                    }
+                    let argv = [arg0.as_ptr(), std::ptr::null()];
+                    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+                    // The system call itself: the sandbox's filter lets this one exec through.
+                    #[cfg(target_os = "linux")]
+                    libc::syscall(libc::SYS_execveat, fd, c"".as_ptr(), argv.as_ptr(), envp.as_ptr(), libc::AT_EMPTY_PATH);
+                    #[cfg(not(target_os = "linux"))]
+                    fexecve(fd, argv.as_ptr(), envp.as_ptr());
+                    return Err(std::io::Error::last_os_error());
+                }
+                #[allow(unreachable_code)]
+                Ok(())
+            });
+        }
+        let mut child = spawn(c)?;
+        match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+            (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(std::io::Error::other("no pipes"))
+            }
+        }
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+/// `c` started. On Linux from a thread that lives as long as Coxswain, as the parent-death
+/// signal follows the thread that started a process, not the process.
+#[cfg(unix)]
+fn spawn(c: Command) -> std::io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    {
+        type Ask = (Command, SyncSender<std::io::Result<Child>>);
+        static TX: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Ask>>> = std::sync::OnceLock::new();
+        let tx = TX.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<Ask>();
+            let run = move || {
+                for (mut c, back) in rx {
+                    let _ = back.send(c.spawn());
+                }
+            };
+            std::thread::Builder::new().name("plugin-starter".into()).spawn(run).ok().map(|_| tx)
+        });
+        let gone = || std::io::Error::other("no thread to start programs from");
+        let tx = tx.as_ref().ok_or_else(gone)?;
+        let (back, got) = std::sync::mpsc::sync_channel(1);
+        tx.send((c, back)).map_err(|_| gone())?;
+        return got.recv().map_err(|_| gone())?;
+    }
+    #[allow(unreachable_code)]
+    { c }.spawn()
+}
+
+#[cfg(any(target_os = "android", target_os = "freebsd"))]
 use libc::fexecve;
 // illumos has it (POSIX 2008), the libc crate declares it for Solaris only.
 #[cfg(target_os = "illumos")]
@@ -338,8 +424,6 @@ pub(super) struct Process {
     opening: Option<Instant>,
     /// What the last call used (`coxswain --plugin test`): its stderr.
     pub(super) usage: Usage,
-    #[cfg(windows)]
-    _job: Job,
 }
 
 impl Drop for Process {
@@ -510,22 +594,27 @@ impl Process {
     }
 }
 
-/// One line from the program, decoded as it streams: at most `MAX_ANSWER` bytes, serde_json's
-/// nesting limit, nothing but spaces after the value on its line.
+/// One line from the program, decoded as it streams: at most `MAX_ANSWER` bytes, what they
+/// decode to within `MAX_RESULT` and `MAX_STRINGS` (`Decoded`), a request for a file within
+/// `MAX_REQUEST`, serde_json's nesting limit, nothing but spaces after the value on its line.
 fn read_said<T: DeserializeOwned>(r: &mut BufReader<Out>) -> Result<Said<T>, String> {
     // One byte past the cap: an answer that reaches it is over it.
-    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER + 1 };
+    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER + 1, decoded: Decoded::default() };
     let said = {
         let mut de = serde_json::Deserializer::from_reader(&mut capped);
         serde::Deserialize::deserialize(&mut de)
     };
-    let over = capped.left == 0;
+    let (over, large, read) = (capped.left == 0, capped.decoded.over, MAX_ANSWER + 1 - capped.left);
     let said = match said {
         _ if over => return Err(format!("an answer of more than {} MiB", MAX_ANSWER >> 20)),
+        _ if large => return Err(format!("an answer that holds more than {} MiB or {} strings", super::limits::MAX_RESULT >> 20, super::limits::MAX_STRINGS)),
         Ok(s) => s,
         Err(e) if e.is_eof() => return Err("the program closed its output".into()),
         Err(e) => return Err(format!("an answer that is not the contract's JSON: {e}")),
     };
+    if matches!(said, Said::Size(_) | Said::Read(..)) && read > MAX_REQUEST {
+        return Err(format!("a request for a file of more than {} KiB", MAX_REQUEST >> 10));
+    }
     // The rest of its line: spaces only, at most a few.
     let mut rest = Vec::new();
     r.take(64).read_until(b'\n', &mut rest).map_err(|e| e.to_string())?;
@@ -533,6 +622,86 @@ fn read_said<T: DeserializeOwned>(r: &mut BufReader<Out>) -> Result<Said<T>, Str
         return Err("an answer that is not one JSON value on its own line".into());
     }
     Ok(said)
+}
+
+/// What a line of JSON decodes to, counted as it streams by, as a WebAssembly plugin's result is
+/// counted while it is lifted: each string its bytes and a string's own size (keys of objects
+/// are field names, and not counted), each array and object a list's own size, each number one
+/// byte (as a `list<u8>` holds them). Past `MAX_RESULT` bytes or `MAX_STRINGS` strings, `over`.
+#[derive(Default)]
+struct Decoded {
+    bytes: usize,
+    strings: usize,
+    in_string: bool,
+    escaped: bool,
+    /// The string being read is a key.
+    key: bool,
+    in_number: bool,
+    /// The next string is a key: just after `{`, or after `,` in an object.
+    next_key: bool,
+    depth: u32,
+    /// One bit for each depth up to 127: whether the container there is an object. Deeper than
+    /// that serde_json gives up anyway (its limit is 128).
+    objects: u128,
+    over: bool,
+}
+
+/// What a string, a list or a record costs at least once decoded (a `Vec` or `String` header).
+const HEADER: usize = 24;
+/// A request for a file (`size`, `read`) is a short line; an answer may be long.
+const MAX_REQUEST: u64 = 4 * 1024;
+
+impl Decoded {
+    fn feed(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if b == b'\\' {
+                    self.escaped = true;
+                } else if b == b'"' {
+                    self.in_string = false;
+                    continue;
+                }
+                if !self.key {
+                    self.bytes += 1;
+                }
+                continue;
+            }
+            if self.in_number && !matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') {
+                self.in_number = false;
+            }
+            match b {
+                b'"' => {
+                    (self.in_string, self.key, self.next_key) = (true, self.next_key, false);
+                    if !self.key {
+                        self.strings += 1;
+                        self.bytes += HEADER;
+                    }
+                }
+                b'{' | b'[' => {
+                    self.bytes += HEADER;
+                    self.depth += 1;
+                    if self.depth < 128 {
+                        let bit = 1u128 << self.depth;
+                        self.objects = if b == b'{' { self.objects | bit } else { self.objects & !bit };
+                    }
+                    self.next_key = b == b'{';
+                }
+                b'}' | b']' => {
+                    self.depth = self.depth.saturating_sub(1);
+                    self.next_key = false;
+                }
+                b',' => self.next_key = self.depth < 128 && self.objects & (1u128 << self.depth) != 0,
+                b'-' | b'0'..=b'9' if !self.in_number => {
+                    self.in_number = true;
+                    self.bytes += 1;
+                }
+                _ => {}
+            }
+        }
+        self.over |= self.bytes > super::limits::MAX_RESULT || self.strings > super::limits::MAX_STRINGS;
+    }
 }
 
 /// The program's stdout, read by a thread of its own a chunk at a time; a read waits until
@@ -545,7 +714,7 @@ pub(super) struct Out {
 }
 
 impl Out {
-    fn new(mut out: ChildStdout) -> std::io::Result<Out> {
+    fn new(mut out: impl Read + Send + 'static) -> std::io::Result<Out> {
         // A few chunks ahead at most: the thread waits while the host does not read.
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
         std::thread::Builder::new().name("plugin-stdout".into()).spawn(move || {
@@ -585,7 +754,7 @@ struct In {
 }
 
 impl In {
-    fn new(mut stdin: ChildStdin) -> std::io::Result<In> {
+    fn new(mut stdin: impl Write + Send + 'static) -> std::io::Result<In> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
         let (done_tx, done) = std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new().name("plugin-stdin".into()).spawn(move || {
@@ -613,10 +782,12 @@ impl In {
     }
 }
 
-/// A reader that gives at most `left` bytes, then reads as at its end.
+/// A reader that gives at most `left` bytes, then reads as at its end, and fails once what it
+/// gave decodes to more than `Decoded` allows.
 struct Capped<'r, R> {
     r: &'r mut R,
     left: u64,
+    decoded: Decoded,
 }
 
 impl<R: Read> Read for Capped<'_, R> {
@@ -627,6 +798,10 @@ impl<R: Read> Read for Capped<'_, R> {
         }
         let got = self.r.read(&mut buf[..n])?;
         self.left -= got as u64;
+        self.decoded.feed(&buf[..got]);
+        if self.decoded.over {
+            return Err(std::io::Error::other("an answer that decodes to too much"));
+        }
         Ok(got)
     }
 }
@@ -680,50 +855,6 @@ fn close_others() {
     }
 }
 
-/// A job holding the program to `MEMORY`, which stops it (and anything it started) when
-/// Coxswain closes the job's handle (`Process`'s drop) or ends.
-#[cfg(windows)]
-struct Job(windows_sys::Win32::Foundation::HANDLE);
-
-#[cfg(windows)]
-unsafe impl Send for Job {}
-
-#[cfg(windows)]
-impl Drop for Job {
-    fn drop(&mut self) {
-        // SAFETY: the job's own handle, closed once.
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
-    }
-}
-
-#[cfg(windows)]
-/// None when the job could not be made or the program put in it: then it is not run, as it
-/// would have no memory cap and nothing to stop what it starts.
-fn job_for(child: &Child) -> Option<Job> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    };
-    // SAFETY: a job of our own, its limit struct zeroed then filled, for the child's own handle.
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() {
-            return None;
-        }
-        let job = Job(job);
-        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        info.ProcessMemoryLimit = MEMORY as usize;
-        if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of_val(&info) as u32) == 0
-            || AssignProcessToJobObject(job.0, child.as_raw_handle() as _) == 0
-        {
-            return None;
-        }
-        Some(job)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::session::Live;
@@ -739,7 +870,7 @@ mod tests {
         let test = std::env::current_exe().unwrap();
         let entry = test.ancestors().map(|a| a.join("examples").join(&name)).find(|e| e.is_file()).unwrap_or_default();
         assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`", entry.display());
-        Program::open(entry.clone(), entry.parent().unwrap().to_path_buf()).unwrap()
+        Program::open(entry.clone(), entry.parent().unwrap().to_path_buf(), false).unwrap()
     }
 
     /// The sample's claim, its read `kind` saying what it does.
@@ -832,12 +963,147 @@ mod tests {
     #[test]
     fn an_answer_is_read_within_its_cap_and_alone_on_its_line() {
         // A reader as the program's stdout would be: through `Capped`, a value then its line end.
-        let mut capped = Capped { r: &mut &b"{\"ok\":[1,2,3]}"[..], left: 6 };
+        let mut capped = Capped { r: &mut &b"{\"ok\":[1,2,3]}"[..], left: 6, decoded: Decoded::default() };
         let mut de = serde_json::Deserializer::from_reader(&mut capped);
         assert!(<Said<Vec<u8>> as serde::Deserialize>::deserialize(&mut de).is_err(), "cut at 6 bytes");
-        let mut capped = Capped { r: &mut &b"{\"read\":[0,10,20]}"[..], left: 100 };
+        let mut capped = Capped { r: &mut &b"{\"read\":[0,10,20]}"[..], left: 100, decoded: Decoded::default() };
         let mut de = serde_json::Deserializer::from_reader(&mut capped);
         assert!(matches!(<Said<()> as serde::Deserialize>::deserialize(&mut de), Ok(Said::Read(0, 10, 20))));
+    }
+
+    /// The `escape` sample's status in a session of `p`: what it could open, connect to and
+    /// start. It is told a folder of the test's own with a file in it, and a port listened on.
+    fn escape(p: &Program) -> String {
+        let secret = std::env::temp_dir().join(format!("coxswain-program-escape-{}-{}", std::process::id(), p.sandboxed()));
+        let _ = std::fs::remove_dir_all(&secret);
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("secret"), "mine").unwrap();
+        #[cfg(unix)]
+        let _sock = std::os::unix::net::UnixDatagram::bind(secret.join("sock")).unwrap();
+        let listen = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let f = file(&format!("{}\n{}\n", secret.display(), listen.local_addr().unwrap().port()));
+        let limits = Limits { deadline: Duration::from_secs(30), ..Limits::default() };
+        let got = Live::start(p, &claim("escape"), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|l| l.0);
+        let _ = std::fs::remove_dir_all(&secret);
+        let l = got.unwrap_or_else(|e| panic!("{e:?}"));
+        let mut a = Arena::default();
+        l.view(&mut a);
+        // The status as the apps show it: after the plugin's name.
+        a.str(&a.head.status).trim_start_matches("Sample program: ").to_string()
+    }
+
+    /// What the `escape` sample tried, each with what it got.
+    fn tried(status: &str) -> Vec<(String, String)> {
+        status.split(';').filter_map(|p| p.split_once(':')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// The sandbox (#1204), on each system that has one: unsandboxed, the sample can open a file,
+    /// connect and start a program, and on Unix change a file's size, mode, owner, times (and on
+    /// Linux an extended attribute) by path and send a datagram to a named socket; in the
+    /// sandbox every one of them is refused. On a Linux whose kernel cannot sandbox it says why
+    /// and passes, except in CI.
+    #[test]
+    fn a_sandboxed_program_cannot_open_a_file_connect_or_start_a_program() {
+        let s = sample();
+        let free = tried(&escape(&s));
+        let mut want = vec!["open", "connect", "spawn"];
+        if cfg!(unix) {
+            want.extend(["truncate", "chmod", "chown", "utime"]);
+        }
+        if cfg!(target_os = "linux") {
+            want.extend(["xattr", "getxattr", "listxattr", "inotify", "setown", "fiosetown"]);
+        }
+        if cfg!(unix) {
+            want.push("dgram");
+        }
+        assert_eq!(free.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), want, "{free:?}");
+        // Each is done unsandboxed, or (an extended attribute on a disk without them) fails for
+        // a reason of the disk's own, never as refused.
+        for (k, v) in &free {
+            assert!(v == "yes" || (k.ends_with("xattr") && v.starts_with("error")), "unsandboxed, {k}: {v}");
+        }
+        if !super::super::sandbox::HAS {
+            return;
+        }
+        if let Err(why) = super::super::sandbox::ready() {
+            // Only a Linux kernel may lack it (no Landlock, or an old one); not CI's.
+            assert!(cfg!(target_os = "linux") && std::env::var_os("CI").is_none(), "this system has the sandbox: {why}");
+            eprintln!("no sandbox here: {why}");
+            return;
+        }
+        let boxed = Program::open(s.entry.clone(), s.dir.clone(), true).unwrap();
+        let held = tried(&escape(&boxed));
+        assert_eq!(held.len(), want.len(), "{held:?}");
+        for (k, v) in &held {
+            assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
+        }
+        // It still does its work: the file it is shown, read through Coxswain.
+        let body = "first line\nsecond line\n";
+        let f = file(body);
+        let mut t = Live::open_text_with(&boxed, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+    }
+
+    /// The sandbox's allowlist against other runtimes: each program named in
+    /// `COXSWAIN_SANDBOX_PROBES` (paths, `:` between them; say a C, a Go and a Rust program that
+    /// make threads, read a file of their folder and echo stdin) runs in the sandbox on two
+    /// lines, echoes them and ends well.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs COXSWAIN_SANDBOX_PROBES"]
+    fn programs_of_other_runtimes_run_in_the_sandbox() {
+        let probes = std::env::var("COXSWAIN_SANDBOX_PROBES").expect("COXSWAIN_SANDBOX_PROBES");
+        for p in probes.split(':') {
+            let p = PathBuf::from(p);
+            let prog = Program::open(p.clone(), p.parent().unwrap().to_path_buf(), true).unwrap();
+            let (mut child, mut stdin, mut stdout, _err) = prog.spawn().unwrap();
+            stdin.write_all(b"a\nb\n").unwrap();
+            drop(stdin);
+            let mut out = String::new();
+            stdout.read_to_string(&mut out).unwrap();
+            let status = child.wait().unwrap();
+            assert!(status.success() && out == "a\nb\n", "{}: {status} {out:?}", p.display());
+        }
+    }
+
+    #[test]
+    fn what_an_answer_decodes_to_is_counted_as_it_streams() {
+        let count = |json: &str| {
+            let mut d = Decoded::default();
+            d.feed(json.as_bytes());
+            (d.bytes, d.strings)
+        };
+        // Keys are not strings; a string costs its bytes and its header, a list its header, a
+        // number a byte.
+        assert_eq!(count(r#"{"ok":["ab",[1,-2.5e3,300],{"x":"c\"d"}]}"#), (HEADER * 6 + 2 + 4 + 3, 2));
+        // Empty strings by the million: each costs a header, and the count of strings is capped.
+        let mut d = Decoded::default();
+        d.feed(b"[");
+        for _ in 0..super::super::limits::MAX_STRINGS {
+            d.feed(b"\"\",");
+        }
+        assert!(!d.over);
+        d.feed(b"\"\"");
+        assert!(d.over, "one string too many");
+        // Empty lists: within the bytes the wire allows, past what they may decode to.
+        let mut d = Decoded::default();
+        for _ in 0..(super::super::limits::MAX_RESULT / HEADER + 1) {
+            d.feed(b"[],");
+        }
+        assert!(d.over);
+    }
+
+    #[test]
+    fn a_request_for_a_file_is_a_short_line() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let pad = " ".repeat(MAX_REQUEST as usize);
+        tx.send(format!("{{\"size\":0{pad}}}\n").into_bytes()).unwrap();
+        tx.send(format!("{{\"ok\":\"{}\"}}\n", "x".repeat(MAX_REQUEST as usize)).into_bytes()).unwrap();
+        let mut r = BufReader::new(Out { rx, buf: Vec::new(), at: 0, until: None });
+        let e = read_said::<String>(&mut r).err().unwrap();
+        assert!(e.contains("request for a file"), "{e}");
+        // An answer may be longer.
+        assert!(matches!(read_said::<String>(&mut r), Ok(Said::Ok(s)) if s.len() == MAX_REQUEST as usize));
     }
 
     /// The sample installed in a folder of the test's own, with its manifest for `kind`: the
@@ -871,14 +1137,28 @@ mod tests {
         registry::set_trusted(config, &c.manifest.id, Some(t)).unwrap();
     }
 
+    /// How an untrusted copy is run here: in the sandbox, or not at all and why.
+    fn untrusted_runs(c: &registry::Claim, config: Option<&Path>) {
+        match (super::super::sandbox::ready(), Program::of_in(c, config)) {
+            (Ok(()), Ok(p)) => assert!(p.sandboxed()),
+            (Err(why), Err(e)) if super::super::sandbox::HAS => assert_eq!(e, crate::t!("plugins.no_sandbox_here", "name" => "Sample program", "why" => why)),
+            (Err(_), Err(e)) => assert_eq!(e, crate::t!("plugins.untrusted", "name" => "Sample program")),
+            (ready, got) => panic!("{ready:?} {:?}", got.map(|p| p.sandboxed())),
+        }
+    }
+
+    /// Trusted: the copy runs, unsandboxed.
+    fn trusted_runs(c: &registry::Claim, config: &Path) -> bool {
+        Program::of_in(c, Some(config)).is_ok_and(|p| !p.sandboxed())
+    }
+
     #[test]
-    fn a_program_is_not_run_until_it_is_trusted() {
+    fn a_program_runs_unsandboxed_only_once_it_is_trusted() {
         let (_root, c, config) = copy("untrusted");
-        let untrusted = crate::t!("plugins.untrusted", "name" => "Sample program");
-        assert_eq!(Program::of_in(&c, None).unwrap_err(), untrusted);
-        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), untrusted, "no config.toml");
+        untrusted_runs(&c, None);
+        untrusted_runs(&c, Some(&config));
         trust(&c, &config, "");
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(trusted_runs(&c, &config));
         // The trust is the copy's: its id and the hashes of its entry and manifest, in a table
         // beside the other keys of `[plugins]`, which stay as they were.
         let before = "# mine\n[plugins]\noff = [\"foo/bar\"]\n\n[search]\nmeaning = false\n";
@@ -887,14 +1167,14 @@ mod tests {
         assert!(text.starts_with("# mine\n[plugins]\noff = [\"foo/bar\"]\n"), "{text}");
         assert!(text.contains("[search]\nmeaning = false"), "{text}");
         assert!(text.contains("trusted = [{ id = \"sample-program\", program = \""), "{text}");
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(trusted_runs(&c, &config));
         let cfg = crate::config::Config::lenient(&text);
         assert!(registry::trusts(&cfg.plugins.trusted, &c.manifest, &c.dir));
         // Taken back: not trusted, and the other keys still there.
         registry::set_trusted(&config, &c.manifest.id, None).unwrap();
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(!text.contains("trusted") && text.contains("off = [\"foo/bar\"]") && text.contains("meaning = false"), "{text}");
-        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), untrusted);
+        untrusted_runs(&c, Some(&config));
     }
 
     #[test]
@@ -905,18 +1185,18 @@ mod tests {
         let toml = c.dir.join("plugin.toml");
         let (was, manifest_was) = (std::fs::read(&entry).unwrap(), std::fs::read(&toml).unwrap());
         let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
-        assert!(Program::of_in(&c, Some(&config)).is_ok() && registry::trusts(&trusted(), &c.manifest, &c.dir));
+        assert!(trusted_runs(&c, &config) && registry::trusts(&trusted(), &c.manifest, &c.dir));
         // Another program under the same name: not trusted, and its trust warning is back.
         let mut other = was.clone();
         other.extend_from_slice(b"\0");
         std::fs::write(&entry, &other).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        untrusted_runs(&c, Some(&config));
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
         std::fs::write(&entry, &was).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(trusted_runs(&c, &config));
         // Its manifest changed (one more read, a new name): not trusted either.
         std::fs::write(&toml, [&manifest_was[..], b"# changed\n"].concat()).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(!trusted_runs(&c, &config));
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
     }
 
@@ -925,18 +1205,18 @@ mod tests {
         let (_root, c, config) = copy("unreadable");
         trust(&c, &config, "");
         let good = std::fs::read_to_string(&config).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        assert!(trusted_runs(&c, &config));
         // A mistake anywhere in the file (one being edited): nothing is trusted, not what was
         // read before.
         std::fs::write(&config, format!("{good}\n[search\nmeaning = 3\n")).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        untrusted_runs(&c, Some(&config));
         assert!(registry::trusted_in(Some(&config)).is_empty());
         // A config.toml that is a folder, or not there.
         std::fs::remove_file(&config).unwrap();
         std::fs::create_dir(&config).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        untrusted_runs(&c, Some(&config));
         std::fs::remove_dir(&config).unwrap();
-        assert!(Program::of_in(&c, Some(&config)).is_err());
+        untrusted_runs(&c, Some(&config));
     }
 
     /// Only what is hashed may sit beside the program: another file there (a library it would

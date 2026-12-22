@@ -969,7 +969,8 @@ fn a_program_installs_runnable_and_an_exe_on_windows() {
     fs::write(p.join("plugin.toml"), manifest("foo.exe")).unwrap();
     let pkg = Package::read(&p).unwrap();
     assert!(matches!(pkg.load(), Ok(Loaded::Program)));
-    assert!(pkg.asked(&PluginsConfig::default()).warnings.contains(&t!("plugin.program_trust")));
+    let warning = if crate::plugins::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") };
+    assert!(pkg.asked(&PluginsConfig::default()).warnings.contains(&warning));
     let dest = root();
     let at = install_in(&dest, &pkg, false).unwrap();
     #[cfg(unix)]

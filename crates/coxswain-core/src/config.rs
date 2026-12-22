@@ -2552,6 +2552,11 @@ pub(crate) fn update_config<T>(
     static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // And one at a time across processes (two Coxswains, the terminal app and the desktop app):
+    // a lock on a file beside it, which the write's rename does not replace. Held until return.
+    // shortcut: no lock where none can be made (no folder yet, a read-only one, a file system
+    // without locks); there the write fails or no other process writes. Upgrade if one does.
+    let _all = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path(&path)).ok().filter(|f| f.lock().is_ok());
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -2565,6 +2570,13 @@ pub(crate) fn update_config<T>(
         crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(out)
+}
+
+/// The file whose lock `update_config` holds across processes: `config.toml.lock` beside it.
+fn lock_path(config: &std::path::Path) -> std::path::PathBuf {
+    let mut lock = config.as_os_str().to_owned();
+    lock.push(".lock");
+    lock.into()
 }
 
 /// The line (from 1) of `text` that `found` matches, commented out or not; when there is none,
@@ -2607,6 +2619,26 @@ mod tests {
         assert!(!c.right_click_menu(true) && !c.type_to_jump(true));
         (c.right_click, c.typing) = ("menu".into(), "find".into());
         assert!(c.right_click_menu(false) && c.type_to_jump(false));
+    }
+
+    /// Another process's change (here a lock taken through a handle of its own, as another
+    /// process takes it) is waited for, so neither write is lost.
+    #[test]
+    fn a_config_change_waits_for_another_process_writing_it() {
+        let dir = std::env::temp_dir().join(format!("coxswain-config-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "a = 1\n").unwrap();
+        let other = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path(&path)).unwrap();
+        other.lock().unwrap();
+        let p = path.clone();
+        let writer = std::thread::spawn(move || update_config(&p, |t| Ok((Some(format!("{t}b = 2\n")), ()))));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\n", "it waits while the other holds the lock");
+        drop(other);
+        writer.join().unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -388,6 +388,9 @@ pub struct Listed {
     pub program: bool,
     /// A program the user trusts (`[plugins] trusted`): it runs unsandboxed.
     pub trusted: bool,
+    /// A program not trusted that runs in the system's sandbox (`sandbox`); one neither trusted
+    /// nor sandboxed does not run.
+    pub sandboxed: bool,
     /// Its reads: `id/read`, the name with its extensions, whether it is on, and whether it
     /// also takes files that are text (`[plugins] text`).
     pub parts: Vec<(String, String, bool, bool)>,
@@ -422,6 +425,7 @@ pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
                 program: m.kind == Kind::Program,
                 // As a program is started: config.toml read again, strictly (`trusted_in`).
                 trusted: trusts(&trusted, &m, &dir),
+                sandboxed: m.kind == Kind::Program && !trusts(&trusted, &m, &dir) && sandbox_ready(),
                 parts: m
                     .reads
                     .iter()
@@ -727,6 +731,14 @@ pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> b
     m.kind == Kind::Program
         && trusted.iter().any(|t| t.id == m.id)
         && open_entry(&dir.join(&m.entry)).and_then(|f| fingerprint(m, dir, &f)).is_ok_and(|now| trusted.contains(&now))
+}
+
+/// Whether an untrusted program runs in the sandbox on this system (`sandbox::ready`).
+pub fn sandbox_ready() -> bool {
+    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+    return super::sandbox::ready().is_ok();
+    #[allow(unreachable_code)]
+    false
 }
 
 /// `[plugins] trusted` as config.toml at `path` has it, or nothing when it is missing, cannot be

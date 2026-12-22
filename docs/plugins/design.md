@@ -120,8 +120,9 @@ of its own) is not in 0.2.
 
 ### Trusted programs
 
-A separate program may run **unsandboxed**: at full native speed, with threads and the user's
-files. It runs that way only when the user trusts it explicitly:
+A separate program runs in the system's sandbox ([Separate programs](programs.md#the-sandbox)).
+It may run **unsandboxed**: at full native speed, with threads and the user's files. It runs
+that way only when the user trusts it explicitly:
 
 - per plugin, never for all;
 - after a plain warning that the program can do anything the user can;
