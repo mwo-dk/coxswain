@@ -58,11 +58,28 @@ pub fn size(width: u32, height: u32) -> (u32, u32) {
     (((w * s) as u32).max(1), ((h * s) as u32).max(1))
 }
 
-/// Draws `svg` into a PNG for a block of `width` x `height`, in a child process. The error is
-/// one plain line.
-pub fn draw(svg: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+/// Why an SVG was not drawn, as one plain line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fail {
+    /// The child passed its deadline or its memory cap, or crashed: what a capped call is, which
+    /// stops the plugin's session.
+    Capped(String),
+    /// The child refused the SVG (not one it can draw, too large): this picture only.
+    Refused(String),
+}
+
+impl std::fmt::Display for Fail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fail::Capped(m) | Fail::Refused(m) => f.write_str(m),
+        }
+    }
+}
+
+/// Draws `svg` into a PNG for a block of `width` x `height`, in a child process.
+pub fn draw(svg: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Fail> {
     let Some(c) = command() else {
-        return Err("SVG pictures from plugins are drawn only in the apps".into());
+        return Err(Fail::Refused("SVG pictures from plugins are drawn only in the apps".into()));
     };
     run(c, svg, size(width, height), DEADLINE)
 }
@@ -70,7 +87,7 @@ pub fn draw(svg: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
 fn command() -> Option<Command> {
     #[cfg(test)]
     if DRAWER.get().is_none() {
-        return Some(tests::child_command("draw"));
+        return Some(tests::child_command(tests::CHILD.with(std::cell::Cell::get)));
     }
     let mut c = Command::new(DRAWER.get()?);
     c.arg(ARG);
@@ -79,19 +96,19 @@ fn command() -> Option<Command> {
 
 /// `draw` with the child's command given and its deadline: the size goes after the command's
 /// arguments. The environment is passed untouched, so an AppImage's child finds its libraries.
-pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Duration) -> Result<Vec<u8>, String> {
+pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Duration) -> Result<Vec<u8>, Fail> {
     if svg.len() as u64 > MAX_SVG {
-        return Err(format!("an SVG of more than {} MiB", MAX_SVG >> 20));
+        return Err(Fail::Refused(format!("an SVG of more than {} MiB", MAX_SVG >> 20)));
     }
     c.args([w.to_string(), h.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // CREATE_NO_WINDOW: the desktop app's child flashes no console.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-    let mut child = c.spawn().map_err(|e| super::content::plain_error(&format!("the SVG cannot be drawn: {e}")))?;
+    let mut child = c.spawn().map_err(|e| Fail::Refused(super::content::plain_error(&format!("the SVG cannot be drawn: {e}"))))?;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("the SVG cannot be drawn".into());
+        return Err(Fail::Refused("the SVG cannot be drawn".into()));
     };
     let svg = svg.to_vec();
     // A child that stops reading cannot hold the write, nor one that writes much the reads.
@@ -128,15 +145,17 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
     #[cfg(test)]
     let png = png.windows(8).position(|w| w == b"\x89PNG\r\n\x1a\n").map_or(png.clone(), |i| png[i..].to_vec());
     match status {
-        None if too_large => Err(format!("drawing the SVG took more than {} MiB", MEMORY >> 20)),
-        None => Err(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32())),
-        Some(s) if s.success() && png.len() as u64 > MAX_PNG => Err(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20)),
+        None if too_large => Err(Fail::Capped(format!("drawing the SVG took more than {} MiB", MEMORY >> 20))),
+        None => Err(Fail::Capped(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32()))),
+        Some(s) if s.success() && png.len() as u64 > MAX_PNG => Err(Fail::Refused(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20))),
         Some(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(png),
-        Some(_) => {
+        Some(s) => {
             let said = String::from_utf8_lossy(&said);
             // What the child says, or that it ended without a word: out of memory or its stack.
-            let why = said.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("the SVG drawing stopped (out of memory?)");
-            Err(super::content::plain_error(why))
+            let why = super::content::plain_error(said.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("the SVG drawing stopped (out of memory?)"));
+            // The child's own refusals exit 1 or 2; anything else (a signal, an abort at its memory
+            // limit or on its stack) is a cap it ran into.
+            Err(if matches!(s.code(), Some(1 | 2)) { Fail::Refused(why) } else { Fail::Capped(why) })
         }
     }
 }
@@ -210,4 +229,4 @@ pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> 
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

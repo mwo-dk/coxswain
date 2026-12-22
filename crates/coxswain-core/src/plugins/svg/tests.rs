@@ -12,6 +12,11 @@ fn child_entry() {
     let n = |i: usize| args.len().checked_sub(i).and_then(|i| args[i].parse::<u32>().ok());
     match std::env::var("COXSWAIN_TEST_SVG_CHILD").as_deref() {
         Ok("draw") => std::process::exit(child(n(2), n(1))),
+        // A draw that takes most of its deadline.
+        Ok("slow") => {
+            std::thread::sleep(SLOW);
+            std::process::exit(child(n(2), n(1)))
+        }
         Ok("hang") => loop {
             std::thread::sleep(Duration::from_secs(1));
         },
@@ -27,6 +32,14 @@ fn child_entry() {
     }
 }
 
+/// What `draw` starts as its child in a test, on this thread: `draw`, or `slow`.
+thread_local! {
+    pub(crate) static CHILD: std::cell::Cell<&'static str> = const { std::cell::Cell::new("draw") };
+}
+
+/// How long the `slow` child waits before it draws.
+pub(crate) const SLOW: Duration = Duration::from_millis(600);
+
 pub(super) fn child_command(what: &str) -> Command {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "plugins::svg::tests::child_entry", "--test-threads=1", "--nocapture"]).env("COXSWAIN_TEST_SVG_CHILD", what);
@@ -40,7 +53,7 @@ fn drawn(svg: &str, w: u32, h: u32) -> Result<image::RgbaImage, String> {
 }
 
 fn drawn_in(c: Command, svg: &str, w: u32, h: u32, deadline: Duration) -> Result<image::RgbaImage, String> {
-    let png = run(c, svg.as_bytes(), size(w, h), deadline)?;
+    let png = run(c, svg.as_bytes(), size(w, h), deadline).map_err(|e| e.to_string())?;
     Ok(image::load_from_memory_with_format(&png, image::ImageFormat::Png).expect("a PNG").to_rgba8())
 }
 
@@ -168,20 +181,20 @@ fn nothing_an_svg_names_is_read() {
 fn a_child_that_hangs_is_stopped_at_its_deadline() {
     // The deadline is what is tested here, not a guard: the child never ends by itself.
     let got = run(child_command("hang"), b"<svg/>", (10, 10), DEADLINE);
-    assert!(matches!(&got, Err(m) if m.contains("longer")), "{got:?}");
+    assert!(matches!(&got, Err(Fail::Capped(m)) if m.contains("longer")), "{got:?}");
 }
 
 #[test]
 fn a_child_past_its_memory_cap_is_stopped() {
     let got = run(child_command("eat"), b"<svg/>", (10, 10), crate::test_limit(Duration::from_secs(30)));
-    assert!(got.is_err(), "{got:?}");
-    assert!(!got.unwrap_err().contains("longer"), "stopped by its memory, not its deadline");
+    assert!(matches!(&got, Err(Fail::Capped(m)) if !m.contains("longer")), "stopped by its memory, not its deadline: {got:?}");
 }
 
 #[test]
 fn an_svg_past_its_cap_and_a_broken_one_are_refused_plainly() {
     let big = vec![b' '; MAX_SVG as usize + 1];
-    assert!(run(child_command("draw"), &big, (10, 10), crate::test_limit(DEADLINE)).unwrap_err().contains("MiB"));
+    assert!(matches!(run(child_command("draw"), &big, (10, 10), crate::test_limit(DEADLINE)), Err(Fail::Refused(m)) if m.contains("MiB")));
+    assert!(matches!(run(child_command("draw"), b"<svg", (10, 10), crate::test_limit(DEADLINE)), Err(Fail::Refused(_))), "a broken SVG is this picture's fault only");
     let e = drawn("<svg", 10, 10).unwrap_err();
     assert!(!e.contains('\n') && !e.is_empty(), "{e:?}");
 }

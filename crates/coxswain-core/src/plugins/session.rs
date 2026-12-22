@@ -124,6 +124,9 @@ pub struct Live {
     /// Each SVG picture's revision drawn, or why it was not, by (id, revision): drawn once, however
     /// often a redraw fetches it.
     pub(super) drawn: HashMap<(u32, u32), Result<Vec<u8>, String>>,
+    /// The wall time left for drawing a user-made view's SVG pictures without fuel (`FREE_DRAWS`):
+    /// filled where `user_view` turns true.
+    free_draws: std::time::Duration,
     /// Whether the view shown came from the user (the open, a key, a click): its SVG pictures, and
     /// its pages', are drawn as the user scrolls to them without fuel. A view a tick or a frame's
     /// message made costs a call's fuel a picture.
@@ -205,6 +208,10 @@ pub const MAX_KEPT_ALL: usize = 192 * 1024 * 1024;
 /// A call after `open` ends at this, whatever `Limits::deadline` says: the terminal app waits
 /// for each call it makes while it draws.
 pub const CALL_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+/// The wall time a user's act (the open, a key, a click) gives the SVG pictures of the view it
+/// made, drawn on the thread that asks for them (the terminal app's UI thread). Past it, a draw
+/// pays fuel for its time, a call's fuel for `CALL_TIME`, at least a twentieth of a call.
+pub const FREE_DRAWS: std::time::Duration = std::time::Duration::from_secs(6);
 /// A proposal's bytes are staged within this many calls' deadlines in all.
 pub const STAGE_TIME: u32 = 15;
 
@@ -290,6 +297,11 @@ impl Live {
         &self.web
     }
 
+    /// One call's fuel, and what the session's store holds now.
+    pub(super) fn fuel(&self) -> (u64, u64) {
+        self.instance.fuel()
+    }
+
     /// What the last call used, against its limits (`coxswain --plugin test`).
     pub fn usage(&self) -> &Usage {
         &self.instance.usage
@@ -344,6 +356,7 @@ impl Live {
             fetched: HashMap::new(),
             drawn: HashMap::new(),
             user_view: true,
+            free_draws: FREE_DRAWS,
             message_fill: None,
             app: o.app,
             staging: None,
@@ -376,6 +389,7 @@ impl Live {
             fetched: HashMap::new(),
             drawn: HashMap::new(),
             user_view: true,
+            free_draws: FREE_DRAWS,
             message_fill: None,
             app: crate::preview::App::Terminal,
             staging: None,
@@ -430,6 +444,9 @@ impl Live {
                 check::view(&v, &Ctx { files: self.files.len(), web: self.kind == Kind::Web }, false).map_err(broken)?;
                 self.view = v;
                 self.user_view = user;
+                if user {
+                    self.free_draws = FREE_DRAWS;
+                }
                 shown_view(&mut self.view, &self.name);
                 self.chunk = None;
                 // What the apps keep of a revision no longer shown goes with it; a page's blocks
@@ -893,7 +910,8 @@ fn block_bytes(b: &w::Block) -> usize {
 }
 
 /// A plugin's SVG picture, the range of a file it handed in, drawn in a child process (`svg`).
-fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Result<Vec<u8>, String> {
+fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Result<Vec<u8>, super::svg::Fail> {
+    use super::svg::Fail;
     use std::io::{Read, Seek, SeekFrom};
     // A range past the file's end (`0..u64::MAX` for all of it) reads to the end; at most one
     // byte past the cap is read, and refused (`svg::run`).
@@ -904,9 +922,9 @@ fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Re
             f.seek(SeekFrom::Start(r.start))?;
             f.take((r.end - r.start).min(super::svg::MAX_SVG + 1)).read_to_end(&mut bytes)
         })
-        .map_err(|e| plain_error(&format!("the SVG cannot be read: {e}")))?;
+        .map_err(|e| Fail::Refused(plain_error(&format!("the SVG cannot be read: {e}"))))?;
     let png = super::svg::draw(&bytes, width, height)?;
-    check::drawn_tile(&png, super::svg::size(width, height)).map_err(|m| m.join("; "))?;
+    check::drawn_tile(&png, super::svg::size(width, height)).map_err(|m| Fail::Refused(m.join("; ")))?;
     Ok(png)
 }
 
@@ -989,13 +1007,36 @@ impl Preview for Live {
             // A draw in a view no user act made costs a call's fuel from the session's store, so a
             // plugin that makes new revisions on every tick cannot keep the host drawing: only the
             // user's input fills it. A view the user's act made is drawn as the user scrolls it,
-            // its pictures bounded by the view's own caps.
+            // within `FREE_DRAWS` of wall time; past it each draw pays fuel for its time. A draw
+            // stopped at its deadline or memory cap stops the session, as a capped call does.
             if !self.drawn.contains_key(&(block, revision)) {
-                if !self.user_view && !self.instance.spend_call() {
+                let (call, _) = self.instance.fuel();
+                let free = self.user_view && !self.free_draws.is_zero();
+                let paid = free || if self.user_view { self.instance.fuel().1 >= call / 20 } else { self.instance.spend_call() };
+                if !paid {
                     return Err(Error::Failed("the plugin's SVG is not drawn: its session has no fuel left until the next key or click".into()));
                 }
+                let began = std::time::Instant::now();
                 let got = svg_of(&self.files, *file, r, *width, *height);
-                self.drawn.insert((block, revision), got);
+                if self.user_view {
+                    let took = began.elapsed();
+                    let past = took.saturating_sub(self.free_draws);
+                    self.free_draws = self.free_draws.saturating_sub(took);
+                    if !past.is_zero() {
+                        let fuel = (call as u128 * past.as_nanos() / CALL_TIME.as_nanos()).clamp(u128::from(call / 20), u128::from(call)) as u64;
+                        let left = self.instance.fuel().1;
+                        self.instance.spend(fuel.min(left));
+                    }
+                }
+                match got {
+                    Err(super::svg::Fail::Capped(m)) => {
+                        self.instance.stop();
+                        return Err(Error::Capped(m));
+                    }
+                    got => {
+                        self.drawn.insert((block, revision), got.map_err(|e| e.to_string()));
+                    }
+                }
             }
             let png = self.drawn[&(block, revision)].clone().map_err(Error::Failed)?;
             let c = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
