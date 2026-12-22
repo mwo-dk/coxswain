@@ -1,1 +1,0 @@
-| **Disk use lists the copy of an older pin of a default image.** When Coxswain moves a default container image to a new build (calibre's was moved in 3.0.0, about 3.6 GB), the old copy shows under its own name as an older build, with its size, to clear. | [Disk use](reference/disk-use.md) |
