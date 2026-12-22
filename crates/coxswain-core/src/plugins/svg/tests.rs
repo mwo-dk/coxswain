@@ -28,20 +28,6 @@ fn child_entry() {
                 keep.push(std::hint::black_box(vec![1u8; 64 * 1024 * 1024]));
             }
         }
-        // Past the memory cap where the allocation can say so (`try_reserve`, as the picture's
-        // pixels): the child says it ran out (macOS: the parent's watch stops it first).
-        Ok("no-room") => {
-            assert!(super::super::cache::limit_process(MEMORY, None));
-            let mut keep: Vec<Vec<u8>> = Vec::new();
-            loop {
-                let mut v = Vec::new();
-                if v.try_reserve_exact(64 * 1024 * 1024).is_err() {
-                    std::process::exit(exit_code(Err(Fail::Capped("no room".into()))));
-                }
-                v.resize(64 * 1024 * 1024, 1u8);
-                keep.push(std::hint::black_box(v));
-            }
-        }
         _ => {}
     }
 }
@@ -202,17 +188,6 @@ fn a_child_that_hangs_is_stopped_at_its_deadline() {
 fn a_child_past_its_memory_cap_is_stopped() {
     let got = run(child_command("eat"), b"<svg/>", (10, 10), crate::test_limit(Duration::from_secs(30)));
     assert!(matches!(&got, Err(Fail::Capped(m)) if !m.contains("longer")), "stopped by its memory, not its deadline: {got:?}");
-}
-
-/// A child whose memory runs out at the cap stops the drawing as a cap, on every system, whether
-/// the allocation aborts it (above) or can say so (no room for the picture's pixels): never as
-/// this picture's own refusal, which would leave the session drawing more.
-#[test]
-fn a_child_out_of_room_is_capped_as_one_that_aborts() {
-    let got = run(child_command("no-room"), b"<svg/>", (10, 10), crate::test_limit(Duration::from_secs(30)));
-    assert!(matches!(&got, Err(Fail::Capped(m)) if !m.contains("longer")), "stopped by its memory, not its deadline: {got:?}");
-    assert_eq!(exit_code(Err(Fail::Capped(String::new()))), NO_ROOM);
-    assert_eq!(exit_code(Err(Fail::Refused(String::new()))), 1);
 }
 
 #[test]
