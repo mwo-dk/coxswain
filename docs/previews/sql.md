@@ -1,0 +1,135 @@
+[← README](../../README.md) · [Docs index](../README.md) · [The preview pane](README.md)
+
+# SQL over Parquet and CSV files
+
+The preview of a Parquet, CSV or TSV file has an **SQL…** button: type a query and DuckDB,
+built into Coxswain, runs it over the file. The file is the table `data`, so
+`SELECT city, count(*) FROM data GROUP BY city` counts its rows by city. The answer opens in a
+tab of its own, **SQL**, beside the file's own table, and can be sorted like it. Both apps have
+it.
+
+<!-- screenshot: gui-previews-sql.png: a Parquet file's preview with the SQL tab open, a GROUP BY answer of a few rows, the SQL… button above the tabs -->
+
+## Contents
+
+- [How to use it](#how-to-use-it)
+- [What a query can reach](#what-a-query-can-reach)
+- [What you see](#what-you-see)
+- [What it needs](#what-it-needs)
+- [In the terminal app](#in-the-terminal-app)
+- [Questions](#questions)
+
+## How to use it
+
+1. Put the cursor on a `.parquet`, `.csv` or `.tsv` file and press **Space** (desktop app) or
+   **F3**: its rows show as a [table](data.md#tables-every-row).
+2. Press **Q**, or click **SQL…** above the tabs. The line asks for the query: *SQL over this
+   file (the table data):*. It starts with the last query typed, at first
+   `SELECT * FROM data LIMIT 100`.
+3. Type the query and press **Enter**. While it runs, the status line says *Running the query…
+   Esc stops it*, and the button is **Stop the query**.
+4. The answer opens in the **SQL** tab, its row count in the tab's name (*SQL · 7*). Press **S**
+   to sort it by the column under the cursor, as the file's own table.
+
+| Key | Where | What it does |
+|---|---|---|
+| **Q** | A Parquet, CSV or TSV preview | Asks for a query (the **SQL…** button) |
+| **Enter** | The query line | Runs it |
+| **Esc** | While a query runs | Stops it at once (the **Stop the query** button) |
+| **Esc** | The query line | Leaves the line, runs nothing |
+| **S** | The SQL tab | Sorts the answer by the column under the cursor |
+| **← →** | The tabs | The file's table, its schema, the SQL tab |
+
+The button is in the action menu (**Shift+F10**), the F9 command list and F1's *This preview*
+while the preview has the focus, with its key. Any SQL DuckDB knows can be used: `SELECT` with
+`WHERE`, `GROUP BY`, joins of `data` with itself, window functions, `DESCRIBE data`,
+`SUMMARIZE data`. One statement at a time; a `;` at the end is left out.
+
+## What a query can reach
+
+This file and nothing else. DuckDB is opened by one function in `coxswain-core`
+(`sql::open`), which sets, before the query runs:
+
+| Setting | So that |
+|---|---|
+| `allowed_paths` is this file, `enable_external_access` off | No other file, folder, glob or URL can be read, and nothing can be written (`COPY … TO`, `ATTACH`, `EXPORT DATABASE` are refused) |
+| `autoinstall_known_extensions`, `autoload_known_extensions` and `allow_community_extensions` off | No extension is installed or loaded |
+| `temp_directory` empty | Nothing spills to disk |
+| `memory_limit` 512 MB, at most four threads | A heavy query ends with *Out of Memory Error* instead of taking the machine |
+| `lock_configuration` on | A query cannot change any of these back |
+
+The DuckDB built into Coxswain also has no HTTP client and no installer of extensions: they are
+left out of the program when it is built, so no query can reach the network whatever its
+settings say. A query that tries gets DuckDB's error, in the SQL tab and the status line.
+
+## What you see
+
+- Above the tabs: **SQL…** (key **Q**), or **Stop the query** (key **Esc**) while one runs.
+- The **SQL** tab, last among the tabs. Before the first query it says what to press; after a
+  query it holds the answer as a table, its columns named as the query names them, empty cells
+  for NULL. A value longer than 200 characters is cut with **…**. A mistake (a misspelt column,
+  a syntax error) is shown in red in its place, in DuckDB's words.
+- The status line: *The query gave 7 rows: they are in the SQL tab*. An answer of more than
+  100,000 rows, or of more than two million cells, keeps the first ones and says so: *The query
+  gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
+
+## What it needs
+
+Nothing to install: DuckDB is in the program. It is not in the illumos build, because DuckDB
+does not build there; there a Parquet or CSV preview has no **SQL…** button, and a notice says
+once that SQL is not in that build. A build from source without the `sql` cargo feature
+(`--no-default-features`) has the same notice.
+
+## In the terminal app
+
+The same button, keys and tab, in the [full-screen preview](blocks.md) **F3** opens. The query
+is typed on the bottom line, as a filter is. The desktop app shows the button and the tab in
+the preview pane, the query in a line under the button, with the button's tooltip saying what
+it does.
+
+## Questions
+
+#### How do I run a query?
+
+Preview a Parquet, CSV or TSV file (**Space** or **F3**), press **Q** or click **SQL…**, type the
+query and press **Enter**. The file is the table `data`. The answer opens in the **SQL** tab.
+
+#### Can a query read other files or reach the network?
+
+No. DuckDB is opened on this file alone: other files, globs, URLs and extensions are refused,
+nothing is written to disk, and its settings are locked so a query cannot change them. The
+program also has no HTTP client in its DuckDB. See [What a query can reach](#what-a-query-can-reach).
+
+#### How do I stop a slow query?
+
+Press **Esc**, or **Stop the query**, while it runs: it stops within milliseconds and the status
+line says *Query stopped*. Closing the preview, or moving to another file, stops it too.
+
+#### Why did my query end with *Out of Memory Error*?
+
+It needed more than the 512 MB DuckDB may use here, and nothing spills to disk. Make it
+smaller: fewer columns, a `WHERE` first, a `LIMIT`, or an aggregate instead of every row.
+
+#### Why does the answer show only 100,000 rows?
+
+That many rows (or two million cells) are kept in memory and shown; the status line says when
+more came. Narrow the query to see others, or sort it with `ORDER BY`.
+
+#### Does the SQL tab change the file?
+
+No. DuckDB only reads the file; nothing can be written anywhere. A `CREATE TABLE` makes a table
+in DuckDB's memory, gone when the preview closes.
+
+#### Which files can I query?
+
+Parquet (`.parquet`) and CSV or TSV text (`.csv`, `.tsv`), whose separator and header DuckDB
+finds itself. SQLite databases, dBase tables and workbooks show their tables as before, without
+SQL.
+
+#### Why is there no SQL button on illumos?
+
+DuckDB does not build for illumos, so that build of Coxswain leaves it out. The preview shows
+the file's rows as before, and a notice says so once.
+
+---
+[← Previous: Data](data.md) · [Next: Cryptography bills of materials →](bom.md)

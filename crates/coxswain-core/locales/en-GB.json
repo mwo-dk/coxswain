@@ -5760,5 +5760,29 @@
  "bom.more": {
   "one": "{n} more",
   "other": "{n} more"
- }
+ },
+ "sql.tip": "Run SQL over this file with DuckDB, built in: the file is the table {table}, and nothing else can be read",
+ "sql.prompt": "SQL over this file (the table {table}):",
+ "sql.stop": "Stop the query",
+ "sql.stop_tip": "Stops the query that is running; Esc does the same",
+ "sql.running": "Running the query… Esc stops it",
+ "sql.done": "The query gave {rows} rows: they are in the SQL tab",
+ "sql.cut": "The query gave more rows than are kept: the first {rows} are in the SQL tab",
+ "sql.hint": "Press SQL… to run a query over this file. The file is the table {table}: SELECT * FROM {table} LIMIT 100. The answer shows here.",
+ "sql.stopped": "Query stopped",
+ "sql.not_built": "SQL is not in this build of Coxswain",
+ "notice.sql_not_built": "SQL over Parquet and CSV files is not in this build of Coxswain: DuckDB, which runs it, does not build for this system. The preview shows the file's rows as before.",
+ "feature.sql.title": "SQL over Parquet and CSV files",
+ "feature.sql.what": "Runs SQL over the Parquet or CSV file you preview, with DuckDB built in: the file is the table data.",
+ "feature.sql.q1": "How do I run a query?",
+ "feature.sql.a1": "Preview a Parquet or CSV file ({toggle_preview} or {view}), press the SQL… button (key Q) and type the query; the file is the table data. The answer opens in the SQL tab.",
+ "feature.sql.q2": "Can a query read other files or reach the network?",
+ "feature.sql.a2": "No. DuckDB is opened on this file alone: other files, the network and extensions are refused, nothing is written to disk, and its settings are locked so a query cannot change them.",
+ "feature.sql.q3": "How do I stop a slow query?",
+ "feature.sql.a3": "Press Esc or the Stop the query button while it runs: it stops at once. A query that needs more than 512 MB of memory ends with an error.",
+ "feature.sql.try1": "Put the cursor on a .parquet or .csv file and press {toggle_preview}.",
+ "feature.sql.try2": "Press Q (the SQL… button), type SELECT count(*) FROM data and press Enter.",
+ "feature.sql.try3": "The answer shows in the SQL tab: press S to sort it by a column.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

@@ -149,3 +149,234 @@ license = "CC0-1.0"
 source = "https://github.com/saucecontrol/Compact-ICC-Profiles"
 crate = "hayro-interpret"
 crate_files = ["assets/CGATS_LICENSE.txt"]
+
+# DuckDB and the libraries its sources bundle, compiled in by libduckdb-sys (SQL over Parquet and
+# CSV, #1563). The crate carries none of their licence texts: each is DuckDB v2.0.1's own
+# third_party/<name>/LICENSE (tools/bom/licenses/duckdb/), read when it was added. httplib is
+# bundled by DuckDB too, but Coxswain leaves it out (vendor/libduckdb-sys); ICU and jemalloc are
+# not compiled in.
+
+[[bundled]]
+name = "DuckDB"
+what = "DuckDB 2.0.1 itself (its engine, the Parquet reader and its core functions), compiled into both apps by the crate libduckdb-sys (vendor/libduckdb-sys) for SQL over Parquet and CSV files."
+license = "MIT"
+source = "https://github.com/duckdb/duckdb"
+file = "tools/bom/licenses/duckdb/duckdb.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Brotli in DuckDB"
+what = "Brotli decompression, for Parquet pages. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/google/brotli"
+file = "tools/bom/licenses/duckdb/brotli.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "moodycamel::ConcurrentQueue in DuckDB"
+what = "A lock-free queue of DuckDB's task scheduler. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSD-2-Clause OR BSL-1.0"
+source = "https://github.com/cameron314/concurrentqueue"
+file = "tools/bom/licenses/duckdb/concurrentqueue.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "fast_float in DuckDB"
+what = "Parsing of numbers from text. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/fastfloat/fast_float"
+file = "tools/bom/licenses/duckdb/fast_float.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "FastPFor in DuckDB"
+what = "Integer bit-packing of DuckDB's compression. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0"
+source = "https://github.com/lemire/FastPFor"
+file = "tools/bom/licenses/duckdb/fastpforlib.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "{fmt} in DuckDB"
+what = "Text formatting of values and messages. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/fmtlib/fmt"
+file = "tools/bom/licenses/duckdb/fmt.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "FSST in DuckDB"
+what = "Fast Static Symbol Table string compression. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/cwida/fsst"
+file = "tools/bom/licenses/duckdb/fsst.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "HyperLogLog in DuckDB"
+what = "Approximate distinct counts (approx_count_distinct), after Redis's. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog"
+file = "tools/bom/licenses/duckdb/hyperloglog.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "jaro_winkler in DuckDB"
+what = "The Jaro-Winkler text similarity function. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/rapidfuzz/rapidfuzz-cpp"
+file = "tools/bom/licenses/duckdb/jaro_winkler.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "LZ4 in DuckDB"
+what = "LZ4 decompression, for Parquet pages. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSD-2-Clause"
+source = "https://github.com/lz4/lz4"
+file = "tools/bom/licenses/duckdb/lz4.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Mbed TLS in DuckDB"
+what = "Hashes and ciphers (SHA-1, SHA-256, AES-GCM, RSA signature checks): DuckDB's sha256/sha1 functions and encrypted Parquet files; no TLS, as Coxswain's DuckDB has no HTTP client. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0 OR GPL-2.0-or-later"
+source = "https://github.com/Mbed-TLS/mbedtls"
+file = "tools/bom/licenses/duckdb/mbedtls.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "miniz in DuckDB"
+what = "Deflate (gzip) decompression, for Parquet pages and gzipped CSV. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/richgel999/miniz"
+file = "tools/bom/licenses/duckdb/miniz.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Apache Parquet's format definitions in DuckDB"
+what = "The Parquet file format's Thrift definitions (parquet.thrift) that DuckDB's reader is generated from. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0"
+source = "https://github.com/apache/parquet-format"
+file = "tools/bom/licenses/duckdb/parquet.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "PCG random numbers in DuckDB"
+what = "The random number generator of random() and sampling. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://www.pcg-random.org/"
+file = "tools/bom/licenses/duckdb/pcg.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "pdqsort in DuckDB"
+what = "Pattern-defeating quicksort, for ORDER BY. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Zlib"
+source = "https://github.com/orlp/pdqsort"
+file = "tools/bom/licenses/duckdb/pdqsort.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "RE2 in DuckDB"
+what = "Regular expressions (regexp_matches and the rest). Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSD-3-Clause"
+source = "https://github.com/google/re2"
+file = "tools/bom/licenses/duckdb/re2.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "ska_sort in DuckDB"
+what = "Radix sorting, for ORDER BY. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSL-1.0"
+source = "https://github.com/skarupke/ska_sort"
+file = "tools/bom/licenses/duckdb/ska_sort.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "skiplist in DuckDB"
+what = "A skip list of the window functions' running medians and quantiles. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/paulross/skiplist"
+file = "tools/bom/licenses/duckdb/skiplist.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Snappy in DuckDB"
+what = "Snappy decompression, for Parquet pages. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSD-3-Clause"
+source = "https://github.com/google/snappy"
+file = "tools/bom/licenses/duckdb/snappy.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "t-digest in DuckDB"
+what = "Approximate quantiles (approx_quantile). Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0"
+source = "https://github.com/derrickburns/tdigest"
+file = "tools/bom/licenses/duckdb/tdigest.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Apache Thrift in DuckDB"
+what = "The Thrift compact protocol that Parquet's metadata is written in. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0"
+source = "https://github.com/apache/thrift"
+file = "tools/bom/licenses/duckdb/thrift.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "utf8proc in DuckDB"
+what = "Unicode text handling (normalisation, case, character widths), with data derived from Unicode's files. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT AND Unicode-DFS-2015"
+source = "https://github.com/JuliaStrings/utf8proc"
+file = "tools/bom/licenses/duckdb/utf8proc.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "vergesort in DuckDB"
+what = "A sort of nearly sorted runs, for ORDER BY. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/Morwenn/vergesort"
+file = "tools/bom/licenses/duckdb/vergesort.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "yyjson in DuckDB"
+what = "JSON reading and writing inside DuckDB's core. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "MIT"
+source = "https://github.com/ibireme/yyjson"
+file = "tools/bom/licenses/duckdb/yyjson.txt"
+crate = "libduckdb-sys"
+crate_files = []
+
+[[bundled]]
+name = "Zstandard in DuckDB"
+what = "Zstandard decompression, for Parquet pages. Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "BSD-3-Clause"
+source = "https://github.com/facebook/zstd"
+file = "tools/bom/licenses/duckdb/zstd.txt"
+crate = "libduckdb-sys"
+crate_files = []

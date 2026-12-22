@@ -5666,5 +5666,29 @@
  "plugins.web_not_here": "此插件只显示其自己的网页，而 Coxswain 在此系统上尚未向插件提供网页",
  "bom.more": {
   "other": "还有 {n} 个"
- }
+ },
+ "sql.tip": "用内置的 DuckDB 对此文件运行 SQL：文件就是数据表 {table}，其他东西都无法读取",
+ "sql.prompt": "对此文件运行 SQL（数据表 {table}）：",
+ "sql.stop": "停止查询",
+ "sql.stop_tip": "停止正在运行的查询；Esc 也一样",
+ "sql.running": "查询运行中… 按 Esc 停止",
+ "sql.done": "查询得到 {rows} 行：在 SQL 标签页中",
+ "sql.cut": "查询得到的行数超过保留的上限：前 {rows} 行在 SQL 标签页中",
+ "sql.hint": "按 SQL… 对此文件运行查询。文件就是数据表 {table}：SELECT * FROM {table} LIMIT 100。答案会显示在这里。",
+ "sql.stopped": "已停止查询",
+ "sql.not_built": "这个 Coxswain 版本没有 SQL",
+ "notice.sql_not_built": "这个 Coxswain 版本没有 Parquet 和 CSV 文件的 SQL：运行它的 DuckDB 无法在此系统上构建。预览会照旧显示文件的行。",
+ "feature.sql.title": "对 Parquet 和 CSV 文件运行 SQL",
+ "feature.sql.what": "用内置的 DuckDB 对预览中的 Parquet 或 CSV 文件运行 SQL：文件就是数据表 data。",
+ "feature.sql.q1": "怎样运行查询？",
+ "feature.sql.a1": "预览 Parquet 或 CSV 文件（{toggle_preview} 或 {view}），按 SQL… 按钮（按键 Q）并输入查询；文件就是数据表 data。答案会在 SQL 标签页中打开。",
+ "feature.sql.q2": "查询能读取其他文件或连上网络吗？",
+ "feature.sql.a2": "不能。DuckDB 只在此文件上打开：其他文件、网络和扩展都会被拒绝，不会写入磁盘，而且设置已锁定，查询无法更改。",
+ "feature.sql.q3": "怎样停止很慢的查询？",
+ "feature.sql.a3": "在运行时按 Esc 或“停止查询”按钮：会立即停止。需要超过 512 MB 内存的查询会以错误结束。",
+ "feature.sql.try1": "把光标放在 .parquet 或 .csv 文件上，按 {toggle_preview}。",
+ "feature.sql.try2": "按 Q（SQL… 按钮），输入 SELECT count(*) FROM data 后按 Enter。",
+ "feature.sql.try3": "答案显示在 SQL 标签页中：按 S 按列排序。",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

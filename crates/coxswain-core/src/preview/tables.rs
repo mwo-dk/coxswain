@@ -19,6 +19,10 @@ use super::{
     Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Want,
 };
 
+/// The buttons of SQL over the file: ask for a query and run it, and stop the one running.
+const SQL: &str = "sql";
+const SQL_STOP: &str = "sql_stop";
+
 /// Every this many rows a table keeps where the next starts.
 const CHECK: u64 = 256;
 /// Characters shown of a value.
@@ -131,6 +135,30 @@ impl std::fmt::Debug for Data {
     }
 }
 
+/// SQL over the file (#1563): a Parquet or CSV file is the view `data` of a DuckDB opened on it
+/// alone (`sql`). The answer is a tab of its own, kept in memory.
+struct Sql {
+    path: PathBuf,
+    format: crate::sql::Format,
+    /// The last query typed: the prompt starts with it.
+    typed: String,
+    running: Option<crate::sql::Query>,
+    answer: Option<crate::sql::Answer>,
+    /// The last query's error, shown in the tab in the answer's place.
+    error: Option<String>,
+    /// The answer's rows as shown, when sorted.
+    order: Option<Vec<usize>>,
+    sorted: Option<(u32, bool)>,
+    /// Bumped with every answer and sort: the tab's and the table's revision.
+    revision: u32,
+}
+
+impl std::fmt::Debug for Sql {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sql")
+    }
+}
+
 /// A session on a file of tables.
 #[derive(Debug)]
 pub struct Tables {
@@ -155,6 +183,8 @@ pub struct Tables {
     lines: Option<Vec<String>>,
     text_hits: Vec<u64>,
     status: String,
+    /// SQL over a Parquet or CSV file, in a build that has it.
+    sql: Option<Sql>,
 }
 
 impl Drop for Tables {
@@ -462,7 +492,19 @@ impl Tables {
             lines: None,
             text_hits: vec![],
             status: String::new(),
+            sql: None,
         };
+        let sql_format = match format {
+            Format::Parquet => Some(crate::sql::Format::Parquet),
+            Format::Csv => Some(crate::sql::Format::Csv),
+            _ => None,
+        };
+        if sql_format.is_some() && !crate::sql::BUILT {
+            crate::sql::MISSING.store(true, Ordering::Relaxed);
+        }
+        if let Some(format) = sql_format.filter(|_| crate::sql::BUILT) {
+            s.sql = Some(Sql { path: path.clone(), format, typed: crate::sql::FIRST.to_string(), running: None, answer: None, error: None, order: None, sorted: None, revision: 0 });
+        }
         s.seen = (0..s.tables.len()).map(|t| s.count_of(t)).collect();
         // Opened as unchanging, a database leaves out what its write-ahead log holds.
         let wal = PathBuf::from(format!("{}-wal", path.display()));
@@ -864,6 +906,31 @@ impl Tables {
         }
     }
 
+    /// Takes the running query's answer once it has ended: whether it has.
+    fn sql_answered(&mut self) -> bool {
+        let Some(q) = self.sql.as_mut() else { return false };
+        let Some(got) = q.running.as_ref().and_then(|r| r.done()) else { return false };
+        q.running = None;
+        q.revision += 1;
+        (q.order, q.sorted) = (None, None);
+        match got {
+            Ok(a) => {
+                self.status = if a.cut { crate::t!("sql.cut", "rows" => a.rows.len()) } else { crate::t!("sql.done", "rows" => a.rows.len()) };
+                (q.answer, q.error) = (Some(a), None);
+            }
+            Err(e) => {
+                self.status = e.clone();
+                (q.answer, q.error) = (None, Some(e));
+            }
+        }
+        true
+    }
+
+    /// The block id of the SQL answer's table: past every other block (`view`).
+    fn sql_block(&self) -> Option<u32> {
+        self.sql.as_ref().map(|_| self.tables.len() as u32 + 5)
+    }
+
     /// The table a block id names: block 1 + t.
     fn table_of(&self, block: u32) -> Result<usize, Error> {
         let t = block.checked_sub(1).map(|t| t as usize).filter(|&t| t < self.tables.len());
@@ -900,7 +967,46 @@ impl Preview for Tables {
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match event {
+            Event::Press(SQL, Some(text)) if self.sql.as_ref().is_some_and(|q| q.running.is_none()) => {
+                let Some(q) = self.sql.as_mut() else { return Ok(Next::Same) };
+                if text.trim().is_empty() {
+                    return Ok(Next::Same);
+                }
+                q.typed = text.to_string();
+                q.running = Some(crate::sql::Query::start(&q.path, q.format, text));
+                self.status = crate::t!("sql.running");
+                Ok(Next::View)
+            }
+            Event::Press(SQL_STOP, _) => {
+                if let Some(r) = self.sql.as_ref().and_then(|q| q.running.as_ref()) {
+                    r.stop();
+                }
+                Ok(Next::Same)
+            }
+            Event::Sort(block, column, desc) if Some(block) == self.sql_block() => {
+                let Some(q) = self.sql.as_mut() else { return Ok(Next::Same) };
+                let Some(a) = &q.answer else { return Ok(Next::Same) };
+                let c = column as usize;
+                if c >= a.columns.len() {
+                    return Ok(Next::Same);
+                }
+                let mut order: Vec<usize> = (0..a.rows.len()).collect();
+                // Numbers before text, text without case, as the file's own tables sort.
+                let key = |r: usize| match a.rows[r][c].trim().parse::<f64>() {
+                    Ok(x) if x.is_finite() => (0, x, String::new()),
+                    _ => (1, 0.0, a.rows[r][c].to_lowercase()),
+                };
+                let keys: Vec<_> = order.iter().map(|&r| key(r)).collect();
+                order.sort_by(|&x, &y| {
+                    let o = keys[x].partial_cmp(&keys[y]).unwrap_or(std::cmp::Ordering::Equal).then(x.cmp(&y));
+                    if desc { o.reverse() } else { o }
+                });
+                (q.order, q.sorted) = (Some(order), Some((column, desc)));
+                q.revision += 1;
+                Ok(Next::View)
+            }
             Event::Tick => {
+                let answered = self.sql_answered();
                 // A sort or filter made while counting is made again once the count is done.
                 for t in 0..self.tables.len() {
                     let (rows, done) = {
@@ -920,7 +1026,7 @@ impl Preview for Tables {
                     self.status = crate::t!("preview.count_stopped");
                 }
                 let now: Vec<(Count, bool)> = (0..self.tables.len()).map(|t| self.count_of(t)).collect();
-                if now == self.seen {
+                if now == self.seen && !answered {
                     return Ok(Next::Same);
                 }
                 self.seen = now;
@@ -983,13 +1089,14 @@ impl Preview for Tables {
 
     fn view<'s>(&'s self, out: &mut Arena<'s>) {
         out.head.title = self.title.into();
-        out.head.busy = self.seen.iter().any(|s| s.1);
+        out.head.busy = self.seen.iter().any(|s| s.1) || self.sql.as_ref().is_some_and(|q| q.running.is_some());
         out.head.status = self.status.as_str().into();
         let n = self.tables.len() as u32;
         let schema = self.tables.iter().any(|t| !t.schema.is_empty());
         let text = self.text_block();
         // Block 0 the tabs (a workbook's: a split of its header choice and the tabs), 1 + t table
-        // t, 1 + n the schema, 2 + n a CSV file's text, 3 + n and 4 + n a workbook's split and choice. A tab
+        // t, 1 + n the schema, 2 + n a CSV file's text, 3 + n and 4 + n a workbook's split and choice
+        // (or SQL's split and buttons), 5 + n SQL's answer and 6 + n its note. A tab
         // says its table's count, as today's list of tables did.
         let start = out.texts.len() as u32;
         for (t, table) in self.tables.iter().enumerate() {
@@ -1002,9 +1109,32 @@ impl Preview for Tables {
                 out.text(label);
             }
         }
+        if let Some(q) = &self.sql {
+            let label = match &q.answer {
+                Some(a) => out.make(format_args!("{} · {}", crate::t!("sql.tab"), a.rows.len())),
+                None => out.make(format_args!("{}", crate::t!("sql.tab"))),
+            };
+            out.text(label);
+        }
         let labels = start..out.texts.len() as u32;
         // A workbook: the header choice above its sheets, the two in a split.
         let workbook = self.format == Format::Workbook;
+        if let Some(q) = &self.sql {
+            // SQL over the file: its button above the tabs, the two in a split as a workbook's.
+            out.block(n + 3, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
+            let first = out.buttons.len() as u32;
+            if q.running.is_some() {
+                let label = out.make(format_args!("{}", crate::t!("sql.stop")));
+                let tip = out.make(format_args!("{}", crate::t!("sql.stop_tip")));
+                out.buttons.push(Button { id: SQL_STOP.into(), label, key: "esc".into(), enabled: true, tip, ..Default::default() });
+            } else {
+                let label = out.make(format_args!("{}", crate::t!("sql.button")));
+                let tip = out.make(format_args!("{}", crate::t!("sql.tip", "table" => crate::sql::VIEW)));
+                let prompt = out.make(format_args!("{}", crate::t!("sql.prompt", "table" => crate::sql::VIEW)));
+                out.buttons.push(Button { id: SQL.into(), label, key: "q".into(), enabled: true, prompt, value: q.typed.as_str().into(), tip });
+            }
+            out.block(n + 4, u32::from(q.running.is_some()), Block::Buttons { buttons: first..first + 1 });
+        }
         if workbook {
             out.block(n + 3, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
             // One button that switches: what it would make of the first row.
@@ -1046,10 +1176,33 @@ impl Preview for Tables {
             let language = out.text("");
             kids.push(out.block(id, 0, Block::Text { lines, language, wrap: false, header: None }));
         }
+        let mut shown = 0;
+        if let Some(q) = &self.sql {
+            match &q.answer {
+                Some(a) => {
+                    let columns = out.texts(a.columns.iter().map(String::as_str));
+                    kids.push(out.block(n + 5, q.revision, Block::Table { columns, rows: Count::Exact(a.rows.len() as u64), sorted: q.sorted, query: None }));
+                }
+                None => {
+                    let first = out.lines.len() as u32;
+                    let (text, role) = match &q.error {
+                        Some(e) => (out.make(format_args!("{e}")), Role::Error),
+                        None => (out.make(format_args!("{}", crate::t!("sql.hint", "table" => crate::sql::VIEW))), Role::Plain),
+                    };
+                    out.line([Span { text, role, link: None }]);
+                    kids.push(out.block(n + 6, q.revision, Block::Note { lines: first..out.lines.len() as u32 }));
+                }
+            }
+            // A query's answer or error is shown at once.
+            if q.revision > 0 {
+                shown = kids.len() as u32 - 1;
+            }
+        }
         let first = out.children.len() as u32;
         out.children.extend(kids);
-        out.blocks[tabs as usize].block = Block::Tabs { labels, children: first..out.children.len() as u32, shown: 0 };
-        if workbook {
+        let revision = self.sql.as_ref().map_or(0, |q| q.revision);
+        out.blocks[tabs as usize] = super::Placed { id: 0, revision, block: Block::Tabs { labels, children: first..out.children.len() as u32, shown } };
+        if workbook || self.sql.is_some() {
             // Block 0 the split: the choice (block 1) a line, the tabs (block 2) the rest.
             let first = out.children.len() as u32;
             out.children.extend([1, tabs]);
@@ -1090,6 +1243,25 @@ impl Preview for Tables {
             return Ok(());
         }
         self.lines = None;
+        if Some(block) == self.sql_block() {
+            let Some(q) = &self.sql else { return Err(Error::Stale) };
+            let Some(a) = q.answer.as_ref().filter(|_| revision == q.revision) else { return Err(Error::Stale) };
+            match want {
+                Want::Rows(r) => {
+                    let n = a.rows.len() as u64;
+                    let (from, to) = (r.start.min(n), r.end.min(n).min(r.start.saturating_add(super::MAX_ROWS)));
+                    self.hits = None;
+                    self.rows = (from..to.max(from)).map(|i| q.order.as_ref().map_or(i as usize, |o| o[i as usize])).map(|i| a.rows[i].clone()).collect();
+                    self.rows.iter_mut().for_each(|r| r.resize(a.columns.len(), String::new()));
+                    return Ok(());
+                }
+                Want::Hits(_) => {
+                    self.hits = Some(vec![]);
+                    return Ok(());
+                }
+                _ => return Err(Error::Failed("a table gives rows".into())),
+            }
+        }
         let t = self.table_of(block)?;
         if revision != self.tables[t].revision {
             return Err(Error::Stale);
@@ -1246,7 +1418,7 @@ mod tests {
         assert_eq!(s.event(Event::Tick).unwrap(), Next::View, "the count grew");
         let mut a = Arena::default();
         s.view(&mut a);
-        let Block::Table { columns, rows: n, .. } = &a.blocks[1].block else { panic!() };
+        let Some(Block::Table { columns, rows: n, .. }) = a.blocks.iter().find(|b| b.id == 1).map(|b| &b.block) else { panic!() };
         assert_eq!(a.texts[columns.start as usize..columns.end as usize].iter().map(|t| a.str(t)).collect::<Vec<_>>(), ["name", "note"]);
         assert_eq!(*n, Count::Exact(702));
         assert_eq!(rows(&mut s, 1, 0..1), [["Ada; L", "said \"hi\"  then left"]], "quotes; a line break in a cell is a space");
@@ -1254,6 +1426,66 @@ mod tests {
         assert_eq!(rows(&mut s, 1, 701..702), [["last", "no newline"]]);
         s.event(Event::Sort(1, 1, false)).unwrap();
         assert_eq!(rows(&mut s, 1, 0..2), [["r699", "1"], ["r698", "2"]], "numbers as numbers");
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    /// SQL over a CSV file: the button asks for a query, the answer is a tab of its own, shown
+    /// at once and sortable; a mistake is said in its place; Esc's button stops a long one.
+    #[test]
+    fn sql_answers_in_a_tab_of_its_own() {
+        if !crate::sql::BUILT {
+            return;
+        }
+        let p = temp("sql.csv");
+        std::fs::write(&p, "city,people\nAarhus,370000\nOdense,210000\nAalborg,220000\n").unwrap();
+        let mut s = open(&p, "sheet");
+        let mut a = Arena::default();
+        s.view(&mut a);
+        let b = a.buttons.iter().find(|b| a.str(&b.id) == SQL).expect("the SQL button");
+        assert_eq!((a.str(&b.key), a.str(&b.value)), ("q", crate::sql::FIRST));
+        let ask = |s: &mut Tables, sql: &str| {
+            assert_eq!(s.event(Event::Press(SQL, Some(sql))).unwrap(), Next::View);
+            let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+            while s.sql.as_ref().unwrap().running.is_some() {
+                s.event(Event::Tick).unwrap();
+                assert!(std::time::Instant::now() < until, "the query ends");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        ask(&mut s, "SELECT city, people FROM data WHERE people > 215000 ORDER BY city");
+        let block = s.sql_block().unwrap();
+        let mut a = Arena::default();
+        s.view(&mut a);
+        let Block::Tabs { labels, children, shown } = &a.blocks.iter().find(|b| b.id == 0).unwrap().block else { panic!() };
+        assert_eq!(a.str(&a.texts[labels.end as usize - 1]), "SQL · 2");
+        assert_eq!(a.blocks[a.children[(children.start + shown) as usize] as usize].id, block, "the answer shown");
+        let rev = s.sql.as_ref().unwrap().revision;
+        let got = |s: &mut Tables, rev: u32| {
+            s.fetch(block, rev, Want::Rows(0..10)).unwrap();
+            let mut a = Arena::default();
+            s.chunk(&mut a);
+            a.rows.iter().map(|r| a.lines[r.start as usize..r.end as usize].iter().map(|l| a.str(&a.spans[l.start as usize].text).to_string()).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        assert_eq!(got(&mut s, rev), [["Aalborg", "220000"], ["Aarhus", "370000"]]);
+        s.event(Event::Sort(block, 1, true)).unwrap();
+        assert_eq!(got(&mut s, rev + 1)[0][0], "Aarhus", "sorted by people, most first");
+        // A mistake: said in the tab, in the answer's place.
+        ask(&mut s, "SELECT nope FROM data");
+        assert!(s.sql.as_ref().unwrap().error.as_ref().unwrap().contains("nope"));
+        // Esc's button while a long query runs: stopped, said so.
+        assert_eq!(s.event(Event::Press(SQL, Some("SELECT count(*) FROM range(100000000000) a WHERE a.range % 7 = 3"))).unwrap(), Next::View);
+        let mut a = Arena::default();
+        s.view(&mut a);
+        assert!(a.head.busy);
+        assert!(a.buttons.iter().any(|b| a.str(&b.id) == SQL_STOP && a.str(&b.key) == "esc"));
+        s.event(Event::Press(SQL_STOP, None)).unwrap();
+        let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+        while s.sql.as_ref().unwrap().running.is_some() {
+            s.event(Event::Tick).unwrap();
+            assert!(std::time::Instant::now() < until, "the query stops");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(s.status, crate::t!("sql.stopped"));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
@@ -1297,7 +1529,7 @@ mod tests {
             w.close().unwrap();
             let mut s = open(&p, "parquet");
             let (names, tables) = labels(&mut s);
-            assert_eq!((names.len(), tables[0].1), (2, Count::Exact(6)), "the table and its schema");
+            assert_eq!((names.len(), tables[0].1), (2 + usize::from(crate::sql::BUILT), Count::Exact(6)), "the table and its schema, and SQL");
             assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
             s.event(Event::Sort(1, 0, true)).unwrap();
             assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);

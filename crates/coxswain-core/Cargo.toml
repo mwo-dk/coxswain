@@ -18,7 +18,7 @@ test-home = []
 # build is off whatever `[modules] off` says, and Settings shows it greyed (`modules::built`).
 # The apps have the same features and pass them on: `cargo build -p coxswain
 # --no-default-features --features games` builds the terminal app with the games module alone.
-default = ["modules"]
+default = ["modules", "sql"]
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
 # Its libraries: PDFs, mails and Outlook messages are read for search, Enter and Make searchable
 # with them too, so a build without it reads none of those.
@@ -44,6 +44,9 @@ games = ["dep:bragd-gamefiles", "dep:bragd-boards", "dep:rules-chess"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
+# SQL over a Parquet or CSV file in its preview (`sql`, #1563): DuckDB, compiled in (C++, about
+# 45 MB). On by default, so every build from source has it; illumos has no DuckDB (`sql::BUILT`).
+sql = ["dep:duckdb"]
 # Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
 plugins = ["dep:wasmtime", "dep:wasmparser", "dep:resvg"]
 
@@ -157,6 +160,12 @@ cab = "0.6.0"
 cfb = "0.16"
 # The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
 crc32fast = "1.5"
+
+# SQL over a table file (`sql`): DuckDB as its crate builds it (its sources bundled), with Parquet.
+# The workspace patches it (`vendor/libduckdb-sys`): no HTTP client and no extension installer in
+# the library. DuckDB does not build on illumos.
+[target.'cfg(not(any(target_os = "illumos", target_os = "solaris")))'.dependencies]
+duckdb = { version = "=1.20001.0", optional = true, default-features = false, features = ["bundled", "parquet"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

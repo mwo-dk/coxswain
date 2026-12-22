@@ -76,12 +76,12 @@ and **Ctrl+Z** brings it all back (not on a Mac or in the Flatpak, where the bin
 
 **Space** shows the preview pane in the desktop app; **F3** opens the preview full screen in the
 terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
-by a column and **/** filters. An archive or a container image is a tree of its entries, a document
+by a column and **/** filters, and a Parquet or CSV file takes SQL (**Q**), by DuckDB built in. An archive or a container image is a tree of its entries, a document
 its text and pages. **Tab** moves between the parts of a preview, the arrows and **Enter** work in them, and
 **Shift+F10** lists its buttons. When a preview proposes a change, Compare shows it and nothing is
 written until you press **F2**.
 [The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) ·
-[Data files](docs/previews/data.md) · [Documents](docs/previews/documents.md) ·
+[Data files](docs/previews/data.md) · [SQL over Parquet and CSV](docs/previews/sql.md) · [Documents](docs/previews/documents.md) ·
 [Proposed changes](docs/previews/proposed-edits.md)
 
 ### Chess and games

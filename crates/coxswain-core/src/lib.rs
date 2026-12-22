@@ -122,6 +122,7 @@ pub mod setup;
 pub mod shogi;
 pub mod sizes;
 pub mod space;
+pub mod sql;
 pub mod spill;
 pub mod state;
 mod stop;

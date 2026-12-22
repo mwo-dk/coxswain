@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "veel {n}",
   "other": "veel {n}"
- }
+ },
+ "sql.tip": "Käivita sellel failil SQL sisseehitatud DuckDB-ga: fail on tabel {table} ja midagi muud lugeda ei saa",
+ "sql.prompt": "SQL sellel failil (tabel {table}):",
+ "sql.stop": "Peata päring",
+ "sql.stop_tip": "Peatab käimasoleva päringu; Esc teeb sama",
+ "sql.running": "Päring käib… Esc peatab selle",
+ "sql.done": "Päring andis {rows} rida: need on vahekaardil SQL",
+ "sql.cut": "Päring andis rohkem ridu, kui hoitakse: esimesed {rows} on vahekaardil SQL",
+ "sql.hint": "Vajuta SQL…, et käivitada sellel failil päring. Fail on tabel {table}: SELECT * FROM {table} LIMIT 100. Vastus kuvatakse siin.",
+ "sql.stopped": "Päring peatatud",
+ "sql.not_built": "SQL-i pole selles Coxswaini järgus",
+ "notice.sql_not_built": "SQL Parquet- ja CSV-failidel pole selles Coxswaini järgus: seda käivitavat DuckDB-d ei saa selle süsteemi jaoks ehitada. Eelvaade näitab faili ridu nagu varem.",
+ "feature.sql.title": "SQL Parquet- ja CSV-failidel",
+ "feature.sql.what": "Käivitab SQL-i eelvaates oleval Parquet- või CSV-failil sisseehitatud DuckDB-ga: fail on tabel data.",
+ "feature.sql.q1": "Kuidas päringut käivitada?",
+ "feature.sql.a1": "Ava Parquet- või CSV-faili eelvaade ({toggle_preview} või {view}), vajuta nuppu SQL… (klahv Q) ja kirjuta päring; fail on tabel data. Vastus avaneb vahekaardil SQL.",
+ "feature.sql.q2": "Kas päring saab lugeda teisi faile või jõuda võrku?",
+ "feature.sql.a2": "Ei. DuckDB avatakse ainult sellel failil: teised failid, võrk ja laiendused lükatakse tagasi, kettale ei kirjutata midagi ja seaded on lukus, nii et päring ei saa neid muuta.",
+ "feature.sql.q3": "Kuidas aeglast päringut peatada?",
+ "feature.sql.a3": "Vajuta Esc või nuppu Peata päring, kuni see käib: see peatub kohe. Päring, mis vajab üle 512 MB mälu, lõpeb veaga.",
+ "feature.sql.try1": "Vii kursor .parquet- või .csv-failile ja vajuta {toggle_preview}.",
+ "feature.sql.try2": "Vajuta Q (nupp SQL…), kirjuta SELECT count(*) FROM data ja vajuta Enter.",
+ "feature.sql.try3": "Vastus kuvatakse vahekaardil SQL: vajuta S, et sortida veeru järgi.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

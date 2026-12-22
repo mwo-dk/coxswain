@@ -773,10 +773,20 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
+      # The static musl build compiles DuckDB's C++ (and every other C dependency) with Zig.
+      - name: Zig and cargo-zigbuild
+        if: contains(matrix.target, 'musl')
+        uses: ./.github/actions/zig
+        timeout-minutes: 20
       # Static musl binaries on Linux run on any distribution.
       - env:
           TARGET: ${{ matrix.target }}
-        run: cargo build --release --locked -p coxswain --target "$TARGET"
+        run: |
+          if [[ "$TARGET" == *-musl ]]; then
+            cargo zigbuild --release --locked -p coxswain --target "$TARGET"
+          else
+            cargo build --release --locked -p coxswain --target "$TARGET"
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: files-boms

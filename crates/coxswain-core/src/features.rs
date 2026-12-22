@@ -176,6 +176,7 @@ pub const FEATURES: &[Feature] = &[
         "previews/data.md",
         &[TogglePreview, View, Open],
     ),
+    f("sql", "previews/sql.md", &[TogglePreview, View]),
     f("cbom", "previews/bom.md", &[View]),
     f("provenance", "previews/provenance.md", &[View]),
     f("chess", "previews/chess.md", &[Chess, View]),

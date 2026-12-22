@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "nog {n}",
   "other": "nog {n}"
- }
+ },
+ "sql.tip": "SQL uitvoeren op dit bestand met de ingebouwde DuckDB: het bestand is de tabel {table} en niets anders kan worden gelezen",
+ "sql.prompt": "SQL op dit bestand (de tabel {table}):",
+ "sql.stop": "Query stoppen",
+ "sql.stop_tip": "Stopt de query die loopt; Esc doet hetzelfde",
+ "sql.running": "De query loopt… Esc stopt hem",
+ "sql.done": "De query gaf {rows} rijen: ze staan op het tabblad SQL",
+ "sql.cut": "De query gaf meer rijen dan bewaard worden: de eerste {rows} staan op het tabblad SQL",
+ "sql.hint": "Druk op SQL… om een query op dit bestand uit te voeren. Het bestand is de tabel {table}: SELECT * FROM {table} LIMIT 100. Het antwoord verschijnt hier.",
+ "sql.stopped": "Query gestopt",
+ "sql.not_built": "SQL zit niet in deze build van Coxswain",
+ "notice.sql_not_built": "SQL op Parquet- en CSV-bestanden zit niet in deze build van Coxswain: DuckDB, dat het uitvoert, is niet te bouwen voor dit systeem. Het voorbeeld toont de rijen van het bestand zoals voorheen.",
+ "feature.sql.title": "SQL op Parquet- en CSV-bestanden",
+ "feature.sql.what": "Voert SQL uit op het Parquet- of CSV-bestand in het voorbeeld, met ingebouwde DuckDB: het bestand is de tabel data.",
+ "feature.sql.q1": "Hoe voer ik een query uit?",
+ "feature.sql.a1": "Bekijk een Parquet- of CSV-bestand ({toggle_preview} of {view}), druk op de knop SQL… (toets Q) en typ de query; het bestand is de tabel data. Het antwoord opent op het tabblad SQL.",
+ "feature.sql.q2": "Kan een query andere bestanden lezen of het netwerk bereiken?",
+ "feature.sql.a2": "Nee. DuckDB wordt alleen op dit bestand geopend: andere bestanden, het netwerk en extensies worden geweigerd, er wordt niets naar schijf geschreven en de instellingen zijn vergrendeld, zodat een query ze niet kan wijzigen.",
+ "feature.sql.q3": "Hoe stop ik een trage query?",
+ "feature.sql.a3": "Druk op Esc of op de knop Query stoppen terwijl hij loopt: hij stopt meteen. Een query die meer dan 512 MB geheugen nodig heeft, eindigt met een fout.",
+ "feature.sql.try1": "Zet de cursor op een .parquet- of .csv-bestand en druk op {toggle_preview}.",
+ "feature.sql.try2": "Druk op Q (de knop SQL…), typ SELECT count(*) FROM data en druk op Enter.",
+ "feature.sql.try3": "Het antwoord verschijnt op het tabblad SQL: druk op S om op een kolom te sorteren.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

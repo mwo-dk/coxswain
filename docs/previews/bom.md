@@ -234,4 +234,4 @@ not the detail. Pick an arc and zoom in for more, or use the tree.
 
 ---
 
-[← Previous: Data](data.md) · [Next: Build provenance →](provenance.md)
+[← Previous: SQL over Parquet and CSV files](sql.md) · [Next: Build provenance →](provenance.md)

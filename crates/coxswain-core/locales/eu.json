@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "{n} gehiago",
   "other": "{n} gehiago"
- }
+ },
+ "sql.tip": "Exekutatu SQL fitxategi honen gainean DuckDB integratuarekin: fitxategia {table} taula da, eta ezin da beste ezer irakurri",
+ "sql.prompt": "SQL fitxategi honen gainean ({table} taula):",
+ "sql.stop": "Gelditu kontsulta",
+ "sql.stop_tip": "Abian dagoen kontsulta gelditzen du; Esc-ek gauza bera egiten du",
+ "sql.running": "Kontsulta exekutatzen… Esc-ek gelditzen du",
+ "sql.done": "Kontsultak {rows} errenkada eman ditu: SQL fitxan daude",
+ "sql.cut": "Kontsultak gordetzen direnak baino errenkada gehiago eman ditu: lehen {rows}ak SQL fitxan daude",
+ "sql.hint": "Sakatu SQL… fitxategi honen gainean kontsulta bat exekutatzeko. Fitxategia {table} taula da: SELECT * FROM {table} LIMIT 100. Erantzuna hemen agertzen da.",
+ "sql.stopped": "Kontsulta geldituta",
+ "sql.not_built": "SQL ez dago Coxswain-en bertsio honetan",
+ "notice.sql_not_built": "Parquet eta CSV fitxategien gaineko SQL ez dago Coxswain-en bertsio honetan: hura exekutatzen duen DuckDB ezin da sistema honetarako eraiki. Aurrebistak fitxategiaren errenkadak erakusten ditu lehen bezala.",
+ "feature.sql.title": "SQL Parquet eta CSV fitxategien gainean",
+ "feature.sql.what": "SQL exekutatzen du aurrebistan duzun Parquet edo CSV fitxategiaren gainean, DuckDB integratuarekin: fitxategia data taula da.",
+ "feature.sql.q1": "Nola exekutatzen dut kontsulta bat?",
+ "feature.sql.a1": "Ikusi Parquet edo CSV fitxategi baten aurrebista ({toggle_preview} edo {view}), sakatu SQL… botoia (Q tekla) eta idatzi kontsulta; fitxategia data taula da. Erantzuna SQL fitxan irekitzen da.",
+ "feature.sql.q2": "Kontsulta batek beste fitxategi batzuk irakur ditzake edo sarera irits daiteke?",
+ "feature.sql.a2": "Ez. DuckDB fitxategi honen gainean bakarrik irekitzen da: beste fitxategiak, sarea eta luzapenak baztertzen dira, ez da ezer idazten diskoan, eta ezarpenak blokeatuta daude, kontsulta batek alda ez ditzan.",
+ "feature.sql.q3": "Nola gelditzen dut kontsulta motel bat?",
+ "feature.sql.a3": "Sakatu Esc edo Gelditu kontsulta botoia exekutatzen ari den bitartean: berehala gelditzen da. 512 MB memoria baino gehiago behar duen kontsulta errore batekin amaitzen da.",
+ "feature.sql.try1": "Jarri kurtsorea .parquet edo .csv fitxategi batean eta sakatu {toggle_preview}.",
+ "feature.sql.try2": "Sakatu Q (SQL… botoia), idatzi SELECT count(*) FROM data eta sakatu Enter.",
+ "feature.sql.try3": "Erantzuna SQL fitxan agertzen da: sakatu S zutabe baten arabera ordenatzeko.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

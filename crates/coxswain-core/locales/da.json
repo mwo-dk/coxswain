@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "{n} mere",
   "other": "{n} mere"
- }
+ },
+ "sql.tip": "Kør SQL på denne fil med den indbyggede DuckDB: filen er tabellen {table}, og intet andet kan læses",
+ "sql.prompt": "SQL på denne fil (tabellen {table}):",
+ "sql.stop": "Stop forespørgslen",
+ "sql.stop_tip": "Stopper forespørgslen, der kører; Esc gør det samme",
+ "sql.running": "Kører forespørgslen… Esc stopper den",
+ "sql.done": "Forespørgslen gav {rows} rækker: de står under fanen SQL",
+ "sql.cut": "Forespørgslen gav flere rækker, end der gemmes: de første {rows} står under fanen SQL",
+ "sql.hint": "Tryk på SQL… for at køre en forespørgsel på denne fil. Filen er tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret vises her.",
+ "sql.stopped": "Forespørgslen er stoppet",
+ "sql.not_built": "SQL er ikke med i denne udgave af Coxswain",
+ "notice.sql_not_built": "SQL på Parquet- og CSV-filer er ikke med i denne udgave af Coxswain: DuckDB, der kører den, kan ikke bygges til dette system. Visningen viser filens rækker som før.",
+ "feature.sql.title": "SQL på Parquet- og CSV-filer",
+ "feature.sql.what": "Kører SQL på den Parquet- eller CSV-fil, du viser, med indbygget DuckDB: filen er tabellen data.",
+ "feature.sql.q1": "Hvordan kører jeg en forespørgsel?",
+ "feature.sql.a1": "Vis en Parquet- eller CSV-fil ({toggle_preview} eller {view}), tryk på knappen SQL… (tasten Q), og skriv forespørgslen; filen er tabellen data. Svaret åbner under fanen SQL.",
+ "feature.sql.q2": "Kan en forespørgsel læse andre filer eller nå netværket?",
+ "feature.sql.a2": "Nej. DuckDB åbnes kun på denne fil: andre filer, netværket og udvidelser afvises, intet skrives til disken, og indstillingerne er låst, så en forespørgsel ikke kan ændre dem.",
+ "feature.sql.q3": "Hvordan stopper jeg en langsom forespørgsel?",
+ "feature.sql.a3": "Tryk på Esc eller knappen Stop forespørgslen, mens den kører: den stopper straks. En forespørgsel, der kræver mere end 512 MB hukommelse, ender med en fejl.",
+ "feature.sql.try1": "Sæt markøren på en .parquet- eller .csv-fil, og tryk på {toggle_preview}.",
+ "feature.sql.try2": "Tryk på Q (knappen SQL…), skriv SELECT count(*) FROM data, og tryk på Enter.",
+ "feature.sql.try3": "Svaret vises under fanen SQL: tryk på S for at sortere efter en kolonne.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

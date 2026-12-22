@@ -1,0 +1,32 @@
+# Zig as the C and C++ compiler of the static musl builds of the terminal app (cargo-zigbuild):
+# DuckDB (SQL over Parquet and CSV, #1563) is C++, and Ubuntu's musl-tools has no C++ compiler or
+# libstdc++ for musl. Zig's tarball is pinned by its SHA-256 (ziglang.org/download/index.json);
+# cargo-zigbuild by its version, built --locked.
+name: zig
+description: Install Zig and cargo-zigbuild for a static musl build.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ZIG: "0.17.1"
+        ZIGBUILD: "0.25.1"
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          x86_64) arch=x86_64 sum=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a ;;
+          aarch64) arch=aarch64 sum=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 ;;
+          *) echo "::error::no Zig for $(uname -m)"; exit 1 ;;
+        esac
+        name="zig-$arch-linux-$ZIG"
+        dir="$RUNNER_TEMP/zig"
+        mkdir -p "$dir"
+        for try in 1 2 3; do
+          curl -fsSL --max-time 300 -o "$dir/$name.tar.xz" "https://ziglang.org/download/$ZIG/$name.tar.xz" && break
+          [ "$try" = 3 ] && { echo "::error::could not download Zig $ZIG"; exit 1; }
+          sleep $((try * 10))
+        done
+        echo "$sum  $dir/$name.tar.xz" | sha256sum -c -
+        tar -xJf "$dir/$name.tar.xz" -C "$dir"
+        echo "$dir/$name" >> "$GITHUB_PATH"
+        cargo install --locked "cargo-zigbuild@$ZIGBUILD"

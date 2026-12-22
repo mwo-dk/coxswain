@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "{n} lisää",
   "other": "{n} lisää"
- }
+ },
+ "sql.tip": "Suorita SQL tälle tiedostolle sisäänrakennetulla DuckDB:llä: tiedosto on taulu {table}, eikä mitään muuta voi lukea",
+ "sql.prompt": "SQL tälle tiedostolle (taulu {table}):",
+ "sql.stop": "Pysäytä kysely",
+ "sql.stop_tip": "Pysäyttää käynnissä olevan kyselyn; Esc tekee saman",
+ "sql.running": "Kyselyä suoritetaan… Esc pysäyttää sen",
+ "sql.done": "Kysely antoi {rows} riviä: ne ovat SQL-välilehdellä",
+ "sql.cut": "Kysely antoi enemmän rivejä kuin säilytetään: ensimmäiset {rows} ovat SQL-välilehdellä",
+ "sql.hint": "Paina SQL… suorittaaksesi kyselyn tälle tiedostolle. Tiedosto on taulu {table}: SELECT * FROM {table} LIMIT 100. Vastaus näkyy tässä.",
+ "sql.stopped": "Kysely pysäytettiin",
+ "sql.not_built": "SQL ei ole mukana tässä Coxswainin versiossa",
+ "notice.sql_not_built": "SQL Parquet- ja CSV-tiedostoille ei ole mukana tässä Coxswainin versiossa: sitä suorittavaa DuckDB:tä ei voi rakentaa tälle järjestelmälle. Esikatselu näyttää tiedoston rivit kuten ennenkin.",
+ "feature.sql.title": "SQL Parquet- ja CSV-tiedostoille",
+ "feature.sql.what": "Suorittaa SQL:ää esikatsellulle Parquet- tai CSV-tiedostolle sisäänrakennetulla DuckDB:llä: tiedosto on taulu data.",
+ "feature.sql.q1": "Miten suoritan kyselyn?",
+ "feature.sql.a1": "Esikatsele Parquet- tai CSV-tiedostoa ({toggle_preview} tai {view}), paina painiketta SQL… (näppäin Q) ja kirjoita kysely; tiedosto on taulu data. Vastaus avautuu SQL-välilehdelle.",
+ "feature.sql.q2": "Voiko kysely lukea muita tiedostoja tai päästä verkkoon?",
+ "feature.sql.a2": "Ei. DuckDB avataan vain tälle tiedostolle: muut tiedostot, verkko ja laajennukset torjutaan, levylle ei kirjoiteta mitään, ja asetukset on lukittu, joten kysely ei voi muuttaa niitä.",
+ "feature.sql.q3": "Miten pysäytän hitaan kyselyn?",
+ "feature.sql.a3": "Paina Esc tai painiketta Pysäytä kysely sen ollessa käynnissä: se pysähtyy heti. Kysely, joka tarvitsee yli 512 Mt muistia, päättyy virheeseen.",
+ "feature.sql.try1": "Vie kohdistin .parquet- tai .csv-tiedostoon ja paina {toggle_preview}.",
+ "feature.sql.try2": "Paina Q (painike SQL…), kirjoita SELECT count(*) FROM data ja paina Enter.",
+ "feature.sql.try3": "Vastaus näkyy SQL-välilehdellä: paina S lajitellaksesi sarakkeen mukaan.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

@@ -5749,5 +5749,29 @@
  "bom.more": {
   "one": "{n} weiteres",
   "other": "{n} weitere"
- }
+ },
+ "sql.tip": "SQL über diese Datei mit dem eingebauten DuckDB ausführen: Die Datei ist die Tabelle {table}, nichts anderes kann gelesen werden",
+ "sql.prompt": "SQL über diese Datei (die Tabelle {table}):",
+ "sql.stop": "Abfrage anhalten",
+ "sql.stop_tip": "Hält die laufende Abfrage an; Esc tut dasselbe",
+ "sql.running": "Die Abfrage läuft … Esc hält sie an",
+ "sql.done": "Die Abfrage ergab {rows} Zeilen: Sie stehen im Reiter SQL",
+ "sql.cut": "Die Abfrage ergab mehr Zeilen, als behalten werden: Die ersten {rows} stehen im Reiter SQL",
+ "sql.hint": "Drücken Sie SQL…, um eine Abfrage über diese Datei auszuführen. Die Datei ist die Tabelle {table}: SELECT * FROM {table} LIMIT 100. Die Antwort erscheint hier.",
+ "sql.stopped": "Abfrage angehalten",
+ "sql.not_built": "SQL ist in diesem Build von Coxswain nicht enthalten",
+ "notice.sql_not_built": "SQL über Parquet- und CSV-Dateien ist in diesem Build von Coxswain nicht enthalten: DuckDB, das es ausführt, lässt sich für dieses System nicht bauen. Die Vorschau zeigt die Zeilen der Datei wie bisher.",
+ "feature.sql.title": "SQL über Parquet- und CSV-Dateien",
+ "feature.sql.what": "Führt SQL über die Parquet- oder CSV-Datei in der Vorschau aus, mit eingebautem DuckDB: Die Datei ist die Tabelle data.",
+ "feature.sql.q1": "Wie führe ich eine Abfrage aus?",
+ "feature.sql.a1": "Öffnen Sie die Vorschau einer Parquet- oder CSV-Datei ({toggle_preview} oder {view}), drücken Sie die Schaltfläche SQL… (Taste Q) und geben Sie die Abfrage ein; die Datei ist die Tabelle data. Die Antwort öffnet sich im Reiter SQL.",
+ "feature.sql.q2": "Kann eine Abfrage andere Dateien lesen oder ins Netz gehen?",
+ "feature.sql.a2": "Nein. DuckDB wird nur auf dieser Datei geöffnet: Andere Dateien, das Netz und Erweiterungen werden abgewiesen, nichts wird auf die Festplatte geschrieben, und die Einstellungen sind gesperrt, sodass eine Abfrage sie nicht ändern kann.",
+ "feature.sql.q3": "Wie halte ich eine langsame Abfrage an?",
+ "feature.sql.a3": "Drücken Sie Esc oder die Schaltfläche Abfrage anhalten, während sie läuft: Sie hält sofort an. Eine Abfrage, die mehr als 512 MB Speicher braucht, endet mit einem Fehler.",
+ "feature.sql.try1": "Setzen Sie den Cursor auf eine .parquet- oder .csv-Datei und drücken Sie {toggle_preview}.",
+ "feature.sql.try2": "Drücken Sie Q (die Schaltfläche SQL…), geben Sie SELECT count(*) FROM data ein und drücken Sie Enter.",
+ "feature.sql.try3": "Die Antwort erscheint im Reiter SQL: Drücken Sie S, um nach einer Spalte zu sortieren.",
+ "sql.button": "SQL…",
+ "sql.tab": "SQL"
 }

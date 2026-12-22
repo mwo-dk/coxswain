@@ -8,7 +8,7 @@
 # Crates that do cryptography. Add one when a new dependency brings some in.
 watch = [
   "aes", "aes-gcm", "argon2", "aws-lc-rs", "blake2", "blake3", "cbc", "chacha20", "chacha20poly1305",
-  "ctr", "ed25519-dalek", "hmac", "libmimalloc-sys", "md-5", "md5", "native-tls", "openssl", "p256", "p384", "pbkdf2",
+  "ctr", "ed25519-dalek", "hmac", "libduckdb-sys", "libmimalloc-sys", "md-5", "md5", "native-tls", "openssl", "p256", "p384", "pbkdf2",
   "ring", "rsa", "rustls", "scrypt", "sevenz-rust2", "sha1", "sha2", "sha3", "x25519-dalek", "zip",
 ]
 
@@ -85,6 +85,16 @@ apps = ["terminal", "desktop"]
 # them, so nothing it does uses this.
 [[library]]
 crate = "chacha20"
+provides = []
+apps = ["terminal", "desktop"]
+
+# DuckDB's C++ (SQL over Parquet and CSV, `sql`) compiles in Mbed TLS: SHA-1, SHA-256, AES-GCM and
+# RSA. DuckDB uses them for its SQL functions sha1() and sha256() and to read encrypted Parquet
+# files with a key the query gives, both only when a user's query asks, and for extension
+# signatures, which Coxswain's DuckDB never checks: it has no installer or loader of extensions
+# (vendor/libduckdb-sys). No TLS: it has no HTTP client. Coxswain's own code uses none of them.
+[[library]]
+crate = "libduckdb-sys"
 provides = []
 apps = ["terminal", "desktop"]
 

@@ -28,7 +28,8 @@ certificates as the facts that matter, with expiry coloured.
 3. **Tree / Source** (JSON, YAML, TOML) switches to the text.
 4. A workbook, a CSV or TSV file, a SQLite database, a dBase table and a Parquet file open as
    [tables in blocks](#tables-every-row): a tab per sheet or table, every row, sorted with **S** and
-   filtered with **/**.
+   filtered with **/**. A Parquet, CSV or TSV file also has **SQL…** (**Q**):
+   [SQL over the file](sql.md), by DuckDB built in.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
@@ -294,4 +295,4 @@ its own program.
 No, previews only read. Open the file with **Enter** in its program.
 
 ---
-[← Previous: PowerPoint and Office](office.md) · [Next: Cryptography bills of materials →](bom.md)
+[← Previous: PowerPoint and Office](office.md) · [Next: SQL over Parquet and CSV files →](sql.md)

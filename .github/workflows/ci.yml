@@ -216,12 +216,18 @@ jobs:
         timeout-minutes: 10
         with:
           packages: musl-tools
+      # DuckDB's C++ has no compiler for musl in musl-tools: the musl build compiles with Zig, as
+      # the release does.
+      - name: Zig and cargo-zigbuild
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/zig
+        timeout-minutes: 20
       - name: Terminal app, static musl build
         if: runner.os == 'Linux'
         run: |
           target="$(uname -m)-unknown-linux-musl"
           rustup target add "$target"
-          cargo build -p coxswain --target "$target" --locked
+          cargo zigbuild -p coxswain --target "$target" --locked
 
       # ARM Linux and Windows on ARM: releases bundle the desktop app there too, so the bundlers
       # have to run before a release finds out. A debug build, to reuse what the tests compiled;
