@@ -108,6 +108,7 @@ pub const FEATURES: &[Feature] = &[
     f("favourites", "organise/favourites.md", &[ToggleSidebar]),
     f("sidebar", "organise/sidebar.md", &[ToggleSidebar]),
     f("clouds", "organise/clouds.md", &[ToggleSidebar, GotoLeft, GotoRight]),
+    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     // commands
     f(
         "command_line",
@@ -248,7 +249,6 @@ pub const FEATURES: &[Feature] = &[
     f("delete", "files/delete.md", &[Delete, DeleteForever]),
     f("undo", "files/undo.md", &[Undo]),
     f("bin", "files/bin.md", &[Bin, BinRestore, BinDelete, BinEmpty]),
-    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     f(
         "clipboard",
         "files/clipboard.md",

@@ -340,6 +340,17 @@ fn endpoints_and_regions() {
 // ---------------------------------------------------------------- the fake Azure
 
 #[test]
+fn a_signature_in_a_url_never_reaches_an_error() {
+    assert_eq!(redact("http://h/c?sv=1&sig=SECRET failed (x)"), "http://h/c?… failed (x)");
+    // A server that cannot be reached, asked with a SAS: its error names no signature.
+    let gone = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = gone.local_addr().unwrap();
+    drop(gone);
+    let e = get(&Req { url: format!("http://{addr}/c?comp=list&sig=SECRET"), headers: vec![] }).err().unwrap();
+    assert!(!e.to_string().contains("SECRET"), "{e}");
+}
+
+#[test]
 fn connection_strings() {
     let dev = parse_conn("UseDevelopmentStorage=true").unwrap();
     assert_eq!((dev.account.as_str(), dev.blob.as_str()), (AZURITE_ACCOUNT, "http://127.0.0.1:10000/devstoreaccount1"));

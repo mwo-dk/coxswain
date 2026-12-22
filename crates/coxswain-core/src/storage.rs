@@ -434,7 +434,7 @@ fn get(req: &Req) -> io::Result<Got> {
     for (k, v) in &req.headers {
         r = r.header(k, v);
     }
-    let res = r.call().map_err(|e| io::Error::other(t!("storage.unreachable", "why" => e)))?;
+    let res = r.call().map_err(|e| io::Error::other(t!("storage.unreachable", "why" => redact(&e.to_string()))))?;
     let status = res.status().as_u16();
     let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
     let length = header("content-length").and_then(|l| l.parse().ok());
@@ -455,6 +455,28 @@ fn get(req: &Req) -> io::Result<Got> {
     };
     let why = [code.as_str(), message.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(": ");
     Err(io::Error::new(kind, t!("storage.refused", "status" => status, "why" => if why.is_empty() { status.to_string() } else { why })))
+}
+
+/// `text` with any URL's query left out: a shared access signature is a secret, and an error
+/// that names the URL is shown on the status line.
+fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut skipping = false;
+    for c in text.chars() {
+        match c {
+            '?' => {
+                skipping = true;
+                out.push_str("?…");
+            }
+            c if skipping && (c.is_whitespace() || c == '"' || c == '\'' || c == ')' || c == ']') => {
+                skipping = false;
+                out.push(c);
+            }
+            _ if skipping => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A listing's XML, read whole (to `MAX_XML`).
