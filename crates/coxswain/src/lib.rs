@@ -6441,8 +6441,9 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
                            when it has one (auto, the default)
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
-  --meaning ask MODEL|off  Ask in Find: the chat model on that server (Ollama here with the
-                           built-in model) that answers questions from your files, or one
+  --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
+                           of ask_url (Ollama here with the built-in
+                           model) that answers questions from your files, or one
                            built in: builtin:qwen3-1.7b, builtin:qwen3-4b or
                            builtin:qwen3-14b (downloaded once);
                            delete: the built-in ones deleted

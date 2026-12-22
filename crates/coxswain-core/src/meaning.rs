@@ -2440,6 +2440,39 @@ mod tests {
     }
 
     #[test]
+    fn the_chat_servers_key_and_checks_stay_with_the_chat_server() {
+        let (var, secret) = std::env::vars()
+            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .unwrap();
+        // The vector server's key variable is unset; the chat server's is set.
+        let cfg = crate::config::SearchConfig {
+            meaning_engine: "openai".into(),
+            meaning_url: "http://127.0.0.1:9".into(),
+            meaning_key_env: "COXSWAIN_TEST_NO_SUCH_VARIABLE".into(),
+            ask_url: String::new(),
+            ask_engine: "openai".into(),
+            ask_key_env: var,
+            ask_model: "chat".into(),
+            ..Default::default()
+        };
+        assert_eq!(key_of(&cfg), None);
+        let (url, server) = one_answer("200 OK", "{}");
+        let with = crate::config::SearchConfig { ask_url: url, ..cfg.clone() };
+        assert_eq!(key_of(&chat_view(&with)).as_deref(), Some(secret.as_str()));
+        assert_eq!(key_of(&with), None);
+        // The check of the model goes to the chat server, with its key, not to the dead one.
+        assert_eq!(chat_problem(&with, true), None);
+        let sent = server.join().unwrap().to_lowercase();
+        assert!(sent.starts_with("post /chat/completions"), "{sent}");
+        assert!(sent.contains(&format!("authorization: bearer {secret}").to_lowercase()));
+        // Warming asks Ollama only; an OpenAI chat server is never sent an Ollama request, and a
+        // server of Ollama's kind at ask_url is the one warmed (the vector server is not).
+        let (url, server) = one_answer("200 OK", "{}");
+        warm(&crate::config::SearchConfig { ask_url: url, ask_engine: "ollama".into(), ..cfg.clone() });
+        assert!(server.join().unwrap().starts_with("POST /api/generate"));
+    }
+
+    #[test]
     fn an_answer_that_runs_on_is_stopped() {
         use std::io::{Read, Write};
         // A server that ignores `num_predict` and never ends, writing escapes too.

@@ -44,7 +44,8 @@ questions and answers exist only while Find is open, and closing it forgets them
 2. A **chat model**: the [built-in one](ask-builtin.md) (Qwen3, downloaded once, no server; on a
    Mac it runs on the GPU), or one on a server you run:
    - With the vectors from Ollama or an OpenAI-style server (Lemonade, LM Studio, llama.cpp,
-     vLLM), the chat model is on **that same server**, with the same address and API key.
+     vLLM), the chat model is on **that same server**, with the same address and API key, unless
+     you set a *Chat server*.
    - With the built-in model, the chat model is on **Ollama on this machine**
      (`http://localhost:11434`).
    - With a server that only chats and makes no vectors (Basalt, for example), set it as the
@@ -259,7 +260,7 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 | *Chat server* | `[search] ask_url` | string, `""` | The address of a server that only chats; empty: Ask uses the server that makes the vectors ([A chat-only server](#a-chat-only-server)) |
 | *Chat server speaks* | `[search] ask_engine` | `"openai"` / `"ollama"`, `"openai"` | What the chat server speaks; used only when *Chat server* is set |
 | *Chat server's API key from the environment variable* | `[search] ask_key_env` | string, `""` | The variable that holds the chat server's key (OpenAI API only); the key itself is never in `config.toml` |
-| *Model for code questions* | `[search] ask_code_model` | string, `""` | The chat model for questions about code, on the same server; empty (*Same as Ask*): Ask's own ([A model for code questions](ask-code.md#a-model-for-code-questions)) |
+| *Model for code questions* | `[search] ask_code_model` | string, `""` | The chat model for questions about code, on Ask's server (the *Chat server* when set); empty (*Same as Ask*): Ask's own ([A model for code questions](ask-code.md#a-model-for-code-questions)) |
 | *Let the model think first* | `[search] ask_think` | bool, `false` | Off: a model that thinks first (Qwen3, DeepSeek-R1, …) is asked not to. On: it thinks, many seconds before the first word ([Thinking](#thinking)) |
 | *Context for a server's model (tokens)* | `[search] ask_context` | number, `8192` (2,048 to 131,072) | The tokens a server's chat model is given, sources, question and answer together. Ollama is asked for this context (`num_ctx`); an OpenAI-style server must be set to at least as much. Not for the built-in models ([How much it reads](#how-much-it-reads)) |
 | *Meaning* → *Made by*, *Server*, *API key from the environment variable* | `meaning_engine`, `meaning_url`, `meaning_key_env` | | The server Ask talks to, unless *Chat server* is set |

@@ -149,6 +149,16 @@ pub fn probe_url(url: &str, key: Option<&str>) -> Option<Found> {
     probe_at(&places, key).into_iter().next()
 }
 
+/// The chat-only server `ask_url` names, with what answers there; None when none is set or it
+/// does not answer. Its key is `ask_key_env`'s, never the vectors'.
+pub fn ask_found(cfg: &crate::config::SearchConfig) -> Option<Found> {
+    if cfg.ask_url.is_empty() {
+        return None;
+    }
+    let view = crate::meaning::chat_view(cfg);
+    probe_url(&cfg.ask_url, crate::meaning::key_of(&view).as_deref())
+}
+
 /// How long a server that answered is given to list or try its models.
 const SLOW_ANSWER: Duration = Duration::from_secs(30);
 
@@ -1129,7 +1139,13 @@ pub fn look(wait: bool) -> Option<std::sync::Arc<Look>> {
     static KEPT: Mutex<Option<(Instant, Arc<Look>)>> = Mutex::new(None);
     static ASKING: AtomicBool = AtomicBool::new(false);
     let fresh = || {
-        let found = probe();
+        let mut found = probe();
+        // The chat-only server of `ask_url` is looked at too, wherever it is.
+        if let Some(f) = ask_found(&crate::config::Config::load_search())
+            && !found.iter().any(|o| same_server(&o.url, &f.url))
+        {
+            found.push(f);
+        }
         let machine = machine(&found);
         let gpu = found.iter().map(|f| on_gpu(f, &machine)).collect();
         // The processor's speed for the built-in models, measured once.
