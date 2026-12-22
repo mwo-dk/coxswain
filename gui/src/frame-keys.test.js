@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole } from "./frame-keys.js";
+import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole, reclaim } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -102,4 +102,45 @@ test("a plugin's page that takes the focus by itself is caught, one given the ke
   const woken = { inert: false };
   assert.equal(frameStole(woken, woken, false), false, "a click or the key gave it the keys");
   assert.equal(frameStole(asleep, asleep, true), false, "a built-in viewer");
+});
+
+test("the focus a plugin's page took goes back where it was, else to the panels", () => {
+  const box = { contains: () => false, focus() {}, blur() {} };
+  // It was in a field: the field gets it back.
+  {
+    const doc = {};
+    const frame = { inert: true };
+    const field = { isConnected: true, focus: () => (doc.activeElement = field) };
+    doc.activeElement = frame;
+    reclaim(frame, box, field, false, doc);
+    assert.equal(doc.activeElement, field);
+  }
+  // That field can no longer take it (hidden, disabled): the frame is left all the same.
+  {
+    const doc = {};
+    const frame = { inert: true };
+    const gone = { isConnected: true, focus() {} };
+    const left = [];
+    const b = { contains: () => false, focus: () => left.push("focus"), blur: () => (left.push("blur"), (doc.activeElement = null)) };
+    doc.activeElement = frame;
+    reclaim(frame, b, gone, false, doc);
+    assert.deepEqual(left, ["focus", "blur"]);
+    assert.notEqual(doc.activeElement, frame);
+  }
+  // The window gets the focus again while the inert page holds it: taken back too.
+  {
+    const doc = {};
+    const frame = { inert: true };
+    const b = { contains: () => false, focus() {}, blur: () => (doc.activeElement = null) };
+    doc.activeElement = frame;
+    reclaim(frame, b, null, false, doc);
+    assert.equal(doc.activeElement, null);
+  }
+  // A page given the keys keeps them; a built-in viewer is never touched.
+  for (const [frame, trusted] of [[{ inert: false }, false], [{ inert: true }, true]]) {
+    const doc = {};
+    doc.activeElement = frame;
+    reclaim(frame, box, null, trusted, doc);
+    assert.equal(doc.activeElement, frame);
+  }
 });

@@ -47,3 +47,12 @@ export function leaveFrame(frame, box, trusted) {
 export function frameStole(frame, active, trusted) {
   return !trusted && !!frame && active === frame && frame.inert === true;
 }
+
+/** The focus back from a plugin's page that took it by itself (`frameStole`): to where it was
+ *  (`outside`), else, or when that cannot take it, out to the panels (`leaveFrame`). `doc`: the
+ *  app's document. Run on every focus change around the frame. */
+export function reclaim(frame, box, outside, trusted, doc) {
+  if (!frameStole(frame, doc.activeElement, trusted)) return;
+  if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
+  if (doc.activeElement === frame) leaveFrame(frame, box, trusted);
+}

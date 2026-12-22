@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole } from "./frame-keys.js";
+  import { fromFrame, frameLeft, frameGuard, leaveFrame, reclaim } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -88,13 +88,14 @@
   const tell = () => invoke("sealed_held", { held: held() }).catch(() => {});
   /** Where the focus was before the page took it by itself: it goes back there. */
   let outside = null;
-  function windowBlur() {
-    if (frameStole(frame, document.activeElement, trusted)) {
-      if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
-      else leave();
-    }
+  /** Every focus change around the frame: a page that took the focus by itself gives it back
+   *  (`reclaim`), it is inert unless it holds the focus (`frameGuard`), and Rust hears whether it
+   *  holds the keys (`tell`). */
+  function focusMoved() {
+    if (trusted) return;
+    reclaim(frame, box, outside, trusted, document);
     frameGuard(frame, document.activeElement, trusted);
-    if (!trusted) tell();
+    tell();
   }
   onMount(() => {
     if (trusted) return;
@@ -109,11 +110,11 @@
   });
 </script>
 
-<svelte:window onmessage={onwindowmessage} onblur={windowBlur} onfocus={() => !trusted && tell()} />
+<svelte:window onmessage={onwindowmessage} onblur={focusMoved} onfocus={focusMoved} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => (frameGuard(frame, document.activeElement, trusted), !trusted && tell())} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
+<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={focusMoved} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
   {#if url}
     <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
