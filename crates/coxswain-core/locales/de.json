@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Die Zeile Sprache zeigt, wie weit es ist, mit Anhalten. Dann findet {search_text} die gesprochenen Wörter mit ihrer Zeit, und die Vorschau der Desktop-App zeigt das Transkript unter dem Player.",
  "feature.undo.a1": "Ein Verschieben in den Papierkorb ja, außer auf einem Mac und im Flatpak, wo Sie aus dem Papierkorb des Systems wiederherstellen. Endgültiges Löschen ({delete_forever}) lässt sich nicht rückgängig machen.",
  "feature.undo.a2": "Manche Programme schreiben beim Öffnen oder Speichern. Rückgängig vergleicht Größe und Änderungszeit mit dem, was der Vorgang hinterlassen hat, und lässt eine geänderte Datei in Ruhe.",
- "feature.undo.a3": "Eine neuere Änderung derselben Datei lässt sich noch nicht rückgängig machen, deshalb wartet die ältere. Beseitigen Sie, was sie blockiert, oder ändern, verschieben oder benennen Sie die Datei um, dann macht {undo} weiter. Beim Beenden von Coxswain endet der Verlauf.",
+ "feature.undo.a3": "Eine neuere Änderung einer Datei lässt sich noch nicht rückgängig machen, deshalb wartet der ältere Vorgang. Beseitigen Sie, was sie blockiert, oder ändern, verschieben oder benennen Sie die Datei um, dann macht {undo} weiter. Beim Beenden von Coxswain endet der Verlauf.",
  "feature.undo.q1": "Kann ich ein Löschen rückgängig machen?",
  "feature.undo.q2": "Rückgängig sagte „seitdem geändert“. Ich habe die Datei nur geöffnet.",
  "feature.undo.q3": "Rückgängig sagt, eine Änderung wartet. Wie komme ich daran vorbei?",

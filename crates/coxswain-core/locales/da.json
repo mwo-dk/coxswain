@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Linjen Tale viser, hvor langt den er, med Pause. Så finder {search_text} de talte ord med deres tidspunkt, og skrivebordsprogrammets eksempelrude viser udskriften under afspilleren.",
  "feature.undo.a1": "En flytning til papirkurven, ja, undtagen på en Mac og i Flatpak, hvor du gendanner fra systemets papirkurv. Permanent sletning ({delete_forever}) kan ikke fortrydes.",
  "feature.undo.a2": "Nogle programmer skriver, når de åbner eller gemmer. Fortryd sammenligner størrelsen og ændringstiden med det, handlingen efterlod, og lader en ændret fil være.",
- "feature.undo.a3": "En nyere ændring af samme fil kan ikke fortrydes endnu, så den ældre venter. Fjern det, der blokerer, eller ændr, flyt eller omdøb filen, så går {undo} videre. Når Coxswain afsluttes, slutter historikken.",
+ "feature.undo.a3": "En nyere ændring af en fil kan ikke fortrydes endnu, så den ældre handling venter. Fjern det, der blokerer, eller ændr, flyt eller omdøb filen, så går {undo} videre. Når Coxswain afsluttes, slutter historikken.",
  "feature.undo.q1": "Kan jeg fortryde en sletning?",
  "feature.undo.q2": "Fortryd sagde ændret siden. Jeg åbnede bare filen.",
  "feature.undo.q3": "Fortryd siger, at en ændring venter. Hvordan kommer jeg forbi?",

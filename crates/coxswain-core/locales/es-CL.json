@@ -821,7 +821,7 @@
  "feature.transcripts.try2": "Una vez tildado, la línea Habla de arriba de Buscar archivos muestra la descarga del modelo. Pon el cursor sobre una grabación corta, o una carpeta de ellas, y presiona {transcribe} (también está en {action_menu}).",
  "feature.transcripts.what": "Transcribe con Whisper, en segundo plano, las grabaciones y videos que eliges, así la búsqueda encuentra lo que se dijo y la vista previa lo muestra.",
  "feature.undo.a1": "Un movimiento a la papelera, sí, salvo en una Mac y en el Flatpak, donde lo restauras desde la papelera del sistema. Eliminar definitivamente ({delete_forever}) no se puede deshacer.",
- "feature.undo.a3": "Un cambio más nuevo del mismo archivo todavía no se puede deshacer, por eso el más viejo espera. Quitá lo que lo bloquea, o cambia, mueve o renombra el archivo, y {undo} sigue. Salir de Coxswain termina el historial.",
+ "feature.undo.a3": "Un cambio más nuevo de un archivo todavía no se puede deshacer, por eso la operación más vieja espera. Quita lo que lo bloquea, o cambia, mueve o renombra el archivo, y {undo} sigue. Salir de Coxswain termina el historial.",
  "feature.undo.try1": "En una carpeta descartable, pon el cursor sobre un archivo de prueba y presiona {move} para moverlo a la carpeta del otro panel (o {copy} para copiarlo). La línea de estado dice Se movió … y que el movimiento se puede deshacer.",
  "feature.undo.try2": "Presiona {undo}: la línea de estado dice Deshecho: mover … y el archivo vuelve, con el cursor sobre él.",
  "feature.undo.try3": "Presiona {menu}: en el grupo Archivos la entrada dice Deshacer: seguido de lo que desharía, así ves qué haría una pulsación.",

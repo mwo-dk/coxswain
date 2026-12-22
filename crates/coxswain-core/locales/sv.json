@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Raden Tal visar hur långt det har kommit, med Pausa. Då hittar {search_text} de talade orden med deras tid, och skrivbordsappens förhandsvisning visar utskriften under spelaren.",
  "feature.undo.a1": "En flytt till papperskorgen, ja, utom på en Mac och i Flatpak, där du återställer den från systemets papperskorg. Permanent radering ({delete_forever}) kan inte ångras.",
  "feature.undo.a2": "Vissa program skriver när de öppnar eller sparar. Ångra jämför storleken och ändringstiden med det som åtgärden lämnade, och låter en ändrad fil vara.",
- "feature.undo.a3": "En nyare ändring av samma fil kan inte ångras ännu, så den äldre väntar. Ta bort det som blockerar, eller ändra, flytta eller byt namn på filen, så går {undo} vidare. När Coxswain avslutas tar historiken slut.",
+ "feature.undo.a3": "En nyare ändring av en fil kan inte ångras ännu, så den äldre åtgärden väntar. Ta bort det som blockerar, eller ändra, flytta eller byt namn på filen, så går {undo} vidare. När Coxswain avslutas tar historiken slut.",
  "feature.undo.q1": "Kan jag ångra en radering?",
  "feature.undo.q2": "Ångra sa ändrat sedan dess. Jag öppnade bara filen.",
  "feature.undo.q3": "Ångra säger att en ändring väntar. Hur kommer jag förbi?",

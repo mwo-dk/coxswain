@@ -2645,7 +2645,7 @@
  "feature.transcripts.try4": "Řádek Řeč ukazuje, jak daleko je to, s Pozastavit. Pak {search_text} najde mluvená slova i s časem a náhled desktopové aplikace ukáže přepis pod přehrávačem.",
  "feature.undo.a1": "Přesun do koše ano, kromě Macu a Flatpaku, kde ho obnovíte z koše systému. Trvalé odstranění ({delete_forever}) vrátit nelze.",
  "feature.undo.a2": "Některé programy při otevření nebo uložení zapisují. Zpět porovná velikost a čas změny s tím, co operace zanechala, a změněný soubor nechá být.",
- "feature.undo.a3": "Novější změnu téhož souboru zatím nelze vrátit, proto ta starší čeká. Odstraňte, co jí brání, nebo soubor změňte, přesuňte či přejmenujte, a {undo} pokračuje. Ukončením Coxswainu historie končí.",
+ "feature.undo.a3": "Novější změnu souboru zatím nelze vrátit, proto starší operace čeká. Odstraňte, co jí brání, nebo soubor změňte, přesuňte či přejmenujte, a {undo} pokračuje. Ukončením Coxswainu historie končí.",
  "feature.undo.q1": "Můžu vrátit odstranění?",
  "feature.undo.q2": "Zpět řeklo od té doby změněno. Soubor jsem jen otevřel.",
  "feature.undo.q3": "Zpět říká, že změna čeká. Jak se dostanu dál?",

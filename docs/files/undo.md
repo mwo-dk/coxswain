@@ -196,7 +196,7 @@ renamed or moved folder is no example: writing it changed the folder's date, so 
 is refused as *changed since* in any case, and waiting changes nothing for it.
 
 The first few times a change waits, the status line adds how to get past it: *To get past it: change,
-move or rename the file*, in both apps (a [hint](../panels/README.md#finding-what-coxswain-can-do), so not with hints turned
+move or rename the file*, in both apps (a [hint](../panels/action-menu.md#the-hint-after-an-undo), so not with hints turned
 off); **F1** → Features → Undo answers it too.
 
 To get past a wait without clearing what blocks the change: change the file's content (the next
@@ -271,10 +271,11 @@ and the list says so.
 
 #### Undo says a change waits. How do I get past it?
 
-A newer change to the same file cannot go back yet (a hard link, an ACL, a file in use), so the
-older operation waits and the status line says *… waits until then*. Clear what blocks the newer
-change and press **Ctrl+Z** again; or change the file's content, or move or rename the file, and
-**Ctrl+Z** goes on to the older ones. Quitting ends the history. See
+A newer find and replace or saved change of a file cannot go back yet (a hard link, an ACL), so an
+older operation that would take that file away (a rename or move of its folder, say) waits, and
+the status line says *… waits until then*. Clear what blocks the newer change and press **Ctrl+Z**
+again; or change the file's content, or move or rename the file: the next **Ctrl+Z** then gives
+that change up, and the one after it goes on to the older operation. Quitting ends the history. See
 [What is tried again](#what-is-tried-again).
 
 #### Can I undo after restarting Coxswain?

@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Tale-linja viser kor langt han har kome, med Pause. Så finn {search_text} dei talte orda med tida, og førehandsvisinga i skrivebordsappen viser utskrifta under spelaren.",
  "feature.undo.a1": "Flytting til papirkorga, ja, unnateke på Mac og i Flatpak, der du hentar fila tilbake frå papirkorga til systemet. Permanent sletting ({delete_forever}) kan ikkje angrast.",
  "feature.undo.a2": "Somme program skriv til fila når dei opnar eller lagrar ho. Angre samanliknar storleiken og endringstida med det operasjonen let etter seg, og lèt ei endra fil vere.",
- "feature.undo.a3": "Ei nyare endring av same fil kan ikkje angrast enno, så den eldre ventar. Fjern det som blokkerer, eller endre, flytt eller gje fila nytt namn, så går {undo} vidare. Når Coxswain vert avslutta, sluttar historikken.",
+ "feature.undo.a3": "Ei nyare endring av ei fil kan ikkje angrast enno, så den eldre handlinga ventar. Fjern det som blokkerer, eller endre, flytt eller gje fila nytt namn, så går {undo} vidare. Når Coxswain vert avslutta, sluttar historikken.",
  "feature.undo.q1": "Kan eg angre ei sletting?",
  "feature.undo.q2": "Angre sa «endra sidan». Eg berre opna fila.",
  "feature.undo.q3": "Angre seier at ei endring ventar. Korleis kjem eg forbi?",

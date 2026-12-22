@@ -2567,7 +2567,7 @@
  "feature.transcripts.try4": "The Speech line shows how far it is, with Pause. Then {search_text} finds the spoken words with their time, and the desktop app's preview shows the transcript under the player.",
  "feature.undo.a1": "A move to the bin, yes, except on a Mac and in the Flatpak, where you restore it from the system's bin. Deleting for good ({delete_forever}) cannot be undone.",
  "feature.undo.a2": "Some programs write when they open or save. Undo compares the size and modification time to what the operation left, and leaves a changed file alone.",
- "feature.undo.a3": "A newer change to the same file cannot go back yet, so the older one waits. Clear what blocks it, or change, move or rename the file, and {undo} goes on. Quitting Coxswain ends the history.",
+ "feature.undo.a3": "A newer change to a file cannot go back yet, so the older operation waits. Clear what blocks it, or change, move or rename the file, and {undo} goes on. Quitting Coxswain ends the history.",
  "feature.undo.q1": "Can I undo a delete?",
  "feature.undo.q2": "Undo said changed since. I only opened the file.",
  "feature.undo.q3": "Undo says a change waits. How do I get past it?",

@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "De regel Spraak toont hoe ver het is, met Pauzeren. Daarna vindt {search_text} de gesproken woorden met hun tijd, en in de desktop-app toont het voorbeeld het transcript onder de speler.",
  "feature.undo.a1": "Verplaatsen naar de prullenbak wel, behalve op een Mac en in de Flatpak, waar je het terugzet vanuit de prullenbak van het systeem. Definitief verwijderen ({delete_forever}) kan niet ongedaan worden gemaakt.",
  "feature.undo.a2": "Sommige programma's schrijven bij het openen of opslaan. Ongedaan maken vergelijkt de grootte en wijzigingstijd met wat de bewerking achterliet, en laat een gewijzigd bestand met rust.",
- "feature.undo.a3": "Een nieuwere wijziging van hetzelfde bestand kan nog niet ongedaan worden gemaakt, dus de oudere wacht. Neem weg wat haar blokkeert, of wijzig, verplaats of hernoem het bestand, en {undo} gaat verder. Coxswain afsluiten beëindigt de geschiedenis.",
+ "feature.undo.a3": "Een nieuwere wijziging van een bestand kan nog niet ongedaan worden gemaakt, dus de oudere bewerking wacht. Neem weg wat haar blokkeert, of wijzig, verplaats of hernoem het bestand, en {undo} gaat verder. Coxswain afsluiten beëindigt de geschiedenis.",
  "feature.undo.q1": "Kan ik verwijderen ongedaan maken?",
  "feature.undo.q2": "Ongedaan maken zei sindsdien gewijzigd. Ik heb het bestand alleen geopend.",
  "feature.undo.q3": "Ongedaan maken zegt dat een wijziging wacht. Hoe kom ik verder?",

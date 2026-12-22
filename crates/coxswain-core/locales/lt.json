@@ -2645,7 +2645,7 @@
  "feature.transcripts.try4": "Eilutė Kalba rodo, kiek atlikta, su Pristabdyti. Tada {search_text} randa ištartus žodžius su jų laiku, o darbalaukio programos peržiūra po grotuvu rodo nuorašą.",
  "feature.undo.a1": "Perkėlimą į šiukšlinę – taip, išskyrus „Mac“ ir Flatpak, kur jį atkuriate iš sistemos šiukšlinės. Šalinimo visam laikui ({delete_forever}) atšaukti negalima.",
  "feature.undo.a2": "Kai kurios programos rašo atverdamos ar įrašydamos. Atšaukti palygina dydį ir pakeitimo laiką su tuo, ką paliko operacija, ir pakeisto failo neliečia.",
- "feature.undo.a3": "Naujesnio to paties failo pakeitimo dar negalima atšaukti, todėl senesnis laukia. Pašalinkite kliūtį arba pakeiskite, perkelkite ar pervadinkite failą, ir {undo} tęs toliau. Išėjus iš Coxswain istorija baigiasi.",
+ "feature.undo.a3": "Naujesnio failo pakeitimo dar negalima atšaukti, todėl senesnis veiksmas laukia. Pašalinkite kliūtį arba pakeiskite, perkelkite ar pervadinkite failą, ir {undo} tęs toliau. Išėjus iš Coxswain istorija baigiasi.",
  "feature.undo.q1": "Ar galiu atšaukti šalinimą?",
  "feature.undo.q2": "Atšaukti parašė „nuo tada pakeista“. Aš tik atvėriau failą.",
  "feature.undo.q3": "Atšaukimas sako, kad pakeitimas laukia. Kaip eiti toliau?",

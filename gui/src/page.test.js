@@ -35,9 +35,11 @@ test("after a refused undo the status line names the next one", async () => {
     [null, null, "undo.done replace in a", true],
   ]) {
     const ui = { undo: "replace in a", cfg: { actions: {} } };
+    let asked = 0;
     const t = (key, { what } = {}) => (what ? `${key} ${what}` : key);
-    await make(ui, t, async (cmd) => cmd === "hint_once" ? due : ({ label: "replace in a", refused: next ? ["a: no"] : [], kept: !!next, next, waits, back: [] }), async () => {}, () => ({}), () => [])();
+    await make(ui, t, async (cmd) => cmd === "hint_once" ? (asked++, due) : ({ label: "replace in a", refused: next ? ["a: no"] : [], kept: !!next, next, waits, back: [] }), async () => {}, () => ({}), () => [])();
     assert.equal(ui.status, status);
+    assert.equal(asked, waits ? 1 : 0, "the hint is counted only with a wait");
   }
 });
 

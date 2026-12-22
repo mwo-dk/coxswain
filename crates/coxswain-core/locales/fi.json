@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Puhe-rivi näyttää, kuinka pitkällä se on, ja Keskeytä. Sitten {search_text} löytää puhutut sanat aikoineen, ja työpöytäsovelluksen esikatselu näyttää litteraatin soittimen alla.",
  "feature.undo.a1": "Roskakoriin siirron kyllä, paitsi Macissa ja Flatpakissa, joissa palautat sen järjestelmän roskakorista. Pysyvää poistoa ({delete_forever}) ei voi kumota.",
  "feature.undo.a2": "Jotkin ohjelmat kirjoittavat avatessaan tai tallentaessaan. Kumoa vertaa kokoa ja muokkausaikaa siihen, mihin toiminto ne jätti, ja jättää muuttuneen tiedoston rauhaan.",
- "feature.undo.a3": "Saman tiedoston uudempaa muutosta ei voi vielä kumota, joten vanhempi odottaa. Poista este tai muuta, siirrä tai nimeä tiedosto uudelleen, niin {undo} jatkaa. Coxswainin sulkeminen päättää historian.",
+ "feature.undo.a3": "Tiedoston uudempaa muutosta ei voi vielä kumota, joten vanhempi toiminto odottaa. Poista este tai muuta, siirrä tai nimeä tiedosto uudelleen, niin {undo} jatkaa. Coxswainin sulkeminen päättää historian.",
  "feature.undo.q1": "Voinko kumota poiston?",
  "feature.undo.q2": "Kumoa sanoi muuttunut sen jälkeen. Avasin vain tiedoston.",
  "feature.undo.q3": "Kumoaminen sanoo, että muutos odottaa. Miten pääsen eteenpäin?",

@@ -2645,7 +2645,7 @@
  "feature.transcripts.try4": "La línia Parla mostra com va, amb Pausa. Després {search_text} troba les paraules dites amb el seu moment, i la previsualització de l'aplicació d'escriptori mostra la transcripció sota el reproductor.",
  "feature.undo.a1": "Un moviment a la paperera, sí, excepte en un Mac i al Flatpak, on el restaureu des de la paperera del sistema. Suprimir permanentment ({delete_forever}) no es pot desfer.",
  "feature.undo.a2": "Alguns programes escriuen quan obren o desen. Desfés compara la mida i la data de modificació amb el que va deixar l'operació, i no toca un fitxer que ha canviat.",
- "feature.undo.a3": "Un canvi més nou del mateix fitxer encara no es pot desfer, i per això el més antic espera. Traieu el que el bloqueja, o canvieu, moveu o reanomeneu el fitxer, i {undo} continua. Sortir del Coxswain acaba l'historial.",
+ "feature.undo.a3": "Un canvi més nou d'un fitxer encara no es pot desfer, i per això l'operació més antiga espera. Traieu el que el bloqueja, o canvieu, moveu o reanomeneu el fitxer, i {undo} continua. Sortir del Coxswain acaba l'historial.",
  "feature.undo.q1": "Puc desfer una supressió?",
  "feature.undo.q2": "Desfés ha dit «ha canviat des d'aleshores». Només he obert el fitxer.",
  "feature.undo.q3": "Desfer diu que un canvi espera. Com hi passo?",

@@ -2645,7 +2645,7 @@
  "feature.transcripts.try4": "La línea Habla muestra cuánto falta, con Pausar. Entonces {search_text} encuentra las palabras dichas con su hora, y la vista previa de la app de escritorio muestra la transcripción bajo el reproductor.",
  "feature.undo.a1": "Un movimiento a la papelera, sí, salvo en una Mac y en el Flatpak, donde lo restaurás desde la papelera del sistema. Eliminar definitivamente ({delete_forever}) no se puede deshacer.",
  "feature.undo.a2": "Algunos programas escriben al abrir o guardar. Deshacer compara el tamaño y la fecha de modificación con lo que dejó la operación, y no toca un archivo que cambió.",
- "feature.undo.a3": "Un cambio más nuevo del mismo archivo todavía no se puede deshacer, por eso el más viejo espera. Quitá lo que lo bloquea, o cambiá, mové o renombrá el archivo, y {undo} sigue. Salir de Coxswain termina el historial.",
+ "feature.undo.a3": "Un cambio más nuevo de un archivo todavía no se puede deshacer, por eso la operación más vieja espera. Quitá lo que lo bloquea, o cambiá, mové o renombrá el archivo, y {undo} sigue. Salir de Coxswain termina el historial.",
  "feature.undo.q1": "¿Puedo deshacer una eliminación?",
  "feature.undo.q2": "Deshacer dijo que cambió desde entonces. Solo abrí el archivo.",
  "feature.undo.q3": "Deshacer dice que un cambio espera. ¿Cómo sigo?",

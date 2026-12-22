@@ -2597,7 +2597,7 @@
  "feature.transcripts.try4": "Linjen Tale viser hvor langt den er kommet, med Pause. Da finner {search_text} de talte ordene med tidspunktet, og skrivebordsappens forhåndsvisning viser utskriften under spilleren.",
  "feature.undo.a1": "Flytting til papirkurven, ja, unntatt på Mac og i Flatpak, der du gjenoppretter fra systemets papirkurv. Permanent sletting ({delete_forever}) kan ikke angres.",
  "feature.undo.a2": "Noen programmer skriver til filen når de åpner eller lagrer den. Angre sammenligner størrelsen og endringstiden med det operasjonen etterlot, og lar en endret fil være.",
- "feature.undo.a3": "En nyere endring av samme fil kan ikke angres ennå, så den eldre venter. Fjern det som blokkerer, eller endre, flytt eller gi filen nytt navn, så går {undo} videre. Når Coxswain avsluttes, slutter historikken.",
+ "feature.undo.a3": "En nyere endring av en fil kan ikke angres ennå, så den eldre handlingen venter. Fjern det som blokkerer, eller endre, flytt eller gi filen nytt navn, så går {undo} videre. Når Coxswain avsluttes, slutter historikken.",
  "feature.undo.q1": "Kan jeg angre en sletting?",
  "feature.undo.q2": "Angre sa «endret siden». Jeg bare åpnet filen.",
  "feature.undo.q3": "Angre sier at en endring venter. Hvordan kommer jeg forbi?",

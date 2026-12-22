@@ -2645,7 +2645,7 @@
  "feature.transcripts.try4": "La riga Parlato mostra a che punto è, con Pausa. Poi {search_text} trova le parole pronunciate con il loro tempo, e l’anteprima dell’app desktop mostra la trascrizione sotto il lettore.",
  "feature.undo.a1": "Uno spostamento nel cestino sì, tranne su un Mac e nel Flatpak, dove lo ripristini dal cestino del sistema. Un’eliminazione definitiva ({delete_forever}) non si può annullare.",
  "feature.undo.a2": "Alcuni programmi scrivono quando aprono o salvano. Annulla confronta dimensione e data di modifica con ciò che l’operazione ha lasciato, e non tocca un file modificato.",
- "feature.undo.a3": "Una modifica più recente dello stesso file non si può ancora annullare, quindi quella più vecchia attende. Rimuovi ciò che la blocca, oppure modifica, sposta o rinomina il file, e {undo} prosegue. Uscire da Coxswain chiude la cronologia.",
+ "feature.undo.a3": "Una modifica più recente di un file non si può ancora annullare, quindi l’operazione più vecchia attende. Rimuovi ciò che la blocca, oppure modifica, sposta o rinomina il file, e {undo} prosegue. Uscire da Coxswain chiude la cronologia.",
  "feature.undo.q1": "Posso annullare un’eliminazione?",
  "feature.undo.q2": "Annulla ha detto modificato nel frattempo. Ho solo aperto il file.",
  "feature.undo.q3": "Annulla dice che una modifica attende. Come vado oltre?",
