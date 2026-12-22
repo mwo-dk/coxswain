@@ -93,9 +93,11 @@ impl Prepared {
         }
         // SAFETY: the kernel just made this handle (with O_CLOEXEC), and it is ours alone.
         let ruleset = unsafe { OwnedFd::from_raw_fd(fd_rules as RawFd) };
-        // Run, nothing but the program itself and its loader (`PT_INTERP`), each a file: any
-        // other exec is refused here, whichever the filter lets by (`execveat` of an absolute
-        // path, say).
+        // Run, from the disk, nothing but the program itself and its loader (`PT_INTERP`), each
+        // a file: any other file's exec is refused here, whichever the filter lets by
+        // (`execveat` of an absolute path, say). What it can still exec (its loader on another
+        // system program, which it could read and map anyway) runs under the same sandbox,
+        // which an exec keeps.
         let read = READ_FILE | READ_DIR;
         allow(&ruleset, dir, read)?;
         allow_fd(&ruleset, fd, EXECUTE | READ_FILE)?;
@@ -175,6 +177,9 @@ fn loader_of(fd: RawFd) -> io::Result<Option<OwnedFd>> {
     }
     let Some(named) = loader(&file) else { return Ok(None) };
     let refused = || io::Error::other(format!("its loader {} is not a file of the system's", named.display()));
+    if !named.is_absolute() {
+        return Err(refused());
+    }
     let real = std::fs::canonicalize(&named).map_err(|_| refused())?;
     if !LOADERS.iter().any(|r| real.starts_with(r)) {
         return Err(refused());
@@ -239,6 +244,23 @@ const CLONE_THREAD: u32 = 0x0001_0000;
 /// The `ioctl` commands that make a process the owner of a file's `SIGIO` and `SIGURG`.
 const FIOSETOWN: u32 = 0x8901;
 const SIOCSPGRP: u32 = 0x8902;
+/// `prctl`'s options a program may use: on its name (`PR_SET_NAME`, `PR_GET_NAME`), a memory
+/// area's name (`PR_SET_VMA`), and reading its own state (`PR_GET_DUMPABLE`, `PR_GET_PDEATHSIG`,
+/// `PR_GET_SECCOMP`, `PR_CAPBSET_READ`, `PR_GET_NO_NEW_PRIVS`, `PR_GET_THP_DISABLE`,
+/// `PR_GET_TIMERSLACK`), and asking no new rights (`PR_SET_NO_NEW_PRIVS`).
+const PRCTL: [u32; 11] = [15, 16, 0x5356_4d41, 3, 2, 21, 23, 39, 42, 30, 38];
+
+/// A rule's body: allowed when its argument `at` (the low half) is one of `ok`.
+fn one_of(at: u32, ok: &[u32]) -> Vec<libc::sock_filter> {
+    let n = ok.len();
+    let mut b = vec![op(LD_W_ABS, arg(at))];
+    for (i, k) in ok.iter().enumerate() {
+        b.push(jump(JEQ, *k, (n - i) as u8, 0));
+    }
+    b.extend([op(RET, ERRNO | libc::EPERM as u32), op(RET, ALLOW)]);
+    b
+}
+
 /// The `fcntl` commands the C library has no name for here (the same on every processor).
 const F_SETSIG: libc::c_int = 10;
 const F_SETOWN_EX: libc::c_int = 15;
@@ -272,11 +294,18 @@ fn jump(code: u16, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
 ///
 /// - `clone` only with `CLONE_THREAD`: threads, no process; `clone3`, whose flags a filter
 ///   cannot read, answers as unknown, so the C library falls back to `clone`;
-/// - `execveat` only of the handle it was started from (Coxswain's own exec);
-/// - `socketpair` of `SOCK_STREAM` alone, `sendto` to no address: no socket reaches anything;
+/// - `execveat` only on the handle number it was started from, with `AT_EMPTY_PATH`
+///   (Coxswain's own exec; what else may run is Landlock's to say, `Prepared::new`);
+/// - `socketpair` of `AF_UNIX` and `SOCK_STREAM` alone, `sendto` to no address: no socket
+///   reaches anything, and no other family's module is loaded;
 /// - signals, scheduling and limits for itself only;
-/// - `fcntl` and `ioctl` without the commands that aim `SIGIO` or `SIGURG` at another process
-///   (`F_SETOWN`, `F_SETOWN_EX`, `F_SETSIG`, `F_SETLEASE`, `FIOSETOWN`, `SIOCSPGRP`).
+/// - `fcntl` without the commands that aim `SIGIO` or `SIGURG` at another process (`F_SETOWN`,
+///   `F_SETOWN_EX`, `F_SETSIG`, `F_SETLEASE`);
+/// - `ioctl` with the few commands a runtime asks of a pipe or a terminal alone (`FIONREAD`,
+///   `FIONBIO`, `FIOCLEX`, `FIONCLEX`, `TCGETS`, `TIOCGWINSZ`): no file system's own, which change
+///   a file's flags on a handle opened to read;
+/// - `prctl` with the options a runtime uses on itself (its name, a memory area's name, reading
+///   its state), never `PR_SET_PDEATHSIG`, which would let it outlive Coxswain.
 ///
 /// Left out, among all else: changing a file's mode, owner, times or extended attributes,
 /// truncating by path, reading extended attributes, watching files (`inotify`, `fanotify`),
@@ -311,7 +340,11 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
         &[op(LD_W_ABS, arg(0)), jump(JEQ, fd as u32, 0, 3), op(LD_W_ABS, arg(4)), jump(JEQ, AT_EMPTY_PATH, 0, 1), op(RET, ALLOW), op(RET, eperm)],
     );
     // A pair of stream sockets alone (its type's low bits; the rest are flags).
-    rule(&mut f, libc::SYS_socketpair, &[op(LD_W_ABS, arg(1)), op(AND, 0xf), jump(JEQ, libc::SOCK_STREAM as u32, 0, 1), op(RET, ALLOW), op(RET, eperm)]);
+    rule(
+        &mut f,
+        libc::SYS_socketpair,
+        &[op(LD_W_ABS, arg(0)), jump(JEQ, libc::AF_UNIX as u32, 0, 3), op(LD_W_ABS, arg(1)), op(AND, 0xf), jump(JEQ, libc::SOCK_STREAM as u32, 1, 0), op(RET, eperm), op(RET, ALLOW)],
+    );
     // `send` (no address) on that pair, never to an address: both halves of the pointer zero.
     rule(&mut f, libc::SYS_sendto, &[op(LD_W_ABS, arg(4)), jump(JEQ, 0, 0, 3), op(LD_W_ABS, arg(4) + 4), jump(JEQ, 0, 0, 1), op(RET, ALLOW), op(RET, eperm)]);
     // The commands that send a signal to a process named by the program. Both take an `int`
@@ -329,7 +362,8 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
             op(RET, eperm),
         ],
     );
-    rule(&mut f, libc::SYS_ioctl, &[op(LD_W_ABS, arg(1)), jump(JEQ, FIOSETOWN, 2, 0), jump(JEQ, SIOCSPGRP, 1, 0), op(RET, ALLOW), op(RET, eperm)]);
+    rule(&mut f, libc::SYS_ioctl, &one_of(1, &[0x541b, 0x5421, 0x5451, 0x5450, 0x5401, 0x5413]));
+    rule(&mut f, libc::SYS_prctl, &one_of(0, &PRCTL));
     let own = [op(LD_W_ABS, arg(0)), jump(JEQ, PID, 0, 1), op(RET, ALLOW), op(RET, eperm)];
     for nr in [libc::SYS_kill, libc::SYS_tgkill, libc::SYS_rt_sigqueueinfo, libc::SYS_rt_tgsigqueueinfo] {
         rule(&mut f, nr, &own);
@@ -373,7 +407,6 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
         libc::SYS_fsync,
         libc::SYS_fdatasync,
         libc::SYS_fadvise64,
-        libc::SYS_memfd_create,
         libc::SYS_umask,
         // Memory.
         libc::SYS_mmap,
@@ -460,7 +493,6 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
         libc::SYS_uname,
         libc::SYS_sysinfo,
         libc::SYS_capget,
-        libc::SYS_prctl,
         libc::SYS_getrandom,
         libc::SYS_exit,
         libc::SYS_exit_group,
@@ -646,6 +678,7 @@ mod tests {
         // A stream pair, sending to no address.
         assert_eq!(call(libc::SYS_socketpair, [1, (libc::SOCK_STREAM | libc::SOCK_CLOEXEC) as u64, 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_socketpair, [1, libc::SOCK_DGRAM as u64, 0, 0, 0, 0]), eperm);
+        assert_eq!(call(libc::SYS_socketpair, [libc::AF_TIPC as u64, libc::SOCK_STREAM as u64, 0, 0, 0, 0]), eperm, "no other family");
         assert_eq!(call(libc::SYS_sendto, [3, 0, 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_sendto, [3, 0, 0, 0, 0x7fff_0000_1000, 16]), eperm);
         assert_eq!(call(libc::SYS_sendto, [3, 0, 0, 0, 0x7fff_0000_0000, 16]), eperm, "the pointer's high half");
@@ -656,6 +689,11 @@ mod tests {
         }
         assert_eq!(call(libc::SYS_ioctl, [0, u64::from(libc::TCGETS as u32), 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_ioctl, [0, FIOSETOWN as u64, 0, 0, 0, 0]), eperm);
+        assert_eq!(call(libc::SYS_ioctl, [0, 0x4008_6602, 0, 0, 0, 0]), eperm, "FS_IOC_SETFLAGS");
+        assert_eq!(call(libc::SYS_ioctl, [0, 0x541b, 0, 0, 0, 0]), ALLOW, "FIONREAD");
+        assert_eq!(call(libc::SYS_prctl, [15, 0, 0, 0, 0, 0]), ALLOW, "PR_SET_NAME");
+        assert_eq!(call(libc::SYS_prctl, [1, 0, 0, 0, 0, 0]), eperm, "PR_SET_PDEATHSIG");
+        assert_eq!(call(libc::SYS_memfd_create, none), eperm);
         assert_eq!(call(libc::SYS_ioctl, [0, SIOCSPGRP as u64 | 1 << 32, 0, 0, 0, 0]), eperm, "the kernel reads the low half");
         // Signals, scheduling and limits for itself alone.
         assert_eq!(call(libc::SYS_kill, [4242, 9, 0, 0, 0, 0]), ALLOW);

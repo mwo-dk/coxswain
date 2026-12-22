@@ -41,18 +41,19 @@ same for both apps and for `coxswain --plugin test`.
 | illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
 | Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times), but not its contents |
 | macOS | The system's sandbox, with a profile that denies everything else, applied by `/usr/bin/sandbox-exec` | Its own folder, `/usr/lib`, `/usr/share`, `/System`, `/Library/Apple`; the details of any file, but not its contents |
-| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process | Its own folder (Coxswain gives the AppContainer read access to it), and what Windows lets every AppContainer read, such as `C:\Windows` |
+| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process | Its own folder (Coxswain gives the AppContainer read access to it, an entry in the folder's permissions that stays until the folder is removed), and what Windows lets every AppContainer read, such as `C:\Windows` |
 
 On each of them the program:
 
 - **cannot open your files.** It reads the file it shows through Coxswain, by number, as before
   ([The wire](#the-wire)). Nothing in the sandbox can write to the disk, nor change a file's
   size, mode, owner, times or extended attributes by its path.
-- **cannot use the network.** On Linux it can make no socket but a connected stream pair of its
-  own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
+- **cannot use the network.** On Linux it can make no socket but a connected Unix stream pair of
+  its own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
   bind one.
-- **cannot start another program.** It may make threads, but no process (Linux, Windows), and no
-  program can be run from it (FreeBSD, Linux, macOS). On Linux Landlock lets it run only its own
+- **cannot start another program.** It may make threads, but no process (FreeBSD, Linux, macOS,
+  Windows; on FreeBSD its limit of processes is 0), and no program can be run from it (FreeBSD,
+  Linux, macOS). On Linux Landlock lets it run only its own
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a

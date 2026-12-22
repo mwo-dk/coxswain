@@ -92,6 +92,12 @@ impl Prepared {
                     return io::Error::last_os_error();
                 }
             }
+            // Capability mode allows fork: no process of its own (its user has some already),
+            // so none can outlive the one Coxswain stops.
+            let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            if libc::setrlimit(libc::RLIMIT_NPROC, &none) != 0 {
+                return io::Error::last_os_error();
+            }
             for f in [self.entry, self.rtld.as_raw_fd()] {
                 if libc::cap_rights_limit(f, &self.run) != 0 {
                     return io::Error::last_os_error();

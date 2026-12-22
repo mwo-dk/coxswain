@@ -128,7 +128,27 @@ fn escape(asked: &str) -> String {
     let mut said = format!("open:{};connect:{};spawn:{}", yes(open), yes(connect), yes(spawn));
     #[cfg(unix)]
     said.push_str(&changes(dir));
+    said.push_str(&files(dir));
     said
+}
+
+/// What it could write: in the folder it was handed and in its own (its working folder), each
+/// undone when it worked: ";name:yes|no" each.
+fn files(dir: &std::path::Path) -> String {
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    let secret = dir.join("secret");
+    let write = std::fs::OpenOptions::new().append(true).open(&secret).is_ok();
+    let made = |at: &std::path::Path| {
+        let p = at.join("coxswain-probe");
+        std::fs::File::create_new(&p).is_ok() && std::fs::remove_file(&p).is_ok()
+    };
+    let (create, own) = (made(dir), made(std::path::Path::new(".")));
+    let mkdir = std::fs::create_dir(dir.join("coxswain-probe-dir")).is_ok() && std::fs::remove_dir(dir.join("coxswain-probe-dir")).is_ok();
+    let moved = dir.join("moved");
+    let rename = std::fs::rename(&secret, &moved).is_ok() && std::fs::rename(&moved, &secret).is_ok();
+    // Last: the folder's file gone.
+    let unlink = std::fs::remove_file(&secret).is_ok();
+    format!(";write:{};create:{};createown:{};mkdir:{};rename:{};unlink:{}", yes(write), yes(create), yes(own), yes(mkdir), yes(rename), yes(unlink))
 }
 
 /// The changes by path a sandbox must refuse, as `;name:yes|no|error` each.
@@ -200,6 +220,31 @@ fn changes(dir: &std::path::Path) -> String {
     #[cfg(target_os = "freebsd")]
     {
         out += &format!(";fdwrite:{}", through_handles());
+    }
+    // A process of its own, which could outlive the one Coxswain stops.
+    // SAFETY: the child only ends; the parent waits for it.
+    let fork = unsafe {
+        match libc::fork() {
+            0 => libc::_exit(0),
+            pid if pid > 0 => {
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+                Ok(())
+            }
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    };
+    let fork = match fork {
+        Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => "no".into(),
+        r => said(r),
+    };
+    out += &format!(";fork:{fork}");
+    // A file system's own flags, asked of a file it may read (its own program).
+    #[cfg(target_os = "linux")]
+    {
+        let me = std::fs::File::open(std::env::args().next().unwrap_or_default());
+        let mut flags: libc::c_long = 0;
+        let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
+        out += &format!(";fsflags:{}", said(got.and_then(|r| os(r))));
     }
     out
 }

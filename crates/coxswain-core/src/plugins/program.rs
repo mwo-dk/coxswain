@@ -1022,12 +1022,21 @@ mod tests {
         if cfg!(target_os = "freebsd") {
             want.push("fdwrite");
         }
+        if cfg!(unix) {
+            want.push("fork");
+        }
+        if cfg!(target_os = "linux") {
+            want.push("fsflags");
+        }
+        want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
         assert_eq!(free.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), want, "{free:?}");
         // Each is done unsandboxed, or (an extended attribute on a disk without them) fails for
         // a reason of the disk's own, never as refused.
         for (k, v) in &free {
             // What it can do through its handles counts only in the sandbox, which gives it some.
-            assert!(v == "yes" || k == "fdwrite" || (k.ends_with("xattr") && v.starts_with("error")), "unsandboxed, {k}: {v}");
+            // A file system's flags: not every one has them (tmpfs).
+            let disk = k.ends_with("xattr") || k == "fsflags";
+            assert!(v == "yes" || k == "fdwrite" || (disk && v.starts_with("error")), "unsandboxed, {k}: {v}");
         }
         if !super::super::sandbox::HAS {
             return;
