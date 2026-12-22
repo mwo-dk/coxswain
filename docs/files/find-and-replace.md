@@ -121,7 +121,7 @@ to write: **Alt+R** says *Find and replace works on folders on a disk, not here.
 **Ctrl+Z** puts every file of the batch back as it was, in one step ([Undo](undo.md)). Before it
 writes, Coxswain keeps each file as it was in a folder of its own in the system's temporary
 folder, readable only by you; undo writes it back, in the same folder and only to the very file
-the replace wrote, and removes it. A file changed again since the replace (saved, replaced,
+the replace wrote (known by its content alone when the system would not describe it after the write), and removes it. A file changed again since the replace (saved, replaced,
 moved) is left as it is, with a line saying why; the others go back. One refused for a reason that can
 pass (open in another program on Windows, its disk taken out) keeps its copy, and **Ctrl+Z** tries it
 again ([what is tried again](undo.md#what-is-tried-again)). Like every undo, it lasts

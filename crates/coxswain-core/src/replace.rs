@@ -633,6 +633,8 @@ pub(crate) fn open_kept(path: &Path) -> std::io::Result<std::fs::File> {
 /// Undo: the content of `from` back into the file at `path`, in the folder it was written in,
 /// and only while it is still the very file written then, unchanged since. `any_file` (a
 /// preview's saved change): another file there with the very content written counts too.
+/// A file the system would not describe when it was written (`Id::untold`) is known by that
+/// content alone too, and counts as the one written then.
 /// Which file it is now, and whether the one written over was the very file written then (with
 /// `any_file`, another may have been).
 pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: bool) -> Result<(Id, bool), Refused> {
@@ -648,14 +650,16 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
         if !any_file && now.size > edit::MOST {
             return Err(pinned::changed());
         }
-        same_content(&p, if any_file && now.kind == Entry::File { &now.id } else { &pin.file }, &sum)
+        // One the system did not tell about when it was written (`Id::untold`) is known by its
+        // content alone, as a preview's change is.
+        same_content(&p, if (any_file || pin.file.is_untold()) && now.kind == Entry::File { &now.id } else { &pin.file }, &sum)
     };
     let from = || {
         std::io::Seek::rewind(&mut &*from)?;
         Ok(from)
     };
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_file(&pin.file)))).map_err(|why| {
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_file(&pin.file) || pin.file.is_untold()))).map_err(|why| {
         // Changed: for good when it is another file or has other content, looked at once more, not
         // when only its permissions changed while it was written.
         let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
@@ -1162,6 +1166,15 @@ pub(crate) mod tests {
         let mut kept = std::fs::File::open(&kept).unwrap();
         std::io::copy(&mut kept, &mut std::io::sink()).unwrap();
         write_back(&a, &kept, Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) }, false).map_err(|r| r.why).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), b"x");
+        // A file the system did not tell about when it was written (#1589): undone by its content
+        // alone, and only with that content.
+        let untold = || Pin { dir: p.dir_id(), file: Id::untold(0), sum: Some(hash(b"new")) };
+        std::fs::write(&a, "other").unwrap();
+        assert!(write_back(&a, &kept, untold(), false).is_err_and(|r| !r.passes));
+        assert_eq!(std::fs::read(&a).unwrap(), b"other");
+        std::fs::write(&a, "new").unwrap();
+        write_back(&a, &kept, untold(), false).map_err(|r| r.why).unwrap();
         assert_eq!(std::fs::read(&a).unwrap(), b"x");
         // It moved before the write, and the file is touched during the next one: still written.
         let seen = p.stat().unwrap();

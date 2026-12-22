@@ -67,6 +67,16 @@ impl Id {
     pub fn same_file(&self, other: &Id) -> bool {
         (self.dev, self.ino) == (other.dev, other.ino)
     }
+
+    /// A file written anew that the system would not tell about afterwards: no number and no
+    /// time, so undo knows it by its content alone (`replace::write_back`).
+    pub(crate) fn untold(dev: u64) -> Id {
+        Id { dev, ino: 0, ctime: (-1, 0) }
+    }
+
+    pub(crate) fn is_untold(&self) -> bool {
+        (self.ino, self.ctime) == (0, (-1, 0))
+    }
 }
 
 /// What an entry is.
@@ -103,7 +113,7 @@ pub struct Pin {
     pub dir: (u64, u128),
     pub file: Id,
     /// For a file written anew, its content (BLAKE3): undo then asks for the same file (device
-    /// and inode) with that very content, not for its ctime, which some file systems move by
+    /// and inode; any file, when `file` is `Id::untold`) with that very content, not for its ctime, which some file systems move by
     /// themselves a little after a rename (FreeBSD's UFS with soft updates).
     #[serde(default)]
     pub sum: Option<String>,
@@ -730,11 +740,11 @@ mod imp {
             // system that settles a rename later (FreeBSD's UFS with soft updates gives the file
             // a new ctime when the rename's link counts are written out) has done so; and never
             // an error here, which would cost the kept copy its undo. One not to be told is
-            // recorded with no time; undo then goes by its content alone.
+            // recorded with no number and no time; undo then goes by its content alone.
             let _ = f.sync_all();
             // SAFETY: the held folder.
             unsafe { libc::fsync(dir) };
-            Ok(fstat(f.as_raw_fd()).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
+            Ok(fstat(f.as_raw_fd()).map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 
@@ -1379,9 +1389,9 @@ mod imp {
             #[cfg(test)]
             meanwhile("renamed");
             // Written: what it is now, for undo; never an error here, which would cost the kept
-            // copy its undo. One not to be told is recorded with no time; undo then goes by its
-            // content alone.
-            Ok(stat_of(&f).map_or(Id { ctime: (-1, 0), ..want.id }, |s| s.id))
+            // copy its undo. One not to be told is recorded with no number and no time; undo then
+            // goes by its content alone.
+            Ok(stat_of(&f).map_or(Id::untold(want.id.dev), |s| s.id))
         }
     }
 }
