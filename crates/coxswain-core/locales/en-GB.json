@@ -5245,6 +5245,8 @@
  "feature.bin.try2": "Open the bin: click Bin in the desktop app's sidebar, or press {goto_left} and pick Bin in the terminal app; {menu} lists The bin in both. It shows each file with the folder it came from and when it was deleted. (On a Mac the bin may need Full Disk Access.)",
  "feature.bin.try3": "Put the cursor on your test file and pick Restore from the bin in {action_menu} (or the button above the panel in the desktop app): a question names the items; Enter puts the file back where it was. Restoring does not work on a Mac.",
  "feature.bin.try4": "Delete from the bin for good and Empty the bin are in the same menu, and ask first; they cannot be undone, so use them only on your own test files.",
+ "storage.no_drag": "Objects are not dragged out of cloud storage: copy them out instead",
+ "settings.storage_hint": "Cloud stores are named in config.toml under [[storage.stores]], each secret in an environment variable; each store's server is listed above.",
  "action.cloud_storage": "Cloud storage",
  "sidebar.storage": "Cloud storage",
  "sidebar.storage_tip": "Object stores named in config.toml (S3, Azure Blob), read-only",

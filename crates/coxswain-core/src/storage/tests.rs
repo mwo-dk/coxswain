@@ -460,3 +460,22 @@ fn a_deeply_nested_answer_is_refused_not_a_crash() {
     let e = get_xml(&Req { url: format!("http://{addr}/"), headers: vec![] }).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::InvalidData);
 }
+
+#[test]
+fn the_action_menu_offers_only_what_reads() {
+    use crate::config::Action;
+    use crate::menu::{Place, Subject};
+    let s = Subject { files: 1, one: true, place: Place::Storage, ..Default::default() };
+    for a in [Action::Move, Action::Delete, Action::Rename, Action::NewFolder, Action::Edit, Action::Pack] {
+        assert!(!a.applies(&s), "{a:?}");
+    }
+    assert!(Action::Copy.applies(&s) && Action::View.applies(&s));
+    // A path in cloud storage takes nothing in: copying into it is refused as read-only.
+    let dir = path().unwrap().join("minio/media");
+    let src = scratch("into");
+    std::fs::write(src.join("a.txt"), b"a").unwrap();
+    let e = crate::fs::copy(&src.join("a.txt"), &dir).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(crate::fs::delete(&dir.join("readme.txt")).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    std::fs::remove_dir_all(&src).unwrap();
+}

@@ -610,6 +610,8 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
                 let to = if o.local { format!("{} ({})", o.to, t!("settings.privacy_local")) } else { o.to };
                 v.push(Row::Info(o.what.clone(), to, o.what));
             }
+            // Cloud storage has no fields: its stores are named in config.toml.
+            v.push(Row::Info(t!("sidebar.storage"), "[[storage.stores]]".into(), t!("settings.storage_hint")));
             v.push(Row::Head(t!("settings.history_servers"), "history_servers"));
             if s.servers.is_empty() {
                 v.push(Row::Info(t!("settings.history_servers_none"), String::new(), t!("settings.history_servers_hint")));
