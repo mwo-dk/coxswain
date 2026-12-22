@@ -171,6 +171,7 @@ they show a plugin's own PNG tile.
 | Limit | Value | When it is passed |
 |---|---|---|
 | The SVG | 8 MiB | *an SVG of more than 8 MiB* |
+| Its elements | 1,000,000, each copy that `<use>` makes counted (resvg's own limit): a `<use>` chain that multiplies is refused as this picture's fault and the preview goes on, unless the 2 seconds run out first | *not an SVG that can be drawn: … nodes limit reached* |
 | The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
 | Time | 2 seconds, as for any call; that process is stopped by its own PID, and the preview stops as at any cap: *This preview stopped:* with **Open again** | *drawing the SVG took longer than 2 s* |
 | Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all (the draw that passes the 6 seconds still finishes, up to its 2 seconds); past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call), so the store's 100 calls pay for at most about 200 seconds more before pictures are refused until your next key or click. A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
