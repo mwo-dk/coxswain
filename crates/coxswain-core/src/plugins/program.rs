@@ -159,7 +159,7 @@ impl Program {
         let (stdin, stdout) = match threads {
             Ok(t) => t,
             Err(e) => {
-                let _ = stop(&mut child);
+                let _ = stop(&mut child, self.sandboxed);
                 let _ = child.wait();
                 return Err(Error::Load(e.to_string()));
             }
@@ -168,18 +168,22 @@ impl Program {
         let watch = Arc::new(Watch::default());
         let dog = {
             let (watch, child) = (watch.clone(), child.clone());
-            std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid))
+            std::thread::Builder::new().name("plugin-watchdog".into()).spawn({
+                let sandboxed = self.sandboxed;
+                move || watch.run(&child, pid, sandboxed)
+            })
         };
         let dog = match dog {
             Ok(d) => d,
             Err(e) => {
                 let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = stop(&mut c);
+                let _ = stop(&mut c, self.sandboxed);
                 let _ = c.wait();
                 return Err(Error::Load(e.to_string()));
             }
         };
         Ok(Process {
+            sandboxed: self.sandboxed,
             child,
             stdin,
             stdout: BufReader::new(stdout),
@@ -281,7 +285,7 @@ impl Program {
         match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
-                let _ = stop(&mut child);
+                let _ = stop(&mut child, self.sandboxed);
                 let _ = child.wait();
                 Err(std::io::Error::other("no pipes"))
             }
@@ -316,12 +320,16 @@ fn spawn(c: Command) -> std::io::Result<Child> {
     { c }.spawn()
 }
 
-/// The program stopped, by its own PID; on FreeBSD with every process under it first (a
-/// sandboxed program is the reaper of its own, `sandbox::Prepared::exec`), though it may make
-/// none there.
-fn stop(c: &mut Child) -> std::io::Result<()> {
+/// The program stopped, by its own PID. On FreeBSD a sandboxed one, while it still runs, with
+/// every process under it first: it is their reaper (`sandbox::Prepared::exec`), though it may
+/// make none there. Never for one that ended: its PID may be another's by now.
+fn stop(c: &mut Child, sandboxed: bool) -> std::io::Result<()> {
     #[cfg(target_os = "freebsd")]
-    super::sandbox::kill_under(c.id());
+    if sandboxed && matches!(c.try_wait(), Ok(None)) {
+        // Not reaped (only this lock's holder waits), so the PID is still its own.
+        super::sandbox::kill_under(c.id());
+    }
+    let _ = sandboxed;
     c.kill()
 }
 
@@ -377,20 +385,20 @@ struct Watched {
 impl Watch {
     /// Stops the program, by its own PID, when a call's deadline passes (or, on macOS, when its
     /// footprint passes `MEMORY`), until the process is dropped.
-    fn run(&self, child: &Mutex<Child>, _pid: u32) {
+    fn run(&self, child: &Mutex<Child>, _pid: u32, sandboxed: bool) {
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         while !w.done {
             #[cfg(target_os = "macos")]
             if super::cache::resident(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
-                let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
+                let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()), sandboxed);
             }
             let now = Instant::now();
             let wait = match w.until {
                 Some(t) if t <= now => {
                     w.late = true;
                     w.until = None;
-                    let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()));
+                    let _ = stop(&mut child.lock().unwrap_or_else(|e| e.into_inner()), sandboxed);
                     continue;
                 }
                 Some(t) => Some(t - now),
@@ -413,6 +421,8 @@ impl Watch {
 
 /// A running program: one session.
 pub(super) struct Process {
+    /// Started in the sandbox: on FreeBSD the reaper of what it makes (`stop`).
+    sandboxed: bool,
     child: Arc<Mutex<Child>>,
     stdin: In,
     stdout: BufReader<Out>,
@@ -447,7 +457,7 @@ impl Drop for Process {
         }
         // By its own PID, then reaped; never a group.
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = stop(&mut c);
+        let _ = stop(&mut c, self.sandboxed);
         let _ = c.wait();
     }
 }
@@ -497,7 +507,7 @@ impl Process {
         let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
         if time.is_zero() {
             self.dead = true;
-            let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()));
+            let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()), self.sandboxed);
             return Err(Error::TimedOut);
         }
         let began = Instant::now();
@@ -522,7 +532,7 @@ impl Process {
                 // How it ended is asked first: a program that is just exiting is not taken for
                 // one this kill stopped.
                 let ended = if large || late { None } else { self.ended() };
-                let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()));
+                let _ = stop(&mut self.child.lock().unwrap_or_else(|e| e.into_inner()), self.sandboxed);
                 Err(if large {
                     Error::OutOfMemory
                 } else if late {
@@ -1119,6 +1129,27 @@ mod tests {
             d.feed(b"[],");
         }
         assert!(d.over);
+    }
+
+    /// Stopping a program signals nothing but it and, sandboxed, what it made: not a program
+    /// that ended and was reaped (its PID may be another's), nor one that is no reaper (on
+    /// FreeBSD the kernel would take init's place and every process of the user).
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_program_signals_no_other() {
+        let bystander = || Command::new("sleep").arg("30").stdin(Stdio::null()).spawn().unwrap();
+        let mut other = bystander();
+        // Ended and reaped, then stopped as a sandboxed one.
+        let mut done = Command::new("true").spawn().unwrap();
+        done.wait().unwrap();
+        let _ = stop(&mut done, true);
+        // Running, unsandboxed (so no reaper), stopped as though it were sandboxed.
+        let mut plain = bystander();
+        let _ = stop(&mut plain, true);
+        assert!(!plain.wait().unwrap().success(), "stopped");
+        assert!(other.try_wait().unwrap().is_none(), "the other program still runs");
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 
     #[test]

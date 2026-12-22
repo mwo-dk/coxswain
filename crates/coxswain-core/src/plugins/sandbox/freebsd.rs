@@ -135,10 +135,32 @@ struct ReaperKill {
     pad: [libc::c_uint; 15],
 }
 
-/// Every process under `pid`, a sandboxed program that is their reaper, killed. Nothing when it
-/// is not one (a trusted program).
+/// `procctl`'s `PROC_REAP_STATUS` answer.
+#[repr(C)]
+struct ReaperStatus {
+    flags: libc::c_uint,
+    children: libc::c_uint,
+    descendants: libc::c_uint,
+    reaper: libc::pid_t,
+    pid: libc::pid_t,
+    pad: [libc::c_uint; 15],
+}
+
+/// Every process under `pid`, a running sandboxed program that is their reaper, killed: only
+/// when `pid` is a reaper itself. Asked of any other process, the kernel would take the reaper
+/// above it (init, for a trusted program), and kill every process of the user.
 pub(crate) fn kill_under(pid: u32) {
-    let mut k = ReaperKill { sig: libc::SIGKILL, flags: 0, subtree: 0, killed: 0, first_failed: 0, pad: [0; 15] };
-    // SAFETY: an argument of the kernel's layout, ours for the call.
-    unsafe { libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_KILL, (&raw mut k).cast()) };
+    const OWNED: libc::c_uint = 1;
+    let mut st = ReaperStatus { flags: 0, children: 0, descendants: 0, reaper: 0, pid: 0, pad: [0; 15] };
+    // SAFETY: arguments of the kernel's layout, ours for each call.
+    unsafe {
+        if libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_STATUS, (&raw mut st).cast()) != 0 {
+            return;
+        }
+        if st.flags & OWNED == 0 || st.reaper != pid as libc::pid_t {
+            return;
+        }
+        let mut k = ReaperKill { sig: libc::SIGKILL, flags: 0, subtree: 0, killed: 0, first_failed: 0, pad: [0; 15] };
+        libc::procctl(libc::P_PID, pid as libc::id_t, libc::PROC_REAP_KILL, (&raw mut k).cast());
+    }
 }
