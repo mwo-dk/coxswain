@@ -233,10 +233,10 @@ Yes: implement `coxswain.Parallel` (`Split` returns the chunks, byte ranges of `
 in order and not overlapping; `Work` gives one chunk's text, read with `ReadAt`) and call
 `coxswain.ExportParallel(yours)` in `init`, beside `coxswain.Export`. Each chunk may run in another
 instance, so `Work` cannot see what `Split` or the opener kept in a variable. Coxswain joins the
-chunks' texts in order. Every Go plugin, parallel or not, needs `coxswain:preview/threads@0.2.0` in its world and `parallel.wit` copied
-beside `preview.wit` by `build.sh`, because the SDK's bindings always export `parallel`: copy both from
-`plugins/samples/tinygo/`, which cuts a TSV file after line ends. A plugin that does not call `ExportParallel` answers `Split` with
-no chunks, and its text comes from `Text`.
+chunks' texts in order. A plugin that calls `ExportParallel` needs `coxswain:preview/threads@0.2.0` in its world and
+`parallel.wit` copied beside `preview.wit` by `build.sh`: copy both from
+`plugins/samples/tinygo/`, which cuts a TSV file after line ends. A plugin built as before, with a world of `previewer` alone, needs no change and exports no
+`parallel`; its text comes from `Text`.
 
 #### Can my plugin print, or read the clock?
 

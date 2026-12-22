@@ -264,8 +264,8 @@ and its file then fails where one instance would have read it.
 
 Every SDK has it. In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
 `export_parallel!` beside `export!`. In the Go SDK, give a `coxswain.Parallel` to
-`coxswain.ExportParallel` in `init` (the Go bindings always export `parallel`, and answer `split`
-with no chunks until it is called). In the JavaScript SDK, extend `Parallel` and add
+`coxswain.ExportParallel` in `init` (the world needs `coxswain:preview/threads` beside `previewer`; a Go plugin
+without it builds as before and exports no `parallel`). In the JavaScript SDK, extend `Parallel` and add
 `export const parallel = exportParallel(MyParallel)`, built against the world `previewer-threads`
 of the package's `wit/world.wit`. In the Python SDK, subclass `Parallel` and call
 `export_parallel(MyParallel)`, built with `-w previewer-threads` and the SDK's `wit/world.wit`.
