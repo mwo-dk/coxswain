@@ -1849,6 +1849,44 @@ fn esc_on_a_session_far_behind_says_why_it_was_not_sent() {
     settle(&mut v);
 }
 
+/// #1559: a file picked (or the picker left) and a change decided go to the session however far
+/// behind it is: the viewer has acted on them already, so none is refused or said to press again.
+#[test]
+fn a_pick_and_a_decision_reach_a_session_far_behind() {
+    let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut w = Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }));
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the first view never came");
+        let _ = Driver::view(&mut w);
+        while Driver::late(&mut w).is_some() {}
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for _ in 0..8 {
+        assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_ok());
+    }
+    assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_err(), "a ninth key is refused, and said");
+    assert!(Driver::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
+    assert!(Driver::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
+    for _ in 0..8 {
+        go.send(()).unwrap();
+    }
+    // Every call sent is answered: the eight presses, the decision and the pick.
+    let mut answers = 0;
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the session's answers never came");
+        if Driver::late(&mut w).is_some() {
+            answers += 1;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert_eq!(answers, 10);
+}
+
 /// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.
 #[test]
 fn n_goes_to_a_hit_that_comes_late() {

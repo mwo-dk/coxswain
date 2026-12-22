@@ -221,8 +221,9 @@ the buttons) and press the key again, or press the button from **Shift+F10**, **
 In the terminal app a preview that takes a while to answer is marked *Working on …*, and the
 keys go on to it, in the order typed. When eight of them are still waiting, the next is not
 sent, so a burst of keys is not replayed for minutes: the status line says *The preview is
-still busy with the keys before: press it again in a moment*. **Esc** too; press it again once
-the preview has answered.
+still busy with the keys before: press it again in a moment*. **Esc** and **Open again** too;
+press it again once the preview has answered. A file you picked for the preview, or a change you
+saved or discarded, always reaches it, however busy it is.
 
 #### Why does a picture look coarse in the terminal app?
 
