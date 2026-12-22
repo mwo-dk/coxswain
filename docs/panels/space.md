@@ -5,7 +5,7 @@
 **Alt+U** shows a folder or a drive as a map of every file in it, each a rectangle as big as the
 file, so the space hogs stand out at a glance.
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/space.png"><img src="../screenshots/space.gif" alt="The desktop app: Alt+U on the demo home opens Space as a treemap in Nord: the local models named by model (llama3.2:3b, qwen3:0.6b), the virtual machine, the flight videos, Downloads and the raw photos as soft rectangles inside their folders, By type beside it; the arrow keys move the frame from llama3.2:3b to qwen3:0.6b; Tab goes through the tabs By type, Largest files and Disk health, which shows the file system the folder is on and its free space with advice; Esc closes Space"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/space.png"><img src="../screenshots/space.gif" alt="The desktop app: Alt+U on the demo home opens Space as a treemap in Nord: the local models named by model (llama3.2:3b, qwen3:0.6b), the virtual machine, the flight videos, Downloads and the raw photos as soft rectangles inside their folders, By type beside it; the arrow keys move the frame from llama3.2:3b to qwen3:0.6b; Tab goes through the tabs By type, Largest files and Disk health, which says tmpfs on ~ (the demo's own file system) with its free space and advice; Esc closes Space"></picture>
 
 ## Contents
 

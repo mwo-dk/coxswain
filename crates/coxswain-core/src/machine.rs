@@ -590,6 +590,7 @@ fn under(point: &Path, top: &Path, inside: &Path) -> Option<PathBuf> {
 /// A line of Linux's `/proc/self/mountinfo`.
 pub(crate) struct Mount {
     /// Its id, the first field (statx's `stx_mnt_id`).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // read on Linux only
     pub id: u64,
     /// The part of the file system mounted: a btrfs subvolume, or a bind mount's folder.
     pub root: PathBuf,
@@ -597,6 +598,7 @@ pub(crate) struct Mount {
     pub fstype: String,
     pub source: String,
     /// The file system's own options (after the ` - `): `rw,ssd,discard=async,…`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // read on Linux only
     pub options: String,
 }
 
