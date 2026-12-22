@@ -294,7 +294,7 @@ macro_rules! export {
             type Session = $crate::Session<$t>;
         }
         impl $crate::__Switching for __CoxswainPlugin {
-            fn switched(session: $crate::__SessionBorrow<'_>, kind: $crate::Kind) -> Result<$crate::View, String> {
+            fn switched(session: $crate::__SessionBorrow<'_>, kind: $crate::Kind) -> ::core::result::Result<$crate::View, ::std::string::String> {
                 $crate::__switched::<$t>(session, kind)
             }
         }

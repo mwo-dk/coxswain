@@ -577,7 +577,6 @@ impl<P: Preview> Open<P> {
         if matches!(ev, Ev::Tick | Ev::View) && self.host.stopped() == Some(&Stop::Idle) {
             return Ok(json!({ "next": "same", "asleep": true }));
         }
-        let kind_before = self.host.view_kind();
         let r = match &ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
@@ -597,17 +596,10 @@ impl<P: Preview> Open<P> {
             }
             ev => self.host.event(event(ev), now),
         };
-        // The kind of view changed (a switch, or a reopen that chose another): `preview_event`
-        // opens a plugin's sealed web view anew for it, or closes it (#1434).
-        let switched = (self.host.view_kind() != kind_before).then(|| self.host.view_kind() == Kind::Web);
         if let Ok(Next::PickFile(_)) = &r {
             self.picking = true;
         }
-        let mut out = self.answered(r, now)?;
-        if let Some(to_web) = switched {
-            out["switched"] = to_web.into();
-        }
-        Ok(out)
+        self.answered(r, now)
     }
 
     fn answered(&mut self, r: Result<Next, Error>, now: Instant) -> Res<Value> {
@@ -822,6 +814,21 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
 }
 
 impl Open<Session> {
+    /// An event, and a plugin's sealed web view opened anew or closed (as `web`) when the kind
+    /// of view changed: a switch, or a reopen that chose another kind, even one answered with
+    /// an error (#1434).
+    fn event_web(&mut self, ev: Ev, now: Instant) -> Res<Value> {
+        let before = self.host.view_kind();
+        let r = self.event(ev, now);
+        let after = self.host.view_kind();
+        let web = if after != before { self.switched_web(after) } else { None };
+        let mut r = r?;
+        if let Some(web) = web {
+            r["web"] = web;
+        }
+        Ok(r)
+    }
+
     /// After a plugin's switch to `k`: the old sealed web view closed, and for `web` a new one
     /// opened on the new view's page, as `preview_open` gives it (`{token, url}` or `{error}`).
     /// None for a built-in, whose page opens its own (`preview_web`).
@@ -947,13 +954,7 @@ pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
     let o = get(id)?;
     crate::blocking(move || {
         let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
-        let mut r = o.event(event, Instant::now())?;
-        if let Some(to_web) = r.as_object_mut().and_then(|m| m.remove("switched")).and_then(|v| v.as_bool())
-            && let Some(web) = o.switched_web(if to_web { Kind::Web } else { Kind::Blocks })
-        {
-            r["web"] = web;
-        }
-        Ok(r)
+        o.event_web(event, Instant::now())
     })
     .await
 }
@@ -1389,14 +1390,13 @@ mod tests {
             let first = o.switched_web(Kind::Web).unwrap();
             let token = first["token"].as_str().unwrap().to_string();
             let now = Instant::now();
-            let r = o.event(Ev::Message("blocks".into()), now).unwrap();
-            assert_eq!((&r["switched"], &r["view"]["kind"]), (&json!(false), &json!("blocks")));
-            assert_eq!(o.switched_web(Kind::Blocks), Some(Value::Null));
+            let r = o.event_web(Ev::Message("blocks".into()), now).unwrap();
+            assert_eq!((&r["web"], &r["view"]["kind"]), (&Value::Null, &json!("blocks")));
             assert!(o.web.is_none());
-            let r = o.event(Ev::Press("to-web".into(), None), now).unwrap();
-            assert_eq!(r["switched"], json!(true));
-            let again = o.switched_web(Kind::Web).unwrap();
-            assert!(again["url"].as_str().is_some() && again["token"] != json!(token), "{again}");
+            let r = o.event_web(Ev::Press("to-web".into(), None), now).unwrap();
+            assert!(r["web"]["url"].as_str().is_some() && r["web"]["token"] != json!(token), "{r}");
+            let r = o.event_web(Ev::Message("hello".into()), now).unwrap();
+            assert!(r.get("web").is_none() && o.web.is_some(), "no switch, the web view kept: {r}");
             std::fs::remove_file(&f).unwrap();
         }
     }
