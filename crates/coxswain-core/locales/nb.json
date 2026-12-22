@@ -5618,6 +5618,7 @@
  "preview.no_more_hits": "Ingen flere rader passer",
  "preview.open_link": "Åpne denne adressen i nettleseren? {url} (gitt av {by}) Enter: åpne · Esc: nei",
  "preview.link_refused": "Lenken ble ikke åpnet: adressen er ikke en vanlig nett- eller e-postadresse som Coxswain kan vise trygt.",
+ "preview.link_enlarge": "Enter åpner ikke noe ennå: gjør vinduet større for å se hele adressen.",
  "preview.staging": "Henter endringen fra {what} … Esc: stopp",
  "preview.no_picture": "Bildet kan ikke vises her: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivebordsappen spiller eller viser det.",

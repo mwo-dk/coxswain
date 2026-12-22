@@ -5618,6 +5618,7 @@
  "preview.no_more_hits": "Geen rijen meer die passen",
  "preview.open_link": "Dit adres in je browser openen? {url} (gegeven door {by}) Enter: openen · Esc: nee",
  "preview.link_refused": "De link is niet geopend: het adres is geen gewoon web- of mailadres dat Coxswain veilig kan tonen.",
+ "preview.link_enlarge": "Enter opent nog niets: maak het venster groter om het hele adres te zien.",
  "preview.staging": "Wijziging van {what} wordt opgehaald… Esc: stoppen",
  "preview.no_picture": "Deze afbeelding kan hier niet getoond worden: {alt}",
  "preview.media": "{alt} ({kind}, {size}): de desktop-app speelt of toont het.",

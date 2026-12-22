@@ -5538,6 +5538,7 @@
  "preview.no_more_hits": "沒有更多相符的列",
  "preview.open_link": "在瀏覽器中開啟這個網址嗎？{url}（由 {by} 提供）Enter:開啟 · Esc:否",
  "preview.link_refused": "未開啟連結：其位址不是 Coxswain 能安全顯示的一般網址或郵件位址。",
+ "preview.link_enlarge": "按 Enter 暫時不會開啟任何內容：請把視窗調大，以看到完整的位址。",
  "preview.staging": "正在取得 {what} 的變更… Esc：停止",
  "preview.no_picture": "這張圖片無法在此顯示：{alt}",
  "preview.media": "{alt}（{kind},{size}）:桌面應用程式會播放或顯示它。",

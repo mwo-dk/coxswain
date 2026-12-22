@@ -983,6 +983,7 @@
  "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pides, porque eso lo descomprime entero.",
  "preview.comic_open": "{key} la abre como una carpeta: copia sus páginas al otro panel.",
  "preview.key.span": "Elige una parte de la línea; ← → cambian, Enter la toma",
+ "preview.link_enlarge": "Enter todavía no abre nada: agranda la ventana para ver la dirección completa.",
  "preview.media_appimage": "Esta AppImage reproduce video y sonido solo con plugins de GStreamer donde los tienen Debian y Ubuntu, y no hay ninguno. Instala Coxswain con tu gestor de paquetes, o abre el archivo en su app.",
  "preview.media_missing": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá (gst-plugins-good; gstreamer1.0-plugins-good en Debian y Ubuntu). Instálalos y vuelve a abrir Coxswain.",
  "preview.media_missing_cmd": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá. Instálalos con: {cmd}. Después vuelve a abrir Coxswain.",

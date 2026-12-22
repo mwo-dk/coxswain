@@ -5709,6 +5709,7 @@
  "preview.no_more_hits": "Vairāk atbilstošu rindu nav",
  "preview.open_link": "Atvērt šo adresi pārlūkā? {url} (no {by}) Enter: atvērt · Esc: nē",
  "preview.link_refused": "Saite nav atvērta: tās adrese nav parasta tīmekļa vai e-pasta adrese, ko Coxswain var droši parādīt.",
+ "preview.link_enlarge": "Enter vēl neko neatver: palieliniet logu, lai redzētu visu adresi.",
  "preview.staging": "Tiek iegūts izmaiņu piedāvājums no {what}… Esc: apturēt",
  "preview.no_picture": "Šo attēlu šeit nevar parādīt: {alt}",
  "preview.media": "{alt} ({kind}, {size}): darbvirsmas lietotne to atskaņo vai parāda.",

@@ -681,6 +681,10 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     v.follow("https://example.org/a".into());
     let s = screen(&mut v, 80, 14);
     assert!(s.contains("https://example.org/a") && s.contains("Rocket"), "{s}");
+    // The Enter that asked, held, repeats at once: nothing opens until the wait is over.
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+    assert!(v.link.is_some(), "still asking");
+    v.link_at = Instant::now() - crate::LINK_WAIT;
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
@@ -831,7 +835,15 @@ fn a_long_or_foreign_address_is_opened_only_as_shown_whole() {
     assert_eq!(v.link.as_deref(), Some("https://example.org/%C3%B8"));
     let shown = screen(&mut v, 80, 24);
     assert!(shown.contains("example.org\n") || shown.lines().any(|l| l.contains("example.org") && !l.contains("https")), "{shown}");
+    v.link_at = Instant::now() - crate::LINK_WAIT;
     assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://example.org/%C3%B8".into()));
+    // Too small to show it whole: Enter opens nothing, keeps the question and says why.
+    v.follow("https://example.org/a".into());
+    v.link_at = Instant::now() - crate::LINK_WAIT;
+    screen(&mut v, 80, 3);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+    assert!(v.link.is_some() && v.said.as_deref() == Some(&t!("preview.link_enlarge")[..]), "{:?}", v.said);
+    v.key(key(KeyCode::Esc), None);
     // A host that hides where it goes is refused, and the status line says so.
     for l in ["https://bank.example@evil.example/", "https://exa\u{202e}mple.org/"] {
         v.said = None;
