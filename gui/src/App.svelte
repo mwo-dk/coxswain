@@ -968,6 +968,8 @@
     }
     if (act) {
       e.preventDefault();
+      // A held key starts a page's scripts once, not on and off at the key's repeat rate.
+      if (act === "page_scripts" && e.repeat) return;
       if (act === "action_menu") menuKeyAt = Date.now();
       invoke("action_ran", { action: act, viaMenu: false, canShow: false }).catch(() => {});
       actions[act]?.();

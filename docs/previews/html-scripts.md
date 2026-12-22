@@ -30,7 +30,8 @@ network and reaches no other file. Leaving the file stops them.
 3. Use the page there: its search box, its sorting, its tabs.
 4. Move the cursor to another file, or change folder or tab: the window closes and the scripts
    stop. **Alt+Q** again on the page, or closing the window, stops them too; the status line
-   then says *its scripts are stopped*.
+   then says *its scripts are stopped*. Closing the app's own window closes the page's too.
+   Holding **Alt+Q** down starts them once.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
@@ -48,13 +49,15 @@ policy of its own:
 |---|---|
 | The page's own inline `<script>`, `onclick=` and the like, `eval` | Run |
 | Its inline `<style>`, pictures and fonts written into it as `data:` | Shown |
+| Video and sound, `data:` ones too | Not played: the media engine could fetch past the policy |
+| `alert()`, `confirm()`, `prompt()`, `print()` | Do nothing: no dialog opens |
 | Anything from the web: `fetch`, `XMLHttpRequest`, WebSocket, `EventSource`, `sendBeacon`, pictures, style sheets, fonts, `preconnect`, WebRTC | Blocked: the policy allows no address at all (`connect-src 'none'`), WebRTC is off, and the window's network goes to a proxy inside the app that answers nothing |
 | Other files: pictures, scripts and style sheets beside the page, the rest of the disk | None: the window is served the page and nothing else |
 | Links, forms, a refresh, `location = …`, pop-ups, downloads | Go nowhere: the window stays on its page; a link inside the page (`#part`) still scrolls |
 | Frames, workers, plug-ins | Blocked |
 | Storage, cookies | None: the page has no origin, so `localStorage` and cookies are refused and nothing is kept |
 | The app, its calls and other pages | Out of reach: the window gets no key to the app's calls, the app answers only its own page, and every other view has an address of its own |
-| Camera, microphone, screen, clipboard | Off |
+| Camera, microphone, screen, clipboard | Off, set before the page is loaded |
 
 So a page that needs files beside it (`script.js`, `style.css`, a folder of pictures) runs
 without them. A self-contained page, with everything inside one file, runs whole.

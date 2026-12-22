@@ -105,6 +105,16 @@ async function pageScripts(plan) {
       out.loop = answered ? "the app answered" : "the app did not answer";
     }
     out.stopped = await invoke("page_scripts_stop");
+    // Two starts at once (a key held, a double click), of the same page and of two: one window
+    // at most, and none once stopped.
+    // The same page twice: one start, then its stop, one after the other.
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page })]);
+    out.same_twice = await invoke("page_scripts_running");
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page_loop })]);
+    out.at_most_one = await invoke("sealed_check_page_windows");
+    await invoke("page_scripts_stop");
+    const end = Date.now() + 10000;
+    while ((out.left_after_stop = await invoke("sealed_check_page_windows")) > 0 && Date.now() < end) await new Promise((ok) => setTimeout(ok, 200));
   } catch (err) {
     out.error = String(err?.message ?? err);
   }

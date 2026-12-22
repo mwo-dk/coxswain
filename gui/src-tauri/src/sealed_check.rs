@@ -137,6 +137,15 @@ pub fn sealed_check_titles() -> Vec<String> {
     TITLES.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// How many page windows are open (`page_scripts`): none may be left after a stop.
+#[tauri::command]
+pub fn sealed_check_page_windows(app: tauri::AppHandle) -> usize {
+    if !checking() {
+        return 0;
+    }
+    crate::page_scripts::open_windows(&app)
+}
+
 /// The check's plan, when the app runs it; none otherwise.
 #[tauri::command]
 pub fn sealed_check() -> Option<serde_json::Value> {
@@ -182,7 +191,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // answered while another looped.
     let page_ok = c.plan["page"].is_null()
         || report.get("page").is_some_and(|p| {
-            p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered"
+            p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered" && p["left_after_stop"] == 0 && p["same_twice"].is_null()
         });
     let pass = control && reads_ok && drawn && page_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });

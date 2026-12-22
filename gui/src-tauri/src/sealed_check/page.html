@@ -37,6 +37,15 @@ const throws = (f) => {
 };
 (async () => {
   await check("inline_ran", () => true);
+  // No dialog: one shown would hold this page here, and its report would never come.
+  await check("modals", () => {
+    alert("x");
+    return confirm("x") === false && prompt("x") === null;
+  });
+  await check("print", () => {
+    print();
+    return true;
+  });
   await check("own_file", async () => (await refused(location.href)) && (await refused(new URL("../file/0", location.href).href)));
   await check("beside", () => refused(new URL("style.css", location.href).href));
   await check("other_session", () => refused(other));

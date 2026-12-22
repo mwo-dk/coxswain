@@ -238,7 +238,7 @@ fn policy(token: &str, wasm: bool) -> String {
 /// scripts, so it has no origin (no storage, no cookies) and opens no pop-up. `'unsafe-eval'`
 /// gives a script no reach it does not have already: the page's own scripts are all untrusted.
 fn page_policy() -> &'static str {
-    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; \
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; \
      frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
 }
 
@@ -655,7 +655,7 @@ mod tests {
         assert_eq!(r.headers()[header::CONTENT_TYPE], "text/html");
         let csp = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         assert!(csp.starts_with("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"), "{csp}");
-        for part in ["connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "webrtc 'block'", "img-src data: blob:;"] {
+        for part in ["connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "webrtc 'block'", "img-src data: blob:;", "media-src 'none'"] {
             assert!(csp.contains(part), "{part}: {csp}");
         }
         assert!(!csp.contains(&token) && !csp.contains("sealed") && !csp.contains("wasm"), "nothing from its own session either: {csp}");

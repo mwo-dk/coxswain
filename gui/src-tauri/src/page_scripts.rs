@@ -34,11 +34,29 @@ fn running() -> MutexGuard<'static, Option<Running>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Stops the scripts running, if any: the window's web process is ended first, so a page in an
-/// endless loop stops at once, then the window and its view go. The page's file, when one ran.
+/// One start or stop at a time: a key held or a double click would otherwise build two windows,
+/// one of them known to nothing.
+fn gate() -> &'static tauri::async_runtime::Mutex<()> {
+    static GATE: std::sync::OnceLock<tauri::async_runtime::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(Default::default)
+}
+
+/// The page windows open now, whatever started them.
+fn windows(app: &tauri::AppHandle) -> Vec<tauri::WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(label, _)| label.starts_with(LABEL)).map(|(_, w)| w).collect()
+}
+
+/// How many page windows are open (the self-check: none after a stop).
+pub fn open_windows(app: &tauri::AppHandle) -> usize {
+    windows(app).len()
+}
+
+/// Stops the scripts running, if any: every page window's web process is ended first, so a page
+/// in an endless loop stops at once, then the windows and the view go. The page's file, when one
+/// ran.
 pub fn stop(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let was = running().take()?;
-    if let Some(w) = app.get_webview_window(&was.label) {
+    let was = running().take();
+    for w in windows(app) {
         #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
         let _ = w.with_webview(|v| {
             use webkit2gtk::WebViewExt;
@@ -46,23 +64,46 @@ pub fn stop(app: &tauri::AppHandle) -> Option<PathBuf> {
         });
         let _ = w.destroy();
     }
+    let was = was?;
     sealed::close(&was.token);
     Some(was.path)
 }
 
-/// WebKitGTK: the page's web view captures no camera, microphone or screen and reads no
-/// clipboard (`sealed::no_webrtc` turns WebRTC and name lookups ahead of time off).
-fn page_settings(window: &tauri::WebviewWindow) {
-    sealed::no_webrtc(window);
+/// The page goes into its window only once the web view is set: no WebRTC, no name lookups ahead
+/// of time, no camera, microphone or screen, no clipboard, no window opened by a script. The
+/// window starts on an empty page for that, and is sent to the page from here.
+fn load(window: &tauri::WebviewWindow, page: tauri::Url) -> tauri::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
-    let _ = window.with_webview(|w| {
+    return window.with_webview(move |w| {
         use webkit2gtk::{SettingsExt, WebViewExt};
-        if let Some(s) = WebViewExt::settings(&w.inner()) {
+        let view = w.inner();
+        if let Some(s) = WebViewExt::settings(&view) {
+            s.set_enable_webrtc(false);
+            #[allow(deprecated)]
+            s.set_enable_dns_prefetching(false);
             s.set_enable_media_stream(false);
             s.set_javascript_can_access_clipboard(false);
             s.set_javascript_can_open_windows_automatically(false);
         }
+        view.load_uri(page.as_str());
     });
+    // Not offered elsewhere (`PAGE_SCRIPTS`): `sealed::open` refuses before this.
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    window.navigate(page)
+}
+
+/// The navigation guard: the empty page the window starts on, once and before the page, then the
+/// page's own address alone.
+fn guard(page: tauri::Url) -> impl Fn(&tauri::Url) -> bool + Send + 'static {
+    let blank = std::sync::atomic::AtomicBool::new(true);
+    move |u| {
+        if own(u, &page) {
+            blank.store(false, std::sync::atomic::Ordering::Relaxed);
+            true
+        } else {
+            u.as_str() == "about:blank" && blank.swap(false, std::sync::atomic::Ordering::Relaxed)
+        }
+    }
 }
 
 /// Whether `url` is the page's own address, a part of it (`#results`) too.
@@ -76,6 +117,7 @@ fn own(url: &tauri::Url, page: &tauri::Url) -> bool {
 /// run already: whether they run now. Another page's stop first.
 #[tauri::command]
 pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    let _one = gate().lock().await;
     let path = PathBuf::from(path);
     if running().as_ref().is_some_and(|r| r.path == path) {
         stop(&app);
@@ -92,11 +134,11 @@ pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, S
     // A label of its own each time: the last window may not be gone yet.
     let label = format!("{LABEL}-{}", SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let to = page.clone();
-    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::CustomProtocol(page))
+    let blank = "about:blank".parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(blank))
         .title(t!("page_scripts.window", "name" => name))
         .inner_size(1000.0, 760.0)
-        .on_navigation(move |u| own(u, &to))
+        .on_navigation(guard(page.clone()))
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .on_download(|_, _| false);
     if crate::sealed_check::checking() {
@@ -109,8 +151,11 @@ pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, S
             return Err(e.to_string());
         }
     };
-    page_settings(&window);
     *running() = Some(Running { path, token: token.clone(), label });
+    if let Err(e) = load(&window, page) {
+        stop(&app);
+        return Err(e.to_string());
+    }
     // Closed by the user: its view closes with it.
     window.on_window_event(move |e| {
         if matches!(e, tauri::WindowEvent::Destroyed) {
@@ -127,7 +172,8 @@ pub async fn page_scripts(app: tauri::AppHandle, path: String) -> Result<bool, S
 /// The page's scripts stop: the user left its file, or the app's page asks for the page that runs.
 /// The file whose scripts ran, if any.
 #[tauri::command]
-pub fn page_scripts_stop(app: tauri::AppHandle) -> Option<String> {
+pub async fn page_scripts_stop(app: tauri::AppHandle) -> Option<String> {
+    let _one = gate().lock().await;
     stop(&app).map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -143,6 +189,20 @@ mod tests {
 
     /// The window goes to the page's own address, a part of it too, and nowhere else: not another
     /// session's, nor another path of its own, nor a `data:` or web address.
+    #[test]
+    fn the_guard_lets_the_empty_start_once_then_the_page_alone() {
+        let page: tauri::Url = "sealed://localhost/0a1b/web/page.html".parse().unwrap();
+        let blank: tauri::Url = "about:blank".parse().unwrap();
+        let g = guard(page.clone());
+        assert!(g(&blank), "the start");
+        assert!(!g(&blank), "once");
+        assert!(g(&page));
+        let g = guard(page.clone());
+        assert!(g(&page));
+        assert!(!g(&blank), "not after the page");
+        assert!(!g(&"https://example.org/".parse().unwrap()));
+    }
+
     #[test]
     fn the_window_stays_on_its_page() {
         let page: tauri::Url = "sealed://localhost/0a1b/web/page.html".parse().unwrap();

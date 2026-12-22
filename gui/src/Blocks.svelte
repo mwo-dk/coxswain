@@ -441,6 +441,8 @@
     if (b) {
       e.preventDefault();
       e.stopPropagation();
+      // A held key runs a page's scripts once, not on and off at the key's repeat rate.
+      if (e.repeat && b.id === "app:page_scripts") return;
       press(b);
     }
   }
