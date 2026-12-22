@@ -419,7 +419,7 @@ pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
                 version: m.version.clone(),
                 fields: install::shown(&m),
                 program: m.kind == Kind::Program,
-                trusted: m.kind == Kind::Program && cfg.trusted.contains(&m.id),
+                trusted: trusts(&cfg.trusted, &m, &dir),
                 parts: m
                     .reads
                     .iter()
@@ -529,15 +529,15 @@ pub fn set_choice(path: &Path, ext: &str, value: &str) -> Result<crate::config::
 /// later under that id. Returns the config as saved.
 pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
     let cfg = drop_choices(path, id, true)?.0;
-    if cfg.plugins.trusted.iter().any(|t| t == id) { set_trust(path, id, false) } else { Ok(cfg) }
+    if cfg.plugins.trusted.iter().any(|t| t.id == id) { set_trusted(path, id, None) } else { Ok(cfg) }
 }
 
 /// The plugin `id` no longer trusted, when it was: trust is for the copy the user trusted, so an
 /// install drops it. Whether anything changed.
 pub(super) fn untrust(path: &Path, id: &str) -> Result<bool, String> {
-    let had = std::fs::read_to_string(path).is_ok_and(|t| crate::config::Config::lenient(&t).plugins.trusted.iter().any(|t| t == id));
+    let had = std::fs::read_to_string(path).is_ok_and(|t| crate::config::Config::lenient(&t).plugins.trusted.iter().any(|t| t.id == id));
     if had {
-        set(&set_trust(path, id, false)?.plugins);
+        set(&set_trusted(path, id, None)?.plugins);
     }
     Ok(had)
 }
@@ -568,23 +568,83 @@ pub(super) fn drop_choices(path: &Path, id: &str, off: bool) -> Result<(crate::c
     })
 }
 
-/// `[plugins] trusted`: whether the program plugin `id` runs unsandboxed, with the user's rights.
-/// Returns the config as saved.
+/// The SHA-256 of all `r` reads, in hex.
+pub(super) fn sha256(mut r: impl std::io::Read) -> std::io::Result<String> {
+    use sha2::Digest as _;
+    let (mut h, mut buf) = (sha2::Sha256::new(), vec![0u8; 64 * 1024]);
+    loop {
+        match r.read(&mut buf)? {
+            0 => break,
+            n => h.update(&buf[..n]),
+        }
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The program plugin installed in `dir` as trust names it: its id and the SHA-256 of its entry
+/// (read from `entry`, an opened file, from its start) and of its `plugin.toml`.
+pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    use std::io::Seek as _;
+    let mut f = entry;
+    f.seek(std::io::SeekFrom::Start(0))?;
+    let program = sha256(f)?;
+    let manifest = sha256(std::fs::File::open(dir.join("plugin.toml"))?)?;
+    Ok(crate::config::Trusted { id: m.id.clone(), program, manifest })
+}
+
+/// Whether `trusted` names the program plugin `m` as it is installed in `dir` now: a copy whose
+/// entry or manifest changed since is not trusted, and its trust warning shows again.
+pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
+    m.kind == Kind::Program
+        && trusted.iter().any(|t| t.id == m.id)
+        && std::fs::File::open(dir.join(&m.entry)).and_then(|f| fingerprint(m, dir, &f)).is_ok_and(|now| trusted.contains(&now))
+}
+
+/// `[plugins] trusted` as config.toml at `path` has it, or nothing when it is missing, cannot be
+/// read or has any mistake: trust fails closed, never on what was read before.
+pub fn trusted_in(path: Option<&Path>) -> Vec<crate::config::Trusted> {
+    let text = path.and_then(|p| std::fs::read_to_string(p).ok());
+    match text.map(|t| crate::config::Config::lenient(&t)) {
+        Some(c) if c.refused.is_empty() => c.plugins.trusted,
+        _ => vec![],
+    }
+}
+
+/// `[plugins] trusted`: whether the program plugin `id`, as it is installed now, runs
+/// unsandboxed, with the user's rights. Returns the config as saved.
 pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::Config, String> {
     if !manifest::is_id(id) {
         return Err(crate::t!("err.unknown_setting", "name" => "plugins.trusted"));
     }
+    let copy = if trusted {
+        let (m, dir) = install::installed(id).and_then(Result::ok).filter(|(m, _)| m.kind == Kind::Program).ok_or_else(|| crate::t!("err.unknown_setting", "name" => "plugins.trusted"))?;
+        let f = std::fs::File::open(dir.join(&m.entry)).map_err(|e| e.to_string())?;
+        Some(fingerprint(&m, &dir, &f).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    set_trusted(path, id, copy)
+}
+
+/// `[plugins] trusted` with `id` dropped and, when given, `copy` in its place: one inline table
+/// a copy (`{ id, program, manifest }`), every other key of the file as it was.
+pub(super) fn set_trusted(path: &Path, id: &str, copy: Option<crate::config::Trusted>) -> Result<crate::config::Config, String> {
     crate::config::update_config(path, |text| {
         let mut list = crate::config::Config::parse_saved(text, text)?.plugins.trusted;
-        list.retain(|t| t != id);
-        if trusted {
-            list.push(id.to_string());
-        }
+        list.retain(|t| t.id != id);
+        list.extend(copy);
         let at = ["plugins", "trusted"];
         let new = if list.is_empty() {
             crate::config::Config::unset(text, &at)?
         } else {
-            crate::config::Config::edit(text, &at, toml_edit::Value::Array(list.iter().map(String::as_str).collect()))?
+            let table = |t: &crate::config::Trusted| {
+                let mut i = toml_edit::InlineTable::new();
+                i.insert("id", t.id.as_str().into());
+                i.insert("program", t.program.as_str().into());
+                i.insert("manifest", t.manifest.as_str().into());
+                toml_edit::Value::InlineTable(i)
+            };
+            crate::config::Config::edit(text, &at, toml_edit::Value::Array(list.iter().map(table).collect()))?
         };
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         Ok((Some(new), cfg))

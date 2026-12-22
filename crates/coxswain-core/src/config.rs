@@ -1991,9 +1991,20 @@ pub struct PluginsConfig {
     /// first bytes reads a text format (Coxswain shows text itself unless a part is named here
     /// or chosen in `types`).
     pub text: Vec<String>,
-    /// Plugins that are separate programs the user trusts, by id: they run with the user's
-    /// rights, unsandboxed (#1203). Installing a plugin again drops its id from here.
-    pub trusted: Vec<String>,
+    /// The separate programs the user trusts, each the very copy trusted: they run with the
+    /// user's rights, unsandboxed (#1203). A copy whose entry or manifest changed is not trusted;
+    /// installing a plugin again drops it from here.
+    pub trusted: Vec<Trusted>,
+}
+
+/// A separate program the user trusts (`[plugins] trusted`): its id, and the SHA-256 (hex) of
+/// its entry file and of its `plugin.toml` as they were when the user trusted it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trusted {
+    pub id: String,
+    pub program: String,
+    pub manifest: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

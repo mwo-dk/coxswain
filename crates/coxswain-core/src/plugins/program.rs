@@ -40,26 +40,53 @@ const TANK_CALLS: u32 = 100;
 #[cfg(target_os = "macos")]
 const LOOK: Duration = Duration::from_millis(250);
 
-/// A program plugin, ready to start: its entry and the folder it runs in.
+/// A program plugin, ready to start: its entry, opened, and the folder it runs in. On Linux and
+/// FreeBSD the process runs the very file opened (`fexecve`), so the copy whose hash trust
+/// checked is the one that runs; on Windows the file is open without sharing writes or renames
+/// until it has started.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub entry: PathBuf,
     pub dir: PathBuf,
+    file: Arc<std::fs::File>,
 }
 
 impl Program {
-    /// The installed program `m` names in `dir`.
-    pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Program {
-        Program { entry: dir.join(&m.entry), dir: dir.to_path_buf() }
+    /// The program `entry`, opened, to run in `dir`.
+    pub fn open(entry: PathBuf, dir: PathBuf) -> std::io::Result<Program> {
+        let mut o = std::fs::OpenOptions::new();
+        o.read(true);
+        // FILE_SHARE_READ alone: nothing writes, renames or deletes it while it is open.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1);
+        let file = Arc::new(o.open(&entry)?);
+        Ok(Program { entry, dir, file })
     }
 
-    /// The program of an installed plugin, when it may run: trusted by the user, as no system
-    /// sandboxes programs yet (#1204). Otherwise why not, for the preview to say.
+    /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder).
+    pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Result<Program, String> {
+        Program::open(dir.join(&m.entry), dir.to_path_buf()).map_err(|e| format!("{}: {e}", m.entry))
+    }
+
+    /// The program of an installed plugin, when it may run: the very copy the user trusted (its
+    /// entry and manifest hashed now, from the file that will run), as no system sandboxes
+    /// programs yet (#1204). Otherwise why not, for the preview to say.
     pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
-        if !super::registry::now().trusted.contains(&c.manifest.id) {
-            return Err(crate::t!("plugins.untrusted", "name" => c.manifest.name));
+        Program::of_in(c, crate::config::Config::path().as_deref())
+    }
+
+    /// `of`, with trust read from the config.toml at `config` (none: nothing is trusted).
+    fn of_in(c: &super::registry::Claim, config: Option<&Path>) -> Result<Program, String> {
+        let untrusted = || crate::t!("plugins.untrusted", "name" => c.manifest.name);
+        let trusted = super::registry::trusted_in(config);
+        if !trusted.iter().any(|t| t.id == c.manifest.id) {
+            return Err(untrusted());
         }
-        Ok(Program::new(&c.manifest, &c.dir))
+        let p = Program::new(&c.manifest, &c.dir)?;
+        match super::registry::fingerprint(&c.manifest, &c.dir, &p.file) {
+            Ok(now) if trusted.contains(&now) => Ok(p),
+            _ => Err(untrusted()),
+        }
     }
 
     /// The program started on `files`: its `open` (or `open-text`) and the calls after it share
@@ -76,13 +103,30 @@ impl Program {
             // CREATE_NO_WINDOW: the desktop app's child flashes no console.
             std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
         }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let (fd, arg0) = {
+            use std::os::unix::ffi::OsStrExt as _;
+            let name = self.entry.file_name().unwrap_or_default().as_bytes();
+            (std::os::fd::AsRawFd::as_raw_fd(&*self.file), std::ffi::CString::new(name).map_err(|e| Error::Load(e.to_string()))?)
+        };
         #[cfg(unix)]
         // SAFETY: the closure runs in the child between fork and exec and calls only
-        // async-signal-safe functions (setrlimit, fcntl, getrlimit).
+        // async-signal-safe functions (setrlimit, fcntl, getrlimit, fexecve), allocating nothing.
         unsafe {
-            std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+            std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 limit_self();
                 close_others();
+                // The file whose hash was checked, not whatever its path names by now; open in
+                // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                {
+                    libc::fcntl(fd, libc::F_SETFD, 0);
+                    let argv = [arg0.as_ptr(), std::ptr::null()];
+                    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+                    libc::fexecve(fd, argv.as_ptr(), envp.as_ptr());
+                    return Err(std::io::Error::last_os_error());
+                }
+                #[allow(unreachable_code)]
                 Ok(())
             });
         }
@@ -296,13 +340,16 @@ impl Process {
             Ok(v) => Ok(v),
             Err(why) => {
                 self.dead = true;
+                // How it ended is asked first: a program that is just exiting is not taken for
+                // one this kill stopped.
+                let ended = if large || late { None } else { self.ended() };
                 let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
                 Err(if large {
                     Error::OutOfMemory
                 } else if late {
                     Error::TimedOut
                 } else {
-                    Error::Trap(super::content::plain_error(&self.ended().unwrap_or(why)))
+                    Error::Trap(super::content::plain_error(&ended.unwrap_or(why)))
                 })
             }
         }
@@ -512,10 +559,12 @@ mod tests {
     /// The sample program (`examples/plugin_program.rs`), which `cargo test` builds beside the
     /// tests.
     fn sample() -> Program {
-        let deps = std::env::current_exe().unwrap();
-        let entry = deps.parent().and_then(Path::parent).unwrap().join("examples").join(format!("plugin_program{}", std::env::consts::EXE_SUFFIX));
+        // The profile's folder, above the test (`deps/`, or `build/<crate>/<hash>/out/`).
+        let name = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
+        let test = std::env::current_exe().unwrap();
+        let entry = test.ancestors().map(|a| a.join("examples").join(&name)).find(|e| e.is_file()).unwrap_or_default();
         assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`", entry.display());
-        Program { dir: entry.parent().unwrap().to_path_buf(), entry }
+        Program::open(entry.clone(), entry.parent().unwrap().to_path_buf()).unwrap()
     }
 
     /// The sample's claim, its read `kind` saying what it does.
@@ -604,14 +653,102 @@ mod tests {
         assert!(matches!(<Said<()> as serde::Deserialize>::deserialize(&mut de), Ok(Said::Read(0, 10, 20))));
     }
 
+    /// The sample installed in a folder of the test's own, with its manifest for `kind`: the
+    /// folder, its claim, and a config.toml path beside it.
+    struct Copy(PathBuf);
+    impl Drop for Copy {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn copy(name: &str) -> (Copy, registry::Claim, PathBuf) {
+        let root = std::env::temp_dir().join(format!("coxswain-program-trust-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = claim("lines");
+        std::fs::copy(&sample().entry, dir.join(&c.manifest.entry)).unwrap();
+        let toml = format!("[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Sample\"\nextensions = [\"txt\"]\n", c.manifest.entry, std::env::consts::ARCH);
+        std::fs::write(dir.join("plugin.toml"), &toml).unwrap();
+        let c = registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: dir.clone(), read: "lines".into() };
+        let config = root.join("config.toml");
+        (Copy(root), c, config)
+    }
+
+    /// Trusts the copy in `c` as Settings would, in the config.toml at `config` beside `before`.
+    fn trust(c: &registry::Claim, config: &Path, before: &str) {
+        std::fs::write(config, before).unwrap();
+        let f = std::fs::File::open(c.dir.join(&c.manifest.entry)).unwrap();
+        let t = registry::fingerprint(&c.manifest, &c.dir, &f).unwrap();
+        registry::set_trusted(config, &c.manifest.id, Some(t)).unwrap();
+    }
+
     #[test]
     fn a_program_is_not_run_until_it_is_trusted() {
-        // The registry's choices are the process's own: one test at a time sets them.
-        let _one = super::super::tests::INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
-        registry::set(&crate::config::PluginsConfig::default());
-        assert_eq!(Program::of(&claim("lines")).unwrap_err(), crate::t!("plugins.untrusted", "name" => "Sample program"));
-        registry::set(&crate::config::PluginsConfig { trusted: vec!["sample-program".into()], ..Default::default() });
-        assert!(Program::of(&claim("lines")).is_ok());
-        registry::set(&crate::config::PluginsConfig::default());
+        let (_root, c, config) = copy("untrusted");
+        let untrusted = crate::t!("plugins.untrusted", "name" => "Sample program");
+        assert_eq!(Program::of_in(&c, None).unwrap_err(), untrusted);
+        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), untrusted, "no config.toml");
+        trust(&c, &config, "");
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        // The trust is the copy's: its id and the hashes of its entry and manifest, in a table
+        // beside the other keys of `[plugins]`, which stay as they were.
+        let before = "# mine\n[plugins]\noff = [\"foo/bar\"]\n\n[search]\nmeaning = false\n";
+        trust(&c, &config, before);
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.starts_with("# mine\n[plugins]\noff = [\"foo/bar\"]\n"), "{text}");
+        assert!(text.contains("[search]\nmeaning = false"), "{text}");
+        assert!(text.contains("trusted = [{ id = \"sample-program\", program = \""), "{text}");
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        let cfg = crate::config::Config::lenient(&text);
+        assert!(registry::trusts(&cfg.plugins.trusted, &c.manifest, &c.dir));
+        // Taken back: not trusted, and the other keys still there.
+        registry::set_trusted(&config, &c.manifest.id, None).unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(!text.contains("trusted") && text.contains("off = [\"foo/bar\"]") && text.contains("meaning = false"), "{text}");
+        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), untrusted);
+    }
+
+    #[test]
+    fn a_program_swapped_or_with_a_changed_manifest_is_not_trusted() {
+        let (_root, c, config) = copy("swapped");
+        trust(&c, &config, "");
+        let entry = c.dir.join(&c.manifest.entry);
+        let toml = c.dir.join("plugin.toml");
+        let (was, manifest_was) = (std::fs::read(&entry).unwrap(), std::fs::read(&toml).unwrap());
+        let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
+        assert!(Program::of_in(&c, Some(&config)).is_ok() && registry::trusts(&trusted(), &c.manifest, &c.dir));
+        // Another program under the same name: not trusted, and its trust warning is back.
+        let mut other = was.clone();
+        other.extend_from_slice(b"\0");
+        std::fs::write(&entry, &other).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::write(&entry, &was).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        // Its manifest changed (one more read, a new name): not trusted either.
+        std::fs::write(&toml, [&manifest_was[..], b"# changed\n"].concat()).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_cleanly_trusts_nothing() {
+        let (_root, c, config) = copy("unreadable");
+        trust(&c, &config, "");
+        let good = std::fs::read_to_string(&config).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        // A mistake anywhere in the file (one being edited): nothing is trusted, not what was
+        // read before.
+        std::fs::write(&config, format!("{good}\n[search\nmeaning = 3\n")).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(registry::trusted_in(Some(&config)).is_empty());
+        // A config.toml that is a folder, or not there.
+        std::fs::remove_file(&config).unwrap();
+        std::fs::create_dir(&config).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
+        std::fs::remove_dir(&config).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
     }
 }

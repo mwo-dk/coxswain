@@ -232,8 +232,8 @@ types = { foo = "foo-reader/foo", pdf = "coxswain" }
 off = ["foo-reader/bar"]
 # Parts that also take files that are text.
 text = ["foo-reader/log"]
-# Separate programs trusted to run without a sandbox, by id.
-trusted = ["my-tool"]
+# Separate programs trusted to run without a sandbox: Settings writes these.
+trusted = [{ id = "my-tool", program = "9f86d0…", manifest = "2c26b4…" }]
 ```
 
 | Key | What it does |
@@ -241,7 +241,7 @@ trusted = ["my-tool"]
 | `types` | Per extension (lower case, no dot): `"id/read"` for a plugin's part, `"coxswain"` for Coxswain's own viewer. A type not named follows *Not chosen* above. |
 | `off` | Parts of plugins turned off, as `"id/read"`. |
 | `text` | Parts of plugins that also take files that are text, as `"id/read"`: a text format told by its first bytes. |
-| `trusted` | Separate programs trusted to run without a sandbox, by id. Installing or removing one takes it off ([Separate programs](programs.md#trusting-a-program)). |
+| `trusted` | Separate programs trusted to run without a sandbox: each its id and the SHA-256 of its entry (`program`) and of its `plugin.toml` (`manifest`), as Settings wrote them. A copy that no longer matches does not run; installing or removing one takes it off; a `config.toml` with a mistake trusts none ([Separate programs](programs.md#trusting-a-program)). |
 
 ## Questions
 

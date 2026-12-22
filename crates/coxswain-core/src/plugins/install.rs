@@ -1009,15 +1009,20 @@ pub fn entry(m: &Manifest, dir: &Path) -> Result<Vec<u8>, String> {
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub fn try_file(m: &Manifest, dir: &Path, plugin: &Loaded, file: &Path, limits: &Limits) -> Tried {
     let mut tried = Tried { read: None, missing: Vec::new(), shown: Vec::new(), failed: Vec::new(), usage: Usage::default() };
-    let program = super::program::Program::new(m, dir);
-    let runs = match plugin {
-        Loaded::Wasm(p) => super::session::Runs::Wasm(p),
-        // A program runs from a folder: a `.zip` is unpacked only when it is installed.
-        Loaded::Program if !dir.is_dir() => {
-            tried.failed.push(t!("plugin.program_zip"));
+    // A program runs from a folder: a `.zip` is unpacked only when it is installed.
+    let program = match plugin {
+        Loaded::Program if !dir.is_dir() => Err(t!("plugin.program_zip")),
+        Loaded::Program => super::program::Program::new(m, dir).map(Some),
+        Loaded::Wasm(_) => Ok(None),
+    };
+    let runs = match (plugin, &program) {
+        (_, Err(e)) => {
+            tried.failed.push(e.clone());
             return tried;
         }
-        Loaded::Program => super::session::Runs::Program(&program),
+        (_, Ok(Some(p))) => super::session::Runs::Program(p),
+        (Loaded::Wasm(p), _) => super::session::Runs::Wasm(p),
+        (Loaded::Program, Ok(None)) => unreachable!("a program is opened above"),
     };
     let f = match open_shown(file) {
         Ok(f) => f,

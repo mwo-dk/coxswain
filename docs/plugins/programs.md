@@ -33,10 +33,22 @@ files, use the network and start other programs.
 | Install | Install the program from a folder or a `.zip`, as any plugin. | The install shows its kind in red, with *It does not run until you trust it*. |
 | Desktop app, Settings → Plugins | Tick **Trust it: run it without a sandbox** under the plugin. | A red line asks first. **Trust it** confirms, **Cancel** keeps it untrusted. Untick the box to take the trust back; that does not ask. |
 | Terminal app, Settings → Plugins | Go to the **Trust it** row under the plugin and press **Space** or **Enter**. | The line at the bottom asks first. **Enter** confirms, **Esc** keeps it untrusted. On a trusted program, Space or Enter takes the trust back at once. |
-| `config.toml` | `[plugins] trusted = ["<id>"]` | The plugin's row reads *trusted: runs without a sandbox*. |
+| `config.toml` | Written by Settings: `[plugins] trusted = [{ id = "<id>", program = "<SHA-256>", manifest = "<SHA-256>" }]` | The plugin's row reads *trusted: runs without a sandbox*. |
 
-- **Trust lasts for one installed copy.** Installing the plugin again, a new version or the same
-  one, drops the trust. Removing it drops the trust as well.
+- **Trust is for the very copy you trusted.** Settings keeps the SHA-256 of the program's entry
+  file and of its `plugin.toml` beside its id. Each time it is started, Coxswain hashes both
+  again; when either changed (another file put in its place, a manifest edited), it does not
+  run, and its row reads *not trusted* again.
+- **The file checked is the file that runs.** On Linux and FreeBSD Coxswain hashes the entry
+  from the file it has opened and runs that same open file (`fexecve`), so nothing can swap it
+  between the check and the start. There a `#!` script needs `/dev/fd` (on FreeBSD,
+  `fdescfs` mounted). On Windows the file stays open, with no other program allowed to write,
+  rename or delete it, until the program has started. On the other systems the file is hashed
+  and then started by its path.
+- **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
+  mistake anywhere, no program runs until it is mended.
+- **Installing the plugin again,** a new version or the same one, drops the trust. Removing it
+  drops the trust as well.
 - **Until you trust it,** a preview of one of its files says that it runs only once you trust
   it, and names Settings → Plugins. Find and Ask leave its files for a later scan.
 - **`coxswain --plugin test <package> <files>`** runs a program without being trusted, because
@@ -169,8 +181,14 @@ in the system's sandbox ([#1204](https://github.com/mwo-dk/coxswain/issues/1204)
 
 #### Why does a program I trusted stop working after an update?
 
-Trust is for the copy you trusted. Installing the plugin again, or a new version, drops it, so
-new code never runs on the old trust. Tick **Trust it** again in Settings → Plugins.
+Trust is for the copy you trusted, by the hashes of its entry and its manifest. Installing the
+plugin again, or a new version, drops it, and a changed file no longer matches, so new code
+never runs on the old trust. Tick **Trust it** again in Settings → Plugins.
+
+#### Why did all my programs stop running at once?
+
+`config.toml` has a mistake, or cannot be read. Trust is then taken as empty rather than as it
+was read before. Settings names the line with the mistake; mend it and the programs run again.
 
 #### Can a program see the file's path?
 
