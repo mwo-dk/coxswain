@@ -117,7 +117,7 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `bytes` | Read by Coxswain | A range of a file handed in, drawn as hex and characters |
 | `table` | By range of rows | Columns, a row count, the column sorted by, whether a query may filter it |
 | `tree` | By parent and range | At most 16 columns after the label, a count of roots, the column sorted by |
-| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips. The terminal app keeps a picture's proportions, but stretches a chart to fill its area: a picture whose every region spans its whole height (a bar, the columns of a graph) |
+| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips. |
 | `pager` | By page | A page count and the page shown; each page is a view of its own |
 | `timeline` | By range of step labels | A step count and the current step |
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |
@@ -127,6 +127,11 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `tabs` | Whole | Tab labels and their children |
 | `split` | Whole | Up to 8 children side by side or one above another, with their shares in percent |
 | `web` | | The sealed web view: an entry page in the package's `web/` folder and the file ranges it is served. Only in a view of kind `web`, alone, as the root |
+
+A picture keeps its proportions in both apps, except that the terminal app stretches a chart to
+fill its area: a bar at least eight times as tall as it is wide whose regions span its whole
+height, or a picture split into two or more regions that are columns of its whole height (a graph
+over time). A picture with one region over all of it is no chart.
 
 Text is made of spans, each in a named `role` (`plain`, `heading`, `dim`, `strong`, `emphasis`,
 `code`, `link`, `keyword`, `string`, `number`, `comment`, `added`, `removed`, `changed`, `match`,

@@ -2149,4 +2149,6 @@ fn a_chart_fills_its_area_and_a_photo_keeps_its_proportions() {
     // A photo, and a map whose parts are not columns.
     assert!(!is_chart((400, 300), &[]));
     assert!(!is_chart((400, 300), &[Region { rect: (10, 10, 50, 50), tip: String::new() }]));
+    assert!(!is_chart((800, 600), &[Region { rect: (0, 0, 800, 600), tip: String::new() }]), "a photo with one part over all of it");
+    assert!(!is_chart((186, 100), &columns[..1]), "one column is no graph");
 }

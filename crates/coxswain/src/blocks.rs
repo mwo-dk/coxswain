@@ -1971,6 +1971,14 @@ impl Viewer {
                             return None;
                         }
                         let rows = (u32::from(area.height) * u32::from(share(i)) / total) as u16;
+                        // A wide chart (a graph over a game) gets its share, and never fewer rows
+                        // than it needs to be read: six of half blocks, its tip and its frame (#1615).
+                        if let Some(B::Picture { width, height, regions, .. }) = view.blocks.get(k).map(|p| &p.block)
+                            && width > height
+                            && is_chart((*width, *height), part(&view.regions, regions))
+                        {
+                            return Some(rows.max(CHART_ROWS).min(area.height));
+                        }
                         let most = rows.max(area.height / 3).max(1);
                         self.natural_height(view, k, area.width).map(|n| n.clamp(1, most))
                     })
@@ -2166,9 +2174,6 @@ impl Viewer {
             }
             B::Choice { .. } => 1,
             B::Fields { pairs, .. } => part(&view.pairs, pairs).len(),
-            // A wide chart (a graph over a game) gets rows enough to read, not a share's sliver:
-            // six of half blocks, its tip and its frame (#1615).
-            B::Picture { width, height, regions, .. } if width > height && is_chart((*width, *height), part(&view.regions, regions)) => 9,
             _ => return None,
         };
         Some(n.min(usize::from(u16::MAX)) as u16)
@@ -2739,11 +2744,19 @@ fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     (img.width() <= side && img.height() <= side && u64::from(img.width()) * u64::from(img.height()) <= PICTURE_PIXELS).then(|| img.to_rgba8())
 }
 
-/// Whether a picture is a chart drawn to fill its area: every part to pick spans its whole height,
-/// as an evaluation bar or the columns of a graph over a game do (#1615). A photo has no parts,
-/// and a map's parts are not all columns, so they keep their proportions.
+/// The fewest rows a wide chart is given down a column, its frame and tip included.
+const CHART_ROWS: u16 = 9;
+
+/// Whether a picture is a chart drawn to fill its area (#1615): a bar at least eight times as tall
+/// as it is wide whose parts to pick span its whole height (an evaluation bar), or a picture split
+/// into two or more columns to pick, each its whole height (a graph over a game). A photo keeps its
+/// proportions, even with one part to pick that covers it all, and so does a map.
 fn is_chart(size: (u32, u32), regions: &[Region]) -> bool {
-    !regions.is_empty() && regions.iter().all(|r| r.rect.1 == 0 && r.rect.3 >= size.1)
+    let (w, h) = size;
+    let full_height = !regions.is_empty() && regions.iter().all(|r| r.rect.1 == 0 && r.rect.3 >= h);
+    let bar = h >= w.saturating_mul(8);
+    let columns = regions.len() >= 2 && regions.iter().all(|r| r.rect.2 < w);
+    full_height && (bar || columns)
 }
 
 /// The picture scaled to fit `w` × `h` pixels, its sides in proportion, or to fill them for a

@@ -262,8 +262,8 @@ pub enum Block {
         sorted: Option<(u32, bool)>,
     },
     /// `alt` a text; `regions` a range of [`Arena::regions`]. Drawn in proportion, except that the
-    /// terminal app stretches a chart to its area: a picture whose every region spans its whole
-    /// height (an evaluation bar, a graph's columns).
+    /// terminal app stretches a chart to its area: a bar at least eight times as tall as wide, or
+    /// two or more regions that are columns of the whole height (`docs/plugins/contract.md`).
     Picture {
         width: u32,
         height: u32,
