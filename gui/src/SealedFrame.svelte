@@ -6,7 +6,6 @@
   // policy lets it load and fetch from its session alone, so nothing it reads leaves the machine.
   // Its one other way out is a message, which reaches `onmessage` here, with `reply` to answer it.
   import { onMount } from "svelte";
-  import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
   import { fromFrame, escKept, leaveFrame } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";

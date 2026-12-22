@@ -181,13 +181,16 @@ by its index in the list. A plugin's page runs in a web view of its own, laid ov
 pane, so in a web process of its own, which Coxswain ends when it stops answering for ten seconds
 ([What a web view can reach](security.md#what-a-web-view-can-reach)); Coxswain's own viewers run in
 a frame of the app's page. Either is sandboxed to scripts and nothing more (no same
-origin, no top navigation, no pop-ups), under a content security policy of `default-src 'none'`
+origin, no pop-ups; a viewer's frame cannot move the app's page, and a plugin's page goes only to
+its own session's `web/` pages), under a content security policy of `default-src 'none'`
 with the session's own addresses allowed for scripts, styles, pictures, fonts and fetches, and
 `form-action 'none'`. The app's own policy and its navigation handler let a frame go only to the
 app's files and to sealed views that are open, never to the web, to the app's page or to a
 `data:` or `blob:` document, so the frame cannot send what it read anywhere by loading a page; it
 can still show one of the app's files in its place, which it cannot read back. Its only other channel is
-`message` and `reply` with its own session. This is how Netron gets a 512 MB model, by
+`message` and `reply` with its own session. A plugin's page posts its messages to `parent` as a
+frame would; with no page above it, `parent` is the page itself, so it also hears its own posts:
+it takes only those with a `reply`. This is how Netron gets a 512 MB model, by
 ranges, without a channel of 1 MiB messages.
 
 **Not on macOS or Windows, for plugins** (the owner, 14 and 16 December 2026). On macOS,

@@ -19,8 +19,9 @@
 //!   shows no dialog and no context menu, goes full screen never, and has WebRTC, DNS prefetching,
 //!   media capture, the clipboard, storage and the inspector off, all set before it loads;
 //! - its one way out is a script message (`coxswain`, which keys.js hands its posts to), sent on to
-//!   the app's page as `plugin-page` events, at most `MOST_A_SECOND` a second and `MOST_BYTES`
-//!   each; the app's page answers with `plugin_page_reply`.
+//!   the app's page as `plugin-page` events, at most `MOST_A_SECOND` a second and `MOST_UNITS`
+//!   long each (a page that sends more is ended); the app's page answers with `plugin_page_reply`;
+//! - it goes when its sealed session closes, whatever the app's page does.
 //!
 //! Keys (#1511): the page is inert until a click on it or the key that gives the preview the keys
 //! (`focus_preview`, `plugin_page_focus`): until then it gets no click, wheel or pointer move, and
@@ -73,7 +74,7 @@ pub fn plugin_page_show(app: tauri::AppHandle, token: String, url: String, place
 /// The page moves, takes another size, shows or hides.
 #[tauri::command]
 pub fn plugin_page_place(app: tauri::AppHandle, page: u64, place: Place) {
-    gtk_page::on_main(&app, move |_| gtk_page::place(page, place));
+    gtk_page::on_main(&app, move |main| gtk_page::place(main, page, place));
 }
 
 /// The app's page answers the page (`{ reply }`): it gets it as a message from its parent.
@@ -106,8 +107,9 @@ enum Said {
     Held { page: u64, held: bool },
     /// Esc left the page: the app's page has the keys.
     Left { page: u64 },
-    /// The page stopped answering (or its process ended) and was closed.
-    Stopped { page: u64 },
+    /// The page stopped answering (or its process ended, or it sent too much) and was closed;
+    /// `held`: it had the keys then.
+    Stopped { page: u64, held: bool },
 }
 
 /// Whether the user is in the page (#1426): the app's window active, the pointer over the page or
@@ -123,8 +125,55 @@ const IN_PAGE: std::time::Duration = std::time::Duration::from_secs(60);
 const PATIENCE: u32 = 10;
 /// The most messages a second the page may send to the app's page; more are dropped.
 const MOST_A_SECOND: u32 = 256;
-/// The largest message: a `message` of 1 MiB, as JSON, and room for its quotes.
-const MOST_BYTES: usize = 2 * 1024 * 1024 + 64;
+/// The longest message, in JavaScript's units (UTF-16): a `message` of 1 MiB, as JSON, and room
+/// for its quotes and escapes.
+const MOST_UNITS: f64 = (2 * 1024 * 1024 + 64) as f64;
+
+/// What a message from the page does.
+#[derive(Debug, PartialEq)]
+enum Heard {
+    /// Sent on to the app's page.
+    Pass,
+    /// Not a text: dropped.
+    Drop,
+    /// The `sent`-th this second, or `units` long, is more than the page may send: it is ended.
+    End,
+}
+
+/// What the `sent`-th message this second (it counted) of `units` length (none: not a text) does.
+fn heard(sent: u32, units: Option<f64>) -> Heard {
+    match units {
+        _ if sent > MOST_A_SECOND => Heard::End,
+        Some(n) if !(n <= MOST_UNITS) => Heard::End,
+        Some(_) => Heard::Pass,
+        None => Heard::Drop,
+    }
+}
+
+/// What the watchdog does on a tick.
+#[derive(Debug, PartialEq)]
+enum Tick {
+    /// Ask the page's process for an answer.
+    Ask,
+    /// Wait for the answer asked for.
+    Nothing,
+    /// No answer for `PATIENCE` ticks: the page is ended, and the app's page told.
+    End,
+    /// The page's sealed session closed: the page goes, quietly.
+    Gone,
+}
+
+/// The watchdog's tick: the ticks waited (none: no question open; `PATIENCE`: ended) and what to
+/// do, from those before and whether the page's session is still open.
+fn tick(waiting: Option<u32>, open: bool) -> (Option<u32>, Tick) {
+    match waiting {
+        Some(n) if n >= PATIENCE => (waiting, Tick::Nothing),
+        _ if !open => (Some(PATIENCE), Tick::Gone),
+        None => (Some(0), Tick::Ask),
+        Some(n) if n + 1 >= PATIENCE => (Some(PATIENCE), Tick::End),
+        Some(n) => (Some(n + 1), Tick::Nothing),
+    }
+}
 
 #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
 mod gtk_page {
@@ -135,7 +184,7 @@ mod gtk_page {
         Err("a plugin's web view is not available on this system".into())
     }
     pub fn on_main(_: &tauri::AppHandle, _: impl FnOnce(&Main) + Send + 'static) {}
-    pub fn place(_: u64, _: Place) {}
+    pub fn place(_: &Main, _: u64, _: Place) {}
     pub fn reply(_: u64, _: &serde_json::Value) {}
     pub fn focus(_: &Main, _: u64, _: bool) {}
     pub fn stop(_: &Main, _: u64) {}
@@ -143,7 +192,7 @@ mod gtk_page {
 
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
 mod gtk_page {
-    use super::{user_in, Place, Said, MOST_A_SECOND, MOST_BYTES, OPEN, PATIENCE};
+    use super::{heard, tick, user_in, Heard, Place, Said, Tick, OPEN, PATIENCE};
     use gtk::glib;
     use gtk::prelude::*;
     use std::cell::{Cell, RefCell};
@@ -266,16 +315,23 @@ mod gtk_page {
     /// The page shown ended by the app: its process stopped answering, or ended by itself.
     fn stopped(app: &tauri::AppHandle, main: &Main, page: u64) {
         if let Some(p) = take(page) {
+            // Read before it goes: its leaving says it no longer has them.
+            let held = p.state.held.get();
             end(main, p);
-            emit(app, Said::Stopped { page });
+            emit(app, Said::Stopped { page, held });
         }
     }
 
-    pub fn place(page: u64, place: Place) {
+    pub fn place(main: &Main, page: u64, place: Place) {
         PAGE.with(|p| {
             let p = p.borrow();
             let Some(p) = p.as_ref().filter(|p| p.page == page) else { return };
             set_rect(place);
+            // Hidden with the keys (a dialog came over it): they go to the app's page, not nowhere.
+            if !place.shown && p.view.has_focus() {
+                p.state.allowed.set(false);
+                main.grab_focus();
+            }
             p.view.set_visible(place.shown);
             p.overlay.queue_resize();
         });
@@ -329,8 +385,11 @@ mod gtk_page {
                 if let Some(old) = PAGE.with(|p| p.borrow_mut().take()) {
                     end(&main, old);
                 }
-                let Some(overlay) = overlay(&main) else { return };
-                let Some(context) = main.web_context() else { return };
+                // No place for it (the app's web view is not where Tauri puts it): said as stopped,
+                // so the pane does not stay blank.
+                let (Some(overlay), Some(context)) = (overlay(&main), main.web_context()) else {
+                    return emit(&app, Said::Stopped { page, held: false });
+                };
                 let settings = webkit2gtk::Settings::new();
                 settings.set_enable_webrtc(false);
                 #[allow(deprecated)]
@@ -364,6 +423,8 @@ mod gtk_page {
                             }
                         }
                         // A page shows what the engine shows; anything else would be a download.
+                        // (A download it starts all the same, by `<a download>`, is cancelled by
+                        // the web context's handler, which refuses every download: `main.rs`.)
                         webkit2gtk::PolicyDecisionType::Response => match d.downcast_ref::<webkit2gtk::ResponsePolicyDecision>() {
                             Some(r) if webkit2gtk::ResponsePolicyDecisionExt::is_mime_type_supported(r) => d.use_(),
                             _ => d.ignore(),
@@ -373,6 +434,8 @@ mod gtk_page {
                     true
                 });
                 view.connect_create(|_, _| None);
+                // No file dragged onto the page reaches its script: it gets only what it is served.
+                view.drag_dest_unset();
                 view.connect_permission_request(|_, r| {
                     r.deny();
                     true
@@ -421,7 +484,9 @@ mod gtk_page {
                     if !s.held.get() {
                         return glib::Propagation::Stop;
                     }
-                    let mods = gtk::gdk::ModifierType::MODIFIER_MASK - gtk::gdk::ModifierType::LOCK_MASK - gtk::gdk::ModifierType::MOD2_MASK;
+                    // Esc alone, a mouse button held or not.
+                    use gtk::gdk::ModifierType as M;
+                    let mods = M::CONTROL_MASK | M::SHIFT_MASK | M::MOD1_MASK | M::SUPER_MASK | M::META_MASK | M::HYPER_MASK;
                     if ev.keyval() == gtk::gdk::keys::constants::Escape && !ev.state().intersects(mods) {
                         s.allowed.set(false);
                         m.grab_focus();
@@ -460,21 +525,40 @@ mod gtk_page {
                 });
 
                 // Its one way out: messages, sent on to the app's page.
-                let (s, a, v) = (state.clone(), app.clone(), view.clone());
+                // The view holds its content manager: a weak hold here, or neither would go.
+                let (s, a, v, m) = (state.clone(), app.clone(), view.downgrade(), main.clone());
                 ucm.connect_script_message_received(Some("coxswain"), move |_, r| {
-                    use javascriptcore::ValueExt;
-                    let Some(value) = r.js_value() else { return };
-                    if !value.is_string() || s.sent.get() >= MOST_A_SECOND {
+                    use javascriptcore::{ContextExt, ValueExt};
+                    if s.waiting.get().is_some_and(|n| n >= PATIENCE) {
                         return;
                     }
-                    let text = value.to_str();
-                    if text.len() > MOST_BYTES {
-                        return;
+                    // Counted before anything is copied, a message dropped too.
+                    s.sent.set(s.sent.get().saturating_add(1));
+                    let value = r.js_value();
+                    // Its length asked of JavaScriptCore, which holds it: nothing is copied for a
+                    // message that is too long.
+                    let units = value.as_ref().filter(|v| v.is_string()).and_then(|v| {
+                        let c = v.context()?;
+                        c.set_value("coxswainMessage", v);
+                        c.evaluate("coxswainMessage.length").map(|n| n.to_double())
+                    });
+                    match heard(s.sent.get(), units) {
+                        Heard::Drop => {}
+                        // A page that floods the app, or sends more than a message may hold, is
+                        // ended as one that stopped answering is.
+                        Heard::End => {
+                            s.waiting.set(Some(PATIENCE));
+                            let (m, a) = (m.clone(), a.clone());
+                            glib::idle_add_local_once(move || stopped(&a, &m, page));
+                        }
+                        Heard::Pass => {
+                            let Some(text) = value.map(|v| v.to_str()) else { return };
+                            let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+                            let Some(v) = v.upgrade() else { return };
+                            let user = user_in(window_active(&v), s.over.get(), s.held.get(), s.acted.get().map(|t| t.elapsed()));
+                            emit(&a, Said::Message { page, data, user });
+                        }
                     }
-                    let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else { return };
-                    s.sent.set(s.sent.get() + 1);
-                    let user = user_in(window_active(&v), s.over.get(), s.held.get(), s.acted.get().map(|t| t.elapsed()));
-                    emit(&a, Said::Message { page, data, user });
                 });
 
                 // Its process ended by itself (a crash, too much memory): said as stopped.
@@ -488,21 +572,30 @@ mod gtk_page {
 
                 // The watchdog: one question a second; `PATIENCE` ticks without an answer end it.
                 let (s, v, m, a) = (state.clone(), view.clone(), main.clone(), app.clone());
+                let t = token.clone();
                 let timer = glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
                     s.sent.set(0);
-                    match s.waiting.get() {
-                        // Ended once, from outside this tick: `end` removes the timer itself.
-                        Some(n) if n >= PATIENCE => {}
-                        Some(n) if n + 1 == PATIENCE => {
-                            s.waiting.set(Some(PATIENCE));
+                    let (waiting, act) = tick(s.waiting.get(), crate::sealed::is_open(&format!("/{t}/")));
+                    s.waiting.set(waiting);
+                    match act {
+                        Tick::Nothing => {}
+                        Tick::Ask => {
+                            let s = s.clone();
+                            v.evaluate_javascript("0", Some("coxswain-watchdog"), None, None::<&gtk::gio::Cancellable>, move |_| {
+                                if s.waiting.get().is_some_and(|n| n < PATIENCE) {
+                                    s.waiting.set(None);
+                                }
+                            });
+                        }
+                        Tick::End => {
                             let (m, a) = (m.clone(), a.clone());
                             glib::idle_add_local_once(move || stopped(&a, &m, page));
                         }
-                        Some(n) => s.waiting.set(Some(n + 1)),
-                        None => {
-                            s.waiting.set(Some(0));
-                            let s = s.clone();
-                            v.evaluate_javascript("0", Some("coxswain-watchdog"), None, None::<&gtk::gio::Cancellable>, move |_| s.waiting.set(None));
+                        // Its session closed (its preview did): the page goes with it, whatever
+                        // the app's page did.
+                        Tick::Gone => {
+                            let m = m.clone();
+                            glib::idle_add_local_once(move || stop(&m, page));
                         }
                     }
                     glib::ControlFlow::Continue
@@ -560,5 +653,38 @@ mod tests {
         assert!(!user_in(true, false, false, now), "neither over it nor in it");
         assert!(!user_in(true, true, true, None), "nothing done there");
         assert!(!user_in(true, true, true, Some(IN_PAGE)), "too long ago");
+    }
+
+    /// Every message counts, a dropped one too; more than a second's worth, or one too long, ends
+    /// the page.
+    #[test]
+    fn a_page_that_sends_too_much_is_ended() {
+        assert_eq!(heard(1, Some(10.0)), Heard::Pass);
+        assert_eq!(heard(1, None), Heard::Drop, "not a text");
+        assert_eq!(heard(MOST_A_SECOND, Some(MOST_UNITS)), Heard::Pass, "the last allowed");
+        assert_eq!(heard(MOST_A_SECOND + 1, Some(1.0)), Heard::End, "one too many this second");
+        assert_eq!(heard(MOST_A_SECOND + 1, None), Heard::End, "dropped ones count too");
+        assert_eq!(heard(1, Some(MOST_UNITS + 1.0)), Heard::End, "too long");
+        assert_eq!(heard(1, Some(f64::NAN)), Heard::End, "a length that is no number");
+    }
+
+    /// The watchdog asks, waits `PATIENCE` ticks, then ends the page once; a closed session ends
+    /// it quietly, at once.
+    #[test]
+    fn the_watchdog_ends_a_silent_page_once_and_a_closed_sessions_at_once() {
+        let mut w = None;
+        let mut acts = Vec::new();
+        for _ in 0..PATIENCE + 3 {
+            let (n, act) = tick(w, true);
+            w = n;
+            acts.push(act);
+        }
+        assert_eq!(acts[0], Tick::Ask);
+        assert_eq!(acts.iter().filter(|a| **a == Tick::End).count(), 1, "{acts:?}");
+        assert_eq!(acts.iter().position(|a| *a == Tick::End), Some(PATIENCE as usize));
+        assert_eq!(tick(None, true), (Some(0), Tick::Ask), "an answer came: ask again");
+        assert_eq!(tick(Some(3), false), (Some(PATIENCE), Tick::Gone), "the preview closed");
+        assert_eq!(tick(None, false).1, Tick::Gone);
+        assert_eq!(tick(Some(PATIENCE), false).1, Tick::Nothing, "once");
     }
 }

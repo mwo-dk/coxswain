@@ -12,7 +12,9 @@
 // A plugin's page has a web view of its own on WebKitGTK (gui/src-tauri/src/plugin_page.rs), with
 // no frame above it: its parent is itself. There every message it posts (its own, and the keys
 // here) goes on to that view's one handler, which hands it to the app; only those the page
-// really posted, none a script made up.
+// really posted, no event a script made up. (Its script can call the handler itself all the same:
+// everything it sends is untrusted, and whether the user was in the page is told by the app,
+// not by the page.) Being its own parent, the page also hears what it posts itself.
 (() => {
   const handler = typeof self !== "undefined" && self === top ? self.webkit?.messageHandlers?.coxswain : null;
   if (!handler) return;

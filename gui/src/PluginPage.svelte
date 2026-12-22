@@ -11,6 +11,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
   import { fromFrame } from "./frame-keys.js";
+  import { overlaid, kept } from "./plugin-page.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -25,11 +26,14 @@
   let failed = $state("");
   let held = false;
   let last = "";
+  /** The place went (the user left the file): a page shown after that is stopped at once. */
+  let destroyed = false;
 
-  /** Where the page goes, and whether it shows: not while something lies over any of nine points
-   *  of its place, nor when its place is out of sight. */
+  /** Where the page goes, and whether it shows: not while a menu, dialog or popover of the app is
+   *  open (`overlaid`), nor while anything else lies over any of nine points of its place, nor
+   *  when its place is out of sight. */
   function placeOf() {
-    if (!spot || document.hidden) return { x: 0, y: 0, w: 1, h: 1, shown: false };
+    if (!spot || document.hidden || overlaid(ui.modal, document)) return { x: 0, y: 0, w: 1, h: 1, shown: false };
     const r = spot.getBoundingClientRect();
     const place = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), shown: r.width > 2 && r.height > 2 };
     if (place.shown) {
@@ -42,14 +46,23 @@
     return place;
   }
 
+  /** The latest start: a page an earlier one gave is stopped, as one given after the place went. */
+  let starts = 0;
+  /** Pages ended before their start heard their number. */
+  const endedEarly = new Set();
   function start() {
+    const mine = ++starts;
     stopped = false;
     failed = "";
     last = "";
     page = 0;
     tick().then(() =>
       invoke("plugin_page_show", { token: opened.token, url: opened.url, place: placeOf() }).then(
-        (p) => (page = p),
+        (p) => {
+          page = kept(p, () => destroyed || mine !== starts, (p) => invoke("plugin_page_stop", { page: p })) || page;
+          // Ended before this heard its number (no place for it): said so here.
+          if (page === p && endedEarly.has(p)) (stopped = true), (page = 0);
+        },
         (err) => (failed = String(err?.message ?? err)),
       ),
     );
@@ -73,11 +86,12 @@
       frame = requestAnimationFrame(follow);
     });
     const heard = listen("plugin-page", ({ payload: p }) => {
+      if (p?.kind === "stopped" && p.page !== page) endedEarly.add(p.page);
       if (!p || p.page !== page) return;
       if (p.kind === "held") held = p.held;
       else if (p.kind === "left") (held = false), box?.focus(), box?.blur();
       else if (p.kind === "stopped") {
-        const had = held || box?.contains(document.activeElement);
+        const had = p.held === true || held || box?.contains(document.activeElement);
         held = false;
         stopped = true;
         page = 0;
@@ -96,6 +110,7 @@
       }
     });
     return () => {
+      destroyed = true;
       cancelAnimationFrame(frame);
       heard.then((f) => f());
       if (page) invoke("plugin_page_stop", { page });
