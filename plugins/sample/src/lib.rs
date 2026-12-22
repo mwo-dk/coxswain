@@ -11,6 +11,7 @@
 //! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
+//! | `read-loop` | reads a byte of file 0 without end when opened |
 //! | `wide`, `strings` | more than an answer may hold: 70 MiB of fields; over a million strings |
 //! | `app-button` | a button whose id is the app's own (`app:settings:plugins`) |
 //! | `cycle` | a tree whose node is its own child |
@@ -91,6 +92,9 @@ impl Plugin for Sample {
                     n = std::hint::black_box(n.wrapping_add(1));
                 }
             }
+            "read-loop" => loop {
+                std::hint::black_box(host::read(0, 0, 1));
+            },
             "grow" => {
                 let mut keep: Vec<Vec<u8>> = Vec::new();
                 loop {

@@ -99,7 +99,7 @@ and meaning) and Ask read of a file the plugin shows, as of any other reader. Th
 opens a text session with less than a preview gets: 2 seconds, 64 MiB and 1,000,000,000 fuel a
 call, at most 256 calls and 8 seconds for a file's whole text, 16 MiB of it at most, and never for
 a file larger than *Largest file read* (`text_max_size`). A plugin may have a large file worked
-on 4 threads, each part in a sealed instance of its own, with the same text as on one
+on up to 4 threads, each part in a sealed instance of its own, with the same text as on one
 ([Text on several threads](contract.md#text-on-several-threads)); stopping the search
 helper (a scan cut short) stops every part, and the file is read at a later scan. A companion is handed in only as the file would be read itself: one that
 *Left out everywhere* (`text_exclude`) names, or one larger than *Largest file read*, counts as missing, so

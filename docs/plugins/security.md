@@ -124,8 +124,9 @@ again**. A plugin's own error message, or an answer that breaks a rule, fails on
 Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 MiB and
 1,000,000,000 fuel a call; one fuel store for a file's whole text, at most 256 `text` calls, a
 cursor that must grow at each, and four times 2 seconds for them all. A plugin that cuts a file
-into chunks for several threads gets 4 instances at most, each with its own 64 MiB, sharing that
-one fuel store, those 256 calls and that time; its chunks are checked before any work starts
+into chunks for several threads gets 4 instances at most (fewer on fewer cores), each with its
+own 64 MiB, sharing that one fuel store, those 256 calls and that time; Coxswain itself holds at
+most about 36 MiB of their text while it joins it; its chunks are checked before any work starts
 ([Text on several threads](contract.md#text-on-several-threads)). A plugin that keeps failing
 in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 

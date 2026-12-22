@@ -100,7 +100,7 @@ pub(super) const MAX_BLOCKS: u64 = 32_000;
 pub(super) const MAX_VARIABLES_BY_BLOCKS: u64 = 2_000_000;
 pub(super) const MAX_TYPED_BLOCKS: u64 = 4_000;
 pub(super) const MAX_CARRIED: u64 = 20_000;
-/// The deadline is counted in ticks of this.
+/// The deadline and a Stop are looked at once a tick of this.
 const TICK: Duration = Duration::from_millis(100);
 /// The plugin's stack, and the stack of the thread a call runs on: room for it and for
 /// wasmtime's own frames, so a deep plugin traps instead of overflowing the thread.
@@ -127,8 +127,14 @@ pub(super) struct State {
     hit_memory: bool,
     table_elements: usize,
     wasi: Wasi,
-    /// Ticks left of this call's deadline, counted down on each tick.
-    ticks_left: u64,
+    /// When this call must end: looked at on every tick, so the time a host call blocked counts.
+    end: Instant,
+    /// Each read waits this long first, for a test of a slow disk.
+    #[cfg(test)]
+    read_delay: Duration,
+    /// The reads made so far.
+    #[cfg(test)]
+    reads: u32,
     /// Set from outside (a Stop, another part that failed): the call ends at its next tick.
     stops: Vec<Arc<AtomicBool>>,
 }
@@ -143,7 +149,11 @@ impl State {
             hit_memory: false,
             table_elements: 0,
             wasi: Wasi::new(fuel),
-            ticks_left: 0,
+            end: Instant::now(),
+            #[cfg(test)]
+            read_delay: Duration::ZERO,
+            #[cfg(test)]
+            reads: 0,
             stops: Vec::new(),
         }
     }
@@ -273,6 +283,11 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
                 &mut store,
                 READ_CALL_FUEL + u64::from(length) / BYTES_PER_FUEL,
             )?;
+            #[cfg(test)]
+            {
+                store.data_mut().reads += 1;
+                std::thread::sleep(store.data().read_delay);
+            }
             let Some((f, size)) = store.data_mut().file(file) else {
                 return Ok((None,));
             };
@@ -744,14 +759,19 @@ impl Plugin {
     /// A new instance on `files`, its start run under `limits` like any call; the deadline is for
     /// it and the calls after it together, until `Instance::deadline` is set.
     pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
-        let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
+        self.instance_stopped(files, limits, &[])
+    }
+
+    /// `instance`, ended by any of `stops` from its start on (`Instance::stop_on`).
+    pub(super) fn instance_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
+        let mut state = State::new(files, limits.memory, limits.fuel);
+        state.stops = stops.to_vec();
+        let mut store = Store::new(&self.engine, state);
         store.limiter(|s| s as &mut dyn ResourceLimiter);
-        // Each tick: the deadline counted down, and a Stop looked at.
-        store.epoch_deadline_callback(|mut s| {
-            let s = s.data_mut();
-            s.ticks_left = s.ticks_left.saturating_sub(1);
-            let stopped = s.stopped();
-            Ok(if s.ticks_left == 0 || stopped { UpdateDeadline::Interrupt } else { UpdateDeadline::Continue(1) })
+        // Each tick: the deadline and a Stop looked at.
+        store.epoch_deadline_callback(|s| {
+            let s = s.data();
+            Ok(if s.stopped() || Instant::now() >= s.end { UpdateDeadline::Interrupt } else { UpdateDeadline::Continue(1) })
         });
         let mut i = Instance {
             engine: self.engine.clone(),
@@ -800,10 +820,16 @@ impl Instance {
         Some(self.run(false, false, move |store, _| f.call(store, (kind, offset, length, cursor)).map(|(r,)| r)))
     }
 
-    /// From now on a call ends at its next tick once `stop` is set, and none starts (beside any
-    /// other stop it has).
-    pub(super) fn stop_on(&mut self, stop: Arc<AtomicBool>) {
-        self.store.data_mut().stops.push(stop);
+    /// Each read waits `d` first, as on a slow disk.
+    #[cfg(test)]
+    pub(super) fn slow_reads(&mut self, d: Duration) {
+        self.store.data_mut().read_delay = d;
+    }
+
+    /// The reads made so far.
+    #[cfg(test)]
+    pub(super) fn reads(&self) -> u32 {
+        self.store.data().reads
     }
 
     /// The fuel left in the store, to share one store among several instances.
@@ -875,8 +901,7 @@ impl Instance {
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
         // it copies them out, so an answer past it costs no more than this.
         store.set_hostcall_fuel(MAX_RESULT);
-        let ticks = time.as_millis().div_ceil(TICK.as_millis()).max(1);
-        store.data_mut().ticks_left = u64::try_from(ticks).unwrap_or(u64::MAX);
+        store.data_mut().end = Instant::now() + time;
         store.set_epoch_deadline(1);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()

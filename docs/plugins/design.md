@@ -114,7 +114,7 @@ until it is done. A session keeps what it read between calls, so a plugin can in
 and answer each fetch from the index.
 
 A large file's text for Find and Ask can be made on several threads: the plugin cuts the file
-into chunks, and Coxswain works them in sealed instances of their own, four at a time, and joins
+into chunks, and Coxswain works them in sealed instances of their own, up to four at a time, and joins
 their texts in order ([Text on several threads](contract.md#text-on-several-threads)).
 
 ## Trusted programs and services

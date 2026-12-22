@@ -262,19 +262,20 @@ pub fn text(path: &Path, c: &Claim) -> Text {
     Text::Read(got.ok())
 }
 
-/// The text through `parallel` on `THREADS` instances when the plugin cuts the file (#1202),
-/// else through a text session; either stopped by `stop`.
+/// The text through `parallel` when the plugin cuts the file (#1202), else through a text
+/// session; either ended by `stop` at its next tick, from the instances' start on.
 fn read_text(plugin: &Plugin, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
     #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-    if let Some((text, _)) = super::parallel::text(plugin, &c.read, &files, limits, super::parallel::THREADS, Some(stop))? {
+    if let Some((text, _)) = super::parallel::text(plugin, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
         return Ok(text);
     }
-    #[cfg_attr(any(target_os = "openbsd", target_os = "netbsd"), allow(unused_mut))]
-    let mut live = super::Live::open_text_with(plugin, c, files, limits)?;
     #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-    live.stop_on(stop.clone());
+    let mut live = super::Live::open_text_stopped(plugin, c, files, limits, std::slice::from_ref(stop))?;
     #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
-    let _ = stop;
+    let mut live = {
+        let _ = stop;
+        super::Live::open_text_with(plugin, c, files, limits)?
+    };
     live.all_text()
 }
 

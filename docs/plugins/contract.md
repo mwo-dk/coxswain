@@ -237,23 +237,30 @@ beside `preview` is asked first: `split(kind, 64)` cuts file 0 into at most 64 c
 offset and a length in bytes. Coxswain checks every chunk before any work starts: at least a
 byte each, in order, not overlapping, within the file; one that breaks a rule fails the file.
 Then `work(kind, offset, length, cursor)` gives each chunk's text call by call, as `text` does
-(at most 1 MiB a call, a cursor that grows), on 4 instances at once, a round of 4 chunks at a
-time. The texts are joined in the chunks' order and cut at 16 MiB as `text`'s are, so the text
-is the same on any number of threads.
+(at most 1 MiB a call, a cursor that grows), on 4 instances at once (fewer on a machine with
+fewer cores), a round of that many chunks at a time. The texts are joined in the chunks' order
+and cut at 16 MiB as `text`'s are, so the text is the same on any number of threads. The parts
+of a round count their text together: a part whose chunk begins past the cut stops at its next
+call.
 
 | | One instance | All of them together |
 |---|---|---|
-| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB |
+| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB; in Coxswain, the round's text (16 MiB, and 1 MiB more a part) and the text joined so far (16 MiB), about 36 MiB at most |
 | Fuel | One call's, 1,000,000,000 | One text session's store, 100 calls' worth |
 | Time | 2 seconds a call | Four times one call's deadline |
 | Calls | | 256, `split` included |
 
 A part that fails (a refusal, a trap, a cap) fails the file, as one instance would at that
 chunk, and stops the parts after it; a Stop of the search helper stops every part at its next
-tenth of a second, and the file waits for a later scan. A plugin that does not export
+tenth of a second (its start and `open-text` too, on one instance), and the file waits for a
+later scan. A plugin that does not export
 `parallel`, or whose `split` gives fewer than two chunks, is read through `open-text` and
 `text`. Each instance has its own memory: what one keeps is not seen by the others, so `work`
 reads its chunk itself.
+
+One caveat: the parts share the time and the fuel store, and a part past the cut draws on them
+until its next call. So a plugin close to those caps on one instance may pass them on several,
+and its file then fails where one instance would have read it.
 
 In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
 `export_parallel!` beside `export!`. The other SDKs do not have it yet.

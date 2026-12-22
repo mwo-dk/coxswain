@@ -345,7 +345,13 @@ impl Live {
 
     /// A text session for Find and Ask: the plugin's `open-text`, under `limits`.
     pub fn open_text_with(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits) -> Result<Live, PluginError> {
-        let mut instance = plugin.instance(files.clone(), limits)?;
+        Live::open_text_stopped(plugin, c, files, limits, &[])
+    }
+
+    /// `open_text_with`, its every call, the start and `open-text` too, ended at its next tick
+    /// once one of `stops` is set (a Stop).
+    pub fn open_text_stopped(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits, stops: &[std::sync::Arc<std::sync::atomic::AtomicBool>]) -> Result<Live, PluginError> {
+        let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
         let read = c.read.clone();
         let handle = instance
             .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
@@ -370,11 +376,6 @@ impl Live {
             staging: None,
             _slot: None,
         })
-    }
-
-    /// From now on a call ends at its next tick once `stop` is set (a Stop), and none starts.
-    pub fn stop_on(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
-        self.instance.stop_on(stop);
     }
 
     /// All the text the plugin gives for Find and Ask, up to `MAX_TEXT`: `text` from cursor to

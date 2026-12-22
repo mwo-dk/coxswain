@@ -1,14 +1,21 @@
 //! Text for Find and Ask on several threads (#1202, `wit/parallel.wit`): one compiled plugin, a
 //! sealed instance per thread, each with its own memory; `split` cuts file 0 into chunks, checked
 //! before any work starts, and `work` gives each chunk's text. The chunks are worked a round of
-//! `THREADS` at a time and joined in their order, by the rule `Live::all_text` keeps, so the text
-//! is the one a single instance gives on the same chunks, whatever the number of threads.
+//! `threads()` at a time and joined in their order, by the rule `Live::all_text` keeps, so the
+//! text is the one a single instance gives on the same chunks, whatever the number of threads.
 //!
 //! Caps: one call's fuel and deadline as a text session's; all the instances together take from
 //! one store of fuel (a text session's), make at most `TEXT_CALLS` calls and have `TEXT_TIME`
 //! deadlines of time. Memory: each instance the text session's cap, so at most `THREADS` times it
-//! in all; the host keeps at most a round's text. A part that fails stops the parts after it,
-//! as a Stop stops every part.
+//! in all. The parts of a round count their text together, and a part whose chunk begins past
+//! the 16 MiB the join keeps stops: the host holds at most `MAX_TEXT` and a call's text a part
+//! more, besides the join's own `MAX_TEXT`. A part that fails stops the parts after it, as a
+//! Stop stops every part.
+//!
+//! The caveat: the parts of a round share the time and the fuel store, and a part after the
+//! chunk where the join stops draws on them until it sees it is past the cut (at its next
+//! call). So a plugin near those caps on one thread may pass them on several, and then fails
+//! the file where one instance would have read it.
 
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_TEXT};
@@ -20,8 +27,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
-/// Instances at once, at most: the same on every machine.
+/// Instances at once, at most.
 pub const THREADS: usize = 4;
+
+/// Instances at once on this machine: `THREADS`, or fewer when it has fewer cores, so the parts
+/// do not share one core and pass a deadline one instance would keep.
+pub fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS)
+}
 /// Chunks `split` may give.
 pub const MAX_PARTS: u32 = 64;
 
@@ -51,7 +64,16 @@ impl Shared {
             return Err(Error::Contract(vec![format!("text for Find and Ask not done after {calls} calls")]));
         }
         let most = self.limits.fuel;
-        let took = self.fuel.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| Some(left - left.min(most))).map_or(0, |left| left.min(most));
+        // A compare-and-swap loop: `fetch_update` is deprecated on new Rust, `try_update` too new
+        // for the BSDs' packaged one.
+        let mut left = self.fuel.load(Ordering::Relaxed);
+        let took = loop {
+            let took = left.min(most);
+            match self.fuel.compare_exchange_weak(left, left - took, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break took,
+                Err(now) => left = now,
+            }
+        };
         inst.tank(took);
         let r = f(inst);
         self.fuel.fetch_add(inst.tank_left(), Ordering::Relaxed);
@@ -88,12 +110,15 @@ pub(super) fn checked(chunks: &[(u64, u64)], size: u64) -> Result<(), Error> {
     Err(Error::Contract(problems))
 }
 
-/// One chunk's text, call by call from cursor 0, as `Live::all_text` checks each call. Stops
-/// early once it holds more than `room`: the join stops inside this chunk, so no more is needed.
-fn chunk(shared: &Shared, inst: &mut Instance, kind: &str, (offset, length): (u64, u64), room: usize) -> Result<Vec<String>, Error> {
-    let (mut pieces, mut held, mut cursor) = (vec![], 0usize, Some(0u64));
+/// One chunk's text, call by call from cursor 0, as `Live::all_text` checks each call. `held`
+/// is what each part of the round holds, this one's at `me`. Stops early once the text of the
+/// parts before it and its own is more than `room`: the join stops at this chunk or before, so
+/// no more of it is needed. The count only grows, so a part stopped is past the cut for good.
+fn chunk(shared: &Shared, inst: &mut Instance, kind: &str, (offset, length): (u64, u64), room: usize, held: &[AtomicUsize], me: usize) -> Result<Vec<String>, Error> {
+    let (mut pieces, mut cursor) = (vec![], Some(0u64));
     while let Some(at) = cursor {
-        if held > room {
+        let upto: usize = held[..=me].iter().map(|h| h.load(Ordering::Relaxed)).sum();
+        if upto > room {
             break;
         }
         let (t, next) = shared.call(inst, |i| i.work(kind, offset, length, at))?.map_err(|m| Error::Plugin(plain_error(&m)))?;
@@ -103,26 +128,24 @@ fn chunk(shared: &Shared, inst: &mut Instance, kind: &str, (offset, length): (u6
         if next.is_some_and(|n| n <= at) {
             return Err(Error::Contract(vec!["a text cursor that does not grow".into()]));
         }
-        held += t.len();
+        held[me].fetch_add(t.len(), Ordering::Relaxed);
         pieces.push(t);
         cursor = next;
     }
     Ok(pieces)
 }
 
-/// A new instance for text on `files`, under `limits`, stopped by any of `stops`.
+/// A new instance for text on `files`, under `limits`, stopped by any of `stops` from its start.
 fn instance(plugin: &Plugin, files: &Files, limits: &Limits, stops: &[&Arc<AtomicBool>]) -> Result<Instance, Error> {
-    let mut i = plugin.instance(files.clone(), limits)?;
+    let stops: Vec<Arc<AtomicBool>> = stops.iter().map(|s| Arc::clone(s)).collect();
+    let mut i = plugin.instance_stopped(files.clone(), limits, &stops)?;
     i.deadline(limits.deadline);
-    for s in stops {
-        i.stop_on(Arc::clone(s));
-    }
     i.tank(0);
     Ok(i)
 }
 
 /// The text of file 0 for the manifest's read `kind` through `parallel`, on at most `threads`
-/// instances (`THREADS` in the apps), stopped by `stop`. `None` when the plugin does not cut
+/// instances (`threads()` in the apps), stopped by `stop`. `None` when the plugin does not cut
 /// the file (it does not export `parallel`, or `split` gave fewer than two chunks): it is read
 /// through a session as before.
 pub fn text(plugin: &Plugin, kind: &str, files: &Files, limits: &Limits, threads: usize, stop: Option<&Arc<AtomicBool>>) -> Result<Option<(String, Spent)>, Error> {
@@ -152,15 +175,16 @@ pub fn text(plugin: &Plugin, kind: &str, files: &Files, limits: &Limits, threads
         }
         let room = MAX_TEXT - out.len();
         let flags: Vec<Arc<AtomicBool>> = parts.iter().map(|p| p.1.clone()).collect();
+        let held: Vec<AtomicUsize> = round.iter().map(|_| AtomicUsize::new(0)).collect();
         let got: Vec<Result<Vec<String>, Error>> = std::thread::scope(|s| {
             let handles: Vec<_> = parts
                 .iter_mut()
                 .zip(round)
                 .enumerate()
                 .map(|(at, ((inst, _), &c))| {
-                    let (shared, flags) = (&shared, &flags);
+                    let (shared, flags, held) = (&shared, &flags, &held);
                     std::thread::Builder::new().name("plugin-part".into()).spawn_scoped(s, move || {
-                        let r = chunk(shared, inst, kind, c, room);
+                        let r = chunk(shared, inst, kind, c, room, held, at);
                         if r.is_err() {
                             // The parts after this one are of no use: the join stops here or before.
                             for f in &flags[at + 1..] {

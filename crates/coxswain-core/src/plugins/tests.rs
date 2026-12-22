@@ -1020,7 +1020,10 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let mut chosen = crate::config::PluginsConfig::default();
     chosen.types.insert("smp".into(), "sample/smp".into());
     registry::set(&chosen);
+    crate::store::WATCHERS.with(|w| w.set(0));
     scan(&store, &scfg, &go).unwrap();
+    // A Stop is watched for (#1202) on the file the plugin reads only, not on every file.
+    assert_eq!(crate::store::WATCHERS.with(|w| w.get()), 1, "one watcher: launches.smp's");
     assert_eq!(names("smp"), ["launches.smp"], "the plugin's text, and none of the archive's member");
     assert!(names("mission").is_empty());
     assert_eq!(names("voyage").len(), 1, "the member read by Coxswain");
@@ -1216,4 +1219,47 @@ fn a_stop_leaves_the_file_for_a_later_scan_and_counts_no_failure() {
         assert_eq!(crate::stop::during(&stopped, || run::text(&f.0, &c)), run::Text::Left { why: None });
     }
     assert_eq!(run::text(&f.0, &c), run::Text::Read(Some("A\nB\n".into())), "no failure counted: read once not stopped");
+}
+
+#[test]
+fn the_time_a_read_blocks_counts_against_the_deadline() {
+    let f = file("read-loop", "SAMPLE1 read-loop\n");
+    let mut i = sample().instance(Files::path(&f.0), &Limits::default()).unwrap();
+    i.deadline(std::time::Duration::from_secs(1));
+    i.slow_reads(std::time::Duration::from_millis(300));
+    let r = i.call(true, |store, p| p.coxswain_preview_preview().session().call_open_text(store, "sample"));
+    assert!(matches!(r, Err(Error::TimedOut)), "{r:?}");
+    // Each read takes 0.3 s or more: the deadline passes during the fourth, so the fifth is the
+    // last that may start. Counted ticks (one a read) let about ten through.
+    assert!(i.reads() <= 5, "{} reads", i.reads());
+}
+
+#[test]
+fn a_stop_reaches_the_start_and_open_text() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let limit = crate::test_limit(std::time::Duration::from_secs(10));
+    let limits = Limits { fuel: u64::MAX / 1024, deadline: limit * 3, ..run::helper_limits() };
+    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
+    // Set before: not even the start runs.
+    let set = Arc::new(AtomicBool::new(true));
+    let f = file("loop", "SAMPLE1 loop\n");
+    assert_eq!(Live::open_text_stopped(&p, &claim(false), Files::path(&f.0), &limits, &[set]).unwrap_err(), Error::TimedOut);
+    assert_eq!(p.calls_in_flight(), 0);
+    // Set while `open-text` loops: it ends at the next tick.
+    let stop = Arc::new(AtomicBool::new(false));
+    std::thread::scope(|s| {
+        let run = s.spawn(|| Live::open_text_stopped(&p, &claim(false), Files::path(&f.0), &limits, std::slice::from_ref(&stop)).map(drop));
+        let began = std::time::Instant::now();
+        while p.calls_in_flight() == 0 {
+            assert!(began.elapsed() < limit, "open-text did not start");
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::Relaxed);
+        while !run.is_finished() {
+            assert!(began.elapsed() < limit, "open-text ran on after the Stop");
+            std::thread::yield_now();
+        }
+        assert_eq!(run.join().unwrap(), Err(Error::TimedOut));
+    });
 }
