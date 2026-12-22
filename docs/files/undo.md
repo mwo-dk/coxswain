@@ -195,6 +195,10 @@ back to `Work`, and the ones after that go on with the older operations. A file 
 renamed or moved folder is no example: writing it changed the folder's date, so that rename or move
 is refused as *changed since* in any case, and waiting changes nothing for it.
 
+The first few times a change waits, the status line adds how to get past it: *To get past it: change,
+move or rename the file*, in both apps (a [hint](../panels/README.md#finding-what-coxswain-can-do), so not with hints turned
+off); **F1** → Features → Undo answers it too.
+
 To get past a wait without clearing what blocks the change: change the file's content (the next
 **Ctrl+Z** then gives that change up: the file is not the one it wrote), move or rename the file, or quit the app,
 which ends the history. When the copy kept aside cannot be opened (its folder in the temporary
@@ -264,6 +268,14 @@ to what the operation left. Move or delete it yourself if you still want to.
 Yes. **Ctrl+Z** puts the file back as it was before the newer one, and **Ctrl+Z** again as it was
 before the older one. When another program wrote or replaced the file in between, it is left as it is,
 and the list says so.
+
+#### Undo says a change waits. How do I get past it?
+
+A newer change to the same file cannot go back yet (a hard link, an ACL, a file in use), so the
+older operation waits and the status line says *… waits until then*. Clear what blocks the newer
+change and press **Ctrl+Z** again; or change the file's content, or move or rename the file, and
+**Ctrl+Z** goes on to the older ones. Quitting ends the history. See
+[What is tried again](#what-is-tried-again).
 
 #### Can I undo after restarting Coxswain?
 

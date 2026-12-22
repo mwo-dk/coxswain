@@ -4660,7 +4660,9 @@ impl App {
             self.undo.undone(&mut u);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
             if let Some(next) = u.next {
-                let waits = u.waits.map(|w| format!(" · {}", t!("undo.waits", "what" => w))).unwrap_or_default();
+                // How to get past a wait is said the first few times (#1601).
+                let past = if u.waits.is_some() && coxswain_core::menu::once("undo_waits", &self.cfg) { format!(" · {}", t!("undo.waits_hint")) } else { String::new() };
+                let waits = u.waits.map(|w| format!(" · {}{past}", t!("undo.waits", "what" => w))).unwrap_or_default();
                 self.status = Some(format!("{} · {}{waits}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.

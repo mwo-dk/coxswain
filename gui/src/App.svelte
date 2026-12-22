@@ -631,7 +631,9 @@
         ({ label, refused, next, waits, back } = await invoke("undo"));
         // Refused for a reason that can pass: it is still there to undo, or the one that goes
         // before it now; and what waits for it.
-        const held = waits ? ` · ${t("undo.waits", { what: waits })}` : "";
+        // How to get past a wait is said the first few times.
+        const past = waits && (await invoke("hint_once", { id: "undo_waits" }).catch(() => false)) ? ` · ${t("undo.waits_hint")}` : "";
+        const held = waits ? ` · ${t("undo.waits", { what: waits })}${past}` : "";
         ui.status = next ? `${t("undo.menu", { what: next })} · ${t("undo.hint", { key: ui.cfg.actions.undo?.[1] ?? "" })}${held}` : refused.length ? "" : t("undo.done", { what: label });
         if (refused.length) ui.modal = failure(t("undo.partly", { what: label }), refused.join("\n"));
       } catch (e) {
