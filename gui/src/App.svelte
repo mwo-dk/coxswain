@@ -762,12 +762,20 @@
         ui.showPreview = true;
       }
       // The first part that takes keys, or a web page: never the pane's own buttons or the notes.
-      // A pane just shown has none until its preview opens: up to two seconds.
-      for (let i = 0; i < 20; i++) {
+      // A pane just shown has none until its preview opens: up to two seconds, while the cursor
+      // stays on the same file.
+      const on = item()?.path;
+      for (let i = 0; i < 20 && item()?.path === on; i++) {
         await tick();
         const to = here()?.querySelector("[data-index][tabindex='0'], iframe");
         // A plugin's page is inert until it is given the keys (SealedFrame.svelte).
-        if (to) return void ((to.inert = false), to.focus());
+        if (to) {
+          to.inert = false;
+          to.focus();
+          // A page that cannot take the focus stays inert: it could take it later by itself.
+          if (to.tagName === "IFRAME" && document.activeElement !== to) to.inert = true;
+          return;
+        }
         await new Promise((r) => setTimeout(r, 100));
       }
     },

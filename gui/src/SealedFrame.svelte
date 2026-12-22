@@ -76,11 +76,15 @@
     onmessage?.(e.data, reply);
   }
 
-  /** A click on a plugin's inert page (it falls through to the box): the page gets the keys. */
-  function wake() {
+  /** A click on a plugin's inert page (it falls through to the box): the page gets the keys. The
+   *  press's own focus change is stopped, or it would move the focus on to the box and the page
+   *  would turn inert again. A page that cannot take the focus stays inert. */
+  function wake(e) {
     if (!frame?.inert) return;
+    e.preventDefault();
     frame.inert = false;
     frame.focus();
+    if (document.activeElement !== frame) frame.inert = true;
   }
 
   // A plugin's page with the keys: Esc is taken before it reaches the page (`sealed::esc_leaves`).
@@ -100,10 +104,14 @@
   onMount(() => {
     if (trusted) return;
     const seen = (e) => e.target !== frame && (outside = e.target);
+    // The focus went nowhere (the page's body): nothing to give it back to.
+    const gone = (e) => !e.relatedTarget && e.target !== frame && (outside = null);
     document.addEventListener("focusin", seen, true);
+    document.addEventListener("focusout", gone, true);
     const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
     return () => {
       document.removeEventListener("focusin", seen, true);
+      document.removeEventListener("focusout", gone, true);
       left.then((f) => f());
       invoke("sealed_held", { held: false }).catch(() => {});
     };
@@ -114,7 +122,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={focusMoved} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
+<div class="box" bind:this={box} tabindex="-1" onmousedown={wake} onfocusin={focusMoved} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
   {#if url}
     <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->
