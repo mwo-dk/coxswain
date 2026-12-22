@@ -260,6 +260,7 @@ impl Engine {
         }
     }
 
+    /// One call's fuel taken from the store; false, and nothing taken, when it holds less.
     fn spend_call(&mut self) -> bool {
         let call = self.fuel().0;
         self.spend(call)
