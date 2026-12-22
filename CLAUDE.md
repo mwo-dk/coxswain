@@ -147,6 +147,32 @@ These rules hold for every contributor and every Claude session in this reposito
   when other work is under way, never by switching branches under uncommitted changes. Remove
   the worktree and its branch once its PR has merged.
 
+## Every machine
+
+Every machine used for Coxswain work is set up the same way, by one script kept with the
+owner's machine setup (`setup-coxswain-dev.sh`: check mode by default, which changes nothing;
+`--apply` provides only what is missing, then checks again). A session that moves to another
+machine runs the check first. It must provide:
+
+- **Rust** through rustup: stable as the default, with the `x86_64-unknown-linux-musl` and
+  `wasm32-unknown-unknown` targets, and the Rust each BSD packages as a toolchain of its own
+  (the versions in `tools/msrv-check.py`), so a crate that check flags can be built with it;
+- **Node** 24 or newer (CI's version) and npm;
+- **podman**, rootless, with the images the pictures need (draw.io, Kroki, OCRmyPDF) at the
+  digests `crates/coxswain-core/src/preview_tools.rs` pins; those stay, and any other image
+  pulled for a task is removed after it, by id;
+- **the test VMs** (FreeBSD, OpenBSD, NetBSD, OmniOS), made by `tools/vms/rebuild/` when missing;
+- **a `gh` login check** (logging in is left to the owner);
+- **the shared build settings**, in an untracked `.cargo/config.toml` in the checkout (kept out
+  of git by `.git/info/exclude`), which every worktree under `.worktrees/` inherits: one target
+  folder, `.worktrees/target`; 6 jobs; `RUST_TEST_THREADS` 4. An environment variable wins, so
+  a build that must run beside another sets its own `CARGO_TARGET_DIR` inside its worktree and
+  removes it after merge. **Disk floor:** no build starts with less than 60 GB free on the disk
+  that holds the checkout; remove merged worktrees and their targets first.
+
+A new need (a package, an image, a VM, a setting) goes into that script in the same change that
+needs it, and into this list.
+
 ## Building and checking
 
 - **Local GUI builds:** `cd gui && npm run build`, then `cargo build --release -p coxswain-gui`
@@ -343,8 +369,8 @@ process namespace: stopping it stops all it started, the search helper too. See 
 - Never run podman or docker inside the sandbox. A picture of a screen that needs a container
   tool (draw.io, Kroki, OCRmyPDF) uses `docs/screenshots/podman-relay.py`: it runs the user's
   podman outside the sandbox, for an app inside that calls it through the relay (see its top);
-  it never pulls, so pull the images the pictures need first and afterwards remove, by id,
-  only those you pulled.
+  it never pulls: those three images come with the machine's setup (*Every machine*); any
+  other image a picture needs is pulled first and afterwards removed, by id, if you pulled it.
 - Keys may be sent (`wtype`) only to the sandbox window, and only after checking that it has
   the focus. Never type into other windows, and never stop Coxswain processes by name: stop the
   sandbox's own processes.
