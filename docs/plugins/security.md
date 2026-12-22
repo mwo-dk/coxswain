@@ -375,15 +375,16 @@ needs nothing different: the same component, the same contract, the same
 | Wall time | A call runs a million fuel at a time; between those Coxswain looks at the clock, so a call stops at its deadline as it does with wasmtime. A module's start function runs the same way |
 | Memory, tables, instances, stack | The same caps: 256 MiB of memory, 100,000 table elements, 16 instances, 512 KiB of stack, each call on a thread of its own |
 | What comes back | Read and checked by Coxswain itself, value by value, within the same 64 MiB; a list is counted by what Coxswain makes of it, so a long list of empty items stops at the cap too |
-| Calls back into Coxswain | None from the plugin's `cabi_realloc`, a post-return or a destructor (the canonical ABI's rule), and at most 4 calls into the plugin within each other |
+| Calls back into Coxswain | None from the plugin's `cabi_realloc` or a post-return (the canonical ABI's rule), and at most 4 calls into the plugin within each other |
 | Compiling | None: wasmi translates the plugin when it loads, in the app's own process, under the same screens of each function as at install. Nothing is kept in the cache folder |
 | Speed | An interpreter: a plugin's own work takes many times longer than with wasmtime. A preview of a small file opens at once; one that computes a lot reaches its deadline sooner |
 
 wasmtime runs a component as it is; with wasmi Coxswain takes it apart itself, so it reads the
 shape the toolchains make (cargo-component and wit-bindgen, TinyGo, componentize-js,
 componentize-py) and refuses, when it loads, one it does not: async functions, strings not in
-UTF-8, a component start function or value, a component nested in any other way than
-wit-component's adapter. It refuses, too, an import of a WASI function whose type is not the one
+UTF-8, a component start function or value, an export of a module or component, a component
+nested in any other way than wit-component's adapter, or a function whose types hold more than
+20,000 types. It refuses, too, an import of a WASI function whose type is not the one
 WASI 0.2 gives. CI runs every plugin test on both engines.
 
 ## What is not covered yet

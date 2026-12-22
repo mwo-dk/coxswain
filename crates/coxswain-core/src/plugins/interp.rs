@@ -26,6 +26,7 @@ use super::wasi_interp::{self, Wasi};
 use super::{Error, Limits, Usage, content};
 use crate::preview::Files;
 use std::collections::HashMap;
+use wasmparser::component_types::ComponentFuncTypeId;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Memory, Module, ResumableCall, Store, TrapCode, Val as W, ValType};
@@ -56,6 +57,9 @@ const DECIDED: usize = 6;
 /// Calls into the plugin under way at once: the contract's call, and in it one the host makes
 /// (`cabi_realloc` for an answer, a destructor). Each holds frames on the thread's stack.
 const MAX_NESTED: u32 = 4;
+/// Calls within each other in the plugin: more than wasmtime's 512 KiB stack holds of small
+/// frames, so a recursive plugin that runs there runs here.
+const MAX_DEPTH: usize = 20_000;
 /// What a module's start function is exported as, so that it runs as any call does.
 const START: &str = "coxswain:start";
 /// Fuel the store holds at once: the deadline is looked at each time it runs out, about every
@@ -131,6 +135,9 @@ enum HostFn {
     Read,
     /// A WASI function: its interface without the version, its name.
     Wasi(Arc<str>, Arc<str>),
+    /// A WASI function the sealed WASI does not answer (`wasi_interp::expected` has no type for
+    /// it): it traps before anything the plugin passed is read.
+    Gone,
 }
 
 #[derive(Clone)]
@@ -156,8 +163,8 @@ enum Item {
 }
 
 enum CoreInst {
-    Module(u32, Vec<(String, u32)>),
-    Bag(Vec<(String, Item)>),
+    Module(u32, HashMap<String, u32>),
+    Bag(HashMap<String, Item>),
 }
 
 #[derive(Clone)]
@@ -203,6 +210,9 @@ fn engine() -> Engine {
     // A deep plugin traps on wasmi's own stack, never the thread's: the same 512 KiB as
     // wasmtime's, and wasmi's own limit on how deep its calls go.
     c.set_max_stack_height(WASM_STACK);
+    // wasmi keeps its frames on the heap, held by the stack height above: as many calls deep as
+    // wasmtime's stack takes, not wasmi's 1,000.
+    c.set_max_recursion_depth(MAX_DEPTH);
     Engine::new(&c)
 }
 
@@ -236,7 +246,15 @@ struct Reader<'a> {
     /// Component types so far, to find each resource a type section defines.
     types: u32,
     res: HashMap<ResourceId, u32>,
+    /// Each function type's signature, made once however many functions have it.
+    sigs: std::cell::RefCell<HashMap<ComponentFuncTypeId, Arc<Sig>>>,
+    /// The types made for the signature being made (`MAX_TYPE_NODES`).
+    nodes: std::cell::Cell<usize>,
 }
+
+/// The most types one function's signature may hold, nested ones counted: the contract's and
+/// WASI's hold a few hundred, and a few bytes of nested tuples can name millions.
+const MAX_TYPE_NODES: usize = 20_000;
 
 impl<'a> Reader<'a> {
     fn new(engine: &'a Engine, t: TypesRef<'a>) -> Reader<'a> {
@@ -248,6 +266,8 @@ impl<'a> Reader<'a> {
             components: vec![],
             types: 0,
             res: HashMap::new(),
+            sigs: Default::default(),
+            nodes: Default::default(),
         }
     }
 
@@ -269,6 +289,10 @@ impl<'a> Reader<'a> {
     }
 
     fn ty(&self, v: &ComponentValType) -> Result<Ty, String> {
+        self.nodes.set(self.nodes.get() + 1);
+        if self.nodes.get() > MAX_TYPE_NODES {
+            return Err(format!("a function whose types hold more than {MAX_TYPE_NODES} types"));
+        }
         let prim = |p: &P| -> Result<Ty, String> {
             Ok(match p {
                 P::Bool => Ty::Bool,
@@ -312,17 +336,24 @@ impl<'a> Reader<'a> {
 
     /// The type of component function `index`.
     fn sig(&self, index: u32) -> Result<Arc<Sig>, String> {
-        self.func_sig(&self.t[self.t.component_function_at(index)])
+        self.func_sig(self.t.component_function_at(index))
     }
 
-    fn func_sig(&self, f: &wasmparser::component_types::ComponentFuncType) -> Result<Arc<Sig>, String> {
+    fn func_sig(&self, id: ComponentFuncTypeId) -> Result<Arc<Sig>, String> {
+        if let Some(s) = self.sigs.borrow().get(&id) {
+            return Ok(s.clone());
+        }
+        let f = &self.t[id];
         if f.async_ {
             return Err("an async function".into());
         }
-        Ok(Arc::new(Sig {
+        self.nodes.set(0);
+        let s = Arc::new(Sig {
             params: f.params.iter().map(|(_, v)| self.ty(v)).collect::<Result<_, _>>()?,
             result: f.result.as_ref().map(|v| self.ty(v)).transpose()?,
-        }))
+        });
+        self.sigs.borrow_mut().insert(id, s.clone());
+        Ok(s)
     }
 
     fn opts(options: &[wasmparser::CanonicalOption]) -> Result<Opts, String> {
@@ -366,7 +397,7 @@ impl<'a> Reader<'a> {
                         HOST => Some(host_sig(export)),
                         _ => wasi_interp::expected(base, export),
                     };
-                    let got = self.func_sig(&t[*f])?;
+                    let got = self.func_sig(*f)?;
                     named && want.is_none_or(|(p, r)| p.len() == got.params.len() && p.iter().zip(&got.params).all(|(w, g)| cabi::fits(w, g)) && match (&r, &got.result) {
                         (Some(w), Some(g)) => cabi::fits(w, g),
                         (None, None) => true,
@@ -376,12 +407,16 @@ impl<'a> Reader<'a> {
                 ComponentEntityType::Type { referenced: ComponentAnyTypeId::Resource(a), .. } => {
                     // Its own, or one another WASI interface gave and this one uses (streams'
                     // `error`, from wasi:io/error).
-                    let used = self.res.get(&a.resource()).is_some_and(|&r| !self.plan.res[r as usize].local);
-                    let ok = wasi.is_some_and(|w| w.contains(export.as_str())) && !used || wasi.is_some() && used;
-                    if ok && !used {
-                        self.resource(a.resource(), false, None);
+                    let known = self.res.get(&a.resource()).map(|&r| self.plan.res[r as usize].local);
+                    match known {
+                        None if wasi.is_some_and(|w| w.contains(export.as_str())) => {
+                            self.resource(a.resource(), false, None);
+                            true
+                        }
+                        Some(false) => wasi.is_some(),
+                        // Never the plugin's own: its handles would reach the host's things.
+                        _ => false,
                     }
-                    ok
                 }
                 ComponentEntityType::Type { .. } => true,
                 _ => false,
@@ -489,7 +524,13 @@ impl<'a> Reader<'a> {
                                             let host = match (i.as_str(), name) {
                                                 (HOST, "size") => HostFn::Size,
                                                 (HOST, "read") => HostFn::Read,
-                                                _ => HostFn::Wasi(i.split('@').next().unwrap_or(i).into(), name.into()),
+                                                _ => {
+                                                    let iface = i.split('@').next().unwrap_or(i);
+                                                    match wasi_interp::expected(iface, name) {
+                                                        Some(_) => HostFn::Wasi(iface.into(), name.into()),
+                                                        None => HostFn::Gone,
+                                                    }
+                                                }
                                             };
                                             CompFunc::Host(host, self.sig(index)?)
                                         }
@@ -566,7 +607,9 @@ impl<'a> Reader<'a> {
                                 self.plan.comp.push(f);
                             }
                             K::Type => self.types += 1,
-                            _ => {}
+                            // Each would be a new module, component or value index this engine
+                            // does not keep: refused, so no index after it is off by one.
+                            _ => return Err("an export of a module, component or value".into()),
                         }
                     }
                 }
@@ -714,8 +757,8 @@ pub(super) struct State {
     deadline: Instant,
     /// What may still be lifted this call.
     lifted: u64,
-    /// Whether the plugin may call the host now: not in `cabi_realloc`, a post-return or a
-    /// destructor (the canonical ABI's `may_leave`).
+    /// Whether the plugin may call the host now: not in `cabi_realloc` or a post-return (the
+    /// canonical ABI's `may_leave`).
     may_leave: bool,
     /// Calls into the plugin under way (`MAX_NESTED`).
     nested: u32,
@@ -784,8 +827,8 @@ fn call<C: AsContextMut<Data = State>>(cx: &mut C, f: &Func, params: &[W], resul
     got
 }
 
-/// `call` of `cabi_realloc`, a post-return or a destructor: the plugin may not call the host in
-/// it, as the canonical ABI has it.
+/// `call` of `cabi_realloc` or a post-return: the plugin may not call the host in it, as the
+/// canonical ABI has it.
 fn call_sealed<C: AsContextMut<Data = State>>(cx: &mut C, f: &Func, params: &[W], results: &mut [W]) -> Result<(), wasmi::Error> {
     let mut c = cx.as_context_mut();
     let was = std::mem::replace(&mut c.data_mut().may_leave, false);
@@ -817,7 +860,9 @@ fn refill<C: AsContextMut<Data = State>>(cx: &mut C, need: u64) -> Result<(), wa
     let mut s = cx.as_context_mut();
     let have = s.get_fuel()?;
     let d = s.data_mut();
-    let give = SLICE.max(need).min(d.budget);
+    // Topped up to a slice, never more: a call that starts with fuel in the store (one the host
+    // makes within another) must not carry slices past the deadline's next look.
+    let give = SLICE.max(need).saturating_sub(have).min(d.budget);
     d.budget -= give;
     if have + give < need.max(1) {
         d.budget = 0;
@@ -881,7 +926,7 @@ impl<C: AsContextMut<Data = State>> Guest for Cx<'_, C> {
 }
 
 const EMPTY: &[u8] = &[];
-const NOT_NOW: &str = "the plugin called the host from cabi_realloc, a post-return or a destructor";
+const NOT_NOW: &str = "the plugin called the host from cabi_realloc or a post-return";
 
 /// Lifts with the plugin's memory and the call's budget.
 fn lifting<C: AsContextMut<Data = State>, T>(cx: &mut C, memory: Option<Memory>, f: impl FnOnce(&mut Lift<'_>) -> cabi::R<T>) -> cabi::R<T> {
@@ -901,6 +946,9 @@ fn lifting<C: AsContextMut<Data = State>, T>(cx: &mut C, memory: Option<Memory>,
 fn host_call(caller: &mut Caller<'_, State>, f: &HostFn, sig: &Sig, memory: Option<Memory>, realloc: Option<Func>, params: &[W], results: &mut [W]) -> Result<(), wasmi::Error> {
     if !caller.data().may_leave {
         return Err(halt(Halt::Trap(NOT_NOW.into())));
+    }
+    if matches!(f, HostFn::Gone) {
+        return Err(halt(Halt::Trap("a WASI function the sealed WASI does not give".into())));
     }
     let spilled = sig.flat_params() > MAX_FLAT_PARAMS;
     let args = lifting(caller, memory, |l| {
@@ -933,6 +981,7 @@ fn host_call(caller: &mut Caller<'_, State>, f: &HostFn, sig: &Sig, memory: Opti
             let got = caller.data_mut().files.read(file, offset, length).map_err(|e| halt(Halt::Trap(e.to_string())))?;
             Some(got.map_or(Val::none(), |b| Val::some(Val::Bytes(b))))
         }
+        HostFn::Gone => unreachable!("trapped above"),
         HostFn::Wasi(iface, name) => caller.data_mut().wasi.call(iface, name, args).map_err(|s| match s {
             wasi_interp::Stop::OutOfFuel => halt(Halt::OutOfFuel),
             wasi_interp::Stop::Trap(m) => halt(Halt::Trap(m)),
@@ -988,7 +1037,12 @@ struct Built<'p> {
     plan: &'p Plan,
     insts: Vec<Option<wasmi::Instance>>,
     funcs: Vec<Option<Func>>,
+    /// Bags looked through for the export being found (`MAX_LINKS`).
+    depth: u32,
 }
+
+/// How many core instances a core export may be reached through.
+const MAX_LINKS: u32 = 64;
 
 impl Built<'_> {
     fn export(&mut self, store: &mut Store<State>, inst: u32, name: &str) -> Result<Extern, wasmi::Error> {
@@ -996,8 +1050,16 @@ impl Built<'_> {
         match self.plan.insts.get(inst as usize).ok_or_else(missing)? {
             CoreInst::Module(..) => self.insts.get(inst as usize).copied().flatten().and_then(|i| i.get_export(&*store, name)).ok_or_else(missing),
             CoreInst::Bag(items) => {
-                let item = items.iter().find(|i| i.0 == name).map(|i| i.1).ok_or_else(missing)?;
-                self.item(store, item)
+                let item = *items.get(name).ok_or_else(missing)?;
+                // A bag may name another's export, which may be a bag's: real components go one
+                // or two deep, and the host's stack is not the plugin's to use up.
+                if self.depth >= MAX_LINKS {
+                    return Err(halt(Halt::Trap(format!("a core export reached through more than {MAX_LINKS} others"))));
+                }
+                self.depth += 1;
+                let got = self.item(store, item);
+                self.depth -= 1;
+                got
             }
         }
     }
@@ -1085,7 +1147,9 @@ impl Built<'_> {
                         });
                     }
                     match dtor {
-                        Some(d) => call_sealed(&mut caller, &d, &[W::I32(rep as i32)], &mut []),
+                        // As the canonical ABI has it, a destructor may call the host; `MAX_NESTED`
+                        // holds how deep that goes.
+                        Some(d) => call(&mut caller, &d, &[W::I32(rep as i32)], &mut []),
                         None => Ok(()),
                     }
                 })
@@ -1101,14 +1165,19 @@ impl Built<'_> {
     /// Every core instance in order, then the contract's exports. A start function runs as any
     /// call does, a slice of fuel at a time with the deadline looked at between.
     fn build(plan: &Plan, store: &mut Store<State>) -> Result<Vec<Lifted>, wasmi::Error> {
-        let mut b = Built { plan, insts: vec![], funcs: vec![] };
+        let mut b = Built { plan, insts: vec![], funcs: vec![], depth: 0 };
         for (i, inst) in plan.insts.iter().enumerate() {
             let made = match inst {
                 CoreInst::Module(m, args) => {
                     let (module, start) = plan.modules.get(*m as usize).ok_or_else(|| halt(Halt::Trap("no such module".into())))?;
                     let mut imports = Vec::new();
-                    for imp in module.imports() {
-                        let from = args.iter().find(|a| a.0 == imp.module()).map(|a| a.1).ok_or_else(|| halt(Halt::Trap(format!("{} not handed to a module", imp.module()))))?;
+                    for (n, imp) in module.imports().enumerate() {
+                        // A module may have a million imports: the deadline is looked at as they
+                        // are found, which costs no fuel.
+                        if n % 4096 == 4095 && Instant::now() >= store.data().deadline {
+                            return Err(halt(Halt::TimedOut));
+                        }
+                        let from = args.get(imp.module()).copied().ok_or_else(|| halt(Halt::Trap(format!("{} not handed to a module", imp.module()))))?;
                         imports.push(b.export(store, from, imp.name())?);
                     }
                     Some(instantiate(store, module, *start, &imports)?)
@@ -1500,5 +1569,42 @@ mod tests {
         // Outside it the same call reaches the host, which finds no memory to answer in.
         let e = call(&mut s, &realloc, &args, &mut [W::I32(0)]).unwrap_err();
         assert!(!e.to_string().contains("cabi_realloc"), "{e}");
+    }
+
+    /// A call the host makes within another starts with fuel already in the store: it is
+    /// topped up to a slice, never given one more, so slices never pile up past the deadline's
+    /// next look.
+    #[test]
+    fn a_nested_call_tops_the_store_up_and_takes_no_more() {
+        let mut s = store();
+        s.data_mut().budget = 10 * SLICE;
+        refill(&mut s, 0).unwrap();
+        assert_eq!((s.get_fuel().unwrap(), s.data().budget), (SLICE, 9 * SLICE));
+        for _ in 0..100 {
+            refill(&mut s, 0).unwrap();
+        }
+        assert_eq!((s.get_fuel().unwrap(), s.data().budget), (SLICE, 9 * SLICE));
+    }
+
+    /// A plugin may recurse as deep as wasmtime lets it, past wasmi's own 1,000 frames.
+    #[test]
+    fn a_plugin_recurses_past_wasmis_own_depth() {
+        let deep = [
+            0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, // the header
+            1, 6, 1, 0x60, 1, 0x7f, 1, 0x7f, // (i32) -> i32
+            3, 2, 1, 0, // function 0 of it
+            7, 5, 1, 1, b'f', 0, 0, // exported as f
+            // if n == 0 { 0 } else { f(n - 1) }
+            10, 20, 1, 18, 0, 0x20, 0, 0x45, 0x04, 0x7f, 0x41, 0, 0x05, 0x20, 0, 0x41, 1, 0x6b, 0x10, 0, 0x0b, 0x0b,
+        ];
+        let mut s = store();
+        let (m, _) = module(&s, &deep);
+        let i = instantiate(&mut s, &m, false, &[]).unwrap();
+        let f = i.get_func(&s, "f").unwrap();
+        let mut out = [W::I32(1)];
+        std::thread::scope(|t| {
+            std::thread::Builder::new().stack_size(CALL_THREAD_STACK).spawn_scoped(t, || call(&mut s, &f, &[W::I32(5_000)], &mut out).unwrap()).unwrap().join().unwrap()
+        });
+        assert!(matches!(out[0], W::I32(0)));
     }
 }

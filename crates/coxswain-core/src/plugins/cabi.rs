@@ -74,6 +74,12 @@ pub(super) fn fits(want: &Ty, got: &Ty) -> bool {
     }
 }
 
+/// What each value the host makes while it lifts costs of the lift budget (`MAX_RESULT`), the
+/// plugin's bytes aside: so a list or record of items of no size is bounded too, at most
+/// `MAX_RESULT / VAL_COST` values (a few hundred MiB of `Val`), while an answer of a million
+/// short strings, as wasmtime lifts it, still fits.
+pub(super) const VAL_COST: u64 = 8;
+
 /// A value: records and tuples as `Record`; variants, enums, options (0 none, 1 some) and results
 /// (0 ok, 1 error) as `Variant`, by case number. A resource as its representation on the host's
 /// side of it: the plugin's handle is never handed out.
@@ -451,7 +457,7 @@ impl Lift<'_> {
         }
         // Charged in what the host makes of it, one value each, not in the plugin's bytes: a
         // list of empty records is long in no memory at all.
-        self.spend(u64::from(len) * size_of::<Val>() as u64)?;
+        self.spend(u64::from(len) * VAL_COST)?;
         (0..len).map(|i| self.load_at(e, ptr + i * size)).collect::<R<Vec<_>>>().map(Val::List)
     }
 
@@ -492,11 +498,11 @@ impl Lift<'_> {
             Ty::F64 => Val::F64(f64::from_bits(self.uint(at, 8)?)),
             Ty::Char => Self::char(self.uint(at, 4)? as u32)?,
             Ty::String => {
-                let (p, l) = (self.uint(at, 4)? as u32, self.uint(at + 4, 4)? as u32);
+                let (p, l) = (self.uint(at, 4)? as u32, self.uint(past(at, 4)?, 4)? as u32);
                 self.string(p, l)?
             }
             Ty::List(e) => {
-                let (p, l) = (self.uint(at, 4)? as u32, self.uint(at + 4, 4)? as u32);
+                let (p, l) = (self.uint(at, 4)? as u32, self.uint(past(at, 4)?, 4)? as u32);
                 self.list(e, p, l)?
             }
             Ty::Flags(n) => Val::Flags(self.uint(at, flags_size(n.len()))? as u32 & mask(n.len())),
@@ -507,10 +513,11 @@ impl Lift<'_> {
             t => {
                 if let Some(fs) = t.fields() {
                     let mut off = 0;
+                    self.spend(fs.len() as u64 * VAL_COST)?;
                     let mut out = Vec::with_capacity(fs.len());
                     for f in fs {
                         off = align_to(off, f.align());
-                        out.push(self.load_at(f, at + off)?);
+                        out.push(self.load_at(f, past(at, off)?)?);
                         off += f.size();
                     }
                     Val::Record(out)
@@ -521,7 +528,10 @@ impl Lift<'_> {
                         return trap("a case that is not one");
                     };
                     let payload = match c {
-                        Some(c) => Some(Box::new(self.load_at(c, at + Ty::payload_at(&cs))?)),
+                        Some(c) => {
+                            self.spend(VAL_COST)?;
+                            Some(Box::new(self.load_at(c, past(at, Ty::payload_at(&cs))?)?))
+                        }
                         None => None,
                     };
                     Val::Variant(n, payload)
@@ -574,6 +584,7 @@ impl Lift<'_> {
             }
             t => {
                 if let Some(fs) = t.fields() {
+                    self.spend(fs.len() as u64 * VAL_COST)?;
                     let mut out = Vec::with_capacity(fs.len());
                     for f in fs {
                         out.push(self.flat(f, vals)?);
@@ -592,6 +603,7 @@ impl Lift<'_> {
                         let mut want = Vec::new();
                         c.flat(&mut want);
                         let vs: Vec<W> = want.iter().zip(&got).map(|(w, g)| narrow(g, *w)).collect::<R<_>>()?;
+                        self.spend(VAL_COST)?;
                         Some(Box::new(self.flat(c, &mut vs.iter())?))
                     }
                     None => None,
@@ -690,6 +702,12 @@ fn handle_of(g: &mut dyn Guest, t: &Ty, v: &Val) -> R<u32> {
 }
 
 /// Writes `v` of type `t` at `at`.
+/// `at + by`, a place in the plugin's memory: one past its 4 GiB is a fault, not a wrap to low
+/// memory.
+fn past(at: u32, by: u32) -> R<u32> {
+    at.checked_add(by).map_or_else(|| trap("a pointer out of the plugin's memory"), Ok)
+}
+
 pub(super) fn store(g: &mut dyn Guest, t: &Ty, v: &Val, at: u32) -> R<()> {
     let le = |g: &mut dyn Guest, x: u64, n: usize| g.write(at, &x.to_le_bytes()[..n]);
     match (t, v) {
@@ -726,7 +744,7 @@ pub(super) fn store(g: &mut dyn Guest, t: &Ty, v: &Val, at: u32) -> R<()> {
             let mut off = 0;
             for (f, x) in fs.into_iter().zip(xs) {
                 off = align_to(off, f.align());
-                store(g, f, x, at + off)?;
+                store(g, f, x, past(at, off)?)?;
                 off += f.size();
             }
             Ok(())
@@ -736,7 +754,7 @@ pub(super) fn store(g: &mut dyn Guest, t: &Ty, v: &Val, at: u32) -> R<()> {
             let Some(c) = cs.get(*n as usize) else { return mismatch() };
             le(g, u64::from(*n), disc_size(cs.len()) as usize)?;
             match (c, p) {
-                (Some(c), Some(p)) => store(g, c, p, at + Ty::payload_at(&cs)),
+                (Some(c), Some(p)) => store(g, c, p, past(at, Ty::payload_at(&cs))?),
                 (None, None) => Ok(()),
                 _ => mismatch(),
             }
@@ -904,7 +922,7 @@ mod tests {
     #[test]
     fn a_list_of_items_of_no_size_is_capped_by_what_the_host_makes() {
         let mut mem = vec![0u8; 8];
-        let n: u32 = 4_000_000;
+        let n: u32 = 10_000_000;
         mem[4..8].copy_from_slice(&n.to_le_bytes());
         let t = Ty::List(Box::new(Ty::Tuple(vec![])));
         let (mut handles, mut budget) = (Handles::default(), 64u64 << 20);
@@ -915,6 +933,27 @@ mod tests {
         let mut budget = 64u64 << 20;
         let got = Lift { mem: &mem, handles: &mut handles, budget: &mut budget }.load(&t, 0);
         assert!(matches!(got, Ok(Val::List(v)) if v.len() == 1000));
+    }
+
+    /// Records and tuples of empty fields take no room in the plugin's memory either: each
+    /// value the host makes of them is charged, so a deep, wide one stops at the budget.
+    #[test]
+    fn a_deep_record_of_items_of_no_size_is_capped_by_what_the_host_makes() {
+        let mut t = Ty::Tuple(vec![]);
+        for _ in 0..5 {
+            t = Ty::Tuple(vec![t; 8]);
+        }
+        assert_eq!(t.size(), 0);
+        // 37,449 values; the budget holds a twentieth of them.
+        let small = 2_000 * VAL_COST;
+        let mem = vec![0u8; 8];
+        let (mut handles, mut budget) = (Handles::default(), small);
+        let got = Lift { mem: &mem, handles: &mut handles, budget: &mut budget }.load(&t, 0);
+        assert!(matches!(got, Err(Fault::Budget)));
+        // In flat values too: they hold none.
+        let mut budget = small;
+        let got = Lift { mem: &mem, handles: &mut handles, budget: &mut budget }.flat(&t, &mut [].iter());
+        assert!(matches!(got, Err(Fault::Budget)));
     }
 
     #[test]
