@@ -166,7 +166,8 @@ pub trait Plugin: Sized + 'static {
     /// app offered (`web` to blocks, or back). Coxswain is then sent [`Plugin::view`] as the new
     /// kind's view. Refused, the view kept, for the kind shown or one not in `offer.kinds` or the
     /// manifest's `kinds`: change the plugin's own kind only to one `offer.kinds` holds, or its
-    /// next view is of the wrong kind. By default none: the kind stays.
+    /// next view is of the wrong kind. Only a `Reply::View` asks: a kind kept for it by an event
+    /// answered otherwise waits for the next one. By default none: the kind stays.
     fn switch(&mut self) -> Option<Kind> {
         None
     }
