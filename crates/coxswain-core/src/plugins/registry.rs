@@ -411,6 +411,7 @@ fn read_label(r: &manifest::Read) -> String {
 /// Every installed plugin, by id, and why each one that cannot be read cannot.
 pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
     let (mut out, mut errors) = (vec![], vec![]);
+    let trusted = trusted_in(crate::config::Config::path().as_deref());
     for p in install::list() {
         match p {
             Ok((m, dir)) => out.push(Listed {
@@ -419,7 +420,8 @@ pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
                 version: m.version.clone(),
                 fields: install::shown(&m),
                 program: m.kind == Kind::Program,
-                trusted: trusts(&cfg.trusted, &m, &dir),
+                // As a program is started: config.toml read again, strictly (`trusted_in`).
+                trusted: trusts(&trusted, &m, &dir),
                 parts: m
                     .reads
                     .iter()
@@ -582,14 +584,46 @@ pub(super) fn sha256(mut r: impl std::io::Read) -> std::io::Result<String> {
 }
 
 /// The program plugin installed in `dir` as trust names it: its id and the SHA-256 of its entry
-/// (read from `entry`, an opened file, from its start) and of its `plugin.toml`.
+/// (read from `entry`, an opened file) and of its `plugin.toml`.
 pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    fingerprint_of(&m.id, &std::fs::read(dir.join("plugin.toml"))?, entry)
+}
+
+/// `fingerprint`, of the manifest's bytes as read. The entry is hashed from its start and left
+/// there, for the program that runs from the same open file (a `#!` script's interpreter reads
+/// it through /dev/fd).
+pub(super) fn fingerprint_of(id: &str, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
     use std::io::Seek as _;
+    let program = entry_hash(entry)?;
     let mut f = entry;
     f.seek(std::io::SeekFrom::Start(0))?;
-    let program = sha256(f)?;
-    let manifest = sha256(std::fs::File::open(dir.join("plugin.toml"))?)?;
-    Ok(crate::config::Trusted { id: m.id.clone(), program, manifest })
+    Ok(crate::config::Trusted { id: id.to_string(), program, manifest: sha256(manifest)? })
+}
+
+/// The SHA-256 of an opened entry. On Unix kept for the file as it is (device, inode, size and
+/// its change time, which no program can set), so Find and Ask do not hash a large program
+/// again for every file they hand it; anything that changes its bytes changes its change time.
+fn entry_hash(entry: &std::fs::File) -> std::io::Result<String> {
+    use std::io::Seek as _;
+    let hash = |mut f: &std::fs::File| f.seek(std::io::SeekFrom::Start(0)).and_then(|_| sha256(f));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        type Key = (u64, u64, u64, i64, i64, i64, i64);
+        static KEPT: Mutex<Option<(Key, String)>> = Mutex::new(None);
+        let m = entry.metadata()?;
+        let key = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+        if let Some((k, h)) = &*KEPT.lock().unwrap_or_else(|e| e.into_inner()) {
+            if *k == key {
+                return Ok(h.clone());
+            }
+        }
+        let h = hash(entry)?;
+        *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, h.clone()));
+        Ok(h)
+    }
+    #[cfg(not(unix))]
+    hash(entry)
 }
 
 /// Whether `trusted` names the program plugin `m` as it is installed in `dir` now: a copy whose

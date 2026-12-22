@@ -40,8 +40,8 @@ files, use the network and start other programs.
   again; when either changed (another file put in its place, a manifest edited), it does not
   run, and its row reads *not trusted* again.
 - **The file checked is the file that runs.** On Linux and FreeBSD Coxswain hashes the entry
-  from the file it has opened and runs that same open file (`fexecve`), so nothing can swap it
-  between the check and the start. There a `#!` script needs `/dev/fd` (on FreeBSD,
+  from the file it has opened and runs that same open file (`fexecve`), so another file put in
+  its place between the check and the start is not the one that runs. There a `#!` script needs `/dev/fd` (on FreeBSD,
   `fdescfs` mounted). On Windows the file stays open, with no other program allowed to write,
   rename or delete it, until the program has started. On the other systems the file is hashed
   and then started by its path.
@@ -65,7 +65,9 @@ files, use the network and start other programs.
   DLLs need to load.
 - **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
 - **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
-  other handle closes when the program starts.
+  other handle closes when the program starts. On Windows it may also get a handle Coxswain
+  marked to be inherited by another program it starts at that moment; the sandbox
+  ([#1204](https://github.com/mwo-dk/coxswain/issues/1204)) passes the three pipes alone.
 - **One process is one session:** one open preview, or one file read for Find and Ask. The
   process is stopped when the preview closes, after five minutes with no input, and when it
   passes a cap.
@@ -73,7 +75,9 @@ files, use the network and start other programs.
   also ends anything it started. Elsewhere, a program that starts others must stop them itself
   when its stdin closes.
 - **If Coxswain ends first,** the program's stdin closes. A program should end when it reads
-  the end of its input.
+  the end of its input. On FreeBSD it is stopped then too, and on Windows by its job.
+- **A program that leaves a child of its own** holding its stdout or stdin open never holds a
+  call up: each read and write waits until the call's deadline at most.
 
 ## The wire
 
@@ -153,7 +157,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | The session's call time | 100 calls' worth. Your keys, clicks and scrolls fill it again; ticks and the web view's own messages do not, and each takes at least a twentieth of a call. | The same |
 | One answer | 160 MiB of JSON, and 128 levels of nesting | *the plugin stopped*: the session ends |
 | A read | 1 MiB | The session ends |
-| Memory | 1 GiB: private memory on Linux and OpenBSD, the address space on FreeBSD, NetBSD and illumos, a job's limit on Windows; on macOS Coxswain watches its footprint | It is stopped: *the plugin ran out of memory* |
+| Memory | 1 GiB: private memory on Linux and OpenBSD, the address space on FreeBSD, NetBSD and illumos, a job's limit on Windows; on macOS Coxswain watches its footprint | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On macOS Coxswain stops it: *the plugin ran out of memory* |
 | Core files | None | |
 | stderr | The first 64 KiB of each call are kept for `--plugin test`; the rest is read and dropped | The program goes on |
 | Preview sessions | 4 of one plugin at once | The fifth preview says to close one |

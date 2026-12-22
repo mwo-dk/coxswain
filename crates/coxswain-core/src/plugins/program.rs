@@ -10,8 +10,9 @@
 //! serde form of the Rust types `bindgen!` makes of them (`wasm::bindings`), so the two kinds
 //! cannot drift apart.
 //!
-//! The process gets an empty environment, its own installed folder as its working folder, the
-//! three pipes and no other handle. Each call has its deadline (a watchdog stops the process past
+//! The process gets an empty environment, its own installed folder as its working folder, and
+//! the three pipes (on Unix no other handle; on Windows std's spawn passes the handles marked
+//! inheritable, which #1204's CreateProcess with a handle list ends). Each call has its deadline (a watchdog stops the process past
 //! it), the session a store of call time that only the user's input fills, the process
 //! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
 //! session ends or a cap is passed; never a group.
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -54,6 +56,8 @@ pub struct Program {
 impl Program {
     /// The program `entry`, opened, to run in `dir`.
     pub fn open(entry: PathBuf, dir: PathBuf) -> std::io::Result<Program> {
+        // Absolute: the program starts in `dir`, where a relative entry would not be found.
+        let (entry, dir) = (std::path::absolute(entry)?, std::path::absolute(dir)?);
         let mut o = std::fs::OpenOptions::new();
         o.read(true);
         // FILE_SHARE_READ alone: nothing writes, renames or deletes it while it is open.
@@ -82,8 +86,13 @@ impl Program {
         if !trusted.iter().any(|t| t.id == c.manifest.id) {
             return Err(untrusted());
         }
+        // The manifest hashed is the one in use: read once, and the same as the claim's.
+        let toml = std::fs::read(c.dir.join("plugin.toml")).map_err(|_| untrusted())?;
+        if super::manifest::parse(&toml).ok().as_ref() != Some(&c.manifest) {
+            return Err(untrusted());
+        }
         let p = Program::new(&c.manifest, &c.dir)?;
-        match super::registry::fingerprint(&c.manifest, &c.dir, &p.file) {
+        match super::registry::fingerprint_of(&c.manifest.id, &toml, &p.file) {
             Ok(now) if trusted.contains(&now) => Ok(p),
             _ => Err(untrusted()),
         }
@@ -116,6 +125,13 @@ impl Program {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 limit_self();
                 close_others();
+                // Stopped when Coxswain ends, however it ends (FreeBSD's is the process's, not
+                // the spawning thread's as Linux's is).
+                #[cfg(target_os = "freebsd")]
+                {
+                    let sig: libc::c_int = libc::SIGKILL;
+                    libc::procctl(libc::P_PID, 0, libc::PROC_PDEATHSIG_CTL, (&raw const sig).cast_mut().cast());
+                }
                 // The file whose hash was checked, not whatever its path names by now; open in
                 // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -132,7 +148,14 @@ impl Program {
         }
         let mut child = c.spawn().map_err(|e| Error::Load(format!("the program cannot be started: {e}")))?;
         #[cfg(windows)]
-        let job = job_for(&child);
+        let job = match job_for(&child) {
+            Some(j) => j,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Load(format!("the program cannot be held to its limits: {}", std::io::Error::last_os_error())));
+            }
+        };
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             let _ = child.kill();
             let _ = child.wait();
@@ -140,20 +163,37 @@ impl Program {
         };
         let pid = child.id();
         let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
-        // Read and kept up to `KEEP_ERR`, the rest dropped: the program never blocks on stderr.
-        // Not joined: a child of a trusted program may hold the pipe open after it is gone.
-        {
+        // The pipes are read and written by threads of their own, never joined: a child the
+        // program started may hold them open after it is gone, and no call waits past its
+        // deadline for them. stderr is kept up to `KEEP_ERR`, the rest dropped, so the program
+        // never blocks on it.
+        let threads = (|| {
             let err = err.clone();
-            std::thread::Builder::new()
-                .name("plugin-stderr".into())
-                .spawn(move || drain(stderr, &err))
-                .map_err(|e| Error::Load(e.to_string()))?;
-        }
+            std::thread::Builder::new().name("plugin-stderr".into()).spawn(move || drain(stderr, &err))?;
+            Ok::<_, std::io::Error>((In::new(stdin)?, Out::new(stdout)?))
+        })();
+        let (stdin, stdout) = match threads {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Load(e.to_string()));
+            }
+        };
         let child = Arc::new(Mutex::new(child));
         let watch = Arc::new(Watch::default());
         let dog = {
             let (watch, child) = (watch.clone(), child.clone());
-            std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid)).map_err(|e| Error::Load(e.to_string()))?
+            std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid))
+        };
+        let dog = match dog {
+            Ok(d) => d,
+            Err(e) => {
+                let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = c.kill();
+                let _ = c.wait();
+                return Err(Error::Load(e.to_string()));
+            }
         };
         Ok(Process {
             child,
@@ -257,8 +297,8 @@ impl Watch {
 /// A running program: one session.
 pub(super) struct Process {
     child: Arc<Mutex<Child>>,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    stdin: In,
+    stdout: BufReader<Out>,
     files: Files,
     /// The files it asked for, each opened at its first `size` or `read`, with its size then.
     open: Vec<Option<(crate::preview::Reader, u64)>>,
@@ -277,7 +317,7 @@ pub(super) struct Process {
     /// What the last call used (`coxswain --plugin test`): its stderr.
     pub(super) usage: Usage,
     #[cfg(windows)]
-    _job: Option<Job>,
+    _job: Job,
 }
 
 impl Drop for Process {
@@ -326,6 +366,8 @@ impl Process {
         }
         let began = Instant::now();
         self.watch.set(Some(began + time));
+        self.stdout.get_mut().until = Some(began + time);
+        self.stdin.until = Some(began + time);
         let got = self.exchange(call);
         self.watch.set(None);
         let spent = began.elapsed().max(std::mem::take(&mut self.floor));
@@ -334,7 +376,8 @@ impl Process {
         self.usage = Usage { fuel: 0, memory: 0, output: kept, output_dropped: dropped };
         let (late, large) = {
             let w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
-            (w.late, w.large)
+            // A pipe that gave up at the deadline, as the watchdog stopped the program.
+            (w.late || (got.is_err() && Instant::now() >= began + time), w.large)
         };
         match got {
             Ok(v) => Ok(v),
@@ -370,7 +413,7 @@ impl Process {
     fn exchange<T: DeserializeOwned>(&mut self, call: &Call<'_>) -> Result<Result<T, String>, String> {
         let mut line = serde_json::to_vec(call).map_err(|e| e.to_string())?;
         line.push(b'\n');
-        self.stdin.write_all(&line).and_then(|()| self.stdin.flush()).map_err(|e| format!("the program does not read: {e}"))?;
+        self.stdin.send(line)?;
         loop {
             match read_said::<T>(&mut self.stdout)? {
                 Said::Ok(v) => return Ok(Ok(v)),
@@ -402,7 +445,8 @@ impl Process {
     fn reply(&mut self, head: &serde_json::Value, bytes: &[u8]) -> Result<(), String> {
         let mut line = head.to_string().into_bytes();
         line.push(b'\n');
-        self.stdin.write_all(&line).and_then(|()| self.stdin.write_all(bytes)).and_then(|()| self.stdin.flush()).map_err(|e| format!("the program does not read: {e}"))
+        line.extend_from_slice(bytes);
+        self.stdin.send(line)
     }
 
     /// File `n`, opened at its first use as the apps open it, a plain file only.
@@ -425,17 +469,20 @@ impl Process {
 
 /// One line from the program, decoded as it streams: at most `MAX_ANSWER` bytes, serde_json's
 /// nesting limit, nothing but spaces after the value on its line.
-fn read_said<T: DeserializeOwned>(r: &mut BufReader<ChildStdout>) -> Result<Said<T>, String> {
-    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER };
+fn read_said<T: DeserializeOwned>(r: &mut BufReader<Out>) -> Result<Said<T>, String> {
+    // One byte past the cap: an answer that reaches it is over it.
+    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER + 1 };
     let said = {
         let mut de = serde_json::Deserializer::from_reader(&mut capped);
-        serde::Deserialize::deserialize(&mut de).map_err(|e| {
-            if e.is_eof() { "the program closed its output".to_string() } else { format!("an answer that is not the contract's JSON: {e}") }
-        })?
+        serde::Deserialize::deserialize(&mut de)
     };
-    if capped.left == 0 {
-        return Err(format!("an answer of more than {} MiB", MAX_ANSWER >> 20));
-    }
+    let over = capped.left == 0;
+    let said = match said {
+        _ if over => return Err(format!("an answer of more than {} MiB", MAX_ANSWER >> 20)),
+        Ok(s) => s,
+        Err(e) if e.is_eof() => return Err("the program closed its output".into()),
+        Err(e) => return Err(format!("an answer that is not the contract's JSON: {e}")),
+    };
     // The rest of its line: spaces only, at most a few.
     let mut rest = Vec::new();
     r.take(64).read_until(b'\n', &mut rest).map_err(|e| e.to_string())?;
@@ -443,6 +490,84 @@ fn read_said<T: DeserializeOwned>(r: &mut BufReader<ChildStdout>) -> Result<Said
         return Err("an answer that is not one JSON value on its own line".into());
     }
     Ok(said)
+}
+
+/// The program's stdout, read by a thread of its own a chunk at a time; a read waits until
+/// `until` at most, then fails as timed out.
+pub(super) struct Out {
+    rx: Receiver<Vec<u8>>,
+    buf: Vec<u8>,
+    at: usize,
+    until: Option<Instant>,
+}
+
+impl Out {
+    fn new(mut out: ChildStdout) -> std::io::Result<Out> {
+        // A few chunks ahead at most: the thread waits while the host does not read.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
+        std::thread::Builder::new().name("plugin-stdout".into()).spawn(move || {
+            let mut buf = vec![0u8; 64 * 1024];
+            while let Ok(n @ 1..) = out.read(&mut buf) {
+                if tx.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(Out { rx, buf: Vec::new(), at: 0, until: None })
+    }
+}
+
+impl Read for Out {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.buf.len() {
+            let wait = self.until.map_or(Duration::MAX, |u| u.saturating_duration_since(Instant::now()));
+            match self.rx.recv_timeout(wait) {
+                Ok(b) => (self.buf, self.at) = (b, 0),
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                Err(RecvTimeoutError::Timeout) => return Err(std::io::ErrorKind::TimedOut.into()),
+            }
+        }
+        let n = into.len().min(self.buf.len() - self.at);
+        into[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+/// The program's stdin, written by a thread of its own; a write waits until `until` at most.
+struct In {
+    tx: SyncSender<Vec<u8>>,
+    done: Receiver<std::io::Result<()>>,
+    until: Option<Instant>,
+}
+
+impl In {
+    fn new(mut stdin: ChildStdin) -> std::io::Result<In> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
+        let (done_tx, done) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().name("plugin-stdin".into()).spawn(move || {
+            for bytes in rx {
+                if done_tx.send(stdin.write_all(&bytes).and_then(|()| stdin.flush())).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(In { tx, done, until: None })
+    }
+
+    /// `bytes` written, or why not by the deadline. Each write waits for the one before, so
+    /// the channel is empty and sending never blocks.
+    fn send(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        let gone = || "the program does not read".to_string();
+        self.tx.send(bytes).map_err(|_| gone())?;
+        let wait = self.until.map_or(Duration::MAX, |u| u.saturating_duration_since(Instant::now()));
+        match self.done.recv_timeout(wait) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(format!("the program does not read: {e}")),
+            Err(RecvTimeoutError::Timeout) => Err("the program does not read: timed out".into()),
+            Err(RecvTimeoutError::Disconnected) => Err(gone()),
+        }
+    }
 }
 
 /// A reader that gives at most `left` bytes, then reads as at its end.
@@ -527,6 +652,8 @@ impl Drop for Job {
 }
 
 #[cfg(windows)]
+/// None when the job could not be made or the program put in it: then it is not run, as it
+/// would have no memory cap and nothing to stop what it starts.
 fn job_for(child: &Child) -> Option<Job> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::JobObjects::{
@@ -543,8 +670,11 @@ fn job_for(child: &Child) -> Option<Job> {
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         info.ProcessMemoryLimit = MEMORY as usize;
-        SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of_val(&info) as u32);
-        AssignProcessToJobObject(job.0, child.as_raw_handle() as _);
+        if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const info).cast(), std::mem::size_of_val(&info) as u32) == 0
+            || AssignProcessToJobObject(job.0, child.as_raw_handle() as _) == 0
+        {
+            return None;
+        }
         Some(job)
     }
 }
@@ -638,6 +768,18 @@ mod tests {
         let (_f, l) = open("garbage", "x\n", &Limits::default());
         match l {
             Err(PE::Capped(m)) => assert!(m.contains("not the contract's JSON"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A program gone while a child of its own holds its stdout: the call ends at its deadline,
+    /// not when that child lets the pipe go (20 seconds later).
+    #[test]
+    fn a_child_holding_the_programs_pipes_does_not_hold_up_a_call() {
+        let limits = Limits { deadline: Duration::from_millis(500), ..Limits::default() };
+        let (_f, l) = open("orphan", "x\n", &limits);
+        match l {
+            Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
             other => panic!("{other:?}"),
         }
     }

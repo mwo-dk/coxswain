@@ -6,6 +6,7 @@
 //! - `hang`: never answers `open`;
 //! - `crash`: ends with exit code 3 at `open`;
 //! - `garbage`: answers `open` with a line that is no JSON;
+//! - `orphan`: starts a copy of itself that holds its pipes for 20 seconds, then ends at `open`;
 //! - `escape`: tries to get out (list a folder by path, make a socket, start a program) and says in its
 //!   view's status what it got (`open:…;connect:…;spawn:…`), for the sandbox tests (#1204).
 
@@ -13,6 +14,11 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
 fn main() {
+    // The copy `orphan` starts: it only holds the pipes it inherited.
+    if let Some(s) = std::env::var_os("PLUGIN_PROGRAM_HOLD") {
+        std::thread::sleep(std::time::Duration::from_secs(s.to_str().and_then(|s| s.parse().ok()).unwrap_or(20)));
+        return;
+    }
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut out = std::io::stdout().lock();
@@ -31,6 +37,11 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                     },
                     "crash" => std::process::exit(3),
+                    "orphan" => {
+                        let me = std::env::current_exe().unwrap();
+                        std::process::Command::new(me).env("PLUGIN_PROGRAM_HOLD", "20").spawn().unwrap();
+                        std::process::exit(0);
+                    }
                     "garbage" => {
                         writeln!(out, "not json").unwrap();
                         out.flush().unwrap();
