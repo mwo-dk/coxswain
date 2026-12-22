@@ -58,17 +58,28 @@ impl Program {
     pub fn open(entry: PathBuf, dir: PathBuf) -> std::io::Result<Program> {
         // Absolute: the program starts in `dir`, where a relative entry would not be found.
         let (entry, dir) = (std::path::absolute(entry)?, std::path::absolute(dir)?);
-        let mut o = std::fs::OpenOptions::new();
-        o.read(true);
-        // FILE_SHARE_READ alone: nothing writes, renames or deletes it while it is open.
+        // Never through a link. On Windows also with FILE_SHARE_READ alone: nothing writes,
+        // renames or deletes it while it is open.
+        #[cfg(not(windows))]
+        let file = super::registry::open_entry(&entry)?;
         #[cfg(windows)]
-        std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1);
-        let file = Arc::new(o.open(&entry)?);
-        Ok(Program { entry, dir, file })
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            let f = std::fs::OpenOptions::new().read(true).share_mode(1).custom_flags(0x0020_0000).open(&entry)?;
+            let t = f.metadata()?;
+            if !t.is_file() || t.file_type().is_symlink() {
+                return Err(std::io::Error::other("not a plain file"));
+            }
+            f
+        };
+        Ok(Program { entry, dir, file: Arc::new(file) })
     }
 
     /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder).
     pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Result<Program, String> {
+        if !super::registry::runnable(&m.entry, cfg!(windows)) {
+            return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
+        }
         Program::open(dir.join(&m.entry), dir.to_path_buf()).map_err(|e| format!("{}: {e}", m.entry))
     }
 
@@ -92,7 +103,7 @@ impl Program {
             return Err(untrusted());
         }
         let p = Program::new(&c.manifest, &c.dir)?;
-        match super::registry::fingerprint_of(&c.manifest.id, &toml, &p.file) {
+        match super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file) {
             Ok(now) if trusted.contains(&now) => Ok(p),
             _ => Err(untrusted()),
         }
@@ -112,7 +123,7 @@ impl Program {
             // CREATE_NO_WINDOW: the desktop app's child flashes no console.
             std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
         }
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
         let (fd, arg0) = {
             use std::os::unix::ffi::OsStrExt as _;
             let name = self.entry.file_name().unwrap_or_default().as_bytes();
@@ -134,12 +145,15 @@ impl Program {
                 }
                 // The file whose hash was checked, not whatever its path names by now; open in
                 // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
                 {
                     libc::fcntl(fd, libc::F_SETFD, 0);
+                    // From its start: FreeBSD's /dev/fd/n shares this offset with a script's
+                    // interpreter.
+                    libc::lseek(fd, 0, libc::SEEK_SET);
                     let argv = [arg0.as_ptr(), std::ptr::null()];
                     let envp: [*const libc::c_char; 1] = [std::ptr::null()];
-                    libc::fexecve(fd, argv.as_ptr(), envp.as_ptr());
+                    fexecve(fd, argv.as_ptr(), envp.as_ptr());
                     return Err(std::io::Error::last_os_error());
                 }
                 #[allow(unreachable_code)]
@@ -214,6 +228,14 @@ impl Program {
             _job: job,
         })
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+use libc::fexecve;
+// illumos has it (POSIX 2008), the libc crate declares it for Solaris only.
+#[cfg(target_os = "illumos")]
+unsafe extern "C" {
+    fn fexecve(fd: libc::c_int, argv: *const *const libc::c_char, envp: *const *const libc::c_char) -> libc::c_int;
 }
 
 /// The calls of `preview.wit`'s session, as the program reads them: the function's name in
@@ -362,6 +384,7 @@ impl Process {
         let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
         if time.is_zero() {
             self.dead = true;
+            let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
             return Err(Error::TimedOut);
         }
         let began = Instant::now();
@@ -821,7 +844,7 @@ mod tests {
     /// Trusts the copy in `c` as Settings would, in the config.toml at `config` beside `before`.
     fn trust(c: &registry::Claim, config: &Path, before: &str) {
         std::fs::write(config, before).unwrap();
-        let f = std::fs::File::open(c.dir.join(&c.manifest.entry)).unwrap();
+        let f = registry::open_entry(&c.dir.join(&c.manifest.entry)).unwrap();
         let t = registry::fingerprint(&c.manifest, &c.dir, &f).unwrap();
         registry::set_trusted(config, &c.manifest.id, Some(t)).unwrap();
     }
@@ -892,5 +915,69 @@ mod tests {
         assert!(Program::of_in(&c, Some(&config)).is_err());
         std::fs::remove_dir(&config).unwrap();
         assert!(Program::of_in(&c, Some(&config)).is_err());
+    }
+
+    /// Only what is hashed may sit beside the program: another file there (a library it would
+    /// load) keeps it from being trusted or started; its `web/` is hashed with it.
+    #[test]
+    fn a_program_with_an_unhashed_file_beside_it_or_a_changed_web_folder_is_not_trusted() {
+        let (_root, c, config) = copy("beside");
+        let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
+        let lib = c.dir.join("libhelper.so");
+        std::fs::write(&lib, b"not hashed").unwrap();
+        let f = registry::open_entry(&c.dir.join(&c.manifest.entry)).unwrap();
+        assert!(registry::fingerprint(&c.manifest, &c.dir, &f).is_err(), "not trusted with it there");
+        std::fs::remove_file(&lib).unwrap();
+        trust(&c, &config, "");
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        std::fs::write(&lib, b"dropped in after").unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err());
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::remove_file(&lib).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        // A web/ folder that was not there, then one changed after it was trusted.
+        let web = c.dir.join("web");
+        std::fs::create_dir_all(web.join("js")).unwrap();
+        std::fs::write(web.join("js/app.js"), b"one").unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err(), "web/ added");
+        trust(&c, &config, "");
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        std::fs::write(web.join("js/app.js"), b"two").unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err(), "web/ changed");
+        std::fs::write(web.join("js/app.js"), b"one").unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_ok());
+        std::fs::rename(web.join("js/app.js"), web.join("js/other.js")).unwrap();
+        assert!(Program::of_in(&c, Some(&config)).is_err(), "a file renamed in web/");
+    }
+
+    /// The entry is a plain file, never a link or a folder; on Windows an `.exe`, as anything
+    /// else would let `<entry>.exe` run in its place.
+    #[test]
+    fn an_entry_is_a_plain_file_and_on_windows_an_exe() {
+        let (_root, c, _config) = copy("plain");
+        let entry = c.dir.join(&c.manifest.entry);
+        std::fs::remove_file(&entry).unwrap();
+        std::fs::create_dir(&entry).unwrap();
+        assert!(Program::new(&c.manifest, &c.dir).is_err(), "a folder");
+        std::fs::remove_dir(&entry).unwrap();
+        #[cfg(unix)]
+        {
+            let real = c.dir.parent().unwrap().join("real");
+            std::fs::copy(&sample().entry, &real).unwrap();
+            std::os::unix::fs::symlink(&real, &entry).unwrap();
+            assert!(Program::new(&c.manifest, &c.dir).is_err(), "a link");
+            assert!(registry::open_entry(&entry).is_err());
+        }
+        assert!(registry::runnable("tool.exe", true) && registry::runnable("TOOL.EXE", true));
+        assert!(!registry::runnable("tool", true) && !registry::runnable("tool.bat", true) && !registry::runnable(".exe", true));
+        assert!(registry::runnable("tool", false));
+        // `plugin_program` beside `plugin_program.exe`: refused before anything is opened.
+        #[cfg(windows)]
+        {
+            std::fs::copy(&sample().entry, c.dir.join("plugin_program.exe")).unwrap();
+            let mut m = c.manifest.clone();
+            m.entry = "plugin_program".into();
+            assert!(Program::new(&m, &c.dir).is_err());
+        }
     }
 }

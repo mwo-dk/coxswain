@@ -144,6 +144,11 @@ pub fn explain(row: &Row) -> Option<String> {
     })
 }
 
+/// Whether Plugins asks a yes or no question now (`y` answers it).
+pub fn confirming(s: &Settings) -> bool {
+    matches!(s.mode, Mode::PluginTrust(_) | Mode::PluginRemove(_))
+}
+
 /// While a mode of Plugins is on: what it says.
 pub fn explain_mode(s: &Settings) -> Option<String> {
     match &s.mode {
@@ -331,7 +336,8 @@ impl App {
             },
             Mode::PluginTrust(id) => match key.code {
                 _ if esc => {}
-                KeyCode::Enter => match s.path.clone() {
+                // Not Enter, which asked: a second Enter is not an answer.
+                KeyCode::Char('y' | 'Y') if !key.ctrl && !key.alt => match s.path.clone() {
                     Some(path) => self.plugins_saved(&mut s, &path, registry::set_trust(&path, &id, true)),
                     None => s.said = Some((t!("err.no_config_folder"), true)),
                 },
@@ -339,7 +345,8 @@ impl App {
             },
             Mode::PluginRemove(id) => match key.code {
                 _ if esc => {}
-                KeyCode::Enter => {
+                // Not Enter, which asked: a second Enter is not an answer.
+                KeyCode::Char('y' | 'Y') if !key.ctrl && !key.alt => {
                     s.said = Some(match install::remove(&id) {
                         Ok(()) => {
                             self.plugins_changed = true;

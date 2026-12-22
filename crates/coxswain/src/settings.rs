@@ -2421,6 +2421,29 @@ mod tests {
         app.dialog_key(Key::new(code, false, false, false));
     }
 
+    /// Trusting a program is asked, and only `y` answers: Enter, which asked, does not, nor does
+    /// a key held down (the event loop drops repeats while `confirming`).
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn plugin_trust_is_answered_by_y_alone() {
+        let d = crate::test_dir("plugins-trust-key");
+        let mut app = app(&d);
+        let mut s = Settings::open(&app, "plugins");
+        s.path = Some(d.join("config.toml"));
+        s.mode = Mode::PluginTrust("nobody/none".into());
+        app.dialog = Some(Dialog::Settings(Box::new(s)));
+        assert!(crate::settings_plugins::confirming(settings(&app)));
+        assert!(crate::settings_plugins::explain_mode(settings(&app)).is_none_or(|t| !t.contains("Enter:")));
+        key(&mut app, KeyCode::Enter);
+        assert!(matches!(settings(&app).mode, Mode::PluginTrust(_)), "Enter does not answer");
+        key(&mut app, KeyCode::Char('x'));
+        assert!(matches!(settings(&app).mode, Mode::PluginTrust(_)));
+        key(&mut app, KeyCode::Char('y'));
+        assert!(!crate::settings_plugins::confirming(settings(&app)), "y answers");
+        assert!(settings(&app).said.as_ref().is_some_and(|(_, bad)| *bad), "no such plugin: said {:?}", settings(&app).said);
+        assert!(!std::fs::read_to_string(d.join("config.toml")).unwrap_or_default().contains("nobody/none"));
+    }
+
     fn typed(app: &mut App, text: &str) {
         text.chars().for_each(|c| key(app, KeyCode::Char(c)));
     }
@@ -3008,7 +3031,7 @@ mod tests {
     /// Settings → Plugins in the terminal app, with the sample plugin (plugins/build.sh, its
     /// path in COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* sets it, else this test says so and
     /// passes): the typed path is read on a thread and shown; Esc and Enter install nothing, F2 does;
-    /// Delete then Esc keeps it, Enter on its row asks and Enter removes it; a type's choice
+    /// Delete then Esc keeps it, Enter on its row asks, a second Enter does not answer and `y` removes it; a type's choice
     /// takes the next one each time.
     #[cfg(feature = "plugins")]
     #[test]
@@ -3105,6 +3128,8 @@ mod tests {
         key(&mut app, KeyCode::Enter);
         assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)), "Enter asks too");
         key(&mut app, KeyCode::Enter);
+        assert!(installed() && matches!(settings(&app).mode, Mode::PluginRemove(_)), "a second Enter is no answer");
+        key(&mut app, KeyCode::Char('y'));
         assert!(!installed(), "{:?}", settings(&app).said);
         assert!(app.cfg.plugins.types.is_empty(), "its choices went with it: {:?}", app.cfg.plugins);
         // The search helper starts again once Settings is left, by the guide as by Esc.

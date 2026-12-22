@@ -5492,7 +5492,7 @@
  "plugins.tui_install": "Enter, skriv sökvägen, Enter igen: manifestet visas, och F2 installerar det.",
  "plugins.tui_type": "Enter tar nästa val.",
  "plugins.tui_confirm": "F2: installera · Esc: avbryt · v: hela manifestet",
- "plugins.tui_remove": "Enter: ta bort · Esc: behåll",
+ "plugins.tui_remove": "Y: ta bort · Esc: behåll",
  "feature.plugins.what": "En fil som ett tillägg förhandsvisar öppnas som tilläggets egen vy, ritad i block, i förhandsvisningsrutan och med {view}; dess knappar bär dess namn. Inställningar → Tillägg: installera för hand, se vad det läser och får göra, välj vilket tillägg som visar varje filtyp, ta bort det",
  "feature.plugins.q1": "Hur installerar jag ett insticksprogram?",
  "feature.plugins.a1": "Öppna inställningarna med {settings} och gå till Insticksprogram. Under Installera från fil anger du insticksprogrammets mapp (filen under markören föreslås), kontrollerar vad det visar och installerar det.",
@@ -5757,7 +5757,7 @@
  "plugins.trusted_short": "betrott: körs utan sandlåda",
  "plugins.untrusted_short": "inte betrott: körs inte",
  "plugins.tui_trust": "Mellanslag eller Enter: lita på det eller ta tillbaka förtroendet (att lita på det frågar först).",
- "plugins.tui_trust_confirm": "Enter: lita på det · Esc: lita inte på det",
+ "plugins.tui_trust_confirm": "Y: lita på det · Esc: lita inte på det",
  "plugin.test_program": "ett separat program: det här testet kör det med dina rättigheter, utan sandlåda",
  "plugin.program_zip": "ett separat program körs från en mapp: testa den uppackade mappen, eller installera det först",
  "plugin.program_exe": "på Windows måste ett programs startfil vara en .exe: {entry} är det inte"

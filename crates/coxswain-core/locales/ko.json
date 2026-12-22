@@ -5401,7 +5401,7 @@
  "plugins.tui_install": "Enter, 경로 입력, 다시 Enter: 매니페스트가 나타나고 F2로 설치합니다.",
  "plugins.tui_type": "Enter로 다음 선택으로 넘어갑니다.",
  "plugins.tui_confirm": "F2: 설치 · Esc: 취소 · v: 매니페스트 전체",
- "plugins.tui_remove": "Enter: 제거 · Esc: 유지",
+ "plugins.tui_remove": "Y: 제거 · Esc: 유지",
  "feature.plugins.what": "플러그인이 보여 주는 파일은 미리보기 창과 {view}에서 블록으로 그린 플러그인 자체 보기로 열립니다. 버튼에는 플러그인 이름이 붙습니다. 설정 → 플러그인: 직접 설치하고, 무엇을 읽고 무엇을 할 수 있는지 보고, 각 파일 형식을 보여 줄 플러그인을 고르고, 제거합니다",
  "feature.plugins.q1": "플러그인은 어떻게 설치하나요?",
  "feature.plugins.a1": "{settings}로 설정을 열고 플러그인으로 갑니다. 파일에서 설치에 플러그인 폴더를 입력하고(커서 아래 파일이 제안됨), 보여 주는 내용을 확인한 뒤 설치합니다.",
@@ -5663,7 +5663,7 @@
  "plugins.trusted_short": "신뢰함: 샌드박스 없이 실행",
  "plugins.untrusted_short": "신뢰 안 함: 실행되지 않음",
  "plugins.tui_trust": "Space 또는 Enter: 신뢰하거나 신뢰를 거둡니다(신뢰할 때는 먼저 묻습니다).",
- "plugins.tui_trust_confirm": "Enter: 신뢰 · Esc: 신뢰하지 않음",
+ "plugins.tui_trust_confirm": "Y: 신뢰 · Esc: 신뢰하지 않음",
  "plugin.test_program": "별도 프로그램: 이 테스트는 샌드박스 없이 사용자 권한으로 실행합니다",
  "plugin.program_zip": "별도 프로그램은 폴더에서 실행됩니다: 압축을 푼 폴더를 테스트하거나 먼저 설치하세요",
  "plugin.program_exe": "Windows에서는 프로그램의 진입 파일이 .exe여야 합니다: {entry}은(는) 아닙니다"

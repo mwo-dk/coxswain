@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Retorn, escriviu el camí, Retorn de nou: es mostra el manifest, i F2 l'instal·la.",
  "plugins.tui_type": "Retorn pren l'opció següent.",
  "plugins.tui_confirm": "F2: instal·la · Esc: cancel·la · v: el manifest sencer",
- "plugins.tui_remove": "Retorn: elimina · Esc: conserva'l",
+ "plugins.tui_remove": "Y: elimina · Esc: conserva'l",
  "feature.plugins.what": "Un fitxer que mostra un connector s’obre en la vista pròpia del connector, dibuixada en blocs, a la subfinestra de visualització i amb {view}; els seus botons porten el seu nom. Configuració → Connectors: instal·lar a mà, veure què llegeix i què pot fer, triar quin connector mostra cada tipus de fitxer, treure’l",
  "feature.plugins.q1": "Com instal·lo un connector?",
  "feature.plugins.a1": "Obriu els Paràmetres amb {settings} i aneu a Connectors. A Instal·la des d'un fitxer indiqueu la carpeta del connector (s'ofereix el fitxer sota el cursor), reviseu què mostra i instal·leu-lo.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "de confiança: s'executa sense entorn aïllat",
  "plugins.untrusted_short": "sense confiança: no s'executa",
  "plugins.tui_trust": "Espai o Retorn: confiar-hi o retirar la confiança (confiar-hi pregunta abans).",
- "plugins.tui_trust_confirm": "Retorn: confiar-hi · Esc: no confiar-hi",
+ "plugins.tui_trust_confirm": "Y: confiar-hi · Esc: no confiar-hi",
  "plugin.test_program": "un programa a part: aquesta prova l'executa amb els vostres permisos, sense entorn aïllat",
  "plugin.program_zip": "un programa a part s'executa des d'una carpeta: proveu la seva carpeta descomprimida, o instal·leu-lo primer",
  "plugin.program_exe": "a Windows el fitxer d'entrada d'un programa ha de ser un .exe: {entry} no ho és"

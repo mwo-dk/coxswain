@@ -5492,7 +5492,7 @@
  "plugins.tui_install": "Enter, skriv stien, Enter igen: manifestet vises, og F2 installerer det.",
  "plugins.tui_type": "Enter tager det næste valg.",
  "plugins.tui_confirm": "F2: installer · Esc: annuller · v: hele manifestet",
- "plugins.tui_remove": "Enter: fjern · Esc: behold det",
+ "plugins.tui_remove": "Y: fjern · Esc: behold det",
  "feature.plugins.what": "En fil, som et plugin forhåndsviser, åbnes som pluginets egen visning, tegnet i blokke, i forhåndsvisningsruden og med {view}; dets knapper bærer dets navn. Indstillinger → Plugins: installér et plugin i hånden, se hvad det læser og må, vælg hvilket plugin der viser hver filtype, fjern det",
  "feature.plugins.q1": "Hvordan installerer jeg et plugin?",
  "feature.plugins.a1": "Åbn Indstillinger med {settings} og gå til Plugins. Under Installer fra fil angiver du pluginets mappe (filen under markøren foreslås), tjekker hvad det viser, og installerer det.",
@@ -5757,7 +5757,7 @@
  "plugins.trusted_short": "betroet: kører uden sandkasse",
  "plugins.untrusted_short": "ikke betroet: kører ikke",
  "plugins.tui_trust": "Mellemrum eller Enter: stol på det eller tag tilliden tilbage (at stole på det spørger først).",
- "plugins.tui_trust_confirm": "Enter: stol på det · Esc: behold det ikke betroet",
+ "plugins.tui_trust_confirm": "Y: stol på det · Esc: behold det ikke betroet",
  "plugin.test_program": "et separat program: denne test kører det med dine rettigheder, uden sandkasse",
  "plugin.program_zip": "et separat program kører fra en mappe: test den udpakkede mappe, eller installer det først",
  "plugin.program_exe": "på Windows skal et programs entry være en .exe: {entry} er ikke"

@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Intro, escribí la ruta, Intro otra vez: se muestra el manifiesto, y F2 lo instala.",
  "plugins.tui_type": "Intro toma la opción siguiente.",
  "plugins.tui_confirm": "F2: instalar · Esc: cancelar · v: el manifiesto completo",
- "plugins.tui_remove": "Intro: quitar · Esc: conservarlo",
+ "plugins.tui_remove": "Y: quitar · Esc: conservarlo",
  "feature.plugins.what": "Un archivo que muestra un complemento se abre en la vista propia del complemento, dibujada en bloques, en el panel de vista previa y con {view}; sus botones llevan su nombre. Configuración → Complementos: instalar a mano, ver qué lee y qué puede hacer, elegir qué complemento muestra cada tipo de archivo, quitarlo",
  "feature.plugins.q1": "¿Cómo instalo un complemento?",
  "feature.plugins.a1": "Abrí la configuración con {settings} y andá a Complementos. En Instalar desde archivo indicá la carpeta del complemento (se ofrece el archivo bajo el cursor), revisá lo que muestra e instalalo.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "de confianza: se ejecuta sin entorno aislado",
  "plugins.untrusted_short": "sin confianza: no se ejecuta",
  "plugins.tui_trust": "Espacio o Enter: confiar o retirar la confianza (confiar pregunta antes).",
- "plugins.tui_trust_confirm": "Enter: confiar · Esc: no confiar",
+ "plugins.tui_trust_confirm": "Y: confiar · Esc: no confiar",
  "plugin.test_program": "un programa aparte: esta prueba lo ejecuta con tus permisos, sin entorno aislado",
  "plugin.program_zip": "un programa aparte se ejecuta desde una carpeta: probá su carpeta descomprimida, o instalalo primero",
  "plugin.program_exe": "en Windows la entrada de un programa debe ser un .exe: {entry} no lo es"

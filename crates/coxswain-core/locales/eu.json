@@ -5492,7 +5492,7 @@
  "plugins.tui_install": "Enter, idatzi bidea, berriro Enter: manifestua erakusten da, eta F2 teklak instalatzen du.",
  "plugins.tui_type": "Enter-ek hurrengo aukera hartzen du.",
  "plugins.tui_confirm": "F2: instalatu · Esc: utzi · v: manifestu osoa",
- "plugins.tui_remove": "Enter: kendu · Esc: mantendu",
+ "plugins.tui_remove": "Y: kendu · Esc: mantendu",
  "feature.plugins.what": "Plugin batek erakusten duen fitxategia pluginaren ikuspegian irekitzen da, blokeetan marraztuta, aurrebista-panelean eta {view} teklarekin; bere botoiek bere izena daramate. Ezarpenak → Pluginak: eskuz instalatu, ikusi zer irakurtzen duen eta zer egin dezakeen, aukeratu zein pluginek erakusten duen fitxategi mota bakoitza, kendu",
  "feature.plugins.q1": "Nola instalatzen dut plugin bat?",
  "feature.plugins.a1": "Ireki ezarpenak {settings} teklarekin eta joan Pluginak atalera. Instalatu fitxategitik atalean eman pluginaren karpeta (kurtsorearen azpiko fitxategia proposatzen da), begiratu zer erakusten duen eta instalatu.",
@@ -5757,7 +5757,7 @@
  "plugins.trusted_short": "fidagarria: isolamendurik gabe exekutatzen da",
  "plugins.untrusted_short": "ez fidagarria: ez da exekutatzen",
  "plugins.tui_trust": "Zuriunea edo Sartu: fidatu edo konfiantza kendu (fidatzeak lehenik galdetzen du).",
- "plugins.tui_trust_confirm": "Sartu: fidatu · Esc: ez fidatu",
+ "plugins.tui_trust_confirm": "Y: fidatu · Esc: ez fidatu",
  "plugin.test_program": "programa bereizia: proba honek zure baimenekin exekutatzen du, isolamendurik gabe",
  "plugin.program_zip": "programa bereizia karpeta batetik exekutatzen da: probatu karpeta deskonprimitua, edo instalatu lehenik",
  "plugin.program_exe": "Windows-en programaren sarrera-fitxategiak .exe izan behar du: {entry} ez da"

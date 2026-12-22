@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Enter, הקלד את הנתיב, שוב Enter: המניפסט מוצג, ו-F2 מתקין.",
  "plugins.tui_type": "Enter לוקח את הבחירה הבאה.",
  "plugins.tui_confirm": "F2: התקן · Esc: ביטול · v: המניפסט כולו",
- "plugins.tui_remove": "Enter: הסר · Esc: השאר",
+ "plugins.tui_remove": "Y: הסר · Esc: השאר",
  "feature.plugins.what": "קובץ שתוסף מציג נפתח בתצוגה של התוסף עצמו, מצוירת בבלוקים, בחלונית התצוגה המקדימה ועם {view}; הכפתורים שלו נושאים את שמו. הגדרות ← תוספים: התקנה ידנית, מה הוא קורא ומה מותר לו, בחירת התוסף שמציג כל סוג קובץ, הסרה",
  "feature.plugins.q1": "איך מתקינים תוסף?",
  "feature.plugins.a1": "פתח את ההגדרות עם {settings} ועבור לתוספים. תחת התקנה מקובץ תן את תיקיית התוסף (הקובץ שתחת הסמן מוצע), בדוק מה מוצג והתקן אותו.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "מהימנה: רצה בלי ארגז חול",
  "plugins.untrusted_short": "לא מהימנה: לא רצה",
  "plugins.tui_trust": "רווח או Enter: לסמוך או לבטל את האמון (אמון שואל קודם).",
- "plugins.tui_trust_confirm": "Enter: לסמוך · Esc: לא לסמוך",
+ "plugins.tui_trust_confirm": "Y: לסמוך · Esc: לא לסמוך",
  "plugin.test_program": "תוכנה נפרדת: הבדיקה הזו מריצה אותה עם ההרשאות שלך, בלי ארגז חול",
  "plugin.program_zip": "תוכנה נפרדת רצה מתיקייה: בדוק את התיקייה המחולצת שלה, או התקן אותה קודם",
  "plugin.program_exe": "ב־Windows קובץ ההפעלה של תוכנה חייב להיות ‎.exe: ‏{entry} אינו כזה"

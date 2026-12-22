@@ -5586,7 +5586,7 @@
  "plugins.tui_install": "Enter, napište cestu, znovu Enter: ukáže se manifest a F2 ho nainstaluje.",
  "plugins.tui_type": "Enter vezme další volbu.",
  "plugins.tui_confirm": "F2: instalovat · Esc: zrušit · v: celý manifest",
- "plugins.tui_remove": "Enter: odebrat · Esc: ponechat",
+ "plugins.tui_remove": "Y: odebrat · Esc: ponechat",
  "feature.plugins.what": "Soubor, který zobrazuje modul, se otevře v jeho vlastním zobrazení, kresleném v blocích, v podokně náhledu a klávesou {view}; jeho tlačítka nesou jeho jméno. Nastavení → Moduly: nainstalujte ručně, podívejte se, co čte a co smí, vyberte, který modul ukazuje jaký typ souboru, odeberte jej",
  "feature.plugins.q1": "Jak nainstaluji zásuvný modul?",
  "feature.plugins.a1": "Otevřete nastavení klávesou {settings} a přejděte na Zásuvné moduly. V Instalovat ze souboru zadejte složku modulu (nabídne se soubor pod kurzorem), zkontrolujte, co ukáže, a nainstalujte ho.",
@@ -5854,7 +5854,7 @@
  "plugins.trusted_short": "důvěryhodný: běží bez sandboxu",
  "plugins.untrusted_short": "nedůvěryhodný: neběží",
  "plugins.tui_trust": "Mezerník nebo Enter: důvěřovat nebo důvěru odebrat (důvěra se nejdřív ptá).",
- "plugins.tui_trust_confirm": "Enter: důvěřovat · Esc: nedůvěřovat",
+ "plugins.tui_trust_confirm": "Y: důvěřovat · Esc: nedůvěřovat",
  "plugin.test_program": "samostatný program: tento test ho spouští s vašimi právy, bez sandboxu",
  "plugin.program_zip": "samostatný program běží ze složky: otestujte jeho rozbalenou složku, nebo ho nejdřív nainstalujte",
  "plugin.program_exe": "ve Windows musí být spouštěcí soubor programu .exe: {entry} jím není"

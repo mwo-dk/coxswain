@@ -5412,7 +5412,7 @@
  "plugins.tui_install": "Enter，输入路径，再按 Enter：显示清单，按 F2 安装。",
  "plugins.tui_type": "Enter 选下一个选项。",
  "plugins.tui_confirm": "F2：安装 · Esc：取消 · v：完整清单",
- "plugins.tui_remove": "Enter：移除 · Esc：保留",
+ "plugins.tui_remove": "Y：移除 · Esc：保留",
  "feature.plugins.what": "插件显示的文件会在预览窗格中和按 {view} 时以插件自己的视图打开，以区块绘制；其按钮带有插件名称。设置 → 插件：手动安装、查看它读取什么和能做什么、选择由哪个插件显示每种文件类型、移除它",
  "feature.plugins.q1": "如何安装插件？",
  "feature.plugins.a1": "用 {settings} 打开设置，进入插件。在“从文件安装”中给出插件的文件夹（会建议光标下的文件），检查显示的内容后安装。",
@@ -5674,7 +5674,7 @@
  "plugins.trusted_short": "已信任：不用沙箱运行",
  "plugins.untrusted_short": "未信任：不会运行",
  "plugins.tui_trust": "空格键或 Enter：信任或收回信任（信任前会先询问）。",
- "plugins.tui_trust_confirm": "Enter：信任 · Esc：不信任",
+ "plugins.tui_trust_confirm": "Y：信任 · Esc：不信任",
  "plugin.test_program": "独立程序：这次测试以你的权限运行它，没有沙箱",
  "plugin.program_zip": "独立程序从文件夹运行：请测试解压后的文件夹，或先安装它",
  "plugin.program_exe": "在 Windows 上，程序的入口必须是 .exe：{entry} 不是"

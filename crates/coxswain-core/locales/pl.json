@@ -5674,7 +5674,7 @@
  "plugins.tui_install": "Enter, wpisz ścieżkę, znów Enter: pokaże się manifest, a F2 go zainstaluje.",
  "plugins.tui_type": "Enter wybiera następną opcję.",
  "plugins.tui_confirm": "F2: zainstaluj · Esc: anuluj · v: cały manifest",
- "plugins.tui_remove": "Enter: usuń · Esc: zostaw",
+ "plugins.tui_remove": "Y: usuń · Esc: zostaw",
  "feature.plugins.what": "Plik pokazywany przez wtyczkę otwiera się w jej własnym widoku, rysowanym w blokach, w panelu podglądu i klawiszem {view}; jej przyciski noszą jej nazwę. Ustawienia → Wtyczki: zainstaluj ręcznie, zobacz, co czyta i co może, wybierz, która wtyczka pokazuje każdy typ pliku, usuń ją",
  "feature.plugins.q1": "Jak zainstalować wtyczkę?",
  "feature.plugins.a1": "Otwórz ustawienia klawiszem {settings} i przejdź do Wtyczek. W Zainstaluj z pliku podaj folder wtyczki (proponowany jest plik pod kursorem), sprawdź, co pokazuje, i zainstaluj.",
@@ -5945,7 +5945,7 @@
  "plugins.trusted_short": "zaufany: działa bez piaskownicy",
  "plugins.untrusted_short": "niezaufany: nie działa",
  "plugins.tui_trust": "Spacja lub Enter: zaufaj albo cofnij zaufanie (zaufanie najpierw pyta).",
- "plugins.tui_trust_confirm": "Enter: zaufaj · Esc: nie ufaj",
+ "plugins.tui_trust_confirm": "Y: zaufaj · Esc: nie ufaj",
  "plugin.test_program": "osobny program: ten test uruchamia go z Twoimi uprawnieniami, bez piaskownicy",
  "plugin.program_zip": "osobny program działa z folderu: przetestuj jego rozpakowany folder albo najpierw go zainstaluj",
  "plugin.program_exe": "w Windows plik startowy programu musi być plikiem .exe: {entry} nim nie jest"

@@ -5401,7 +5401,7 @@
  "plugins.tui_install": "Enter、パスを入力して再び Enter：マニフェストが表示され、F2 でインストールします。",
  "plugins.tui_type": "Enter で次の選択肢に進みます。",
  "plugins.tui_confirm": "F2: インストール · Esc: キャンセル · v: マニフェスト全体",
- "plugins.tui_remove": "Enter: 削除 · Esc: 残す",
+ "plugins.tui_remove": "Y: 削除 · Esc: 残す",
  "feature.plugins.what": "プラグインが表示するファイルは、プレビュー区画と {view} で、ブロックで描かれたプラグイン独自のビューとして開きます。ボタンにはプラグインの名前が付きます。設定 → プラグイン: 手動でインストールし、読むものとできることを確認し、各ファイル形式を表示するプラグインを選び、削除します",
  "feature.plugins.q1": "プラグインはどうインストールしますか？",
  "feature.plugins.a1": "{settings} で設定を開き、プラグインへ進みます。「ファイルからインストール」でプラグインのフォルダーを指定し（カーソル位置のファイルが候補になります）、表示内容を確認してインストールします。",
@@ -5663,7 +5663,7 @@
  "plugins.trusted_short": "信頼済み：サンドボックスなしで動作",
  "plugins.untrusted_short": "未信頼：動作しません",
  "plugins.tui_trust": "Space または Enter：信頼する／信頼を取り消す（信頼するときは先に確認します）。",
- "plugins.tui_trust_confirm": "Enter：信頼する · Esc：信頼しない",
+ "plugins.tui_trust_confirm": "Y：信頼する · Esc：信頼しない",
  "plugin.test_program": "別のプログラム：このテストはサンドボックスなしで、あなたの権限で実行します",
  "plugin.program_zip": "別のプログラムはフォルダーから動きます：展開したフォルダーをテストするか、先にインストールしてください",
  "plugin.program_exe": "Windows ではプログラムのエントリーは .exe でなければなりません：{entry} は違います"

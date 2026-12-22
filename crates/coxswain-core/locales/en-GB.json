@@ -5503,7 +5503,7 @@
  "plugins.tui_install": "Enter, type the path, Enter again: its manifest is shown, and F2 installs it.",
  "plugins.tui_type": "Enter takes the next choice.",
  "plugins.tui_confirm": "F2: install · Esc: cancel · v: the whole manifest",
- "plugins.tui_remove": "Enter: remove · Esc: keep it",
+ "plugins.tui_remove": "Y: remove · Esc: keep it",
  "feature.plugins.what": "A file a plugin previews opens as the plugin's own view, drawn in blocks, in the preview pane and with {view}; its buttons carry its name. Settings → Plugins: install a plugin by hand, see what it reads and may do, choose which plugin shows each type of file, remove it",
  "feature.plugins.q1": "How do I install a plugin?",
  "feature.plugins.a1": "Open Settings with {settings} and go to Plugins. Under Install from file give the plugin's folder (the file under the cursor is offered), check what it shows, then install it.",
@@ -5768,7 +5768,7 @@
  "plugins.trusted_short": "trusted: runs without a sandbox",
  "plugins.untrusted_short": "not trusted: does not run",
  "plugins.tui_trust": "Space or Enter: trust it or take the trust back (trusting asks first).",
- "plugins.tui_trust_confirm": "Enter: trust it · Esc: keep it untrusted",
+ "plugins.tui_trust_confirm": "Y: trust it · Esc: keep it untrusted",
  "plugin.test_program": "a separate program: this test runs it with your rights, without a sandbox",
  "plugin.program_zip": "a separate program runs from a folder: test its unpacked folder, or install it first",
  "plugin.program_exe": "on Windows a program's entry must be an .exe: {entry} is not"

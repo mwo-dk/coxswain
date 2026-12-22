@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Entrée, tapez le chemin, Entrée encore : le manifeste s'affiche, et F2 l'installe.",
  "plugins.tui_type": "Entrée prend le choix suivant.",
  "plugins.tui_confirm": "F2 : installer · Échap : annuler · v : tout le manifeste",
- "plugins.tui_remove": "Entrée : retirer · Échap : la garder",
+ "plugins.tui_remove": "Y : retirer · Échap : la garder",
  "feature.plugins.what": "Un fichier qu’un module affiche s’ouvre dans la vue propre du module, dessinée en blocs, dans le volet d’aperçu et avec {view} ; ses boutons portent son nom. Réglages → Modules : installer à la main, voir ce qu’il lit et peut faire, choisir quel module montre chaque type de fichier, le retirer",
  "feature.plugins.q1": "Comment installer une extension ?",
  "feature.plugins.a1": "Ouvrez les Réglages avec {settings} et allez dans Extensions. Sous Installer depuis un fichier, indiquez le dossier de l'extension (le fichier sous le curseur est proposé), vérifiez ce qu'il montre, puis installez-la.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "de confiance : s'exécute sans bac à sable",
  "plugins.untrusted_short": "pas de confiance : ne s'exécute pas",
  "plugins.tui_trust": "Espace ou Entrée : lui faire confiance ou retirer la confiance (faire confiance demande d'abord).",
- "plugins.tui_trust_confirm": "Entrée : lui faire confiance · Échap : ne pas lui faire confiance",
+ "plugins.tui_trust_confirm": "Y : lui faire confiance · Échap : ne pas lui faire confiance",
  "plugin.test_program": "un programme séparé : ce test l'exécute avec vos droits, sans bac à sable",
  "plugin.program_zip": "un programme séparé s'exécute depuis un dossier : testez son dossier décompressé, ou installez-le d'abord",
  "plugin.program_exe": "sous Windows, le point d'entrée d'un programme doit être un .exe : {entry} n'en est pas un"

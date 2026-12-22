@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Enter, ierakstiet ceļu, atkal Enter: tiek parādīts manifests, un F2 to instalē.",
  "plugins.tui_type": "Enter ņem nākamo izvēli.",
  "plugins.tui_confirm": "F2: instalēt · Esc: atcelt · v: viss manifests",
- "plugins.tui_remove": "Enter: noņemt · Esc: paturēt",
+ "plugins.tui_remove": "Y: noņemt · Esc: paturēt",
  "feature.plugins.what": "Fails, ko rāda spraudnis, atveras spraudņa paša skatā, zīmēts blokos, priekšskatījuma rūtī un ar {view}; tā pogas nes tā nosaukumu. Iestatījumi → Spraudņi: instalējiet ar roku, skatiet, ko tas lasa un drīkst, izvēlieties, kurš spraudnis rāda katru faila tipu, noņemiet to",
  "feature.plugins.q1": "Kā instalēt spraudni?",
  "feature.plugins.a1": "Atveriet iestatījumus ar {settings} un dodieties uz Spraudņi. Sadaļā Instalēt no faila norādiet spraudņa mapi (tiek piedāvāts fails zem kursora), pārbaudiet, ko tas rāda, un instalējiet.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "uzticama: darbojas bez smilškastes",
  "plugins.untrusted_short": "neuzticama: nedarbojas",
  "plugins.tui_trust": "Atstarpe vai Enter: uzticēties vai atsaukt uzticību (uzticēšanās vispirms jautā).",
- "plugins.tui_trust_confirm": "Enter: uzticēties · Esc: neuzticēties",
+ "plugins.tui_trust_confirm": "Y: uzticēties · Esc: neuzticēties",
  "plugin.test_program": "atsevišķa programma: šis tests to palaiž ar jūsu tiesībām, bez smilškastes",
  "plugin.program_zip": "atsevišķa programma darbojas no mapes: pārbaudiet tās atpakoto mapi vai vispirms to instalējiet",
  "plugin.program_exe": "operētājsistēmā Windows programmas palaišanas failam jābūt .exe: {entry} tāds nav"

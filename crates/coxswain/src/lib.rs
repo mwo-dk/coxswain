@@ -1626,6 +1626,10 @@ impl App {
         if matches!(self.dialog, Some(Dialog::Keys { .. })) {
             return self.key_seen(ev);
         }
+        // A key held down does not answer a question it opened.
+        if ev.kind == KeyEventKind::Repeat && matches!(&self.dialog, Some(Dialog::Settings(s)) if settings_plugins::confirming(s)) {
+            return;
+        }
         if let Some(key) = to_key(ev) {
             self.key_typed(key);
         }

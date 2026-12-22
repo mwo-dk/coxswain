@@ -244,7 +244,7 @@ impl Package {
         }
         if self.manifest.kind == Kind::Program {
             // A `.bat` or `.cmd` would run through cmd.exe, with its quoting (#1203).
-            if cfg!(windows) && !self.manifest.entry.to_ascii_lowercase().ends_with(".exe") {
+            if !super::registry::runnable(&self.manifest.entry, cfg!(windows)) {
                 return Err(t!("plugin.program_exe", "entry" => shown_entry(&self.manifest.entry)));
             }
             return Ok(Loaded::Program);

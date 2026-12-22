@@ -5492,7 +5492,7 @@
  "plugins.tui_install": "Enter, kirjoita polku, taas Enter: manifesti näytetään, ja F2 asentaa sen.",
  "plugins.tui_type": "Enter ottaa seuraavan vaihtoehdon.",
  "plugins.tui_confirm": "F2: asenna · Esc: peru · v: koko manifesti",
- "plugins.tui_remove": "Enter: poista · Esc: säilytä",
+ "plugins.tui_remove": "Y: poista · Esc: säilytä",
  "feature.plugins.what": "Laajennuksen esikatselema tiedosto avautuu laajennuksen omana näkymänä, lohkoina piirrettynä, esikatseluruudussa ja näppäimellä {view}; sen painikkeissa on sen nimi. Asetukset → Laajennukset: asenna käsin, katso mitä se lukee ja saa tehdä, valitse mikä laajennus näyttää kunkin tiedostotyypin, poista se",
  "feature.plugins.q1": "Miten asennan liitännäisen?",
  "feature.plugins.a1": "Avaa asetukset näppäimellä {settings} ja siirry kohtaan Liitännäiset. Kohdassa Asenna tiedostosta anna liitännäisen kansio (kohdistimen alla oleva tiedosto ehdotetaan), tarkista mitä se näyttää ja asenna.",
@@ -5757,7 +5757,7 @@
  "plugins.trusted_short": "luotettu: toimii ilman hiekkalaatikkoa",
  "plugins.untrusted_short": "ei luotettu: ei toimi",
  "plugins.tui_trust": "Välilyönti tai Enter: luota tai peru luottamus (luottaminen kysyy ensin).",
- "plugins.tui_trust_confirm": "Enter: luota · Esc: älä luota",
+ "plugins.tui_trust_confirm": "Y: luota · Esc: älä luota",
  "plugin.test_program": "erillinen ohjelma: tämä testi ajaa sen sinun oikeuksillasi, ilman hiekkalaatikkoa",
  "plugin.program_zip": "erillinen ohjelma toimii kansiosta: testaa sen purettu kansio tai asenna se ensin",
  "plugin.program_exe": "Windowsissa ohjelman käynnistystiedoston on oltava .exe: {entry} ei ole"

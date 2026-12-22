@@ -5492,7 +5492,7 @@
  "plugins.tui_install": "Enter, typ het pad, weer Enter: het manifest wordt getoond, en F2 installeert het.",
  "plugins.tui_type": "Enter neemt de volgende keuze.",
  "plugins.tui_confirm": "F2: installeren · Esc: annuleren · v: het hele manifest",
- "plugins.tui_remove": "Enter: verwijderen · Esc: behouden",
+ "plugins.tui_remove": "Y: verwijderen · Esc: behouden",
  "feature.plugins.what": "Een bestand dat een plug-in toont, opent als de eigen weergave van de plug-in, in blokken getekend, in het voorbeeldpaneel en met {view}; de knoppen dragen de naam. Instellingen → Plug-ins: met de hand installeren, zien wat hij leest en mag, kiezen welke plug-in elk bestandstype toont, verwijderen",
  "feature.plugins.q1": "Hoe installeer ik een plug-in?",
  "feature.plugins.a1": "Open Instellingen met {settings} en ga naar Plug-ins. Geef onder Installeren uit bestand de map van de plug-in (het bestand onder de cursor wordt voorgesteld), controleer wat het toont en installeer het.",
@@ -5757,7 +5757,7 @@
  "plugins.trusted_short": "vertrouwd: draait zonder sandbox",
  "plugins.untrusted_short": "niet vertrouwd: draait niet",
  "plugins.tui_trust": "Spatie of Enter: vertrouwen of het vertrouwen intrekken (vertrouwen vraagt eerst).",
- "plugins.tui_trust_confirm": "Enter: vertrouwen · Esc: niet vertrouwen",
+ "plugins.tui_trust_confirm": "Y: vertrouwen · Esc: niet vertrouwen",
  "plugin.test_program": "een apart programma: deze test draait het met jouw rechten, zonder sandbox",
  "plugin.program_zip": "een apart programma draait vanuit een map: test de uitgepakte map, of installeer het eerst",
  "plugin.program_exe": "op Windows moet het startbestand van een programma een .exe zijn: {entry} is dat niet"

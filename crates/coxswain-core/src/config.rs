@@ -1998,13 +1998,15 @@ pub struct PluginsConfig {
 }
 
 /// A separate program the user trusts (`[plugins] trusted`): its id, and the SHA-256 (hex) of
-/// its entry file and of its `plugin.toml` as they were when the user trusted it.
+/// its entry file, of its `plugin.toml` and of its `web/` folder as they were when the user
+/// trusted it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trusted {
     pub id: String,
     pub program: String,
     pub manifest: String,
+    pub web: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

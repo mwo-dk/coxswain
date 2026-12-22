@@ -5583,7 +5583,7 @@
  "plugins.tui_install": "Invio, scrivi il percorso, di nuovo Invio: viene mostrato il manifest, e F2 lo installa.",
  "plugins.tui_type": "Invio prende la scelta successiva.",
  "plugins.tui_confirm": "F2: installa · Esc: annulla · v: tutto il manifest",
- "plugins.tui_remove": "Invio: rimuovi · Esc: tienilo",
+ "plugins.tui_remove": "Y: rimuovi · Esc: tienilo",
  "feature.plugins.what": "Un file mostrato da un plugin si apre nella vista propria del plugin, disegnata a blocchi, nel riquadro di anteprima e con {view}; i suoi pulsanti portano il suo nome. Impostazioni → Plugin: installare a mano, vedere cosa legge e cosa può fare, scegliere quale plugin mostra ogni tipo di file, rimuoverlo",
  "feature.plugins.q1": "Come installo un plugin?",
  "feature.plugins.a1": "Apri le impostazioni con {settings} e vai a Plugin. In Installa da file indica la cartella del plugin (viene proposto il file sotto il cursore), controlla cosa mostra e installalo.",
@@ -5851,7 +5851,7 @@
  "plugins.trusted_short": "fidato: gira senza sandbox",
  "plugins.untrusted_short": "non fidato: non gira",
  "plugins.tui_trust": "Spazio o Invio: fidati o ritira la fiducia (fidarsi chiede prima).",
- "plugins.tui_trust_confirm": "Invio: fidati · Esc: non fidarti",
+ "plugins.tui_trust_confirm": "Y: fidati · Esc: non fidarti",
  "plugin.test_program": "un programma separato: questo test lo esegue con i tuoi permessi, senza sandbox",
  "plugin.program_zip": "un programma separato gira da una cartella: prova la sua cartella decompressa, o installalo prima",
  "plugin.program_exe": "su Windows il punto d'ingresso di un programma deve essere un .exe: {entry} non lo è"
