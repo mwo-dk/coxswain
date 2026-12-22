@@ -1,27 +1,23 @@
-# Weekly update proposals for the Cargo workspace, the frontend and the actions CI runs.
+# Update proposals for the Cargo workspace (daily), the frontend and the actions CI runs (weekly).
 # Minor and patch updates arrive as one pull request per ecosystem; majors come one by one.
-# The bragd crates (bragd-*, rules-*) are the owner's own: they are checked daily, in a pull
-# request of their own, so a new version is noticed within a day.
+# The bragd crates (bragd-*, rules-*) are the owner's own: Cargo is checked daily, those crates
+# at once (a pull request of their own) and every other crate after a 7-day cooldown, so a new
+# bragd version is noticed within a day.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
-    ignore:
-      - dependency-name: "bragd-*"
-      - dependency-name: "rules-*"
+      interval: daily
+    cooldown:
+      default-days: 7
+      exclude:
+        - "bragd-*"
+        - "rules-*"
     groups:
       cargo-minor-patch:
         update-types: [minor, patch]
-  - package-ecosystem: cargo
-    directory: /
-    schedule:
-      interval: daily
-    allow:
-      - dependency-name: "bragd-*"
-      - dependency-name: "rules-*"
-    groups:
+        exclude-patterns: ["bragd-*", "rules-*"]
       cargo-bragd:
         patterns: ["bragd-*", "rules-*"]
   - package-ecosystem: npm
