@@ -5539,6 +5539,7 @@
  "preview.open_link": "在浏览器中打开这个网址吗？{url}（由 {by} 提供）Enter:打开 · Esc:否",
  "preview.link_refused": "未打开链接：其地址不是 Coxswain 能安全显示的普通网址或邮件地址。",
  "preview.link_enlarge": "按 Enter 暂时不会打开任何内容：请把窗口调大，以看到完整的地址。",
+ "preview.link_wait": "尚未打开：请稍候再按一次 Enter。",
  "preview.staging": "正在获取 {what} 的更改… Esc：停止",
  "preview.no_picture": "这张图片无法在此显示：{alt}",
  "preview.media": "{alt}（{kind},{size}）:桌面应用程序会播放或显示它。",

@@ -5710,6 +5710,7 @@
  "preview.open_link": "Atverti šį adresą naršyklėje? {url} (pateikė {by}) Enter: atverti · Esc: ne",
  "preview.link_refused": "Nuoroda neatidaryta: jos adresas nėra paprastas žiniatinklio ar pašto adresas, kurį Coxswain gali saugiai rodyti.",
  "preview.link_enlarge": "Enter dar nieko neatidaro: padidinkite langą, kad matytumėte visą adresą.",
+ "preview.link_wait": "Dar neatidaryta: po akimirkos dar kartą paspauskite Enter.",
  "preview.staging": "Gaunamas pakeitimas iš {what}… Esc: stabdyti",
  "preview.no_picture": "Šio paveikslo čia parodyti negalima: {alt}",
  "preview.media": "{alt} ({kind}, {size}): darbalaukio programa jį groja arba rodo.",

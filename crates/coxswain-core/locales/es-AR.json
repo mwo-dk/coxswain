@@ -5710,6 +5710,7 @@
  "preview.open_link": "¿Abrir esta dirección en tu navegador? {url} (dada por {by}) Enter: abrir · Esc: no",
  "preview.link_refused": "No se abrió el enlace: su dirección no es una dirección web o de correo simple que Coxswain pueda mostrar con seguridad.",
  "preview.link_enlarge": "Enter todavía no abre nada: agrandá la ventana para ver la dirección completa.",
+ "preview.link_wait": "Todavía no se abrió: volvé a apretar Enter en un momento.",
  "preview.staging": "Obteniendo el cambio de {what}… Esc: detener",
  "preview.no_picture": "Esta imagen no se puede mostrar acá: {alt}",
  "preview.media": "{alt} ({kind}, {size}): la app de escritorio lo reproduce o lo muestra.",

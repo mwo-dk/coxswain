@@ -5710,6 +5710,7 @@
  "preview.open_link": "Aprire questo indirizzo nel browser? {url} (fornito da {by}) Invio: apri · Esc: no",
  "preview.link_refused": "Il link non è stato aperto: il suo indirizzo non è un semplice indirizzo web o di posta che Coxswain possa mostrare in sicurezza.",
  "preview.link_enlarge": "Invio non apre ancora nulla: ingrandisci la finestra per vedere l’indirizzo intero.",
+ "preview.link_wait": "Non ancora aperto: premi di nuovo Invio tra un attimo.",
  "preview.staging": "Recupero della modifica di {what}… Esc: ferma",
  "preview.no_picture": "Questa immagine non può essere mostrata qui: {alt}",
  "preview.media": "{alt} ({kind}, {size}): l’app desktop lo riproduce o lo mostra.",

@@ -5270,8 +5270,8 @@ impl App {
                     self.status = Some(Self::show_me(&link.href));
                     self.dialog = Some(*back);
                 }
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if !fits => {
-                    self.status = Some(t!("preview.link_enlarge"));
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                    self.status = Some(t!(if fits { "preview.link_wait" } else { "preview.link_enlarge" }));
                     self.dialog = Some(Dialog::Link { link, fits, at, back });
                 }
                 _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
@@ -7771,9 +7771,15 @@ mod tests {
         let screen = draw(&mut app, 24);
         assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
         assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
-        // Whole on screen, but just asked: a held Enter opens nothing.
+        // Whole on screen, but just asked (an hour from now, whatever the clock): a held Enter
+        // opens nothing, and says so.
+        if let Some(Dialog::Link { at, .. }) = &mut app.dialog {
+            *at = Instant::now() + Duration::from_secs(3600);
+        }
+        app.status = None;
         app.dialog_key(k(KeyCode::Enter, false));
         assert!(matches!(&app.dialog, Some(Dialog::Link { .. })), "too soon");
+        assert_eq!(app.status.as_deref(), Some(&t!("preview.link_wait")[..]));
         app.dialog_key(k(KeyCode::Esc, false));
         assert_eq!(at(&app), 2);
         assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));

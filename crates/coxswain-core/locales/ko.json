@@ -5528,6 +5528,7 @@
  "preview.open_link": "이 주소를 브라우저에서 열까요? {url} ({by} 제공) Enter: 열기 · Esc: 아니요",
  "preview.link_refused": "링크를 열지 않았습니다. 주소가 Coxswain이 안전하게 표시할 수 있는 일반 웹 또는 메일 주소가 아닙니다.",
  "preview.link_enlarge": "Enter로는 아직 아무것도 열리지 않습니다. 주소 전체를 보려면 창을 키우세요.",
+ "preview.link_wait": "아직 열리지 않았습니다. 잠시 후 Enter를 다시 누르세요.",
  "preview.staging": "{what}의 변경을 가져오는 중… Esc: 중지",
  "preview.no_picture": "이 그림은 여기서 보여 줄 수 없습니다: {alt}",
  "preview.media": "{alt} ({kind}, {size}): 데스크톱 앱이 재생하거나 보여 줍니다.",

@@ -1224,9 +1224,7 @@ impl Viewer {
             // Only once the whole address has been on screen, and not by the Enter that asked
             // (held, it repeats; a terminal tells no repeat from a press).
             if yes && (!self.link_fits || self.link_at.elapsed() < crate::LINK_WAIT) {
-                if !self.link_fits {
-                    self.said = Some(t!("preview.link_enlarge"));
-                }
+                self.said = Some(t!(if self.link_fits { "preview.link_wait" } else { "preview.link_enlarge" }));
                 self.link = Some(url);
                 return Outcome::Stay;
             }
