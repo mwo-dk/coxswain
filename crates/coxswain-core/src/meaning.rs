@@ -207,12 +207,25 @@ fn mirror_note_of(mirror: &str, env: Option<&str>) -> Option<String> {
     check_hub(&hub).err().or_else(|| by_env.then(|| t!("models.mirror_env", "host" => hub_shown(&hub))))
 }
 
+/// The `user:password` before the `@` of `hub`'s host, if it has one.
+fn login_of(hub: &str) -> Option<&str> {
+    let rest = hub.split_once("://").map_or(hub, |(_, r)| r);
+    rest.split(['/', '?', '#']).next()?.rsplit_once('@').map(|(l, _)| l)
+}
+
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
 fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
     let host = crate::settings::host(hub);
+    // The client's text may repeat the address, or a redirect's, with its login.
+    let mut why = why.to_string();
+    for login in login_of(hub).into_iter().flat_map(|l| [l.to_string()].into_iter().chain(l.split(':').map(String::from))) {
+        if !login.is_empty() {
+            why = why.replace(&login, "…");
+        }
+    }
     let key = if hub == HUB { "models.fetch_failed" } else { "models.fetch_failed_mirror" };
     let place = format!("{} → {} → {}", t!("settings.title"), t!("settings.area.privacy"), t!("setting.model_mirror"));
-    io::Error::other(t!(key, "host" => host, "why" => why.to_string(), "where" => place))
+    io::Error::other(t!(key, "host" => host, "why" => why, "where" => place))
 }
 
 /// Download what is missing of `files` into `dir`, each checked against its SHA-256. A file
@@ -2252,6 +2265,38 @@ mod tests {
         assert!(err.contains("huggingface.co") && err.contains("HF_ENDPOINT"), "{err}");
         let err = super::fetch_from("user:secret@mirror.example", &d, &[TINY], &Progress::default()).unwrap_err().to_string();
         assert!(err.contains("mirror.example") && !err.contains("secret"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A mirror's login never reaches the failure message, whatever the failure: refused, a
+    /// status, a redirect that repeats it, a short body.
+    #[test]
+    fn a_login_in_a_mirror_never_shows_in_a_failure() {
+        use std::io::{Read, Write};
+        let d = dir("login");
+        let check = |hub: &str| {
+            let err = super::fetch_from(hub, &d, &[TINY], &Progress::default()).unwrap_err().to_string();
+            assert!(!err.contains("zorro") && !err.contains("hunter2"), "{err}");
+            err
+        };
+        check("http://zorro:hunter2@127.0.0.1:1/hf");
+        let said = super::fetch_failed("http://zorro:hunter2@m.example", "bad uri http://zorro:hunter2@m.example/x").to_string();
+        assert!(!said.contains("zorro") && !said.contains("hunter2") && said.contains("m.example"), "{said}");
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for (i, mut c) in l.incoming().flatten().enumerate() {
+                let _ = c.read(&mut [0; 4096]);
+                let _ = match i {
+                    0 => write!(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                    1 => write!(c, "HTTP/1.1 302 Found\r\nLocation: http://zorro:hunter2@127.0.0.1:1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                    _ => write!(c, "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nConnection: close\r\n\r\nzorro hunter2"),
+                };
+            }
+        });
+        for _ in 0..3 {
+            check(&format!("http://zorro:hunter2@{addr}/hf"));
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
