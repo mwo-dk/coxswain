@@ -1,5 +1,8 @@
-//! The system's own bin, where Coxswain keeps none of its own. On Windows, whether the Recycle
-//! Bin has a place for an item, asked of the shell for the very path the put gives it.
+//! The system's own bin, where Coxswain keeps none of its own: the Recycle Bin on Windows,
+//! through the shell, and the Trash on macOS, through Finder (so Finder's *Put Back* works).
+//! Nothing here deletes for good except `purge`, which deletes what is already in the bin. On
+//! Windows the question whether the bin has a place for an item and the put both start from
+//! `place` and `plain`, so they ask about the same path.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -62,6 +65,385 @@ pub(crate) fn probes(folder: &[u16]) -> Vec<Vec<u16>> {
     out
 }
 
+/// Move `path` to the Trash with Finder, as the Trash's *Put Back* needs (macOS asks once
+/// whether Coxswain may tell Finder what to do).
+#[cfg(target_os = "macos")]
+pub fn put(path: &Path) -> io::Result<()> {
+    let path = place(path)?;
+    let text = path
+        .to_str()
+        .filter(|t| !t.contains('\0'))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash"))))?;
+    let script = format!("tell application \"Finder\" to delete {{ POSIX file \"{}\" }}", applescript_quoted(text));
+    let out = crate::tools::command("osascript")
+        .args(["-e", &script])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()))
+    }
+}
+
+/// `text` inside an AppleScript string: `\` and `"` escaped.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn applescript_quoted(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(target_os = "ios")]
+pub fn put(_path: &Path) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")))
+}
+
+#[cfg(windows)]
+pub use windows::*;
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::Prefix;
+    use ::windows::Win32::Foundation::PROPERTYKEY;
+    use ::windows::Win32::Storage::EnhancedStorage::PKEY_FileName;
+    use ::windows::Win32::System::Com::StructuredStorage::PropVariantToBSTR;
+    use ::windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
+    use ::windows::Win32::UI::Shell::*;
+    use ::windows::core::{Interface, PCWSTR, PWSTR};
+
+    const ORIGINAL_LOCATION: PROPERTYKEY = PROPERTYKEY { fmtid: PSGUID_DISPLACED, pid: PID_DISPLACED_FROM };
+    const DATE_DELETED: PROPERTYKEY = PROPERTYKEY { fmtid: PSGUID_DISPLACED, pid: PID_DISPLACED_DATE };
+
+    /// An item in the Recycle Bin.
+    #[derive(Clone, Debug)]
+    pub struct Entry {
+        /// The shell's name for it, by which it is restored or deleted.
+        pub id: OsString,
+        /// Its name where it came from.
+        pub name: OsString,
+        /// The folder it came from.
+        pub parent: PathBuf,
+        /// When it was deleted, in seconds since the epoch.
+        pub deleted: i64,
+    }
+
+    /// The shell's error in the system's own words. Its copy engine's codes (`0x8027…`) have
+    /// no text of their own (`FormatMessage` gives none, or a wrong one), so each is told as the
+    /// Windows error that means the same, which the system words in the user's language; the
+    /// code follows in brackets.
+    fn err(e: ::windows::core::Error) -> io::Error {
+        use ::windows::Win32::Foundation::*;
+        let code = e.code();
+        let same = match code {
+            COPYENGINE_E_USER_CANCELLED | COPYENGINE_E_CANCELLED => Some(ERROR_CANCELLED),
+            COPYENGINE_E_REQUIRES_ELEVATION => Some(ERROR_ELEVATION_REQUIRED),
+            COPYENGINE_E_INVALID_FILES_SRC | COPYENGINE_E_INVALID_FILES_DEST => Some(ERROR_INVALID_NAME),
+            COPYENGINE_E_PATH_TOO_DEEP_SRC | COPYENGINE_E_PATH_TOO_DEEP_DEST => Some(ERROR_FILENAME_EXCED_RANGE),
+            COPYENGINE_E_ACCESS_DENIED_SRC | COPYENGINE_E_ACCESS_DENIED_DEST | COPYENGINE_E_ROOT_DIR_SRC => Some(ERROR_ACCESS_DENIED),
+            COPYENGINE_E_ACCESSDENIED_READONLY => Some(ERROR_WRITE_PROTECT),
+            COPYENGINE_E_PATH_NOT_FOUND_SRC | COPYENGINE_E_PATH_NOT_FOUND_DEST | COPYENGINE_E_CANT_REACH_SOURCE => Some(ERROR_PATH_NOT_FOUND),
+            COPYENGINE_E_NET_DISCONNECT_SRC | COPYENGINE_E_NET_DISCONNECT_DEST => Some(ERROR_NETNAME_DELETED),
+            COPYENGINE_E_SHARING_VIOLATION_SRC | COPYENGINE_E_SHARING_VIOLATION_DEST => Some(ERROR_SHARING_VIOLATION),
+            COPYENGINE_E_ALREADY_EXISTS_NORMAL
+            | COPYENGINE_E_ALREADY_EXISTS_READONLY
+            | COPYENGINE_E_ALREADY_EXISTS_SYSTEM
+            | COPYENGINE_E_ALREADY_EXISTS_FOLDER => Some(ERROR_ALREADY_EXISTS),
+            COPYENGINE_E_DISK_FULL | COPYENGINE_E_DISK_FULL_CLEAN => Some(ERROR_DISK_FULL),
+            COPYENGINE_E_DIR_NOT_EMPTY => Some(ERROR_DIR_NOT_EMPTY),
+            COPYENGINE_E_BLOCKED_BY_EDP_POLICY => Some(ERROR_ACCESS_DENIED),
+            _ => None,
+        };
+        match same {
+            Some(w) => {
+                let sys = io::Error::from_raw_os_error(w.0 as i32);
+                io::Error::new(sys.kind(), format!("{} ({:#010x})", sys, code.0 as u32))
+            }
+            None => io::Error::other(e),
+        }
+    }
+
+    /// Move `path` to the Recycle Bin. `RecycleItem` with no flags never deletes for good: what
+    /// the bin cannot take (no bin on the drive, too large) fails and stays where it is.
+    pub fn put(path: &Path) -> io::Result<()> {
+        let path = place(path)?;
+        let name = parsing_name(&path)?;
+        com()?;
+        // SAFETY: `name` ends in a nul and outlives the call; the rest are the shell's own objects.
+        unsafe {
+            let bin: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None).map_err(err)?;
+            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None).map_err(err)?;
+            let source: ITransferSource = item.GetParent().and_then(|f| f.BindToHandler(None, &BHID_Transfer)).map_err(err)?;
+            source.RecycleItem(&item, &bin, TSF_NORMAL.0 as u32).map(drop).map_err(|e| match e.code() {
+                COPYENGINE_E_RECYCLE_FORCE_NUKE
+                | COPYENGINE_E_RECYCLE_BIN_NOT_FOUND
+                | COPYENGINE_E_RECYCLE_SIZE_TOO_BIG
+                | COPYENGINE_E_RECYCLE_PATH_TOO_LONG => io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")),
+                _ => err(e),
+            })
+        }
+    }
+
+    /// Every item of every drive's Recycle Bin.
+    pub fn list() -> io::Result<Vec<Entry>> {
+        com()?;
+        let mut out = vec![];
+        // SAFETY: the shell's own objects; each string it hands out is freed once, by `taken`.
+        unsafe {
+            let bin: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None).map_err(err)?;
+            let all: IEnumShellItems = bin.BindToHandler(None, &BHID_EnumItems).map_err(err)?;
+            loop {
+                let mut got = [None];
+                let mut n = 0u32;
+                all.Next(&mut got, Some(&mut n)).map_err(err)?;
+                let [Some(item)] = got else { break };
+                if n == 0 {
+                    break;
+                }
+                let item2: IShellItem2 = item.cast().map_err(err)?;
+                let id = taken(item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING).map_err(err)?);
+                let name = taken(item2.GetString(&PKEY_FileName).map_err(err)?);
+                let from = PropVariantToBSTR(&item2.GetProperty(&ORIGINAL_LOCATION).map_err(err)?).map_err(err)?;
+                let parent = PathBuf::from(OsString::from_wide(&from));
+                let t = item2.GetFileTime(&DATE_DELETED).map_err(err)?;
+                // FILETIME counts 100 ns from 1601.
+                let ticks = (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+                let deleted = (ticks.saturating_sub(116_444_736_000_000_000) / 10_000_000) as i64;
+                out.push(Entry { id, name, parent, deleted });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Which file `path` is (never through a link): its volume and file ID.
+    fn file_id(path: &Path) -> Option<crate::pinned::Id> {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_READ_ATTRIBUTES; a folder too (BACKUP_SEMANTICS), a link itself (OPEN_REPARSE_POINT).
+        let f = std::fs::OpenOptions::new().access_mode(0x80).custom_flags(0x0200_0000 | 0x0020_0000).open(path).ok()?;
+        crate::pinned::stat_of(&f).ok().map(|s| s.id)
+    }
+
+    /// Put `e` back in its folder as `name`. Never over anything: a name taken meanwhile is
+    /// refused here (`AlreadyExists`), and one taken in the instant after gets the shell's own
+    /// new name, which is told as an error naming it: the item is out of the bin, but not
+    /// where it was asked to go.
+    pub fn restore(e: &Entry, name: &OsStr) -> io::Result<()> {
+        if std::fs::symlink_metadata(e.parent.join(name)).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, crate::t!("undo.taken")));
+        }
+        let id = wide(&e.id);
+        let parent = wide(e.parent.as_os_str());
+        let name = wide(name);
+        com()?;
+        // SAFETY: each wide string ends in a nul and outlives the operation.
+        unsafe {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(err)?;
+            op.SetOperationFlags(FOF_NO_UI | FOF_RENAMEONCOLLISION | FOFX_EARLYFAILURE).map_err(err)?;
+            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(id.as_ptr()), None).map_err(err)?;
+            let to: IShellItem = SHCreateItemFromParsingName(PCWSTR(parent.as_ptr()), None).map_err(err)?;
+            op.MoveItem(&item, &to, PCWSTR(name.as_ptr()), None).map_err(err)?;
+            let ours = file_id(Path::new(&e.id));
+            perform(&op)?;
+            let at = e.parent.join(OsString::from_wide(&name[..name.len() - 1]));
+            match ours {
+                Some(o) if !file_id(&at).is_some_and(|x| x.same_file(&o)) => {
+                    let moved = std::fs::read_dir(&e.parent)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .find(|d| file_id(&d.path()).is_some_and(|x| x.same_file(&o)))
+                        .map(|d| d.file_name().to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "?".into());
+                    Err(io::Error::other(format!("{} \u{2192} {moved}", crate::t!("undo.taken"))))
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+
+    /// Delete these items of the Recycle Bin for good (the user asked for it by name, or to
+    /// empty the bin).
+    pub fn purge<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> io::Result<()> {
+        let ids: Vec<Vec<u16>> = entries.into_iter().map(|e| wide(&e.id)).collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        com()?;
+        // SAFETY: each wide string ends in a nul and outlives the operation.
+        unsafe {
+            let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL).map_err(err)?;
+            op.SetOperationFlags(FOF_NO_UI).map_err(err)?;
+            for id in &ids {
+                let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(id.as_ptr()), None).map_err(err)?;
+                op.DeleteItem(&item, None).map_err(err)?;
+            }
+            perform(&op)
+        }
+    }
+
+    unsafe fn perform(op: &IFileOperation) -> io::Result<()> {
+        // SAFETY: the caller's operation.
+        unsafe {
+            op.PerformOperations().map_err(err)?;
+            if op.GetAnyOperationsAborted().map_err(err)?.as_bool() {
+                return Err(io::Error::other(crate::t!("err.cancelled")));
+            }
+        }
+        Ok(())
+    }
+
+    /// A string the shell allocated, as an `OsString`, freed.
+    unsafe fn taken(s: PWSTR) -> OsString {
+        // SAFETY: `s` is a nul-ended string from the shell, freed once here.
+        unsafe {
+            let out = OsString::from_wide(s.as_wide());
+            CoTaskMemFree(Some(s.0 as *const _));
+            out
+        }
+    }
+
+    fn wide(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(Some(0)).collect()
+    }
+
+    /// `path` as the shell parses it: `C:\…` or `\\host\share\…`, never `\\?\`. A name the
+    /// shell would read as another (a trailing dot or space, a stream, a device such as `NUL`,
+    /// `..`) is refused, so the bin never takes another item than the one asked for.
+    pub(super) fn parsing_name(path: &Path) -> io::Result<Vec<u16>> {
+        let bad = || io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash")));
+        let mut parts = path.components();
+        let mut out = OsString::new();
+        let Some(Component::Prefix(prefix)) = parts.next() else { return Err(bad()) };
+        match prefix.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) if parts.next() == Some(Component::RootDir) => out.push(format!("{}:\\", d as char)),
+            Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share)
+                if ordinary(host) && ordinary(share) && !["pipe", "mailslot"].iter().any(|s| share.eq_ignore_ascii_case(s)) =>
+            {
+                out.push(r"\\");
+                out.push(host);
+                out.push(r"\");
+                out.push(share);
+            }
+            _ => return Err(bad()),
+        }
+        let mut sep = false;
+        for c in parts {
+            match c {
+                Component::RootDir => out.push(r"\"),
+                Component::Normal(n) if ordinary(n) && !device(n) => {
+                    if sep {
+                        out.push(r"\");
+                    }
+                    out.push(n);
+                    sep = true;
+                }
+                _ => return Err(bad()),
+            }
+        }
+        // The same conversion the bin's question uses (`has_bin`).
+        Ok(plain(&out.encode_wide().collect::<Vec<u16>>()).into_iter().chain(Some(0)).collect())
+    }
+
+    fn ordinary(name: &OsStr) -> bool {
+        let b = name.as_encoded_bytes();
+        !b.is_empty()
+            && !matches!(b.last(), Some(b'.' | b' '))
+            && !b.iter().any(|&c| matches!(c, 0..=31 | b'<' | b'>' | b':' | b'"' | b'/' | b'\\' | b'|' | b'?' | b'*'))
+    }
+
+    /// `CON`, `NUL`, `COM1`, `LPT²` … with or without an extension: the shell opens the device.
+    fn device(name: &OsStr) -> bool {
+        let stem = name.as_encoded_bytes().split(|&c| c == b'.').next().unwrap_or_default().trim_ascii_end();
+        ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].iter().any(|d| stem.eq_ignore_ascii_case(d.as_bytes()))
+            || (stem.len() > 3
+                && (stem[..3].eq_ignore_ascii_case(b"COM") || stem[..3].eq_ignore_ascii_case(b"LPT"))
+                && matches!(&stem[3..], [b'1'..=b'9'] | b"\xc2\xb9" | b"\xc2\xb2" | b"\xc2\xb3"))
+    }
+
+    struct Com;
+    impl Drop for Com {
+        fn drop(&mut self) {
+            // SAFETY: paired with the CoInitializeEx that made it, on this thread.
+            unsafe { CoUninitialize() }
+        }
+    }
+    thread_local! {
+        static COM: std::cell::OnceCell<Com> = const { std::cell::OnceCell::new() };
+    }
+
+    /// COM, once on each thread that uses the bin, as the shell's file operations need it.
+    fn com() -> io::Result<()> {
+        COM.with(|c| {
+            if c.get().is_none() {
+                // SAFETY: undone by `Com`'s drop when the thread ends.
+                unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().map_err(err)?;
+                let _ = c.set(Com);
+            }
+            Ok(())
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn shell(p: &str) -> Option<String> {
+            parsing_name(Path::new(p)).ok().map(|w| String::from_utf16(&w[..w.len() - 1]).unwrap())
+        }
+
+        #[test]
+        fn the_shell_gets_plain_paths_and_never_another_item() {
+            assert_eq!(shell(r"\\?\C:\dir\file.txt").as_deref(), Some(r"C:\dir\file.txt"));
+            assert_eq!(shell(r"\\?\UNC\host\share\dir\f.txt").as_deref(), Some(r"\\host\share\dir\f.txt"));
+            assert_eq!(shell(r"C:\").as_deref(), Some(r"C:\"));
+            assert_eq!(shell(r"C:\a.b\COM10.txt").as_deref(), Some(r"C:\a.b\COM10.txt"));
+            for p in [
+                "",
+                r"dir\file.txt",
+                r"\dir\file.txt",
+                r"C:stream",
+                r"\\.\pipe\name",
+                r"\\?\UNC\host\PiPe\name",
+                r"C:\dir\file.txt.",
+                r"C:\dir\file.txt ",
+                r"C:\dir\..\file.txt",
+                r"C:\dir\file.txt:stream",
+                r"C:\dir\NUL.tar.gz",
+                r"C:\dir\com1.txt",
+                r"C:\dir\LPT²",
+            ] {
+                assert_eq!(shell(p), None, "{p}");
+            }
+        }
+
+        #[test]
+        fn a_file_goes_to_the_recycle_bin_and_comes_back() {
+            let d = std::env::temp_dir().join(format!("cx-os-bin-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            let f = d.join("put back.txt");
+            std::fs::write(&f, b"kept").unwrap();
+            put(&f).unwrap();
+            assert!(std::fs::symlink_metadata(&f).is_err());
+            // As the shell records it: long names (TEMP may be `RUNNER~1`), no `\\?\`, either case.
+            let want = crate::fs::without_verbatim(&place(&f).unwrap()).to_string_lossy().to_lowercase();
+            let mine = |e: &Entry| e.parent.join(&e.name).to_string_lossy().to_lowercase() == want;
+            let e = list().unwrap().into_iter().find(|e| mine(e)).expect("listed");
+            // A file there since is never replaced.
+            std::fs::write(&f, b"new").unwrap();
+            assert_eq!(restore(&e, &e.name).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            std::fs::remove_file(&f).unwrap();
+            restore(&e, &e.name).unwrap();
+            assert_eq!(std::fs::read(&f).unwrap(), b"kept");
+            put(&f).unwrap();
+            let e = list().unwrap().into_iter().find(|e| mine(e)).expect("listed");
+            purge([&e]).unwrap();
+            assert!(!list().unwrap().iter().any(|x| x.id == e.id));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+}
+
 #[cfg(windows)]
 thread_local! {
     /// Each folder's answer, within one `machine::mounts_once` (one plan, one undo).
@@ -83,8 +465,15 @@ pub(crate) fn has_bin(path: &Path) -> Result<(), i32> {
     use windows_sys::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
     // The put's own path, else (gone, a drive not there) the path as given.
     let full = place(path).unwrap_or_else(|_| path.to_path_buf());
-    let folder: Vec<u16> = full.parent().unwrap_or(&full).as_os_str().encode_wide().collect();
-    let folder = plain(&folder);
+    let dir = full.parent().unwrap_or(&full);
+    // As the put names it, else (a name the put refuses anyway) plainly.
+    let folder = match windows::parsing_name(dir) {
+        Ok(mut w) => {
+            w.pop();
+            w
+        }
+        Err(_) => plain(&dir.as_os_str().encode_wide().collect::<Vec<u16>>()),
+    };
     let ask = || {
         // E_FAIL when there is nothing to ask about.
         let mut last = 0x8000_4005_u32 as i32;
