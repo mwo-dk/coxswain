@@ -238,7 +238,8 @@ fn an_svg_stopped_at_a_cap_stops_the_session() {
     let bomb = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
     let f = file("svg", &format!("SAMPLE1 svg\n{bomb}"));
     let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
-    assert!(matches!(l.fetch(1, 0, Want::Tile(0, 0, 0)), Err(PE::Capped(_))));
+    let r = l.fetch(1, 0, Want::Tile(0, 0, 0)).err();
+    assert!(matches!(r, Some(PE::Capped(_))), "{r:?}");
     assert!(matches!(l.event(Event::Press("count", None)), Err(PE::Capped(_))), "the session takes no more calls");
 }
 
