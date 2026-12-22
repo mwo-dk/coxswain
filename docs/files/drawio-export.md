@@ -9,7 +9,7 @@ as they do in draw.io. It also draws the
 diagrams' thumbnails in the desktop app's grid view. It is off until you turn it on, as its
 image is large; the preview needs none of it. Both apps.
 
-![The desktop app with launch-pad.drawio under the cursor: the preview shows Export as PNG, SVG and PDF, then the tabs Pad and Countdown over the diagram; the menu Export draw.io diagram offers PNG, SVG and PDF](../screenshots/drawio-export.png)
+![The desktop app with launch-pad.drawio under the cursor: the preview shows Export as PNG, SVG and PDF, then the tabs Pad and Countdown over the diagram (fuel tank, valve, engine), and under it the line Shift+F3: the keys to this page and back · Esc: back to the panels](../screenshots/drawio-export.png)
 
 ## Contents
 

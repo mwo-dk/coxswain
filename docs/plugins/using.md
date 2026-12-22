@@ -86,7 +86,7 @@ again: that file waits (up to 60 seconds with four cores or more) while other pl
 
 ![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
-![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame](../screenshots/plugin-preview-web.png)
+![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder (SAMPLE1 web and an Ask the plugin button), in its sealed frame, with the line Shift+F3: the keys to this page and back · Esc: back to the panels under it](../screenshots/plugin-preview-web.png)
 
 ![the desktop app (Nord) with the preview pane on loop.smp, a file the sample plugin loops on: the preview pane shows only the plugin's message, the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
 
