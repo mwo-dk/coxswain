@@ -5847,7 +5847,7 @@
  "plugins.trust": "Confiar: ejecutarlo sin entorno aislado",
  "plugins.trust_confirm": "¿Confiar en {name}? Se ejecutará con tus permisos: puede leer y cambiar tus archivos, usar la red y abrir otros programas. Confiá en él solo si confiás en quien lo hizo.",
  "plugins.trust_go": "Confiar",
- "plugins.stray": "{name} no se ejecuta: su carpeta contiene {file}, que no forma parte del plugin. Quitalo o volvé a instalar el plugin.",
+ "plugins.stray": "{name} no se ejecuta: su carpeta contiene {file}, que no forma parte del plugin. Borrá ese archivo o volvé a instalar el plugin.",
  "plugins.untrusted": "{name} es un programa aparte: se ejecuta solo cuando confiás en él en Ajustes → Plugins",
  "plugins.trusted_short": "de confianza: se ejecuta sin entorno aislado",
  "plugins.untrusted_short": "sin confianza: no se ejecuta",

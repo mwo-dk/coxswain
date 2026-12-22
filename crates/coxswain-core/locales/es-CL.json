@@ -979,6 +979,7 @@
  "plugin.not_package": "{path} no es un complemento: indica la carpeta que contiene su plugin.toml y su archivo de entrada, o un .zip que los contenga",
  "plugin.program_zip": "un programa aparte se ejecuta desde una carpeta: prueba su carpeta descomprimida, o instálalo primero",
  "plugins.install_hint": "Indica la carpeta de un complemento, su plugin.toml o su paquete en un solo .zip. Antes de instalar nada se muestra qué es, qué lee y qué puede abrir.",
+ "plugins.stray": "{name} no se ejecuta: su carpeta contiene {file}, que no forma parte del plugin. Borra ese archivo o vuelve a instalar el plugin.",
  "plugins.too_many": "Un complemento muestra como mucho {n} vistas previas a la vez: cierra una primero",
  "plugins.tui_install": "Intro, escribe la ruta, Intro otra vez: se muestra el manifiesto, y F2 lo instala.",
  "preview.archive_waits": "Un archivo comprimido grande: su lista se lee solo cuando lo pides, porque eso lo descomprime entero.",
