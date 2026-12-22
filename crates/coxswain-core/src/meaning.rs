@@ -1599,7 +1599,8 @@ fn read_tls() -> ureq::tls::TlsConfig {
     } else {
         RootCerts::new_with_certs(&termux)
     };
-    ureq::tls::TlsConfig::builder().root_certs(roots).build()
+    let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    ureq::tls::TlsConfig::builder().root_certs(roots).unversioned_rustls_crypto_provider(ring).build()
 }
 
 /// The embedding models a server has: Ollama's pulled models, or an OpenAI server's list,
@@ -2147,6 +2148,13 @@ pub fn alike(a: &[u64], b: &[u64]) -> u32 {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering;
+
+    /// ureq 3.6 falls back to aws-lc-rs (not built here) and panics at the first handshake
+    /// when the TLS config names no provider.
+    #[test]
+    fn tls_names_its_crypto_provider() {
+        assert!(super::tls().unversioned_rustls_crypto_provider().is_some());
+    }
 
     const TINY: Pinned = Pinned {
         repo: "org/tiny",

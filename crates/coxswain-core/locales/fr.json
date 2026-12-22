@@ -2579,7 +2579,7 @@
  "feature.text.try4": "Allez sur un résultat et appuyez sur Enter pour aller au fichier. Si le groupe dit que les mots des fichiers sont désactivés, il propose Activer.",
  "feature.text_and_code.a1": "Quand la ligne de commande contient du texte, Espace lui appartient. Appuyez sur Esc pour vider la ligne, ou utilisez {view}, qui affiche ou masque toujours le volet.",
  "feature.text_and_code.a2": "Un fichier de plus de 16 Mo est lu par lignes, pas selon sa syntaxe, et reste donc sans couleurs. Les deux apps l’affichent en entier, un écran à la fois ; {edit} l’ouvre dans votre éditeur.",
- "feature.text_and_code.a3": "Environ 200, les anciens aussi : parmi eux COBOL, Fortran, Pascal, BASIC, l’assembleur, VHDL et Verilog. L’app de terminal n’a pas de grammaire pour quelques-uns (COBOL, PowerShell, Visual Basic, Prolog) et les affiche sans couleurs. Quand deux langages partagent une extension (.mod, .pro, .v), le texte du fichier tranche.",
+ "feature.text_and_code.a3": "Environ 200, les anciens aussi : parmi eux COBOL, Fortran, Pascal, BASIC, l’assembleur, VHDL et Verilog. L’app de terminal n’a pas de grammaire pour quelques-uns (PowerShell, Visual Basic, Prolog) et les affiche sans couleurs. Quand deux langages partagent une extension (.mod, .pro, .v), le texte du fichier tranche.",
  "feature.text_and_code.q1": "Space tape une espace dans la ligne de commande au lieu d’ouvrir l’aperçu.",
  "feature.text_and_code.q2": "Pourquoi un gros fichier est-il affiché sans couleurs ?",
  "feature.text_and_code.q3": "Quels langages sont colorés ?",

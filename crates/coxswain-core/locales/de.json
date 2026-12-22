@@ -2531,7 +2531,7 @@
  "feature.text.try4": "Gehen Sie zu einem Treffer und drücken Sie Enter, um zur Datei zu gehen. Sagt die Gruppe, dass Wörter in Dateien aus sind, bietet sie Einschalten an.",
  "feature.text_and_code.a1": "Wenn in der Befehlszeile Text steht, gehört Space ihr. Drücken Sie Esc, um die Zeile zu leeren, oder nutzen Sie {view}, das die Vorschau immer umschaltet.",
  "feature.text_and_code.a2": "Eine Datei über 16 MB wird nach Zeilen gelesen, nicht nach ihrer Syntax, und bleibt daher ohne Farben. Beide Apps zeigen sie ganz, eine Bildschirmseite nach der anderen; {edit} öffnet sie in Ihrem Editor.",
- "feature.text_and_code.a3": "Rund 200, auch alte: darunter COBOL, Fortran, Pascal, BASIC, Assembler, VHDL und Verilog. Für einige (COBOL, PowerShell, Visual Basic, Prolog) hat die Terminal-App keine Grammatik und zeigt sie schlicht. Teilen sich zwei Sprachen eine Endung (.mod, .pro, .v), entscheidet der Text der Datei.",
+ "feature.text_and_code.a3": "Rund 200, auch alte: darunter COBOL, Fortran, Pascal, BASIC, Assembler, VHDL und Verilog. Für einige (PowerShell, Visual Basic, Prolog) hat die Terminal-App keine Grammatik und zeigt sie schlicht. Teilen sich zwei Sprachen eine Endung (.mod, .pro, .v), entscheidet der Text der Datei.",
  "feature.text_and_code.q1": "Space tippt ein Leerzeichen in die Befehlszeile, statt die Vorschau zu öffnen.",
  "feature.text_and_code.q2": "Warum wird eine große Datei ohne Farben gezeigt?",
  "feature.text_and_code.q3": "Welche Sprachen werden hervorgehoben?",

@@ -2483,7 +2483,7 @@
  "feature.text.try4": "결과로 이동해 Enter를 누르면 그 파일로 갑니다. 그룹에 파일 속 단어가 꺼져 있다고 나오면 켜기가 나타납니다.",
  "feature.text_and_code.a1": "명령줄에 텍스트가 있으면 Space는 명령줄의 것입니다. Esc로 줄을 지우거나, 항상 패널을 켜고 끄는 {view}를 쓰세요.",
  "feature.text_and_code.a2": "16MB가 넘는 파일은 구문이 아니라 줄 단위로 읽으므로 색 없이 표시됩니다. 두 앱 모두 한 화면씩 전부 보여 줍니다. {edit}를 누르면 편집기에서 엽니다.",
- "feature.text_and_code.a3": "약 200개이며 오래된 언어도 있습니다. COBOL, Fortran, Pascal, BASIC, 어셈블리, VHDL, Verilog 등. 터미널 앱에는 몇몇 언어(COBOL, PowerShell, Visual Basic, Prolog)의 문법이 없어 색 없이 보여 줍니다. 두 언어가 확장자를 함께 쓰면(.mod, .pro, .v) 파일 내용으로 정합니다.",
+ "feature.text_and_code.a3": "약 200개이며 오래된 언어도 있습니다. COBOL, Fortran, Pascal, BASIC, 어셈블리, VHDL, Verilog 등. 터미널 앱에는 몇몇 언어(PowerShell, Visual Basic, Prolog)의 문법이 없어 색 없이 보여 줍니다. 두 언어가 확장자를 함께 쓰면(.mod, .pro, .v) 파일 내용으로 정합니다.",
  "feature.text_and_code.q1": "Space가 미리 보기를 열지 않고 명령줄에 공백을 입력합니다.",
  "feature.text_and_code.q2": "큰 파일이 색 없이 보이는 이유는?",
  "feature.text_and_code.q3": "어떤 언어를 강조하나요?",

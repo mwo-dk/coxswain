@@ -2627,7 +2627,7 @@
  "feature.text.try4": "Przejdź do trafienia i naciśnij Enter, aby przejść do pliku. Jeśli grupa mówi, że słowa w plikach są wyłączone, proponuje Włącz.",
  "feature.text_and_code.a1": "Gdy w wierszu poleceń jest tekst, Space należy do niego. Naciśnij Esc, aby wyczyścić wiersz, albo użyj {view}, które zawsze przełącza panel.",
  "feature.text_and_code.a2": "Plik większy niż 16 MB jest czytany wierszami, a nie według składni, więc zostaje bez kolorów. Obie aplikacje pokazują go w całości, ekran po ekranie; {edit} otwiera go w twoim edytorze.",
- "feature.text_and_code.a3": "Około 200, także dawne: wśród nich COBOL, Fortran, Pascal, BASIC, asembler, VHDL i Verilog. Aplikacja terminalowa nie ma gramatyki dla kilku (COBOL, PowerShell, Visual Basic, Prolog) i pokazuje je bez kolorów. Gdy dwa języki mają to samo rozszerzenie (.mod, .pro, .v), decyduje tekst pliku.",
+ "feature.text_and_code.a3": "Około 200, także dawne: wśród nich COBOL, Fortran, Pascal, BASIC, asembler, VHDL i Verilog. Aplikacja terminalowa nie ma gramatyki dla kilku (PowerShell, Visual Basic, Prolog) i pokazuje je bez kolorów. Gdy dwa języki mają to samo rozszerzenie (.mod, .pro, .v), decyduje tekst pliku.",
  "feature.text_and_code.q1": "Space wpisuje spację w wierszu poleceń, zamiast otwierać podgląd.",
  "feature.text_and_code.q2": "Dlaczego duży plik jest pokazywany bez kolorów?",
  "feature.text_and_code.q3": "Które języki są wyróżniane?",

@@ -2531,7 +2531,7 @@
  "feature.text.try4": "Gå till en träff och tryck Enter för att gå till filen. Om gruppen säger att ord i filer är avstängt erbjuder den Slå på.",
  "feature.text_and_code.a1": "När kommandoraden innehåller text hör Space till den. Tryck Esc för att rensa raden, eller använd {view}, som alltid slår av och på panelen.",
  "feature.text_and_code.a2": "En fil över 16 MB läses rad för rad, inte efter sin syntax, och visas därför utan färger. Båda apparna visar hela filen, en skärm i taget; {edit} öppnar den i din redigerare.",
- "feature.text_and_code.a3": "Omkring 200, även gamla: bland dem COBOL, Fortran, Pascal, BASIC, assembler, VHDL och Verilog. Terminalappen saknar grammatik för några få (COBOL, PowerShell, Visual Basic, Prolog) och visar dem enkla. Där två språk delar filändelse (.mod, .pro, .v) avgör filens text.",
+ "feature.text_and_code.a3": "Omkring 200, även gamla: bland dem COBOL, Fortran, Pascal, BASIC, assembler, VHDL och Verilog. Terminalappen saknar grammatik för några få (PowerShell, Visual Basic, Prolog) och visar dem enkla. Där två språk delar filändelse (.mod, .pro, .v) avgör filens text.",
  "feature.text_and_code.q1": "Space skriver ett mellanslag på kommandoraden i stället för att öppna förhandsvisningen.",
  "feature.text_and_code.q2": "Varför visas en stor fil utan färger?",
  "feature.text_and_code.q3": "Vilka språk markeras?",

@@ -2531,7 +2531,7 @@
  "feature.text.try4": "Ga naar een treffer en druk op Enter om naar het bestand te gaan. Als de groep zegt dat woorden in bestanden uitstaan, biedt ze Aanzetten aan.",
  "feature.text_and_code.a1": "Als er tekst op de opdrachtregel staat, hoort Space daarbij. Druk op Esc om de regel te wissen, of gebruik {view}, dat het paneel altijd aan- en uitzet.",
  "feature.text_and_code.a2": "Een bestand van meer dan 16 MB wordt per regel gelezen, niet volgens zijn syntaxis, en blijft daarom zonder kleuren. Beide apps tonen het helemaal, een scherm per keer; {edit} opent het in je editor.",
- "feature.text_and_code.a3": "Zo'n 200, ook oude: COBOL, Fortran, Pascal, BASIC, assembly, VHDL en Verilog onder meer. De terminal-app heeft voor een paar geen grammatica (COBOL, PowerShell, Visual Basic, Prolog) en toont die zonder opmaak. Waar twee talen een extensie delen (.mod, .pro, .v), beslist de tekst van het bestand.",
+ "feature.text_and_code.a3": "Zo'n 200, ook oude: COBOL, Fortran, Pascal, BASIC, assembly, VHDL en Verilog onder meer. De terminal-app heeft voor een paar geen grammatica (PowerShell, Visual Basic, Prolog) en toont die zonder opmaak. Waar twee talen een extensie delen (.mod, .pro, .v), beslist de tekst van het bestand.",
  "feature.text_and_code.q1": "Space typt een spatie op de opdrachtregel in plaats van de voorvertoning te openen.",
  "feature.text_and_code.q2": "Waarom wordt een groot bestand zonder kleuren getoond?",
  "feature.text_and_code.q3": "Welke talen worden gemarkeerd?",
