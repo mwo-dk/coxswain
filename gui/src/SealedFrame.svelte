@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, frameLeft } from "./frame-keys.js";
+  import { fromFrame, frameLeft, frameGuard, leaveFrame } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -53,14 +53,10 @@
 
   const reply = (message, transfer) => frame?.contentWindow?.postMessage(message, "*", transfer);
 
-  /** The keys back to the panels. Blurring the frame itself leaves it the keys in WebKit: the
-   *  focus comes out to the box first, then goes. */
-  function leave() {
-    // A plugin's page may take the focus back by its own script (WebKit lets a frame call
-    // focus()): inert, it cannot (`frameLeft`, on the focus leaving it any way at all).
-    box?.focus();
-    box?.blur();
-  }
+  /** The keys back to the panels. A plugin's page may take the focus back by its own script
+   *  (WebKit lets a frame call focus()): it turns inert first, and on the focus leaving it any
+   *  other way (`frameLeft`, `frameGuard`), until a click on it or the key that gives it the keys. */
+  const leave = () => leaveFrame(frame, box, trusted);
 
   /** One of the app's keys, pressed in the frame (keys.js): Esc and the key that gives the
    *  preview the keys (`focus_preview`) give them back; a built-in viewer's others are pressed
@@ -100,11 +96,11 @@
   });
 </script>
 
-<svelte:window onmessage={onwindowmessage} onblur={() => !trusted && tell()} onfocus={() => !trusted && tell()} />
+<svelte:window onmessage={onwindowmessage} onblur={() => (frameGuard(frame, document.activeElement, trusted), !trusted && tell())} onfocus={() => !trusted && tell()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => !trusted && tell()} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
+<div class="box" bind:this={box} tabindex="-1" onpointerdown={wake} onfocusin={() => (frameGuard(frame, document.activeElement, trusted), !trusted && tell())} onfocusout={(e) => (frameLeft(frame, e, trusted), !trusted && tell())}>
   {#if url}
     <iframe bind:this={frame} inert={!trusted} style:color-scheme={scheme} sandbox="allow-scripts" referrerpolicy="no-referrer" src={url} {title}></iframe>
     <!-- The keys into the page and out of it (#1511): a click in it takes every key. -->

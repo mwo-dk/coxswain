@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, frameLeft } from "./frame-keys.js";
+import { fromFrame, frameLeft, frameGuard, leaveFrame } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -67,4 +67,30 @@ test("a plugin's page turns inert whenever the focus leaves it, a built-in viewe
   const frame = { inert: false };
   frameLeft(frame, { target: { tagName: "DIV" }, relatedTarget: frame }, false);
   assert.equal(frame.inert, false);
+});
+
+test("leaving a plugin's page makes it inert even when no focus event follows", () => {
+  const did = [];
+  const box = { focus: () => did.push("focus"), blur: () => did.push("blur") };
+  const frame = { inert: false };
+  leaveFrame(frame, box, false);
+  assert.equal(frame.inert, true);
+  assert.deepEqual(did, ["focus", "blur"]);
+  const viewer = { inert: false };
+  leaveFrame(viewer, box, true);
+  assert.equal(viewer.inert, false, "a built-in viewer stays as it is");
+});
+
+test("a plugin's page is inert whenever it does not hold the focus", () => {
+  const frame = { inert: false };
+  frameGuard(frame, frame, false);
+  assert.equal(frame.inert, false, "it holds the focus");
+  for (const other of [{ tagName: "BODY" }, null]) {
+    const f = { inert: false };
+    frameGuard(f, other, false);
+    assert.equal(f.inert, true);
+  }
+  const viewer = { inert: false };
+  frameGuard(viewer, null, true);
+  assert.equal(viewer.inert, false);
 });

@@ -24,3 +24,18 @@ export function fromFrame(k) {
 export function frameLeft(frame, e, trusted) {
   if (!trusted && frame && e.target === frame) frame.inert = true;
 }
+
+/** A plugin's page (not `trusted`) turns inert unless it holds the focus now (`active`): checked
+ *  on every focus change around it, as a second guard beside `frameLeft`. */
+export function frameGuard(frame, active, trusted) {
+  if (!trusted && frame && active !== frame) frame.inert = true;
+}
+
+/** The keys back to the panels from a sealed view (`box` holds its `frame`). A plugin's page
+ *  turns inert first, whether or not a focus event follows. Blurring the frame itself leaves it
+ *  the keys in WebKit: the focus comes out to the box first, then goes. */
+export function leaveFrame(frame, box, trusted) {
+  if (!trusted && frame) frame.inert = true;
+  box?.focus();
+  box?.blur();
+}
