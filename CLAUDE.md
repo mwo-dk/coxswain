@@ -50,8 +50,12 @@ These rules hold for every contributor and every Claude session in this reposito
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
-  a pull request runs Linux, macOS and Windows on x64 (macOS on Apple Silicon), only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales); the ARM machines
+  a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
+  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file under a
+  `mac`, `macos` or `darwin` name or with a `target_os = "macos"` or `target_vendor = "apple"` cfg,
+  `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
+  `.github/actions/` (`ci.yml`'s `changes` job); every push to `master` and every Release run test
+  macOS in full. The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -114,7 +118,7 @@ These rules hold for every contributor and every Claude session in this reposito
   The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
   `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
-  pass on Linux, macOS and Windows, squash merge only. Work on a branch, open the PR with
+  pass (on Linux, macOS and Windows; macOS on a pull request only for macOS code, above), squash merge only. Work on a branch, open the PR with
   `gh pr create`, then `gh pr merge --auto --squash` so it merges itself once CI is green.
   The squash commit title is what lands on `master`, so make the PR title a good commit title.
 - **Every pull request is reviewed before it merges.** A reviewer agent that did not write it
