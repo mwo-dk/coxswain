@@ -11,7 +11,7 @@
 //!   view's status what it got (`open:…;connect:…;spawn:…`), for the sandbox tests (#1204).
 
 use serde_json::{Value, json};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Write};
 
 fn main() {
     // The copy `orphan` starts: it only holds the pipes it inherited.
