@@ -765,7 +765,7 @@ pub(super) fn run_child(
     // macOS does not enforce the child's address space: its footprint is watched here.
     let over = |_pid: u32| {
         #[cfg(target_os = "macos")]
-        return resident(_pid).is_some_and(|r| r > CHILD_MEMORY);
+        return past(resident(_pid), CHILD_MEMORY);
         #[cfg(not(target_os = "macos"))]
         false
     };
@@ -826,6 +826,14 @@ pub(super) fn run_child(
             Err(if killed || mute || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
         }
     }
+}
+
+/// Whether a child whose footprint is `footprint` is past `cap`, where watching it is the cap
+/// (macOS): a footprint that cannot be read counts as past, so the watch never fails open. Read
+/// before the child's exit is looked at, so one that has just ended keeps its own status.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn past(footprint: Option<u64>, cap: u64) -> bool {
+    footprint.is_none_or(|r| r > cap)
 }
 
 /// A process's physical footprint in bytes, compressed memory included (macOS).

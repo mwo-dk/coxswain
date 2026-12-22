@@ -124,6 +124,10 @@ pub struct Live {
     /// Each SVG picture's revision drawn, or why it was not, by (id, revision): drawn once, however
     /// often a redraw fetches it.
     pub(super) drawn: HashMap<(u32, u32), Result<Vec<u8>, String>>,
+    /// Whether the view shown came from the user (the open, a key, a click): its SVG pictures, and
+    /// its pages', are drawn as the user scrolls to them without fuel. A view a tick or a frame's
+    /// message made costs a call's fuel a picture.
+    user_view: bool,
     /// When a message from the web frame last filled the fuel store: at most once a minute.
     message_fill: Option<std::time::Instant>,
     /// The app's offer: which app draws it.
@@ -339,6 +343,7 @@ impl Live {
             pages: HashMap::new(),
             fetched: HashMap::new(),
             drawn: HashMap::new(),
+            user_view: true,
             message_fill: None,
             app: o.app,
             staging: None,
@@ -370,6 +375,7 @@ impl Live {
             pages: HashMap::new(),
             fetched: HashMap::new(),
             drawn: HashMap::new(),
+            user_view: true,
             message_fill: None,
             app: crate::preview::App::Terminal,
             staging: None,
@@ -423,6 +429,7 @@ impl Live {
             w::Next::View(v) => {
                 check::view(&v, &Ctx { files: self.files.len(), web: self.kind == Kind::Web }, false).map_err(broken)?;
                 self.view = v;
+                self.user_view = user;
                 shown_view(&mut self.view, &self.name);
                 self.chunk = None;
                 // What the apps keep of a revision no longer shown goes with it; a page's blocks
@@ -979,10 +986,12 @@ impl Preview for Live {
             if !matches!(want, Want::Tile(0, 0, 0)) {
                 return Err(broken(vec!["an SVG picture is fetched as tile (0, 0, 0) only".into()]));
             }
-            // Each draw costs a call's fuel from the session's store, so a plugin that makes new
-            // revisions on every tick cannot keep the host drawing: only the user's input fills it.
+            // A draw in a view no user act made costs a call's fuel from the session's store, so a
+            // plugin that makes new revisions on every tick cannot keep the host drawing: only the
+            // user's input fills it. A view the user's act made is drawn as the user scrolls it,
+            // its pictures bounded by the view's own caps.
             if !self.drawn.contains_key(&(block, revision)) {
-                if !self.instance.spend_call() {
+                if !self.user_view && !self.instance.spend_call() {
                     return Err(Error::Failed("the plugin's SVG is not drawn: its session has no fuel left until the next key or click".into()));
                 }
                 let got = svg_of(&self.files, *file, r, *width, *height);

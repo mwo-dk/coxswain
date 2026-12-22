@@ -144,7 +144,7 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
 /// Whether the child is past `MEMORY`, where its own limit is not enforced (macOS).
 fn over(_pid: u32) -> bool {
     #[cfg(target_os = "macos")]
-    return super::cache::resident(_pid).is_some_and(|r| r > MEMORY);
+    return super::cache::past(super::cache::resident(_pid), MEMORY);
     #[cfg(not(target_os = "macos"))]
     false
 }

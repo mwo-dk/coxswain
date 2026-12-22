@@ -209,6 +209,24 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
     l.fetch(id, rev, Want::Tile(0, 0, 0)).unwrap();
 }
 
+/// #1289: a view the user's act made (here the open) is drawn as the user scrolls and pages
+/// through it, however many SVG pictures it holds: three hundred on three pages, more than one
+/// fuel store would pay for.
+#[test]
+fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-many", &format!("SAMPLE1 svg-many\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut drawn = 0;
+    for page in 0..3u32 {
+        l.fetch(1, 0, Want::Page(u64::from(page))).unwrap();
+        let base = 1000 + 200 * page;
+        drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+    }
+    assert_eq!(drawn, 300);
+    assert!(300 > super::wasm::TANK_CALLS as usize);
+}
+
 #[test]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");

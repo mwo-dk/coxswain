@@ -8,7 +8,7 @@
 //! | `text`, `tree`, `picture`, `pager`, `grid` | that block, its parts fetched |
 //! | `state` | a count that Count raises and the view's state keeps |
 //! | `busy` | a busy view that burns fuel on every tick |
-//! | `svg`, `svg-ticks` | an SVG picture, the file after its first line; twenty of them, each a new revision on every tick |
+//! | `svg`, `svg-ticks`, `svg-many` | an SVG picture, the file after its first line; twenty of them, each a new revision on every tick; a hundred on each of three pages |
 //! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
@@ -198,6 +198,9 @@ impl Plugin for Sample {
             "big-tiles" => {
                 v.block(1, 0, Block::Picture(PictureBlock { width: 4096, height: 4096, source: PictureSource::Tiles(Some(2048)), alt: String::new(), regions: vec![] }));
             }
+            "svg-many" => {
+                v.block(1, 0, Block::Pager(PagerBlock { pages: exact(3), current: 0 }));
+            }
             "svg-ticks" => {
                 let root = v.block(1, 0, tabs());
                 for id in 2..22 {
@@ -336,6 +339,17 @@ impl Plugin for Sample {
                 let mut blocks = vec![place(10, Block::Tabs(TabsBlock { labels: vec![String::new(); 24], children: (1..=24).collect(), shown: 0 }))];
                 blocks.extend((1..=24).map(|i| place(10 + i, Block::Text(TextBlock { lines: exact(0), language: String::new(), wrap: false, header: Some(c.repeat(1 << 20)) }))));
                 chunk(Got::Page(View { title: String::new(), blocks, focus: None, busy: false, ask: None, status: String::new(), state: vec![] }))
+            }
+            // Page n: tabs (id 1000 + 200n) of a hundred SVG pictures (ids 1001 + 200n on).
+            ("svg-many", Want::Page(n)) => {
+                let mut v = ViewBuilder::new("page");
+                let base = 1000 + 200 * n as u32;
+                let root = v.block(base, 0, tabs());
+                for i in 1..=100 {
+                    let range = Range { start: "SAMPLE1 svg-many\n".len() as u64, end: u64::MAX };
+                    v.child(root, "svg", base + i, 0, Block::Picture(PictureBlock { width: 8, height: 8, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: String::new(), regions: vec![] }));
+                }
+                chunk(Got::Page(v.finish()))
             }
             ("pager", Want::Lines(_)) => chunk(Got::Lines(vec![plain("a line of a page")])),
             ("big-tiles", Want::Tile(_)) => {
