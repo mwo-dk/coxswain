@@ -210,6 +210,7 @@ It shows the manifest and asks `Install this plugin? [y/N]`. `coxswain --plugin 
 | `split`, `tabs` | Containers for the blocks added with `child` |
 | `span`, `link`, `plain`, `row_of`, `chunk` | Spans and lines in roles, a table row of exactly one cell a column, a fetch's answer |
 | The contract's types | `View`, `Placed`, `Event_Press`, `Want_Rows`, `Got_Rows`, `Count_AtLeast` … as componentize-py generates them from `preview.wit` |
+| `Parallel`, `export_parallel(P)` | Find and Ask's text of a large file on several threads: class method `split` cuts file 0 into chunks, `work` gives a chunk's text ([Text on several threads](contract.md#text-on-several-threads)) |
 | `limits` | Every limit, the same numbers Coxswain's host checks (a test holds them to it) |
 | `clip(s, max)` | A string cut to `max` bytes of UTF-8 at a character's edge |
 
@@ -218,6 +219,17 @@ The repository's `plugins/samples/python/` is the plugin above for CSV and TSV, 
 editor or tests.
 
 ## Questions
+
+#### Can Find and Ask read my large file on several threads?
+
+Yes: subclass `Parallel` with a class method `split(kind, parts)` (the chunks, `(offset, length)`
+byte ranges of `File.input()`, in order and not overlapping) and `work(kind, offset, length,
+cursor)` (one chunk's text read with `File.input().read_at`, and the next cursor, `None` at the
+chunk's end), and call `export_parallel(Lines)` at the end of `app.py`, beside `export`. Each
+chunk may run in another instance, so `work` cannot see what `split` or `open` kept. Build
+against the world that has both: put `preview.wit`, `parallel.wit` and the SDK's
+`wit/world.wit` in one folder and pass `-d` that folder and `-w previewer-threads`.
+Coxswain joins the chunks' texts in order. `plugins/samples/python/` cuts a file after line ends.
 
 #### Why is the component 18 MB?
 

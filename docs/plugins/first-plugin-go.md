@@ -56,7 +56,7 @@ go mod tidy
 ```
 
 Copy `build.sh`, `plugin.toml` and `wit/world.wit` from `plugins/samples/tinygo/` into the
-folder. In `build.sh`, change the line that copies `preview.wit` to the path in your clone, and
+folder. In `build.sh`, change the line that copies `preview.wit` and `parallel.wit` to the path in your clone, and
 every `tinygo-sample` to `csv-reader` (`sed -i 's/tinygo-sample/csv-reader/g' build.sh` does
 all of them); `world.wit` stays as it is. `build.sh` copies the
 contract and TinyGo's own WASI into `wit/deps/`, makes the Go bindings for the WASI your code may
@@ -211,6 +211,8 @@ It shows the manifest and asks `Install this plugin? [y/N]`. `coxswain --plugin 
 The bindings in the SDK's `gen/` are made from `preview.wit` by `go generate` and checked in, so
 `go get` needs no tools; CI regenerates them and fails on a difference.
 
+| `Parallel`, `Part`, `ExportParallel` | Find and Ask's text of a large file on several threads: `Split` cuts file 0 into chunks, `Work` gives a chunk's text ([Text on several threads](contract.md#text-on-several-threads)) |
+
 ## Questions
 
 #### Why TinyGo and not the standard Go compiler?
@@ -225,6 +227,17 @@ may not build.
 TinyGo's `--wit-package` reads the world from a folder with every package it uses beside it:
 Coxswain's contract and the WASI 0.2.0 that its runtime is built against. They are copies, made
 fresh each build, and ignored by git.
+
+#### Can Find and Ask read my large file on several threads?
+
+Yes: implement `coxswain.Parallel` (`Split` returns the chunks, byte ranges of `coxswain.Input()`
+in order and not overlapping; `Work` gives one chunk's text, read with `ReadAt`) and call
+`coxswain.ExportParallel(yours)` in `init`, beside `coxswain.Export`. Each chunk may run in another
+instance, so `Work` cannot see what `Split` or the opener kept in a variable. Coxswain joins the
+chunks' texts in order. The world must include `coxswain:preview/threads@0.2.0` and `build.sh`
+must copy `parallel.wit` beside `preview.wit`: copy both from `plugins/samples/tinygo/`, which
+cuts a TSV file after line ends. A plugin that does not call `ExportParallel` answers `Split` with
+no chunks, and its text comes from `Text`.
 
 #### Can my plugin print, or read the clock?
 
