@@ -31,7 +31,8 @@ a node for its attributes and weights in Netron's side panel; the wheel scrolls,
 the wheel zooms. While the model is read, the pane says *Reading the model…*; a model Netron
 cannot draw shows *Netron cannot draw it:* and Netron's reason, with the facts still above.
 Under the graph, *Drawn by Netron, offline, in a frame of its own.* After a click in the graph,
-or **Shift+F3**, Netron has the keys; **Esc** or **Shift+F3** gives them back to the panels, and
+or **Shift+F3**, Netron has the keys; **Esc** or **Shift+F3** gives them back to the panels (an
+**Esc** that closes Netron's find bar or side panel only closes it, the next gives the keys back), and
 the function keys stay the app's (the line under the graph says so).
 
 **Terminal app.** A terminal has character cells, not pictures, so it shows the facts and the

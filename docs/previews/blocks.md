@@ -167,8 +167,11 @@ In the desktop app the preview stays in the preview pane:
   The function keys work as everywhere.
 - A web page in the preview (a plugin's own page, Netron, draw.io, a rendered document) takes
   every key once it has them. The line under it says so: *Shift+F3: the keys to this page and
-  back · Esc: back to the panels*. **Esc** always gives them back: on FreeBSD, the other BSDs and
-  Linux the app takes it before a plugin's page sees it, so no page can keep it. A plugin's page
+  back · Esc: back to the panels*. **Esc** gives them back. In Netron, draw.io and a document it
+  first goes to the page: when it closes something there (Netron's find bar, a draw.io dialog),
+  the keys stay, and the next **Esc** gives them back. In a plugin's page **Esc** always gives
+  them back: on FreeBSD, the other BSDs and Linux the app takes it before the page sees it, so
+  no page can keep it. A plugin's page
   takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
   that, and after **Esc** it waits for the next one, so its own script cannot take the keys back. In a plugin's
   page only **Esc** and **Shift+F3** are the app's, and the other function keys, the menu key and
@@ -211,7 +214,8 @@ marked (its frame in the accent colour, or the item under its cursor). The arrow
 
 Press **Shift+F3** (*Keys to the preview*), or click in the page: from then on it has every key.
 **Esc** gives them back to the panels, and so does **Shift+F3** again; the line under the page
-says both. Rebind it as `focus_preview` in `[keys]`; inside a page it gives the keys back only
+says both. In Netron, draw.io and a document, an **Esc** that closes something in the page (a
+find bar, a dialog) only closes it; press **Esc** again to give the keys back. Rebind it as `focus_preview` in `[keys]`; inside a page it gives the keys back only
 when it is a function key (with any modifier), as **Shift+F3** is, and **Esc** always does. The terminal app has no preview pane: its
 previews take the keys when they open.
 

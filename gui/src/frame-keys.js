@@ -56,3 +56,8 @@ export function reclaim(frame, box, outside, trusted, doc) {
   if (outside?.isConnected && outside !== box && !box?.contains(outside)) outside.focus();
   if (doc.activeElement === frame) leaveFrame(frame, box, trusted);
 }
+
+/** Whether an Esc pressed in a frame leaves the keys there: only a built-in viewer's page that
+ *  used it (keys.js `handled`: it closed its find bar or a dialog). A plugin's Esc always gives
+ *  them back, whatever its page says. */
+export const escKept = (init, handled, trusted) => init?.key === "Escape" && handled === true && trusted === true;

@@ -3,23 +3,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, frameLeft, frameGuard, leaveFrame, frameStole, reclaim } from "./frame-keys.js";
+import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, frameStole, reclaim } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
   const sent = [];
   let listener = null;
-  const win = { parent: { postMessage: (m, to) => sent.push([m, to]) }, addEventListener: (type, f, capture) => type === "keydown" && capture === true && (listener = f) };
+  // The page's own listeners run between the keydown and the timer: `page` stands for them.
+  const page = { changed: false, prevent: false };
+  let event = null;
+  class MutationObserver {
+    observe() {}
+    disconnect() {}
+    takeRecords = () => (page.changed ? [{}] : []);
+  }
+  const setTimeout = (f) => {
+    if (page.prevent) event.defaultPrevented = true;
+    f();
+  };
+  const win = { parent: { postMessage: (m, to) => sent.push([m, to]) }, addEventListener: (type, f, capture) => type === "keydown" && capture === true && (listener = (e) => f((event = e))), document: {}, MutationObserver, setTimeout };
   vm.runInNewContext(readFileSync(new URL("../sealed/keys.js", import.meta.url), "utf8"), win);
-  return { sent, listener };
+  return { sent, listener, page };
 }
-const { sent, listener } = frame();
+const { sent, listener, page } = frame();
 /** What keys.js posts for `e`, and whether it kept the key from the page. */
 function appKey(e) {
   sent.length = 0;
   let stopped = false;
-  listener({ ...e, preventDefault() {}, stopImmediatePropagation: () => (stopped = true) });
-  assert.equal(stopped, sent.length === 1, "a key sent is kept from the page");
+  listener({ defaultPrevented: false, ...e, preventDefault() {}, stopImmediatePropagation: () => (stopped = true) });
+  // Esc goes to the page first; the others are kept from it.
+  assert.equal(stopped, sent.length === 1 && e.key !== "Escape", "a key sent is kept from the page");
   // As a message carries it: a copy, in this realm.
   return sent.length ? (assert.equal(sent[0][1], "*"), JSON.parse(JSON.stringify(sent[0][0])).sealedKey) : null;
 }
@@ -143,4 +156,31 @@ test("the focus a plugin's page took goes back where it was, else to the panels"
     reclaim(frame, box, null, trusted, doc);
     assert.equal(doc.activeElement, frame);
   }
+});
+
+/** What keys.js says about an Esc after the page has had it. */
+function esc(changed, prevent) {
+  Object.assign(page, { changed, prevent });
+  appKey(press("Escape"));
+  Object.assign(page, { changed: false, prevent: false });
+  return sent[0][0].handled;
+}
+
+test("Esc goes to the page first; one it used is said so, and a second in a row is not", () => {
+  appKey(press("a"));
+  assert.equal(esc(false, false), false, "nothing happened in the page");
+  assert.equal(esc(true, false), true, "the page closed its find bar");
+  assert.equal(esc(true, false), false, "a second Esc in a row gives the keys back");
+  assert.equal(esc(false, true), true, "after one given back, the page may use the next");
+  appKey(press("x"));
+  assert.equal(esc(false, true), true, "after another key, the page may use the next");
+});
+
+test("only a built-in viewer keeps the keys for an Esc its page used", () => {
+  const e = { key: "Escape" };
+  assert.equal(escKept(e, true, true), true);
+  assert.equal(escKept(e, false, true), false);
+  assert.equal(escKept(e, true, false), false, "a plugin's Esc always gives the keys back");
+  assert.equal(escKept(e, "yes", true), false);
+  assert.equal(escKept({ key: "F3" }, true, true), false);
 });

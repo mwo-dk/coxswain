@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, frameLeft, frameGuard, leaveFrame, reclaim } from "./frame-keys.js";
+  import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, reclaim } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -62,8 +62,10 @@
    *  preview the keys (`focus_preview`) give them back; a built-in viewer's others are pressed
    *  here, where the frame sits, so the preview and the app have them as from any other part.
    *  A plugin's page could send any key it likes by message, so it gets none of those. */
-  function pressed(init) {
+  function pressed(init, handled) {
     if (!init) return;
+    // A built-in viewer's page used this Esc (closed its find bar or a dialog): the keys stay.
+    if (escKept(init, handled, trusted)) return;
     if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") leave();
     else if (trusted) box?.dispatchEvent(new KeyboardEvent("keydown", init));
   }
@@ -72,7 +74,7 @@
     if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
     // Only while the frame has the keys: a page that only shows could take the focus from a
     // field, or (a built-in viewer's flaw) press the app's keys unasked.
-    if (e.data.sealedKey) return void (document.activeElement === frame && pressed(fromFrame(e.data.sealedKey)));
+    if (e.data.sealedKey) return void (document.activeElement === frame && pressed(fromFrame(e.data.sealedKey), e.data.handled));
     onmessage?.(e.data, reply);
   }
 

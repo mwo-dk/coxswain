@@ -206,7 +206,8 @@ both apps: [Documents search reads](../search/documents.md).
 
 The click gave the document the keys, so the arrows, **PgUp**, **PgDn** and **Space** scroll it,
 and **Tab** goes from link to link. **Esc** gives the keys back to the panels and leaves the
-pane open, also from a field of the page's own, such as a search box in a saved web page. The
+pane open, also from a field of the page's own, such as a search box in a saved web page; when
+the page uses that **Esc** itself (it closes something of its own), the next one gives them back. The
 function keys **F1** to **F12**, with or without **Shift**, **Ctrl** or **Alt**, the **Menu** key
 and **Ctrl+Tab** stay the app's all the time: **F3** hides the pane, **F5** copies, **F6** moves
 and **F8** deletes the file under the cursor in the list, asking first as always, and **F9**
