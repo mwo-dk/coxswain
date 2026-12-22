@@ -372,6 +372,26 @@ impl Process {
         self.limits.deadline = d;
     }
 
+    /// One call's time and what the session's store holds now, in nanoseconds: the units in
+    /// which host work it asked for (drawing its SVG) is paid, as a sealed plugin pays in fuel.
+    pub(super) fn fuel(&self) -> (u64, u64) {
+        let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
+        (ns(self.limits.deadline), ns(self.tank))
+    }
+
+    /// `fuel`'s nanoseconds taken from the store; false, and nothing taken, when it holds less.
+    pub(super) fn spend(&mut self, ns: u64) -> bool {
+        let Some(left) = self.tank.checked_sub(Duration::from_nanos(ns)) else { return false };
+        self.tank = left;
+        true
+    }
+
+    /// The session stops, as at a cap: the program is stopped and takes no more calls.
+    pub(super) fn stop(&mut self) {
+        self.dead = true;
+        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+    }
+
     /// One call: `input` when it is made for the user (it fills the store again). The answer,
     /// or the program's own refusal; a broken wire, an end or a cap leaves the process dead.
     pub(super) fn call<T: DeserializeOwned>(&mut self, input: bool, call: &Call<'_>) -> Result<Result<T, String>, Error> {

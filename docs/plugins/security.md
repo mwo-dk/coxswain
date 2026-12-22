@@ -18,6 +18,7 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [What a plugin cannot do](#what-a-plugin-cannot-do)
 - [Limits on every call and session](#limits-on-every-call-and-session)
 - [What comes back is checked](#what-comes-back-is-checked)
+- [An SVG is drawn in a process of its own](#an-svg-is-drawn-in-a-process-of-its-own)
 - [What a web view can reach](#what-a-web-view-can-reach)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
 - [Compiled once, and kept](#compiled-once-and-kept)
@@ -155,9 +156,52 @@ in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 and direction marks kept, a tab kept in lines), a link's
   address in printable ASCII with the rest percent-encoded; never shown as markup. Pictures and media are decoded by
   Coxswain itself, from the types it allows: JPEG, PNG, WebP, GIF and AVIF for pictures; sound,
-  video, PDF and fonts for media. An SVG from a plugin is refused: no SVG a plugin wrote is parsed
-  or drawn until it can be in a process of its own with limits on memory and time
-  ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
+  video, PDF and fonts for media. A plugin's SVG is never parsed in Coxswain's own process: it
+  is drawn in a process of its own ([below](#an-svg-is-drawn-in-a-process-of-its-own)).
+
+## An SVG is drawn in a process of its own
+
+An SVG can make its renderer do almost any amount of work: `<use>` chains that multiply, a
+marker on each of 100,000 vertices, nested patterns, filters (also from a style sheet), masks
+and clip paths that each take a layer the size of the picture. So a plugin's SVG picture is
+never drawn in the app: the app starts itself again (`--plugin-svg`, refused when its input is a
+terminal), hands it the SVG and the size, and takes back a PNG, which both apps then show as
+they show a plugin's own PNG tile.
+
+| Limit | Value | When it is passed |
+|---|---|---|
+| The SVG | 8 MiB | *an SVG of more than 8 MiB* |
+| The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
+| Time | 2 seconds, as for any call; that process is stopped by its own PID, and the preview stops as at any cap: *This preview stopped:* with **Open again** | *drawing the SVG took longer than 2 s* |
+| Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all (the draw that passes the 6 seconds still finishes, up to its 2 seconds); past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call), so the store's 100 calls pay for at most about 200 seconds more before pictures are refused until your next key or click. A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
+| Memory | 1 GiB | That process ends, and the preview stops as at any cap |
+
+How the memory cap is held, by system:
+
+| System | How |
+|---|---|
+| FreeBSD, illumos, Linux | The process's address space (`RLIMIT_AS`) |
+| OpenBSD, NetBSD | No plugins yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)) |
+| macOS | The address space is not enforced there: Coxswain watches the process's footprint every 10 ms and stops it past 1 GiB, so it can pass the cap for that long |
+| Windows | A job object of its own |
+
+The 1 GiB counts the program as well as the drawing. The terminal app is small, so nearly all of
+it is left for drawing; the desktop app's program, with its web engine's libraries, already
+takes about a third, which leaves it about 690 MiB. A layered SVG that the terminal app draws
+can therefore fail in the desktop app where the cap is the address space.
+
+A process that cannot set its limit draws nothing and says so; on macOS, which may refuse the
+address space it does not enforce, the watch on the footprint is the limit instead, and a
+footprint that cannot be read stops the process as one past the cap. It also gets 10 seconds of
+processor time at most (user time on Windows), should Coxswain end while it draws, and on Unix
+no core file. The PNG it hands back is checked like a plugin's own tile, and must be the size
+asked for.
+
+The drawing is resvg's, built without fonts, raster pictures or gzip: **text in a plugin's SVG
+is not drawn** (draw it as paths, or send a PNG), a picture inside the SVG (`<image>`,
+`feImage`) is not drawn, and nothing the SVG names is read: no file by path or `file:`, no web
+address, no other SVG through `<use>`, no style sheet through `@import`. Drawn once a revision,
+however often the apps redraw it.
 
 ## What a web view can reach
 
@@ -361,6 +405,23 @@ them its plugins would not load.
 Its fuel runs out, or its time passes, and its preview stops with *This preview stopped:*
 and why, and **Open again**. Coxswain goes on. A plugin that keeps itself busy on ticks empties
 its session's fuel store the same way.
+
+#### Why is the text in my plugin's SVG not drawn?
+
+Coxswain draws a plugin's SVG without fonts, so no font on your system is looked up or read for
+it. Turn the text into paths when you make the SVG, or draw the picture as a PNG tile yourself
+([An SVG is drawn in a process of its own](#an-svg-is-drawn-in-a-process-of-its-own)).
+
+#### Can an SVG from a plugin hang Coxswain?
+
+No. It is drawn in a process of its own, which is stopped by its own PID after 2 seconds and held
+to 1 GiB of memory. The preview then stops, as at any cap: it says *This preview stopped:* and
+why, with **Open again**, so one such picture costs one wait of 2 seconds. Each revision of a
+picture is drawn once. The pictures of a view get 6 seconds of drawing (and the one draw that
+passes them) before each draw costs the plugin fuel; the session's store then pays for about 200
+seconds more at most, as it does for the plugin's own calls, and after that no picture is drawn
+until your next key or click. The terminal app draws them while it waits, so it can pause for
+that long ([#1634](https://github.com/mwo-dk/coxswain/issues/1634)).
 
 #### Can a plugin change my file?
 

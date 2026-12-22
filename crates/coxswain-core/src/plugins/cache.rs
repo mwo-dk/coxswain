@@ -594,10 +594,21 @@ pub fn start() {
 }
 
 /// The child's own limits, set before it reads a byte: an address space of `CHILD_MEMORY`
-/// (enforced on Linux, the BSDs and illumos; macOS does not enforce it, and relies on
-/// `wasm::screen`), no core file, and on Windows a job holding it to the same memory. Its
-/// compiling threads are at most `CHILD_THREADS`.
+/// (`limit_process`), no core file. Its compiling threads are at most `CHILD_THREADS`.
 fn limit_child() {
+    limit_process(CHILD_MEMORY, None);
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.min(CHILD_THREADS))
+        .build_global();
+}
+
+/// This process's memory held to `bytes`, and no core file: its address space on Unix (enforced
+/// on Linux, the BSDs and illumos; macOS does not enforce it, so a parent watches the child's
+/// footprint with `resident`), a job of its own on Windows. With `cpu`, its processor time too
+/// (user time on Windows), against a child its parent can no longer stop. False when a limit
+/// could not be set.
+pub(super) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
     #[cfg(unix)]
     {
         let set = |what, n: u64| {
@@ -606,41 +617,46 @@ fn limit_child() {
                 rlim_max: n as libc::rlim_t,
             };
             // SAFETY: setrlimit reads the struct it is given.
-            unsafe { libc::setrlimit(what, &r) };
+            unsafe { libc::setrlimit(what, &r) == 0 }
         };
         set(libc::RLIMIT_CORE, 0);
-        set(libc::RLIMIT_AS, CHILD_MEMORY);
+        // macOS may refuse an address space it would not enforce anyway: there the parent's
+        // watch on the footprint is the cap.
+        let space = set(libc::RLIMIT_AS, bytes) || cfg!(target_os = "macos");
+        space && cpu.is_none_or(|t| set(libc::RLIMIT_CPU, t.as_secs().max(1)))
     }
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
+            JOB_OBJECT_LIMIT_PROCESS_TIME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
         };
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         // SAFETY: a job of our own, its limit struct zeroed then filled, for this process; the
         // job's handle stays open for the life of the process, as the limit must.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if !job.is_null() {
-                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-                info.ProcessMemoryLimit = CHILD_MEMORY as usize;
-                SetInformationJobObject(
-                    job,
-                    JobObjectExtendedLimitInformation,
-                    (&raw const info).cast(),
-                    std::mem::size_of_val(&info) as u32,
-                );
-                AssignProcessToJobObject(job, GetCurrentProcess());
+            if job.is_null() {
+                return false;
             }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            info.ProcessMemoryLimit = bytes as usize;
+            if let Some(t) = cpu {
+                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME;
+                // In 100-nanosecond units.
+                info.BasicLimitInformation.PerProcessUserTimeLimit = (t.as_nanos() / 100) as i64;
+            }
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                std::mem::size_of_val(&info) as u32,
+            ) != 0
+                && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
         }
     }
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let _ = rayon::ThreadPoolBuilder::new()
-        .num_threads(cores.min(CHILD_THREADS))
-        .build_global();
 }
 
 /// The child: reads the `.wasm` from stdin, compiles it under the child's caps and writes its
@@ -749,7 +765,7 @@ pub(super) fn run_child(
     // macOS does not enforce the child's address space: its footprint is watched here.
     let over = |_pid: u32| {
         #[cfg(target_os = "macos")]
-        return resident(_pid).is_some_and(|r| r > CHILD_MEMORY);
+        return past(resident(_pid), CHILD_MEMORY);
         #[cfg(not(target_os = "macos"))]
         false
     };
@@ -810,6 +826,14 @@ pub(super) fn run_child(
             Err(if killed || mute || s.code() == Some(AGAIN) { Error::Again(said) } else { Error::Load(said) })
         }
     }
+}
+
+/// Whether a child whose footprint is `footprint` is past `cap`, where watching it is the cap
+/// (macOS): a footprint that cannot be read counts as past, so the watch never fails open. Read
+/// before the child's exit is looked at, so one that has just ended keeps its own status.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn past(footprint: Option<u64>, cap: u64) -> bool {
+    footprint.is_none_or(|r| r > cap)
 }
 
 /// A process's physical footprint in bytes, compressed memory included (macOS).

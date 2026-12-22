@@ -161,6 +161,114 @@ fn every_block_comes_through_drawn_by_the_app() {
     assert!(!a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
 }
 
+/// #1289: a plugin's SVG picture reaches the apps as one PNG tile the host drew in a child
+/// process, at the block's size; the plugin is not asked for it, and it is drawn once a revision.
+#[test]
+fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#;
+    let f = file("svg", &format!("SAMPLE1 svg\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, crate::preview::Block::Picture { source: crate::preview::PictureSource::Tiles(None), .. }), "an app is never handed the SVG");
+    drop(a);
+    assert!(l.fetch(1, 0, Want::Tile(1, 0, 0)).is_err(), "one tile only");
+    for _ in 0..2 {
+        l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+        let mut a = Arena::default();
+        l.chunk(&mut a);
+        let crate::preview::Got::Tile(png) = a.got else { panic!("a tile") };
+        let img = image::load_from_memory(png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (40, 20));
+        assert_eq!(img.get_pixel(20, 10).0, [255, 0, 0, 255]);
+    }
+    assert_eq!(l.drawn.len(), 1, "drawn once");
+}
+
+/// #1289: a plugin that makes twenty new SVG revisions on every tick cannot keep the host
+/// drawing: each draw takes a call's fuel from the session's store, which ticks never fill, so
+/// the draws stop within one store; the user's next key fills it again.
+#[test]
+fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let (mut draws, mut refused) = (0, None);
+    'ticks: for rev in 1..=super::wasm::TANK_CALLS as u32 {
+        l.event(Event::Tick).unwrap();
+        for id in 2..22 {
+            match l.fetch(id, rev, Want::Tile(0, 0, 0)) {
+                Ok(()) => draws += 1,
+                Err(e) => {
+                    refused = Some((rev, e));
+                    break 'ticks;
+                }
+            }
+        }
+    }
+    let (rev, e) = refused.expect("the draws stopped");
+    assert!(matches!(&e, PE::Failed(m) if m.contains("fuel")), "{e:?}");
+    assert!(draws < super::wasm::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::wasm::TANK_CALLS);
+    // A key fills the store: the picture refused is drawn now.
+    l.event(Event::Press("count", None)).unwrap();
+    let id = 2 + (draws % 20) as u32;
+    l.fetch(id, rev, Want::Tile(0, 0, 0)).unwrap();
+}
+
+/// #1289: a view the user's act made (here the open) is drawn as the user scrolls and pages
+/// through it, however many SVG pictures it holds: three hundred on three pages, more than one
+/// fuel store would pay for.
+#[test]
+fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-many", &format!("SAMPLE1 svg-many\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut drawn = 0;
+    for page in 0..3u32 {
+        l.fetch(1, 0, Want::Page(u64::from(page))).unwrap();
+        let base = 1000 + 200 * page;
+        drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+    }
+    assert_eq!(drawn, 300);
+    assert!(300 > super::wasm::TANK_CALLS as usize);
+}
+
+/// #1289: an SVG whose draw is stopped at its deadline or memory cap (a `<use>` bomb) stops the
+/// session as a capped call does, after that one stall: nothing else of it is drawn or called.
+#[test]
+fn an_svg_stopped_at_a_cap_stops_the_session() {
+    let mut defs = String::from(r#"<rect id="u0" width="1" height="1"/>"#);
+    for i in 1..10 {
+        defs += &format!(r#"<g id="u{i}">{}</g>"#, format!(r##"<use href="#u{}"/>"##, i - 1).repeat(10));
+    }
+    let bomb = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
+    let f = file("svg", &format!("SAMPLE1 svg\n{bomb}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    assert!(matches!(l.fetch(1, 0, Want::Tile(0, 0, 0)), Err(PE::Capped(_))));
+    assert!(matches!(l.event(Event::Press("count", None)), Err(PE::Capped(_))), "the session takes no more calls");
+}
+
+/// #1289: the pictures of a view the user made are drawn without fuel only within `FREE_DRAWS`
+/// of wall time; past it, each draw pays fuel for its time, so slow pictures empty the store
+/// as slow calls do. Twenty pictures that each take `SLOW` before they draw: at most
+/// `FREE_DRAWS / SLOW` (and the one that crosses it) are free, and every one after pays at least
+/// `SLOW`'s share of a call.
+#[test]
+fn slow_svg_pictures_pay_fuel_past_the_free_time() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let (call, before) = l.fuel();
+    super::svg::tests::CHILD.with(|c| c.set("slow"));
+    let drawn = (2..22).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+    super::svg::tests::CHILD.with(|c| c.set("draw"));
+    assert_eq!(drawn, 20);
+    let free = (session::FREE_DRAWS.as_millis() / super::svg::tests::SLOW.as_millis()) as u64 + 1;
+    let share = call * super::svg::tests::SLOW.as_millis() as u64 / session::CALL_TIME.as_millis() as u64;
+    let paid = before - l.fuel().1;
+    assert!(paid >= (20 - free) * share, "{paid} fuel paid for {} draws past the free time, at least {share} each", 20 - free);
+}
+
 #[test]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");
