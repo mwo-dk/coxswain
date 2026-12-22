@@ -1181,10 +1181,11 @@ fn a_stop_stops_every_part() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let stop = Arc::new(AtomicBool::new(false));
     let f = file("parts-loop", "SAMPLE1 parts-loop\na\nb\nc\nd\ne\n");
-    // Fuel and time enough for ever: only the Stop ends the parts.
-    let limits = Limits { fuel: u64::MAX / 1024, deadline: std::time::Duration::from_secs(3600), ..run::helper_limits() };
-    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
+    // Fuel without end and a deadline past the test's limit: only the Stop ends the parts in time
+    // (and a broken Stop fails the test rather than hold it for ever).
     let limit = crate::test_limit(std::time::Duration::from_secs(10));
+    let limits = Limits { fuel: u64::MAX / 1024, deadline: limit * 3, ..run::helper_limits() };
+    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
     std::thread::scope(|s| {
         let run = s.spawn(|| parallel::text(&p, "sample", &Files::path(&f.0), &limits, parallel::THREADS, Some(&stop)));
         let began = std::time::Instant::now();

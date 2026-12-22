@@ -128,7 +128,7 @@ pub(super) struct State {
     /// Ticks left of this call's deadline, counted down on each tick.
     ticks_left: u64,
     /// Set from outside (a Stop, another part that failed): the call ends at its next tick.
-    stop: Option<Arc<AtomicBool>>,
+    stops: Vec<Arc<AtomicBool>>,
 }
 
 impl State {
@@ -142,12 +142,16 @@ impl State {
             table_elements: 0,
             wasi: Wasi::new(fuel),
             ticks_left: 0,
-            stop: None,
+            stops: Vec::new(),
         }
     }
 }
 
 impl State {
+    fn stopped(&self) -> bool {
+        self.stops.iter().any(|f| f.load(Ordering::Relaxed))
+    }
+
     /// File `n`, opened at its first use as the apps open it (`Files::open`: file 0 as shown,
     /// the others without following a link), a plain file only. None when there is no such file
     /// or it cannot be read.
@@ -744,7 +748,7 @@ impl Plugin {
         store.epoch_deadline_callback(|mut s| {
             let s = s.data_mut();
             s.ticks_left = s.ticks_left.saturating_sub(1);
-            let stopped = s.stop.as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
+            let stopped = s.stopped();
             Ok(if s.ticks_left == 0 || stopped { UpdateDeadline::Interrupt } else { UpdateDeadline::Continue(1) })
         });
         let mut i = Instance {
@@ -780,11 +784,6 @@ impl Instance {
         self.floor = self.limits.fuel / 20;
     }
 
-    /// Whether the plugin exports `parallel` (`wit/parallel.wit`).
-    pub(super) fn parallel(&self) -> bool {
-        self.parallel.is_some()
-    }
-
     /// `parallel::split`: none when the plugin does not export it.
     pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Result<Result<Vec<(u64, u64)>, String>, Error>> {
         let (f, _) = self.parallel?;
@@ -799,9 +798,10 @@ impl Instance {
         Some(self.run(false, false, move |store, _| f.call(store, (kind, offset, length, cursor)).map(|(r,)| r)))
     }
 
-    /// From now on a call ends at its next tick once `stop` is set, and none starts.
+    /// From now on a call ends at its next tick once `stop` is set, and none starts (beside any
+    /// other stop it has).
     pub(super) fn stop_on(&mut self, stop: Arc<AtomicBool>) {
-        self.store.data_mut().stop = Some(stop);
+        self.store.data_mut().stops.push(stop);
     }
 
     /// The fuel left in the store, to share one store among several instances.
@@ -846,7 +846,7 @@ impl Instance {
             return Err(Error::Trap("the plugin is not running".into()));
         }
         // Stopped: no call starts, said as a deadline passed (the caller knows its Stop).
-        if self.store.data().stop.as_ref().is_some_and(|f| f.load(Ordering::Relaxed)) {
+        if self.store.data().stopped() {
             self.dead = true;
             return Err(Error::TimedOut);
         }
