@@ -15,7 +15,7 @@ import { quickSearch } from "./formula-search.js";
 import "./marked-quick.js";
 
 /** The texts the renderers say, in the user's language: set by the page (`setTexts`). */
-let texts = { not_built: "This module is not in this build.", too_large: "Too large to preview" };
+let texts = { not_built: "This module is not in this build.", too_large: "Too large to preview", too_long: "Took too long" };
 /** Kept as given, so a getter in it follows the language. */
 export const setTexts = (t) => (texts = t);
 
@@ -156,7 +156,7 @@ async function mermaid() {
 export async function renderMermaid(src) {
   try {
     const m = await mermaid();
-    const { svg } = await measured(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large);
+    const { svg } = await measured(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large, texts.too_long);
     return `<div class="diagram">${clean(svg, { styles: true })}</div>`;
   } catch (e) {
     return `<pre class="diagram-error">${escape(String(e?.message ?? e))}</pre>`;

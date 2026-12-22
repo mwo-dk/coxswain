@@ -34,14 +34,21 @@ export const PAGE_SPLIT = 4_000_000;
 export const DIAGRAM_COPIES = 4_000_000;
 export const PAGE_COPIES = 16_000_000;
 
-/** The diagram being drawn: what it has used so far, and whether it went past a bound. */
+/** How long one drawing may take before the next is let through: a guard against one that never
+ *  ends (a wait that never comes back), far beyond what any diagram takes. */
+export const HANG_MS = 120_000;
+
+const counts = () => ({ measures: 0, letters: 0, split: 0, copies: 0 });
+/** The diagram being drawn: what it has used so far, its page's counts, and whether it went past
+ *  a bound. */
 let now = null;
-let page = { measures: 0, letters: 0, split: 0, copies: 0 };
-/** The drawing before the next, done or failed. */
+/** The counts of the page asked for last; each diagram keeps those of the page that asked for it. */
+let page = counts();
+/** The drawing before the next, done, failed or given up on. */
 let queue = Promise.resolve();
 
-/** The page's diagrams counted from here on. */
-export const newDiagrams = () => void (page = { measures: 0, letters: 0, split: 0, copies: 0 });
+/** The page's diagrams counted from here on; those already asked for count with the page before. */
+export const newDiagrams = () => void (page = counts());
 
 const MOST = { measures: [DIAGRAM_MEASURES, PAGE_MEASURES], letters: [DIAGRAM_LETTER_MEASURES, PAGE_LETTER_MEASURES], split: [DIAGRAM_SPLIT, PAGE_SPLIT], copies: [DIAGRAM_COPIES, PAGE_COPIES] };
 
@@ -50,8 +57,8 @@ function count(what, n) {
   const [most, pageMost] = MOST[what];
   if (!now) return;
   now[what] += n;
-  page[what] += n;
-  if (now[what] > most || page[what] > pageMost) {
+  now.page[what] += n;
+  if (now[what] > most || now.page[what] > pageMost) {
     now.over = true;
     throw new RangeError("This diagram takes too much to draw");
   }
@@ -77,6 +84,8 @@ export function limitMeasures(text, shape, segmenter) {
   }
   // Without a segmenter Mermaid splits a word with `[...word]`, uncounted: the measures still are.
   if (!segmenter) return;
+  // Only counted, never changed, and only while a diagram is drawn: the documents' frame and the
+  // manual's page run nothing else that splits text while Mermaid draws.
   const { segment } = segmenter;
   segmenter.segment = function (input) {
     const n = String(input).length;
@@ -88,19 +97,25 @@ export function limitMeasures(text, shape, segmenter) {
 
 /** What `draw()` gives, Mermaid drawing the diagram `src`, after the diagrams asked for before it.
  *  Throws `tooLarge` for a diagram too long, before drawing, and for one that took too much, even
- *  should Mermaid have caught the bound and drawn on. */
-export function measured(src, draw, tooLarge) {
+ *  should Mermaid have caught the bound and drawn on; `tooLong` for one not done after `hang` ms,
+ *  and lets the next one through. */
+export function measured(src, draw, tooLarge, tooLong = tooLarge, hang = HANG_MS) {
   if (src.length > SOURCE_LETTERS) return Promise.reject(new Error(tooLarge));
+  const of = page;
   const mine = queue.then(async () => {
-    const own = (now = { measures: 0, letters: 0, split: 0, copies: 0, left: 0, over: false });
+    const own = (now = { ...counts(), page: of, left: 0, over: false });
+    let timer;
+    const hung = new Promise((_, failed) => (timer = setTimeout(() => failed(new Error(tooLong)), hang)));
     try {
-      const drawn = await draw();
+      const drawn = await Promise.race([draw(), hung]);
       if (own.over) throw new Error(tooLarge);
       return drawn;
     } catch (e) {
       throw own.over ? new Error(tooLarge) : e;
     } finally {
-      now = null;
+      clearTimeout(timer);
+      // A drawing given up on leaves the count of the one after it alone when it ends.
+      if (now === own) now = null;
     }
   });
   queue = mine.catch(() => {});

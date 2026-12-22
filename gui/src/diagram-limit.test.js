@@ -121,6 +121,25 @@ test("diagrams drawn at once are counted each on its own", async () => {
   assert.deepEqual([c.status, d.value], ["rejected", "svg"]);
 });
 
+test("a drawing that never ends is given up on, and the next one draws", async () => {
+  newDiagrams();
+  const never = measured("x", () => new Promise(() => {}), "Too large", "Too long", 20);
+  const next = measured("y", () => measure(1), "Too large", "Too long", 20);
+  await assert.rejects(never, /^Error: Too long$/);
+  assert.equal(await next, "svg");
+});
+
+test("diagrams asked for by one page count with it, not with the next", async () => {
+  newDiagrams();
+  const each = DIAGRAM_MEASURES - 1;
+  const fit = Math.floor(PAGE_MEASURES / each);
+  // All asked for at once, then the next page: its diagram waits for them but counts alone.
+  const before = Array.from({ length: fit }, () => measured("x", () => measure(each), "Too large"));
+  newDiagrams();
+  const after = measured("y", () => measure(each), "Too large");
+  assert.deepEqual(await Promise.all([...before, after]), Array(fit + 1).fill("svg"));
+});
+
 test("the diagrams of one page share a bound", async () => {
   newDiagrams();
   const each = DIAGRAM_MEASURES - 1;

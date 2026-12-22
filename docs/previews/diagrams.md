@@ -174,7 +174,8 @@ diagram (and for all the diagrams of one document): 30,000 measures of a text or
 (120,000), 15,000 of them letter by letter (60,000), 1 million letters of words split to fit their
 line (4 million), and 4 million letters copied while it measures (16 million). A diagram over
 50,000 characters is not drawn either, as Mermaid's own limit. The diagram's place says *Too
-large to preview*; **Source** still shows its text. The largest diagrams Mermaid draws stay far
+large to preview*; **Source** still shows its text. A diagram still not drawn after two minutes
+says *Took too long*, and the document's other diagrams are drawn. The largest diagrams Mermaid draws stay far
 below: a class diagram of 470 classes takes about 14,600 measures, a flowchart of 499 boxes 6,600,
 and a word of 2,500 letters 2,900 measures and 3.9 million letters copied
 ([Limits](safety.md#limits)).
