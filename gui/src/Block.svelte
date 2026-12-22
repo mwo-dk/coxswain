@@ -6,7 +6,7 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString, invoke, convertFileSrc } from "./lib.js";
+  import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
   import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
@@ -834,7 +834,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${keyShown(x.key)})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
