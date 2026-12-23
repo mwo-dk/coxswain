@@ -253,9 +253,12 @@ Some GPUs have (next to) no memory of their own and borrow the processor's: the 
 Ryzen (a 780M, an 890M, a Steam Deck, a Ryzen AI Max), NVIDIA's Jetson and GB10, Apple silicon.
 For them the memory counted is what they may borrow, not the small part the firmware sets
 aside: the kernel's GTT size for a Ryzen on Linux (on any kernel; a card is told by files amdgpu
-makes only for cards, or by more than 8 GB of memory of its own, unless its PCI device id is that
-of a Ryzen's Radeon that may carve out more: a Ryzen AI Max, Strix Point, Krackan Point, Phoenix,
-Hawk Point or Rembrandt, which counts its carve-out or its GTT size, whichever is larger),
+makes only for cards, or by more than 8 GB of memory of its own, unless the kernel names its PCI
+device: then the device id tells. The id of a Ryzen's Radeon (a Ryzen AI Max, Strix Point,
+Krackan Point, Phoenix, Hawk Point, Rembrandt, Van Gogh, Mendocino, Raphael, Granite Ridge,
+Cezanne, Barcelo, Lucienne, Renoir, Picasso or Raven Ridge) counts its carve-out or its GTT size,
+whichever is larger, with any carve-out and on any kernel; any other named device is a card and
+counts its own memory, so a card of 8 GB or less before Linux 6.7 is not taken for a Ryzen's),
 Lemonade's figure for its integrated GPU wherever Lemonade runs, on Windows without Lemonade
 what DXGI says the GPU may share (`SharedSystemMemory`, about half the memory) or its carve-out,
 whichever is larger, and two thirds of the machine's memory for NVIDIA's (whose `nvidia-smi`
@@ -263,7 +266,7 @@ reports no memory of its own), for a Mac and for the graphics in an Intel proces
 GPU that Direct3D 12 calls a unified-memory adapter (asked only of an AMD or Intel one with 2 GB of its own
 or less), or a Radeon whose device id is one of the
 Ryzens above, counts as one that shares the memory (an adapter Direct3D 12 does not run on counts
-as one when it has 2 GB of its own or less). On FreeBSD a Ryzen's Radeon (the same device ids)
+as one when it has 2 GB of its own or less). On FreeBSD a Ryzen's Radeon (the same device ids, so Renoir, Cezanne and the rest too)
 counts two thirds of the memory. A graphics card of its own counts only its own memory, and a card
 beside a Ryzen's Radeon (or an Intel processor's graphics) is the one counted. On FreeBSD an AMD
 card's memory is not read. With several NVIDIA cards their memory is added up, since Ollama

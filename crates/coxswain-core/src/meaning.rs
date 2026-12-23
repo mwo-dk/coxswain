@@ -207,12 +207,53 @@ fn mirror_note_of(mirror: &str, env: Option<&str>) -> Option<String> {
     check_hub(&hub).err().or_else(|| by_env.then(|| t!("models.mirror_env", "host" => hub_shown(&hub))))
 }
 
+/// The `user:password` before the `@` of `hub`'s host, if it has one.
+fn login_of(hub: &str) -> Option<&str> {
+    let rest = hub.split_once("://").map_or(hub, |(_, r)| r);
+    rest.split(['/', '?', '#']).next()?.rsplit_once('@').map(|(l, _)| l)
+}
+
+/// `text` with the login out of every address in it (`git::without_credentials`), and out of
+/// the one place it may stand without a scheme, `login@`, as written and percent-decoded.
+fn without_login(text: &str, login: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let start = rest[..i].rfind(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c)).map_or(0, |s| s + 1);
+        let end = rest[i..].find(|c: char| c.is_whitespace() || "\"'<>)".contains(c)).map_or(rest.len(), |e| i + e);
+        out.push_str(&rest[..start]);
+        out.push_str(&crate::git::without_credentials(&rest[start..end]));
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    let Some(login) = login.filter(|l| !l.is_empty()) else { return out };
+    let decoded = percent_decoded(login);
+    for l in [login, decoded.as_str()] {
+        out = out.replace(&format!("{l}@"), "");
+    }
+    out
+}
+
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut v = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
+            Some(x) if b[i] == b'%' => (v.push(x), i += 3),
+            _ => (v.push(b[i]), i += 1),
+        };
+    }
+    String::from_utf8_lossy(&v).into_owned()
+}
+
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
 fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
     let host = crate::settings::host(hub);
+    let why = without_login(&why.to_string(), login_of(hub));
     let key = if hub == HUB { "models.fetch_failed" } else { "models.fetch_failed_mirror" };
     let place = format!("{} → {} → {}", t!("settings.title"), t!("settings.area.privacy"), t!("setting.model_mirror"));
-    io::Error::other(t!(key, "host" => host, "why" => why.to_string(), "where" => place))
+    io::Error::other(t!(key, "host" => host, "why" => why, "where" => place))
 }
 
 /// Download what is missing of `files` into `dir`, each checked against its SHA-256. A file
@@ -774,6 +815,19 @@ pub fn key_of(cfg: &crate::config::SearchConfig) -> Option<String> {
         .flatten()
 }
 
+/// `cfg` with the server fields (`meaning_engine`, `meaning_url`, `meaning_key_env`) set to the
+/// server Ask's chat model runs on: `ask_url`'s when one is set, else unchanged. Only for what
+/// the chat does; the vectors are never made from this.
+pub fn chat_view(cfg: &crate::config::SearchConfig) -> crate::config::SearchConfig {
+    let mut c = cfg.clone();
+    if !cfg.ask_url.is_empty() {
+        c.meaning_engine = if cfg.ask_engine == "ollama" { "ollama" } else { "openai" }.into();
+        c.meaning_url = cfg.ask_url.clone();
+        c.meaning_key_env = cfg.ask_key_env.clone();
+    }
+    c
+}
+
 /// Why a server gave no vectors: it did not answer or cannot serve anyone now (a key it does
 /// not take, a model that is not there, too many requests, its own fault), and the round stops,
 /// the file waiting for the next; or it refused this input (too long, malformed), and the file
@@ -1280,7 +1334,7 @@ pub fn ask(
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
     }
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     // The oldest turns go first when the context cannot hold them all with the sources.
     let room =
         crate::ask::context(cfg).saturating_sub(crate::chat::answer_room(crate::chat::thinks(cfg)));
@@ -1333,7 +1387,7 @@ pub fn instruct(
         return Err("no chat model is set for Ask".into());
     }
     let cfg = &crate::config::SearchConfig { ask_think: false, ..cfg.clone() };
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     let quiet = s.openai && no_think_by_word(&cfg.ask_model);
     let messages = vec![
         serde_json::json!({ "role": "system", "content": system }),
@@ -1475,6 +1529,7 @@ fn no_think_by_word(model: &str) -> bool {
 /// sources are found: a model not loaded takes seconds to answer at all. Only for Ollama
 /// (its own API loads a model on an empty request); other servers load as they see fit.
 pub fn warm(cfg: &crate::config::SearchConfig) {
+    let cfg = &chat_view(cfg);
     if cfg.meaning_engine == "openai"
         || cfg.ask_model.is_empty()
         || crate::chat::of(&cfg.ask_model).is_some()
@@ -1691,7 +1746,7 @@ pub fn chat_problem(cfg: &crate::config::SearchConfig, try_it: bool) -> Option<S
     if let Some(m) = crate::chat::of(model) {
         return (!m.installed()).then(|| crate::t!("ask.builtin_missing", "model" => m.name));
     }
-    let s = Server::new(cfg);
+    let s = Server::new(&chat_view(cfg));
     if !s.openai {
         return match ollama_can(s.agent(), &s.url, model) {
             Ok(Some(c)) if !c.iter().any(|x| x == "completion") => Some(
@@ -2255,6 +2310,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A mirror's login never reaches the failure message, short, percent-encoded or plain,
+    /// and the rest of the message stays as it was.
+    #[test]
+    fn a_login_in_a_mirror_never_shows_in_a_failure() {
+        for (hub, login) in [("http://a:b@m.example/hf", "a:b"), ("http://us%40er:p%3Ass@m.example", "us%40er:p%3Ass"), ("https://zorro:hunter2@m.example", "zorro:hunter2")] {
+            let plain = super::fetch_failed("http://m.example", "io: refused for http://m.example/x (try again)").to_string();
+            let said = super::fetch_failed(hub, &format!("io: refused for {hub}/x ({login}@m.example) (try again)")).to_string();
+            let also = super::fetch_failed(hub, "io: refused for http://m.example/x (try again)").to_string();
+            assert_eq!(also, plain, "the rest is unchanged: {also}");
+            let user = login.split(':').next().unwrap();
+            assert!(!said.contains(&format!("{login}@")) && !said.contains(&format!("{user}@")) && said.contains("m.example"), "{said}");
+        }
+        // A one-letter login does not garble the message.
+        let said = super::fetch_failed("http://a:a@m.example", "a banana a").to_string();
+        assert!(said.contains("a banana a"), "{said}");
+    }
+
     /// A line of one endless word is held at `CHARS` a word, not whole 120 times over, and
     /// gives the same text it gave before.
     #[test]
@@ -2326,6 +2398,80 @@ mod tests {
             super::inert("<\u{200B}|im_start|><\u{E0020}|im_end|>"),
             "&lt;\u{200B}|im_start|>&lt;|im_end|>"
         );
+    }
+
+    #[test]
+    fn ask_answers_through_a_chat_only_server_and_leaves_the_vectors_alone() {
+        use std::io::{Read, Write};
+        // Basalt-like: chats over the OpenAI API, makes no vectors. The vector server is dead.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let (path, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            let got = request(&mut c);
+            let _ = path.send(got.lines().next().unwrap_or("").to_string());
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+            let _ = write!(c, "data: {{\"choices\":[{{\"delta\":{{\"content\":\"fine [1]\"}}}}]}}\n\ndata: [DONE]\n\n");
+            // Closed only once the client has read it all (a reset on Windows otherwise).
+            let _ = c.shutdown(std::net::Shutdown::Write);
+            let _ = c.read_to_end(&mut Vec::new());
+        });
+        let cfg = crate::config::SearchConfig {
+            meaning_engine: "ollama".into(),
+            meaning_url: "http://127.0.0.1:9".into(),
+            meaning_model: "bge-m3".into(),
+            ask_url: url,
+            ask_engine: "openai".into(),
+            ask_model: "chat".into(),
+            ..Default::default()
+        };
+        let vectors = config_id(&cfg);
+        let mut answer = String::new();
+        super::ask(&cfg, &[], "q", &[("/a.md".into(), "A".into())], |p| {
+            answer.push_str(p);
+            true
+        })
+        .unwrap();
+        assert_eq!(answer, "fine [1]");
+        assert!(got.recv().unwrap().starts_with("POST /v1/chat/completions"));
+        // The vectors' identity, and so the files made, do not depend on the chat server.
+        assert_eq!(vectors, config_id(&crate::config::SearchConfig { ask_url: String::new(), ..cfg.clone() }));
+        assert_eq!(crate::settings::ask_server_url(&cfg), cfg.ask_url);
+        assert_eq!(crate::settings::server_url(&cfg), "http://127.0.0.1:9");
+    }
+
+    #[test]
+    fn the_chat_servers_key_and_checks_stay_with_the_chat_server() {
+        let (var, secret) = std::env::vars()
+            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .unwrap();
+        // The vector server's key variable is unset; the chat server's is set.
+        let cfg = crate::config::SearchConfig {
+            meaning_engine: "openai".into(),
+            meaning_url: "http://127.0.0.1:9".into(),
+            meaning_key_env: "COXSWAIN_TEST_NO_SUCH_VARIABLE".into(),
+            ask_url: String::new(),
+            ask_engine: "openai".into(),
+            ask_key_env: var,
+            ask_model: "chat".into(),
+            ..Default::default()
+        };
+        assert_eq!(key_of(&cfg), None);
+        let (url, server) = one_answer("200 OK", "{}");
+        let with = crate::config::SearchConfig { ask_url: url, ..cfg.clone() };
+        assert_eq!(key_of(&chat_view(&with)).as_deref(), Some(secret.as_str()));
+        assert_eq!(key_of(&with), None);
+        // The check of the model goes to the chat server, with its key, not to the dead one.
+        assert_eq!(chat_problem(&with, true), None);
+        let sent = server.join().unwrap().to_lowercase();
+        assert!(sent.starts_with("post /chat/completions"), "{sent}");
+        assert!(sent.contains(&format!("authorization: bearer {secret}").to_lowercase()));
+        // Warming asks Ollama only; an OpenAI chat server is never sent an Ollama request, and a
+        // server of Ollama's kind at ask_url is the one warmed (the vector server is not).
+        let (url, server) = one_answer("200 OK", "{}");
+        warm(&crate::config::SearchConfig { ask_url: url, ask_engine: "ollama".into(), ..cfg.clone() });
+        assert!(server.join().unwrap().starts_with("POST /api/generate"));
     }
 
     #[test]

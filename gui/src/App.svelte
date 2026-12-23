@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, binAct, openManual } from "./app.svelte.js";
+  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { invoke, textWindowIn, watchList, keyString, basename, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
@@ -161,6 +161,8 @@
   $effect(() => {
     if (ready) for (const t of visibleTabs()) if (t.unread) readWhenShown(t);
   });
+  // A page's scripts run only while the cursor is on it (#1565).
+  $effect(() => pageScriptsFollow(item(tab())?.path));
   // A copy, move, delete or undo has ended: the folders it changed things in are measured again.
   listen("sizes-changed", (ev) => {
     for (const t of allTabs()) {
@@ -447,7 +449,7 @@
     if (key) ui.status = t(key);
     return !!key;
   };
-  const readOnlyKey = (tb) => (tb.bin ? "bin.read_only" : tb.history ? "history.read_only" : tb.snapshot ? "zfs.read_only" : tb.package ? "pkg.read_only" : tb.diskImage ? "disk_image.read_only" : tb.nested ? "archive.nested_read_only" : null);
+  const readOnlyKey = (tb) => (tb.bin ? "bin.read_only" : tb.storage ? "storage.read_only" : tb.history ? "history.read_only" : tb.snapshot ? "zfs.read_only" : tb.package ? "pkg.read_only" : tb.diskImage ? "disk_image.read_only" : tb.nested ? "archive.nested_read_only" : null);
 
   const actions = {
     quit: () => getCurrentWindow().close(),
@@ -465,6 +467,7 @@
     snapshots: () => openSnapshots(),
     package: () => openPackage(),
     bin: () => openBin(),
+    cloud_storage: () => openStorage(),
     bin_restore: () => binAct("restore"),
     bin_delete: () => binAct("delete"),
     bin_empty: () => binAct("empty"),
@@ -499,6 +502,7 @@
     split_file: () => splitFile(),
     join_parts: () => joinParts(),
     adoc_pdf: () => makeExport(true),
+    page_scripts: () => pageScripts(),
     drawio_export: () => makeExport(false),
     scan_viruses: () => scanViruses(),
     preview_with: () => previewWith(),
@@ -762,7 +766,8 @@
     folder_sizes: async () => {
       const tb = tab();
       const dirs = tb.marks.count ? await targets(tb) : (await pick(tb, "dirs")).map((e) => e.path);
-      // Inside an archive the sizes come with the listing.
+      // Inside an archive the sizes come with the listing; in cloud storage nothing is measured.
+      if (tb.storage) return void (ui.status = t("storage.no_summary"));
       if (!dirs.length || tb.archive) return;
       ui.status = tn("app.measuring", dirs.length);
       await measureFolders(tb, dirs);
@@ -967,6 +972,8 @@
     }
     if (act) {
       e.preventDefault();
+      // A held key starts a page's scripts once, not on and off at the key's repeat rate.
+      if (act === "page_scripts" && e.repeat) return;
       if (act === "action_menu") menuKeyAt = Date.now();
       invoke("action_ran", { action: act, viaMenu: false, canShow: false }).catch(() => {});
       actions[act]?.();

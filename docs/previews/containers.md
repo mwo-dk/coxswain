@@ -249,7 +249,7 @@ default), **Check weekly, then ask me** (`ask`), **Check monthly, then ask me** 
 **Weekly** or **Monthly**. The first-run guide offers the same ([it asks when podman or docker is
 found](../panels/first-run.md#the-steps)): *Off*, *Check weekly, then ask me*, *Weekly*, *Monthly*.
 
-![The desktop app's Settings at Previews, Cyber, scrolled to Container images: Container runtime podman, else docker, the LaTeX image, then Keep images up to date set to Check weekly, then ask me, with its explanation under it, and Remove images not used for 90 days](../screenshots/gui-settings-image-updates.png)
+![The desktop app's Settings at Previews, in Nord, scrolled to Container images: Container runtime podman, else docker, the LaTeX image, then Keep images up to date set to Check weekly, then ask me, with its explanation under it, and Remove images not used for 90 days](../screenshots/gui-settings-image-updates.png)
 
 ![The terminal app's Settings at Previews, Classic blue: the cursor on Keep images up to date with Check weekly, then ask me, and at the bottom its explanation, which names Update in the desktop app and P on the image's row in Preview tools in the terminal app](../screenshots/tui-settings-image-updates.png)
 

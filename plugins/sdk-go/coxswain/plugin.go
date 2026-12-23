@@ -42,6 +42,24 @@ type Kinder interface {
 	Kind(Offer) Kind
 }
 
+// Parallel is what a plugin also implements to have Find and Ask read a large file on several
+// threads: Coxswain calls Split once, then Work on each chunk, a few at a time, each in a sealed
+// instance of its own (its own memory: nothing kept in a package variable is seen by the others),
+// and joins the chunks' texts in their order. Give it to [ExportParallel]. Without it, or when
+// Split gives fewer than two chunks, the text comes from [Plugin.Text].
+type Parallel interface {
+	// Split is file 0 ([Input]) cut into at most parts chunks: at least a byte each, in order,
+	// not overlapping, within the file.
+	Split(kind string, parts uint32) ([]Part, error)
+
+	// Work is the text of the chunk at offset, length bytes long, from cursor (0 at the chunk's
+	// start), at most 1 MiB a call: the text and the next cursor, nil at the chunk's end.
+	Work(kind string, offset, length, cursor uint64) (string, *uint64, error)
+}
+
+// Part is a chunk of file 0: where it starts and how long it is, in bytes.
+type Part struct{ Offset, Length uint64 }
+
 // Base gives a [Plugin] its default methods: embed it, and write View and what else is needed.
 type Base struct{}
 

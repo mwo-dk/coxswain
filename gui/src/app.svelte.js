@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed } from "./lib.js";
+import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -23,6 +23,8 @@ export const ui = $state({
   preview: null,
   /** A log to follow once the preview pane shows it (the action Follow log). */
   followLog: "",
+  /** The page whose own scripts run in their sealed window (`pageScripts`): leaving it stops them. */
+  pageScripts: "",
   sidebarW: 230,
   previewW: 400,
   split: 50,
@@ -178,7 +180,7 @@ export function keysOf(name) {
     .filter(([, a]) => a === name)
     .map(([k]) => k)
     .sort((a, b) => (b === first) - (a === first))
-    .map((k) => k.replace(/\+([a-z])$/, (_, c) => "+" + c.toUpperCase()));
+    .map(keyShown);
 }
 
 let nextId = 1;
@@ -344,6 +346,8 @@ export async function load(t, dir = t.dir, focus) {
     t.snapshot = r.snapshot;
     t.package = r.package;
     t.bin = r.bin;
+    t.storage = r.storage;
+    if (r.storage_cut) ui.status = r.storage_cut;
     t.packages = r.packages;
     // In a model store's folder: the model each entry is, shown beside its name.
     t.models = r.models ?? null;
@@ -965,6 +969,29 @@ export function stopWork() {
   invoke("work_stop");
 }
 
+/** *Run this page's scripts* (#1565, gui/src-tauri/src/page_scripts.rs) on `path`, else the file
+ *  under the cursor: in a sealed window of their own with no network; again on that page stops
+ *  them. The status line says which. */
+export async function pageScripts(path = null) {
+  const e = path ? null : item(tab());
+  path ??= e && !e.is_dir ? e.path : null;
+  if (!path) return void (ui.status = t("page_scripts.not_page"));
+  try {
+    const on = await invoke("page_scripts", { path });
+    ui.pageScripts = on ? path : "";
+    ui.status = t(on ? "page_scripts.running" : "page_scripts.stopped", { name: basename(path), key: keyOf("page_scripts") });
+  } catch (err) {
+    ui.status = String(err?.message ?? err);
+  }
+}
+
+/** The page's scripts stop once the cursor leaves its file (`pageScripts`). */
+export function pageScriptsFollow(here) {
+  if (!ui.pageScripts || here === ui.pageScripts) return;
+  ui.pageScripts = "";
+  invoke("page_scripts_stop").catch(() => {});
+}
+
 /** *Build PDF of AsciiDoc* (`op` "adoc_pdf") or *Export draw.io diagram* ("drawio_png",
  *  "drawio_svg", "drawio_pdf"; none: picked from a menu) on the files among `paths` it takes
  *  (`coxswain_core::export`): the question (what it writes, which program runs, the first pull
@@ -1063,12 +1090,12 @@ async function runViruses(paths) {
       return;
     }
     // Marked in the panes: each file found there, and each folder with one in it.
-    const holds = (e) => e.name !== ".." && report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
+    const holds = (e) => report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
     for (const v of visibleTabs()) {
-      const hit = v.items.filter(holds);
+      const hit = (await pick(v, "all")).filter(holds);
       if (!hit.length) continue;
-      v.marked.clear();
-      for (const e of hit) v.marked.add(e.path);
+      await mark(v, "none");
+      await mark(v, { paths: hit.map((e) => e.path) });
     }
     ui.modal = { kind: "viruses", feature: "virus_scan", report, notes, quarantine, choices: report.found.map(() => "nothing"), cursor: 0 };
   } catch (err) {
@@ -1129,7 +1156,7 @@ export async function openAttrs() {
 /** Space on `dir` (default: the folder under the cursor, else the tab's): where the space goes,
  *  full window. Only folders on a disk. */
 export function openSpace(tb = tab(), dir) {
-  if (tb.archive || tb.history || tb.snapshot || tb.package) return void (ui.status = t("space.not_here"));
+  if (tb.archive || tb.history || tb.snapshot || tb.package || tb.storage) return void (ui.status = t("space.not_here"));
   const e = item(tb);
   const folder = dir ?? (e?.is_dir && e.name !== ".." && !tb.marks.count ? e.path : tb.dir);
   ui.modal = { kind: "space", feature: "space", root: folder };
@@ -1206,8 +1233,9 @@ const tabId = (t) => tabIds.get(t) ?? (tabIds.set(t, String(++tabCount)), tabIds
 export async function measureFolders(t, paths) {
   const dir = t.dir;
   // In an archive the listing has the sizes; in a history there are none to measure. A list of
-  // snapshots has theirs, and a package's files are files.
-  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package) return;
+  // snapshots has theirs, and a package's files are files. In cloud storage each folder would
+  // be requests to the store, and the folder above it (home) is not shown there.
+  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package || t.storage) return;
   // A reload while the automatic run is going (the watcher does that) must not start a second one.
   if (!paths && measuring.get(t) === dir) return;
   if (!paths) measuring.set(t, dir);
@@ -1250,6 +1278,14 @@ export function resortSoon(t) {
     if (t.sort !== "size" || t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package || !Object.keys(t.sizes).length) return;
     sortTab(t);
   }, 250);
+}
+
+/** Whether `dir` is in cloud storage (`<home>/@storage`, `storage::path`). */
+function inStorage(dir) {
+  for (let d = dir; d; d = parent(d)) {
+    if (basename(d) === "@storage" && parent(d) === ui.cfg.home) return true;
+  }
+  return false;
 }
 
 /** A tab not read yet (restored with the session, or changed while in the background) is read
@@ -1332,7 +1368,8 @@ export async function init() {
   if (ui.cfg.pick) ui.pickName = ui.cfg.pick.save ?? "";
   ui.panes = (keep ? s.panes : [{ tabs: [{ dir: fromArgs[0] }] }, { tabs: [{ dir: fromArgs[1] }] }]).map((p, i) => ({
     active: Math.min(p.active ?? 0, p.tabs.length - 1),
-    tabs: p.tabs.map((x) => Object.assign(newTab(x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
+    // A tab left in cloud storage starts at home: no store is asked before the user opens it.
+    tabs: p.tabs.map((x) => Object.assign(newTab(inStorage(x.dir) ? ui.cfg.home : x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
   }));
   ui.activePane = s.activePane ?? 0;
   const t0 = tab(0);
@@ -1384,6 +1421,14 @@ export async function refreshBin() {
   if (changed) for (const v of visibleTabs()) if (v.bin) load(v);
 }
 
+/** Cloud storage (the stores named in config.toml) in the active tab; with none named, the
+ *  status bar says how to name one. */
+export async function openStorage(tb = tab()) {
+  const place = await invoke("storage_place").catch(() => null);
+  if (!place) return void (ui.status = t("storage.none"));
+  return cd(tb, place[0]);
+}
+
 /** The bin in the active tab; on a Mac without Full Disk Access, in Finder. */
 export function openBin(tb = tab()) {
   if (ui.bin && !ui.bin.open) return invoke("bin_finder").then(() => (ui.status = t("bin.in_finder")), (err) => (ui.status = String(err)));
@@ -1433,6 +1478,8 @@ export async function openItem(tb, i = tb.cursor, really = false) {
   const e = tb.items.at(i);
   if (!e) return;
   if (e.is_dir) return cd(tb, e.path);
+  // An object in cloud storage: the preview shows it; to open it, copy it out.
+  if (tb.storage) return void (ui.status = t("storage.open_hint"));
   const inside = !!tb.archive;
   let on;
   try {
@@ -1600,7 +1647,7 @@ export function subject(tb = tab()) {
   // Marked: what they are, as the backend counted them (`Subject::of`).
   const list = tb.marks.count ? [] : cur ? [cur] : [];
   const h = tb.history;
-  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : "disk";
+  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : tb.storage ? "storage" : "disk";
   const files = list.filter((x) => !x.is_dir);
   return {
     files: files.length,

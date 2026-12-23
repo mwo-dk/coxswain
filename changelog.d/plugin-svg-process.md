@@ -1,0 +1,1 @@
+| **Plugins can show SVG pictures.** A plugin's SVG is drawn in a process of its own, held to 1 GiB of memory and 2 seconds, without fonts and without reading anything the SVG names, then shown in both apps like its PNG pictures (behind the plugins feature). | [Plugin security](plugins/security.md#an-svg-is-drawn-in-a-process-of-its-own) | <!-- feature -->

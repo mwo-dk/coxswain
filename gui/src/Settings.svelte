@@ -1080,6 +1080,11 @@
               {#if chat?.code_why}<p class="hint">{chat.code_why}</p>{/if}
             {/snippet}
             {@render field("ask_model", askModel)}
+            {@render text("ask_url", "http://localhost:8080/v1")}
+            {#if s.ask_url}
+              {@render choice("ask_engine", [["openai", t("settings.meaning_openai")], ["ollama", "Ollama"]])}
+              {#if s.ask_engine === "openai"}{@render text("ask_key_env", "OPENAI_API_KEY")}{/if}
+            {/if}
             {@render field("ask_code_model", codeModel)}
             {@render check("ask_think")}
             {@render num("ask_context", 2048, 131072)}
@@ -1552,6 +1557,8 @@
             {/each}
           </div>
         </div>
+        <!-- Cloud storage has no fields here: its stores are named in config.toml. -->
+        <p class="hint">{t("settings.storage_hint")} <button onclick={openConfig}>{t("settings.open_config")}</button></p>
         <div class="opt" id="opt-history_servers">
           <span class="lab">{t("settings.history_servers")}</span>
           <div class="keys">

@@ -81,7 +81,7 @@ the last eight you visited; an older one drops out when a ninth comes, unless it
   focus, takes it out at once, pinned or not. Nothing on disk is touched. Going into the
   repository again brings it back.
 
-![The desktop app with the menu of the repository rocket open over the panes: ROCKET, a filter field, then Open, Pin: keep in the list, and Remove from the list with the key Delete beside it](../screenshots/gui-sidebar-repos-menu.png)
+![The desktop app with the menu of the repository rocket open over the panes: rocket, a filter field, then Open, Pin: keep in the list, and Remove from the list with the key Delete beside it](../screenshots/gui-sidebar-repos-menu.png)
 *A right-click on* rocket *under Git repositories.*
 
 The first few times the list is there, the status line says *Right-click a git repository in

@@ -6,7 +6,7 @@ Every command of the panels has a name, an *action*, and the keys that run it. T
 table in `config.toml` gives an action other keys, more keys, or none. Both apps read the same
 table, so a key you change works the same in the terminal app and the desktop app.
 
-![The desktop app's Help (F1) after the [keys] example on this page: Find shows Ctrl+P and Folder sizes Ctrl+K, among the other actions with their keys; the F-key bar at the bottom](../screenshots/customise-keys.png)
+![The desktop app's Help (F1) after the [keys] example on this page: Folder sizes shows Ctrl+Alt+Z, among the other actions with their keys; the F-key bar at the bottom](../screenshots/customise-keys.png)
 
 ## Contents
 
@@ -28,10 +28,10 @@ table, so a key you change works the same in the terminal app and the desktop ap
 
    ```toml
    [keys]
-   quit = ["F10", "Ctrl+Q"]    # listing an action replaces its default keys
-   search = ["Ctrl+P"]         # Find on Ctrl+P only; Alt+F7 and Ctrl+F are free now
-   tag = []                    # [] unbinds it
-   folder_sizes = ["Ctrl+K"]   # an action without a default key gets one
+   quit = ["F10", "Ctrl+Q"]        # listing an action replaces its default keys
+   search = ["Ctrl+P"]             # Find on Ctrl+P only; Alt+F7 and Ctrl+F are free now
+   tag = []                        # [] unbinds it
+   folder_sizes = ["Ctrl+Alt+Z"]   # an action without a default key gets one
    ```
 
 3. Start the app again: the terminal app, and the desktop app, read `[keys]` when they start.
@@ -134,7 +134,7 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `make_checksums` | **Alt+H** | `verify_checksums` | none |
 | `history_upstream` | **Alt+Y** | `long_files` | none |
 | `split_file` | **Alt+X** | `join_parts` | none |
-| `attrs` | **Alt+M** | | |
+| `attrs` | **Alt+M** | `page_scripts` | **Alt+Q** ³ |
 | `chess` | **Alt+K** | `edit_here` | **Shift+F4** |
 | `convert_ebook` | none | `preview_with` | none |
 | `space_view` | **Alt+U** | `export_kicad` | none |
@@ -142,12 +142,16 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `adoc_pdf` | none | `drawio_export` | none |
 | `scan_viruses` | **Alt+I** | `compare_folders` | **Ctrl+F2** |
 | `replace` | **Alt+R** | `key_test` | none |
+| `cloud_storage` | **Shift+F9** | | |
 
 ¹ The desktop app only. In the terminal app the key still belongs to the action, and pressing it
 says *… is available in the desktop app (coxswain-gui)* on the command line.
 
 ² Both apps. Most terminals never pass **Ctrl+,** on, so **F12** is there too; the terminal
 app shows it as *12 Settings* at the right end of the F-key bar.
+
+³ *Run this page's scripts*: the desktop app on FreeBSD, the other BSDs and Linux; the terminal
+app says why it does not ([Run a page's own scripts](../previews/html-scripts.md)).
 
 ## Keys you cannot change
 
@@ -312,7 +316,7 @@ Ctrl.
 
 #### How do I give Folder sizes or the Columns menu a key?
 
-They have none by default (`folder_sizes`, `columns`): add one, `folder_sizes = ["Ctrl+K"]`. On a
+They have none by default (`folder_sizes`, `columns`): add one, `folder_sizes = ["Ctrl+Alt+Z"]`. On a
 Mac, Ctrl+Space belongs to the system, which is why `folder_sizes` has no default.
 
 #### Can I change the keys inside dialogs, such as Tab in Find?

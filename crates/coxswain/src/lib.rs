@@ -358,6 +358,8 @@ impl Panel {
             Place::Package
         } else if coxswain_core::bin::is_bin(&self.dir) {
             Place::Bin
+        } else if coxswain_core::storage::inside(&self.dir) {
+            Place::Storage
         } else {
             Place::Disk
         };
@@ -555,6 +557,9 @@ pub(crate) fn menu_visible(items: &[MenuItem], filter: &str) -> Vec<usize> {
     shown.into_iter().map(|(_, i)| i).collect()
 }
 
+/// How long a link's question waits before Enter opens it: the Enter that asked, held, repeats.
+pub(crate) const LINK_WAIT: Duration = Duration::from_millis(400);
+
 pub enum Dialog {
     /// Show keys as they arrive: a line per key event, newest last; `esc`: the last was Esc,
     /// so another closes it.
@@ -582,8 +587,8 @@ pub enum Dialog {
     /// first row in sight, and what shows. Ask's questions and answers are in `App::chat`.
     Search { query: String, chip: Kind, here: bool, found: Found, cursor: usize, offset: usize, show: Show },
     /// Open a link of an answer in the browser? Its host and whole address; `fits`: all of it has
-    /// been on screen. `back`: Find, where it stands.
-    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, back: Box<Dialog> },
+    /// been on screen; `at`: when it was asked (a held Enter must not open it, `LINK_WAIT`). `back`: Find, where it stands.
+    Link { link: coxswain_core::preview::weblink::WebLink, fits: bool, at: Instant, back: Box<Dialog> },
     /// `direct`: a typed key runs the item with that key (F2); otherwise it filters (F9).
     /// `feature`: what F1 in it shows (`coxswain_core::features`). `back`: the dialog it was
     /// opened from (the guide's viewer), shown again on Esc.
@@ -971,6 +976,8 @@ pub struct App {
     last_click: Option<(Instant, u16, u16)>,
     /// Properties being read on a thread.
     props_rx: Option<mpsc::Receiver<Result<bfs::Props, String>>>,
+    /// An object being fetched from a cloud store on a thread, to view (`storage_view`).
+    storage_rx: Option<mpsc::Receiver<std::io::Result<PathBuf>>>,
     /// The panels' folders and their repositories' `.git`, watched: what changes on disk is
     /// read again.
     watch: coxswain_core::fs::Watch,
@@ -1226,7 +1233,7 @@ fn common_dir(files: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn virtual_list(dir: &Path) -> bool {
-    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some()
+    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some() || coxswain_core::storage::inside(dir)
 }
 
 impl App {
@@ -1341,6 +1348,7 @@ impl App {
             list_hold: tests::LIST_HOLD.with_borrow(Clone::clone),
             last_click: None,
             props_rx: None,
+            storage_rx: None,
             watch: Default::default(),
             space_back: None,
             waiting: Vec::new(),
@@ -1584,6 +1592,10 @@ impl App {
                     (p.entries, p.link) = (v, None);
                     p.error = None;
                     p.fill(keep.clone());
+                    // A store's folder too large to list whole: the status line says where it stops.
+                    if let Some(cut) = coxswain_core::storage::cut(&dir) {
+                        self.status = Some(cut);
+                    }
                     // Listed after its key had gone on: its folders measured now.
                     if !virtual_list(&dir) && self.panels[side].sizes.is_empty() {
                         self.measure(side);
@@ -1927,6 +1939,7 @@ impl App {
             Action::HistoryUpstream => self.history(history::Scope::Upstream),
             Action::Snapshots => self.snapshots(),
             Action::Bin => self.open_bin(self.active),
+            Action::CloudStorage => self.open_storage(self.active),
             Action::BinRestore => self.ask_bin(coxswain_core::bin::Op::Restore),
             Action::BinDelete => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::BinEmpty => self.ask_bin(coxswain_core::bin::Op::Empty),
@@ -1973,6 +1986,8 @@ impl App {
             Action::Transcribe => self.transcribe(),
             Action::AdocPdf => self.export_menu(true),
             Action::DrawioExport => self.export_menu(false),
+            // A terminal has no web engine to run a page in: said plainly (#1565).
+            Action::PageScripts => self.status = Some(t!("page_scripts.terminal")),
             Action::ScanViruses => self.scan_viruses(),
             Action::PreviewWith => self.preview_with(),
             Action::FollowLog => {
@@ -2056,6 +2071,10 @@ impl App {
                 let bin = coxswain_core::bin::summary();
                 let what = if bin.open { coxswain_core::bin::summary_text(&bin) } else { t!("bin.finder_row") };
                 items.push(MenuItem { key: self.key_label(Action::Bin).to_string(), label: format!("{}: {what}", t!("sidebar.bin")), run: MenuRun::Bin(side), group: None });
+                // The cloud stores named in config.toml, each a folder of that place.
+                if let Some(p) = coxswain_core::storage::path().filter(|_| !self.cfg.storage.stores.is_empty()) {
+                    items.push(MenuItem { key: self.key_label(Action::CloudStorage).to_string(), label: t!("storage.goto_row", "n" => self.cfg.storage.stores.len()), run: MenuRun::Goto(side, Some(p)), group: None });
+                }
                 items.extend(places.into_iter().map(|p| {
                     let what = t!(if p.kind == "boot" { "bsd.boot_env" } else { "bsd.jail" });
                     let label = if p.note.is_empty() { format!("{what}: {}", p.name) } else { format!("{what}: {} ({})", p.name, p.note) };
@@ -2094,6 +2113,10 @@ impl App {
             }
             Action::View | Action::Edit | Action::EditHere => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_dir).map(|e| e.path.clone()) {
+                    // In cloud storage: F3 views a fetched copy; nothing is edited there.
+                    if coxswain_core::storage::inside(&e) {
+                        return if a == Action::View { self.storage_view(&e) } else { self.status = Some(t!("storage.read_only")) };
+                    }
                     // Inside an archive the file is not on disk: F3 views a copy of it, and
                     // editing waits until it is copied out.
                     if let Some((archive, _)) = coxswain_core::archive::split(&self.panel().dir) {
@@ -2157,6 +2180,10 @@ impl App {
             Action::Delete | Action::DeleteForever if coxswain_core::bin::is_bin(&self.panel().dir) => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::Move | Action::Rename | Action::NewFolder if coxswain_core::bin::is_bin(&self.panel().dir) => {
                 self.status = Some(t!("bin.read_only"));
+            }
+            // Cloud storage is read-only: nothing is changed there.
+            Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if coxswain_core::storage::inside(&self.panel().dir) => {
+                self.status = Some(t!("storage.read_only"));
             }
             // Nor in a git history: its commits and their files are as they were.
             Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if history::is_history(&self.panel().dir) => {
@@ -2543,6 +2570,11 @@ impl App {
             coxswain_core::preview::AppAction::Copy(line) => {
                 crate::guide::copy(&line);
                 self.status = Some(t!("guide.copied", "command" => line));
+                false
+            }
+            // The terminal app's page has no such button; said plainly all the same (#1565).
+            coxswain_core::preview::AppAction::PageScripts => {
+                self.status = Some(t!("page_scripts.terminal"));
                 false
             }
         }
@@ -2980,6 +3012,10 @@ impl App {
 
     fn open(&mut self) {
         let Some(e) = self.panel().current() else { return };
+        // In cloud storage: into a folder, else the object fetched and viewed.
+        if coxswain_core::storage::inside(&e.path) {
+            return if e.is_dir || e.is_parent() { self.cd(self.active, e.path) } else { self.storage_view(&e.path) };
+        }
         // Enter goes into anything that holds things, and opens games on their board (`enter`).
         use coxswain_core::enter::{self, Enter};
         let inside = coxswain_core::archive::split(&self.panel().dir);
@@ -4498,6 +4534,31 @@ impl App {
         self.run = Some(Run::Shell { line: Line::from(cmd), typed: true, dir: self.panel().dir.clone(), wait: false });
     }
 
+    /// The cloud stores in panel `side` (`storage`); with none named, the status line says how to
+    /// name one.
+    fn open_storage(&mut self, side: usize) {
+        match coxswain_core::storage::path() {
+            Some(p) if !self.cfg.storage.stores.is_empty() => self.cd(side, p),
+            Some(_) => self.status = Some(t!("storage.none")),
+            None => self.status = Some(t!("storage.no_home")),
+        }
+    }
+
+    /// An object in a cloud store, fetched on a thread (to `[storage] preview_mb`) and viewed as
+    /// F3 does once it is here; the keys go on meanwhile.
+    fn storage_view(&mut self, path: &Path) {
+        if self.storage_rx.is_some() {
+            return self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
+        }
+        let (tx, rx) = mpsc::channel();
+        let p = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(coxswain_core::storage::peek(&p));
+        });
+        self.storage_rx = Some(rx);
+        self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
+    }
+
     /// The bin in panel `side`; on a Mac without Full Disk Access, in Finder (the notice says
     /// why).
     fn open_bin(&mut self, side: usize) {
@@ -4591,6 +4652,10 @@ impl App {
         // would hide the bin. Said at once, before anything starts.
         if !matches!(op, Some(Transfer::Delete(_))) && coxswain_core::bin::inside(&dst) {
             return self.status = Some(t!("bin.read_only"));
+        }
+        // Nor into cloud storage, nor out of it but by a copy.
+        if coxswain_core::storage::inside(&dst) || !matches!(op, Some(Transfer::Copy) | None) && src.iter().any(|s| coxswain_core::storage::inside(s)) {
+            return self.status = Some(t!("storage.read_only"));
         }
         // Measured in `finish`: while it runs, a folder's size would be halfway.
         self.forget(&job_op(op).touches(&src, &dst));
@@ -5262,14 +5327,19 @@ impl App {
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Server { title, text, server, to, feature }),
             },
-            Dialog::Link { link, fits, back } => match (key.code, ch) {
-                // Only once the whole address has been on screen.
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => {
+            Dialog::Link { link, fits, at, back } => match (key.code, ch) {
+                // Only once the whole address has been on screen, and not by the Enter that asked
+                // (held, it repeats): a terminal tells no repeat from a press.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits && at.elapsed() >= LINK_WAIT => {
                     self.status = Some(Self::show_me(&link.href));
                     self.dialog = Some(*back);
                 }
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                    self.status = Some(t!(if fits { "preview.link_wait" } else { "preview.link_enlarge" }));
+                    self.dialog = Some(Dialog::Link { link, fits, at, back });
+                }
                 _ if esc || matches!(ch, Some('n' | 'N')) => self.dialog = Some(*back),
-                _ => self.dialog = Some(Dialog::Link { link, fits, back }),
+                _ => self.dialog = Some(Dialog::Link { link, fits, at, back }),
             },
             Dialog::Search { mut query, mut chip, mut here, found, mut cursor, mut offset, mut show } => {
                 let rows = self.find_rows(&query, chip, &found);
@@ -5344,7 +5414,7 @@ impl App {
                             return self.go_to_hit(&path);
                         } else if let Some(link) = self.chat.last().and_then(|t| t.link(cursor)).and_then(coxswain_core::preview::weblink::web_link) {
                             let back = Box::new(Dialog::Search { query, chip, here, found, cursor, offset, show });
-                            return self.dialog = Some(Dialog::Link { link, fits: false, back });
+                            return self.dialog = Some(Dialog::Link { link, fits: false, at: Instant::now(), back });
                         }
                     }
                     (KeyCode::Enter, _) => match rows.get(cursor) {
@@ -6151,6 +6221,22 @@ impl App {
         // The editor, and a preview whose change is being saved, are put aside while the jobs below
         // report: a box one opens waits for it.
         let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
+        // A fetch whose thread ended without a word (it panicked) frees F3 again.
+        let fetched = match self.storage_rx.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(r)) => Some(r),
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Some(Err(std::io::Error::other(t!("storage.bad_answer")))),
+            _ => None,
+        };
+        if let Some(r) = fetched {
+            self.storage_rx = None;
+            match r {
+                Ok(copy) => {
+                    self.status = None;
+                    self.view_or_edit(Action::View, &copy);
+                }
+                Err(e) => self.status = Some(e.to_string()),
+            }
+        }
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {
@@ -6443,8 +6529,9 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
                            when it has one (auto, the default)
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
-  --meaning ask MODEL|off  Ask in Find: the chat model on that server (Ollama here with the
-                           built-in model) that answers questions from your files, or one
+  --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
+                           of ask_url (Ollama here with the built-in
+                           model) that answers questions from your files, or one
                            built in: builtin:qwen3-1.7b, builtin:qwen3-4b or
                            builtin:qwen3-14b (downloaded once);
                            delete: the built-in ones deleted
@@ -6810,9 +6897,11 @@ fn meaning(what: Option<&str>, rest: &[String]) {
                 return save("ask_model", model);
             }
             let search = Config::load_search();
-            let openai = search.meaning_engine == "openai";
-            let url = if search.meaning_engine == "builtin" { "" } else { search.meaning_url.as_str() };
-            let have = meaning::server_models(openai, url, meaning::key_of(&search).as_deref()).unwrap_or_else(|e| fail(e));
+            // The chat server: `ask_url`'s when one is set, else the one that makes the vectors.
+            let view = meaning::chat_view(&search);
+            let openai = view.meaning_engine == "openai";
+            let url = if view.meaning_engine == "builtin" { "" } else { view.meaning_url.as_str() };
+            let have = meaning::server_models(openai, url, meaning::key_of(&view).as_deref()).unwrap_or_else(|e| fail(e));
             if !have.iter().any(|m| m == model || m.split(':').next() == Some(model)) {
                 if openai {
                     fail(t!("tui.ask_no_model", "model" => model));
@@ -7139,6 +7228,7 @@ pub fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);
@@ -7761,9 +7851,19 @@ mod tests {
         draw(&mut app, 6);
         app.dialog_key(k(KeyCode::Enter, false));
         assert!(matches!(&app.dialog, Some(Dialog::Link { fits: false, .. })), "asked, not opened");
+        assert_eq!(app.status.as_deref(), Some(&t!("preview.link_enlarge")[..]), "says why");
         let screen = draw(&mut app, 24);
         assert!(screen.contains("xn--bcher-kva.example ") && screen.contains("https://xn--bcher-kva.example/a"), "{screen}");
         assert!(matches!(&app.dialog, Some(Dialog::Link { fits: true, .. })));
+        // Whole on screen, but just asked (an hour from now, whatever the clock): a held Enter
+        // opens nothing, and says so.
+        if let Some(Dialog::Link { at, .. }) = &mut app.dialog {
+            *at = Instant::now() + Duration::from_secs(3600);
+        }
+        app.status = None;
+        app.dialog_key(k(KeyCode::Enter, false));
+        assert!(matches!(&app.dialog, Some(Dialog::Link { .. })), "too soon");
+        assert_eq!(app.status.as_deref(), Some(&t!("preview.link_wait")[..]));
         app.dialog_key(k(KeyCode::Esc, false));
         assert_eq!(at(&app), 2);
         assert!(draw(&mut app, 24).contains(&t!("find.keys_answer_links")[..6]));

@@ -113,7 +113,7 @@ not in the list (Markdown, plain text, HTML) is read as prose, as before.
 ## A model for code questions
 
 A question about code ([A question about code](#a-question-about-code)) can go to a chat model of
-its own, one made for code such as `qwen3-coder`, on the same server as Ask's. Every other
+its own, one made for code such as `qwen3-coder`, on the same server as Ask's (the *Chat server* when one is set). Every other
 question goes to Ask's model as before.
 
 **Where:** Settings (**Ctrl+,** in the desktop app, **F12** in the terminal app, *Settings* in **F9** in both, or `--settings=ask_code_model`) →

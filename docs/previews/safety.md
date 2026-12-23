@@ -38,7 +38,8 @@ open it outside the pane:
   notebooks, Word documents, slides, EPUB chapters, AsciiDoc, reStructuredText, Graphviz and
   HTML notebook outputs. Mermaid runs with `securityLevel: "strict"`; AsciiDoc in secure mode,
   without includes. HTML files are shown in a frame that allows no scripts at all ([HTML
-  pages](html.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
+  pages](html.md)). A page's own scripts run only when you press **Alt+Q** on it, in a sealed
+  window of their own with no network ([Run a page's own scripts](html-scripts.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
   its own), and what it draws stays inside the preview: nothing it places "fixed" can cover the
   window.
 - **Follow a link to a second file.** A file a preview reads besides the one shown (a file picked
@@ -163,7 +164,11 @@ frame inside it, a download, WebRTC, the app's own calls by every channel) to a 
 same machine and to the app; the check fails if either hears anything. On Windows the probe
 leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only. The listener
 hears connections, not name lookups: on Linux and the BSDs WebKitGTK's WebRTC and DNS
-prefetching are switched off by the app, so a page cannot make one.
+prefetching are switched off by the app, so a page cannot make one. On Linux the same check
+runs a page with its own scripts in their window ([Run a page's own scripts](html-scripts.md)):
+it tries the same ways out, reads of its own file, the files beside it, other views and the
+app's files, storage and cookies, and leaving its page, and then a page that loops for ever
+runs while the app must keep answering.
 
 ## Speed
 
@@ -182,6 +187,7 @@ prefetching are switched off by the app, so a page cannot make one.
 | Markdown, data files, an HTML file's **Source** | First 512 KB | *Showing the first 512 KB* |
 | Commands a formula defines (`\def`, `\newcommand`), in Markdown, notebooks and Mermaid | Their uses bring 10,000 letters and KaTeX commands in one formula, 50,000 in a document; what KaTeX's own commands bring is not counted | [The formula shows as its LaTeX](text-and-code.md#why-does-my-formula-show-in-red-as-its-latex) |
 | A formula as written, in Markdown, notebooks and Mermaid | 10,000 characters, 200,000 for all in a document together; an accent counts as ten | The same |
+| A Mermaid diagram, in its own file, Markdown, notebooks and AsciiDoc (desktop app) | 50,000 characters; while it draws, for one diagram (and all in a document together): 30,000 measures of texts and shapes (120,000), 15,000 of them letter by letter (60,000), 1 million letters of words split to fit their line (4 million), 4 million letters copied while measuring (16 million) | [*Too large to preview* in place of the diagram](diagrams.md#a-mermaid-diagram-says-too-large-to-preview-why) |
 | Text, code, logs, JSON Lines | None: read by their lines, a screen at a time ([Logs](logs.md)) | The first 20,000,000 lines are found; a line is read to 1 MB |
 | Highlighting | Files up to 16 MB, a few hundred lines at a time | Larger ones stay plain |
 | Hex dump of a binary file | None: 16 bytes a row, read where the screen is | – |
