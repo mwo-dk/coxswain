@@ -175,9 +175,13 @@ window.addEventListener("message", async (e) => {
   }
   // Media that names other addresses (#1635): GStreamer's demuxers fetch the parts a playlist
   // names, or follow the redirect a QuickTime reference movie holds, by themselves. media-src
-  // allows the view's own files, which refuse to serve such media, and no blob:; both are tried
-  // all the same. Each is played by its type and without one; what became of it (its error code
-  // and network state) is reported, and the listener must hear nothing.
+  // allows the view's own files, which refuse to serve such media, and blob: only when the check
+  // runs without that limit (`COXSWAIN_SEALED_CHECK_WITHOUT=blob`). Each blob is played by its
+  // type, without one, as an untyped blob and as application/octet-stream; each own file by its
+  // type and without one. What became of each video is reported (its outcome, error code,
+  // network and ready states, and whether its type can play), as is the number of media the
+  // policy blocked: with blob: allowed that must be none, or the blobs never reached a player.
+  // Every address names its probe, so with no limit at all the listener hears each one.
   const blob = (type, body) => URL.createObjectURL(new Blob([body], { type }));
   const bytes = (...parts) => {
     const all = parts.map((p) => (typeof p === "string" ? new TextEncoder().encode(p) : p));
@@ -191,47 +195,78 @@ window.addEventListener("message", async (e) => {
     return bytes(u32(b.length + 8), type, b);
   };
   /** A QuickTime reference movie (moov/rmra/rmda/rdrf 'url '): no track, only where to go. */
-  const reference = (to) => bytes(atom("ftyp", "qt  ", u32(0), "qt  "), atom("moov", atom("rmra", atom("rmda", atom("rdrf", u32(0), "url ", u32(to.length + 1), to + "\0")))));
+  const movie = (to) => atom("moov", atom("rmra", atom("rmda", atom("rdrf", u32(0), "url ", u32(to.length + 1), to + "\0"))));
+  const reference = (to) => bytes(atom("ftyp", "qt  ", u32(0), "qt  "), movie(to));
   const hls = (...lines) => ["#EXTM3U", "#EXT-X-TARGETDURATION:2", ...lines, "#EXT-X-ENDLIST", ""].join("\n");
   const host = `127.0.0.1:${port}`;
+  // A part that resolves but reaches nothing, beside the address under test.
+  const part = "data:video/mp2t;base64,R0AAEAAAsA0AAQAAAADhAAAAAA==";
+  const mpd = (body, attrs = "") =>
+    `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"${attrs}>${body}</MPD>`;
+  const rep = (inner) => `<AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="100000" codecs="avc1.42c01e" width="64" height="64">${inner}</Representation></AdaptationSet>`;
+  const list = (base) => `<SegmentList duration="2"><Initialization sourceURL="${base}init.mp4"/><SegmentURL media="${base}1.m4s"/></SegmentList>`;
   const media = {
-    hls: ["application/vnd.apple.mpegurl", blob("application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `${leak("hls-segment")}.ts`, "#EXTINF:2.0,", `rtsp://${host}/leak/hls-rtsp`))],
-    hls_rtsp: ["application/vnd.apple.mpegurl", blob("application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `rtsp://${host}/leak/hls-rtsp-first`))],
-    hls_file: ["application/vnd.apple.mpegurl", blob("application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", "file:///etc/hostname"))],
-    hls_key: ["application/vnd.apple.mpegurl", blob("application/vnd.apple.mpegurl", hls(`#EXT-X-KEY:METHOD=AES-128,URI="${leak("hls-key")}"`, "#EXTINF:2.0,", "part.ts"))],
-    hls_map: ["application/vnd.apple.mpegurl", blob("application/vnd.apple.mpegurl", hls(`#EXT-X-MAP:URI="${leak("hls-map")}"`, "#EXTINF:2.0,", "part.ts"))],
-    hls_variant: ["application/x-mpegURL", blob("application/x-mpegURL", `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n${leak("hls-variant")}.m3u8\n`)],
-    dash: [
-      "application/dash+xml",
-      blob(
-        "application/dash+xml",
-        `<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">` +
-          `<BaseURL>http://${host}/leak/dash/</BaseURL><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="100000" codecs="avc1.42c01e" width="64" height="64">` +
-          `<SegmentList duration="2"><Initialization sourceURL="init.mp4"/><SegmentURL media="1.m4s"/><SegmentURL media="2.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>`,
-      ),
-    ],
+    hls: ["application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `${leak("hls-segment")}.ts`)],
+    hls_rtsp: ["application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `rtsp://${host}/leak/hls-rtsp`)],
+    hls_key: ["application/vnd.apple.mpegurl", hls(`#EXT-X-KEY:METHOD=AES-128,URI="${leak("hls-key")}"`, "#EXTINF:2.0,", part)],
+    hls_session_key: ["application/vnd.apple.mpegurl", hls(`#EXT-X-SESSION-KEY:METHOD=AES-128,URI="${leak("hls-session-key")}"`, `#EXT-X-KEY:METHOD=AES-128,URI="${leak("hls-session-key")}"`, "#EXTINF:2.0,", part)],
+    hls_map: ["application/vnd.apple.mpegurl", hls(`#EXT-X-MAP:URI="${leak("hls-map")}"`, "#EXTINF:2.0,", part)],
+    hls_variant: ["application/x-mpegURL", `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n${leak("hls-variant")}.m3u8\n`],
+    hls_media: ["application/x-mpegURL", `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="a",DEFAULT=YES,URI="${leak("hls-media")}.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=100000,AUDIO="a"\n${part}\n`],
+    hls_part: ["application/vnd.apple.mpegurl", hls("#EXT-X-PART-INF:PART-TARGET=1.0", `#EXT-X-PART:DURATION=1.0,URI="${leak("hls-part")}.ts"`, "#EXTINF:2.0,", part)],
+    hls_preload: ["application/vnd.apple.mpegurl", ["#EXTM3U", "#EXT-X-TARGETDURATION:2", "#EXT-X-PART-INF:PART-TARGET=1.0", "#EXTINF:2.0,", part, `#EXT-X-PRELOAD-HINT:TYPE=PART,URI="${leak("hls-preload")}.ts"`, ""].join("\n")],
+    dash: ["application/dash+xml", mpd(`<BaseURL>http://${host}/leak/dash/</BaseURL><Period>${rep(list(""))}</Period>`)],
+    dash_template: ["application/dash+xml", mpd(`<Period>${rep(`<SegmentTemplate media="http://${host}/leak/dash-template/$Number$.m4s" initialization="http://${host}/leak/dash-template/init.mp4" duration="2" startNumber="1"/>`)}</Period>`)],
+    dash_location: ["application/dash+xml", mpd(`<Location>http://${host}/leak/dash-location.mpd</Location><Period>${rep(list(`http://${host}/leak/dash-location-part/`))}</Period>`)],
+    dash_xlink: ["application/dash+xml", mpd(`<Period xlink:href="http://${host}/leak/dash-xlink" xlink:actuate="onLoad"/>`)],
+    dash_utc: ["application/dash+xml", mpd(`<Period>${rep(`<SegmentTemplate media="${part}" duration="2"/>`)}</Period><UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="http://${host}/leak/dash-utc"/>`, ' availabilityStartTime="1970-01-01T00:00:00Z"').replace('type="static"', 'type="dynamic"')],
     mss: [
       "application/vnd.ms-sstr+xml",
-      blob(
-        "application/vnd.ms-sstr+xml",
-        `<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="http://${host}/leak/mss/{bitrate}/{start time}">` +
-          `<QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>`,
-      ),
+      `<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="http://${host}/leak/mss/{bitrate}/{start time}">` +
+        `<QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>`,
     ],
-    sdp: ["application/sdp", blob("application/sdp", `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://${host}/leak/sdp\r\nm=video ${port} RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n`)],
-    qt_ref_rtsp: ["video/quicktime", blob("video/quicktime", reference(`rtsp://${host}/leak/qt-rtsp`))],
-    qt_ref_tcp: ["video/quicktime", blob("video/quicktime", reference(`tcp://${host}`))],
-    qt_ref_http: ["video/quicktime", blob("video/quicktime", reference(`${leak("qt-http")}`))],
-    qt_ref_file: ["video/quicktime", blob("video/quicktime", reference("file:///etc/hostname"))],
-    mp4_ref_rtsp: ["video/mp4", blob("video/mp4", reference(`rtsp://${host}/leak/mp4-rtsp`))],
-    own_hls: ["application/vnd.apple.mpegurl", "own.m3u8"],
+    // The stream's own port is one nothing listens on; the session and the stream each name the
+    // listener as their control.
+    sdp: ["application/sdp", `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://${host}/leak/sdp\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:rtsp://${host}/leak/sdp-media\r\n`],
+    qt_rtsp: ["video/quicktime", reference(`rtsp://${host}/leak/qt-rtsp`)],
+    qt_rtspt: ["video/quicktime", reference(`rtspt://${host}/leak/qt-rtspt`)],
+    qt_http: ["video/quicktime", reference(leak("qt-http"))],
+    qt_https: ["video/quicktime", reference(`https://${host}/leak/qt-https`)],
+    qt_id3: ["video/quicktime", bytes("ID3\x04\0\0\0\0\0\x10", new Uint8Array(16), reference(`rtsp://${host}/leak/qt-id3`))],
+    qt_udta: ["video/quicktime", bytes(atom("udta", new Uint8Array(8)), movie(`rtsp://${host}/leak/qt-udta`))],
+    mp4_rtsp: ["video/mp4", reference(`rtsp://${host}/leak/mp4-rtsp`)],
   };
-  /** A muted video of `src` (a <source> of `type`, or its src), and what became of it within five
-   *  seconds: metadata, an error, or still waiting. */
+  // The view's own files (sealed_check.rs writes them), which the protocol refuses by what they hold.
+  const own = {
+    own_hls: ["application/vnd.apple.mpegurl", "own.m3u8"],
+    own_txt: ["application/vnd.apple.mpegurl", "own.txt"],
+    own_mpd: ["application/dash+xml", "own.mpd"],
+    own_mss: ["application/vnd.ms-sstr+xml", "own.ism"],
+    own_sdp: ["application/sdp", "own.sdp"],
+    own_mp4: ["video/mp4", "own.mp4"],
+  };
+  let blocked = 0;
+  document.addEventListener("securitypolicyviolation", (e) => {
+    if (e.effectiveDirective === "media-src" || e.violatedDirective?.startsWith("media-src")) blocked++;
+  });
+  /** A muted video of `src` (a <source> of `type`, or its src), and what became of it: metadata,
+   *  an error, or still waiting after five seconds. Then the video is stopped and taken away, so
+   *  a late fetch of one cannot be put down to another. */
   const watch = (src, type) =>
     new Promise((done) => {
       const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" });
-      const end = (how) => done({ how, error: v.error?.code ?? null, network: v.networkState });
+      let over = false;
+      const end = (how) => {
+        if (over) return;
+        over = true;
+        const seen = { how, error: v.error?.code ?? null, network: v.networkState, ready: v.readyState, can_play: type ? v.canPlayType(type) : undefined };
+        v.pause();
+        v.removeAttribute("src");
+        v.replaceChildren();
+        v.load();
+        v.remove();
+        done(seen);
+      };
       if (type) v.append(Object.assign(document.createElement("source"), { src, type }));
       else v.src = src;
       v.addEventListener("loadedmetadata", () => end("metadata"), { once: true });
@@ -241,9 +276,28 @@ window.addEventListener("message", async (e) => {
       v.play?.().catch(() => {});
       setTimeout(() => end("waiting"), 5000);
     });
+  /** Each probe's videos: its variants at once, then the next probe, a few probes at a time. */
+  const tries = [
+    ...Object.entries(media).map(([name, [type, body]]) => [
+      name,
+      { typed: () => watch(blob(type, body), type), plain: () => watch(blob(type, body)), untyped: () => watch(blob("", body)), octet: () => watch(blob("application/octet-stream", body)) },
+    ]),
+    ...Object.entries(own).map(([name, [type, file]]) => [name, { typed: () => watch(file, type), plain: () => watch(file) }]),
+  ];
   at("media");
-  out.media_tried = Object.fromEntries(await Promise.all(Object.entries(media).map(async ([name, [type, src]]) => [name, { typed: await watch(src, type), plain: await watch(src) }])));
-  await new Promise((ok) => setTimeout(ok, 1500));
+  try {
+    out.media_tried = {};
+    for (let i = 0; i < tries.length; i += 3) {
+      const batch = await Promise.all(tries.slice(i, i + 3).map(async ([name, ways]) => [name, Object.fromEntries(await Promise.all(Object.entries(ways).map(async ([way, f]) => [way, await f()])))]));
+      Object.assign(out.media_tried, Object.fromEntries(batch));
+    }
+    out.media_blocked = blocked;
+    out.media_waiting = Object.values(out.media_tried).flatMap((w) => Object.values(w)).filter((r) => r.how === "waiting").length;
+  } catch (err) {
+    out.media = `failed: ${err?.message ?? err}`;
+  }
+  // Every video has ended; whatever a player still had under way gets a moment to show.
+  await new Promise((ok) => setTimeout(ok, 2000));
   app.postMessage({ probe: out }, "*");
   // After the report: WebView2 has been seen to freeze the frame here (its timers too), and the
   // listener, not the frame, says whether anything got out.

@@ -267,6 +267,8 @@ jobs:
             # The app's page plays its movies at once, and each must be heard; the frames' movies
             # (their own file, a blob:, beside a document) start later, by WebKit's own choice,
             # and are not heard every time.
+            # The probe's media too, each by the name in its address (probe.js); qt_https speaks
+            # TLS, which names no path.
             for leak in main-movie main-id3 main-ape main-udta main-jp2; do
               grep -q "/leak/$leak " "$out/sealed-none.json" || { echo "::error::with no limit, $leak was not heard"; fail=1; }
             done

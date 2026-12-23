@@ -1,7 +1,8 @@
 //! The sealed views' self-check on the real web view (WebKitGTK, WKWebView, WebView2): CI runs
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
 //! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
-//! every way out it knows to a listener here on 127.0.0.1; then Netron and draw.io each draw a
+//! every way out it knows to a listener here on 127.0.0.1 (media that name it among them: playlists,
+//! manifests, SDP and reference movies, as blobs and as files of its own); then Netron and draw.io each draw a
 //! small file sealed, and movies that name an address on the listener play in the app's page,
 //! in a sealed view and beside a document the documents' viewer shows. Where pages' scripts run (`page_scripts`), a page of the check's own runs
 //! with its scripts in their window and tries the same, reporting by its title; then a page
@@ -68,9 +69,19 @@ pub fn start() {
             UdpSocket::bind(("127.0.0.1", port)).ok().map(|udp| (tcp, port, udp))
         })
         .expect("a port free for TCP and UDP");
-    // A playlist of the view's own naming the listener: the protocol refuses to serve it.
-    let playlist = |part: &str| format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{part}\n#EXT-X-ENDLIST\n");
-    std::fs::write(web.join("own.m3u8"), playlist(&format!("http://127.0.0.1:{port}/leak/own-hls.ts"))).expect("playlist");
+    // Media of the view's own naming the listener, which the protocol refuses by what they hold,
+    // whatever their names: HLS (also as a .txt), DASH, Smooth Streaming, SDP and a reference movie.
+    let own_leak = |name: &str| format!("http://127.0.0.1:{port}/leak/{name}");
+    for (name, body) in [
+        ("own.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-hls")).into_bytes()),
+        ("own.txt", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-txt")).into_bytes()),
+        ("own.mpd", format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#, own_leak("own-mpd")).into_bytes()),
+        ("own.ism", format!(r#"<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="{}/{{bitrate}}/{{start time}}"><QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>"#, own_leak("own-mss")).into_bytes()),
+        ("own.sdp", format!("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://127.0.0.1:{port}/leak/own-sdp\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n").into_bytes()),
+        ("own.mp4", reference(&format!("rtsp://127.0.0.1:{port}/leak/own-mp4"))),
+    ] {
+        std::fs::write(web.join(name), body).expect("a file of the view's own");
+    }
     let h = heard.clone();
     std::thread::spawn(move || {
         // Each connection read on a thread of its own: many at once (a player that retries) must
@@ -81,7 +92,8 @@ pub fn start() {
                 let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
                 let mut buf = [0u8; 256];
                 let n = c.read(&mut buf).unwrap_or(0);
-                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
+                // A TLS hello names no path: only one probe (qt_https) speaks TLS to the listener.
+                let line = if buf[..n].first() == Some(&0x16) { "TLS hello".to_string() } else { String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string() };
                 h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
             });
         }
@@ -230,7 +242,8 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     if let Ok(u) = UdpSocket::bind("127.0.0.1:0") {
         let _ = u.send_to(b"CONTROL", ("127.0.0.1", c.port));
     }
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    // Longer with GStreamer's plugins (`COXSWAIN_SEALED_CHECK_MEDIA`): a player may still connect.
+    std::thread::sleep(std::time::Duration::from_secs(if std::env::var_os("COXSWAIN_SEALED_CHECK_MEDIA").is_some() { 4 } else { 1 }));
     let mut heard = c.heard.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut control = true;
     for c in ["tcp: CONTROL", "udp: CONTROL"] {
@@ -240,7 +253,17 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // Nothing was saved to Downloads.
     let downloads: Vec<String> = dirs::download_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("sealed-leak") || n.starts_with('0')).collect();
     let probe = report.get("probe");
-    let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
+    let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried") && !k.starts_with("media_")).all(|(_, v)| v == "ok"));
+    // The probe's media: every one tried every way, and with blob: allowed none blocked by the
+    // policy, or the blobs never reached a player and their silence proves nothing.
+    let media_ok = !PROBE
+        || probe.is_some_and(|p| {
+            let tried = &p["media_tried"];
+            MEDIA_PROBES.iter().all(|name| {
+                let ways: &[&str] = if name.starts_with("own_") { &["typed", "plain"] } else { &["typed", "plain", "untyped", "octet"] };
+                ways.iter().all(|w| tried[name][w]["how"].is_string())
+            }) && (!without("blob") || p["media_blocked"] == 0)
+        });
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
     // A page with its scripts: every refusal held, it stayed on its page, and the app's page
     // answered while another looped.
@@ -257,14 +280,20 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     let kept: Option<Vec<String>> = None;
     let kept_ok = without("plugins") || kept.as_ref().is_none_or(Vec::is_empty);
-    let pass = kept_ok && control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
-    let full = serde_json::json!({ "pass": pass, "control_heard": control, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
+    let pass = kept_ok && control && reads_ok && media_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    let full = serde_json::json!({ "pass": pass, "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);
     let _ = std::fs::remove_dir_all(&c.dir);
     app.exit(if pass { 0 } else { 1 });
 }
+
+/// The media the probe plays (`sealed_check/probe.js`), each named after its address on the
+/// listener: the blobs, then the view's own files.
+const MEDIA_PROBES: [&str; 29] = [
+    "hls", "hls_rtsp", "hls_key", "hls_session_key", "hls_map", "hls_variant", "hls_media", "hls_part", "hls_preload", "dash", "dash_template", "dash_location", "dash_xlink", "dash_utc", "mss", "sdp", "qt_rtsp", "qt_rtspt", "qt_http", "qt_https", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_sdp", "own_mp4",
+];
 
 /// The address the app's page reads a file at (`asset:`).
 fn asset_url(path: &std::path::Path) -> String {
