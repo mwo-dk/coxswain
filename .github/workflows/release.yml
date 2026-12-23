@@ -573,6 +573,31 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
+      # The AppImage starts and so does its web view's process: an AppImage cannot run WebKit's
+      # sandbox, and the app asking for it there would stop at once (media_limits.rs).
+      - name: xvfb
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: xvfb
+      - name: The AppImage starts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          home=$(mktemp -d)
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
+          image=$(ls "$PWD"/out/*.AppImage)
+          chmod +x "$image"
+          export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" APPIMAGE_EXTRACT_AND_RUN=1
+          cd "$home" || exit 1
+          xvfb-run -a dbus-run-session -- bash -c '"$1" > app.log 2>&1 & app=$!
+            sleep 45
+            ps -eo pid,args | grep -v grep | grep WebKitWebProcess > web.txt || true
+            kill -0 "$app" && kill "$app"' start "$image"
+          cat app.log
+          echo "web process: $(cat web.txt)"
+          test -s web.txt
       # Its files' hashes as this job's output, which no other job can change: verify takes the
       # artifact only with these bytes, so one another job replaced through the artifact API fails.
       - id: sums
