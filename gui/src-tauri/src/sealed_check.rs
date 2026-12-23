@@ -379,9 +379,11 @@ fn wav() -> Vec<u8> {
 
 /// Whether the check runs without one of the limits on media (`COXSWAIN_SEALED_CHECK_WITHOUT`,
 /// a list of `plugins`, `sandbox`, `movies`, `blob`, `policy` (media-src takes any address) and
-/// `proxy` (the web view gets no proxy)), to show each holds alone. Never outside the check.
+/// `proxy` (the web view gets no proxy)), to show each holds alone. Never outside the check,
+/// and never in a release build: what the app ships keeps every limit, whatever its
+/// environment says (the check runs a debug build).
 pub fn without(limit: &str) -> bool {
-    std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
+    cfg!(debug_assertions) && std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
 }
 
 /// A one-node ONNX model (`y = Relu(x)`), written field by field: what Netron opens.
