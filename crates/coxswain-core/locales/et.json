@@ -5781,7 +5781,7 @@
  "sql.hint": "Vajuta SQL…, et käivitada sellel failil päring. Fail on tabel {table}: SELECT * FROM {table} LIMIT 100. Vastus kuvatakse siin.",
  "sql.stopped": "Päring peatatud",
  "sql.not_built": "SQL-i pole selles Coxswaini järgus",
- "notice.sql_not_built": "SQL Parquet- ja CSV-failidel pole selles Coxswaini järgus: seda käivitavat DuckDB-d ei saa selle süsteemi jaoks ehitada. Eelvaade näitab faili ridu nagu varem.",
+ "notice.sql_not_built": "SQL Parquet- ja CSV-failide jaoks pole selles Coxswaini järgus: see ehitati ilma DuckDB-ta (funktsioon sql; väljalaskefailides on see olemas, illumosel ei saa). Eelvaade näitab faili ridu nagu varem.",
  "feature.sql.title": "SQL Parquet- ja CSV-failidel",
  "feature.sql.what": "Käivitab SQL-i eelvaates oleval Parquet- või CSV-failil sisseehitatud DuckDB-ga: fail on tabel data.",
  "feature.sql.q1": "Kuidas päringut käivitada?",

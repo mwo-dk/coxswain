@@ -5875,7 +5875,7 @@
  "sql.hint": "לחצו על SQL… כדי להריץ שאילתה על הקובץ הזה. הקובץ הוא הטבלה {table}: SELECT * FROM {table} LIMIT 100. התשובה מופיעה כאן.",
  "sql.stopped": "השאילתה נעצרה",
  "sql.not_built": "SQL אינו כלול בגרסה זו של Coxswain",
- "notice.sql_not_built": "SQL על קובצי Parquet ו-CSV אינו כלול בגרסה זו של Coxswain: את DuckDB, שמריץ אותו, אי אפשר לבנות למערכת הזו. התצוגה המקדימה מציגה את שורות הקובץ כמו קודם.",
+ "notice.sql_not_built": "SQL על קובצי Parquet ו-CSV אינו בבנייה זו של Coxswain: היא נבנתה בלי DuckDB (התכונה sql; בקובצי הגרסה היא קיימת, ו-illumos אינו תומך). התצוגה המקדימה מציגה את שורות הקובץ כמו קודם.",
  "feature.sql.title": "SQL על קובצי Parquet ו-CSV",
  "feature.sql.what": "מריץ SQL על קובץ ה-Parquet או ה-CSV שבתצוגה המקדימה, עם DuckDB מובנה: הקובץ הוא הטבלה data.",
  "feature.sql.q1": "איך מריצים שאילתה?",

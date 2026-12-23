@@ -62,6 +62,8 @@ pub struct Query {
 #[derive(Default)]
 struct Stop {
     asked: AtomicBool,
+    /// The query's thread is done with DuckDB.
+    ended: AtomicBool,
     #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
     handle: Mutex<Option<Arc<duckdb::InterruptHandle>>>,
     #[cfg(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))))]
@@ -92,6 +94,7 @@ impl Query {
         let (path, sql, s) = (path.to_path_buf(), sql.to_string(), stop.clone());
         std::thread::spawn(move || {
             let got = run(&path, format, &sql, &s);
+            s.ended.store(true, Ordering::SeqCst);
             let got = if s.asked() { Err(crate::t!("sql.stopped")) } else { got };
             let _ = tx.send(got);
         });
@@ -118,8 +121,20 @@ impl Query {
 }
 
 impl Drop for Query {
+    /// Stops the query, and keeps sending the stop until its thread is done with DuckDB: one
+    /// that comes between two of DuckDB's steps is forgotten, and nothing polls `done` any more.
     fn drop(&mut self) {
         self.stop.stop();
+        if self.stop.ended.load(Ordering::SeqCst) {
+            return;
+        }
+        let stop = self.stop.clone();
+        std::thread::spawn(move || {
+            while !stop.ended.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                stop.stop();
+            }
+        });
     }
 }
 
@@ -139,14 +154,17 @@ fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// The user's SQL as it is run: without the semicolons and blanks it ends in, and inside a
-/// `SELECT * FROM (…)`, so it is one query and nothing else. DuckDB's `allowed_paths` lets a
-/// `COPY … TO` write the file it may read, and a prepare runs every statement before the last;
-/// a subquery can be neither (`DESCRIBE data`, `SUMMARIZE data` and `SHOW` still can). The line
-/// break keeps the `)` out of a `--` comment at the end.
+/// The user's SQL as it is run. DuckDB's `query()` takes it as one string literal and parses it
+/// itself: exactly one statement, and a `SELECT`, or it refuses it before anything runs. No `)`
+/// or `;` in it can get out of the literal. This matters: DuckDB's `allowed_paths` lets a
+/// `COPY … TO` write the file it may read, and a prepare runs every statement before the last.
+/// Each value comes back as text cut to `CELL + 1` characters inside DuckDB, so a huge one
+/// (`repeat('x', 1e9)`) is never handed over whole; `'\1'` keeps each column's name.
+/// Semicolons and blanks at the end are left out.
 #[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn statement(sql: &str) -> String {
-    format!("SELECT * FROM (\n{}\n)", sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace()))
+    let sql = sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+    format!(r"SELECT left(COLUMNS('(.*)')::VARCHAR, {}) AS '\1' FROM query({})", CELL + 1, literal(sql))
 }
 
 /// Whether DuckDB would take the file's path for a glob, which `allowed_paths` (an exact path)
@@ -159,6 +177,8 @@ fn globbed(path: &Path) -> bool {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, String> {
     use duckdb::arrow::util::display::{ArrayFormatter, FormatOptions};
+    // A Windows path may come verbatim (`\\?\C:\…`): its `?` is no glob, and DuckDB wants it plain.
+    let path = dunce::simplified(path);
     if globbed(path) {
         return Err(crate::t!("sql.glob_name"));
     }
@@ -314,6 +334,7 @@ mod tests {
         let o = literal(&other.to_string_lossy());
         let glob = literal(&d.join("*.parquet").to_string_lossy());
         let out = d.join("out.csv");
+        let own = literal(&p.to_string_lossy());
         let escapes = [
             format!("SELECT * FROM read_parquet({o})"),
             format!("SELECT * FROM {o}"),
@@ -331,6 +352,15 @@ mod tests {
             format!("COPY (SELECT 1 AS x) TO {} (FORMAT parquet, USE_TMP_FILE false)", literal(&p.to_string_lossy())),
             format!("COPY (SELECT 1 AS x) TO {} (FORMAT parquet, USE_TMP_FILE false); SELECT 1", literal(&p.to_string_lossy())),
             "SELECT 1; SELECT 2".to_string(),
+            // Out of the wrapper by `)` and `;` (Fable's probe), by a quote, by a comment.
+            format!("SELECT 1) ; COPY (SELECT 42) TO {own} (FORMAT parquet, USE_TMP_FILE false) ; SELECT * FROM (SELECT 2"),
+            format!("SELECT 1)); COPY (SELECT 42) TO {own} (FORMAT parquet, USE_TMP_FILE false); SELECT ((1"),
+            format!("SELECT 1'); COPY (SELECT 42) TO {own} (FORMAT parquet, USE_TMP_FILE false); SELECT ('1"),
+            format!("SELECT 1 /* */ ); COPY (SELECT 42) TO {own} (FORMAT parquet, USE_TMP_FILE false) --"),
+            format!("SELECT * FROM data; COPY data TO {own} (FORMAT parquet, USE_TMP_FILE false)"),
+            format!("COPY data TO {own} (FORMAT parquet, USE_TMP_FILE false);"),
+            "CREATE TABLE x AS SELECT 1; SELECT * FROM x".to_string(),
+            "SELECT 1 UNION ALL SELECT 2; SET threads = 64".to_string(),
             "PRAGMA version".to_string(),
             format!("ATTACH {} AS x", literal(&d.join("x.duckdb").to_string_lossy())),
             format!("EXPORT DATABASE {}", literal(&d.join("export").to_string_lossy())),
@@ -352,12 +382,17 @@ mod tests {
         assert_eq!(ask(&p, Format::Parquet, "DESCRIBE data").unwrap().rows.len(), 3);
         assert_eq!(ask(&p, Format::Parquet, "SUMMARIZE data").unwrap().rows.len(), 3);
         assert_eq!(ask(&p, Format::Parquet, "SELECT id FROM data ORDER BY id DESC -- newest first").unwrap().rows[0], ["9"]);
+        // `)` and `;` inside a query's own strings are text; FROM data alone is a query.
+        assert_eq!(ask(&p, Format::Parquet, "SELECT ');' AS x").unwrap().rows, [[");"]]);
+        assert_eq!(ask(&p, Format::Parquet, "FROM data LIMIT 1").unwrap().columns, ["id", "name", "score"]);
+        // A huge value is cut inside DuckDB, to a cell's length.
+        let a = ask(&p, Format::Parquet, "SELECT repeat('x', 100000000) AS big").unwrap();
+        assert_eq!((a.columns, a.rows[0][0].chars().count()), (vec!["big".to_string()], CELL));
         // A name DuckDB would take for a glob: said, not refused in DuckDB's words.
         let odd = std::fs::copy(&p, d.join("t [1].parquet")).map(|_| d.join("t [1].parquet")).unwrap();
         assert_eq!(ask(&odd, Format::Parquet, "SELECT 1").unwrap_err(), crate::t!("sql.glob_name"));
         // The file itself, by its view and by its name.
         assert_eq!(ask(&p, Format::Parquet, "SELECT count(*) FROM data").unwrap().rows, [["10"]]);
-        let own = literal(&p.to_string_lossy());
         assert_eq!(ask(&p, Format::Parquet, &format!("SELECT count(*) FROM read_parquet({own})")).unwrap().rows, [["10"]]);
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -376,9 +411,28 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A query dropped while it runs (the preview closed) ends too.
+    #[test]
+    fn dropping_a_query_ends_it() {
+        let d = dir("drop");
+        let p = parquet(&d, "t.parquet", 10);
+        let q = Query::start(&p, Format::Parquet, "SELECT count(*) FROM range(100000000000) a WHERE a.range % 7 = 3");
+        let stop = q.stop.clone();
+        drop(q);
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(30));
+        while !stop.ended.load(Ordering::SeqCst) {
+            assert!(Instant::now() < until, "the dropped query ends");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn statements_lose_their_semicolons() {
-        assert_eq!(statement(" SELECT 1 ;; \n"), "SELECT * FROM (\nSELECT 1\n)");
+        assert_eq!(statement(" SELECT 'a' ;; \n"), r"SELECT left(COLUMNS('(.*)')::VARCHAR, 201) AS '\1' FROM query('SELECT ''a''')");
         assert_eq!(literal("it's"), "'it''s'");
+        assert!(globbed(Path::new("t [1].parquet")) && !globbed(Path::new("t (1).parquet")));
+        #[cfg(windows)]
+        assert!(!globbed(dunce::simplified(Path::new(r"\\?\C:\data\t.parquet"))), "a verbatim path's ? is no glob");
     }
 }

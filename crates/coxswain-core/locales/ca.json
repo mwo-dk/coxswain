@@ -5875,7 +5875,7 @@
  "sql.hint": "Premeu SQL… per executar una consulta sobre aquest fitxer. El fitxer és la taula {table}: SELECT * FROM {table} LIMIT 100. La resposta apareix aquí.",
  "sql.stopped": "Consulta aturada",
  "sql.not_built": "L'SQL no és en aquesta versió de Coxswain",
- "notice.sql_not_built": "L'SQL sobre fitxers Parquet i CSV no és en aquesta versió de Coxswain: DuckDB, que l'executa, no es pot compilar per a aquest sistema. La previsualització mostra les files del fitxer com abans.",
+ "notice.sql_not_built": "L'SQL sobre fitxers Parquet i CSV no és en aquesta compilació de Coxswain: es va compilar sense DuckDB (la funció sql; els fitxers publicats la tenen, i illumos no ho permet). La previsualització mostra les files del fitxer com abans.",
  "feature.sql.title": "SQL sobre fitxers Parquet i CSV",
  "feature.sql.what": "Executa SQL sobre el fitxer Parquet o CSV que previsualitzeu, amb DuckDB integrat: el fitxer és la taula data.",
  "feature.sql.q1": "Com executo una consulta?",

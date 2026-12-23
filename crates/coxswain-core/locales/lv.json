@@ -5875,7 +5875,7 @@
  "sql.hint": "Nospiediet SQL…, lai izpildītu vaicājumu šim failam. Fails ir tabula {table}: SELECT * FROM {table} LIMIT 100. Atbilde parādās šeit.",
  "sql.stopped": "Vaicājums apturēts",
  "sql.not_built": "SQL nav šajā Coxswain būvējumā",
- "notice.sql_not_built": "SQL Parquet un CSV failiem nav šajā Coxswain būvējumā: DuckDB, kas to izpilda, nevar uzbūvēt šai sistēmai. Priekšskatījums rāda faila rindas kā līdz šim.",
+ "notice.sql_not_built": "SQL Parquet un CSV failiem nav šajā Coxswain būvējumā: tas būvēts bez DuckDB (funkcija sql; laidiena failos tā ir, bet illumos to neatbalsta). Priekšskatījums rāda faila rindas kā līdz šim.",
  "feature.sql.title": "SQL Parquet un CSV failiem",
  "feature.sql.what": "Izpilda SQL priekšskatītajam Parquet vai CSV failam ar iebūvēto DuckDB: fails ir tabula data.",
  "feature.sql.q1": "Kā izpildīt vaicājumu?",

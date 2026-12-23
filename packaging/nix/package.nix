@@ -19,7 +19,7 @@ let
     version = (lib.importTOML ../../Cargo.toml).workspace.package.version;
     src = lib.cleanSource ../..;
     strictDeps = true;
-    cargoExtraArgs = "--locked -p coxswain";
+    cargoExtraArgs = "--locked -p coxswain --features coxswain/sql";
     cargoTestExtraArgs = "-p coxswain-core";
     # The tests in the test profile, not release: compiled without optimising, a third of the
     # time; the program itself is still built in release.

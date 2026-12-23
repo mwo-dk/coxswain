@@ -5774,7 +5774,7 @@
  "sql.hint": "برای اجرای پرس‌وجو روی این پرونده SQL… را بزنید. پرونده جدول {table} است: SELECT * FROM {table} LIMIT 100. پاسخ اینجا نشان داده می‌شود.",
  "sql.stopped": "پرس‌وجو متوقف شد",
  "sql.not_built": "SQL در این ساخت Coxswain نیست",
- "notice.sql_not_built": "SQL روی پرونده‌های Parquet و CSV در این ساخت Coxswain نیست: DuckDB، که آن را اجرا می‌کند، برای این سیستم ساخته نمی‌شود. پیش‌نمایش سطرهای پرونده را مثل قبل نشان می‌دهد.",
+ "notice.sql_not_built": "SQL روی پرونده‌های Parquet و CSV در این ساخت Coxswain نیست: بدون DuckDB ساخته شده است (ویژگی sql؛ پرونده‌های انتشار آن را دارند و illumos نمی‌تواند). پیش‌نمایش ردیف‌های پرونده را مانند قبل نشان می‌دهد.",
  "feature.sql.title": "SQL روی پرونده‌های Parquet و CSV",
  "feature.sql.what": "SQL را روی پروندهٔ Parquet یا CSV در پیش‌نمایش، با DuckDB داخلی اجرا می‌کند: پرونده جدول data است.",
  "feature.sql.q1": "چطور پرس‌وجو اجرا کنم؟",

@@ -5687,7 +5687,7 @@
  "sql.hint": "SQL… を押すと、このファイルにクエリを実行します。ファイルはテーブル {table} です: SELECT * FROM {table} LIMIT 100。答えはここに表示されます。",
  "sql.stopped": "クエリを停止しました",
  "sql.not_built": "この Coxswain のビルドには SQL がありません",
- "notice.sql_not_built": "この Coxswain のビルドには Parquet と CSV ファイルへの SQL がありません。それを実行する DuckDB がこのシステム向けにビルドできないためです。プレビューはこれまでどおりファイルの行を表示します。",
+ "notice.sql_not_built": "このビルドの Coxswain には Parquet と CSV ファイルへの SQL がありません。DuckDB なしでビルドされています（sql 機能。リリースファイルには含まれ、illumos では使えません）。プレビューはこれまでどおりファイルの行を表示します。",
  "feature.sql.title": "Parquet と CSV ファイルへの SQL",
  "feature.sql.what": "プレビュー中の Parquet または CSV ファイルに、組み込みの DuckDB で SQL を実行します。ファイルはテーブル data です。",
  "feature.sql.q1": "クエリはどう実行しますか？",

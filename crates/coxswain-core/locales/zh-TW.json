@@ -5698,7 +5698,7 @@
  "sql.hint": "按 SQL… 對此檔案執行查詢。檔案就是資料表 {table}：SELECT * FROM {table} LIMIT 100。答案會顯示在這裡。",
  "sql.stopped": "已停止查詢",
  "sql.not_built": "這個 Coxswain 版本沒有 SQL",
- "notice.sql_not_built": "這個 Coxswain 版本沒有 Parquet 與 CSV 檔案的 SQL：執行它的 DuckDB 無法在此系統上建置。預覽會照舊顯示檔案的列。",
+ "notice.sql_not_built": "這個 Coxswain 版本沒有 Parquet 和 CSV 檔案的 SQL：它在建置時未含 DuckDB（sql 功能；發行檔案含有它，illumos 則無法使用）。預覽仍照常顯示檔案的列。",
  "feature.sql.title": "對 Parquet 與 CSV 檔案執行 SQL",
  "feature.sql.what": "用內建的 DuckDB 對預覽中的 Parquet 或 CSV 檔案執行 SQL：檔案就是資料表 data。",
  "feature.sql.q1": "要怎麼執行查詢？",

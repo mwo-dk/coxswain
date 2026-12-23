@@ -5781,7 +5781,7 @@
  "sql.hint": "Tryk på SQL… for at køre en forespørgsel på denne fil. Filen er tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret vises her.",
  "sql.stopped": "Forespørgslen er stoppet",
  "sql.not_built": "SQL er ikke med i denne udgave af Coxswain",
- "notice.sql_not_built": "SQL på Parquet- og CSV-filer er ikke med i denne udgave af Coxswain: DuckDB, der kører den, kan ikke bygges til dette system. Visningen viser filens rækker som før.",
+ "notice.sql_not_built": "SQL over Parquet- og CSV-filer er ikke med i denne udgave af Coxswain: den er bygget uden DuckDB (funktionen sql; udgivelsesfilerne har den, og illumos kan ikke). Forhåndsvisningen viser filens rækker som før.",
  "feature.sql.title": "SQL på Parquet- og CSV-filer",
  "feature.sql.what": "Kører SQL på den Parquet- eller CSV-fil, du viser, med indbygget DuckDB: filen er tabellen data.",
  "feature.sql.q1": "Hvordan kører jeg en forespørgsel?",
@@ -5795,5 +5795,5 @@
  "feature.sql.try3": "Svaret vises under fanen SQL: tryk på S for at sortere efter en kolonne.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL kan ikke åbne en fil, hvis navn indeholder *, ? eller [: DuckDB ville læse navnet som et mønster. Omdøb filen, eller spørg en kopi."
+ "sql.glob_name": "SQL kan ikke åbne en fil, hvis navn indeholder *, ? eller [: DuckDB ville læse navnet som et mønster. Omdøb filen, eller kør forespørgslen på en kopi."
 }

@@ -380,3 +380,12 @@ source = "https://github.com/facebook/zstd"
 file = "tools/bom/licenses/duckdb/zstd.txt"
 crate = "libduckdb-sys"
 crate_files = []
+
+[[bundled]]
+name = "nanoarrow in DuckDB"
+what = "Apache Arrow's small C library for Arrow's in-memory format, which DuckDB uses to hand results over as Arrow (how Coxswain reads an answer). Part of DuckDB's sources, compiled in by the crate libduckdb-sys."
+license = "Apache-2.0"
+source = "https://github.com/apache/arrow-nanoarrow"
+file = "tools/bom/licenses/duckdb/nanoarrow.txt"
+crate = "libduckdb-sys"
+crate_files = []

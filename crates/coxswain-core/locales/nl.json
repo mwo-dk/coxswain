@@ -5781,7 +5781,7 @@
  "sql.hint": "Druk op SQL… om een query op dit bestand uit te voeren. Het bestand is de tabel {table}: SELECT * FROM {table} LIMIT 100. Het antwoord verschijnt hier.",
  "sql.stopped": "Query gestopt",
  "sql.not_built": "SQL zit niet in deze build van Coxswain",
- "notice.sql_not_built": "SQL op Parquet- en CSV-bestanden zit niet in deze build van Coxswain: DuckDB, dat het uitvoert, is niet te bouwen voor dit systeem. Het voorbeeld toont de rijen van het bestand zoals voorheen.",
+ "notice.sql_not_built": "SQL over Parquet- en CSV-bestanden zit niet in deze build van Coxswain: hij is gebouwd zonder DuckDB (de functie sql; de releasebestanden hebben die, en illumos kan het niet). De voorbeeldweergave toont de rijen van het bestand zoals voorheen.",
  "feature.sql.title": "SQL op Parquet- en CSV-bestanden",
  "feature.sql.what": "Voert SQL uit op het Parquet- of CSV-bestand in het voorbeeld, met ingebouwde DuckDB: het bestand is de tabel data.",
  "feature.sql.q1": "Hoe voer ik een query uit?",

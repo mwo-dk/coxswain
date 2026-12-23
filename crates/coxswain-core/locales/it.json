@@ -5875,7 +5875,7 @@
  "sql.hint": "Premi SQL… per eseguire una query su questo file. Il file è la tabella {table}: SELECT * FROM {table} LIMIT 100. La risposta appare qui.",
  "sql.stopped": "Query fermata",
  "sql.not_built": "SQL non è in questa build di Coxswain",
- "notice.sql_not_built": "SQL sui file Parquet e CSV non è in questa build di Coxswain: DuckDB, che lo esegue, non si compila per questo sistema. L'anteprima mostra le righe del file come prima.",
+ "notice.sql_not_built": "SQL sui file Parquet e CSV non è in questa build di Coxswain: è stata compilata senza DuckDB (la funzionalità sql; i file di rilascio la hanno, e illumos non la consente). L'anteprima mostra le righe del file come prima.",
  "feature.sql.title": "SQL sui file Parquet e CSV",
  "feature.sql.what": "Esegue SQL sul file Parquet o CSV in anteprima, con DuckDB integrato: il file è la tabella data.",
  "feature.sql.q1": "Come eseguo una query?",

@@ -121,6 +121,9 @@ jobs:
           npm run build
 
       - run: cargo test --workspace --locked
+      # SQL (DuckDB) is off by default and on in every release file: its tests and the table
+      # preview's with it.
+      - run: cargo test -p coxswain-core --features sql --locked --lib -- sql:: preview::tables
       # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
       # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
       # range too, and reach nothing else; Netron and draw.io must draw in one
@@ -210,13 +213,7 @@ jobs:
           echo "ended $((i * 500)) ms after the quit, session saved"
       # The terminal app ships as a static musl binary (Homebrew, releases): whatever the
       # dependencies compile from C has to build for musl too, before a release finds out.
-      - name: musl toolchain
-        if: runner.os == 'Linux'
-        uses: ./.github/actions/apt-install
-        timeout-minutes: 10
-        with:
-          packages: musl-tools
-      # DuckDB's C++ has no compiler for musl in musl-tools: the musl build compiles with Zig, as
+      # The static musl build compiles DuckDB's C++ and every C dependency with Zig, as
       # the release does.
       - name: Zig and cargo-zigbuild
         if: runner.os == 'Linux'
@@ -227,7 +224,11 @@ jobs:
         run: |
           target="$(uname -m)-unknown-linux-musl"
           rustup target add "$target"
-          cargo zigbuild -p coxswain --target "$target" --locked
+          cargo zigbuild -p coxswain --features sql --target "$target" --locked
+          # Static, and it runs: a musl build that linked a glibc or libstdc++ of the runner's
+          # would still start here, so `file` must say so.
+          file "target/$target/debug/coxswain" | tee /dev/stderr | grep -q 'static'
+          "target/$target/debug/coxswain" --version
 
       # ARM Linux and Windows on ARM: releases bundle the desktop app there too, so the bundlers
       # have to run before a release finds out. A debug build, to reuse what the tests compiled;

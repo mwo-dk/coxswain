@@ -87,6 +87,8 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
+            # SQL (DuckDB, off by default, on in the release): its tests.
+            cargo test -p coxswain-core --features sql --locked --lib sql::
             # ZFS from end to end on a pool in a file: snapshots as folders, the diff, a copy
             # restored, the refusals, file flags. The VM runs as root.
             kldload zfs 2>/dev/null || true

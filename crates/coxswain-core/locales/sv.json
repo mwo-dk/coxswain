@@ -5781,7 +5781,7 @@
  "sql.hint": "Tryck på SQL… för att köra en fråga på den här filen. Filen är tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret visas här.",
  "sql.stopped": "Frågan stoppades",
  "sql.not_built": "SQL ingår inte i den här versionen av Coxswain",
- "notice.sql_not_built": "SQL på Parquet- och CSV-filer ingår inte i den här versionen av Coxswain: DuckDB, som kör den, går inte att bygga för det här systemet. Förhandsvisningen visar filens rader som förut.",
+ "notice.sql_not_built": "SQL över Parquet- och CSV-filer finns inte i den här versionen av Coxswain: den byggdes utan DuckDB (funktionen sql; versionsfilerna har den, och illumos kan inte). Förhandsvisningen visar filens rader som förut.",
  "feature.sql.title": "SQL på Parquet- och CSV-filer",
  "feature.sql.what": "Kör SQL på Parquet- eller CSV-filen som du förhandsvisar, med inbyggd DuckDB: filen är tabellen data.",
  "feature.sql.q1": "Hur kör jag en fråga?",

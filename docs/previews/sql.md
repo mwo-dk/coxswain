@@ -43,9 +43,9 @@ it.
 The button is in the action menu (**Shift+F10**), the F9 command list and F1's *This preview*
 while the preview has the focus, with its key. Any SQL DuckDB knows can be used: `SELECT` with
 `WHERE`, `GROUP BY`, joins of `data` with itself, window functions, `DESCRIBE data`,
-`SUMMARIZE data`. One query at a time: it is run as `SELECT * FROM (` your query `)`, so a
-second statement, `COPY`, `SET`, `PRAGMA` or `CREATE` is refused as a mistake; a `;` at the end
-is left out.
+`SUMMARIZE data`, `FROM data`. One query at a time: DuckDB's `query()` gets it as one string
+and runs it only when it is exactly one statement and a `SELECT`; a second statement, `COPY`,
+`SET`, `PRAGMA` or `CREATE` is refused before anything runs. A `;` at the end is left out.
 
 ## What a query can reach
 
@@ -55,16 +55,18 @@ This file and nothing else. DuckDB is opened by one function in `coxswain-core`
 | Setting | So that |
 |---|---|
 | `allowed_paths` is this file, `enable_external_access` off | No other file, folder, glob or URL can be read, and `ATTACH` and `EXPORT DATABASE` are refused |
-| The query runs inside `SELECT * FROM (…)` | Only a query runs: `COPY … TO` (which could otherwise write over this very file), `SET` and a second statement are refused |
+| The query is handed to `query()` as one string | Only one `SELECT` runs: `COPY … TO` (which could otherwise write over this very file), `SET` and a second statement are refused, whatever `)`, `;` or quotes the query holds |
+| Each value is cut to 201 characters inside DuckDB | A huge value (`repeat('x', 1000000000)`) never leaves DuckDB whole |
 | `autoinstall_known_extensions`, `autoload_known_extensions` and `allow_community_extensions` off | No extension is installed or loaded |
 | `temp_directory` empty | Nothing spills to disk |
 | `memory_limit` 512 MB, at most four threads | A heavy query ends with *Out of Memory Error* instead of taking the machine |
 | `lock_configuration` on | A query cannot change any of these back |
 
-The DuckDB built into Coxswain's release builds and packages also has no HTTP client and no
+The DuckDB built into Coxswain's release files and packages also has no HTTP client and no
 installer of extensions: they are left out of the program when it is built, so no query can
-reach the network whatever its settings say. A build from crates.io (`cargo install coxswain`)
-has DuckDB as published, with both, and relies on the settings above alone. A query that tries gets DuckDB's error, in the SQL tab and the status line.
+reach the network whatever its settings say. A query that tries gets DuckDB's error, in the SQL
+tab and the status line. A build from crates.io with `--features sql` has DuckDB as published,
+with both, and relies on the settings above alone.
 
 ## What you see
 
@@ -74,15 +76,21 @@ has DuckDB as published, with both, and relies on the settings above alone. A qu
   for NULL. A value longer than 200 characters is cut with **…**. A mistake (a misspelt column,
   a syntax error) is shown in red in its place, in DuckDB's words.
 - The status line: *The query gave 7 rows: they are in the SQL tab*. An answer of more than
-  100,000 rows, or of more than two million cells, keeps the first ones and says so: *The query
-  gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
+  100,000 rows, more than two million cells or more than 64 MB of text keeps the first ones and
+  says so: *The query gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
 
 ## What it needs
 
-Nothing to install: DuckDB is in the program. It is not in the illumos build, because DuckDB
-does not build there; there a Parquet or CSV preview has no **SQL…** button, and a notice says
-once that SQL is not in that build. A build from source without the `sql` cargo feature
-(`--no-default-features`) has the same notice.
+Nothing to install: DuckDB is in the release files and packages (the archives and installers
+on GitHub, the FreeBSD port and `pkg`, Homebrew, WinGet, Flatpak, Nix, Termux). It is a cargo feature, `sql`, off by default,
+because DuckDB adds about 45 MB to each program and half an hour to a build from scratch. So these
+build without it, and their Parquet or CSV preview has no **SQL…** button, with a notice once
+that SQL is not in that build:
+
+- the OpenBSD port and pkgsrc on NetBSD, which build with the default features;
+- the illumos build, because DuckDB does not build there;
+- `cargo install coxswain` and a build from a clone, unless given `--features sql`
+  (`cargo install coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`).
 
 ## In the terminal app
 
@@ -101,8 +109,8 @@ query and press **Enter**. The file is the table `data`. The answer opens in the
 #### Can a query read other files or reach the network?
 
 No. DuckDB is opened on this file alone: other files, globs, URLs and extensions are refused,
-only a query runs, so nothing is written to disk, and its settings are locked so a query cannot
-change them. The release builds also have no HTTP client in their DuckDB. See [What a query can reach](#what-a-query-can-reach).
+only one `SELECT` runs, so nothing is written to disk, and its settings are locked so a query
+cannot change them. The release files also have no HTTP client in their DuckDB. See [What a query can reach](#what-a-query-can-reach).
 
 #### How do I stop a slow query?
 
@@ -111,18 +119,19 @@ line says *Query stopped*. Closing the preview, or moving to another file, stops
 
 #### Why did my query end with *Out of Memory Error*?
 
-It needed more than the 512 MB DuckDB may use here, and nothing spills to disk. Make it
+It needed more than the 512 MB DuckDB may use here, and nothing spills to disk. Each value is
+cut to 201 characters in DuckDB before it is handed over, so a long text costs only its cut. Make it
 smaller: fewer columns, a `WHERE` first, a `LIMIT`, or an aggregate instead of every row.
 
 #### Why does the answer show only 100,000 rows?
 
-That many rows (or two million cells) are kept in memory and shown; the status line says when
-more came. Narrow the query to see others, or sort it with `ORDER BY`.
+That many rows (or two million cells, or 64 MB of text) are kept in memory and shown; the
+status line says when more came. Narrow the query to see others, or sort it with `ORDER BY`.
 
 #### Does the SQL tab change the file?
 
-No. Only a query runs (inside `SELECT * FROM (…)`), so `COPY … TO`, `CREATE` and `INSERT` are
-refused, and DuckDB only reads the file.
+No. Only one `SELECT` runs (DuckDB's `query()` refuses anything else), so `COPY … TO`, `CREATE`
+and `INSERT` are refused, and DuckDB only reads the file.
 
 #### Which files can I query?
 
@@ -134,10 +143,12 @@ A file whose name holds `*`, `?` or `[` cannot be queried: DuckDB would read the
 pattern, so the SQL tab says so instead of answering. Rename the file, or query a copy. On
 Linux and the BSDs a name that is not valid UTF-8 is not found either.
 
-#### Why is there no SQL button on illumos?
+#### Why is there no SQL button?
 
-DuckDB does not build for illumos, so that build of Coxswain leaves it out. The preview shows
-the file's rows as before, and a notice says so once.
+That build of Coxswain has no DuckDB: the illumos build (DuckDB does not build there), the
+OpenBSD port, pkgsrc, and `cargo install coxswain` without `--features sql`. The
+preview shows the file's rows as before, and a notice says so once. The release archives and
+the packages listed under [What it needs](#what-it-needs) have it.
 
 ---
 [← Previous: Data](data.md) · [Next: Cryptography bills of materials →](bom.md)

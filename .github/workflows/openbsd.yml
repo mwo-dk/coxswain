@@ -81,7 +81,9 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
-            cargo build -p coxswain -p coxswain-gui --locked
+            # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
+            cargo test -p coxswain-core --features sql --locked --lib sql::
+            cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug

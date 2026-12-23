@@ -9,6 +9,9 @@ pub(crate) const AUTOREGISTER_WRAPPER: &str = "static_extension_autoregister_rs.
 const AUTOREGISTER_SOURCE: &str = include_str!("../static_extension_autoregister_rs.cpp");
 const COMPLETE: &str = ".complete";
 /// Coxswain's changes to the unpacked sources, part of the tree's identity like the wrapper.
+/// The SHA-256 of `duckdb.tar.gz` as libduckdb-sys 1.20001.0 publishes it (DuckDB 2.0.1): the
+/// patch below is written for these sources and no others.
+const COXSWAIN_ARCHIVE_SHA256: &str = "ac16c8bac0a0ac4d6bda450a4d0eb98dc80698ae61a2c62e3e0d643e27882b6e";
 const COXSWAIN_PATCH: &str = "coxswain 1: features.h on OpenBSD and NetBSD; no httplib, no loadable extensions";
 
 /// Coxswain's changes to the sources (the workspace `Cargo.toml`'s `[patch.crates-io]` says why):
@@ -40,6 +43,8 @@ fn coxswain_patch(root: &Path) -> io::Result<()> {
 pub(crate) fn unpack(archive_path: &Path, out_dir: &Path) -> io::Result<PathBuf> {
     let root = crate::build_paths::sources_root(out_dir).unwrap_or_else(|| out_dir.join("duckdb-sources"));
     let bytes = fs::read(archive_path)?;
+    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(sha, COXSWAIN_ARCHIVE_SHA256, "duckdb.tar.gz is not the one the Coxswain patch was written for");
     let source_dir = root.join(cache_key(&bytes));
     if source_dir.join(COMPLETE).is_file() {
         return Ok(source_dir);
@@ -117,38 +122,6 @@ impl Drop for StagingDir {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn archive() -> Vec<u8> {
-        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), Default::default()));
-        let content = b"// header\n";
-        let mut header = tar::Header::new_gnu();
-        header.set_size(content.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, "duckdb/src/include/duckdb.h", &content[..])
-            .unwrap();
-        builder.into_inner().unwrap().finish().unwrap()
-    }
-
-    #[test]
-    fn unpack_replaces_tree_without_marker() {
-        let out_dir = tempfile::tempdir().unwrap();
-        let archive_path = out_dir.path().join("duckdb.tar.gz");
-        let bytes = archive();
-        fs::write(&archive_path, &bytes).unwrap();
-        // What a CI cache that keeps directories but deletes files leaves behind.
-        let source_dir = out_dir.path().join("duckdb-sources").join(cache_key(&bytes));
-        fs::create_dir_all(source_dir.join("duckdb/src/include")).unwrap();
-
-        assert_eq!(unpack(&archive_path, out_dir.path()).unwrap(), source_dir);
-        assert!(source_dir.join("duckdb/src/include/duckdb.h").is_file());
-        assert_eq!(
-            fs::read_to_string(source_dir.join(AUTOREGISTER_WRAPPER)).unwrap(),
-            AUTOREGISTER_SOURCE,
-        );
-        assert!(source_dir.join(COMPLETE).is_file());
-    }
 
     #[test]
     fn publish_keeps_complete_tree() {

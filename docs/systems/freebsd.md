@@ -349,8 +349,10 @@ doas pkg install node22 npm-node22 webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
 cargo build --release --locked -p coxswain-gui
 ```
 
-The binaries are in `target/release/`. The terminal app is also on crates.io:
-`cargo install --locked coxswain`. (`install/install.sh` is the Linux and macOS script; it needs
+The binaries are in `target/release/`. Add `--features sql` (for both apps:
+`-F coxswain/sql -F coxswain-gui/sql`) for [SQL over Parquet and CSV](../previews/sql.md), as the
+release archives have it; DuckDB then adds half an hour to the first build. The port and `pkg`
+have it too (`CARGO_FEATURES=sql`). The terminal app is also on crates.io: `cargo install --locked coxswain`. (`install/install.sh` is the Linux and macOS script; it needs
 bash and does not know `pkg`.)
 
 To try a change on FreeBSD, OpenBSD, NetBSD or OmniOS without one of those machines,

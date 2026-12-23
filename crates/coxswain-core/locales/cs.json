@@ -5878,7 +5878,7 @@
  "sql.hint": "Stiskněte SQL… a spusťte dotaz nad tímto souborem. Soubor je tabulka {table}: SELECT * FROM {table} LIMIT 100. Odpověď se zobrazí zde.",
  "sql.stopped": "Dotaz zastaven",
  "sql.not_built": "SQL není v tomto sestavení Coxswainu",
- "notice.sql_not_built": "SQL nad soubory Parquet a CSV není v tomto sestavení Coxswainu: DuckDB, které ho provádí, nelze pro tento systém sestavit. Náhled ukazuje řádky souboru jako dřív.",
+ "notice.sql_not_built": "SQL nad soubory Parquet a CSV v tomto sestavení Coxswainu není: bylo sestaveno bez DuckDB (funkce sql; soubory vydání ji mají, illumos ji nezvládne). Náhled ukazuje řádky souboru jako dříve.",
  "feature.sql.title": "SQL nad soubory Parquet a CSV",
  "feature.sql.what": "Spouští SQL nad souborem Parquet nebo CSV v náhledu, s vestavěným DuckDB: soubor je tabulka data.",
  "feature.sql.q1": "Jak spustím dotaz?",

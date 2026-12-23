@@ -5781,7 +5781,7 @@
  "sql.hint": "Paina SQL… suorittaaksesi kyselyn tälle tiedostolle. Tiedosto on taulu {table}: SELECT * FROM {table} LIMIT 100. Vastaus näkyy tässä.",
  "sql.stopped": "Kysely pysäytettiin",
  "sql.not_built": "SQL ei ole mukana tässä Coxswainin versiossa",
- "notice.sql_not_built": "SQL Parquet- ja CSV-tiedostoille ei ole mukana tässä Coxswainin versiossa: sitä suorittavaa DuckDB:tä ei voi rakentaa tälle järjestelmälle. Esikatselu näyttää tiedoston rivit kuten ennenkin.",
+ "notice.sql_not_built": "SQL Parquet- ja CSV-tiedostoille ei ole tässä Coxswainin koontiversiossa: se on koottu ilman DuckDB:tä (sql-ominaisuus; julkaisutiedostoissa se on, illumosissa se ei toimi). Esikatselu näyttää tiedoston rivit kuten ennenkin.",
  "feature.sql.title": "SQL Parquet- ja CSV-tiedostoille",
  "feature.sql.what": "Suorittaa SQL:ää esikatsellulle Parquet- tai CSV-tiedostolle sisäänrakennetulla DuckDB:llä: tiedosto on taulu data.",
  "feature.sql.q1": "Miten suoritan kyselyn?",

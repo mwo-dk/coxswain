@@ -5969,7 +5969,7 @@
  "sql.hint": "Naciśnij SQL…, aby uruchomić zapytanie na tym pliku. Plik jest tabelą {table}: SELECT * FROM {table} LIMIT 100. Odpowiedź pojawi się tutaj.",
  "sql.stopped": "Zapytanie zatrzymane",
  "sql.not_built": "SQL nie ma w tej kompilacji Coxswain",
- "notice.sql_not_built": "SQL na plikach Parquet i CSV nie ma w tej kompilacji Coxswain: DuckDB, które je wykonuje, nie kompiluje się na ten system. Podgląd pokazuje wiersze pliku jak dotąd.",
+ "notice.sql_not_built": "SQL dla plików Parquet i CSV nie ma w tej kompilacji Coxswain: zbudowano ją bez DuckDB (funkcja sql; pliki wydania ją mają, a illumos jej nie obsługuje). Podgląd pokazuje wiersze pliku jak dotąd.",
  "feature.sql.title": "SQL na plikach Parquet i CSV",
  "feature.sql.what": "Uruchamia SQL na podglądanym pliku Parquet lub CSV, z wbudowanym DuckDB: plik jest tabelą data.",
  "feature.sql.q1": "Jak uruchomić zapytanie?",

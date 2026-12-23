@@ -21,12 +21,21 @@ runs:
         name="zig-$arch-linux-$ZIG"
         dir="$RUNNER_TEMP/zig"
         mkdir -p "$dir"
+        # ziglang.org first, then two of Zig's community mirrors (ziglang.org/download/community-mirrors.txt),
+        # which serve the same file by its name: the SHA-256 decides, wherever it came from.
+        got=
         for try in 1 2 3; do
-          curl -fsSL --max-time 300 -o "$dir/$name.tar.xz" "https://ziglang.org/download/$ZIG/$name.tar.xz" && break
-          [ "$try" = 3 ] && { echo "::error::could not download Zig $ZIG"; exit 1; }
+          for url in "https://ziglang.org/download/$ZIG/$name.tar.xz" "https://pkg.machengine.org/zig/$name.tar.xz" "https://zigmirror.hryx.net/zig/$name.tar.xz"; do
+            if curl -fsSL --max-time 300 -o "$dir/$name.tar.xz" "$url" && echo "$sum  $dir/$name.tar.xz" | sha256sum -c --status -; then
+              got=$url
+              break 2
+            fi
+            echo "::warning::Zig $ZIG not got from $url (try $try)"
+          done
           sleep $((try * 10))
         done
-        echo "$sum  $dir/$name.tar.xz" | sha256sum -c -
+        [ -n "$got" ] || { echo "::error::could not download Zig $ZIG with SHA-256 $sum"; exit 1; }
+        echo "Zig $ZIG from $got, SHA-256 checked"
         tar -xJf "$dir/$name.tar.xz" -C "$dir"
         echo "$dir/$name" >> "$GITHUB_PATH"
-        cargo install --locked "cargo-zigbuild@$ZIGBUILD"
+        bash packaging/retry.sh cargo install --locked "cargo-zigbuild@$ZIGBUILD"

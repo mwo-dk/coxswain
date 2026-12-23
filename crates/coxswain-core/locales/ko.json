@@ -5687,7 +5687,7 @@
  "sql.hint": "SQL…을 누르면 이 파일에 쿼리를 실행합니다. 파일은 테이블 {table}입니다: SELECT * FROM {table} LIMIT 100. 답이 여기에 표시됩니다.",
  "sql.stopped": "쿼리를 중지했습니다",
  "sql.not_built": "이 Coxswain 빌드에는 SQL이 없습니다",
- "notice.sql_not_built": "이 Coxswain 빌드에는 Parquet 및 CSV 파일용 SQL이 없습니다. 이를 실행하는 DuckDB를 이 시스템용으로 빌드할 수 없습니다. 미리 보기는 전처럼 파일의 행을 보여 줍니다.",
+ "notice.sql_not_built": "이 Coxswain 빌드에는 Parquet 및 CSV 파일용 SQL이 없습니다. DuckDB 없이 빌드되었습니다(sql 기능. 릴리스 파일에는 있고, illumos에서는 쓸 수 없습니다). 미리 보기는 이전처럼 파일의 행을 보여 줍니다.",
  "feature.sql.title": "Parquet 및 CSV 파일에 SQL",
  "feature.sql.what": "미리 보는 Parquet 또는 CSV 파일에 내장 DuckDB로 SQL을 실행합니다. 파일은 테이블 data입니다.",
  "feature.sql.q1": "쿼리는 어떻게 실행하나요?",

@@ -29,7 +29,7 @@ getrandom = "0.4"
 # Serve the built frontend (gui/dist) from inside the binary. Without it a plain `cargo build`
 # loads the dev server at localhost:1420, which only `tauri dev` starts: run that one as
 # `npx tauri dev -- --no-default-features --features modules`.
-default = ["custom-protocol", "modules", "sql"]
+default = ["custom-protocol", "modules"]
 custom-protocol = ["tauri/custom-protocol"]
 # Every module, a feature each (coxswain-core's, of the same names, and the libraries the
 # desktop app's own viewers of a module use).

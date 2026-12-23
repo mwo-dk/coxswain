@@ -92,7 +92,9 @@ apps = ["terminal", "desktop"]
 # RSA. DuckDB uses them for its SQL functions sha1() and sha256() and to read encrypted Parquet
 # files with a key the query gives, both only when a user's query asks, and for extension
 # signatures, which Coxswain's DuckDB never checks: it has no installer or loader of extensions
-# (vendor/libduckdb-sys). No TLS: it has no HTTP client. Coxswain's own code uses none of them.
+# (vendor/libduckdb-sys). No TLS: it has no HTTP client. DuckDB also has an MD5 of its own
+# (src/common/crypto/md5.cpp, public domain, from SQLite's test library) for its SQL function md5()
+# and its hash of strings, again only when a query asks. Coxswain's own code uses none of them.
 [[library]]
 crate = "libduckdb-sys"
 provides = []

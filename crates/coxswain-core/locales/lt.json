@@ -5875,7 +5875,7 @@
  "sql.hint": "Paspauskite SQL…, kad įvykdytumėte užklausą šiam failui. Failas yra lentelė {table}: SELECT * FROM {table} LIMIT 100. Atsakymas rodomas čia.",
  "sql.stopped": "Užklausa sustabdyta",
  "sql.not_built": "SQL nėra šiame Coxswain darinyje",
- "notice.sql_not_built": "SQL Parquet ir CSV failams nėra šiame Coxswain darinyje: jį vykdančios DuckDB negalima sukompiliuoti šiai sistemai. Peržiūra rodo failo eilutes kaip anksčiau.",
+ "notice.sql_not_built": "SQL Parquet ir CSV failams nėra šiame Coxswain darinyje: jis sukurtas be DuckDB (funkcija sql; leidimo failai ją turi, o illumos jos negali). Peržiūra rodo failo eilutes kaip anksčiau.",
  "feature.sql.title": "SQL Parquet ir CSV failams",
  "feature.sql.what": "Vykdo SQL peržiūrimam Parquet ar CSV failui su įtaisyta DuckDB: failas yra lentelė data.",
  "feature.sql.q1": "Kaip įvykdyti užklausą?",

@@ -28,7 +28,7 @@ test = false
 [features]
 # Every module, a feature each (coxswain-core's, of the same names); `--no-default-features`
 # leaves them all out, `--features games,documents` puts those back.
-default = ["modules", "sql"]
+default = ["modules"]
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
 documents = ["coxswain-core/documents", "coxswain-core/pdf_pictures"]
 office = ["coxswain-core/office"]
@@ -47,7 +47,8 @@ games = ["coxswain-core/games", "dep:resvg"]
 bom = ["coxswain-core/bom"]
 provenance = ["coxswain-core/provenance"]
 disk_images = ["coxswain-core/disk_images"]
-# SQL over a Parquet or CSV file in its preview: DuckDB, compiled in (coxswain-core's `sql`).
+# SQL over a Parquet or CSV file in its preview: DuckDB, compiled in (coxswain-core's `sql`). Off
+# by default; the release files and packages build with `--features sql`.
 sql = ["coxswain-core/sql"]
 # Plugins (#863): a preview, off by default and in no module set until #1206 turns it on.
 plugins = ["coxswain-core/plugins"]

@@ -5781,7 +5781,7 @@
  "sql.hint": "Drücken Sie SQL…, um eine Abfrage über diese Datei auszuführen. Die Datei ist die Tabelle {table}: SELECT * FROM {table} LIMIT 100. Die Antwort erscheint hier.",
  "sql.stopped": "Abfrage angehalten",
  "sql.not_built": "SQL ist in diesem Build von Coxswain nicht enthalten",
- "notice.sql_not_built": "SQL über Parquet- und CSV-Dateien ist in diesem Build von Coxswain nicht enthalten: DuckDB, das es ausführt, lässt sich für dieses System nicht bauen. Die Vorschau zeigt die Zeilen der Datei wie bisher.",
+ "notice.sql_not_built": "SQL über Parquet- und CSV-Dateien ist in diesem Build von Coxswain nicht enthalten: Er wurde ohne DuckDB gebaut (die Funktion sql; die Release-Dateien haben sie, illumos kann sie nicht). Die Vorschau zeigt die Zeilen der Datei wie bisher.",
  "feature.sql.title": "SQL über Parquet- und CSV-Dateien",
  "feature.sql.what": "Führt SQL über die Parquet- oder CSV-Datei in der Vorschau aus, mit eingebautem DuckDB: Die Datei ist die Tabelle data.",
  "feature.sql.q1": "Wie führe ich eine Abfrage aus?",

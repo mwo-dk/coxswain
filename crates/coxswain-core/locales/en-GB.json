@@ -5792,7 +5792,7 @@
  "sql.hint": "Press SQL… to run a query over this file. The file is the table {table}: SELECT * FROM {table} LIMIT 100. The answer shows here.",
  "sql.stopped": "Query stopped",
  "sql.not_built": "SQL is not in this build of Coxswain",
- "notice.sql_not_built": "SQL over Parquet and CSV files is not in this build of Coxswain: DuckDB, which runs it, does not build for this system. The preview shows the file's rows as before.",
+ "notice.sql_not_built": "SQL over Parquet and CSV files is not in this build of Coxswain: it was built without DuckDB (the sql feature; the release files have it, and illumos cannot). The preview shows the file's rows as before.",
  "feature.sql.title": "SQL over Parquet and CSV files",
  "feature.sql.what": "Runs SQL over the Parquet or CSV file you preview, with DuckDB built in: the file is the table data.",
  "feature.sql.q1": "How do I run a query?",

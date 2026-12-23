@@ -5781,7 +5781,7 @@
  "sql.hint": "Sakatu SQL… fitxategi honen gainean kontsulta bat exekutatzeko. Fitxategia {table} taula da: SELECT * FROM {table} LIMIT 100. Erantzuna hemen agertzen da.",
  "sql.stopped": "Kontsulta geldituta",
  "sql.not_built": "SQL ez dago Coxswain-en bertsio honetan",
- "notice.sql_not_built": "Parquet eta CSV fitxategien gaineko SQL ez dago Coxswain-en bertsio honetan: hura exekutatzen duen DuckDB ezin da sistema honetarako eraiki. Aurrebistak fitxategiaren errenkadak erakusten ditu lehen bezala.",
+ "notice.sql_not_built": "Parquet eta CSV fitxategien gaineko SQL ez dago Coxswain-en konpilazio honetan: DuckDB gabe konpilatu zen (sql eginbidea; argitaratutako fitxategiek badute, eta illumos-ek ezin du). Aurrebistak fitxategiaren errenkadak erakusten ditu lehen bezala.",
  "feature.sql.title": "SQL Parquet eta CSV fitxategien gainean",
  "feature.sql.what": "SQL exekutatzen du aurrebistan duzun Parquet edo CSV fitxategiaren gainean, DuckDB integratuarekin: fitxategia data taula da.",
  "feature.sql.q1": "Nola exekutatzen dut kontsulta bat?",
