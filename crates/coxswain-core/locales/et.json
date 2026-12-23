@@ -5622,6 +5622,8 @@
  "preview.no_more_hits": "Rohkem sobivaid ridu pole",
  "preview.open_link": "Kas avada see aadress brauseris? {url} (andis {by}) Enter: ava · Esc: ei",
  "preview.link_refused": "Linki ei avatud: selle aadress ei ole tavaline veebi- või e-posti aadress, mida Coxswain saaks turvaliselt näidata.",
+ "preview.link_enlarge": "Enter ei ava veel midagi: suurenda akent, et näha kogu aadressi.",
+ "preview.link_wait": "Veel ei avatud: vajuta hetke pärast uuesti Enter.",
  "preview.staging": "Muudatust hangitakse: {what}… Esc: peata",
  "preview.no_picture": "Seda pilti ei saa siin näidata: {alt}",
  "preview.media": "{alt} ({kind}, {size}): töölauarakendus esitab või näitab seda.",

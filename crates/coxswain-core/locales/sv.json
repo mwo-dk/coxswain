@@ -5622,6 +5622,8 @@
  "preview.no_more_hits": "Inga fler rader matchar",
  "preview.open_link": "Öppna den här adressen i webbläsaren? {url} (från {by}) Enter: öppna · Esc: nej",
  "preview.link_refused": "Länken öppnades inte: adressen är inte en vanlig webb- eller e-postadress som Coxswain kan visa säkert.",
+ "preview.link_enlarge": "Enter öppnar inget än: gör fönstret större för att se hela adressen.",
+ "preview.link_wait": "Inte öppnat än: tryck på Enter igen om ett ögonblick.",
  "preview.staging": "Hämtar ändringen från {what} … Esc: avbryt",
  "preview.no_picture": "Bilden kan inte visas här: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivbordsappen spelar eller visar det.",

@@ -5713,6 +5713,8 @@
  "preview.no_more_hits": "Plus aucune ligne ne correspond",
  "preview.open_link": "Ouvrir cette adresse dans votre navigateur ? {url} (donnée par {by}) Entrée : ouvrir · Échap : non",
  "preview.link_refused": "Le lien n’a pas été ouvert : son adresse n’est pas une adresse web ou de courriel simple que Coxswain peut afficher en toute sécurité.",
+ "preview.link_enlarge": "Entrée n’ouvre encore rien : agrandissez la fenêtre pour voir l’adresse entière.",
+ "preview.link_wait": "Pas encore ouvert : appuyez de nouveau sur Entrée dans un instant.",
  "preview.staging": "Récupération de la modification de {what}… Échap : arrêter",
  "preview.no_picture": "Cette image ne peut pas être affichée ici : {alt}",
  "preview.media": "{alt} ({kind}, {size}) : l’application de bureau le lit ou l’affiche.",

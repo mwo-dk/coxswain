@@ -5713,6 +5713,8 @@
  "preview.no_more_hits": "אין עוד שורות תואמות",
  "preview.open_link": "לפתוח את הכתובת הזו בדפדפן? {url} (מאת {by}) Enter: לפתוח · Esc: לא",
  "preview.link_refused": "הקישור לא נפתח: הכתובת שלו אינה כתובת אינטרנט או דוא״ל פשוטה ש-Coxswain יכול להציג בבטחה.",
+ "preview.link_enlarge": "Enter עדיין לא פותח דבר: הגדילו את החלון כדי לראות את הכתובת כולה.",
+ "preview.link_wait": "עדיין לא נפתח: לחצו שוב על Enter בעוד רגע.",
  "preview.staging": "מביא את השינוי מ-{what}… Esc: עצור",
  "preview.no_picture": "אי אפשר להציג כאן את התמונה הזו: {alt}",
  "preview.media": "{alt} ({kind}, {size}): היישום לשולחן העבודה מנגן או מציג אותו.",

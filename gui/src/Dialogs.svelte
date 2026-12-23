@@ -650,6 +650,8 @@
         packNow(m);
         return true;
       case "confirm":
+        // A link's question: the Enter that asked, held, repeats; it opens nothing unread.
+        if (m.link && e.repeat) return true;
         if (k === "Enter" || k === "y" || k === "Shift+Y") confirm(m);
         else if (k === "n" || k === "Shift+N") close();
         return true;

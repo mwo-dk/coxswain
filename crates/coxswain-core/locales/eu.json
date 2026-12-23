@@ -5622,6 +5622,8 @@
  "preview.no_more_hits": "Ez dago bat datorren errenkada gehiagorik",
  "preview.open_link": "Helbide hau nabigatzailean ireki? {url} ({by}-k emana) Enter: ireki · Esc: ez",
  "preview.link_refused": "Esteka ez da ireki: bere helbidea ez da Coxswainek segurtasunez erakuts dezakeen web- edo posta-helbide arrunta.",
+ "preview.link_enlarge": "Enter-ek ez du ezer irekitzen oraindik: handitu leihoa helbide osoa ikusteko.",
+ "preview.link_wait": "Ez da oraindik ireki: sakatu Enter berriro une batean.",
  "preview.staging": "{what}(r)en aldaketa eskuratzen… Esc: gelditu",
  "preview.no_picture": "Irudi hau ezin da hemen erakutsi: {alt}",
  "preview.media": "{alt} ({kind}, {size}): mahaigaineko aplikazioak erreproduzitzen edo erakusten du.",

@@ -190,7 +190,9 @@ In the desktop app the preview stays in the preview pane:
   from link to link.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
   with the focus on **Open** when the preview has the keys: **Enter** opens it (only after the
-  key that asked was let go, so a held **Enter** opens nothing unread), **Tab** moves between
+  key that asked was let go; in the terminal app, which cannot tell a held key from presses, after a
+  short wait (an earlier press says *Not opened yet: press Enter again in a moment.*) and once the whole address is on screen: in a window too small for it the status line
+  says *Enter opens nothing yet: enlarge the window to see the whole address.*), **Tab** moves between
   **Open** and **Cancel**, and **Esc** or **Cancel** leaves it; the keys stay with the box while
   it shows. The box shows the host (for a
   `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter

@@ -5615,6 +5615,8 @@
  "preview.no_more_hits": "ردیف جور دیگری نیست",
  "preview.open_link": "این نشانی در مرورگر باز شود؟ {url} (از {by}) Enter: باز کن · Esc: نه",
  "preview.link_refused": "پیوند باز نشد: نشانی آن یک نشانی ساده وب یا ایمیل نیست که Coxswain بتواند با ایمنی نشان دهد.",
+ "preview.link_enlarge": "Enter هنوز چیزی را باز نمی‌کند: برای دیدن نشانی کامل، پنجره را بزرگ‌تر کنید.",
+ "preview.link_wait": "هنوز باز نشده است: کمی بعد دوباره Enter را بزنید.",
  "preview.staging": "دریافت تغییر از {what}… Esc: توقف",
  "preview.no_picture": "این تصویر را این‌جا نمی‌توان نشان داد: {alt}",
  "preview.media": "{alt} ({kind}، {size}): برنامه‌ی دسکتاپ آن را پخش می‌کند یا نشان می‌دهد.",

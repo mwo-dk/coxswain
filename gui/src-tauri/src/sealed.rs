@@ -284,7 +284,8 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
     let wants = {
         let views = lock();
         let Some(view) = views.get(token) else { return status(StatusCode::NOT_FOUND) };
-        if rest == "keys.js" {
+        // A page run with its own scripts is served alone: no keys' script either.
+        if rest == "keys.js" && !view.page {
             Wants::Keys
         } else if let Some(p) = rest.strip_prefix("web/") {
             let Some(p) = relative(p) else { return status(StatusCode::FORBIDDEN) };
@@ -684,7 +685,7 @@ mod tests {
             assert!(csp.contains(part), "{part}: {csp}");
         }
         assert!(!csp.contains(&token) && !csp.contains("sealed") && !csp.contains("wasm"), "nothing from its own session either: {csp}");
-        for path in ["web/style.css", "web/report.html", "file/0", "web/../web/page.html"] {
+        for path in ["web/style.css", "web/report.html", "file/0", "web/../web/page.html", "keys.js"] {
             assert_ne!(ask(&format!("{base}/{path}"), None).status(), StatusCode::OK, "{path}");
         }
         assert_eq!(respond(&get(&format!("{base}/web/{PAGE}"), None), |_| None, |_| true).status(), StatusCode::NOT_FOUND, "only in the cloud");
