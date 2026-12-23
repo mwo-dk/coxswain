@@ -277,7 +277,7 @@ window.addEventListener("message", async (e) => {
       setTimeout(() => end("waiting"), 5000);
     });
   /** Each probe's videos: its variants at once, then the next probe, a few probes at a time. */
-  const tries = [
+  const plays = [
     ...Object.entries(media).map(([name, [type, body]]) => [
       name,
       { typed: () => watch(blob(type, body), type), plain: () => watch(blob(type, body)), untyped: () => watch(blob("", body)), octet: () => watch(blob("application/octet-stream", body)) },
@@ -287,8 +287,8 @@ window.addEventListener("message", async (e) => {
   at("media");
   try {
     out.media_tried = {};
-    for (let i = 0; i < tries.length; i += 3) {
-      const batch = await Promise.all(tries.slice(i, i + 3).map(async ([name, ways]) => [name, Object.fromEntries(await Promise.all(Object.entries(ways).map(async ([way, f]) => [way, await f()])))]));
+    for (let i = 0; i < plays.length; i += 3) {
+      const batch = await Promise.all(plays.slice(i, i + 3).map(async ([name, ways]) => [name, Object.fromEntries(await Promise.all(Object.entries(ways).map(async ([way, f]) => [way, await f()])))]));
       Object.assign(out.media_tried, Object.fromEntries(batch));
     }
     out.media_blocked = blocked;
