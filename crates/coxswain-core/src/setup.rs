@@ -155,6 +155,16 @@ pub fn probe_url(url: &str, key: Option<&str>) -> Option<Found> {
     probe_at(&places, key).into_iter().next()
 }
 
+/// The chat-only server `ask_url` names, with what answers there; None when none is set or it
+/// does not answer. Its key is `ask_key_env`'s, never the vectors'.
+pub fn ask_found(cfg: &crate::config::SearchConfig) -> Option<Found> {
+    if cfg.ask_url.is_empty() {
+        return None;
+    }
+    let view = crate::meaning::chat_view(cfg);
+    probe_url(&cfg.ask_url, crate::meaning::key_of(&view).as_deref())
+}
+
 /// How long a server that answered is given to list or try its models.
 const SLOW_ANSWER: Duration = Duration::from_secs(30);
 
@@ -585,12 +595,19 @@ fn amd_on_linux(
     amd.into_iter().nth(card.unwrap_or(0))
 }
 
-/// The PCI device ids of the Radeons in a Ryzen whose BIOS may carve out more than 8 GB:
-/// Strix Halo (Ryzen AI Max, 0x1586), Strix Point (0x150e), Krackan Point (0x1114, 0x1902),
-/// Phoenix and Hawk Point (0x15bf, 0x15c8, 0x1900, 0x1901), Rembrandt (0x1681). A card never
-/// has one of them.
-const BIG_CARVE_OUT: [&str; 9] =
-    ["0x1586", "0x150e", "0x1114", "0x1902", "0x15bf", "0x15c8", "0x1900", "0x1901", "0x1681"];
+/// The PCI device ids of the Radeons in a Ryzen, which borrow the system's memory: Strix Halo
+/// (Ryzen AI Max, 0x1586; its BIOS may carve out 16-96 GB), Strix Point (0x150e), Krackan
+/// Point (0x1114, 0x1902), Phoenix and Hawk Point (0x15bf, 0x15c8, 0x1900, 0x1901), Rembrandt
+/// (0x1681), Van Gogh (0x163f, 0x1435), Mendocino (0x1506), Raphael and Granite Ridge (0x164e,
+/// 0x13c0), Cezanne (0x1638), Barcelo (0x15e7), Lucienne (0x164c), Renoir (0x1636), Picasso
+/// (0x15d8) and Raven Ridge (0x15dd). A card never has one of them. Where the kernel names a
+/// device, one not in this list is a card (a missed Ryzen then counts only its carve-out, which
+/// errs towards a smaller model, not one that does not fit).
+const RYZEN_RADEON: [&str; 20] = [
+    "0x1586", "0x150e", "0x1114", "0x1902", "0x15bf", "0x15c8", "0x1900", "0x1901", "0x1681",
+    "0x163f", "0x1435", "0x1506", "0x164e", "0x13c0", "0x1638", "0x15e7", "0x164c", "0x1636",
+    "0x15d8", "0x15dd",
+];
 
 /// One AMD GPU from the kernel's view of it, and whether it shares the system's memory. A
 /// Ryzen's Radeon has only a carve-out as VRAM (of any size the BIOS sets) and borrows the
@@ -599,17 +616,21 @@ const BIG_CARVE_OUT: [&str; 9] =
 /// makes for a card only: `board_info` (Linux 6.7 and later) and `pcie_bw` (older kernels too;
 /// its PCIe counters do not work on an APU, so amdgpu hides it there). Without power
 /// management (`amdgpu.dpm=0`, some virtual machines) a card has neither, so VRAM above 8 GB
-/// also marks a card. A device in `BIG_CARVE_OUT` (a Ryzen AI Max allows 16–96 GB) is a
-/// Radeon in a Ryzen whatever its files and VRAM say: it counts its carve-out or its GTT,
-/// whichever is larger (a large carve-out leaves less memory for GTT).
+/// also marks a card. A device in `RYZEN_RADEON` is a Radeon in a Ryzen whatever its files and
+/// VRAM say (a Ryzen AI Max allows 16-96 GB carved out): it counts its carve-out or its GTT,
+/// whichever is larger (a large carve-out leaves less memory for GTT). Any other named device
+/// is a card.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn amd_device_on_linux(dev: &std::path::Path) -> ((Vendor, String, Option<u64>), bool) {
     let read = |f: &str| std::fs::read_to_string(dev.join(f)).ok();
     let bytes = |f: &str| read(f).and_then(|b| b.trim().parse::<u64>().ok());
     let (vram, gtt) = (bytes("mem_info_vram_total"), bytes("mem_info_gtt_total"));
-    let apu = read("device").is_some_and(|d| BIG_CARVE_OUT.contains(&d.trim()));
+    let apu = read("device").is_some_and(|d| RYZEN_RADEON.contains(&d.trim()));
+    // Where the kernel names the device, the list tells (no file tells a card on a kernel before
+    // 6.7 without `pcie_bw`, or a Ryzen with more than 8 GB carved out); else the files do.
     let card = !apu
-        && (dev.join("board_info").exists()
+        && (read("device").is_some()
+            || dev.join("board_info").exists()
             || dev.join("pcie_bw").exists()
             || (vram.is_some_and(|v| v > 8 << 30)));
     let shared = apu || (!card && gtt > vram);
@@ -641,7 +662,7 @@ fn intel_on_linux(
     igpu.contains(&true).then(|| intel_igpu(INTEL_IGPU, ram))
 }
 
-/// An AMD graphics card, else the Radeon in a Ryzen (`BIG_CARVE_OUT`: it borrows the system's
+/// An AMD graphics card, else the Radeon in a Ryzen (`RYZEN_RADEON`: it borrows the system's
 /// memory, `shared_gb` of it), else an Intel card of its own, else the graphics in an Intel
 /// processor (at pci0:0:2:0: `intel_igpu`), in what FreeBSD's `pciconf -l` lists, and whether
 /// it shares the system's memory. A card's memory is not listed there, so it has no size.
@@ -650,7 +671,7 @@ fn card_in_pciconf(list: &str, ram: u64) -> Option<((Vendor, String, Option<u64>
     let display = |l: &&str| l.contains("class=0x03");
     let lines: Vec<&str> = list.lines().filter(display).collect();
     let amd: Vec<&&str> = lines.iter().filter(|l| l.contains("vendor=0x1002")).collect();
-    let apu = |l: &&&str| BIG_CARVE_OUT.iter().any(|d| l.contains(&format!("device={d} ")));
+    let apu = |l: &&&str| RYZEN_RADEON.iter().any(|d| l.contains(&format!("device={d} ")));
     if amd.iter().any(|l| !apu(l)) {
         return Some(((Vendor::Amd, "AMD Radeon".into(), None), false));
     }
@@ -740,7 +761,7 @@ fn adapter_is_uma(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> Op
 }
 
 /// An AMD or Intel graphics card, else the GPU in the processor, of what DXGI lists (NVIDIA's is
-/// `nvidia-smi`'s), and whether it shares the system's memory: the Radeons of `BIG_CARVE_OUT`,
+/// `nvidia-smi`'s), and whether it shares the system's memory: the Radeons of `RYZEN_RADEON`,
 /// and any D3D12 calls a unified-memory adapter (where D3D12 does not run on it: any with 2 GB
 /// of its own or less, the carve-out a processor's graphics get by default).
 /// A shared one counts what Windows lets it borrow (`SharedSystemMemory`, half the memory) or
@@ -756,7 +777,7 @@ fn gpu_in_dxgi(adapters: &[Adapter]) -> Option<((Vendor, String, Option<u64>), b
                 _ => return None,
             };
             let carve_out = vendor == Vendor::Amd
-                && BIG_CARVE_OUT.contains(&format!("{:#06x}", a.device).as_str());
+                && RYZEN_RADEON.contains(&format!("{:#06x}", a.device).as_str());
             let shared = carve_out || a.uma.unwrap_or(a.own <= 2 << 30);
             let bytes = if shared { a.own.max(a.shared) } else { a.own };
             // Whole GB, rounded down: what Windows lets it borrow is not quite half the memory.
@@ -1143,7 +1164,13 @@ pub fn look(wait: bool) -> Option<std::sync::Arc<Look>> {
     static KEPT: Mutex<Option<(Instant, Arc<Look>)>> = Mutex::new(None);
     static ASKING: AtomicBool = AtomicBool::new(false);
     let fresh = || {
-        let found = probe();
+        let mut found = probe();
+        // The chat-only server of `ask_url` is looked at too, wherever it is.
+        if let Some(f) = ask_found(&crate::config::Config::load_search())
+            && !found.iter().any(|o| same_server(&o.url, &f.url))
+        {
+            found.push(f);
+        }
         let machine = machine(&found);
         let gpu = found.iter().map(|f| on_gpu(f, &machine)).collect();
         // The processor's speed for the built-in models, measured once.
@@ -1197,11 +1224,12 @@ pub fn ask_servers<'a>(
     cfg: &crate::config::SearchConfig,
     look: &'a Look,
 ) -> Vec<(&'a Found, bool)> {
-    let url = crate::settings::server_url(cfg);
+    let url = crate::settings::ask_server_url(cfg);
     look.gpu_servers()
         .into_iter()
         .filter(|(f, _)| {
-            same_server(&f.url, &url) && (cfg.meaning_engine != "builtin" || f.kind == Kind::Ollama)
+            same_server(&f.url, &url)
+                && (!cfg.ask_url.is_empty() || cfg.meaning_engine != "builtin" || f.kind == Kind::Ollama)
         })
         .collect()
 }
@@ -1212,7 +1240,8 @@ fn meaning_servers<'a>(
     cfg: &crate::config::SearchConfig,
     look: &'a Look,
 ) -> Vec<(&'a Found, bool)> {
-    let server_ask = !cfg.ask_model.is_empty() && crate::chat::of(&cfg.ask_model).is_none();
+    // A chat-only server of its own (`ask_url`) leaves the vectors free to move.
+    let server_ask = !cfg.ask_model.is_empty() && crate::chat::of(&cfg.ask_model).is_none() && cfg.ask_url.is_empty();
     let url = crate::settings::server_url(cfg);
     look.gpu_servers()
         .into_iter()
@@ -1906,7 +1935,7 @@ pub struct AskGroup {
 /// sets `ask_model`. `look` None: the servers are still being asked.
 pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Vec<AskGroup> {
     use crate::t;
-    let url = crate::settings::server_url(cfg);
+    let url = crate::settings::ask_server_url(cfg);
     let host = crate::settings::host(&url).to_string();
     let recommended = recommend_ask(cfg, look);
     let at = look.and_then(|l| {
@@ -1917,7 +1946,7 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
     });
     let server = at.map(|(l, i)| &l.found[i]);
     let kind = server.map_or(
-        if cfg.meaning_engine == "openai" {
+        if crate::meaning::chat_view(cfg).meaning_engine == "openai" {
             Kind::Other
         } else {
             Kind::Ollama
@@ -2371,6 +2400,11 @@ mod tests {
             Some(((Vendor::Amd, "AMD Radeon".into(), Some(32)), true))
         );
         assert_eq!(card_in_pciconf(&format!("{ryzen}{radeon}"), 48).map(|c| c.1), Some(false));
+        // Ryzens with a small carve-out (Renoir 0x1636, Raphael 0x164e) are shared too.
+        for id in ["0x1636", "0x164e", "0x15e7", "0x1638"] {
+            let l = ryzen.replace("0x15bf", id);
+            assert_eq!(card_in_pciconf(&l, 48).map(|c| c.1), Some(true), "{id}");
+        }
     }
 
     /// The graphics in an Intel processor (at 00:02.0, i915 or xe) borrow two thirds of the
@@ -2581,6 +2615,24 @@ mod tests {
                 ("mem_info_gtt_total", &(32 * GIB).to_string()),
             ],
         );
+        // Before Linux 6.7, no `board_info` or `pcie_bw`: a Cezanne with 16 GB carved out is
+        // still a Ryzen's Radeon, and an RX 6600 (8 GB, GTT above it) is still a card.
+        let cezanne = dev(
+            "cezanne",
+            &[
+                ("device", "0x1638\n"),
+                ("mem_info_vram_total", &(16 * GIB).to_string()),
+                ("mem_info_gtt_total", &(12 * GIB).to_string()),
+            ],
+        );
+        let rx6600 = dev(
+            "rx6600",
+            &[
+                ("device", "0x73ff\n"),
+                ("mem_info_vram_total", &(8 * GIB).to_string()),
+                ("mem_info_gtt_total", &(24 * GIB).to_string()),
+            ],
+        );
         // A desktop Ryzen's small Radeon listed before a card: the card.
         let both: Vec<_> = ryzen.iter().chain(&card).cloned().collect();
         let got = |d| amd_on_linux(d).map(|((_, n, gb), s)| (n, gb, s));
@@ -2601,6 +2653,8 @@ mod tests {
         assert_eq!(got(&ai_max), Some(("AMD Radeon".into(), Some(64), true)));
         assert_eq!(got(&ai_max_small), Some(("AMD Radeon".into(), Some(56), true)));
         assert_eq!(got(&big_card), Some(("AMD Radeon".into(), Some(24), false)));
+        assert_eq!(got(&cezanne), Some(("AMD Radeon".into(), Some(16), true)));
+        assert_eq!(got(&rx6600), Some(("AMD Radeon".into(), Some(8), false)));
         let _ = std::fs::remove_dir_all(&root);
     }
 

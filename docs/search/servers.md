@@ -231,9 +231,10 @@ MLX is Apple's framework and not a server, so a Mac needs one of these servers t
 and Basalt list their models at `/v1/models` and answer llama.cpp's `/props`; they are shown by
 name when that answer or the model list says who they are, else as llama.cpp (this is not yet tried against
 a running Strata or Basalt). A
-server that makes no vectors cannot serve Ask here yet: Ask takes its model from the server that
-makes the vectors, or from Ollama beside the built-in model. A server on another port is given by
-its address under *A server with the OpenAI API*. No tip advises Strata, Basalt or an MLX server by speed: nobody has
+server that makes no vectors serves Ask only: put its address in *Chat server* under *Settings →
+Finding files → Details → Ask* ([A chat-only server](ask.md#a-chat-only-server)); search by
+meaning keeps its own vector source. A server on another port is given by its address under *A
+server with the OpenAI API*. No tip advises Strata, Basalt or an MLX server by speed: nobody has
 measured them against the built-in models here. A Mac with 32 GB or more and no server is told
 only that a server with MLX runs larger models ([On a Mac](ask-builtin.md#on-a-mac-a-tip-when-a-server-has-more)).
 

@@ -87,7 +87,7 @@
     if (!meaning?.installed) return invoke("meaning_action", { what: "download" }).then(load, (e) => (error = String(e)));
     await set({ meaning_engine: "builtin", search_meaning: true, search_text: true });
   }
-  const pull = (model) => invoke("meaning_pull", { model, url: server.url, kind: server.kind }).then(() => setTimeout(probe, 1500), (e) => (error = String(e)));
+  const pull = (model, on = server) => invoke("meaning_pull", { model, url: on.url, kind: on.kind }).then(() => setTimeout(probe, 1500), (e) => (error = String(e)));
   // A finished download brings its model into the lists.
   let pulling = false;
   $effect(() => {
@@ -124,7 +124,7 @@
     fetchingChat = now;
   });
   // A server only counts for Ask when it has a model that can answer.
-  const askServer = $derived([server, servers.find((f) => f.kind === "ollama")].find((f) => f?.models.some((m) => m.chat)) ?? null);
+  const askServer = $derived((s.ask_url ? [look?.ask] : [server, servers.find((f) => f.kind === "ollama")]).find((f) => f?.models.some((m) => m.chat)) ?? null);
   const chatModels = $derived(askServer ? askServer.models.filter((m) => m.chat).map((m) => m.name) : []);
   const suggestChat = $derived(askServer?.kind === "lemonade" || askServer?.kind === "ollama" || !askServer ? (look?.advice?.chat ?? "qwen3:8b") : "");
   let trial = $state(null);
@@ -238,7 +238,7 @@
             </optgroup>
           </select>
           <button class="primary" disabled={!askPick || !!chatBuiltin.downloading || trial?.busy} onclick={useAsk}>{!builtinChosen || builtinChosen.installed ? t("setup.use_try") : t("setup.download_chat", { model: builtinChosen.name, size: size(builtinChosen.size), host: ui.cfg.hub_host })}</button>
-          {#if askServer && suggestChat && !chatModels.some((m) => m.startsWith(suggestChat))}<button disabled={!!meaning?.downloading} onclick={() => pull(suggestChat)}>{t("setup.pull", { model: suggestChat })}</button>{/if}
+          {#if askServer && suggestChat && !chatModels.some((m) => m.startsWith(suggestChat))}<button disabled={!!meaning?.downloading} onclick={() => pull(suggestChat, askServer)}>{t("setup.pull", { model: suggestChat })}</button>{/if}
         </div>
         {#if builtinChosen?.estimate}<p class="hint">{builtinChosen.estimate}</p>{/if}
         {#if chatBuiltin.context?.why}
