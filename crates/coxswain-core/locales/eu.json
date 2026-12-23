@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Zip, tar edo 7z bat karpeta bat bezala irekitzen da {open} teklarekin; ohiko fitxategi-teklek handik kanpora, barrura eta artxiboen artean kopiatzen dute.",
  "feature.ask.a1": "Txat-eredu integratuarekin, ezer ez. Zerbitzari batekoarekin, galdera, aurreko txandak eta hamar pasarte beren bideekin, zerbitzari horretako txat-eredura. Beste inori ezer ez.",
  "feature.ask.a2": "Ereduak iturrietatik bakarrik erantzuten du. Galdetu beste hitz batzuekin, edo egiaztatu {search_text} teklarekin fitxategia irakurtzen dela: irakurtzen ez diren karpetak, Izenak soilik karpetak eta bektoreen zain dauden fitxategiak ez dira bilatzen.",
- "feature.ask.a3": "Zerbitzariak eredua memorian kargatzen du lehen galderan, eta horrek minutu erdi har dezake. «…-(r)en erantzunaren zain» agertzen da lehen hitza arte; Esc teklak itxarotea gelditzen du.",
+ "feature.ask.a3": "Bai. Jarri bere helbidea Ezarpenak, Galdetu azpiko Txat-zerbitzaria eremuan. Esanahiaren bilaketak bere bektore-iturria gordetzen du eta ez da ezer berriro egiten.",
  "feature.ask.q1": "Zer bidaltzen da, eta nora?",
  "feature.ask.q2": "Zergatik dio iturriek ez dutela erantzunik?",
- "feature.ask.q3": "Lehen erantzunak asko irauten du. Zergatik?",
+ "feature.ask.q3": "Galdetu-k vektoreak egiten ez dituen zerbitzaria erabil dezake, Basalt bezala?",
  "feature.ask.title": "Galdetu",
  "feature.ask.what": "Galdera bati erantzuten dio zure fitxategietako pasarte hurbilenetatik, [1], [2] gisa aipatuz eta iturriak zerrendatuz. Xakelari bati buruzko galderari zure partida-datu-baseetako bere partida guztietatik erantzuten zaio. Formulak, kodea eta zerrendak formatuarekin erakusten dira; {clip_copy} sakatuta azken erantzuna kopiatzen da, ereduak idatzi bezala.",
  "feature.ask_code.a1": "Kode gisa irakurtzen du: funtzio eta klase osoak lerro eta koskekin, bakoitza bere elementuaren izenarekin, edozein hizkuntzatan. Erantzuna txat-ereduarena da oraindik: eredu handiago batek, leku gehiagorekin, gehiago ikusten du.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "HEADekiko aldaketak",
  "preview.close": "Itxi aurrebista ({key})",
  "preview.close_output": "Itxi komandoaren irteera eta erakutsi berriro aurrebista",
+ "preview.too_far_behind": "Aurrebista aurreko teklekin lanpetuta dago oraindik: sakatu berriro une batean",
  "preview.comic_empty": "Ez dago irudirik komiki honetan.",
  "preview.command_output": "Komandoaren irteera",
  "preview.contents": "Edukia",
@@ -5770,5 +5771,11 @@
  "feature.page_scripts.a3": "Haien web-ikuskatzaileek orri baten WebRTC, eta macOS-en aurrekonexio bat, kanpora uzten dute edozein politika saihestuta, beraz Coxswain-ek ez du han orrien scriptik exekutatzen. Aurrebistak orria haiek gabe erakusten du, eta {open} teklak zure nabigatzailean irekitzen du.",
  "feature.page_scripts.try1": "Jarri kurtsorea script propioak dituen HTML fitxategi batean, adibidez bilaketa-koadroa duen txosten batean, eta sakatu {toggle_preview}: orria haiek gabe erakusten da, gainean Exekutatu orri honen scriptak duela.",
  "feature.page_scripts.try2": "Sakatu {page_scripts} edo botoia: orria leiho propio batean irekitzen da scriptak martxan dituela, eta egoera-lerroak dio ez duela sarerik.",
- "feature.page_scripts.try3": "Eraman kurtsorea beste fitxategi batera: leihoa ixten da eta scriptak gelditzen dira. {page_scripts} berriro orrian ere gelditzen ditu."
+ "feature.page_scripts.try3": "Eraman kurtsorea beste fitxategi batera: leihoa ixten da eta scriptak gelditzen dira. {page_scripts} berriro orrian ere gelditzen ditu.",
+ "setting.ask_url": "Txat-zerbitzaria",
+ "setting.ask_url.hint": "Txateatu baino ez duen zerbitzari baten helbidea (Basalt, Strata, llama.cpp …), bektoreak egiten ez dituenean. Hutsik: Galdetu-k goiko zerbitzaria erabiltzen du. Esanahiaren bilaketak bere bektoreak gordetzen ditu; ez da bat ere berriro egiten.",
+ "setting.ask_engine": "Txat-zerbitzariak hitz egiten du",
+ "setting.ask_engine.hint": "OpenAI APIa (Basalt, Strata, llama.cpp, LM Studio …) edo Ollamaren berea. Txat-zerbitzaria ezarrita dagoenean bakarrik erabiltzen da.",
+ "setting.ask_key_env": "Txat-zerbitzariaren API gakoa ingurune-aldagaitik",
+ "setting.ask_key_env.hint": "Txat-zerbitzariaren gakoa daukan aldagaiaren izena. Gakoa bera ez da inoiz config.toml-en idazten."
 }
