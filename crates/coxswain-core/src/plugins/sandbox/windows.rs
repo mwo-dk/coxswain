@@ -523,11 +523,38 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     } else {
         stop_all(&name);
     }
-    let deleted = delete(&name);
-    // What the system left of it; the locks, held, go too.
-    let gone = if top.exists() { std::fs::remove_dir_all(&top) } else { Ok(()) };
+    // Its folder first, by Coxswain itself, which may do anything there: all but the locks while
+    // they are held, then the locks. A file of a program just stopped can be refused for a moment
+    // (its image still mapped), so each step is tried again for a while.
+    let gone = again(|| {
+        for e in std::fs::read_dir(&top)? {
+            let p = e?.path();
+            if p != locks {
+                if p.is_dir() { std::fs::remove_dir_all(&p)? } else { std::fs::remove_file(&p)? }
+            }
+        }
+        Ok(())
+    });
     drop(held);
-    deleted.and(gone).map_err(|e| (top, e))
+    let gone = gone.and_then(|()| again(|| if top.exists() { std::fs::remove_dir_all(&top) } else { Ok(()) }));
+    let gone = gone.map_err(|e| io::Error::new(e.kind(), format!("removing it: {e}")));
+    // Then the profile, the folder gone: its entry in the registry.
+    let deleted = again(|| delete(&name));
+    gone.and(deleted).map_err(|e| (top, e))
+}
+
+/// `step` until it succeeds, tried for two seconds at most; its last failure otherwise.
+fn again(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match step() {
+            Err(_) if tries < 20 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
 }
 
 /// The folder of the AppContainer of the plugin folder `dir`, when it has one (for tests).
