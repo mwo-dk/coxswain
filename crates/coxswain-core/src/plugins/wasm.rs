@@ -55,6 +55,9 @@ pub(super) struct State {
     hit_memory: bool,
     table_elements: usize,
     wasi: Wasi,
+    /// This call's fuel charged for reads (`Usage::host`).
+    #[cfg(test)]
+    host: u64,
     /// When this call must end: looked at on every tick, so the time a host call blocked counts.
     end: Instant,
     /// Set from outside (a Stop, another part that failed): the call ends at its next tick.
@@ -69,6 +72,8 @@ impl State {
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
+            #[cfg(test)]
+            host: 0,
             wasi: Wasi::new(fuel),
             end: Instant::now(),
             stops: Vec::new(),
@@ -143,6 +148,10 @@ fn engine() -> Result<Engine, Error> {
 
 /// Charge a call's fuel; out of it is the same trap as running out in WebAssembly.
 fn charge(store: &mut StoreContextMut<State>, cost: u64) -> wasmtime::Result<()> {
+    #[cfg(test)]
+    {
+        store.data_mut().host += cost;
+    }
     let left = store.get_fuel()?;
     if left < cost {
         store.set_fuel(0)?;
@@ -586,6 +595,10 @@ impl Instance {
         let store = &mut self.store;
         store.set_fuel(fuel).map_err(|e| Error::Load(e.to_string()))?;
         store.data_mut().wasi.renew(fuel);
+        #[cfg(test)]
+        {
+            store.data_mut().host = 0;
+        }
         store.data_mut().wasi.output.clear();
         store.data_mut().wasi.dropped = 0;
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
@@ -612,7 +625,13 @@ impl Instance {
             memory: 0,
             output: std::mem::take(&mut w.output),
             output_dropped: w.dropped,
+            #[cfg(test)]
+            host: w.spent,
         };
+        #[cfg(test)]
+        {
+            self.usage.host += self.store.data().host;
+        }
         self.usage.memory = self.store.data().memory_used;
         self.tank = self.tank.saturating_sub(used);
         got.map_err(|e| {

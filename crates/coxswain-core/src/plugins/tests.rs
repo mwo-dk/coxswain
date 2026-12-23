@@ -1008,12 +1008,16 @@ fn a_javascript_component_gives_its_text_on_threads() {
 }
 
 /// wasmi's `SCALE` covers an interpreter: the JavaScript sample's open of 400 rows takes no more
-/// of the contract's fuel on wasmi than on wasmtime (wasmi charges it about 115 times over, the
-/// scale is 128). A wasmi that charges more needs a new `SCALE`.
+/// of the contract's fuel in WebAssembly on wasmi than on wasmtime (wasmi charges it about 115
+/// times over, the scale is 128; reads and WASI, which cost the same on both, left out). A wasmi,
+/// StarlingMonkey or componentize-js that moves this needs a new `SCALE`.
 #[cfg(wasmtime)]
 #[test]
 fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
-    let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else { return };
+    let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else {
+        assert!(!(cfg!(target_os = "linux") && std::env::var_os("CI").is_some()), "COXSWAIN_JS_PLUGIN: build plugins/samples/js/build.sh and set it to the path it prints");
+        return;
+    };
     let wasm = std::fs::read(path).unwrap();
     let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
     let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
@@ -1023,7 +1027,9 @@ fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
     let used = |wasmi: bool| {
         let p = Plugin::load_as_child_in(wasmi, &wasm).unwrap();
         let l = Live::open_text_with(&p, &c, Files::path(&f.0), &limits).unwrap();
-        l.usage().fuel
+        let u = l.usage();
+        assert!(u.host > 0 && u.host < u.fuel, "{wasmi}: host {} of {}", u.host, u.fuel);
+        u.fuel - u.host
     };
     let (wasmi, wasmtime) = (used(true), used(false));
     assert!(wasmi <= wasmtime, "wasmi {wasmi}, wasmtime {wasmtime}: past SCALE");

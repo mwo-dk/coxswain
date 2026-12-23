@@ -84,6 +84,10 @@ pub struct Usage {
     /// many bytes past them were dropped.
     pub output: Vec<u8>,
     pub output_dropped: u64,
+    /// Of `fuel`, what calls to the host (reads, WASI) cost, for tests that weigh the
+    /// WebAssembly part alone.
+    #[cfg(test)]
+    pub host: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

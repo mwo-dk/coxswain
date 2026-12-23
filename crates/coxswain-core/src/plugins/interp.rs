@@ -64,8 +64,9 @@ const MAX_DEPTH: usize = 20_000;
 /// What a module's start function is exported as, so that it runs as any call does.
 const START: &str = "coxswain:start";
 /// Fuel the store holds at once: the deadline and the Stops are looked at each time it runs out,
-/// between a fraction of a millisecond and about ten apart. In wasmi's own fuel, which is never less than the operators run, so at most a
-/// million of them run between two looks.
+/// at most tens of milliseconds apart. In wasmi's own fuel, which is never less than the operators
+/// run that do work (`nop`, `drop`, `block`, `end` and the like cost nothing), so at most a million
+/// of those run between two looks.
 const SLICE: u64 = 1_000_000;
 /// wasmi's fuel for one of the contract's. wasmi charges a block's operators when control enters
 /// it, a loop's whole body at each turn, every arm of a `br_table` in it included: an
@@ -817,6 +818,14 @@ pub(super) struct State {
     memory_used: usize,
     hit_memory: bool,
     table_elements: usize,
+    /// `memory_used` and `table_elements` before the limiter's last grant: a grow it allowed can
+    /// still fail (out of fuel mid-slice, and then asked again after the refill), and is then
+    /// taken back, never counted twice.
+    memory_before: usize,
+    tables_before: usize,
+    /// This call's fuel charged for reads, in the contract's (`Usage::host`).
+    #[cfg(test)]
+    host: u64,
     handles: Handles,
     /// Whether each resource is the plugin's own.
     local: Arc<[bool]>,
@@ -852,6 +861,10 @@ impl State {
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
+            memory_before: 0,
+            tables_before: 0,
+            #[cfg(test)]
+            host: 0,
             handles: Handles::default(),
             local,
             wasi: Wasi::new(limits.fuel),
@@ -869,19 +882,33 @@ impl wasmi::ResourceLimiter for State {
     fn memory_growing(&mut self, current: usize, desired: usize, _maximum: Option<usize>) -> Result<bool, wasmi::errors::LimiterError> {
         let next = grown(self.memory_used, current, desired, self.memory);
         match next {
-            Some(t) => self.memory_used = t,
+            Some(t) => {
+                self.memory_before = self.memory_used;
+                self.memory_used = t;
+            }
             None => self.hit_memory = true,
         }
         Ok(next.is_some())
     }
+    // wasmi tells of a failure only right after a grant (`memory_growing` said yes), so the last
+    // grant is the one that failed.
+    fn memory_grow_failed(&mut self, _error: &wasmi::errors::MemoryError) -> Result<(), wasmi::errors::LimiterError> {
+        self.memory_used = self.memory_before;
+        Ok(())
+    }
     fn table_growing(&mut self, current: usize, desired: usize, _maximum: Option<usize>) -> Result<bool, wasmi::errors::LimiterError> {
         Ok(match grown(self.table_elements, current, desired, MAX_TABLE_ELEMENTS) {
             Some(t) => {
+                self.tables_before = self.table_elements;
                 self.table_elements = t;
                 true
             }
             None => false,
         })
+    }
+    fn table_grow_failed(&mut self, _error: &wasmi::errors::TableError) -> Result<(), wasmi::errors::LimiterError> {
+        self.table_elements = self.tables_before;
+        Ok(())
     }
     fn instances(&self) -> usize {
         MAX_INSTANCES
@@ -953,6 +980,10 @@ fn refill<C: AsContextMut<Data = State>>(cx: &mut C, need: u64) -> Result<(), wa
 
 /// Charges a host call's fuel; out of it is the same as running out in WebAssembly.
 fn charge(caller: &mut Caller<'_, State>, cost: u64) -> Result<(), wasmi::Error> {
+    #[cfg(test)]
+    {
+        caller.data_mut().host += cost;
+    }
     let cost = cost.saturating_mul(SCALE);
     let f = caller.get_fuel()?;
     if f >= cost {
@@ -1582,6 +1613,10 @@ impl Instance {
         d.deadline = Instant::now() + time;
         d.lifted = MAX_RESULT as u64;
         d.wasi.renew(fuel);
+        #[cfg(test)]
+        {
+            d.host = 0;
+        }
         d.wasi.output.clear();
         d.wasi.dropped = 0;
         d.may_leave = true;
@@ -1604,7 +1639,14 @@ impl Instance {
         let d = store.data_mut();
         let run = fuel.saturating_mul(SCALE).saturating_sub(left).div_ceil(SCALE);
         let used = run.saturating_add(d.wasi.spent).max(std::mem::take(&mut self.floor));
-        self.usage = Usage { fuel: used, memory: d.memory_used, output: std::mem::take(&mut d.wasi.output), output_dropped: d.wasi.dropped };
+        self.usage = Usage {
+            fuel: used,
+            memory: d.memory_used,
+            output: std::mem::take(&mut d.wasi.output),
+            output_dropped: d.wasi.dropped,
+            #[cfg(test)]
+            host: d.host + d.wasi.spent,
+        };
         self.tank = self.tank.saturating_sub(used);
         got.map_err(|e| {
             self.dead = true;
@@ -1718,12 +1760,12 @@ mod tests {
         m
     }
 
-    /// wasmi's fuel is never less than the operators a call runs: a loop whose body is a long
-    /// run of plain operators pays for all of them at each turn. With the store holding a slice
+    /// wasmi's fuel is never less than the operators that do work in a call: a loop whose body is
+    /// a long run of them pays for all at each turn (its `drop`s cost nothing, as with wasmtime). With the store holding a slice
     /// at most, at most a slice of operators (and one block) runs between two looks at the
     /// deadline and the Stops, whatever the call's fuel: proved by turns counted, not by time.
     #[test]
-    fn a_long_loop_body_pays_for_every_operator() {
+    fn a_long_loop_body_pays_for_every_operator_that_works() {
         const BODY: u32 = 100_000;
         let m = long_loop(BODY);
         let turns = |s: &Store<State>, i: &wasmi::Instance| i.get_global(s, "turns").unwrap().get(s).i32().unwrap();
@@ -1746,7 +1788,7 @@ mod tests {
         let e = call(&mut s, &run, &[], &mut []).unwrap_err();
         assert!(matches!(e.downcast_ref::<Halt>(), Some(Halt::TimedOut)), "{e}");
         assert_eq!(turns(&s, &i), 0);
-        // Ten slices of fuel: each turn pays its 100,000 operators, so at most ten turns ran,
+        // Ten slices of fuel: each turn pays its 100,000 `i32.const`s, so at most ten turns ran,
         // and a slice (the time between two looks) holds at most ten turns' worth.
         let mut s = store();
         s.data_mut().budget = 10 * SLICE;
@@ -1756,6 +1798,32 @@ mod tests {
         let e = call(&mut s, &run, &[], &mut []).unwrap_err();
         assert!(matches!(e.downcast_ref::<Halt>(), Some(Halt::OutOfFuel)), "{e}");
         assert!((1..=10 * SLICE / u64::from(BODY)).contains(&(turns(&s, &i) as u64)), "{} turns", turns(&s, &i));
+    }
+
+    /// A grow of more than a slice's fuel (over 64 MiB) runs out of fuel once, is refilled and
+    /// asked for again: counted once, so it fits a cap that holds it once but not twice.
+    #[test]
+    fn a_big_grow_that_waits_for_fuel_is_counted_once() {
+        let growing = [
+            0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, // the header
+            1, 6, 1, 0x60, 1, 0x7f, 1, 0x7f, // (i32) -> i32
+            3, 2, 1, 0, // function 0 of it
+            5, 3, 1, 0, 1, // a memory of one page
+            7, 8, 1, 4, b'g', b'r', b'o', b'w', 0, 0, // exported as grow
+            10, 8, 1, 6, 0, 0x20, 0, 0x40, 0, 0x0b, // memory.grow(pages)
+        ];
+        const PAGE: usize = 64 * 1024;
+        let pages = 1200; // 75 MiB
+        let mut s = store();
+        s.data_mut().memory = 100 * 1024 * 1024;
+        let (m, _) = module(&s, &growing);
+        let i = instantiate(&mut s, &m, false, &[]).unwrap();
+        let grow = i.get_func(&s, "grow").unwrap();
+        let mut out = [W::I32(0)];
+        call(&mut s, &grow, &[W::I32(pages)], &mut out).unwrap();
+        assert!(matches!(out[0], W::I32(1)), "grown from one page: {:?}", out[0]);
+        assert_eq!(s.data().memory_used, PAGE * (1 + pages as usize));
+        assert!(!s.data().hit_memory);
     }
 
     /// `cabi_realloc` that calls the host traps: the plugin may not leave in it (the canonical

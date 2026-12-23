@@ -157,8 +157,9 @@ wasmparser = { version = "0.263", optional = true, default-features = false, fea
 # with the feature so the plugin tests run on it on every system too (COXSWAIN_PLUGIN_ENGINE=wasmi).
 # auto-dispatch: a loop where the build cannot make tail calls (debug builds), not a native stack
 # that grows with each instruction run.
-# `plugins::interp::SCALE` is measured on wasmi 2.0; after an upgrade,
-# the_javascript_sample_takes_no_more_fuel_on_wasmi says whether it still holds.
+# `plugins::interp::SCALE` is measured on wasmi 2.0 with the JavaScript sample's StarlingMonkey
+# (componentize-js, plugins/package-lock.json); an upgrade of any of the three can move its
+# 115-of-128, and the_javascript_sample_takes_no_more_fuel_on_wasmi says whether it still holds.
 wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
 # A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
 # the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
