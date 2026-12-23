@@ -163,7 +163,7 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
 /// Whether the child is past `MEMORY`, where its own limit is not enforced (macOS).
 fn over(_pid: u32) -> bool {
     #[cfg(target_os = "macos")]
-    return super::cache::past(super::cache::resident(_pid), MEMORY);
+    return super::process::past(super::process::resident(_pid), MEMORY);
     #[cfg(not(target_os = "macos"))]
     false
 }
@@ -177,7 +177,7 @@ pub(super) fn child(w: Option<u32>, h: Option<u32>) -> i32 {
         return 2;
     }
     // Its processor time too, should the parent that stops it at `DEADLINE` be gone.
-    if !super::cache::limit_process(MEMORY, Some(CPU)) {
+    if !super::process::limit_process(MEMORY, Some(CPU)) {
         eprintln!("the SVG is not drawn: its memory cannot be limited on this system");
         return 1;
     }

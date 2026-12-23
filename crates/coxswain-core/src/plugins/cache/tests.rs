@@ -591,6 +591,10 @@ fn ino(p: &Path) -> u64 {
 
 #[test]
 fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plugin() {
+    // wasmi compiles nothing to keep.
+    if super::super::engine::on_wasmi() {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     let wasm = sample();
     let dir = cache_dir();
@@ -661,6 +665,10 @@ fn a_failed_load_leaves_no_lock() {
 
 #[test]
 fn a_replaced_version_takes_its_compiled_code_with_it() {
+    // wasmi compiles nothing to keep.
+    if super::super::engine::on_wasmi() {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     use super::super::install::{self, Package};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())
@@ -715,6 +723,10 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
 /// closed) keeps no compiled code, however it is let go.
 #[test]
 fn a_package_shown_and_let_go_keeps_no_compiled_code() {
+    // wasmi compiles nothing to keep.
+    if super::super::engine::on_wasmi() {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     use super::super::install::Package;
     let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
@@ -737,6 +749,10 @@ fn a_package_shown_and_let_go_keeps_no_compiled_code() {
 /// Two plugins with the same entry share its compiled code: removing one keeps it for the other.
 #[test]
 fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
+    // wasmi compiles nothing to keep.
+    if super::super::engine::on_wasmi() {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     use super::super::install::{self, Package};
     let sample = PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap()).with_file_name("sample-plugin");
@@ -768,6 +784,10 @@ fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
 /// child, and kept; a preview loads that code, so the plugin shows its files.
 #[test]
 fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
+    // wasmi compiles nothing to keep.
+    if super::super::engine::on_wasmi() {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     use super::super::{install, registry};
     let sample = Path::new(&std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").unwrap())

@@ -265,17 +265,10 @@ pub fn text(path: &Path, c: &Claim) -> Text {
 /// The text through `parallel` when the plugin cuts the file (#1202), else through a text
 /// session; either ended by `stop` at its next tick, from the instances' start on.
 fn read_text(plugin: &Plugin, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
-    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
     if let Some((text, _)) = super::parallel::text(plugin, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
         return Ok(text);
     }
-    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
     let mut live = super::Live::open_text_stopped(plugin, c, files, limits, std::slice::from_ref(stop))?;
-    #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
-    let mut live = {
-        let _ = stop;
-        super::Live::open_text_with(plugin, c, files, limits)?
-    };
     live.all_text()
 }
 
