@@ -113,8 +113,9 @@ while the block's revision stays. A plugin still at work says `busy`, and Coxswa
 until it is done. A session keeps what it read between calls, so a plugin can index a file once
 and answer each fetch from the index.
 
-The draft of 0.1 for heavy work on several threads (split, work and merge, each in an instance
-of its own) is not in 0.2.
+A large file's text for Find and Ask can be made on several threads: the plugin cuts the file
+into chunks, and Coxswain works them in sealed instances of their own, up to four at a time, and joins
+their texts in order ([Text on several threads](contract.md#text-on-several-threads)).
 
 ## Trusted programs and services
 
