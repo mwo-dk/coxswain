@@ -5620,6 +5620,8 @@
  "preview.no_more_hits": "Geen rijen meer die passen",
  "preview.open_link": "Dit adres in je browser openen? {url} (gegeven door {by}) Enter: openen · Esc: nee",
  "preview.link_refused": "De link is niet geopend: het adres is geen gewoon web- of mailadres dat Coxswain veilig kan tonen.",
+ "preview.link_enlarge": "Enter opent nog niets: maak het venster groter om het hele adres te zien.",
+ "preview.link_wait": "Nog niet geopend: druk over een moment nogmaals op Enter.",
  "preview.staging": "Wijziging van {what} wordt opgehaald… Esc: stoppen",
  "preview.no_picture": "Deze afbeelding kan hier niet getoond worden: {alt}",
  "preview.media": "{alt} ({kind}, {size}): de desktop-app speelt of toont het.",
@@ -5751,5 +5753,24 @@
  "bom.more": {
   "one": "nog {n}",
   "other": "nog {n}"
- }
+ },
+ "action.page_scripts": "Voer de scripts van deze pagina uit",
+ "hint.page_scripts": "{key} voert de eigen scripts van deze pagina uit in de desktop-app, in een afgeschermd venster zonder netwerk",
+ "page_scripts.terminal": "De scripts van een pagina draaien alleen in de desktop-app: een terminal heeft geen webengine om ze in uit te voeren. Hier wordt de pagina als tekst getoond, zonder.",
+ "page_scripts.unavailable": "De webweergave van dit systeem kan de scripts van een pagina niet van het netwerk afhouden, dus Coxswain voert hier geen enkele uit. De voorvertoning toont de pagina zonder; Enter opent hem in je browser.",
+ "page_scripts.not_page": "Voer de scripts van deze pagina uit heeft een webpagina nodig: een .html-, .htm- of .xhtml-bestand.",
+ "page_scripts.running": "{name}: de scripts draaien in een eigen venster, zonder netwerk. Het bestand verlaten sluit het; {key} nog eens stopt ze.",
+ "page_scripts.stopped": "{name}: de scripts zijn gestopt.",
+ "page_scripts.window": "{name}: scripts aan, geen netwerk",
+ "feature.page_scripts.title": "De eigen scripts van een pagina uitvoeren, afgeschermd",
+ "feature.page_scripts.what": "{page_scripts} voert de eigen scripts van een HTML-bestand uit in een eigen venster, zonder netwerk en zonder ander bestand, tot je het bestand verlaat.",
+ "feature.page_scripts.q1": "Kan de pagina iets naar buiten sturen of mijn bestanden lezen?",
+ "feature.page_scripts.a1": "Nee. Ze heeft helemaal geen netwerk: geen fetch, WebSocket, formulier, link of navigatie naar buiten. Ze krijgt alleen haar eigen bestand en niets anders, zelfs de afbeeldingen ernaast niet, en kan de app of andere pagina's niet bereiken.",
+ "feature.page_scripts.q2": "Waarom een eigen venster en niet het voorvertoningspaneel?",
+ "feature.page_scripts.a2": "Een script dat eindeloos loopt zou de hele app bevriezen in de eigen webweergave van de app. In een eigen venster stopt alleen dat venster; het bestand verlaten of het venster sluiten beëindigt het.",
+ "feature.page_scripts.q3": "Waarom wordt dit niet aangeboden op macOS of Windows?",
+ "feature.page_scripts.a3": "Hun webweergaven laten het WebRTC van een pagina, en op macOS een preconnect, langs elk beleid naar buiten, dus Coxswain voert daar de scripts van geen enkele pagina uit. De voorvertoning toont de pagina zonder, en {open} opent haar in je browser.",
+ "feature.page_scripts.try1": "Zet de cursor op een HTML-bestand met eigen scripts, zoals een rapport met een zoekvak, en druk op {toggle_preview}: de pagina wordt zonder getoond, met Voer de scripts van deze pagina uit erboven.",
+ "feature.page_scripts.try2": "Druk op {page_scripts} of op de knop: de pagina opent in een eigen venster met draaiende scripts, en de statusregel zegt dat ze geen netwerk heeft.",
+ "feature.page_scripts.try3": "Zet de cursor op een ander bestand: het venster sluit en de scripts stoppen. {page_scripts} nog eens op de pagina stopt ze ook."
 }

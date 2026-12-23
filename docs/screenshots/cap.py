@@ -22,10 +22,15 @@ A GIF is frames taken ~12 times a second, then ffmpeg with palettegen/paletteuse
         t.keys("IC", "F5"); t.shot("copy.png")           # tmux key names
 
 The demo home is $DEMO_HOME (default <tmp>/coxswain-cap-<uid>/demo-home, made with
-demo-home.sh). `SANDBOX_ARGS` (extra bwrap arguments, e.g. `--ro-bind hosts /etc/hosts`) is
-passed to sandbox.sh; keep the network, the page is reached over 127.0.0.1. Run with
+demo-home.sh). `SANDBOX_ARGS` (extra bwrap arguments, e.g. `--ro-bind power /sys/class/power_supply`) is
+passed to sandbox.sh. The sandbox has a network of its own, so no service on the host's
+localhost shows in a picture; Broadway's page and WebKit's inspector reach this side through
+Unix sockets in the runtime folder, relayed by socat. `SANDBOX_NET=host` shares the host's
+network, for a picture that needs a server there; every service on the host's localhost then
+answers again, so pass a stand-in /etc/hosts and /etc/nsswitch.conf through `SANDBOX_ARGS` so
+that the name localhost leads nowhere. Run with
 `uv run --with websocket-client --with playwright python my-script.py` from this folder.
-Linux only; needs bwrap, broadwayd, chromium, tmux and ffmpeg.
+Linux only; needs bwrap, broadwayd, chromium, socat, tmux and ffmpeg.
 """
 
 import base64, json, os, shutil, signal, socket, subprocess, tempfile, time, urllib.request
@@ -49,9 +54,9 @@ OFFLINE = ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disabl
 
 def _env(**extra):
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "DEMO_HOME", "SANDBOX_ARGS")}
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "DEMO_HOME", "SANDBOX_ARGS", "SANDBOX_NET")}
     # A runtime folder of its own: no Wayland, no session bus, no systemd of the user's reachable.
-    env.update(XDG_RUNTIME_DIR=str(RUNTIME), WAYLAND_DISPLAY="", DISPLAY="", **extra)
+    env.update(XDG_RUNTIME_DIR=str(RUNTIME), SANDBOX_OWN_RUNTIME="1", WAYLAND_DISPLAY="", DISPLAY="", **extra)
     env.setdefault("DEMO_HOME", str(RUNTIME / "demo-home"))
     # Its own process namespace: when the sandbox stops, so does all it started (the search helper too).
     env["SANDBOX_ARGS"] = "--unshare-pid --die-with-parent " + env.get("SANDBOX_ARGS", "")
@@ -120,9 +125,11 @@ class Desktop:
             try:
                 return self.ready()
             except TimeoutError:
+                # Stopped also after the last try, or its Chromium and socat outlive the run;
+                # the last one's log is kept.
+                self.__exit__(1 if attempt == 2 else None)
                 if attempt == 2:
                     raise
-                self.__exit__()
                 self.procs, self.wk, self.target = [], None, None
 
     def _start(self):
@@ -141,7 +148,18 @@ class Desktop:
         # sandbox's own. The app waits for the page, so the display has its size first.
         go = Path(env["DEMO_HOME"]) / f".cap-go-{self.port}"
         go.unlink(missing_ok=True)
-        run = (f"broadwayd --address 127.0.0.1 --port {self.port} {self.display} >/dev/null 2>&1 & until [ -e /home/demo/{go.name} ]; do sleep 0.2; done; rm /home/demo/{go.name}; "
+        broadway = f"broadwayd --address 127.0.0.1 --port {self.port} {self.display} >/dev/null 2>&1 &"
+        if env.get("SANDBOX_NET") != "host":
+            # The sandbox's loopback is not this one: Broadway listens on a Unix socket, the
+            # inspector's port is carried out through one, and socat here puts both on this side's ports.
+            bw, wk = RUNTIME / f"bw-{self.port}.sock", RUNTIME / f"wk-{self.port}.sock"
+            for sock in (bw, wk):
+                sock.unlink(missing_ok=True)
+            broadway = (f"broadwayd --unixsocket {bw} {self.display} >/dev/null 2>&1 & "
+                        f"socat UNIX-LISTEN:{wk},fork TCP:127.0.0.1:{self.inspector} >/dev/null 2>&1 &")
+            for p, sock in ((self.port, bw), (self.inspector, wk)):
+                self.procs.append(subprocess.Popen(["socat", f"TCP-LISTEN:{p},bind=127.0.0.1,reuseaddr,fork", f"UNIX-CONNECT:{sock}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
+        run = (f"{broadway} until [ -e /home/demo/{go.name} ]; do sleep 0.2; done; rm /home/demo/{go.name}; "
                f'exec env LD_PRELOAD={RUNTIME}/dpi96.so GDK_BACKEND=broadway BROADWAY_DISPLAY={self.display} WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:{self.inspector} LANG={self.lang} coxswain-gui "$@"')
         self.procs.append(subprocess.Popen([str(SANDBOX), "sh", "-c", run, "sh", *self.args], env=env, stdout=open(RUNTIME / f"gui-{self.port}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True))
         for _ in range(100):
@@ -171,6 +189,8 @@ class Desktop:
         for p in reversed(self.procs):
             _stop(p)
         shutil.rmtree(self.profile, ignore_errors=True)
+        for sock in RUNTIME.glob(f"*-{self.port}.sock"):
+            sock.unlink(missing_ok=True)
         if exc is None:  # kept only when something went wrong
             (RUNTIME / f"gui-{self.port}.log").unlink(missing_ok=True)
 
