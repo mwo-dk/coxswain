@@ -11,7 +11,8 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The profile: `ENTRY` and `DIR` are given as parameters, so no path is written into it. The
 /// data volume under `/System` (every user file again, by its firmlink) is denied after the
-/// rest, as a later rule wins.
+/// rest, as a later rule wins. The root folder itself (its list of names, nothing below it) may
+/// be read: dyld opens it to find the shared cache and aborts the program when it cannot (#1683).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))
@@ -23,6 +24,7 @@ const PROFILE: &str = r#"(version 1)
   (subpath "/private/var/db/dyld"))
 (allow file-read* (subpath "/usr/share") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/private/etc/localtime"))
 (allow file-read-metadata)
+(allow file-read-data (literal "/"))
 (deny file-read* file-map-executable (subpath "/System/Volumes/Data"))
 (allow file-write-data (literal "/dev/null"))
 (allow sysctl-read)
@@ -46,4 +48,146 @@ pub(crate) fn command(entry: &Path, dir: &Path) -> std::io::Result<Command> {
     };
     c.arg("-D").arg(param("ENTRY", &entry)).arg("-D").arg(param("DIR", &dir)).arg("-p").arg(PROFILE).arg(&entry);
     Ok(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PROFILE, SANDBOX_EXEC};
+    use std::io::Write as _;
+    use std::process::Command;
+    use std::process::Stdio;
+
+    /// The sample program's start and a call, under the profile with each kind of thing added
+    /// in turn, and once without the sandbox: which one it needs, for a start that fails in the
+    /// sandbox (#1683). Says what each got and never fails; CI runs it when the plugin tests failed on macOS.
+    #[test]
+    #[ignore = "a report for CI's log"]
+    fn what_the_sample_needs_in_the_sandbox() {
+        let name = "plugin_program";
+        let test = std::env::current_exe().unwrap();
+        let Some(entry) = test
+            .ancestors()
+            .map(|a| a.join("examples").join(name))
+            .find(|e| e.is_file())
+        else {
+            eprintln!("no {name} built");
+            return;
+        };
+        let entry = std::fs::canonicalize(entry).unwrap();
+        let dir = entry.parent().unwrap().to_path_buf();
+        // `open-text` of a file of 5 bytes, its size and read answered, then `text`.
+        let call: &[u8] = b"{\"call\":\"open-text\",\"kind\":\"lines\"}\n{\"size\":5}\n{\"read\":5}\nabcd\n{\"call\":\"text\"}\n";
+        let added: &[(&str, &str)] = &[
+            ("as it is", ""),
+            ("mach-lookup", "(allow mach-lookup)"),
+            ("file-read* everywhere", "(allow file-read*)"),
+            (
+                "file-map-executable everywhere",
+                "(allow file-map-executable)",
+            ),
+            (
+                "/dev",
+                "(allow file-read* file-write* file-ioctl (subpath \"/dev\"))",
+            ),
+            ("file-ioctl", "(allow file-ioctl)"),
+            ("file-write*", "(allow file-write*)"),
+            ("iokit", "(allow iokit-open iokit-get-properties)"),
+            ("sysctl-write", "(allow sysctl-write)"),
+            (
+                "ipc-posix",
+                "(allow ipc-posix-shm-read-data ipc-posix-shm-write-data ipc-posix-shm-read-metadata ipc-posix-sem)",
+            ),
+            (
+                "process-fork, process-info*, signal",
+                "(allow process-fork process-info* signal)",
+            ),
+            ("process-exec", "(allow process-exec)"),
+            ("user-preference-read", "(allow user-preference-read)"),
+            (
+                "system-socket, system-fsctl, system-info",
+                "(allow system-socket system-fsctl system-info)",
+            ),
+            ("network*", "(allow network*)"),
+            ("allow default", "(allow default)"),
+        ];
+        let mut runs: Vec<(String, Option<String>, bool)> = Vec::new();
+        for (what, more) in added {
+            runs.push((
+                format!("profile + {what}"),
+                Some(format!("{PROFILE}{more}\n")),
+                true,
+            ));
+        }
+        runs.push((
+            "profile as it is, no memory limit".into(),
+            Some(PROFILE.to_string()),
+            false,
+        ));
+        runs.push((
+            "profile + allow default, no memory limit".into(),
+            Some(format!("{PROFILE}(allow default)\n")),
+            false,
+        ));
+        runs.push(("no sandbox".into(), None, true));
+        for (what, profile, limit) in runs {
+            for input in [&b""[..], call] {
+                let mut c = match &profile {
+                    Some(p) => {
+                        let mut c = Command::new(SANDBOX_EXEC);
+                        c.arg("-D")
+                            .arg(format!("ENTRY={}", entry.display()))
+                            .arg("-D")
+                            .arg(format!("DIR={}", dir.display()))
+                            .arg("-p")
+                            .arg(p)
+                            .arg(&entry);
+                        c
+                    }
+                    None => Command::new(&entry),
+                };
+                c.env_clear()
+                    .current_dir(&dir)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                if limit {
+                    // SAFETY: only setrlimit, between fork and exec, as the plugin code does.
+                    unsafe {
+                        std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+                            let r = libc::rlimit {
+                                rlim_cur: crate::plugins::program::MEMORY as libc::rlim_t,
+                                rlim_max: crate::plugins::program::MEMORY as libc::rlim_t,
+                            };
+                            libc::setrlimit(libc::RLIMIT_AS, &r);
+                            Ok(())
+                        });
+                    }
+                }
+                let mut child = c.spawn().unwrap();
+                let mut stdin = child.stdin.take().unwrap();
+                let _ = stdin.write_all(input);
+                drop(stdin);
+                let o = child.wait_with_output().unwrap();
+                let tail = |b: &[u8]| {
+                    let s = String::from_utf8_lossy(b);
+                    let s: Vec<char> = s.trim().chars().collect();
+                    s[s.len().saturating_sub(600)..]
+                        .iter()
+                        .collect::<String>()
+                        .replace('\n', " | ")
+                };
+                eprintln!(
+                    "SANDBOX {what}, {}: {} out: {} err: {}",
+                    if input.is_empty() {
+                        "start only"
+                    } else {
+                        "a call"
+                    },
+                    o.status,
+                    tail(&o.stdout),
+                    tail(&o.stderr)
+                );
+            }
+        }
+    }
 }
