@@ -1386,7 +1386,7 @@
  "feature.change_keys.what": "Tabellen [keys] i config.toml gir kvar handling andre tastar, fleire tastar eller ingen, likt i begge appane.",
  "feature.change_keys.try1": "Trykk {help}: kvar handling er lista med tastane ho har no.",
  "feature.change_keys.try2": "Trykk {settings} og vel Nøklar: same lista med eit filter, skriveverna, og linja Tastar blir endra i config.toml under [keys]. Opne config.toml opnar fila ved [keys]-tabellen (terminalappen: den første rada gjer det).",
- "feature.change_keys.try3": "Legg til ei linje som folder_sizes = [\"Ctrl+K\"] under [keys], lagre og start appen på nytt; {help} viser den nye tasten. Å lista ei handling erstattar standardtastane hennar.",
+ "feature.change_keys.try3": "Legg til ei linje som folder_sizes = [\"Ctrl+Alt+Z\"] under [keys], lagre og start appen på nytt; {help} viser den nye tasten. Å lista ei handling erstattar standardtastane hennar.",
  "feature.change_keys.try4": "Viss ein tast ikkje gjer noko, trykk {menu}, vel Vis tastar slik dei kjem og trykk han: viss ingenting blir vist, når ikkje tasten fram til Coxswain og ein annan trengst.",
  "feature.chess.a1": "Ja: spel dine eigne trekk frå brettet, og Motor spør ein installert Stockfish om beste trekk. Sjakk: spel vidare og motoren har detaljane.",
  "feature.chess.a2": "Ja: ein ChessBase-database (.cbh, med filene .cbg, .cbp og .cbt ved sida av) blir opna som ei PGN-fil, med parti, spelarar, turneringar, variantar og kommentarar (piler og farga felt på brettet), og eit .cbv-arkiv som databasen det inneheld. SCID-databasar (.si4, .si5) vert òg lesne.",

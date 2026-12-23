@@ -1434,7 +1434,7 @@
  "feature.change_keys.what": "Tabula [keys] failā config.toml jebkurai darbībai piešķir citus taustiņus, vairāk taustiņu vai nevienu – vienādi abās lietotnēs.",
  "feature.change_keys.try1": "Nospiediet {help}: katra darbība ir uzskaitīta ar taustiņiem, kas tai ir tagad.",
  "feature.change_keys.try2": "Nospiediet {settings} un izvēlieties Taustiņi: tas pats saraksts ar filtru, tikai lasāms, un rinda Taustiņus maina config.toml sadaļā [keys]. Atvērt config.toml atver failu pie tā tabulas [keys] (termināļa lietotne: to dara pirmā rinda).",
- "feature.change_keys.try3": "Pievienojiet rindu, piemēram, folder_sizes = [\"Ctrl+K\"] sadaļā [keys], saglabājiet un palaidiet lietotni vēlreiz; {help} rāda jauno taustiņu. Darbības uzskaitīšana aizstāj tās noklusējuma taustiņus.",
+ "feature.change_keys.try3": "Pievienojiet rindu, piemēram, folder_sizes = [\"Ctrl+Alt+Z\"] sadaļā [keys], saglabājiet un palaidiet lietotni vēlreiz; {help} rāda jauno taustiņu. Darbības uzskaitīšana aizstāj tās noklusējuma taustiņus.",
  "feature.change_keys.try4": "Ja taustiņš neko nedara, nospiediet {menu}, izvēlieties Rādīt taustiņus, kā tie pienāk un nospiediet to: ja nekas netiek parādīts, taustiņš nenonāk līdz Coxswain, un vajag citu.",
  "feature.chess.a1": "Jā: izdariet savus gājienus uz galdiņa, un Dzinējs pajautā instalētajam Stockfish labākos gājienus. Šahs: turpināšana un dzinējs ir sīkāk aprakstīti.",
  "feature.chess.a2": "Jā: ChessBase datubāze (.cbh ar blakus esošajiem .cbg, .cbp un .cbt failiem) atveras kā PGN fails, ar partijām, spēlētājiem, turnīriem, variantiem un komentāriem (bultas un iekrāsoti lauciņi uz galdiņa), un .cbv arhīvs – kā tajā esošā datubāze. Tiek lasītas arī SCID datubāzes (.si4, .si5).",

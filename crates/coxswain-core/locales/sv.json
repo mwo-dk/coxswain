@@ -1386,7 +1386,7 @@
  "feature.change_keys.what": "Tabellen [keys] i config.toml ger vilken åtgärd som helst andra tangenter, fler tangenter eller inga, likadant i båda apparna.",
  "feature.change_keys.try1": "Tryck {help}: varje åtgärd listas med de tangenter den har nu.",
  "feature.change_keys.try2": "Tryck {settings} och välj Tangenter: samma lista med ett filter, skrivskyddad, och raden Tangenter ändras i config.toml under [keys]. Öppna config.toml öppnar filen vid dess [keys]-tabell (terminalappen: den första raden gör det).",
- "feature.change_keys.try3": "Lägg till en rad som folder_sizes = [\"Ctrl+K\"] under [keys], spara och starta appen igen; {help} visar den nya tangenten. Att lista en åtgärd ersätter dess standardtangenter.",
+ "feature.change_keys.try3": "Lägg till en rad som folder_sizes = [\"Ctrl+Alt+Z\"] under [keys], spara och starta appen igen; {help} visar den nya tangenten. Att lista en åtgärd ersätter dess standardtangenter.",
  "feature.change_keys.try4": "Om en tangent inte gör något, tryck {menu}, välj Visa tangenter som de kommer och tryck på den: om ingenting visas når tangenten inte Coxswain och en annan behövs.",
  "feature.chess.a1": "Ja: spela egna drag från brädet, och Motor frågar en installerad Stockfish om dess bästa drag. Schack: spela vidare och motorn har detaljerna.",
  "feature.chess.a2": "Ja: en ChessBase-databas (.cbh, med filerna .cbg, .cbp och .cbt bredvid) öppnas som en PGN-fil, med partier, spelare, turneringar, varianter och kommentarer (pilar och färgade rutor på brädet), och ett .cbv-arkiv som databasen det innehåller. SCID-databaser (.si4, .si5) läses också.",

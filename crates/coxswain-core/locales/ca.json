@@ -1434,7 +1434,7 @@
  "feature.change_keys.what": "La taula [keys] de config.toml dona a qualsevol acció altres tecles, més tecles o cap, igual a les dues aplicacions.",
  "feature.change_keys.try1": "Premeu {help}: es llista cada acció amb les tecles que té ara.",
  "feature.change_keys.try2": "Premeu {settings} i trieu Tecles: la mateixa llista amb un filtre, només de lectura, i la línia Les tecles es canvien a config.toml sota [keys]. Obre config.toml obre el fitxer a la seva taula [keys] (aplicació de terminal: la primera fila ho fa).",
- "feature.change_keys.try3": "Afegiu una línia com folder_sizes = [\"Ctrl+K\"] sota [keys], deseu i torneu a engegar l'aplicació; {help} mostra la tecla nova. Llistar una acció substitueix les seves tecles per defecte.",
+ "feature.change_keys.try3": "Afegiu una línia com folder_sizes = [\"Ctrl+Alt+Z\"] sota [keys], deseu i torneu a engegar l'aplicació; {help} mostra la tecla nova. Llistar una acció substitueix les seves tecles per defecte.",
  "feature.change_keys.try4": "Si una tecla no fa res, premeu {menu}, trieu Mostra les tecles tal com arriben i premeu-la: si no es mostra res, la tecla no arriba a Coxswain i cal una altra.",
  "feature.chess.a1": "Sí: jugueu les vostres jugades des del tauler, i Motor demana a un Stockfish instal·lat les seves millors jugades. Escacs: continuar jugant i el motor té els detalls.",
  "feature.chess.a2": "Sí: una base de dades de ChessBase (.cbh, amb els fitxers .cbg, .cbp i .cbt al costat) s'obre com un fitxer PGN, amb les partides, els jugadors, els torneigs, les variants i les anotacions (fletxes i caselles de colors al tauler), i un arxiu .cbv com la base de dades que conté. També es llegeixen les bases de dades SCID (.si4, .si5).",
