@@ -174,7 +174,7 @@ Every line, level and option, with what it shows, its key and its default:
 
 ![The desktop app's Settings at Previews: Previews outlined among the areas on the left, Modules below it, then the group General with How previews are made, Timeout (seconds) 120 and Previews made so far with Clear, the group Documents with Build LaTeX by itself ticked and Export draw.io diagrams with their cost badges, then Container images with Container runtime podman, else docker and the LaTeX image](../screenshots/settings-previews.png)
 
-![The desktop app's Settings at Previews, in the Cyber theme, scrolled to Preview tools: the line Neither podman nor docker is installed, then the LaTeX row with Installed: tectonic, Container: docker.io/texlive/texlive:latest, Not pulled (2.8 GB), Used now: tectonic, the choice Default and Try; under it the Typst row with Installed: none, the Install it: line with Copy, Not pulled (29 MB); then Office documents, PostScript and XPS, and Diagrams](../screenshots/previews-tools-settings.png)
+![The desktop app's Settings at Previews, scrolled to Preview tools: the line Neither podman nor docker is installed, then the LaTeX row with Installed: tectonic, Container: docker.io/texlive/texlive:latest, Not pulled (2.8 GB), Used now: tectonic, the choice Default and Try; under it the Typst row with Installed: none, the Install it: line with Copy, Not pulled (29 MB); then Office documents, PostScript and XPS, and Diagrams](../screenshots/previews-tools-settings.png)
 
 For the previews that [tools](../previews/tools.md) make: LaTeX, PlantUML, Word and the like,
 in four groups and then *Preview tools*. Opening this area asks the container runtime which images
