@@ -128,7 +128,9 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   macOS).
 - **Never through a shell, and with no arguments.**
 - **An empty environment:** no variables at all. On Windows it gets only `SystemRoot`, which
-  DLLs need to load; in FreeBSD's sandbox the runtime linker gets `LD_LIBRARY_PATH_FDS`.
+  DLLs need to load, and in the sandbox `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP` and
+  `USERPROFILE`, each naming its AppContainer's own folder, which Windows needs to start it
+  there; in FreeBSD's sandbox the runtime linker gets `LD_LIBRARY_PATH_FDS`.
 - **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
 - **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
   other handle closes when the program starts, but for one on FreeBSD, illumos, Linux and

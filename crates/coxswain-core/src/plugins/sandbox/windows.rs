@@ -588,7 +588,8 @@ fn job(memory: u64, sandboxed: bool) -> io::Result<Job> {
     }
 }
 
-/// `entry` started in `dir` with an empty environment but `SystemRoot`, no window, its pipes
+/// `entry` started in `dir` with an empty environment but `SystemRoot` (and, sandboxed, its
+/// AppContainer's folders), no window, its pipes
 /// alone inherited, held by its job before it runs, and in its AppContainer when `sandboxed`.
 pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> io::Result<Spawned> {
     let (in_r, in_w) = pipe(true)?;
@@ -608,6 +609,8 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         Some((sid, copy)) => (Some(sid), Some(copy)),
         None => (None, None),
     };
+    // Its AppContainer's folder (`…\Packages\<name>\AC`), sandboxed.
+    let ac = copy.as_ref().and_then(|c| c.run.parent()).map(Path::to_path_buf);
     let job = Arc::new(job(memory, sandboxed)?);
     // In `LIVE` before it starts, so a removal meanwhile knows the copy is this Coxswain's.
     let copy: Held = Arc::new(std::sync::Mutex::new(copy));
@@ -621,9 +624,22 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
     let count = if sandboxed { 2 } else { 1 };
     let app = wide(entry.as_os_str());
     let mut cmd: Vec<u16> = std::iter::once(u16::from(b'"')).chain(entry.as_os_str().encode_wide()).chain([u16::from(b'"'), 0]).collect();
-    let mut env: Vec<u16> = Vec::new();
+    // `SystemRoot`, which DLLs need to load. Sandboxed, also the folders Windows points an
+    // AppContainer's environment into its own folder (`APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`,
+    // `USERPROFILE`): without them CreateProcessW fails with ERROR_ENVVAR_NOT_FOUND. Each names
+    // a folder of its own, none of the user's. Sorted, as Windows keeps an environment.
+    let mut vars: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if let Some(root) = std::env::var_os("SystemRoot") {
-        env.extend(OsStr::new("SystemRoot=").encode_wide().chain(root.encode_wide()).chain([0]));
+        vars.push(("SystemRoot", root));
+    }
+    if let Some(ac) = &ac {
+        let temp = ac.join("Temp").into_os_string();
+        vars.extend([("APPDATA", ac.clone().into_os_string()), ("LOCALAPPDATA", ac.clone().into_os_string()), ("TEMP", temp.clone()), ("TMP", temp), ("USERPROFILE", ac.clone().into_os_string())]);
+    }
+    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    let mut env: Vec<u16> = Vec::new();
+    for (k, v) in &vars {
+        env.extend(OsStr::new(k).encode_wide().chain([u16::from(b'=')]).chain(v.encode_wide()).chain([0]));
     }
     env.extend([0, 0]);
     let cwd = wide(dir.as_os_str());
