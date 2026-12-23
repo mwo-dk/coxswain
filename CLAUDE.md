@@ -46,7 +46,9 @@ These rules hold for every contributor and every Claude session in this reposito
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac
   and Windows stay on GitHub's runners. Delete the variable
-  (`gh variable delete BIG_RUNNER`) and every job runs on GitHub's runners again.
+  (`gh variable delete BIG_RUNNER`) and every new job runs on GitHub's runners again; a job
+  already waiting for our runner does not move: cancel its run and start it again (a Release
+  run in full).
 - **Pull requests run the virtual machines only for their own packaging**: a system's workflow
   (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) runs on a pull request only when that
   system's `packaging/` or the workflow itself changes (Nix also `flake.nix`, `flake.lock`). All

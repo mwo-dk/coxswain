@@ -65,12 +65,14 @@ concurrency:
 
 # Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
 # the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
-# Release runs, the nightly run, the rehearsal): `unreleased` below, CI's Linux jobs, the FreeBSD,
-# NetBSD, OpenBSD and illumos VMs, Preview speed. The runner refuses any other ref itself. Pull
-# requests stay on GitHub's runners, and so does every job whose outputs feed the draft, a
-# release file or publishing (`version`, `stage`, `draft` and after), and every job with a
-# channel's token. Termux, Flatpak and Nix need Docker or systemd and stay too. Delete the variable (gh variable delete BIG_RUNNER) and
-# every job runs on GitHub's runners again.
+# Release runs, the nightly run, the rehearsal): CI's Linux test jobs, the FreeBSD, NetBSD,
+# OpenBSD and illumos VMs, Preview speed, the nightly's real files. The runner itself refuses any
+# other ref or event. Pull requests stay on GitHub's runners, and so does every job whose outputs
+# feed the draft, a release file or publishing (`version`, `stage`, `draft` and after), every job
+# with a channel's token, and the jobs of seconds. Termux, Flatpak and Nix need Docker or systemd
+# and stay too. Delete the variable (gh variable delete BIG_RUNNER) and every new job runs on
+# GitHub's runners again; a job already waiting for our runner does not move: cancel its run and
+# start it again (a Release run in full). A BIG_RUNNER that is not JSON fails every run.
 jobs:
   # Cheap, and first: whether this version still needs a release, and what this run tests.
   # Releases only from this repository's master.
@@ -174,7 +176,7 @@ jobs:
   unreleased:
     needs: version
     if: needs.version.outputs.check == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # seconds: not worth a slot of our own runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

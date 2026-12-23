@@ -633,7 +633,7 @@ jobs:
     name: CI result
     needs: [changes, test, modules, plugins, docs]
     if: always()
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # seconds: not worth a slot of our own runner
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}

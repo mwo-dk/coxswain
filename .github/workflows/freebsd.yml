@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         release: ["14.5", "15.1"]
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # makes the port release-check.yml accepts: GitHub's runner (release.yml)
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

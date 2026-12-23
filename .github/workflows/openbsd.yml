@@ -155,7 +155,7 @@ jobs:
   port:
     name: OpenBSD 7.9, the port for openbsd-wip
     if: github.event_name == 'workflow_dispatch' && github.workflow == 'OpenBSD'
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # makes the port for openbsd-wip: GitHub's runner (release.yml)
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
