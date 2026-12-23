@@ -2154,9 +2154,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 }
                 #[cfg(feature = "plugins")]
                 Row::Plugin(p) => {
-                    let kind = match (p.program, p.trusted) {
-                        (true, true) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.trusted_short")),
-                        (true, false) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.untrusted_short")),
+                    let kind = match (p.program, p.trusted, p.sandboxed) {
+                        (true, true, _) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.trusted_short")),
+                        (true, false, true) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.sandboxed_short")),
+                        (true, false, false) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.untrusted_short")),
                         _ => t!("plugins.sealed_short"),
                     };
                     lines.extend(pair(&format!(" {} {}", p.name, p.version), &format!("{kind} · {}", p.id), if p.not_here.is_some() { st.add_modifier(Modifier::DIM) } else { st }));

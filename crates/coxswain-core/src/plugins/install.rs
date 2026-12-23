@@ -368,7 +368,7 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
         .collect();
     let mut warnings = Vec::new();
     if new.kind == Kind::Program {
-        warnings.push(t!("plugin.program_trust"));
+        warnings.push(if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
     }
     if [&new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
         warnings.push(t!("plugin.not_coxswain"));
@@ -659,7 +659,11 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
         (
             "kind",
             t!("plugin.field_kind"),
-            if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+            match m.kind {
+                Kind::Program if super::registry::sandbox_ready() => t!("plugin.kind_program_sandboxed"),
+                Kind::Program => t!("plugin.kind_program"),
+                _ => t!("plugin.kind_wasm"),
+            },
         ),
         (
             "views",
@@ -732,10 +736,26 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 /// A folder of ours (not a link): removed; anything else there is left alone.
 fn remove_own(dir: &Path) -> Result<(), String> {
     match fs::symlink_metadata(dir) {
-        Ok(m) if m.is_dir() => fs::remove_dir_all(dir).map_err(io(dir)),
+        Ok(m) if m.is_dir() => {
+            forget_programs(dir)?;
+            fs::remove_dir_all(dir).map_err(io(dir))
+        }
         Ok(_) => Err(t!("plugin.not_folder", "path" => plain(dir))),
         Err(_) => Ok(()),
     }
+}
+
+/// On Windows the AppContainers of the programs in `dir` and in its version folders, with their
+/// copies in the AppContainers' own folders, removed first, their sessions in this Coxswain
+/// stopped; or what is left, named. Elsewhere nothing.
+fn forget_programs(dir: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    for d in std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())) {
+        super::sandbox::windows::forget(&d).map_err(|(left, e)| io(&left)(e))?;
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+    Ok(())
 }
 
 /// The lock both apps take around an install and a remove. Its name is no plugin's id.
@@ -839,6 +859,12 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
         return Err(e);
     }
     if installed.is_some() {
+        // The AppContainers are named by their folders' paths: those of `dest`'s version folders
+        // go now, as they would not be found once moved aside.
+        if let Err(e) = forget_programs(&dest) {
+            let _ = remove_own(&new);
+            return Err(e);
+        }
         if let Err(e) = fs::rename(&dest, &old) {
             let _ = remove_own(&new);
             return Err(io(&dest)(e));
@@ -1066,6 +1092,11 @@ pub fn try_file(m: &Manifest, dir: &Path, plugin: &Loaded, file: &Path, limits: 
     };
     let claim = super::registry::Claim { manifest: m.clone(), dir: dir.to_path_buf(), read: read.id.clone() };
     super::session::try_session(runs, &claim, files, limits, &mut tried);
+    // Its AppContainer and copy go with the test (Windows), unless another Coxswain runs it.
+    #[cfg(windows)]
+    if matches!(plugin, Loaded::Program) {
+        let _ = super::sandbox::windows::forget(dir);
+    }
     tried
 }
 

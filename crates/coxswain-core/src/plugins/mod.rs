@@ -34,6 +34,8 @@ pub mod svg;
 mod wasm;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub mod program;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod sandbox;
 
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
 pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
@@ -84,7 +86,8 @@ pub struct Usage {
     /// All the plugin's memories together, at their largest.
     pub memory: usize,
     /// What the plugin wrote to stdout and stderr (WASI), its first 64 KiB as written, and how
-    /// many bytes past them were dropped.
+    /// many bytes past them were dropped; a program's stderr, its last 64 KiB and how many bytes
+    /// before them.
     pub output: Vec<u8>,
     pub output_dropped: u64,
 }

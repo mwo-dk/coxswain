@@ -1334,7 +1334,7 @@
                     <!-- Trusting asks first; taking the trust back does not. -->
                     <span></span>
                     <span><label class="part" title="[plugins] trusted"><input type="checkbox" checked={p.trusted} onchange={(e) => { if (e.currentTarget.checked) { e.currentTarget.checked = false; pluginTrusting = p.id; } else pluginSet("plugin_trust", { id: p.id, on: false }); }} /> {t("plugins.trust")}</label>
-                      <small class:err={!p.trusted}>{p.trusted ? t("plugins.trusted_short") : t("plugins.untrusted_short")}</small></span>
+                      <small class:err={!p.trusted && !p.sandboxed}>{p.trusted ? t("plugins.trusted_short") : p.sandboxed ? t("plugins.sandboxed_short") : t("plugins.untrusted_short")}</small></span>
                   {/if}
                 </div>
                 {#if pluginTrusting === p.id}

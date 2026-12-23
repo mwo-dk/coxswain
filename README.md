@@ -102,7 +102,7 @@ on a Go board, and play shogi (drops and promotions too), xiangqi and draughts b
 A plugin teaches Coxswain a file format it does not know: it shows the file in both apps and
 gives Find and Ask its text. It is sealed by default: it sees only the file it was handed, never a folder
 or the network. Write one in Rust, Python, JavaScript or Go, or as a
-[separate program](docs/plugins/programs.md) in any language, which runs only once you trust it. Plugins are a preview, in no release yet: a build with `--features plugins` has
+[separate program](docs/plugins/programs.md) in any language, which runs in the system's sandbox. Plugins are a preview, in no release yet: a build with `--features plugins` has
 them, and the [plugin pages](docs/plugins/README.md) say what is built and how to write one.
 [Plugins in the apps](docs/plugins/using.md) · [A first plugin in Rust](docs/plugins/first-plugin-rust.md) ·
 [The security model](docs/plugins/security.md)

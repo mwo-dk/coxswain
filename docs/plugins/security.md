@@ -365,10 +365,15 @@ Coxswain's is compiled again.
 
 ## What is not covered yet
 
-- **Separate programs** have no sandbox yet: one runs only once you trust it, and then with your
-  rights ([Separate programs](programs.md)). The system's own sandbox for them comes with
-  [#1204](https://github.com/mwo-dk/coxswain/issues/1204). Coxswain still holds a program to its
-  deadlines, memory and answer caps, and checks its answers as a WebAssembly plugin's.
+- **Separate programs** run in the system's sandbox, not sealed as a WebAssembly plugin is: Capsicum
+  on FreeBSD, Landlock and a seccomp filter on Linux, the system's sandbox profile on macOS, an
+  AppContainer in a one-process job on Windows ([The sandbox](programs.md#the-sandbox)). There a
+  program reads its own folder and the system's libraries, but not your files, and makes no
+  connection and starts no program. It can still see what those libraries hold, and on macOS
+  the details (not the contents) of any file. On illumos there is no sandbox: a program runs only
+  once you trust it. A trusted program runs without one, with your rights. Either way Coxswain
+  holds it to its deadlines, memory and answer caps, and checks its answers as a WebAssembly
+  plugin's.
 - **A plugin's web view on macOS and Windows**: none. WKWebView lets a page's `preconnect` and
   WebRTC out, past any policy, and WebView2 sends WebRTC's STUN over UDP past the proxy that holds
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web
