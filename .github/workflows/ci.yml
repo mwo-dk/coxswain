@@ -492,6 +492,7 @@ jobs:
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
           # The published crate holds copies of the contract and the limits: still the host's own.
           cmp sdk/wit/preview.wit ../crates/coxswain-core/wit/preview.wit
+          cmp sdk/wit/parallel.wit ../crates/coxswain-core/wit/parallel.wit
           cmp sdk/src/limits.rs ../crates/coxswain-core/src/plugins/limits.rs
           # Packed and built as crates.io would (the release publishes it).
           cargo package --locked -p coxswain-plugin

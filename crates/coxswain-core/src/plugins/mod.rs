@@ -21,6 +21,7 @@ pub mod install;
 mod interp;
 pub mod limits;
 pub mod manifest;
+pub mod parallel;
 mod process;
 pub mod registry;
 pub mod run;

@@ -30,6 +30,12 @@ pub(super) const CALL_FUEL: u64 = 1000;
 /// work between them, whatever the caller's thread has.
 pub(super) const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 
+/// The optional `parallel` interface (`wit/parallel.wit`, #1202): not in the world Coxswain
+/// binds, so a plugin without it loads, and looked up by name.
+pub(super) const PARALLEL: &str = "coxswain:preview/parallel@0.2.0";
+/// A `parallel` call's answer: none when not exported, else the call's outcome and the plugin's.
+pub(super) type Parallel<T> = Option<Result<Result<T, String>, Error>>;
+
 /// The calls' worth of fuel a session holds: each event the user makes (not a tick, not a
 /// fetch, which a redraw makes too) fills it up again, so normal use never empties it; a plugin
 /// busy for ever on ticks or fetches does (`docs/plugins/interactive.md`, "Sessions and caps").
@@ -46,6 +52,8 @@ pub(super) fn grown(used: usize, current: usize, desired: usize, cap: usize) -> 
 use super::types as w;
 use super::{Error, Limits, Usage, interp, screen};
 use crate::preview::Files;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// A plugin loaded into this system's engine: wasmtime where it runs, wasmi on OpenBSD and
 /// NetBSD. The plugin tests run on wasmi everywhere with `COXSWAIN_PLUGIN_ENGINE=wasmi`.
@@ -110,21 +118,35 @@ impl Plugin {
         unreachable!()
     }
 
-    /// Its calls in flight now, as wasmtime's ticker counts them; wasmi has no ticker.
+    /// Its calls in flight now.
     #[cfg(test)]
     pub(super) fn calls_in_flight(&self) -> usize {
         match &self.0 {
             #[cfg(wasmtime)]
             Loaded::Wasmtime(p) => p.calls_in_flight(),
-            Loaded::Wasmi(_) => 0,
+            Loaded::Wasmi(p) => p.calls_in_flight(),
+        }
+    }
+
+    /// Whether it exports `parallel` (`wit/parallel.wit`): Find and Ask read it on threads.
+    pub fn parallel(&self) -> bool {
+        match &self.0 {
+            #[cfg(wasmtime)]
+            Loaded::Wasmtime(p) => p.parallel(),
+            Loaded::Wasmi(p) => p.parallel(),
         }
     }
 
     pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
+        self.instance_stopped(files, limits, &[])
+    }
+
+    /// `instance`, ended by any of `stops` from its start on.
+    pub(super) fn instance_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
         Ok(match &self.0 {
             #[cfg(wasmtime)]
-            Loaded::Wasmtime(p) => Instance::Wasmtime(p.instance(files, limits)?),
-            Loaded::Wasmi(p) => Instance::Wasmi(p.instance(files, limits)?),
+            Loaded::Wasmtime(p) => Instance::Wasmtime(p.instance_stopped(files, limits, stops)?),
+            Loaded::Wasmi(p) => Instance::Wasmi(p.instance(files, limits, stops)?),
         })
     }
 }
@@ -186,6 +208,56 @@ impl Instance {
     pub(super) fn spend_call(&mut self) -> bool {
         let call = self.fuel().0;
         self.spend(call)
+    }
+    /// `parallel::split`: none when the plugin does not export it.
+    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Parallel<Vec<(u64, u64)>> {
+        match self {
+            #[cfg(wasmtime)]
+            Instance::Wasmtime(i) => i.split(kind, parts),
+            Instance::Wasmi(i) => i.split(kind, parts),
+        }
+    }
+    /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
+    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Parallel<(String, Option<u64>)> {
+        match self {
+            #[cfg(wasmtime)]
+            Instance::Wasmtime(i) => i.work(kind, offset, length, cursor),
+            Instance::Wasmi(i) => i.work(kind, offset, length, cursor),
+        }
+    }
+    /// The fuel left in the store, to share one store among several instances.
+    pub(super) fn tank(&mut self, fuel: u64) {
+        match self {
+            #[cfg(wasmtime)]
+            Instance::Wasmtime(i) => i.tank(fuel),
+            Instance::Wasmi(i) => i.tank(fuel),
+        }
+    }
+    /// The fuel left in the store.
+    pub(super) fn tank_left(&self) -> u64 {
+        match self {
+            #[cfg(wasmtime)]
+            Instance::Wasmtime(i) => i.tank_left(),
+            Instance::Wasmi(i) => i.tank_left(),
+        }
+    }
+    #[cfg(test)]
+    fn handed(&mut self) -> &mut super::handed::Handed {
+        match self {
+            #[cfg(wasmtime)]
+            Instance::Wasmtime(i) => i.handed(),
+            Instance::Wasmi(i) => i.handed(),
+        }
+    }
+    /// Each read waits `d` first, as on a slow disk.
+    #[cfg(test)]
+    pub(super) fn slow_reads(&mut self, d: std::time::Duration) {
+        self.handed().read_delay = d;
+    }
+    /// The reads made so far.
+    #[cfg(test)]
+    pub(super) fn reads(&mut self) -> u32 {
+        self.handed().reads
     }
     /// `spend_call` for `fuel`.
     pub(super) fn spend(&mut self, fuel: u64) -> bool {

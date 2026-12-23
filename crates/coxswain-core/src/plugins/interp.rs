@@ -28,6 +28,7 @@ use crate::preview::Files;
 use std::collections::HashMap;
 use wasmparser::component_types::ComponentFuncTypeId;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Memory, Module, ResumableCall, Store, TrapCode, Val as W, ValType};
 use wasmparser::component_types::{AliasableResourceId, ComponentAnyTypeId, ComponentDefinedType as D, ComponentEntityType, ComponentValType, ResourceId};
@@ -190,7 +191,8 @@ struct Plan {
     tables: Vec<(u32, String)>,
     globals: Vec<(u32, String)>,
     comp: Vec<CompFunc>,
-    /// The component functions of `EXPORTS`.
+    /// The component functions of `EXPORTS`, then `parallel`'s `split` and `work` when it
+    /// exports them.
     exports: Vec<u32>,
     res: Vec<Res>,
 }
@@ -199,6 +201,9 @@ struct Plan {
 pub(super) struct Plugin {
     engine: Engine,
     plan: Arc<Plan>,
+    /// Calls under way in all its instances, as the tests count them.
+    #[cfg(test)]
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 fn engine() -> Engine {
@@ -232,7 +237,12 @@ impl Plugin {
         let types = wasmparser::Validator::new().validate_all(wasm).map_err(load_error)?;
         let engine = engine();
         let plan = Reader::new(&engine, types.as_ref()).read(wasm).map_err(load_error)?;
-        Ok(Plugin { engine, plan: Arc::new(plan) })
+        Ok(Plugin {
+            engine,
+            plan: Arc::new(plan),
+            #[cfg(test)]
+            in_flight: Arc::default(),
+        })
     }
 }
 
@@ -448,6 +458,7 @@ impl<'a> Reader<'a> {
         use wasmparser::{ComponentExternalKind as K, ComponentTypeRef, ExternalKind as E, Payload as Pl};
         let mut depth = 0usize;
         let mut preview = None;
+        let mut parallel = None;
         for payload in wasmparser::Parser::new(0).parse_all(wasm) {
             let payload = payload.map_err(|e| e.to_string())?;
             if depth > 0 {
@@ -616,6 +627,9 @@ impl<'a> Reader<'a> {
                                 if e.name.name == PREVIEW {
                                     preview = Some((e.index, self.comp_insts.len() as u32));
                                 }
+                                if e.name.name == PARALLEL {
+                                    parallel = Some(e.index);
+                                }
                                 self.comp_insts.push(i);
                             }
                             K::Func => {
@@ -658,6 +672,25 @@ impl<'a> Reader<'a> {
             match &self.plan.comp[f as usize] {
                 CompFunc::Lift(_, sig, _) if **sig == want => self.plan.exports.push(f),
                 _ => return Err(format!("its {PREVIEW} {name} is not of the contract's type")),
+            }
+        }
+        // `parallel` (#1202) is optional; exported, it is refused when not of its type, as
+        // wasmtime refuses it.
+        if let Some(inst) = parallel {
+            let CompInst::Made(funcs) = &self.comp_insts[inst as usize] else {
+                return Err(format!("its {PARALLEL} is an import"));
+            };
+            let pair = |t: Ty| Ty::Tuple(vec![t.clone(), t]);
+            let result = |ok: Ty| Some(Ty::Result(Some(Box::new(ok)), Some(Box::new(Ty::String))));
+            let want = [
+                ("split", Sig { params: vec![Ty::String, Ty::U32], result: result(Ty::List(Box::new(pair(Ty::U64)))) }),
+                ("work", Sig { params: vec![Ty::String, Ty::U64, Ty::U64, Ty::U64], result: result(<(String, Option<u64>)>::ty()) }),
+            ];
+            for (name, want) in want {
+                match funcs.get(name).map(|&f| (f, &self.plan.comp[f as usize])) {
+                    Some((f, CompFunc::Lift(_, sig, _))) if **sig == want => self.plan.exports.push(f),
+                    _ => return Err(format!("its {PARALLEL} {name} is missing or not of its type")),
+                }
             }
         }
         Ok(self.plan)
@@ -778,9 +811,20 @@ pub(super) struct State {
     may_leave: bool,
     /// Calls into the plugin under way (`MAX_NESTED`).
     nested: u32,
+    /// Set from outside (a Stop, another part that failed): the call ends at its next slice or
+    /// host call.
+    stops: Vec<Arc<AtomicBool>>,
 }
 
 impl State {
+    /// Within the call's deadline and not stopped; else the call ends as at its deadline.
+    fn on_time(&self) -> Result<(), wasmi::Error> {
+        if Instant::now() >= self.deadline || self.stops.iter().any(|s| s.load(Ordering::Relaxed)) {
+            return Err(halt(Halt::TimedOut));
+        }
+        Ok(())
+    }
+
     fn new(files: Files, limits: &Limits, local: Arc<[bool]>) -> State {
         State {
             files: Handed::new(files),
@@ -796,6 +840,7 @@ impl State {
             lifted: MAX_RESULT as u64,
             may_leave: true,
             nested: 0,
+            stops: Vec::new(),
         }
     }
 }
@@ -870,9 +915,7 @@ fn sliced<C: AsContextMut<Data = State>>(cx: &mut C, f: &Func, params: &[W], res
 }
 
 fn refill<C: AsContextMut<Data = State>>(cx: &mut C, need: u64) -> Result<(), wasmi::Error> {
-    if Instant::now() >= cx.as_context().data().deadline {
-        return Err(halt(Halt::TimedOut));
-    }
+    cx.as_context().data().on_time()?;
     let mut s = cx.as_context_mut();
     let have = s.get_fuel()?;
     let d = s.data_mut();
@@ -980,7 +1023,28 @@ fn host_call(caller: &mut Caller<'_, State>, f: &HostFn, sig: &Sig, memory: Opti
         }
     })
     .map_err(fault)?;
-    let answer = match f {
+    let answer = host_answer(caller, f, args)?;
+    // The time a host call blocked counts: a slow read ends the call at its deadline.
+    caller.data().on_time()?;
+    let (Some(t), Some(v)) = (&sig.result, answer) else { return Ok(()) };
+    let mut g = Cx { cx: caller, memory, realloc };
+    if t.flat_len() <= 1 {
+        let mut flat = Vec::new();
+        cabi::lower(&mut g, t, &v, &mut flat).map_err(fault)?;
+        results.iter_mut().zip(flat).for_each(|(r, v)| *r = v);
+    } else {
+        let Some(W::I32(at)) = params.last() else { return Err(halt(Halt::Trap("no place for the result".into()))) };
+        if *at as u32 % t.align() != 0 {
+            return Err(halt(Halt::Trap("a result's place not aligned".into())));
+        }
+        cabi::store(&mut g, t, &v, *at as u32).map_err(fault)?;
+    }
+    Ok(())
+}
+
+/// What host function `f` answers to `args`, lifted.
+fn host_answer(caller: &mut Caller<'_, State>, f: &HostFn, args: Vec<Val>) -> Result<Option<Val>, wasmi::Error> {
+    Ok(match f {
         HostFn::Size => {
             charge(caller, READ_CALL_FUEL)?;
             let Some(Val::U32(n)) = args.first() else { return Err(halt(Halt::Trap("size of no file".into()))) };
@@ -1002,21 +1066,7 @@ fn host_call(caller: &mut Caller<'_, State>, f: &HostFn, sig: &Sig, memory: Opti
             wasi_interp::Stop::OutOfFuel => halt(Halt::OutOfFuel),
             wasi_interp::Stop::Trap(m) => halt(Halt::Trap(m)),
         })?,
-    };
-    let (Some(t), Some(v)) = (&sig.result, answer) else { return Ok(()) };
-    let mut g = Cx { cx: caller, memory, realloc };
-    if t.flat_len() <= 1 {
-        let mut flat = Vec::new();
-        cabi::lower(&mut g, t, &v, &mut flat).map_err(fault)?;
-        results.iter_mut().zip(flat).for_each(|(r, v)| *r = v);
-    } else {
-        let Some(W::I32(at)) = params.last() else { return Err(halt(Halt::Trap("no place for the result".into()))) };
-        if *at as u32 % t.align() != 0 {
-            return Err(halt(Halt::Trap("a result's place not aligned".into())));
-        }
-        cabi::store(&mut g, t, &v, *at as u32).map_err(fault)?;
-    }
-    Ok(())
+    })
 }
 
 /// A host function as the plugin's core code calls it: flat values in and out, through memory
@@ -1360,13 +1410,26 @@ pub(super) struct Instance {
     dead: bool,
     floor: u64,
     pub(super) opening: Option<Instant>,
+    #[cfg(test)]
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Plugin {
+    /// Whether it exports `parallel` (`wit/parallel.wit`): Find and Ask read it on threads.
+    pub(super) fn parallel(&self) -> bool {
+        self.plan.exports.len() > EXPORTS.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn calls_in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::Relaxed)
+    }
+
     /// A new instance on `files`, its start run under `limits` like any call; the deadline is
     /// for it and the calls after it together, until `Instance::deadline` is set.
-    pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
-        let state = State::new(files, limits, self.plan.res.iter().map(|r| r.local).collect());
+    pub(super) fn instance(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
+        let mut state = State::new(files, limits, self.plan.res.iter().map(|r| r.local).collect());
+        state.stops = stops.to_vec();
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| s as &mut dyn wasmi::ResourceLimiter);
         let mut i = Instance {
@@ -1378,6 +1441,8 @@ impl Plugin {
             dead: false,
             floor: 0,
             opening: Some(Instant::now() + limits.deadline),
+            #[cfg(test)]
+            in_flight: self.in_flight.clone(),
         };
         let plan = self.plan.clone();
         i.exports = i.run(true, true, |store, _| Built::build(&plan, store))?;
@@ -1420,6 +1485,29 @@ impl Instance {
     pub(super) fn open(&mut self, kind: &str, offer: &w::Offer, state: Option<&[u8]>) -> Result<Result<(Session, w::Kind, w::View), String>, Error> {
         self.export(true, OPEN, vec![Val::String(kind.into()), offer.lower(), state.map(<[u8]>::to_vec).lower()])
     }
+    /// `parallel::split`: none when the plugin does not export it.
+    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Result<Result<Vec<(u64, u64)>, String>, Error>> {
+        (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len(), vec![Val::String(kind.into()), Val::U32(parts)]))
+    }
+
+    /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
+    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Option<Result<Result<(String, Option<u64>), String>, Error>> {
+        (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len() + 1, vec![Val::String(kind.into()), Val::U64(offset), Val::U64(length), Val::U64(cursor)]))
+    }
+
+    pub(super) fn tank(&mut self, fuel: u64) {
+        self.tank = fuel;
+    }
+
+    pub(super) fn tank_left(&self) -> u64 {
+        self.tank
+    }
+
+    #[cfg(test)]
+    pub(super) fn handed(&mut self) -> &mut Handed {
+        &mut self.store.data_mut().files
+    }
+
     pub(super) fn open_text(&mut self, kind: &str) -> Result<Result<Session, String>, Error> {
         self.export(true, OPEN_TEXT, vec![Val::String(kind.into())])
     }
@@ -1448,6 +1536,11 @@ impl Instance {
         if self.dead {
             return Err(Error::Trap("the plugin is not running".into()));
         }
+        // Stopped: no call starts, said as a deadline passed (the caller knows its Stop).
+        if self.store.data().stops.iter().any(|s| s.load(Ordering::Relaxed)) {
+            self.dead = true;
+            return Err(Error::TimedOut);
+        }
         if input {
             self.tank = self.limits.fuel.saturating_mul(TANK_CALLS);
         }
@@ -1473,6 +1566,8 @@ impl Instance {
         d.may_leave = true;
         d.nested = 0;
         let exports = &self.exports;
+        #[cfg(test)]
+        self.in_flight.fetch_add(1, Ordering::Relaxed);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("plugin-call".into())
@@ -1482,6 +1577,8 @@ impl Instance {
                 .join()
                 .unwrap_or_else(|_| Err(halt(Halt::Trap("the call panicked".into()))))
         });
+        #[cfg(test)]
+        self.in_flight.fetch_sub(1, Ordering::Relaxed);
         let left = store.get_fuel().unwrap_or(0).saturating_add(store.data().budget);
         let d = store.data_mut();
         let used = fuel.saturating_sub(left).saturating_add(d.wasi.spent).max(std::mem::take(&mut self.floor));
