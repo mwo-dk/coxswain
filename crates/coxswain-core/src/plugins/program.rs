@@ -530,7 +530,14 @@ impl Process {
         for _ in 0..50 {
             if let Ok(Some(s)) = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
                 // Its last words, as a reason a plugin's author can act on: the last line it
-                // wrote to stderr, plain and short.
+                // wrote to stderr, plain and short, once the thread reading it has read it all
+                // (it lets go of its share at the pipe's end).
+                for _ in 0..100 {
+                    if Arc::strong_count(&self.err) == 1 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
                 let err = self.err.lock().unwrap_or_else(|e| e.into_inner());
                 let last = String::from_utf8_lossy(&err.0);
                 let last = last.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();

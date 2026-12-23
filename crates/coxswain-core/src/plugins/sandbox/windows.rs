@@ -130,6 +130,12 @@ fn container(dir: &Path) -> io::Result<Sid> {
     }
     let sid = Sid(sid);
     grant(dir, &sid).map_err(|e| io::Error::new(e.kind(), format!("read access to {}: {e}", dir.display())))?;
+    // An AppContainer cannot pass through a folder it has no entry for, as everyone else may
+    // (`Everyone` does not take it in): each folder above, up to the drive, lets it through,
+    // to list or read nothing.
+    for up in canonical.ancestors().skip(1) {
+        through(up, &sid).map_err(|e| io::Error::new(e.kind(), format!("a way through {} for the sandbox: {e}", up.display())))?;
+    }
     Ok(sid)
 }
 
@@ -148,7 +154,7 @@ fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
         if e != 0 {
             return Err(io::Error::from_raw_os_error(e as i32));
         }
-        if granted(dacl, sid) {
+        if granted(dacl, sid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, true) {
             LocalFree(sd);
             return Ok(());
         }
@@ -172,18 +178,16 @@ fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether `dacl` already lets `sid` read and run, inherited by all in the folder: the entry
-/// `grant` writes, from an earlier start.
+/// Whether `dacl` already allows `sid` `want`, and when `inherited` so for all in the folder:
+/// the entry `grant` or `through` wrote at an earlier start.
 ///
 /// # Safety
 /// `dacl` is null or an ACL the system gave.
-unsafe fn granted(dacl: *mut windows_sys::Win32::Security::ACL, sid: &Sid) -> bool {
+unsafe fn granted(dacl: *mut windows_sys::Win32::Security::ACL, sid: &Sid, want: u32, inherited: bool) -> bool {
     use windows_sys::Win32::Security::{ACCESS_ALLOWED_ACE, CONTAINER_INHERIT_ACE, EqualSid, GetAce, OBJECT_INHERIT_ACE};
-    use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
     if dacl.is_null() {
         return false;
     }
-    let want = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
     // SAFETY: indexes below the ACL's own count; each ACE read by its header's type first.
     unsafe {
         for i in 0..u32::from((*dacl).AceCount) {
@@ -193,13 +197,67 @@ unsafe fn granted(dacl: *mut windows_sys::Win32::Security::ACL, sid: &Sid) -> bo
             }
             let a = &*(ace as *const ACCESS_ALLOWED_ACE);
             // ACCESS_ALLOWED_ACE_TYPE is 0.
-            let inherit = (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8;
+            let inherit = if inherited { (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8 } else { 0 };
             if a.Header.AceType == 0 && a.Header.AceFlags & inherit == inherit && a.Mask & want == want && EqualSid((&raw const a.SidStart).cast_mut().cast(), sid.0) != 0 {
                 return true;
             }
         }
     }
     false
+}
+
+/// `sid` may pass through the folder `dir` (traverse, and read its attributes), for this folder
+/// alone: no entry its files or folders inherit. Written with `SetFileSecurityW`, which, unlike
+/// `SetNamedSecurityInfoW`, does not walk all below it again (a drive, a profile).
+fn through(dir: &Path, sid: &Sid) -> io::Result<()> {
+    use windows_sys::Win32::Security::Authorization::*;
+    use windows_sys::Win32::Security::*;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_TRAVERSE, SYNCHRONIZE};
+    let want = FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    let path = wide(dir.as_os_str());
+    // SAFETY: the system fills in the folder's ACL and descriptor, freed with LocalFree; the new
+    // descriptor is ours and points at the new ACL until both are freed after the write.
+    unsafe {
+        let (mut dacl, mut sd): (*mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let e = GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd);
+        if e != 0 {
+            return Err(io::Error::from_raw_os_error(e as i32));
+        }
+        if granted(dacl, sid, want, false) {
+            LocalFree(sd);
+            return Ok(());
+        }
+        let ea = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: want,
+            grfAccessMode: GRANT_ACCESS,
+            grfInheritance: NO_INHERITANCE,
+            Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: TRUSTEE_IS_SID, TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP, ptstrName: sid.0.cast() },
+        };
+        let mut new: *mut ACL = std::ptr::null_mut();
+        let mut e = SetEntriesInAclW(1, &ea, dacl, &mut new);
+        if e == 0 {
+            // The folder's own flags kept: whether it inherits from above, or is shut off.
+            let (mut control, mut revision) = (0u16, 0u32);
+            GetSecurityDescriptorControl(sd, &mut control, &mut revision);
+            let mut out: SECURITY_DESCRIPTOR = std::mem::zeroed();
+            let keep = control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED);
+            let ok = InitializeSecurityDescriptor((&raw mut out).cast(), 1) != 0
+                && SetSecurityDescriptorDacl((&raw mut out).cast(), 1, new, 0) != 0
+                && SetSecurityDescriptorControl((&raw mut out).cast(), SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED, keep) != 0
+                && SetFileSecurityW(path.as_ptr(), DACL_SECURITY_INFORMATION, (&raw mut out).cast()) != 0;
+            if !ok {
+                e = io::Error::last_os_error().raw_os_error().unwrap_or(5) as u32;
+            }
+        }
+        if !new.is_null() {
+            LocalFree(new.cast());
+        }
+        LocalFree(sd);
+        if e != 0 {
+            return Err(io::Error::from_raw_os_error(e as i32));
+        }
+    }
+    Ok(())
 }
 
 /// The job for one program: `memory` at most, killed when its handle closes, and when
