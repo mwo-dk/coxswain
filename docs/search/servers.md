@@ -229,9 +229,10 @@ ports are found too, under the name of the server that port belongs to:
 
 MLX is Apple's framework and not a server, so a Mac needs one of these servers to use it. Strata
 and Basalt list their models at `/v1/models` and answer llama.cpp's `/props`, hence the name. A
-server that makes no vectors cannot serve Ask here yet: Ask takes its model from the server that
-makes the vectors, or from Ollama beside the built-in model. A server on another port is given by
-its address under *A server with the OpenAI API*. No tip advises one of these servers: nobody has
+server that makes no vectors serves Ask only: put its address in *Chat server* under *Settings →
+Finding files → Details → Ask* ([A chat-only server](ask.md#a-chat-only-server)); search by
+meaning keeps its own vector source. A server on another port is given by its address under *A
+server with the OpenAI API*. No tip advises one of these servers: nobody has
 measured them against the built-in models here.
 
 #### The server was off for a while. Do I have to do anything?

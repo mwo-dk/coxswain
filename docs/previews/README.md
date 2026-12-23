@@ -90,6 +90,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Logs: follow, filter, columns](logs.md) | Logs, JSON Lines and big text files of any size: coloured by level, followed, filtered by level, text or field, fields as columns, stack traces folded; both apps |
 | [Documents](documents.md) | PDF (with *Make PDF searchable* on a scan), Word `.docx`, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
 | [HTML pages, sandboxed](html.md) | `.html` files shown as a browser shows them, with no script and nothing from the web |
+| [Run a page's own scripts](html-scripts.md) | **Alt+Q** runs a page's own scripts in a sealed window with no network, until you leave the file |
 | [PowerPoint and Office](office.md) | Slides drawn in the app at once, LibreOffice's exact view after, every other Office format, the old ones (Works, Write, WordPerfect, Lotus 1-2-3) and Windows clip art |
 | [Data](data.md) | JSON, YAML and TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists |
 | [Cryptography bills of materials](bom.md) | CycloneDX CBOMs as a rated tree or sunburst, filters, Found in, comparing two scans; full screen in the terminal app |
