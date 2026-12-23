@@ -287,9 +287,16 @@ fn a_plugins_error_is_one_plain_line() {
     assert_eq!(m, "cannot\u{FFFD}read \u{FFFD}this");
 }
 
+/// `fuel` as much work on this engine as on wasmtime: on wasmi a call gets `SCALE` times its fuel
+/// (an interpreter's loop is charged that much more), so a test that must run out of fuel before
+/// its deadline, also in a slow virtual machine, asks for less.
+fn same_work(fuel: u64) -> u64 {
+    if super::engine::on_wasmi() { fuel / super::interp::SCALE } else { fuel }
+}
+
 #[test]
 fn a_loop_runs_out_of_fuel_and_stops_the_session() {
-    let limits = Limits { fuel: 50_000_000, ..Limits::default() };
+    let limits = Limits { fuel: same_work(50_000_000), deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     assert_eq!(capped(open_with("loop", &terminal(), &limits, false).1), Error::OutOfFuel.to_string());
 }
 
@@ -332,7 +339,7 @@ fn a_call_past_its_deadline_is_stopped() {
 /// input fills: counted, a session given input halfway takes about half as many ticks again.
 #[test]
 fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
-    let limits = Limits { fuel: 20_000_000, ..Limits::default() };
+    let limits = Limits { fuel: 20_000_000, deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     let ticks = |input_at: Option<usize>| {
         let (_f, r) = open_with("busy", &terminal(), &limits, false);
         let mut l = r.unwrap().0;
@@ -1000,6 +1007,28 @@ fn a_javascript_component_gives_its_text_on_threads() {
     text_on_threads_from(p, "js", "csv", "csv", ",");
 }
 
+/// wasmi's `SCALE` covers an interpreter: the JavaScript sample's open of 400 rows takes no more
+/// of the contract's fuel on wasmi than on wasmtime (wasmi charges it about 115 times over, the
+/// scale is 128). A wasmi that charges more needs a new `SCALE`.
+#[cfg(wasmtime)]
+#[test]
+fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
+    let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else { return };
+    let wasm = std::fs::read(path).unwrap();
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let body: String = std::iter::once("name,size\n".to_string()).chain((0..400).map(|i| format!("row {i},{i}\n"))).collect();
+    let f = file("a.csv", &body);
+    let limits = Limits { deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..run::helper_limits() };
+    let used = |wasmi: bool| {
+        let p = Plugin::load_as_child_in(wasmi, &wasm).unwrap();
+        let l = Live::open_text_with(&p, &c, Files::path(&f.0), &limits).unwrap();
+        l.usage().fuel
+    };
+    let (wasmi, wasmtime) = (used(true), used(false));
+    assert!(wasmi <= wasmtime, "wasmi {wasmi}, wasmtime {wasmtime}: past SCALE");
+}
+
 #[test]
 fn a_javascript_component_previews_a_file() {
     let Some(p) = js() else { return };
@@ -1100,10 +1129,7 @@ fn the_sealed_wasi_keeps_its_limits() {
     trap("random", "random bytes asked for");
     trap("exit", "the plugin exited");
     // WASI calls cost fuel: a loop of them ends as a loop in WebAssembly does.
-    let limits = Limits {
-        fuel: 50_000_000,
-        ..Limits::default()
-    };
+    let limits = Limits { fuel: same_work(50_000_000), deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     let Some((p, _)) = tinygo_with("spin", "", &limits) else { return };
     assert!(matches!(p, Err(PE::Capped(m)) if m == Error::OutOfFuel.to_string()));
 }

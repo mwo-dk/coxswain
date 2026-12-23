@@ -118,6 +118,15 @@ impl Plugin {
         unreachable!()
     }
 
+    /// `load_as_child` in the engine asked for, whatever `COXSWAIN_PLUGIN_ENGINE` says.
+    #[cfg(all(test, wasmtime))]
+    pub(super) fn load_as_child_in(wasmi: bool, wasm: &[u8]) -> Result<Plugin, Error> {
+        if wasmi {
+            return interp::Plugin::load(wasm, &screen::CHILD).map(|p| Plugin(Loaded::Wasmi(p)));
+        }
+        super::wasm::Plugin::load_as_child(wasm).map(|p| Plugin(Loaded::Wasmtime(p)))
+    }
+
     /// Its calls in flight now.
     #[cfg(test)]
     pub(super) fn calls_in_flight(&self) -> usize {

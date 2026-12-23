@@ -104,7 +104,7 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 
 | Limit | Default | When it is passed |
 |---|---|---|
-| Fuel, a call | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
+| Fuel, a call | 5,000,000,000 (about one per instruction with wasmtime, sized for interpreters [on OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted); reads cost by their size) | *the plugin ran out of fuel* |
 | Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it, clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
 | Wall time | 10 seconds to open, its start and its `open` together; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all. A tick may take the 2 seconds too, so a busy plugin can keep one core at work until its session's fuel is gone. When the thread that times the calls cannot be started, no call is made | *the plugin took too long* |
@@ -122,7 +122,7 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) or a cap passed stops the
 session, never the program: the preview says *This preview stopped:* and why, with **Open
 again**. A plugin's own error message, or an answer that breaks a rule, fails only that call.
-`coxswain --plugin test` shows the fuel and memory each file used.
+`coxswain --plugin test` shows the fuel and memory each file used. Its fuel numbers do not compare between wasmtime and the interpreter on OpenBSD and NetBSD ([below](#on-openbsd-and-netbsd-interpreted)).
 
 Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 MiB and
 1,000,000,000 fuel a call; one fuel store for a file's whole text, at most 256 `text` calls, a
@@ -383,14 +383,14 @@ needs nothing different: the same component, the same contract, the same
 
 | | With wasmi |
 |---|---|
-| Fuel | One for each turn of a loop and each call, not one per instruction: wasmi charges a loop's whole body at each turn, so a count per instruction would make an interpreter's plugin (JavaScript, Python) use about a hundred times wasmtime's fuel. A JavaScript plugin then uses about twice wasmtime's fuel and a Rust one about a tenth; the wall time below bounds both. Reads cost the same |
-| Wall time | A call runs a million fuel at a time; between those Coxswain looks at the clock, so a call stops at its deadline as it does with wasmtime. A module's start function runs the same way |
+| Fuel | Sized for interpreters. wasmi charges a loop's whole body at each turn, so an interpreter's plugin (JavaScript, Python) is charged about 115 times what wasmtime counts; a call therefore gets 128 of wasmi's fuel for each of its own, and what it used is shown divided by 128. A JavaScript plugin then uses about as much fuel as with wasmtime; a compiled one (Rust, Go) much less, so for it the wall time below, not the fuel, is what ends a long computation. The fuel `coxswain --plugin test` shows does not compare between the two engines. Reads and WASI calls cost the same |
+| Wall time | A call runs a million of wasmi's fuel at a time, which is never less than the instructions it runs; between those Coxswain looks at the clock and the Stop, so a call stops at its deadline as it does with wasmtime, at most a few milliseconds late. A module's start function runs the same way |
 | Memory, tables, instances, stack | The same caps: 256 MiB of memory, 100,000 table elements, 16 instances, 512 KiB of stack, each call on a thread of its own |
 | What comes back | Read and checked by Coxswain itself, value by value, within the same 64 MiB; a list is counted by what Coxswain makes of it, so a long list of empty items stops at the cap too |
 | Stop and parts | A Stop, and [text on several threads](contract.md#text-on-several-threads), work the same: each part is an instance of its own, and the Stop is looked at between slices and after every call to Coxswain, so a slow read counts against the deadline too |
 | Calls back into Coxswain | None from the plugin's `cabi_realloc` or a post-return (the canonical ABI's rule), and at most 4 calls into the plugin within each other |
 | Compiling | None: wasmi translates the plugin when it loads, in the app's own process, under the same screens of each function as at install. Nothing is kept in the cache folder |
-| Speed | An interpreter: a plugin's own work takes many times longer than with wasmtime. A preview of a small file opens at once; one that computes a lot reaches its deadline sooner |
+| Speed | An interpreter: a plugin's own work takes many times longer than with wasmtime. A preview of a small file opens at once; one that computes a lot reaches its deadline sooner, usually before its fuel runs out |
 
 wasmtime runs a component as it is; with wasmi Coxswain takes it apart itself, so it reads the
 shape the toolchains make (cargo-component and wit-bindgen, TinyGo, componentize-js,

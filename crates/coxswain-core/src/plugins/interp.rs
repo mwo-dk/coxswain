@@ -63,9 +63,18 @@ const MAX_NESTED: u32 = 4;
 const MAX_DEPTH: usize = 20_000;
 /// What a module's start function is exported as, so that it runs as any call does.
 const START: &str = "coxswain:start";
-/// Fuel the store holds at once: the deadline is looked at each time it runs out, about every
-/// millisecond.
+/// Fuel the store holds at once: the deadline and the Stops are looked at each time it runs out,
+/// between a fraction of a millisecond and about ten apart. In wasmi's own fuel, which is never less than the operators run, so at most a
+/// million of them run between two looks.
 const SLICE: u64 = 1_000_000;
+/// wasmi's fuel for one of the contract's. wasmi charges a block's operators when control enters
+/// it, a loop's whole body at each turn, every arm of a `br_table` in it included: an
+/// interpreter's dispatch loop (the JavaScript sample's StarlingMonkey) pays about 115 times what
+/// it runs, which wasmtime counts. So a call gets this many times its fuel in wasmi's, and its
+/// use is told back divided by it: the interpreter's then counts close to wasmtime's, a plain
+/// plugin's less (its loop runs up to this many times its fuel before it runs out, and the
+/// deadline and Stop bound its time as before). Host calls cost the same as with wasmtime.
+pub(super) const SCALE: u64 = 128;
 /// The canonical ABI's most flat parameters and results before they go through memory.
 const MAX_FLAT_PARAMS: usize = 16;
 
@@ -212,7 +221,6 @@ fn engine() -> Engine {
     // Translated in full when it loads, as wasmtime compiles it: a call's fuel is its own work
     // alone, never the translation of what it reaches first.
     c.compilation_mode(wasmi::CompilationMode::Eager);
-    c.operator_cost(super::fuel::operator_cost());
     // A deep plugin traps on wasmi's own stack, never the thread's: the same 512 KiB as
     // wasmtime's, and wasmi's own limit on how deep its calls go.
     c.set_max_stack_height(WASM_STACK);
@@ -945,6 +953,7 @@ fn refill<C: AsContextMut<Data = State>>(cx: &mut C, need: u64) -> Result<(), wa
 
 /// Charges a host call's fuel; out of it is the same as running out in WebAssembly.
 fn charge(caller: &mut Caller<'_, State>, cost: u64) -> Result<(), wasmi::Error> {
+    let cost = cost.saturating_mul(SCALE);
     let f = caller.get_fuel()?;
     if f >= cost {
         return caller.set_fuel(f - cost);
@@ -1569,7 +1578,7 @@ impl Instance {
         let store = &mut self.store;
         store.set_fuel(0).map_err(|e| Error::Load(e.to_string()))?;
         let d = store.data_mut();
-        d.budget = fuel;
+        d.budget = fuel.saturating_mul(SCALE);
         d.deadline = Instant::now() + time;
         d.lifted = MAX_RESULT as u64;
         d.wasi.renew(fuel);
@@ -1593,7 +1602,8 @@ impl Instance {
         self.in_flight.fetch_sub(1, Ordering::Relaxed);
         let left = store.get_fuel().unwrap_or(0).saturating_add(store.data().budget);
         let d = store.data_mut();
-        let used = fuel.saturating_sub(left).saturating_add(d.wasi.spent).max(std::mem::take(&mut self.floor));
+        let run = fuel.saturating_mul(SCALE).saturating_sub(left).div_ceil(SCALE);
+        let used = run.saturating_add(d.wasi.spent).max(std::mem::take(&mut self.floor));
         self.usage = Usage { fuel: used, memory: d.memory_used, output: std::mem::take(&mut d.wasi.output), output_dropped: d.wasi.dropped };
         self.tank = self.tank.saturating_sub(used);
         got.map_err(|e| {
@@ -1671,6 +1681,83 @@ mod tests {
         assert_eq!(unstarted(&looping[..18]).unwrap(), (looping[..18].to_vec(), false), "a module without a start is kept as it is");
     }
 
+    /// A module with one function `run`, a loop whose body counts its turns in the exported
+    /// global `turns` and then runs `body` plain operators (`i32.const 0`, `drop`).
+    fn long_loop(body: u32) -> Vec<u8> {
+        fn leb(mut n: u32, out: &mut Vec<u8>) {
+            loop {
+                let b = (n & 0x7f) as u8;
+                n >>= 7;
+                if n == 0 {
+                    out.push(b);
+                    return;
+                }
+                out.push(b | 0x80);
+            }
+        }
+        let mut code = vec![0, 0x03, 0x40, 0x23, 0, 0x41, 1, 0x6a, 0x24, 0]; // locals; loop; turns += 1
+        for _ in 0..body {
+            code.extend([0x41, 0, 0x1a]);
+        }
+        code.extend([0x0c, 0, 0x0b, 0x0b]); // br 0; end; end
+        let mut func = Vec::new();
+        leb(code.len() as u32, &mut func);
+        func.extend(code);
+        let mut section = vec![1]; // one function
+        section.extend(func);
+        let mut m = vec![
+            0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, // the header
+            1, 4, 1, 0x60, 0, 0, // () -> ()
+            3, 2, 1, 0, // function 0 of it
+            6, 6, 1, 0x7f, 1, 0x41, 0, 0x0b, // a mutable i32 global, 0
+            7, 15, 2, 3, b'r', b'u', b'n', 0, 0, 5, b't', b'u', b'r', b'n', b's', 3, 0, // run, turns
+            10,
+        ];
+        leb(section.len() as u32, &mut m);
+        m.extend(section);
+        m
+    }
+
+    /// wasmi's fuel is never less than the operators a call runs: a loop whose body is a long
+    /// run of plain operators pays for all of them at each turn. With the store holding a slice
+    /// at most, at most a slice of operators (and one block) runs between two looks at the
+    /// deadline and the Stops, whatever the call's fuel: proved by turns counted, not by time.
+    #[test]
+    fn a_long_loop_body_pays_for_every_operator() {
+        const BODY: u32 = 100_000;
+        let m = long_loop(BODY);
+        let turns = |s: &Store<State>, i: &wasmi::Instance| i.get_global(s, "turns").unwrap().get(s).i32().unwrap();
+        // Fuel without end and the deadline passed: stopped at the first look, nothing run.
+        let mut s = store();
+        s.data_mut().deadline = Instant::now();
+        let (module, _) = module(&s, &m);
+        let i = instantiate(&mut s, &module, false, &[]).unwrap();
+        let run = i.get_func(&s, "run").unwrap();
+        let e = call(&mut s, &run, &[], &mut []).unwrap_err();
+        assert!(matches!(e.downcast_ref::<Halt>(), Some(Halt::TimedOut)), "{e}");
+        assert_eq!(turns(&s, &i), 0);
+        assert!(s.get_fuel().unwrap() <= SLICE, "no more than a slice in the store");
+        // Fuel without end and a Stop: the same.
+        let mut s = store();
+        s.data_mut().stops = vec![Arc::new(AtomicBool::new(true))];
+        let (module, _) = self::module(&s, &m);
+        let i = instantiate(&mut s, &module, false, &[]).unwrap();
+        let run = i.get_func(&s, "run").unwrap();
+        let e = call(&mut s, &run, &[], &mut []).unwrap_err();
+        assert!(matches!(e.downcast_ref::<Halt>(), Some(Halt::TimedOut)), "{e}");
+        assert_eq!(turns(&s, &i), 0);
+        // Ten slices of fuel: each turn pays its 100,000 operators, so at most ten turns ran,
+        // and a slice (the time between two looks) holds at most ten turns' worth.
+        let mut s = store();
+        s.data_mut().budget = 10 * SLICE;
+        let (module, _) = self::module(&s, &m);
+        let i = instantiate(&mut s, &module, false, &[]).unwrap();
+        let run = i.get_func(&s, "run").unwrap();
+        let e = call(&mut s, &run, &[], &mut []).unwrap_err();
+        assert!(matches!(e.downcast_ref::<Halt>(), Some(Halt::OutOfFuel)), "{e}");
+        assert!((1..=10 * SLICE / u64::from(BODY)).contains(&(turns(&s, &i) as u64)), "{} turns", turns(&s, &i));
+    }
+
     /// `cabi_realloc` that calls the host traps: the plugin may not leave in it (the canonical
     /// ABI's `may_leave`), so the host is never asked for more while it writes an answer.
     #[test]
@@ -1709,6 +1796,15 @@ mod tests {
             refill(&mut s, 0).unwrap();
         }
         assert_eq!((s.get_fuel().unwrap(), s.data().budget), (SLICE, 9 * SLICE));
+        // A call's fuel scaled to wasmi's (`SCALE`), here without end: still one slice in the
+        // store, so the deadline is looked at after at most a slice of real fuel; more only
+        // for one block that needs more at once, and then just that.
+        let mut s = store();
+        refill(&mut s, 0).unwrap();
+        assert_eq!(s.get_fuel().unwrap(), SLICE);
+        s.set_fuel(0).unwrap();
+        refill(&mut s, 3 * SLICE).unwrap();
+        assert_eq!(s.get_fuel().unwrap(), 3 * SLICE);
     }
 
     /// A plugin may recurse as deep as wasmtime lets it, past wasmi's own 1,000 frames.

@@ -16,7 +16,6 @@ mod cabi;
 pub mod check;
 pub mod content;
 mod engine;
-mod fuel;
 mod handed;
 pub mod install;
 mod interp;
@@ -53,7 +52,8 @@ pub fn start() {
 pub struct Limits {
     /// The plugin's memory, all its memories together at their largest, in bytes.
     pub memory: usize,
-    /// WebAssembly instructions, roughly one fuel each; reads cost fuel by their size.
+    /// WebAssembly instructions, roughly one fuel each with wasmtime (with wasmi, sized for
+    /// interpreters: `interp::SCALE`); reads cost fuel by their size.
     pub fuel: u64,
     /// The `.wasm` file's size, refused before it is compiled.
     pub wasm_bytes: usize,
