@@ -527,18 +527,36 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
 /// #1508: a page's text headers (1 MiB each) count, so paging through them ends at what is kept.
 #[test]
 fn a_pagers_pages_cannot_pass_what_is_kept() {
-    let (_f, mut l) = live("big-pages");
     // Each page: 24 headers of 1 MiB.
-    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
-    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused");
+    let (fetched, stop) = pages_kept("big-pages");
+    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused: {stop:?}");
+}
+
+/// The pages of `what` fetched before one is refused, and why it was. Its calls get time to
+/// spare: the count is what is kept, and an interpreter in a slow machine (wasmi, #1198) takes
+/// seconds to make 24 MiB of text.
+fn pages_kept(what: &str) -> (u64, PE) {
+    let limits = Limits { deadline: crate::test_limit(std::time::Duration::from_secs(60)), ..Limits::default() };
+    let (_f, r) = open_with(what, &terminal(), &limits, false);
+    let mut l = r.unwrap_or_else(|e| panic!("{what}: {e}")).0;
+    let mut n = 0;
+    loop {
+        match l.fetch(1, 0, Want::Page(n)) {
+            Ok(()) => n += 1,
+            Err(e) => {
+                assert!(!matches!(e, PE::Capped(ref m) if m.contains("took too long")), "{what}: a page timed out, not refused: {e:?}");
+                return (n, e);
+            }
+        }
+        assert!(n < 24, "{what}: every page fetched");
+    }
 }
 
 /// #1508: counted as it is kept. Control characters are replaced by ones three times as long.
 #[test]
 fn what_is_kept_is_counted_as_it_is_shown() {
-    let (_f, mut l) = live("control-pages");
-    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
-    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused");
+    let (fetched, stop) = pages_kept("control-pages");
+    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused: {stop:?}");
 }
 
 /// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
