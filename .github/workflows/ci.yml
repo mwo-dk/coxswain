@@ -281,7 +281,8 @@ jobs:
           }
           # Every address that names a part's media, by the name in its path (probe.js,
           # sealed_check.rs): the probe's media name the way they were played too (`.typed`,
-          # `.plain`, `.untyped`, `.octet`). Left out, as no player reaches it even with no
+          # `.plain`, `.untyped`, `.octet`); a reference movie is named bare, as heard at least one way
+          # (`sometimes`, below). Left out, as no player reaches it even with no
           # limit: Smooth Streaming by its type (WebKit cannot play the type, so it skips the
           # <source>), and the app page's own playlist and MPD (`main.m3u8`, `main.mpd`): WebKit
           # makes no player for them there, so GStreamer never opens them.
@@ -289,18 +290,22 @@ jobs:
             case $1 in
               main) echo main-movie main-id3 main-ape main-udta main-jp2 ;;
               frame) echo own-movie blob-movie ;;
-              refs) echo {qt-rtsp,qt-rtspt,qt-http,qt-id3,qt-udta,mp4-rtsp}.{typed,plain,untyped,octet} ;;
+              refs) echo qt-rtsp qt-rtspt qt-http qt-id3 qt-udta mp4-rtsp ;;
               hls) echo {hls-segment,hls-key,hls-map,hls-variant,hls-media}.{typed,plain,untyped,octet} ;;
               dash) echo {dash,dash-template,dash-xlink,dash-utc}.{typed,plain,untyped,octet} mss.{plain,untyped,octet} ;;
               own) echo {own-hls,own-txt,own-mpd}.{typed,plain} own-mss.plain ;;
             esac
           }
           # Addresses heard only some of the time with no limit, by WebKit's own choice: the
-          # documents' movie starts or not, and WebKit itself sometimes refuses the view's own
-          # MP4's redirect before GStreamer follows it (each way has been missed). Not heard is a warning, never an error.
+          # documents' movie starts or not, and a reference movie's redirect is a race between
+          # GStreamer following it and WebKit refusing it itself first, so which ways of one are
+          # heard changes from run to run (each of the probe's must be heard at least one way,
+          # above; the view's own MP4 has been missed both ways). Not heard is a warning, never
+          # an error.
           sometimes() {
             case $1 in
               docs) echo docs-movie ;;
+              refs) echo {qt-rtsp,qt-rtspt,qt-http,qt-id3,qt-udta,mp4-rtsp}.{typed,plain,untyped,octet} ;;
               own) echo own-mp4.typed own-mp4.plain ;;
             esac
           }
