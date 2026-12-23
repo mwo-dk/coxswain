@@ -280,7 +280,7 @@ window.addEventListener("message", async (e) => {
     });
   /** Each probe's videos: its variants at once, then the next probe, a few probes at a time. */
   // One group alone (`COXSWAIN_SEALED_CHECK_GROUP`): the reference movies, HLS, DASH and Smooth
-  // Streaming, SDP, or the view's own files (sealed_check.rs's `group_of`).
+  // Streaming, SDP, or the view's own files (sealed_check.rs's `group_of`); `probe` is all of them.
   const groupOf = (name) => (name.startsWith("own_") ? "own" : name.startsWith("hls") ? "hls" : name.startsWith("dash") || name === "mss" ? "dash" : name === "sdp" ? "sdp" : "refs");
   const plays = [
     ...Object.entries(media).map(([name, [type, body]]) => [
@@ -288,7 +288,7 @@ window.addEventListener("message", async (e) => {
       { typed: () => watch(blob(type, body), type), plain: () => watch(blob(type, body)), untyped: () => watch(blob("", body)), octet: () => watch(blob("application/octet-stream", body)) },
     ]),
     ...Object.entries(own).map(([name, [type, file]]) => [name, { typed: () => watch(file, type), plain: () => watch(file) }]),
-  ].filter(([name]) => !group || groupOf(name) === group);
+  ].filter(([name]) => !group || group === "probe" || groupOf(name) === group);
   at("media");
   try {
     out.media_tried = {};

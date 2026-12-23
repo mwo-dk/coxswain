@@ -32,18 +32,18 @@ export async function run(plan) {
   /** What to close once every viewer has reported. */
   const closing = [];
   const report = { engine: navigator.userAgent };
-  // One group of the media alone (`COXSWAIN_SEALED_CHECK_GROUP`), each in a page load of its
-  // own, so that a player that hangs on one cannot hide what the others reach.
-  if (plan.group) {
-    if (plan.group === "movies") await movies(plan, report, closing);
-    else if (plan.probe) report.probe = await probe(plan);
-    for (const close of closing) await close().catch(() => {});
-    await invoke("sealed_check_done", { report });
-    return;
-  }
+  // One part alone (`COXSWAIN_SEALED_CHECK_GROUP`), each in a process of its own, so that a
+  // player that hangs cannot take the other parts with it: `viewers`, `movies`, or the probe
+  // (`probe`, or one group of its media).
+  const movieParts = ["main", "frame", "docs"];
+  const part = (name) =>
+    !plan.group ||
+    plan.group === name ||
+    (name === "probe" && !["viewers", "movies", ...movieParts].includes(plan.group)) ||
+    (movieParts.includes(name) && plan.group === "movies");
   // macOS: plugins get no sealed web view there (WKWebView lets a page's preconnect and WebRTC
   // out), so the probe, which stands for a plugin's page, does not run; the built-ins do.
-  if (plan.probe) {
+  if (plan.probe && part("probe")) {
     report.probe = await probe(plan);
     // The probe's last act is to leave for the listener's page: give it the time to try.
     await new Promise((ok) => setTimeout(ok, 1500));
@@ -55,7 +55,13 @@ export async function run(plan) {
       });
     });
     await new Promise((ok) => setTimeout(ok, 3000));
-  } else report.probe = "not run: plugins get no sealed web view on macOS";
+  } else if (!plan.probe) report.probe = "not run: plugins get no sealed web view on macOS";
+  if (!part("viewers")) {
+    await movies(plan, report, closing, part);
+    for (const close of closing) await close().catch(() => {});
+    await invoke("sealed_check_done", { report });
+    return;
+  }
   for (const [viewer, path, start] of [
     ["netron", plan.model, (reply) => reply({ open: "tiny.onnx", file: 0 })],
     ["drawio", null, (reply) => reply({ xml: plan.drawio })],
@@ -80,16 +86,17 @@ export async function run(plan) {
       }
     });
   }
-  await movies(plan, report, closing);
+  await movies(plan, report, closing, part);
   for (const close of closing) await close().catch(() => {});
   if (plan.page) report.page = await pageScripts(plan);
   await invoke("sealed_check_done", { report });
 }
 
-/** Movies that name an address on the listener, which the app checks heard nothing: one the
- *  app's page plays as a preview does, the sealed view's own file and a blob: it makes, and one
- *  beside a document the documents' viewer shows. Then the files that must play. */
-async function movies(plan, report, closing) {
+/** Movies that name an address on the listener, which the app checks heard nothing: those the
+ *  app's page plays as a preview does (`main`, with the files that must play), the sealed
+ *  view's own file and a blob: it makes (`frame`), and one beside a document the documents'
+ *  viewer shows (`docs`). */
+async function movies(plan, report, closing, part) {
   const watch = (src) =>
     within(10000, (ok) => {
       const v = Object.assign(document.createElement("video"), { muted: true, preload: "metadata" });
@@ -99,15 +106,15 @@ async function movies(plan, report, closing) {
       v.src = src;
       document.body.append(v);
     });
-  report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
-  if (plan.movie)
+  if (part("main")) report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  if (plan.movie && part("frame"))
     report.movie = await within(20000, (ok) =>
       frame(plan.movie, (m, reply) => {
         if (m.movie === "ready") reply({ movie: { port: plan.port } });
         else if (m.movie && typeof m.movie === "object") ok(m.movie);
       }),
     );
-  if (plan.docs)
+  if (plan.docs && part("docs"))
     report.docs = await within(60000, async (ok) => {
       try {
         // As DocsFrame opens it: the document's preview session, its web block (`WEB`, 2).
@@ -126,7 +133,7 @@ async function movies(plan, report, closing) {
         ok(`error: ${err?.message ?? err}`);
       }
     });
-  report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  if (part("main")) report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
 }
 
 /** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */
