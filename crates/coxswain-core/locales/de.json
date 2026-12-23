@@ -5702,6 +5702,7 @@
  "preview.wrap_too_long": "Nur Texte bis {count} Zeilen werden umbrochen; ← → rollen lange Zeilen seitwärts",
  "preview.wrap_columns": "Zeilen in Spalten werden nicht umbrochen; ← → rollen sie seitwärts",
  "preview.key.pager": "Die Datei im Pager zeigen",
+ "preview.pager_terminal_app": "P zeigt die Datei nur in der Terminal-App in Ihrem Pager: die Desktop-App hat kein Terminal, in dem er laufen könnte",
  "preview.key.edit": "Die Datei bearbeiten",
  "preview.no_file_here": "Diese Vorschau hat keine eigene Datei zum Blättern oder Bearbeiten",
  "chess.prev_game": "Vorherige Partie",

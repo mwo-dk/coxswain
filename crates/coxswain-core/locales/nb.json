@@ -5702,6 +5702,7 @@
  "preview.wrap_too_long": "Bare tekster på opptil {count} linjer brytes; ← → ruller lange linjer sidelengs",
  "preview.wrap_columns": "Linjer i kolonner brytes ikke; ← → ruller dem sidelengs",
  "preview.key.pager": "Vis filen i pageren din",
+ "preview.pager_terminal_app": "P viser fila i sidevisningsprogrammet ditt bare i terminalappen: skrivebordsappen har ingen terminal å kjøre det i",
  "preview.key.edit": "Rediger filen",
  "preview.no_file_here": "Denne forhåndsvisningen har ingen egen fil å bla i eller redigere",
  "chess.prev_game": "Forrige parti",

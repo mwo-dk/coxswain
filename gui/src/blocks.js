@@ -53,6 +53,8 @@ export function keyAct(type, key, steps = false) {
     // Text and bytes: ← → scroll long lines sideways, W wraps them, as in the terminal app (#1571).
     if ((type === "text" || type === "bytes") && (key === "Right" || key === "Left")) return { side: key === "Right" ? 1 : -1 };
     if (type === "text" && key === "w") return "wrap";
+    // G goes to a line, L turns the line numbers on and off, P is the terminal app's pager (#1576).
+    if (type === "text" && (key === "g" || key === "l" || key === "p")) return { g: "goto", l: "numbers", p: "pager" }[key];
     if ((type === "table" || type === "tree") && key === "s") return "sort";
     if ((type === "table" || type === "text") && key === "/") return "filter";
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
@@ -67,6 +69,17 @@ export function keyAct(type, key, steps = false) {
   }
   if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
   return null;
+}
+
+/** G's line typed, for a text of `count` lines (`{ n, exact }`): the row to go to (past the last
+ *  line, the last), "later" for one past the lines read so far while the count is not done, "no"
+ *  for text that is no number, null for an empty text. */
+export function goLine(typed, count) {
+  if (!/^\d+$/.test(typed)) return "no";
+  const line = Math.max(1, Number(typed));
+  const n = count?.n ?? 0;
+  if (line > n && !count?.exact) return "later";
+  return n > 0 ? Math.min(n, line) - 1 : null;
 }
 
 /** The most characters a table's column is given, as in the terminal app (`draw_table`). */

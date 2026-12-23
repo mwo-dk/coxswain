@@ -5793,6 +5793,7 @@
  "preview.wrap_too_long": "Laužomi tik tekstai iki {count} eilučių; ← → slenka ilgas eilutes į šoną",
  "preview.wrap_columns": "Eilutės stulpeliuose nelaužomos; ← → slenka jas į šoną",
  "preview.key.pager": "Rodyti failą jūsų puslapiuoklyje",
+ "preview.pager_terminal_app": "P parodo failą jūsų puslapiuoklėje tik terminalo programoje: darbalaukio programa neturi terminalo jam paleisti",
  "preview.key.edit": "Taisyti failą",
  "preview.no_file_here": "Ši peržiūra neturi savo failo, kurį būtų galima vartyti ar taisyti",
  "chess.prev_game": "Ankstesnė partija",

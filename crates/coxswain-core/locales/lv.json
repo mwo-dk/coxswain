@@ -5793,6 +5793,7 @@
  "preview.wrap_too_long": "Aplauzti tiek tikai teksti līdz {count} rindām; ← → ritina garas rindas uz sāniem",
  "preview.wrap_columns": "Rindas kolonnās netiek aplauztas; ← → ritina tās uz sāniem",
  "preview.key.pager": "Rādīt failu jūsu lapotājā",
+ "preview.pager_terminal_app": "P parāda failu jūsu lapotājā tikai termināļa lietotnē: darbvirsmas lietotnei nav termināļa, kur to palaist",
  "preview.key.edit": "Rediģēt failu",
  "preview.no_file_here": "Šim priekšskatījumam nav sava faila, ko lapot vai rediģēt",
  "chess.prev_game": "Iepriekšējā partija",

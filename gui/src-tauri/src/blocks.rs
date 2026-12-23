@@ -867,9 +867,10 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
     .await
 }
 
-/// F1's "This preview" keys: every preview's, then the text keys the desktop app has (#1571).
+/// F1's "This preview" keys: every preview's, then the text keys the desktop app has (#1571,
+/// #1576): all but P, the pager, which needs a terminal to run in.
 fn help() -> Vec<[String; 2]> {
-    let text = preview_keys::text_keys().into_iter().filter(|(k, _)| matches!(*k, "W" | "← →"));
+    let text = preview_keys::text_keys().into_iter().filter(|(k, _)| matches!(*k, "G" | "L" | "W" | "← →"));
     preview_keys::keys().into_iter().chain(text).map(|(k, w)| [k.to_string(), w]).collect()
 }
 
@@ -969,6 +970,16 @@ pub async fn preview_close(id: u64) -> Res<()> {
 mod tests {
     use super::*;
     use coxswain_core::preview::{Button, Cell, Marks, Span};
+
+    /// F1 lists the text keys the desktop app has, G and L among them, and not P (#1576).
+    #[test]
+    fn f1_lists_the_text_keys_the_desktop_app_has() {
+        let keys: Vec<String> = help().into_iter().map(|[k, _]| k).collect();
+        for k in ["G", "L", "W"] {
+            assert!(keys.iter().any(|x| x == k), "{k}: {keys:?}");
+        }
+        assert!(!keys.iter().any(|x| x == "P"), "{keys:?}");
+    }
 
     /// A preview of every block, its state the timeline's step; a press of "cap" passes a cap.
     struct Demo {
