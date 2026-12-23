@@ -764,7 +764,7 @@ fn read_mount_points() -> Vec<PathBuf> {
             }
             // SAFETY: the call filled `got` entries, fewer than the room it was given.
             unsafe { all.set_len(got) };
-            return all
+            break all
                 .iter()
                 // As the bins' list (the trash crate) leaves out one with no device named.
                 .filter(|f| f.f_mntfromname[0] != 0)

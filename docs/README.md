@@ -110,6 +110,7 @@ mindmap
 | [Favourites](organise/favourites.md) | Named groups in the sidebar, add with +, remove with ×, rename and delete groups |
 | [The sidebar](organise/sidebar.md) | Ctrl+B, places, drives with free space, clouds, the bin, favourites, the last eight git repositories (by name, pinned ones kept) |
 | [Clouds](organise/clouds.md) | One entry per cloud account found on the machine (OneDrive, Google Drive, Dropbox, Nextcloud, iCloud, rclone and gvfs mounts), sidebar and Alt+F1, per system, no logins |
+| [Cloud storage](organise/cloud-storage.md) | Shift+F9, S3 (MinIO, R2 and others) and Azure Blob as read-only folders, previews, F5 copies out, secrets from variables |
 
 ## [Commands, the user menu and scripts](commands/README.md)
 

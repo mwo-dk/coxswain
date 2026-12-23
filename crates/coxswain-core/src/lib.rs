@@ -87,6 +87,7 @@ pub mod menu;
 pub mod migrate;
 pub mod mosaic;
 pub mod models;
+pub mod movie_refs;
 pub mod music;
 #[cfg(feature = "neural_networks")]
 pub mod neural;
@@ -126,6 +127,7 @@ pub mod space;
 pub mod spill;
 pub mod state;
 mod stop;
+pub mod storage;
 pub mod store;
 pub mod structured;
 pub mod terminals;

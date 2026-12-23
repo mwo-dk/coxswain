@@ -7,7 +7,7 @@ Coxswain is a two-panel file manager in the Norton Commander tradition, as a ter
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/find.png"><img src="docs/screenshots/find.gif" alt="The desktop app: Ctrl+F opens Find and engine is typed; the groups fill in as it is typed, Names with engine.rs, In files with main.rs, sequence.puml and the lines that say engine; under the kinds a dim line says Every kind, five hits each · Tab: Names; Esc closes Find"></picture>
 *Find: type a word and names, the text inside files and what files are about come in, grouped, as you type.*
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/ask.png"><img src="docs/screenshots/ask.gif" alt="The desktop app: Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], with the sources budget.txt and budget-da.txt numbered under it"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/ask.png"><img src="docs/screenshots/ask.gif" alt="The desktop app: Ctrl+F opens Find, rocket fuel cost is typed and Ctrl+Enter asks; the answer appears in place, The rocket fuel costs 2,105 kEUR in April and 2,655 kEUR in June [1], and the same figures in Danish [2], with the sources budget.txt, budget-da.txt and rocket-equation.md numbered under it"></picture>
 *Ask: **Ctrl+Enter** in the desktop app's Find answers from your files, with numbered sources. Here `qwen3:8b` on Ollama on the same machine; the wait for the first word is cut short.*
 
 ## Highlights
@@ -120,6 +120,13 @@ by meaning and Ask at a server on your network (Ollama, LM Studio or any OpenAI-
 with its API key read from an environment variable.
 [Privacy](docs/reference/privacy.md) · [Update checks](docs/reference/updates.md) ·
 [Servers](docs/search/servers.md) · [Containers](docs/previews/containers.md)
+
+### Browse cloud storage
+
+Name an S3 store (Amazon S3, MinIO, Cloudflare R2 and others) or an Azure Blob account in
+`config.toml`, with its secret in an environment variable, and **Shift+F9** opens it as folders in
+both apps: buckets, objects previewed as you move, **F5** to copy them out. Read-only: nothing in
+the store is changed. [Cloud storage](docs/organise/cloud-storage.md)
 
 ## Troubleshooting
 

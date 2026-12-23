@@ -133,6 +133,11 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `split` | Whole | Up to 8 children side by side or one above another, with their shares in percent |
 | `web` | | The sealed web view: an entry page in the package's `web/` folder and the file ranges it is served. Only in a view of kind `web`, alone, as the root |
 
+A picture keeps its proportions in both apps, except that the terminal app stretches a chart to
+fill its area: a bar at least eight times as tall as it is wide whose regions span its whole
+height, or a picture split into two or more regions that are columns of its whole height (a graph
+over time). A picture with one region over all of it is no chart.
+
 Text is made of spans, each in a named `role` (`plain`, `heading`, `dim`, `strong`, `emphasis`,
 `code`, `link`, `keyword`, `string`, `number`, `comment`, `added`, `removed`, `changed`, `match`,
 `warning`, `error`) that each app maps to the user's theme; a plugin names no colour. A span in

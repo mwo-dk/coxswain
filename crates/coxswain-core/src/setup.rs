@@ -16,6 +16,10 @@ pub enum Kind {
     Lemonade,
     LmStudio,
     LlamaCpp,
+    /// Strata and Basalt (NVIDIA Blackwell) answer llama.cpp's `/props` on 8080, and say who
+    /// they are there or in the model list.
+    Strata,
+    Basalt,
     Jan,
     LocalAi,
     Other,
@@ -28,6 +32,8 @@ impl Kind {
             Kind::Lemonade => "Lemonade",
             Kind::LmStudio => "LM Studio",
             Kind::LlamaCpp => "llama.cpp",
+            Kind::Strata => "Strata",
+            Kind::Basalt => "Basalt",
             Kind::Jan => "Jan",
             Kind::LocalAi => "LocalAI",
             Kind::Other => "OpenAI API",
@@ -273,21 +279,24 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
             });
             openai(kind, models.collect())
         }
-        Kind::LlamaCpp | Kind::Jan | Kind::LocalAi | Kind::Other => {
+        Kind::LlamaCpp | Kind::Strata | Kind::Basalt | Kind::Jan | Kind::LocalAi | Kind::Other => {
             let v = get(&quick, &format!("{url}/models"), key)?;
             let names: Vec<(String, Option<usize>)> = v["data"]
                 .as_array()?
                 .iter()
                 .filter_map(|m| Some((m["id"].as_str()?.to_string(), ctx_of(m))))
                 .collect();
-            // llama.cpp's server has `/props`; on 8080 without it, it is LocalAI.
+            // llama.cpp's server has `/props`; on 8080 without it, it is LocalAI. Strata and
+            // Basalt answer it too, and name themselves in it or in the model list.
             let base = url.trim_end_matches("/v1");
-            let kind =
-                if kind == Kind::LlamaCpp && get(&quick, &format!("{base}/props"), key).is_none() {
-                    Kind::LocalAi
-                } else {
-                    kind
-                };
+            let kind = if kind == Kind::LlamaCpp {
+                match get(&quick, &format!("{base}/props"), key) {
+                    None => Kind::LocalAi,
+                    Some(props) => named_in(&props, &v).unwrap_or(kind),
+                }
+            } else {
+                kind
+            };
             // These do not say what a model can do: a word to each, both ways, at once.
             let models = std::thread::scope(|s| {
                 let tried: Vec<_> = names.iter().map(|(n, context)| { let slow = &slow; s.spawn(move || Model { name: n.clone(), embed: tries(slow, url, key, "/embeddings", serde_json::json!({ "model": n, "input": "test" })), chat: tries(slow, url, key, "/chat/completions", serde_json::json!({ "model": n, "messages": [{ "role": "user", "content": "Hi" }], "max_tokens": 1 })), params: None, context: *context }) }).collect();
@@ -296,6 +305,22 @@ fn ask_server(kind: Kind, url: &str, key: Option<&str>) -> Option<Found> {
             openai(kind, models)
         }
     }
+}
+
+/// Strata or Basalt, when the server names itself in a field made for it: `/props`' `model_alias`
+/// or `server_name`, or the `owned_by` of a model in the list. Paths and templates in
+/// `/props` are not looked at: a llama.cpp serving `~/strata/x.gguf` is llama.cpp.
+fn named_in(props: &serde_json::Value, models: &serde_json::Value) -> Option<Kind> {
+    let mut fields = vec![props["model_alias"].as_str(), props["server_name"].as_str()];
+    for m in models["data"].as_array().into_iter().flatten() {
+        fields.push(m["owned_by"].as_str());
+    }
+    fields.into_iter().flatten().find_map(|f| {
+        let f = f.to_lowercase();
+        [("basalt", Kind::Basalt), ("strata", Kind::Strata)]
+            .into_iter()
+            .find_map(|(w, k)| f.contains(w).then_some(k))
+    })
 }
 
 /// Whether the server takes `body` at `path` for the model.
@@ -1420,7 +1445,7 @@ fn mark_silenced(tips: &mut [Poor], ask_model: &str, dismissed: &[String]) {
     for p in tips {
         let Some(id) = &mut p.id else { continue };
         let old = old_id(p.ask, ask_model);
-        if !id.starts_with(OLLAMA_TIP) && dismissed.contains(&old) {
+        if !id.starts_with(OLLAMA_TIP) && id != MLX_TIP && dismissed.contains(&old) {
             *id = old;
         }
         p.silenced = crate::notices::silenced(dismissed, id);
@@ -1435,6 +1460,20 @@ pub fn old_id(ask: bool, ask_model: &str) -> String {
 
 /// The start of the id of the tip that Ollama would use the graphics card, whose name follows.
 pub const OLLAMA_TIP: &str = "tip:ollama:";
+
+/// The id of the tip that a server with MLX takes larger models on a Mac.
+pub const MLX_TIP: &str = "tip:mlx";
+
+/// The least memory, in GB, from which a Mac is told of a server with MLX: below it the
+/// built-in models are the largest that leave room for anything else.
+const MLX_TIP_GB: u64 = 32;
+
+/// A Mac's memory in GB when it has the GPU for the built-in models (`metal`), at least
+/// `MLX_TIP_GB` of memory, and no server answers.
+fn mlx_tip(m: &Machine, found: &[Found], metal: bool) -> Option<u64> {
+    (metal && found.is_empty() && m.ram >= MLX_TIP_GB && matches!(m.gpu, Some((Vendor::Apple, ..))))
+        .then_some(m.ram)
+}
 
 /// `poor` for what `look` found.
 pub fn poor_in(cfg: &crate::config::SearchConfig, look: &Look) -> Vec<Poor> {
@@ -1595,6 +1634,21 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
             changes,
             tip: metal,
             id: metal.then(|| format!("tip:meaning-metal:{model}")),
+            ..Default::default()
+        });
+    }
+    // A Mac with plenty of memory, no server answering and the built-in models in use: a server
+    // with MLX takes models larger than the built-in ones. A tip to read; nothing is installed.
+    if uses_builtin(cfg)
+        && let Some(gb) = mlx_tip(&look.machine, &look.found, metal)
+    {
+        let text = t!("setup.tip_mlx", "gb" => gb.to_string());
+        out.push(Poor {
+            ask: crate::chat::of(&cfg.ask_model).is_some(),
+            short: text.clone(),
+            text,
+            tip: true,
+            id: Some(MLX_TIP.into()),
             ..Default::default()
         });
     }
@@ -3302,6 +3356,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_mac_with_memory_and_no_server_is_told_of_mlx() {
+        let mac = |ram| Machine { gpu: Some((Vendor::Apple, "Apple M3".into(), None)), shared: true, ram, ..Default::default() };
+        assert_eq!(mlx_tip(&mac(64), &[], true), Some(64));
+        assert_eq!(mlx_tip(&mac(16), &[], true), None, "too little memory");
+        assert_eq!(mlx_tip(&mac(64), &[], false), None, "the processor only");
+        let found = Found { kind: Kind::Ollama, url: String::new(), engine: "ollama".into(), models: vec![] };
+        assert_eq!(mlx_tip(&mac(64), &[found], true), None, "a server answers");
+        let card = Machine { gpu: Some((Vendor::Nvidia, "RTX".into(), Some(12))), ram: 64, ..Default::default() };
+        assert_eq!(mlx_tip(&card, &[], true), None);
+    }
+
+    #[test]
+    fn strata_and_basalt_are_named_where_they_say_so() {
+        let j = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
+        let none = j(r#"{"data":[{"id":"qwen3-8b"}]}"#);
+        assert_eq!(named_in(&j(r#"{"model_alias":"Basalt"}"#), &none), Some(Kind::Basalt));
+        assert_eq!(named_in(&j("{}"), &j(r#"{"data":[{"id":"m","owned_by":"strata"}]}"#)), Some(Kind::Strata));
+        // A llama.cpp whose model path or template says strata stays llama.cpp.
+        let props = j(r#"{"model_path":"/home/u/strata/x.gguf","chat_template":"basalt","build_info":"b4567"}"#);
+        assert_eq!(named_in(&props, &none), None);
+    }
+
     /// On a Mac's GPU the built-in models are a good choice: a server there only says a tip,
     /// when it has a larger chat model or a stronger embedding model; one with smaller models,
     /// or none, says nothing.
@@ -3325,9 +3402,8 @@ mod tests {
             meaning: true,
             ..Default::default()
         };
-        // No server: the built-in models, nothing to say.
-        assert!(
-            poor_at(
+        // No server: the built-in models, and only the tip that a server with MLX takes larger ones.
+        let none = poor_at(
                 &cfg,
                 &Look {
                     found: vec![],
@@ -3335,9 +3411,11 @@ mod tests {
                     gpu: vec![]
                 },
                 true
-            )
-            .is_empty()
-        );
+            );
+        assert_eq!(none.len(), 1);
+        assert_eq!(none[0].id.as_deref(), Some(MLX_TIP));
+        assert!(none[0].tip && none[0].button.is_none() && none[0].text.contains("36 GB"));
+
         // Ollama on Metal with a mixture of experts and bge-m3.
         let ollama = Found {
             models: vec![

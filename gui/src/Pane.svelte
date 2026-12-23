@@ -14,6 +14,7 @@
    *  the worktrees') are named after what they are of, not "@history" or a commit id. */
   const tabName = (tb) => {
     if (tb.bin || basename(tb.dir) === "@bin") return tr("sidebar.bin");
+    if (tb.storage && basename(tb.dir) === "@storage") return tr("sidebar.storage");
     const name = basename(tb.dir) || tb.dir;
     const top = tb.history && MARKERS.some((m) => name === m || tb.dir.endsWith(`${m}/${name}`) || tb.dir.endsWith(`${m}\\${name}`));
     if (name === SNAPSHOTS || name === PACKAGE) return basename(tb.dir.slice(0, -name.length - 1)) || name;
@@ -59,11 +60,12 @@
 <section
   class="pane"
   class:active
-  class:in-archive={!!t.archive || !!t.history || !!t.snapshot || !!t.package}
+  class:in-archive={!!t.archive || !!t.history || !!t.snapshot || !!t.package || !!t.storage}
   class:drag-over={ui.dropPane === index}
   data-pane={index}
   aria-label={tr("pane.label", { n: index + 1 })}
   onpointerdown={() => focusPane(index)}
+  onmouseenter={() => t.git && gitFacts(t.git.root)}
 >
   <div class="tabs" role="tablist">
     {#each p.tabs as tb, i (tb.id)}
@@ -134,6 +136,10 @@
         {#if t.package}
           <span class="archive-badge" title={tr("pkg.list_tip")}>{"\u{f487}"} {tr("pkg.badge", { name: t.package })}</span>
         {/if}
+        {#if t.storage}
+          <!-- Cloud storage: read-only; F5 copies out. -->
+          <span class="archive-badge" title={tr("hint.storage", { key: ui.cfg.actions.copy?.[1] ?? "F5" })}>{"\u{f0c2}"} {tr("storage.badge", { key: ui.cfg.actions.copy?.[1] ?? "F5" })}</span>
+        {/if}
         {#if t.bin}
           <!-- The bin: what it holds, and its actions as buttons (the action menu has them too). -->
           <span class="archive-badge" title={tr("bin.inside_tip")}>{"\u{f1f8}"} {ui.bin?.text ?? tr("sidebar.bin")}</span>
@@ -182,7 +188,8 @@
 </section>
 
 <style>
-  .bin-act {
+  /* After `.scope button`'s `font: inherit`, which would leave the glyphs to the look's own font. */
+  .scope .bin-act {
     font-family: var(--icon-font);
   }
   /* Right to left, "back" points right and the path chevrons point left. */
@@ -336,6 +343,7 @@
     margin-inline-start: auto;
     padding: 0 8px;
     border-radius: var(--r-pill);
+    font-family: var(--icon-font), var(--font), var(--scripts);
     font-size: 0.8em;
     color: var(--accent-fg);
     background: var(--accent-bg);

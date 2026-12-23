@@ -1,0 +1,1 @@
+| **Readable evaluation bar and graph.** In the terminal app the chess review's evaluation bar fills the board's height and the graph of the game fills its rows, instead of being drawn in proportion and too small to read; photos keep their proportions. | [Analysing a whole game](previews/chess-play.md#analysing-a-whole-game) |

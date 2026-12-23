@@ -1557,6 +1557,8 @@
             {/each}
           </div>
         </div>
+        <!-- Cloud storage has no fields here: its stores are named in config.toml. -->
+        <p class="hint">{t("settings.storage_hint")} <button onclick={openConfig}>{t("settings.open_config")}</button></p>
         <div class="opt" id="opt-history_servers">
           <span class="lab">{t("settings.history_servers")}</span>
           <div class="keys">

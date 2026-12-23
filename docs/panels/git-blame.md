@@ -11,7 +11,7 @@ is one key or one click away.
 ![The terminal app's viewer in Classic blue on engine.rs: before each line its commit, author and date, fea8824 Demo User 2026-10-24 on most and 6596a7d Ada 2026-10-25 on line 13, then the line numbers; the key line ends with Alt+L who changed each line and Alt+J history of this function](../screenshots/blame-tui.png)
 *The terminal app: **Alt+L** in the viewer.*
 
-![The desktop app in Cyber with engine.rs under the cursor and the preview pane showing Who changed: each line's commit, author and date in grey before it, and the hint to click a line's commit for the history of its function](../screenshots/blame-gui.png)
+![The desktop app in Nord with engine.rs under the cursor and the preview pane showing Who changed: each line's commit, author and date in grey before it, and the hint to click a line's commit for the history of its function](../screenshots/blame-gui.png)
 *The desktop app: the preview pane with* Who changed *on.*
 
 ## Contents
@@ -46,7 +46,7 @@ stops it (*Stopped*). In the desktop app's preview a *Stop* link does the same.
 - **Desktop app, editor:** the margin goes in front of the line numbers. The *Who changed*
   button is lit while it shows.
 
-![The desktop app's editor in Cyber on engine.rs with Who changed on: before each line number its commit, author and date in grey, Ada 2026-10-25 on line 13, Demo User 2026-10-24 on the others](../screenshots/blame-editor-gui.png)
+![The desktop app's editor in Nord on engine.rs with Who changed on: before each line number its commit, author and date in grey, Ada 2026-12-22 on line 13, Demo User 2026-12-21 on the others](../screenshots/blame-editor-gui.png)
 *The desktop app: **Alt+L** in the editor.*
 
 ![The terminal app's built-in editor in Classic blue on engine.rs: the blame margin before the line numbers, the status line saying Who changed each line: commit, author and date before each line, the key line ending with Alt+L and Alt+J](../screenshots/blame-editor-tui.png)
