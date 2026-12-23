@@ -1427,7 +1427,7 @@ jobs:
     needs: [version, draft, publish]
     if: ${{ !cancelled() && needs.draft.outputs.id != '' && (needs.publish.result == 'success' || needs.version.outputs.rehearsal == 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 160 # the port with SQL (DuckDB): 90 min on FreeBSD 14.5 (48 without), room for a slow runner (#1563)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
