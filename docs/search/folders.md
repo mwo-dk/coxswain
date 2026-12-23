@@ -6,7 +6,7 @@ You choose which folders have their text read for [Text in files](text.md), and 
 by name only. By default it is your home folder, less hidden folders and build output. Use this
 to add a data disk, or to keep a mail store or other people's papers out of the index.
 
-![Settings at Finding files with Details → Folders open: Folders read (your home folder, 14.3 MB in the index), Names only, Left out everywhere with node_modules, target and the rest, Where names are found, Never indexed and Follow changes as they happen](../screenshots/search-folders.png)
+![Settings at Finding files with Details → Folders open: Folders read (your home folder, 9.6 GB in the index), Names only, Left out everywhere with node_modules, target and the rest, Where names are found, Never indexed and Follow changes as they happen](../screenshots/search-folders.png)
 *Settings → Finding files, with the lists of folders.*
 
 ## Contents

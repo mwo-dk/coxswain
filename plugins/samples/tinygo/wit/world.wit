@@ -10,5 +10,6 @@ world wasi {
 
 world sample {
   include coxswain:preview/previewer@0.2.0;
+  include coxswain:preview/threads@0.2.0;
   include wasi:cli/imports@0.2.0;
 }

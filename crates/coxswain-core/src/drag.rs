@@ -115,6 +115,10 @@ fn room_for(run: &Path, bytes: u64, most: u64) {
 
 /// What copying `p` (in a history or an archive) out takes: bytes and files.
 fn measure(p: &Path) -> io::Result<(u64, usize)> {
+    // Out of cloud storage a drag would fetch what it holds unseen: copied out instead.
+    if crate::storage::inside(p) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("storage.no_drag")));
+    }
     if let Some(at) = crate::history::split(p) {
         return crate::history::measure(&at);
     }
@@ -157,6 +161,8 @@ pub fn by_keys(copy: bool, mv: bool) -> Option<bool> {
 pub fn read_only(dir: &Path) -> Option<&'static str> {
     if crate::bin::inside(dir) {
         Some("bin.read_only")
+    } else if crate::storage::inside(dir) {
+        Some("storage.read_only")
     } else if crate::history::is_history(dir) {
         Some("history.read_only")
     } else if crate::zfs::is_read_only(dir) {

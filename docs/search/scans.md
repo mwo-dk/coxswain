@@ -6,7 +6,7 @@ Some files have words only an installed program can get: screenshots, scans, sca
 older Office files such as `.doc` and `.ppt`. When the program is there, Coxswain uses it by itself,
 and a search finds those words too.
 
-![Programs that read more in Settings: ✗ tesseract, not installed, with the line Install it: sudo pacman -S tesseract tesseract-data-eng and a Copy button; ✓ pdftoppm and ✓ LibreOffice](../screenshots/search-scans-tools.png)
+![Programs that read more in Settings: ✗ tesseract, not installed, with the line Install it: sudo pacman -S tesseract tesseract-data-eng and a Copy button; ✓ pdftoppm, ✓ LibreOffice and ✓ Ghostscript](../screenshots/search-scans-tools.png)
 
 ## Contents
 

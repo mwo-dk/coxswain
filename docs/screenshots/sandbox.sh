@@ -55,11 +55,39 @@ if [ "${SANDBOX_OWN_RUNTIME:-}" != 1 ]; then
   done
 fi
 
+# The same letters on every machine. The desktop app's default fonts start with ones that one
+# machine has installed and the next has not (Inter for the text, JetBrains Mono and Cascadia
+# Code for code, two Nerd Fonts for the icons), so its pictures differed between two otherwise
+# alike machines in every proportional letter. Inside the sandbox fontconfig hides those
+# families, so the letters come from the fallbacks after them (system-ui, the system's own
+# interface font, and MesloLGS Nerd Font), as in the pictures in docs/. Machines with different
+# interface fonts still differ; other variants of those families (Inter Tight, JetBrains Mono
+# NL) are not hidden.
+exec 3<<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <selectfont>
+    <rejectfont>
+      <pattern><patelt name="family"><string>Inter</string></patelt></pattern>
+      <pattern><patelt name="family"><string>Inter Variable</string></patelt></pattern>
+      <pattern><patelt name="family"><string>Inter Display</string></patelt></pattern>
+      <pattern><patelt name="family"><string>JetBrains Mono</string></patelt></pattern>
+      <pattern><patelt name="family"><string>Cascadia Code</string></patelt></pattern>
+      <pattern><patelt name="family"><string>Symbols Nerd Font Mono</string></patelt></pattern>
+      <pattern><patelt name="family"><string>JetBrainsMono Nerd Font</string></patelt></pattern>
+    </rejectfont>
+  </selectfont>
+</fontconfig>
+EOF
+
 # shellcheck disable=SC2086 # SANDBOX_ARGS is split into arguments on purpose
 exec bwrap \
   --ro-bind / / --dev /dev --proc /proc \
   "${no_containers[@]}" \
   --tmpfs /tmp --tmpfs /home --tmpfs /mnt --tmpfs /run --tmpfs /opt \
+  --file 3 /tmp/fonts.conf \
   --bind "$demo" /home/demo \
   --ro-bind "$repo/target/release" /opt/coxswain \
   "${runtime[@]}" \
@@ -71,6 +99,7 @@ exec bwrap \
   --setenv HOME /home/demo --setenv USER demo --setenv LOGNAME demo \
   --setenv PATH "/opt/coxswain:/usr/local/bin:/usr/bin:/bin" \
   --setenv LANG "${LANG:-C.UTF-8}" --setenv TERM xterm-256color \
+  --setenv FONTCONFIG_FILE /tmp/fonts.conf \
   --setenv XDG_RUNTIME_DIR "$XDG_RUNTIME_DIR" \
   --setenv WAYLAND_DISPLAY "${WAYLAND_DISPLAY:-}" --setenv DISPLAY "${DISPLAY:-}" \
   "$@"

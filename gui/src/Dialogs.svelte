@@ -5,7 +5,7 @@
   import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
-  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff } from "./lib.js";
+  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
@@ -159,6 +159,16 @@
   });
   /** Why Ask cannot be asked now, as Find's rows say it; null when it can. */
   const askOff = (m) => m.out?.ask ?? (askReady() ? (askProblem ? { off: "ask_model", detail: askProblem } : null) : { off: "ask_needs_meaning" });
+  /** Whether the text in Find's field is wider than the field, so its start is scrolled out of sight. */
+  let overflows = $state(false);
+  let width = $state(0);
+  const resized = () => (width = window.innerWidth);
+  $effect(() => (window.addEventListener("resize", resized), () => window.removeEventListener("resize", resized)));
+  $effect(() => {
+    void ui.modal?.query;
+    void width;
+    tick().then(() => (overflows = !!input && input.scrollWidth > input.clientWidth));
+  });
   async function askNow(m) {
     const question = prefix(m.query).rest.trim();
     if (!question || m.asking || askOff(m)) return;
@@ -650,6 +660,8 @@
         packNow(m);
         return true;
       case "confirm":
+        // A link's question: the Enter that asked, held, repeats; it opens nothing unread.
+        if (m.link && e.repeat) return true;
         if (k === "Enter" || k === "y" || k === "Shift+Y") confirm(m);
         else if (k === "n" || k === "Shift+N") close();
         return true;
@@ -885,7 +897,7 @@
               {#if m.preview}
                 <tr class="head"><th colspan="2">{t("preview.this_preview")}</th></tr>
                 {#each m.preview.help as [keys, what] (keys)}<tr><td>{what}</td><td>{#each keys ? keys.split(" / ") : [] as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
-                {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{x.key}</kbd>{/if}</td></tr>{/each}
+                {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</td></tr>{/each}
               {/if}
               <!-- Under group headings, the most used first; the first configured key first, and a
                    letter key written as on the keyboard: Ctrl+G, not Ctrl+g. -->
@@ -985,6 +997,8 @@
             <p>{t("find.help_prefixes")}</p>
           </div>
         {:else if answer}
+          <!-- A question longer than the field scrolls its start out of sight: all of it shows here (#1676). -->
+          {#if question && overflows}<p class="draft" dir="auto">{question}</p>{/if}
           {#if off}
             <p class="meta tip" class:err={off.off === "ask_model"}>
               {off.off === "ask_model" ? off.detail : t(off.off === "ask_no_model" ? "find.off_ask_model" : "find.off_ask_meaning")}
@@ -1589,6 +1603,15 @@
   .scopes {
     display: flex;
     gap: 4px;
+  }
+  .draft {
+    margin: 0;
+    padding: 4px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 7em;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--border-fg);
   }
   .search-bar .scope {
     max-width: 16em;
