@@ -67,7 +67,7 @@ with them* (with the key of the command line). Each has **Show me**, which opens
 
 ## What you see
 
-![Settings at Overview, scrolled to What's new: For you with the meaning tip (Show me, Dismiss) and the tesseract install line (Copy, Show me, Dismiss), then the 2.0.0 notes](../screenshots/whats-new.png)
+![Settings at Overview, scrolled to What's new: For you with the meaning tip (Show me, Dismiss), the GStreamer line (Dismiss) and the tesseract install line (Copy, Show me, Dismiss), then the notes of the newest version](../screenshots/whats-new.png)
 
 **The Settings button.** *⚙ Settings* with a small number after it, in the accent colour (in
 Cyber, a green outline around green figures). No number: nothing new.

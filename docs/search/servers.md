@@ -11,7 +11,7 @@ The guided setup finds the servers on this machine and what their models can do,
 your hardware, and sets it all: [Smart search in a few minutes](setup.md) (**Set up…** in
 Settings → *Finding files* or *Overview*, or `coxswain --setup-search`). It has a section per server, with the models to use.
 
-![Settings at Finding files with Details → Meaning open: Meaning with Turn off, Made by Ollama, Server http://localhost:11434, Model bge-m3:latest with its Pull button](../screenshots/search-meaning-server.png)
+![Settings at Finding files with Details → Meaning open: Meaning with Turn off, Made by Ollama, Server http://localhost:11434 with The server answers under it, Model bge-m3](../screenshots/search-meaning-server.png)
 
 ## Contents
 

@@ -5,7 +5,7 @@
 **Alt+U** shows a folder or a drive as a map of every file in it, each a rectangle as big as the
 file, so the space hogs stand out at a glance.
 
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/space.png"><img src="../screenshots/space.gif" alt="The desktop app: Alt+U on the demo home measures it, then shows it as a treemap: the local models named by model (llama3.2:3b, Qwen/Qwen3-0.6B), the virtual machine, the flight videos, the music and the raw photos as soft rectangles in Cyber's greens and ambers inside their folders; the pointer moves from llama3.2:1b down to installer.iso, framing each in green and lighting the folders it is in, with its name, size and type on a card; a click on .nef in By type lights up the photos and dims the rest; a right-click zooms into VMs, the folder growing to fill the map, and Backspace shrinks it back"></picture>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="../screenshots/space.png"><img src="../screenshots/space.gif" alt="The desktop app: Alt+U on the demo home measures it, then shows it as a treemap: the local models named by model (llama3.2:3b, Qwen/Qwen3-0.6B), the virtual machine, the flight videos, the music and the raw photos as soft rectangles in the theme's colours inside their folders; the pointer moves from llama3.2:1b down to installer.iso, framing each and lighting the folders it is in, with its name, size and type on a card; a click on .nef in By type lights up the photos and dims the rest; a right-click zooms into VMs, the folder growing to fill the map, and Backspace shrinks it back"></picture>
 
 ## Contents
 
