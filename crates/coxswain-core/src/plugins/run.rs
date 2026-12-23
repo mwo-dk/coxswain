@@ -163,6 +163,8 @@ fn gone(id: &str) -> Option<Option<Why>> {
 thread_local! {
     /// What plugins show was known when this thread's scan began (`registry::known`).
     static KNOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// Some plugin reads files in this thread's scan: their reads are watched for a Stop.
+    static SOME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This scan's `text_exclude` and `text_max_size`, which a companion obeys as the file does
     /// (#1300). Until a scan begins, no companion is handed in.
     static RULE: std::cell::RefCell<(Vec<String>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) };
@@ -177,12 +179,19 @@ pub fn scan_started(cfg: &crate::config::SearchConfig) -> Option<Vec<super::regi
     RULE.with(|r| *r.borrow_mut() = (cfg.text_exclude.clone(), cfg.text_max_size));
     let readers = super::registry::readers();
     KNOWN.with(|k| k.set(readers.is_some()));
+    SOME.with(|k| k.set(readers.as_ref().is_some_and(|r| !r.is_empty())));
     readers
 }
 
 /// Whether this thread's scan knows what plugins show: when not, no plugin is run.
 pub fn scan_knows() -> bool {
     KNOWN.with(|k| k.get())
+}
+
+/// Whether some plugin reads files in this thread's scan: the store then reads each file with
+/// its Stop watched, so a Stop ends a plugin's calls, all its parts, at their next tick.
+pub fn scan_reads_some() -> bool {
+    SOME.with(|k| k.get())
 }
 
 /// A file's text through a plugin, for the search store.
@@ -225,9 +234,15 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         }
         files
     });
+    // The thread's Stop (the store's, while it reads a file a plugin shows) stops every part.
+    let stop = crate::stop::flag();
     let began = Instant::now();
-    let got = files.map_err(Error::Io).and_then(|files| super::session::Live::open_text_with(&plugin, c, files, &limits)?.all_text());
+    let got = files.map_err(Error::Io).and_then(|files| read_text(&plugin, c, files, &limits, &stop));
     let spent = began.elapsed();
+    // Stopped: no failure of the plugin's; the file waits, unread, for a later scan.
+    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+        return Text::Left { why: None };
+    }
     let failed = match &got {
         Ok(_) => false,
         Err(Error::Plugin(_) | Error::Io(_)) => spent > limits.deadline / 2,
@@ -245,6 +260,23 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         return Text::Left { why };
     }
     Text::Read(got.ok())
+}
+
+/// The text through `parallel` when the plugin cuts the file (#1202), else through a text
+/// session; either ended by `stop` at its next tick, from the instances' start on.
+fn read_text(plugin: &Plugin, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
+    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+    if let Some((text, _)) = super::parallel::text(plugin, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
+        return Ok(text);
+    }
+    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+    let mut live = super::Live::open_text_stopped(plugin, c, files, limits, std::slice::from_ref(stop))?;
+    #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+    let mut live = {
+        let _ = stop;
+        super::Live::open_text_with(plugin, c, files, limits)?
+    };
+    live.all_text()
 }
 
 /// The companions `read` names for `path`, as this scan's `text_exclude` and `text_max_size`

@@ -972,6 +972,13 @@ async fn zfs_facts(dir: PathBuf) -> Res<Option<coxswain_core::zfs::Facts>> {
     blocking(move || Ok(coxswain_core::zfs::facts(&dir))).await
 }
 
+/// The health of the disk `dir` is on, for Space's *Disk health*: read when Space opens, never
+/// in the background (`health::read`); none when no file system holds it.
+#[tauri::command]
+async fn disk_health(dir: PathBuf) -> Res<Option<coxswain_core::health::Health>> {
+    blocking(move || Ok(coxswain_core::health::read(&dir))).await
+}
+
 /// The boot environments and the jails, for the sidebar (FreeBSD).
 #[tauri::command]
 async fn bsd_places() -> Res<Vec<coxswain_core::bsd::Place>> {
@@ -1637,6 +1644,8 @@ struct SetupLook {
     builtin_runs: String,
     /// Whether the guide runs models on `machine`'s GPU (`Machine::gpu_for_models`).
     gpu_for_models: bool,
+    /// What answers at `ask_url`, the server Ask chats with when it is not the vectors'.
+    ask: Option<FoundView>,
 }
 
 #[tauri::command]
@@ -1651,7 +1660,8 @@ async fn setup_probe(ctx: tauri::State<'_, Ctx>) -> Res<SetupLook> {
         let best = setup::best(&found, &advice).and_then(|b| found.iter().position(|f| f.url == b.url));
         let runs = index.status().meaning_runs.filter(|_| cfg.meaning && cfg.meaning_engine == "builtin");
         let found = found.into_iter().map(FoundView::from).collect();
-        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()), gpu_for_models })
+        let ask = setup::ask_found(&cfg).map(FoundView::from);
+        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()), gpu_for_models, ask })
     })
     .await
 }
@@ -3362,7 +3372,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,

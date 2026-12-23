@@ -8,7 +8,7 @@ sets the read-only and hidden attributes instead of permission bits. First a pla
 file that would change, before and after; nothing changes until you press **Enter** again, and
 **Ctrl+Z** puts the whole batch back. Both apps have it, with the same key.
 
-![The desktop app's Permissions and dates of src: Permissions g+w, Date 2026-10-01 09:00, Into folders ticked, the plan listing src and its three files with rwxr-xr-x → rwxrwxr-x or rw-r--r-- → rw-rw-r-- and each date → 2026-10-01 09:00:00, and the button Change 4 items](../screenshots/attrs-gui.png)
+![The desktop app's Permissions and dates of src: Permissions g+w, Date 2026-10-01 09:00, Into folders ticked, the plan listing src and its four files with rwxr-xr-x → rwxrwxr-x or rw-r--r-- → rw-rw-r-- and each date → 2026-10-01 09:00:00, and the button Change 5 items](../screenshots/attrs-gui.png)
 
 - [How to use it](#how-to-use-it)
 - [Permissions](#permissions)
