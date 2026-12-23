@@ -1900,7 +1900,7 @@ fn a_picture_is_decoded_off_the_draw() {
 fn esc_on_a_session_far_behind_says_why_it_was_not_sent() {
     let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1927,7 +1927,7 @@ fn esc_on_a_session_far_behind_says_why_it_was_not_sent() {
 fn a_pick_and_a_decision_reach_a_session_far_behind() {
     let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut w = Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }));
+    let mut w = Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }));
     let limit = coxswain_core::test_limit(Duration::from_secs(10));
     let start = Instant::now();
     while w.waiting() {
