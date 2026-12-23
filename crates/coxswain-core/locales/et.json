@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Zip, tar või 7z avaneb klahviga {open} nagu kaust; tavalised failiklahvid kopeerivad sellest välja, sinna sisse ja arhiivide vahel.",
  "feature.ask.a1": "Sisseehitatud vestlusmudeliga mitte midagi. Serveri mudeliga küsimus, sellele eelnenud vahetused ja kümme lõiku koos teedega, selle serveri vestlusmudelile. Kellelegi teisele mitte midagi.",
  "feature.ask.a2": "Mudel vastab ainult allikate põhjal. Küsi teiste sõnadega või kontrolli klahviga {search_text}, et fail on loetud: lugemata kaustu, Ainult nimed kaustu ja vektoreid ootavaid faile ei otsita.",
- "feature.ask.a3": "Server laadib mudeli esimese küsimuse ajal mällu, mis võib võtta pool minutit. Kuni esimese sõnani on näha „Ootan vastust mudelilt …”; Esc lõpetab ootamise.",
+ "feature.ask.a3": "Saab. Pane selle aadress Seaded, Küsi alt lahtrisse Vestlusserver. Tähenduspõhine otsing hoiab oma vektoriallika ja midagi ei tehta uuesti.",
  "feature.ask.q1": "Mida saadetakse ja kuhu?",
  "feature.ask.q2": "Miks öeldakse, et allikates pole vastust?",
- "feature.ask.q3": "Esimene vastus võtab kaua aega. Miks?",
+ "feature.ask.q3": "Kas Küsi saab kasutada serverit, mis vektoreid ei tee, näiteks Basalt?",
  "feature.ask.title": "Küsi",
  "feature.ask.what": "Vastab küsimusele sinu failide sellele kõige lähemate lõikude põhjal, viidates neile kui [1], [2] ja loetledes allikad. Küsimusele maletaja kohta vastatakse kõigi tema partiide põhjal teie partiiandmebaasides. Valemid, kood ja loendid kuvatakse vormindatult; {clip_copy} kopeerib viimase vastuse nii, nagu mudel selle kirjutas.",
  "feature.ask_code.a1": "See loeb seda koodina: terveid funktsioone ja klasse ridade ja taanetega, igaüks nimetatud oma osa järgi, igas keeles. Vastus on ikka vestlusmudeli oma: suurem mudel, millel on rohkem ruumi, näeb rohkem.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Muudatused võrreldes HEAD-iga",
  "preview.close": "Sulge eelvaade ({key})",
  "preview.close_output": "Sulge käsu väljund ja näita taas eelvaadet",
+ "preview.too_far_behind": "Eelvaade on veel eelmiste klahvidega hõivatud: vajutage hetke pärast uuesti",
  "preview.comic_empty": "Selles koomiksis pole pilte.",
  "preview.command_output": "Käsu väljund",
  "preview.contents": "Sisu",
@@ -5770,5 +5771,11 @@
  "feature.page_scripts.a3": "Nende veebivaated lasevad lehe WebRTC-l, ja macOS-is eelühendusel, väljuda kõigist reeglitest mööda, seega Coxswain ei käivita seal ühegi lehe skripte. Eelvaade näitab lehte ilma nendeta ja {open} avab selle sinu brauseris.",
  "feature.page_scripts.try1": "Pane kursor HTML-failile, millel on enda skriptid, näiteks otsinguväljaga aruandele, ja vajuta {toggle_preview}: leht näidatakse ilma nendeta, selle kohal Käivita selle lehe skriptid.",
  "feature.page_scripts.try2": "Vajuta {page_scripts} või nuppu: leht avaneb omaette aknas koos töötavate skriptidega ja olekurida ütleb, et võrku pole.",
- "feature.page_scripts.try3": "Liiguta kursor teisele failile: aken sulgub ja skriptid peatuvad. {page_scripts} uuesti lehel peatab need samuti."
+ "feature.page_scripts.try3": "Liiguta kursor teisele failile: aken sulgub ja skriptid peatuvad. {page_scripts} uuesti lehel peatab need samuti.",
+ "setting.ask_url": "Vestlusserver",
+ "setting.ask_url.hint": "Ainult vestleva serveri aadress (Basalt, Strata, llama.cpp …), kui see vektoreid ei tee. Tühi: Küsi kasutab ülaltoodud serverit. Tähenduspõhine otsing hoiab oma vektorid; ühtegi ei tehta uuesti.",
+ "setting.ask_engine": "Vestlusserver räägib",
+ "setting.ask_engine.hint": "OpenAI API-t (Basalt, Strata, llama.cpp, LM Studio …) või Ollama enda oma. Kasutatakse ainult siis, kui vestlusserver on määratud.",
+ "setting.ask_key_env": "Vestlusserveri API võti keskkonnamuutujast",
+ "setting.ask_key_env.hint": "Muutuja nimi, milles on vestlusserveri võti. Võtit ennast ei kirjutata kunagi faili config.toml."
 }

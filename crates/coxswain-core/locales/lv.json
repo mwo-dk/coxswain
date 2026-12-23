@@ -1346,10 +1346,10 @@
  "feature.archives.what": "Zip, tar vai 7z ar {open} atveras kā mape; parastie failu taustiņi kopē no tā, uz to un starp arhīviem.",
  "feature.ask.a1": "Ar iebūvēto tērzēšanas modeli – neko. Ar servera modeli – jautājumu, iepriekšējās replikas un desmit fragmentus ar to ceļiem, tērzēšanas modelim tajā serverī. Nevienam citam neko.",
  "feature.ask.a2": "Modelis atbild tikai no avotiem. Jautājiet ar citiem vārdiem vai pārbaudiet ar {search_text}, vai fails ir nolasīts: nelasītās mapes, mapes Tikai nosaukumi un faili, kas gaida vektorus, netiek meklēti.",
- "feature.ask.a3": "Serveris ielādē modeli atmiņā pie pirmā jautājuma, un tas var aizņemt pusminūti. Līdz pirmajam vārdam redzams „Gaida atbildi no …”; Esc pārtrauc gaidīšanu.",
+ "feature.ask.a3": "Jā. Ierakstiet tā adresi laukā Tērzēšanas serveris sadaļā Iestatījumi, Jautāt. Meklēšana pēc nozīmes saglabā savu vektoru avotu, un nekas netiek veidots no jauna.",
  "feature.ask.q1": "Kas tiek sūtīts un kur?",
  "feature.ask.q2": "Kāpēc tas saka, ka avotos atbildes nav?",
- "feature.ask.q3": "Pirmā atbilde nāk ilgi. Kāpēc?",
+ "feature.ask.q3": "Vai Jautāt var izmantot serveri, kas neveido vektorus, piemēram, Basalt?",
  "feature.ask.title": "Jautāt",
  "feature.ask.what": "Atbild uz jautājumu no tam tuvākajiem jūsu failu fragmentiem, atsaucoties uz tiem kā [1], [2] un uzskaitot avotus. Uz jautājumu par šahistu atbild no visām viņa partijām jūsu partiju datubāzēs. Formulas, kods un saraksti tiek rādīti formatēti; {clip_copy} kopē pēdējo atbildi tā, kā modelis to uzrakstīja.",
  "feature.ask_code.a1": "Tas to lasa kā kodu: veselas funkcijas un klases ar rindām un atkāpēm, katru nosauktu pēc tās elementa, jebkurā valodā. Atbilde joprojām ir tērzēšanas modeļa: lielāks modelis ar vairāk vietas redz vairāk.",
@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Izmaiņas salīdzinājumā ar HEAD",
  "preview.close": "Aizvērt priekšskatījumu ({key})",
  "preview.close_output": "Aizvērt komandas izvadi un atkal rādīt priekšskatījumu",
+ "preview.too_far_behind": "Priekšskatījums vēl apstrādā iepriekšējos taustiņus: pēc brīža nospiediet vēlreiz",
  "preview.comic_empty": "Šajā komiksā nav attēlu.",
  "preview.command_output": "Komandas izvade",
  "preview.contents": "Saturs",
@@ -5864,5 +5865,11 @@
  "feature.page_scripts.a3": "To tīmekļa skati ļauj lapas WebRTC, bet macOS arī pirmssavienojumam, iziet ārā, apejot jebkuru politiku, tāpēc Coxswain tur nepalaiž nevienas lapas skriptus. Priekšskatījums rāda lapu bez tiem, un {open} atver to jūsu pārlūkā.",
  "feature.page_scripts.try1": "Novietojiet kursoru uz HTML faila, kuram ir savi skripti, piemēram, atskaites ar meklēšanas lauku, un nospiediet {toggle_preview}: lapa tiek rādīta bez tiem, un virs tās ir Palaist šīs lapas skriptus.",
  "feature.page_scripts.try2": "Nospiediet {page_scripts} vai pogu: lapa atveras atsevišķā logā ar darbojošiem skriptiem, un statusa rinda saka, ka tīkla nav.",
- "feature.page_scripts.try3": "Pārvietojiet kursoru uz citu failu: logs aizveras, un skripti apstājas. {page_scripts} vēlreiz uz lapas tos arī apstādina."
+ "feature.page_scripts.try3": "Pārvietojiet kursoru uz citu failu: logs aizveras, un skripti apstājas. {page_scripts} vēlreiz uz lapas tos arī apstādina.",
+ "setting.ask_url": "Tērzēšanas serveris",
+ "setting.ask_url.hint": "Tikai tērzējoša servera adrese (Basalt, Strata, llama.cpp …), kad tas neveido vektorus. Tukšs: Jautāt izmanto augstāk norādīto serveri. Meklēšana pēc nozīmes saglabā savus vektorus; neviens netiek veidots no jauna.",
+ "setting.ask_engine": "Tērzēšanas serveris runā",
+ "setting.ask_engine.hint": "OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) vai pašas Ollama API. Izmanto tikai tad, ja tērzēšanas serveris ir iestatīts.",
+ "setting.ask_key_env": "Tērzēšanas servera API atslēga no vides mainīgā",
+ "setting.ask_key_env.hint": "Mainīgā nosaukums, kurā ir tērzēšanas servera atslēga. Pati atslēga nekad netiek rakstīta failā config.toml."
 }

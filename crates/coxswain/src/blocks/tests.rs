@@ -1840,6 +1840,71 @@ fn a_picture_is_decoded_off_the_draw() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// #1559: Esc behind a session already 8 calls behind is not sent, and the status line says so;
+/// once the session has caught up, Esc goes back again.
+#[test]
+fn esc_on_a_session_far_behind_says_why_it_was_not_sent() {
+    let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 100, 30);
+    settle(&mut v);
+    // Eight presses of Save, none answered: the most the session may have out.
+    for _ in 0..8 {
+        v.key(ch('s'), None);
+    }
+    assert_eq!(v.said(), None, "all eight were sent");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert!(v.said().is_some_and(|s| s.contains("still busy")), "{:?}", v.said());
+    for _ in 0..8 {
+        go.send(()).unwrap();
+    }
+    settle(&mut v);
+    v.key(key(KeyCode::Esc), None);
+    assert!(v.busy() && v.said().is_none(), "sent this time: its call is out, nothing said");
+    go.send(()).unwrap();
+    settle(&mut v);
+}
+
+/// #1559: a file picked (or the picker left) and a change decided go to the session however far
+/// behind it is: the viewer has acted on them already, so none is refused or said to press again.
+#[test]
+fn a_pick_and_a_decision_reach_a_session_far_behind() {
+    let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut w = Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }));
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the first view never came");
+        let _ = Driver::view(&mut w);
+        while Driver::late(&mut w).is_some() {}
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for _ in 0..8 {
+        assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_ok());
+    }
+    assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_err(), "a ninth key is refused, and said");
+    assert!(Driver::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
+    assert!(Driver::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
+    for _ in 0..8 {
+        go.send(()).unwrap();
+    }
+    // Every call sent is answered: the eight presses, the decision and the pick.
+    let mut answers = 0;
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the session's answers never came");
+        if Driver::late(&mut w).is_some() {
+            answers += 1;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert_eq!(answers, 10);
+}
+
 /// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.
 #[test]
 fn n_goes_to_a_hit_that_comes_late() {

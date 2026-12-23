@@ -12,6 +12,7 @@
 //! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
+//! | `read-loop` | reads a byte of file 0 without end when opened |
 //! | `wide`, `strings` | more than an answer may hold: 70 MiB of fields; over a million strings |
 //! | `app-button` | a button whose id is the app's own (`app:settings:plugins`) |
 //! | `cycle` | a tree whose node is its own child |
@@ -25,6 +26,8 @@
 //! | `big-pages`, `control-pages` | pages of 24 text headers of 1 MiB each: letters, or control characters |
 //! | `wide-lines`, `links`, `bad-link` | 1 MiB lines fetched again and by other kinds; links to encode; a link with a direction character |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
+//! | `parts` | text on threads (`Parallel`): a chunk a line after the first, its text the line in upper case, in two calls |
+//! | `parts-overlap`, `parts-fail`, `parts-loop` | chunks that overlap; the third chunk's `work` fails; every `work` loops without end |
 //!
 //! The well-behaved views are built with the SDK's helpers; the misbehaving ones build the
 //! contract's types by hand, as a careless plugin would.
@@ -90,6 +93,9 @@ impl Plugin for Sample {
                     n = std::hint::black_box(n.wrapping_add(1));
                 }
             }
+            "read-loop" => loop {
+                std::hint::black_box(host::read(0, 0, 1));
+            },
             "grow" => {
                 let mut keep: Vec<Vec<u8>> = Vec::new();
                 loop {
@@ -393,3 +399,62 @@ impl Plugin for Sample {
 }
 
 coxswain_plugin::export!(Sample);
+
+/// The whole of file 0 and its first line's `<what>`.
+fn input() -> Result<(Vec<u8>, String), String> {
+    let mut bytes = Vec::new();
+    File::input().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let first = bytes.split(|&b| b == b'\n').next().unwrap_or_default();
+    let what = String::from_utf8_lossy(first).strip_prefix("SAMPLE1 ").unwrap_or_default().to_string();
+    Ok((bytes, what))
+}
+
+impl Parallel for Sample {
+    fn split(_kind: &str, parts: u32) -> Result<Vec<(u64, u64)>, String> {
+        let (bytes, what) = input()?;
+        if !what.starts_with("parts") {
+            return Ok(vec![]);
+        }
+        // A chunk a line, the newline with it, after the first line.
+        let mut chunks = vec![];
+        let mut at = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |n| n + 1);
+        while at < bytes.len() && chunks.len() < parts as usize {
+            let end = bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |n| at + n + 1);
+            chunks.push((at as u64, (end - at) as u64));
+            at = end;
+        }
+        if what == "parts-overlap" && chunks.len() > 1 {
+            chunks[1].0 -= 1;
+        }
+        Ok(chunks)
+    }
+
+    fn work(_kind: &str, offset: u64, length: u64, cursor: u64) -> Result<(String, Option<u64>), String> {
+        let (_, what) = input()?;
+        match what.as_str() {
+            "parts-loop" => {
+                let mut n = 0u64;
+                loop {
+                    n = std::hint::black_box(n.wrapping_add(1));
+                }
+            }
+            "parts-fail" if offset > 0 && cursor == 0 => {
+                // The third chunk: a line starting `3`.
+                let b = host::read(0, offset, 1).unwrap_or_default();
+                if b == b"3" {
+                    return Err("chunk three refused".into());
+                }
+            }
+            _ => {}
+        }
+        let b = host::read(0, offset, length as u32).ok_or("no such chunk")?;
+        let line = String::from_utf8_lossy(&b).to_uppercase();
+        // Two calls: the line without its newline, then the newline.
+        Ok(match cursor {
+            0 => (line.trim_end_matches('\n').to_string(), Some(1)),
+            _ => (if line.ends_with('\n') { "\n".into() } else { String::new() }, None),
+        })
+    }
+}
+
+coxswain_plugin::export_parallel!(Sample);

@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Zip, tar tai 7z aukeaa kuin kansio näppäimellä {open}; tavalliset tiedostonäppäimet kopioivat siitä ulos, siihen sisään ja arkistojen välillä.",
  "feature.ask.a1": "Sisäänrakennetulla keskustelumallilla ei mitään. Palvelimen mallilla kysymys, sitä edeltävät vuorot ja kymmenen kohtaa polkuineen kyseisen palvelimen keskustelumallille. Ei mitään kenellekään muulle.",
  "feature.ask.a2": "Malli vastaa vain lähteiden pohjalta. Kysy toisin sanoin tai tarkista toiminnolla {search_text}, että tiedosto on luettu: lukemattomista kansioista, Vain nimet -kansioista ja vektoreita odottavista tiedostoista ei haeta.",
- "feature.ask.a3": "Palvelin lataa mallin muistiin ensimmäisellä kysymyksellä, mikä voi kestää puoli minuuttia. Odotetaan vastausta mallilta … näkyy ensimmäiseen sanaan asti; Esc lopettaa odottamisen.",
+ "feature.ask.a3": "Voi. Kirjoita sen osoite kohtaan Chat-palvelin, Asetukset, Kysy. Merkitykseen perustuva haku pitää oman vektorilähteensä, eikä mitään tehdä uudelleen.",
  "feature.ask.q1": "Mitä lähetetään ja minne?",
  "feature.ask.q2": "Miksi se sanoo, ettei lähteissä ole vastausta?",
- "feature.ask.q3": "Ensimmäinen vastaus kestää kauan. Miksi?",
+ "feature.ask.q3": "Voiko Kysy käyttää palvelinta, joka ei tee vektoreita, kuten Basalt?",
  "feature.ask.title": "Kysy",
  "feature.ask.what": "Vastaa kysymykseen tiedostojesi sitä lähimpien kohtien pohjalta ja viittaa niihin muodossa [1], [2] lähteet lueteltuina. Kysymykseen shakinpelaajasta vastataan kaikista hänen peleistään pelitietokannoissasi. Kaavat, koodi ja luettelot näytetään muotoiltuina; {clip_copy} kopioi viimeisimmän vastauksen sellaisena kuin malli sen kirjoitti.",
  "feature.ask_code.a1": "Se lukee sen koodina: kokonaiset funktiot ja luokat riveineen ja sisennyksineen, kukin nimettynä osansa mukaan, millä kielellä tahansa. Vastaus on yhä keskustelumallin: suurempi malli, jolla on enemmän tilaa, näkee enemmän.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Muutokset HEADiin verrattuna",
  "preview.close": "Sulje esikatselu ({key})",
  "preview.close_output": "Sulje komennon tuloste ja näytä esikatselu taas",
+ "preview.too_far_behind": "Esikatselu käsittelee vielä edellisiä näppäimiä: paina hetken päästä uudelleen",
  "preview.comic_empty": "Tässä sarjakuvassa ei ole kuvia.",
  "preview.command_output": "Komennon tuloste",
  "preview.contents": "Sisältö",
@@ -5770,5 +5771,11 @@
  "feature.page_scripts.a3": "Niiden verkkonäkymät päästävät sivun WebRTC:n, ja macOS:ssä esiyhteyden, ulos kaikkien sääntöjen ohi, joten Coxswain ei suorita siellä minkään sivun skriptejä. Esikatselu näyttää sivun ilman niitä, ja {open} avaa sen selaimessasi.",
  "feature.page_scripts.try1": "Siirrä kohdistin HTML-tiedostoon, jolla on omia skriptejä, esimerkiksi raporttiin, jossa on hakukenttä, ja paina {toggle_preview}: sivu näytetään ilman niitä, ja sen yläpuolella on Suorita tämän sivun skriptit.",
  "feature.page_scripts.try2": "Paina {page_scripts} tai painiketta: sivu avautuu omassa ikkunassaan skriptit käynnissä, ja tilarivi kertoo, ettei verkkoa ole.",
- "feature.page_scripts.try3": "Siirrä kohdistin toiseen tiedostoon: ikkuna sulkeutuu ja skriptit pysähtyvät. {page_scripts} uudelleen sivulla pysäyttää ne myös."
+ "feature.page_scripts.try3": "Siirrä kohdistin toiseen tiedostoon: ikkuna sulkeutuu ja skriptit pysähtyvät. {page_scripts} uudelleen sivulla pysäyttää ne myös.",
+ "setting.ask_url": "Chat-palvelin",
+ "setting.ask_url.hint": "Pelkästään keskusteleva palvelin (Basalt, Strata, llama.cpp …), kun se ei tee vektoreita. Tyhjä: Kysy käyttää yllä olevaa palvelinta. Merkitykseen perustuva haku pitää omat vektorinsa; mitään ei tehdä uudelleen.",
+ "setting.ask_engine": "Chat-palvelin puhuu",
+ "setting.ask_engine.hint": "OpenAI-rajapintaa (Basalt, Strata, llama.cpp, LM Studio …) tai Ollaman omaa. Käytössä vain, kun chat-palvelin on asetettu.",
+ "setting.ask_key_env": "Chat-palvelimen API-avain ympäristömuuttujasta",
+ "setting.ask_key_env.hint": "Sen muuttujan nimi, jossa chat-palvelimen avain on. Itse avainta ei koskaan kirjoiteta tiedostoon config.toml."
 }
