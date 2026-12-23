@@ -47,6 +47,8 @@ mod remote;
 mod page_scripts;
 mod sealed;
 mod sealed_check;
+#[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+mod media_limits;
 mod tabs;
 mod viruses;
 
@@ -3215,6 +3217,9 @@ fn main() {
         Some("--help" | "-h") => return println!("{USAGE}"),
         _ => {}
     }
+    // What video and sound in the web views may reach, set before WebKit starts.
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    media_limits::limit();
     coxswain_core::fs::lock_down();
     // What a write of an archive cut short by a crash left beside it.
     std::thread::spawn(coxswain_core::spill::at_start);

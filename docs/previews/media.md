@@ -264,6 +264,15 @@ it instead, and *Convert video or audio* → *To MP4* makes a copy that plays he
 GStreamer plugins (for example `gst-plugins-good`, `gst-plugins-bad`, `gst-libav`) add codecs.
 **Enter** plays it in your media player.
 
+On Linux and the BSDs the desktop app does not let GStreamer load its plugins that read from
+the network, a device or another file by address (RTSP, HTTP, UDP, the camera and the like):
+the previews play only the file itself, and no file can switch the camera on. On ARM machines
+video is then decoded without the V4L2 hardware decoders that come with the camera's plugin. It also does not play a QuickTime or MP4 file that names another
+address to play instead of holding the video itself, nor a streaming playlist (HLS, DASH). A
+web page run with its own scripts may find that its sound decoding (`decodeAudioData`) does not
+work, as GStreamer's plugin for it reads by address too. Run the app with `GST_DEBUG=1` set and it
+prints which plugins it left out when it starts, and whether WebKit's own sandbox is on.
+
 #### Why does a video say Reading… first, or that it is too large to play here?
 
 Your system's WebKitGTK is older than 2.54: it plays no video or sound from the addresses
