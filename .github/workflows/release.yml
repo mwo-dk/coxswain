@@ -144,11 +144,14 @@ jobs:
           # job turns each such push's run red, naming the version, so it is not left unpublished.
           # "Bumped" is against the last earlier push whose run ran (not cancelled, not waiting):
           # a push's run that waited and was replaced by this one never ran, so a bump in it is
-          # this run's to release, and its changes this run's to test (`sys`). Not found, or the
-          # API fails: the parent, as `base` (then every system runs).
+          # this run's to release, and its changes this run's to test (`sys`). A run titled
+          # "Release …" is never replaced (`concurrency`), so it counts even when cancelled: a
+          # cancelled release run is started again by hand, as a failed one. (A bump under another
+          # title whose run is cancelled by hand once started is released by the next push.) Not
+          # found, or the API fails: the parent, as `base` (then every system runs).
           if [ "$EVENT" = push ]; then
             if base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=master&event=push&per_page=100" \
-                -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"pending\" and .conclusion != \"cancelled\")][0].head_sha // empty"); then
+                -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"pending\" and (.conclusion != \"cancelled\" or (.display_title | ascii_downcase | startswith(\"release \"))))][0].head_sha // empty"); then
               echo "base=${base:-$BEFORE}" >> "$GITHUB_OUTPUT"
             else
               echo "::warning title=Runs not read::could not read the earlier Release runs: the bump is judged against the parent, and every system runs."
@@ -156,7 +159,10 @@ jobs:
             fi
           fi
           from=HEAD^
-          if [ -n "${base:-}" ] && git fetch -q --depth=1 origin "$base"; then from=$base; fi
+          if [ -n "${base:-}" ]; then
+            if git fetch -q --depth=1 origin "$base"; then from=$base
+            else echo "::warning title=Base not fetched::${base:0:8} could not be fetched: the bump is judged against the parent."; fi
+          fi
           parent="$(git show "$from:Cargo.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
           if [ "$EVENT" = push ] && [ "$parent" = "$version" ]; then
             echo "::notice title=Tests only::this push did not bump the version ($tag): it tests what its pull request tested."
