@@ -606,6 +606,8 @@ pub struct Viewer {
     link: Option<String>,
     /// Whether the link's whole address fitted on screen when last drawn.
     link_fits: bool,
+    /// When the link's question was asked (`crate::LINK_WAIT`).
+    link_at: Instant,
     /// The ASCII host of `link`, on a line of its own in the question.
     link_host: String,
     /// A button that asks the app itself (Settings, copy a line): the app takes it (`take_app`).
@@ -707,6 +709,7 @@ impl Viewer {
             typing: None,
             link: None,
             link_fits: false,
+            link_at: Instant::now(),
             link_host: String::new(),
             app: None,
             help_key: "F1".into(),
@@ -1225,11 +1228,15 @@ impl Viewer {
             return Outcome::Close;
         }
         if let Some(url) = self.link.take() {
-            return match key.code {
-                // Only once the whole address has been on screen.
-                KeyCode::Enter | KeyCode::Char('y') if self.link_fits => Outcome::Browse(url),
-                _ => Outcome::Stay,
-            };
+            let yes = matches!(key.code, KeyCode::Enter | KeyCode::Char('y'));
+            // Only once the whole address has been on screen, and not by the Enter that asked
+            // (held, it repeats; a terminal tells no repeat from a press).
+            if yes && (!self.link_fits || self.link_at.elapsed() < crate::LINK_WAIT) {
+                self.said = Some(t!(if self.link_fits { "preview.link_wait" } else { "preview.link_enlarge" }));
+                self.link = Some(url);
+                return Outcome::Stay;
+            }
+            return if yes { Outcome::Browse(url) } else { Outcome::Stay };
         }
         let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
@@ -1718,6 +1725,7 @@ impl Viewer {
                     self.link = Some(w.href);
                     self.link_host = w.host;
                     self.link_fits = false;
+                    self.link_at = Instant::now();
                 }
                 None => self.said = Some(t!("preview.link_refused")),
             }
@@ -2461,7 +2469,7 @@ impl Viewer {
                 }
                 let w = (*w).min(area.right().saturating_sub(x) as usize);
                 let line = cells.and_then(|r| r.get(c)).cloned().unwrap_or_else(|| if cells.is_none() { vec![Run { text: "…".into(), ..Run::default() }] } else { vec![] });
-                put(buf, x, y, &pen.cells(&line), w, st);
+                put_cell(buf, x, y, &pen.cells(&line), w, st);
                 x += w as u16 + 1;
             }
         }
@@ -2533,7 +2541,7 @@ impl Viewer {
             let indent = format!("{}{sign}", "  ".repeat(depth.min(32)));
             let mut cells: Vec<(char, Style)> = indent.chars().map(|c| (c, st)).collect();
             cells.extend(pen.cells(&node.label));
-            put(buf, area.x, y, &cells, label_w, st);
+            put_cell(buf, area.x, y, &cells, label_w, st);
             for (c, v) in node.cells.iter().take(cols.len().min(fits)).enumerate() {
                 let x = col_x(c);
                 {
@@ -2567,7 +2575,7 @@ impl Viewer {
             };
             let mut cells: Vec<(char, Style)> = format!("{:>5} ", step + 1).chars().map(|c| (c, if cur { st } else { pen.dim })).collect();
             cells.extend(pen.cells(&s.lines.get(step).cloned().unwrap_or_default()));
-            put(buf, area.x, area.y + i as u16, &cells, area.width as usize, st);
+            put_cell(buf, area.x, area.y + i as u16, &cells, area.width as usize, st);
         }
     }
 
@@ -3136,7 +3144,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 let chars: Vec<(char, Style)> = std::iter::repeat_n((' ', st), pad)
                     .chain(printable(line).chars().map(|ch| (ch, if matches!(ch, '♥' | '♦') { st.fg(Color::Rgb(190, 20, 30)) } else { st })))
                     .collect();
-                put(buf, x, y + k, &chars, cw as usize, st);
+                put_cell(buf, x, y + k, &chars, cw as usize, st);
             }
             #[cfg(feature = "games")]
             if marks.contains(Marks::PICKABLE) {
@@ -3315,6 +3323,28 @@ fn mix(a: Color, b: Color) -> Color {
         (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => Color::Rgb(((r1 as u16 + r2 as u16) / 2) as u8, ((g1 as u16 + g2 as u16) / 2) as u8, ((b1 as u16 + b2 as u16) / 2) as u8),
         (a, _) => a,
     }
+}
+
+/// A cell's characters into `w` columns, as [`put`], but those that do not fit end in `…`, as
+/// `ui::fit` ends a plain cell: cut at a space (a move of an engine line) when that keeps half
+/// the column (#1614).
+fn put_cell(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize, fill: Style) {
+    let width = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+    let cols = |cells: &[(char, Style)]| cells.iter().map(|&(c, _)| width(c)).sum::<usize>();
+    if w == 0 || cols(cells) <= w {
+        return put(buf, x, y, cells, w, fill);
+    }
+    let (mut n, mut used) = (0, 0);
+    while n < cells.len() && used + width(cells[n].0) < w {
+        used += width(cells[n].0);
+        n += 1;
+    }
+    let n = cells[..n].iter().rposition(|&(c, _)| c == ' ').filter(|&i| cols(&cells[..i]) * 2 >= w).unwrap_or(n);
+    // No space left before the `…`: "a  b" cut after its spaces is "a…".
+    let n = cells[..n].iter().rposition(|&(c, _)| c != ' ').map_or(0, |i| i + 1);
+    let mut cut = cells[..n].to_vec();
+    cut.push(('…', cells.get(n).map_or(fill, |&(_, st)| st)));
+    put(buf, x, y, &cut, w, fill);
 }
 
 /// Characters into `w` columns from `x`, the rest of the columns in `fill`'s style; a row
