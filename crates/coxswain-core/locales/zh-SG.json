@@ -5623,6 +5623,7 @@
  "preview.wrap_too_long": "只有不超过 {count} 行的文本会换行；← → 横向滚动长行",
  "preview.wrap_columns": "分列的行不换行；← → 横向滚动",
  "preview.key.pager": "在您的分页程序中显示文件",
+ "preview.pager_terminal_app": "按 P 在分页器中显示文件只适用于终端版：桌面版没有可运行分页器的终端",
  "preview.key.edit": "编辑文件",
  "preview.no_file_here": "此预览没有可分页或编辑的文件",
  "chess.prev_game": "上一局",

@@ -5794,6 +5794,7 @@
  "preview.wrap_too_long": "Vanno a capo solo i testi fino a {count} righe; ← → scorrono di lato le righe lunghe",
  "preview.wrap_columns": "Le righe in colonne non vanno a capo; ← → le scorrono di lato",
  "preview.key.pager": "Mostra il file nel tuo pager",
+ "preview.pager_terminal_app": "P mostra il file nel tuo pager solo nell’app da terminale: l’app desktop non ha un terminale in cui eseguirlo",
  "preview.key.edit": "Modifica il file",
  "preview.no_file_here": "Questa anteprima non ha un file suo da sfogliare o modificare",
  "chess.prev_game": "Partita precedente",

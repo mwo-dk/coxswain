@@ -857,9 +857,9 @@
     };
   }
 
-  /** The buttons of a preview drawn in blocks that has the focus, first in the action menu and
-   *  F9, under "This preview". */
-  const previewItems = () => (ui.preview?.buttons ?? []).map((b) => ({ key: b.key, label: b.label, group: t("preview.this_preview"), run: b.run }));
+  /** The buttons of a preview drawn in blocks that has the focus, and its focused text's own
+   *  keys, first in the action menu and F9, under "This preview". */
+  const previewItems = () => [...(ui.preview?.buttons ?? []), ...(ui.preview?.keys ?? [])].map((b) => ({ key: b.key, label: b.label, group: t("preview.this_preview"), run: b.run }));
   hooks.actionMenu = actionMenu;
 
   // The hint for what is under the cursor, worked out again when that changes; not while

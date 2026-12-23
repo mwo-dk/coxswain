@@ -5703,6 +5703,7 @@
  "preview.wrap_too_long": "{count} lerro arteko testuak bakarrik egokitzen dira; ← → teklek lerro luzeak alboetara korritzen dituzte",
  "preview.wrap_columns": "Zutabeetako lerroak ez dira egokitzen; ← → teklek alboetara korritzen dituzte",
  "preview.key.pager": "Erakutsi fitxategia zure orrikatzailean",
+ "preview.pager_terminal_app": "P teklak fitxategia zure orrikatzailean erakusten du terminaleko aplikazioan soilik: mahaigaineko aplikazioak ez du terminalik hura exekutatzeko",
  "preview.key.edit": "Editatu fitxategia",
  "preview.no_file_here": "Aurrebista honek ez du orrikatzeko edo editatzeko fitxategi propiorik",
  "chess.prev_game": "Aurreko partida",

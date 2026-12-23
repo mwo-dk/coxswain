@@ -5703,6 +5703,7 @@
  "preview.wrap_too_long": "Murtakse ainult kuni {count} reaga tekste; ← → kerivad pikki ridu külgsuunas",
  "preview.wrap_columns": "Veergudes ridu ei murta; ← → kerivad neid külgsuunas",
  "preview.key.pager": "Näita faili oma lehitsejas",
+ "preview.pager_terminal_app": "P näitab faili teie lehitsejas ainult terminalirakenduses: töölauarakendusel pole terminali, kus seda käivitada",
  "preview.key.edit": "Muuda faili",
  "preview.no_file_here": "Sellel eelvaatel pole oma faili, mida lehitseda või muuta",
  "chess.prev_game": "Eelmine partii",
