@@ -94,9 +94,11 @@ jobs:
       # The ARM machines run on every push to master and every release (called from release.yml),
       # not on pull requests; a pull request of texts only runs Linux, and macOS only when it touches
       # macOS code (`changes`). A skipped matrix entry is simply absent, so "CI result" is unaffected.
+      # "macos-latest" stays the job's name; on a pull request `runs-on` puts it on GitHub's Intel Macs
+      # (Apple Silicon capacity is too scarce: jobs waited hours and were dropped).
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -398,7 +400,7 @@ jobs:
       # macOS on a pull request only when it touches macOS code (`changes`).
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

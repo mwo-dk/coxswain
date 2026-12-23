@@ -51,7 +51,7 @@ These rules hold for every contributor and every Claude session in this reposito
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file with `mac`,
+  locales). Its macOS jobs run on Intel Macs (a pull request tests macOS on Intel; master and Release runs test it on Apple Silicon) and only when it touches macOS code: a file with `mac`,
   `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
   (in the file or in its diff),
   `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
@@ -192,7 +192,9 @@ These rules hold for every contributor and every Claude session in this reposito
 
 - **Dependabot PRs are not merged as they are**: their commits would make dependabot[bot] a
   contributor. Apply the update in a PR of our own (with the checks below), then close the
-  Dependabot PR with a comment naming ours.
+  Dependabot PR with a comment naming ours. A bragd crate PR
+  (`bragd-*`, `rules-*`; Cargo is checked daily, other crates after a 7-day cooldown) is applied in
+  our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. Old code paths, compatibility shims,
