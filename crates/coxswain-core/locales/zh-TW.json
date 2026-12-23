@@ -244,6 +244,8 @@
  "action.toggle_hidden": "隱藏檔案",
  "action.toggle_panels": "面板開／關",
  "action.toggle_preview": "預覽",
+ "action.focus_preview": "按鍵交給預覽",
+ "preview.web_keys": "{key}：按鍵交給此頁面，再按收回 · Esc：交回面板",
  "action.toggle_sidebar": "側邊欄",
  "action.toggle_view": "詳細／欄／縮圖",
  "action.transcribe": "轉錄語音",

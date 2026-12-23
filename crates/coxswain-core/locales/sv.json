@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Dolda filer",
  "action.toggle_panels": "Paneler av/på",
  "action.toggle_preview": "Förhandsvisning",
+ "action.focus_preview": "Tangenter till förhandsvisningen",
+ "preview.web_keys": "{key}: tangenterna till den här sidan och tillbaka · Esc: tillbaka till panelerna",
  "action.toggle_sidebar": "Sidofält",
  "action.toggle_view": "Detaljer/kolumner/miniatyrer",
  "action.transcribe": "Skriv ut tal",

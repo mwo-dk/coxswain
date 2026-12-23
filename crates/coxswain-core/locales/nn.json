@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Skjulte filer",
  "action.toggle_panels": "Panel av/på",
  "action.toggle_preview": "Førehandsvising",
+ "action.focus_preview": "Tastar til førehandsvisinga",
+ "preview.web_keys": "{key}: tastane til denne sida og tilbake · Esc: tilbake til panela",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljar/kolonnar/miniatyrbilete",
  "action.transcribe": "Skriv ut tale",

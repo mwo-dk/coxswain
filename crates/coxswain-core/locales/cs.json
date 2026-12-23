@@ -275,6 +275,8 @@
  "action.toggle_hidden": "Skryté soubory",
  "action.toggle_panels": "Panely zap/vyp",
  "action.toggle_preview": "Náhled",
+ "action.focus_preview": "Klávesy do náhledu",
+ "preview.web_keys": "{key}: klávesy do této stránky a zpět · Esc: zpět panelům",
  "action.toggle_sidebar": "Postranní panel",
  "action.toggle_view": "Podrobnosti/sloupce/miniatury",
  "action.transcribe": "Přepsat řeč",

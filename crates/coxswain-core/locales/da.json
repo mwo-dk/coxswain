@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Skjulte filer",
  "action.toggle_panels": "Paneler til/fra",
  "action.toggle_preview": "Forhåndsvisning",
+ "action.focus_preview": "Taster til forhåndsvisningen",
+ "preview.web_keys": "{key}: tasterne til denne side og tilbage · Esc: tilbage til panelerne",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljer/kolonner/miniaturer",
  "action.transcribe": "Skriv tale ud",

@@ -38,12 +38,12 @@ takes the keys; the plugin answers each thing you do (a pick, a step, a button, 
 next view. Of a large table, text or tree only what is on screen is asked for.
 
 - **Desktop app:** when the cursor stops on the file, the preview pane says *Reading it with its
-  plugin…*, then shows the view. Click into the preview to give it the keys; the keys, the clicks,
+  plugin…*, then shows the view. Click into the preview, or press **Shift+F3**, to give it the keys; the keys, the clicks,
   the questions and F1's *This preview* are those of
   [Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app). A plugin that gives a
   web view (`kinds` with `web` in its manifest) shows its own page there instead: from its
   package's `web/` folder, in a sealed frame that reaches no network, no file but the ranges of the
-  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)).
+  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)). **Esc** always gives the keys back from it, and the app keeps every other key from it but **Shift+F3**.
 - **Terminal app:** **F3** on the file opens the plugin's session (the status line says *Reading
   with …* meanwhile) and shows its view full screen, with the keys of
   [Previews in blocks](../previews/blocks.md#keys); **Esc** goes back to the panels. While a
@@ -88,7 +88,7 @@ compiled: an interpreter runs the plugin
 
 ![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
-![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame](../screenshots/plugin-preview-web.png)
+![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder (SAMPLE1 web and an Ask the plugin button), in its sealed frame, with the line Shift+F3: the keys to this page and back · Esc: back to the panels under it](../screenshots/plugin-preview-web.png)
 
 ![the desktop app (Nord) with the preview pane on loop.smp, a file the sample plugin loops on: the preview pane shows only the plugin's message, the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
 

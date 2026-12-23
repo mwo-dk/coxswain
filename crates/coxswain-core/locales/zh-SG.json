@@ -244,6 +244,8 @@
  "action.toggle_hidden": "隐藏文件",
  "action.toggle_panels": "面板开／关",
  "action.toggle_preview": "预览",
+ "action.focus_preview": "按键交给预览",
+ "preview.web_keys": "{key}：按键交给此页面，再按收回 · Esc：交回面板",
  "action.toggle_sidebar": "侧边栏",
  "action.toggle_view": "详细／列／缩略图",
  "action.transcribe": "转录语音",

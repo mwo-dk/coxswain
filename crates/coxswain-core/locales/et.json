@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Peidetud failid",
  "action.toggle_panels": "Paneelid sisse/välja",
  "action.toggle_preview": "Eelvaade",
+ "action.focus_preview": "Klahvid eelvaatele",
+ "preview.web_keys": "{key}: klahvid sellele lehele ja tagasi · Esc: tagasi paneelidele",
  "action.toggle_sidebar": "Külgriba",
  "action.toggle_view": "Üksikasjad/veerud/pisipildid",
  "action.transcribe": "Kirjuta kõne üles",
