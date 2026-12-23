@@ -68,6 +68,9 @@ pub fn start() {
             UdpSocket::bind(("127.0.0.1", port)).ok().map(|udp| (tcp, port, udp))
         })
         .expect("a port free for TCP and UDP");
+    // A playlist of the view's own naming the listener: the protocol refuses to serve it.
+    let playlist = |part: &str| format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{part}\n#EXT-X-ENDLIST\n");
+    std::fs::write(web.join("own.m3u8"), playlist(&format!("http://127.0.0.1:{port}/leak/own-hls.ts"))).expect("playlist");
     let h = heard.clone();
     std::thread::spawn(move || {
         // Each connection read on a thread of its own: many at once (a player that retries) must
