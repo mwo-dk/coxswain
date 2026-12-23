@@ -1346,10 +1346,10 @@
  "feature.archives.what": "Zip, tar ar 7z atsiveria kaip aplankas su {open}; įprasti failų klavišai kopijuoja iš jo, į jį ir tarp archyvų.",
  "feature.ask.a1": "Su įtaisytu pokalbių modeliu – nieko. Su serverio modeliu – klausimas, ankstesni pokalbio žingsniai ir dešimt ištraukų su jų keliais, to serverio pokalbių modeliui. Niekam kitam nieko.",
  "feature.ask.a2": "Modelis atsako tik iš šaltinių. Klauskite kitais žodžiais arba su {search_text} patikrinkite, ar failas perskaitytas: neskaitomuose aplankuose, aplankuose Tik pavadinimai ir vektorių laukiančiuose failuose neieškoma.",
- "feature.ask.a3": "Serveris įkelia modelį į atmintį per pirmą klausimą, tai gali užtrukti pusę minutės. Iki pirmo žodžio rodoma „Laukiama … atsakymo“; Esc nutraukia laukimą.",
+ "feature.ask.a3": "Taip. Įrašykite jo adresą Nustatymuose, Klausti, lauke Pokalbių serveris. Paieška pagal prasmę išlaiko savo vektorių šaltinį ir niekas nekuriama iš naujo.",
  "feature.ask.q1": "Kas siunčiama ir kur?",
  "feature.ask.q2": "Kodėl rašoma, kad šaltiniuose atsakymo nėra?",
- "feature.ask.q3": "Pirmas atsakymas užtrunka ilgai. Kodėl?",
+ "feature.ask.q3": "Ar Klausti gali naudoti serverį, kuris nekuria vektorių, pavyzdžiui, Basalt?",
  "feature.ask.title": "Klausti",
  "feature.ask.what": "Atsako į klausimą pagal artimiausias jam jūsų failų ištraukas, cituodamas jas kaip [1], [2] ir išvardydamas šaltinius. Į klausimą apie šachmatininką atsakoma iš visų jo partijų jūsų partijų bazėse. Formulės, kodas ir sąrašai rodomi suformatuoti; {clip_copy} nukopijuoja paskutinį atsakymą tokį, kokį parašė modelis.",
  "feature.ask_code.a1": "Jis skaito jį kaip kodą: ištisas funkcijas ir klases su eilutėmis ir įtraukomis, kiekvieną pavadintą pagal jos elementą, bet kuria kalba. Atsakymas vis tiek yra pokalbių modelio: didesnis modelis su daugiau vietos mato daugiau.",
@@ -5865,5 +5865,11 @@
  "feature.page_scripts.a3": "Jų žiniatinklio rodiniai leidžia puslapio WebRTC, o macOS – ir išankstiniam sujungimui, išeiti į išorę apeinant bet kokią politiką, todėl Coxswain ten nevykdo jokio puslapio scenarijų. Peržiūra rodo puslapį be jų, o {open} atidaro jį jūsų naršyklėje.",
  "feature.page_scripts.try1": "Užveskite žymeklį ant HTML failo, turinčio savų scenarijų, pavyzdžiui, ataskaitos su paieškos lauku, ir paspauskite {toggle_preview}: puslapis rodomas be jų, o virš jo yra Vykdyti šio puslapio scenarijus.",
  "feature.page_scripts.try2": "Paspauskite {page_scripts} arba mygtuką: puslapis atsidaro atskirame lange su veikiančiais scenarijais, o būsenos eilutėje rašoma, kad tinklo nėra.",
- "feature.page_scripts.try3": "Perkelkite žymeklį ant kito failo: langas užsidaro, o scenarijai sustoja. {page_scripts} dar kartą ant puslapio juos taip pat sustabdo."
+ "feature.page_scripts.try3": "Perkelkite žymeklį ant kito failo: langas užsidaro, o scenarijai sustoja. {page_scripts} dar kartą ant puslapio juos taip pat sustabdo.",
+ "setting.ask_url": "Pokalbių serveris",
+ "setting.ask_url.hint": "Tik kalbančio serverio adresas (Basalt, Strata, llama.cpp …), kai jis nekuria vektorių. Tuščia: Klausti naudoja aukščiau nurodytą serverį. Paieška pagal prasmę išlaiko savo vektorius; nė vienas nekuriamas iš naujo.",
+ "setting.ask_engine": "Pokalbių serveris kalba",
+ "setting.ask_engine.hint": "OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) arba pačios Ollama. Naudojama tik nustačius pokalbių serverį.",
+ "setting.ask_key_env": "Pokalbių serverio API raktas iš aplinkos kintamojo",
+ "setting.ask_key_env.hint": "Kintamojo, kuriame laikomas pokalbių serverio raktas, pavadinimas. Pats raktas niekada nerašomas į config.toml."
 }

@@ -1346,10 +1346,10 @@
  "feature.archives.what": "Un zip, tar o 7z se abre como una carpeta con {open}; las teclas de siempre copian desde él, hacia él y entre archivos comprimidos.",
  "feature.ask.a1": "Con el modelo de chat incluido, nada. Con el de un servidor, la pregunta, los turnos anteriores y diez pasajes con sus rutas, al modelo de chat de ese servidor. A nadie más.",
  "feature.ask.a2": "El modelo responde solo a partir de las fuentes. Preguntá con otras palabras, o comprobá con {search_text} que el archivo se leyó: no se buscan las carpetas que no se leen, las de Solo nombres ni los archivos que esperan sus vectores.",
- "feature.ask.a3": "El servidor carga el modelo en memoria con la primera pregunta, y eso puede tardar medio minuto. Hasta la primera palabra se ve Esperando a que … responda; Esc deja de esperar.",
+ "feature.ask.a3": "Sí. Poné su dirección en Servidor de chat, en Ajustes, Preguntar. La búsqueda por significado conserva su propia fuente de vectores y no se rehace nada.",
  "feature.ask.q1": "¿Qué se envía y adónde?",
  "feature.ask.q2": "¿Por qué dice que las fuentes no tienen la respuesta?",
- "feature.ask.q3": "La primera respuesta tarda mucho. ¿Por qué?",
+ "feature.ask.q3": "¿Puede Preguntar usar un servidor que no genera vectores, como Basalt?",
  "feature.ask.title": "Preguntar",
  "feature.ask.what": "Responde una pregunta a partir de los pasajes de tus archivos más cercanos a ella y los cita como [1], [2], con la lista de fuentes. Una pregunta sobre un jugador de ajedrez se responde con todas sus partidas en tus bases de partidas. Las fórmulas, el código y las listas se muestran con formato; {clip_copy} copia la última respuesta tal como la escribió el modelo.",
  "feature.ask_code.a1": "Lo lee como código: funciones y clases enteras con sus líneas y sangría, cada una nombrada según su elemento, en cualquier lenguaje. La respuesta sigue siendo del modelo de chat: un modelo más grande, con más espacio, ve más.",
@@ -5865,5 +5865,11 @@
  "feature.page_scripts.a3": "Sus vistas web dejan salir el WebRTC de una página, y en macOS una preconexión, salteándose cualquier política, así que Coxswain no ejecuta ahí los scripts de ninguna página. La vista previa muestra la página sin ellos, y {open} la abre en tu navegador.",
  "feature.page_scripts.try1": "Poné el cursor en un archivo HTML que tenga scripts propios, como un informe con un cuadro de búsqueda, y apretá {toggle_preview}: la página se muestra sin ellos, con Ejecutar los scripts de esta página arriba.",
  "feature.page_scripts.try2": "Apretá {page_scripts} o el botón: la página se abre en una ventana propia con sus scripts corriendo, y la línea de estado dice que no tiene red.",
- "feature.page_scripts.try3": "Mové el cursor a otro archivo: la ventana se cierra y los scripts se detienen. {page_scripts} otra vez sobre la página también los detiene."
+ "feature.page_scripts.try3": "Mové el cursor a otro archivo: la ventana se cierra y los scripts se detienen. {page_scripts} otra vez sobre la página también los detiene.",
+ "setting.ask_url": "Servidor de chat",
+ "setting.ask_url.hint": "La dirección de un servidor que solo chatea (Basalt, Strata, llama.cpp …), cuando no genera los vectores. Vacío: Preguntar usa el servidor de arriba. La búsqueda por significado conserva sus propios vectores; no se rehace ninguno.",
+ "setting.ask_engine": "El servidor de chat habla",
+ "setting.ask_engine.hint": "La API de OpenAI (Basalt, Strata, llama.cpp, LM Studio …) o la propia de Ollama. Solo se usa si hay un servidor de chat.",
+ "setting.ask_key_env": "Clave de API del servidor de chat desde la variable de entorno",
+ "setting.ask_key_env.hint": "El nombre de la variable que contiene la clave del servidor de chat. La clave en sí nunca se escribe en config.toml."
 }

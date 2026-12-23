@@ -1394,10 +1394,10 @@
  "feature.archives.what": "Zip, tar lub 7z otwiera się przez {open} jak folder; zwykłe klawisze plików kopiują z niego, do niego i między archiwami.",
  "feature.ask.a1": "Z wbudowanym modelem czatu nic. Z modelem na serwerze: pytanie, poprzednie wymiany i dziesięć fragmentów z ich ścieżkami, do modelu czatu na tym serwerze. Nikomu innemu nic.",
  "feature.ask.a2": "Model odpowiada tylko na podstawie źródeł. Zapytaj innymi słowami albo sprawdź przez {search_text}, czy plik jest odczytany: foldery nieodczytywane, foldery Tylko nazwy i pliki czekające na wektory nie są przeszukiwane.",
- "feature.ask.a3": "Serwer wczytuje model do pamięci przy pierwszym pytaniu, co może potrwać pół minuty. Do pierwszego słowa widać „Czekam na odpowiedź …”; Esc przerywa czekanie.",
+ "feature.ask.a3": "Tak. Wpisz jego adres w polu Serwer czatu w Ustawieniach, Zapytaj. Wyszukiwanie według znaczenia zachowuje własne źródło wektorów i nic nie jest tworzone ponownie.",
  "feature.ask.q1": "Co jest wysyłane i dokąd?",
  "feature.ask.q2": "Dlaczego pisze, że źródła nie zawierają odpowiedzi?",
- "feature.ask.q3": "Pierwsza odpowiedź trwa długo. Dlaczego?",
+ "feature.ask.q3": "Czy Zapytaj może użyć serwera, który nie tworzy wektorów, np. Basalt?",
  "feature.ask.title": "Zapytaj",
  "feature.ask.what": "Odpowiada na pytanie na podstawie najbliższych mu fragmentów twoich plików, cytując je jako [1], [2] i wymieniając źródła. Na pytanie o szachistę odpowiedź pochodzi ze wszystkich jego partii w Twoich bazach partii. Wzory, kod i listy są wyświetlane sformatowane; {clip_copy} kopiuje ostatnią odpowiedź tak, jak napisał ją model.",
  "feature.ask_code.a1": "Czyta go jak kod: całe funkcje i klasy z wierszami i wcięciami, każda nazwana od swojego elementu, w każdym języku. Odpowiedź nadal należy do modelu czatu: większy model z większym miejscem widzi więcej.",
@@ -5959,5 +5959,11 @@
  "feature.page_scripts.a3": "Ich widoki webowe wypuszczają na zewnątrz WebRTC strony, a w macOS także preconnect, z pominięciem jakiejkolwiek polityki, więc Coxswain nie uruchamia tam skryptów żadnej strony. Podgląd pokazuje stronę bez nich, a {open} otwiera ją w twojej przeglądarce.",
  "feature.page_scripts.try1": "Ustaw kursor na pliku HTML, który ma własne skrypty, na przykład na raporcie z polem wyszukiwania, i naciśnij {toggle_preview}: strona pokazuje się bez nich, a nad nią jest Uruchom skrypty tej strony.",
  "feature.page_scripts.try2": "Naciśnij {page_scripts} albo przycisk: strona otwiera się w osobnym oknie z działającymi skryptami, a wiersz stanu mówi, że nie ma sieci.",
- "feature.page_scripts.try3": "Przesuń kursor na inny plik: okno się zamyka, a skrypty się zatrzymują. {page_scripts} jeszcze raz na stronie też je zatrzymuje."
+ "feature.page_scripts.try3": "Przesuń kursor na inny plik: okno się zamyka, a skrypty się zatrzymują. {page_scripts} jeszcze raz na stronie też je zatrzymuje.",
+ "setting.ask_url": "Serwer czatu",
+ "setting.ask_url.hint": "Adres serwera, który tylko prowadzi czat (Basalt, Strata, llama.cpp …), gdy nie tworzy wektorów. Puste: Zapytaj używa serwera powyżej. Wyszukiwanie według znaczenia zachowuje własne wektory; żaden nie jest tworzony ponownie.",
+ "setting.ask_engine": "Serwer czatu mówi",
+ "setting.ask_engine.hint": "API OpenAI (Basalt, Strata, llama.cpp, LM Studio …) albo własnym API Ollamy. Używane tylko, gdy ustawiono serwer czatu.",
+ "setting.ask_key_env": "Klucz API serwera czatu ze zmiennej środowiskowej",
+ "setting.ask_key_env.hint": "Nazwa zmiennej, która przechowuje klucz serwera czatu. Sam klucz nigdy nie trafia do config.toml."
 }
