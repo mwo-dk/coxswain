@@ -5347,6 +5347,7 @@
  "storage.read_only": "Debesies saugykla čia tik skaitoma: joje niekas nekeičiama, neperkeliama ir nekuriama; failus iš jos nukopijuokite lauk",
  "storage.no_summary": "Debesies saugyklos aplankai neskaičiuojami: kiekvienas būtų viena užklausa",
  "storage.open_hint": "Nukopijuokite lauk, kad atidarytumėte: debesies saugykla čia tik skaitoma",
+ "storage.preview_opening": "Gaunama iš debesijos saugyklos…",
  "storage.bad_name": "„{name}“ negali būti debesies saugyklos pavadinimas: ji rodoma kaip aplankas, todėl turi būti vieno aplanko pavadinimas",
  "storage.duplicate": "Daugiau nei viena debesies saugykla vadinasi {name}: naudojama tik pirmoji",
  "storage.too_many": "{name} turi daugiau nei {n} objektų: nieko nenukopijuota; jo aplankus kopijuokite po vieną",

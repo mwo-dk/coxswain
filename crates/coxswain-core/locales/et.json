@@ -5256,6 +5256,7 @@
  "storage.read_only": "Pilvesalvestus on siin kirjutuskaitstud: selles ei muudeta, liigutata ega luua midagi; kopeeri failid sealt välja",
  "storage.no_summary": "Pilvesalvestuse kaustu ei loeta: iga üks oleks päring",
  "storage.open_hint": "Kopeeri see välja, et avada: pilvesalvestus on siin kirjutuskaitstud",
+ "storage.preview_opening": "Toon selle pilvesalvestusest…",
  "storage.bad_name": "\"{name}\" ei saa olla pilvehoidla nimi: seda näidatakse kaustana, seega peab see olema ühe kausta nimi",
  "storage.duplicate": "Rohkem kui ühe pilvehoidla nimi on {name}: kasutatakse ainult esimest",
  "storage.too_many": "{name} sisaldab üle {n} objekti: midagi ei kopeeritud; kopeeri selle kaustad ükshaaval",

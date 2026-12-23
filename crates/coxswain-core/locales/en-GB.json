@@ -5269,6 +5269,7 @@
  "storage.read_only": "Cloud storage is read-only here: nothing is changed, moved or made in it; copy files out of it",
  "storage.no_summary": "Folders in cloud storage are not counted: each would be a request",
  "storage.open_hint": "Copy it out to open it: cloud storage is read-only here",
+ "storage.preview_opening": "Fetching it from cloud storage…",
  "storage.bad_name": "\"{name}\" cannot be a cloud store's name: it is shown as a folder, so it must be one folder's name",
  "storage.duplicate": "More than one cloud store is named {name}: only the first is used",
  "storage.too_many": "{name} holds more than {n} objects: nothing was copied; copy the folders in it one at a time",

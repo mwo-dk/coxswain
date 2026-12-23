@@ -5176,6 +5176,7 @@
  "storage.read_only": "雲端儲存空間在這裡是唯讀的：不會在其中變更、移動或新增任何內容；請把檔案複製出來",
  "storage.no_summary": "雲端儲存空間中的資料夾不計數：每個都要一次要求",
  "storage.open_hint": "請複製出來再開啟：雲端儲存空間在這裡是唯讀的",
+ "storage.preview_opening": "正在從雲端儲存空間取得…",
  "storage.bad_name": "「{name}」不能作為雲端儲存的名稱：它會顯示為資料夾，所以必須是一個資料夾的名稱",
  "storage.duplicate": "有多個雲端儲存名為 {name}：只使用第一個",
  "storage.too_many": "{name} 包含超過 {n} 個物件：什麼都沒有複製；請逐個複製其中的資料夾",

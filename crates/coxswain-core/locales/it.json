@@ -5347,6 +5347,7 @@
  "storage.read_only": "L'archiviazione cloud qui è di sola lettura: nulla vi viene cambiato, spostato o creato; copiane i file fuori",
  "storage.no_summary": "Le cartelle nell'archiviazione cloud non vengono contate: ognuna sarebbe una richiesta",
  "storage.open_hint": "Copialo fuori per aprirlo: l'archiviazione cloud qui è di sola lettura",
+ "storage.preview_opening": "Recupero dallo spazio di archiviazione cloud…",
  "storage.bad_name": "\"{name}\" non può essere il nome di un archivio cloud: è mostrato come cartella, quindi deve essere il nome di una sola cartella",
  "storage.duplicate": "Più di un archivio cloud si chiama {name}: si usa solo il primo",
  "storage.too_many": "{name} contiene più di {n} oggetti: non è stato copiato nulla; copiane le cartelle una alla volta",

@@ -5256,6 +5256,7 @@
  "storage.read_only": "Molnlagring är skrivskyddad här: inget ändras, flyttas eller skapas i den; kopiera ut filer ur den",
  "storage.no_summary": "Mappar i molnlagring räknas inte: var och en skulle bli en förfrågan",
  "storage.open_hint": "Kopiera ut den för att öppna den: molnlagring är skrivskyddad här",
+ "storage.preview_opening": "Hämtar den från molnlagringen…",
  "storage.bad_name": "\"{name}\" kan inte vara namnet på ett molnlager: det visas som en mapp, så det måste vara namnet på en enda mapp",
  "storage.duplicate": "Fler än ett molnlager heter {name}: bara det första används",
  "storage.too_many": "{name} innehåller fler än {n} objekt: inget kopierades; kopiera mapparna i det en i taget",

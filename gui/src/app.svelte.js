@@ -1233,8 +1233,9 @@ const tabId = (t) => tabIds.get(t) ?? (tabIds.set(t, String(++tabCount)), tabIds
 export async function measureFolders(t, paths) {
   const dir = t.dir;
   // In an archive the listing has the sizes; in a history there are none to measure. A list of
-  // snapshots has theirs, and a package's files are files.
-  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package) return;
+  // snapshots has theirs, and a package's files are files. In cloud storage each folder would
+  // be requests to the store, and the folder above it (home) is not shown there.
+  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package || t.storage) return;
   // A reload while the automatic run is going (the watcher does that) must not start a second one.
   if (!paths && measuring.get(t) === dir) return;
   if (!paths) measuring.set(t, dir);

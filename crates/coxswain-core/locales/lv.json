@@ -5347,6 +5347,7 @@
  "storage.read_only": "Mākoņkrātuve šeit ir tikai lasāma: tajā nekas netiek mainīts, pārvietots vai izveidots; failus no tās nokopējiet ārā",
  "storage.no_summary": "Mākoņkrātuves mapes netiek skaitītas: katra būtu viens pieprasījums",
  "storage.open_hint": "Nokopējiet to ārā, lai atvērtu: mākoņkrātuve šeit ir tikai lasāma",
+ "storage.preview_opening": "Ielādē no mākoņkrātuves…",
  "storage.bad_name": "\"{name}\" nevar būt mākoņkrātuves nosaukums: tā tiek rādīta kā mape, tāpēc tam jābūt vienas mapes nosaukumam",
  "storage.duplicate": "Vairāk nekā vienai mākoņkrātuvei nosaukums ir {name}: tiek izmantota tikai pirmā",
  "storage.too_many": "{name} satur vairāk nekā {n} objektu: nekas netika nokopēts; nokopējiet tās mapes pa vienai",

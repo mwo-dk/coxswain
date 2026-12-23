@@ -5256,6 +5256,7 @@
  "storage.read_only": "Skylageret er skrivebeskyttet her: intet ændres, flyttes eller oprettes i det; kopiér filer ud af det",
  "storage.no_summary": "Mapper i skylageret tælles ikke: hver ville være en forespørgsel",
  "storage.open_hint": "Kopiér det ud for at åbne det: skylageret er skrivebeskyttet her",
+ "storage.preview_opening": "Henter den fra cloudlageret…",
  "storage.bad_name": "\"{name}\" kan ikke være navnet på et skylager: det vises som en mappe, så det skal være ét mappenavn",
  "storage.duplicate": "Mere end ét skylager hedder {name}: kun det første bruges",
  "storage.too_many": "{name} rummer mere end {n} objekter: intet blev kopieret; kopiér mapperne i det én ad gangen",

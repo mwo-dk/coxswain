@@ -5256,6 +5256,7 @@
  "storage.read_only": "Skylagring er skrivebeskyttet her: ingenting endres, flyttes eller opprettes i den; kopier filer ut av den",
  "storage.no_summary": "Mapper i skylagring telles ikke: hver ville vært en forespørsel",
  "storage.open_hint": "Kopier den ut for å åpne den: skylagring er skrivebeskyttet her",
+ "storage.preview_opening": "Henter den fra skylagringen…",
  "storage.bad_name": "\"{name}\" kan ikke være navnet på en skylagring: den vises som en mappe, så det må være navnet på én mappe",
  "storage.duplicate": "Mer enn én skylagring heter {name}: bare den første brukes",
  "storage.too_many": "{name} har mer enn {n} objekter: ingenting ble kopiert; kopier mappene i den én om gangen",

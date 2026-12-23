@@ -5176,6 +5176,7 @@
  "storage.read_only": "云存储在这里是只读的：不会在其中更改、移动或新建任何内容；请把文件复制出来",
  "storage.no_summary": "云存储中的文件夹不计数：每个都要一次请求",
  "storage.open_hint": "请复制出来再打开：云存储在这里是只读的",
+ "storage.preview_opening": "正在从云存储获取…",
  "storage.bad_name": "“{name}”不能作为云存储的名称：它会显示为文件夹，所以必须是一个文件夹的名称",
  "storage.duplicate": "有多个云存储名为 {name}：只使用第一个",
  "storage.too_many": "{name} 包含超过 {n} 个对象：什么都没有复制；请逐个复制其中的文件夹",

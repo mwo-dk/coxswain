@@ -5256,6 +5256,7 @@
  "storage.read_only": "Der Cloud-Speicher ist hier schreibgeschützt: Nichts wird darin geändert, verschoben oder angelegt; kopieren Sie Dateien heraus",
  "storage.no_summary": "Ordner im Cloud-Speicher werden nicht gezählt: Jeder wäre eine Anfrage",
  "storage.open_hint": "Zum Öffnen herauskopieren: Der Cloud-Speicher ist hier schreibgeschützt",
+ "storage.preview_opening": "Wird aus dem Cloud-Speicher geholt…",
  "storage.bad_name": "\"{name}\" kann kein Name eines Cloud-Speichers sein: Er wird als Ordner angezeigt und muss daher der Name eines einzigen Ordners sein",
  "storage.duplicate": "Mehr als ein Cloud-Speicher heißt {name}: Nur der erste wird verwendet",
  "storage.too_many": "{name} enthält mehr als {n} Objekte: Nichts wurde kopiert; kopieren Sie die Ordner darin einzeln",

@@ -5256,6 +5256,7 @@
  "storage.read_only": "Skylagring er skriveverna her: ingenting vert endra, flytt eller laga i ho; kopier filer ut av ho",
  "storage.no_summary": "Mapper i skylagring vert ikkje talde: kvar ville vore ei førespurnad",
  "storage.open_hint": "Kopier han ut for å opne han: skylagring er skriveverna her",
+ "storage.preview_opening": "Hentar han frå skylagringa…",
  "storage.bad_name": "\"{name}\" kan ikkje vere namnet på ei skylagring: ho vert vist som ei mappe, så det må vere namnet på éi mappe",
  "storage.duplicate": "Meir enn éi skylagring heiter {name}: berre den første vert brukt",
  "storage.too_many": "{name} har meir enn {n} objekt: ingenting vart kopiert; kopier mappene i han ein om gongen",

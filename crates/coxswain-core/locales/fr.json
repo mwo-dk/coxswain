@@ -5347,6 +5347,7 @@
  "storage.read_only": "Le stockage cloud est en lecture seule ici : rien n’y est modifié, déplacé ou créé ; copiez-en les fichiers ailleurs",
  "storage.no_summary": "Les dossiers du stockage cloud ne sont pas comptés : chacun coûterait une requête",
  "storage.open_hint": "Copiez-le ailleurs pour l’ouvrir : le stockage cloud est en lecture seule ici",
+ "storage.preview_opening": "Récupération depuis le stockage en ligne…",
  "storage.bad_name": "« {name} » ne peut pas être le nom d’un magasin cloud : il s’affiche comme un dossier, il doit donc être le nom d’un seul dossier",
  "storage.duplicate": "Plusieurs magasins cloud s’appellent {name} : seul le premier est utilisé",
  "storage.too_many": "{name} contient plus de {n} objets : rien n’a été copié ; copiez ses dossiers un par un",

@@ -1,7 +1,7 @@
 <script>
   import { ui, tab, cd, openSpace, openBin, openStorage, binAct, actionLabel } from "./app.svelte.js";
   import { invoke, basename, size } from "./lib.js";
-  import { t } from "./i18n.svelte.js";
+  import { t, tn } from "./i18n.svelte.js";
   import { untrack } from "svelte";
 
   let collapsed = $state({});
@@ -248,7 +248,7 @@
       <li>
         <button class="row drive" class:here={!!here && here.startsWith(storage[0])} title={`${actionLabel("cloud_storage")}\n${t("sidebar.storage_tip")}`} onclick={() => openStorage()}>
           <span class="icon" style:color="var(--directory-fg)">{"\u{f0c2}"}</span>
-          <span class="label"><span class="drive-name"><span>{t("sidebar.storage")}</span><small>{t("storage.goto_row", { n: storage[1] })}</small></span></span>
+          <span class="label"><span class="drive-name"><span>{t("sidebar.storage")}</span><small>{tn("items", storage[1])}</small></span></span>
         </button>
       </li>
     </ul>

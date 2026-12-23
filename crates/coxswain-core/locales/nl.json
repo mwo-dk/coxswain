@@ -5256,6 +5256,7 @@
  "storage.read_only": "Cloudopslag is hier alleen-lezen: er wordt niets in gewijzigd, verplaatst of gemaakt; kopieer bestanden eruit",
  "storage.no_summary": "Mappen in cloudopslag worden niet geteld: elk zou een verzoek zijn",
  "storage.open_hint": "Kopieer het eruit om het te openen: cloudopslag is hier alleen-lezen",
+ "storage.preview_opening": "Wordt opgehaald uit de cloudopslag…",
  "storage.bad_name": "\"{name}\" kan niet de naam van een cloudopslag zijn: die wordt als map getoond, dus het moet de naam van één map zijn",
  "storage.duplicate": "Meer dan één cloudopslag heet {name}: alleen de eerste wordt gebruikt",
  "storage.too_many": "{name} bevat meer dan {n} objecten: er is niets gekopieerd; kopieer de mappen erin één voor één",

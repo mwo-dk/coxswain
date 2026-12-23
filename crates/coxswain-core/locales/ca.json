@@ -5347,6 +5347,7 @@
  "storage.read_only": "L'emmagatzematge al núvol és de només lectura aquí: no s'hi canvia, mou ni crea res; copia'n els fitxers a fora",
  "storage.no_summary": "Les carpetes de l'emmagatzematge al núvol no es compten: cadascuna seria una sol·licitud",
  "storage.open_hint": "Copia-ho a fora per obrir-ho: l'emmagatzematge al núvol és de només lectura aquí",
+ "storage.preview_opening": "S'està baixant de l'emmagatzematge al núvol…",
  "storage.bad_name": "\"{name}\" no pot ser el nom d'un magatzem al núvol: es mostra com a carpeta, així que ha de ser el nom d'una sola carpeta",
  "storage.duplicate": "Més d'un magatzem al núvol es diu {name}: només es fa servir el primer",
  "storage.too_many": "{name} conté més de {n} objectes: no s'ha copiat res; copia'n les carpetes d'una en una",

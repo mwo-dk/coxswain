@@ -5256,6 +5256,7 @@
  "storage.read_only": "Hodei-biltegiratzea irakurtzeko soilik da hemen: ez da ezer aldatzen, mugitzen edo sortzen; kopiatu fitxategiak kanpora",
  "storage.no_summary": "Hodei-biltegiratzeko karpetak ez dira zenbatzen: bakoitza eskaera bat izango litzateke",
  "storage.open_hint": "Kopiatu kanpora irekitzeko: hodei-biltegiratzea irakurtzeko soilik da hemen",
+ "storage.preview_opening": "Hodeiko biltegitik ekartzen…",
  "storage.bad_name": "\"{name}\" ezin da hodei-biltegi baten izena izan: karpeta gisa erakusten da, beraz karpeta bakar baten izena izan behar du",
  "storage.duplicate": "Hodei-biltegi bat baino gehiagok dute {name} izena: lehenengoa soilik erabiltzen da",
  "storage.too_many": "{name}(e)k {n} objektu baino gehiago ditu: ez da ezer kopiatu; kopiatu bere karpetak banan-banan",

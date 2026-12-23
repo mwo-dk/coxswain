@@ -5256,6 +5256,7 @@
  "storage.read_only": "Pilvitallennus on täällä vain luettavissa: siinä ei muuteta, siirretä tai luoda mitään; kopioi tiedostot sieltä ulos",
  "storage.no_summary": "Pilvitallennuksen kansioita ei lasketa: jokainen olisi yksi pyyntö",
  "storage.open_hint": "Kopioi se ulos avataksesi sen: pilvitallennus on täällä vain luettavissa",
+ "storage.preview_opening": "Haetaan pilvitallennustilasta…",
  "storage.bad_name": "\"{name}\" ei kelpaa pilvivaraston nimeksi: se näytetään kansiona, joten sen on oltava yhden kansion nimi",
  "storage.duplicate": "Useamman kuin yhden pilvivaraston nimi on {name}: vain ensimmäistä käytetään",
  "storage.too_many": "{name} sisältää yli {n} objektia: mitään ei kopioitu; kopioi sen kansiot yksi kerrallaan",

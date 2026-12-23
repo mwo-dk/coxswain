@@ -5438,6 +5438,7 @@
  "storage.read_only": "Magazyn w chmurze jest tu tylko do odczytu: nic w nim się nie zmienia, nie przenosi ani nie tworzy; skopiuj z niego pliki na zewnątrz",
  "storage.no_summary": "Foldery w magazynie w chmurze nie są liczone: każdy oznaczałby jedno żądanie",
  "storage.open_hint": "Skopiuj go na zewnątrz, aby otworzyć: magazyn w chmurze jest tu tylko do odczytu",
+ "storage.preview_opening": "Pobieranie z magazynu w chmurze…",
  "storage.bad_name": "\"{name}\" nie może być nazwą magazynu w chmurze: jest pokazywany jako folder, więc musi być nazwą jednego folderu",
  "storage.duplicate": "Więcej niż jeden magazyn w chmurze nazywa się {name}: używany jest tylko pierwszy",
  "storage.too_many": "{name} zawiera więcej niż {n} obiektów: nic nie skopiowano; kopiuj jego foldery po jednym",

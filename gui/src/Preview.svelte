@@ -904,6 +904,8 @@
           <p class="more">{peeked.error}</p>
         {:else if pane.history}
           <p class="more">{t("history.preview_opening")}</p>
+        {:else if pane.storage}
+          <p class="more">{t("storage.preview_opening")}</p>
         {:else}
           <p class="more">{t("archive.preview_opening", { archive: basename(pane.archive) })}</p>
         {/if}
@@ -1005,12 +1007,15 @@
             <dt>{t("preview.files_here")}</dt><dd>{size(summary.bytes)}</dd>
             {#if summary.newest}<dt>{t("preview.newest")}</dt><dd>{date(summary.newest)} ({age(summary.newest)})</dd>{/if}
           {/if}
+          <!-- In cloud storage nothing is measured: each folder would be requests to the store. -->
+          {#if !pane.storage}
           <dt>{t("preview.total_size")}</dt>
           <dd>
             {#if pane.sizes[e.path] !== undefined}{size(pane.sizes[e.path])}{:else}<button class="link" onclick={calcSize}>{t("preview.calculate")}</button>{/if}
             <!-- Where those bytes go: Space, the treemap. -->
             {#if !pane.archive && !pane.history && !pane.snapshot && !pane.package}· <button class="link" title={t("space.preview_tip")} onclick={() => openSpace(tab(), e.path)}>{"\u{f200}"} {t("space.open")}</button> <kbd>{ui.cfg.actions.space_view?.[1] ?? ""}</kbd>{/if}
           </dd>
+          {/if}
           {#if pane.git}<dt>{t("preview.git")}</dt><dd class="git">{pane.git.prompt}</dd>{/if}
         </dl>
       {/if}
@@ -1047,8 +1052,8 @@
       {/if}
     </div>
 
-    <!-- Notes belong to folders on disk: none inside an archive or a history. -->
-    {#if !pane.archive && !pane.history}
+    <!-- Notes belong to folders on disk: none inside an archive, a history or cloud storage. -->
+    {#if !pane.archive && !pane.history && !pane.storage}
     <section class="notes">
       <label for="notes">{"\u{f249}"} {notesDir === pane.dir ? t("preview.notes_here") : t("preview.notes_for", { name: e.name })}</label>
       <textarea id="notes" dir="auto" bind:this={noteArea} bind:value={note} onblur={saveNote} placeholder={t("preview.notes_placeholder")}></textarea>

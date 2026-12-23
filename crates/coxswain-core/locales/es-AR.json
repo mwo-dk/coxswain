@@ -5347,6 +5347,7 @@
  "storage.read_only": "El almacenamiento en la nube es de solo lectura acá: no se cambia, mueve ni crea nada; copiá los archivos afuera",
  "storage.no_summary": "Las carpetas del almacenamiento en la nube no se cuentan: cada una sería una solicitud",
  "storage.open_hint": "Copialo afuera para abrirlo: el almacenamiento en la nube es de solo lectura acá",
+ "storage.preview_opening": "Trayéndolo del almacenamiento en la nube…",
  "storage.bad_name": "\"{name}\" no puede ser el nombre de un almacén en la nube: se muestra como carpeta, así que tiene que ser el nombre de una sola carpeta",
  "storage.duplicate": "Más de un almacén en la nube se llama {name}: solo se usa el primero",
  "storage.too_many": "{name} tiene más de {n} objetos: no se copió nada; copiá sus carpetas de a una",

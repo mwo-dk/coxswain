@@ -5350,6 +5350,7 @@
  "storage.read_only": "Cloudové úložiště je tu jen pro čtení: nic se v něm nemění, nepřesouvá ani nevytváří; soubory z něj zkopírujte ven",
  "storage.no_summary": "Složky v cloudovém úložišti se nepočítají: každá by byla jeden požadavek",
  "storage.open_hint": "Otevřete to zkopírováním ven: cloudové úložiště je tu jen pro čtení",
+ "storage.preview_opening": "Stahuje se z cloudového úložiště…",
  "storage.bad_name": "\"{name}\" nemůže být názvem cloudového úložiště: zobrazuje se jako složka, takže musí být názvem jedné složky",
  "storage.duplicate": "Více cloudových úložišť se jmenuje {name}: použije se jen první",
  "storage.too_many": "{name} obsahuje víc než {n} objektů: nic se nezkopírovalo; zkopírujte jeho složky po jedné",

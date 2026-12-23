@@ -13,7 +13,7 @@ Unlike [Clouds](clouds.md), which are folders a sync app keeps on your disk, clo
 asked over the network. So nothing happens until you name a store yourself, and Settings names
 the server each one asks.
 
-<!-- screenshot: gui-cloud-storage.png: the desktop app with a MinIO store open, its bucket's folders and files in the left pane, a text object in the preview, the read-only badge above the pane and Cloud storage in the sidebar -->
+![The desktop app in cloud storage: the path ~ › @storage › minio › rocket with the badge "read-only · F5: copy out"; the bucket's folders backups, photos and reports, then budget-2027.xlsx, notes.txt and README.md with their sizes and dates; README.md under the cursor and rendered in the preview as "Rocket project files"; Cloud storage highlighted in the sidebar with 1 item](../screenshots/gui-cloud-storage.png)
 
 ## Contents
 
@@ -86,14 +86,17 @@ this machine (`localhost`, `127.0.0.1`, an emulator) is fine.
 | **F5** | Copies the marked objects and folders (a whole bucket too) to the other panel's folder, as from a disk. Nothing is overwritten: a name that is there already is refused. Stopping it (**Stop** on the progress bar in the desktop app, **Esc** in the terminal app, as for any copy: [Stopping it](../files/copy.md#stopping-it)) removes what it had written |
 | **F6**, **F7**, **F8**, **Shift+F6**, **F4** | Refused, the status line says *Cloud storage is read-only here* |
 
-Folders here are not measured and a folder's preview shows no counts: each would be another
-request. *Compare folders* is refused here for the same reason: copy the folders out first. A
-folder lists at most 100,000 entries. A tab or panel that was in cloud storage when the app
+Folders here are not measured and a folder's preview shows no counts, no total size and no
+notes: each count or size would be another request. *Compare folders* is refused here for the same reason: copy the folders out first. A
+folder lists at most 100,000 entries; past that the status line says *Only the first 100000
+entries of this folder are listed*. A tab or panel that was in cloud storage when the app
 closed starts at home the next time, so nothing is asked of a store until you open it.
 
 A copy of a folder is whole or nothing: it is refused before anything is written when the folder
 holds more than 100,000 objects, when one of its keys cannot be a file's name here (see below; the
 message counts them and names the first), or when a file and a folder in it have the same name.
+On Windows and macOS, whose disks do not tell `A` from `a`, names in it that differ only in case
+are refused too.
 An empty object named like a folder (as Azure makes them with a hierarchical namespace) is taken
 as that folder. Each file is its owner's only while it is written, then gets the permissions a
 new file gets. An object stored compressed (`Content-Encoding: gzip`) is copied as the bytes
