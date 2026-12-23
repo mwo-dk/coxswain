@@ -123,7 +123,7 @@ jobs:
       - run: cargo test --workspace --locked
       # SQL (DuckDB) is off by default and on in every release file: its tests and the table
       # preview's with it.
-      - run: cargo test -p coxswain-core --features sql --locked --lib -- sql:: preview::tables
+      - run: cargo test -p coxswain-core --features sql --locked --lib -- 'sql::' 'preview::tables'
       # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
       # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
       # range too, and reach nothing else; Netron and draw.io must draw in one
