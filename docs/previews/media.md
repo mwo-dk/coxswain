@@ -206,6 +206,10 @@ Under the preview, some files get a short list:
 - A video or song the player cannot play: ffmpeg's frame or waveform, with the line that says
   so; HEIC, GIMP and RAW photos on the checkerboard. Under every video, song and picture, the
   **Convert video or audio** or **Convert or edit pictures** button.
+- With WebKitGTK older than 2.54 (Ubuntu and Debian's own, and the AppImage): *Reading…* for a
+  moment before the player shows, while the file is read into memory; a file over 256 MB shows a
+  line that says so, with an *Open in its app* button. See
+  [Why does a video say Reading… first, or that it is too large to play here?](#why-does-a-video-say-reading-first-or-that-it-is-too-large-to-play-here)
 - The facts as a two-column list under the preview.
 - An archive that cannot be read shows why, in place of the tree.
 
@@ -259,6 +263,19 @@ The webview lacks the codec. With ffmpeg (installed or its image) the preview sh
 it instead, and *Convert video or audio* → *To MP4* makes a copy that plays here. On Linux, the
 GStreamer plugins (for example `gst-plugins-good`, `gst-plugins-bad`, `gst-libav`) add codecs.
 **Enter** plays it in your media player.
+
+#### Why does a video say Reading… first, or that it is too large to play here?
+
+Your system's WebKitGTK is older than 2.54: it plays no video or sound from the addresses
+Coxswain serves files on, as its player takes only web addresses. The desktop app finds this
+the first time it shows a player and says so once under *Settings → What's new*. From then on
+the preview reads each video or song into memory through those same addresses, with the same
+checks, and plays it from there: the pane shows *Reading…* until the player appears, and nothing
+leaves the machine. A file over 256 MB is not read: the pane says how large it is, with an *Open
+in its app* button (**Enter** does the same). A video or song inside a document shown in a
+[sealed view](safety.md#sealed-web-views) does not play with such a WebKitGTK, as sealed views play media only
+from their own files. The Flatpak and the Nix build bring WebKitGTK 2.54 or newer; the `.deb` on
+Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, and the AppImage everywhere, use an older one.
 
 #### Why does an AVI show a still picture instead of playing?
 

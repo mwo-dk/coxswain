@@ -5,6 +5,7 @@
   import { tick, untrack, onDestroy } from "svelte";
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
+  import Media from "./Media.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
@@ -317,6 +318,9 @@
     } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
+      // A song or video plays only from a file the app's protocol serves, which refuses one that
+      // names another address to play (`movie_refs`); never from bytes a session sends.
+      if (/^(audio|video)\//.test(src.mime)) return void ctx.send({ unplayable: b.id });
       ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
         if (!r || s.dropped) return;
         s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
@@ -853,8 +857,7 @@
       {:else if /^(audio|video)\//.test(b.mime) && ui.cfg?.media_missing}
         <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
       <!-- A codec the player lacks: the session is told, and shows the frame or waveform instead. -->
-      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></audio>
-      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls preload="metadata" poster={b.poster ? convertFileSrc(b.poster) : undefined} aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></video>
+      {:else if /^(audio|video)\//.test(b.mime)}<Media video={b.mime.startsWith("video/")} {url} size={b.end - b.start} path={b.path} poster={b.poster ? convertFileSrc(b.poster) : undefined} label={b.alt} onerror={() => ctx.send({ unplayable: b.id })} />
       {:else if b.mime.startsWith("font/") && family}
         <div class="font" style:font-family="'{family}'">
           <p style:font-size="2.6em">{t("preview.font_sample1")}</p>
@@ -1024,7 +1027,7 @@
   /* A part keeps to its share: what it draws never covers the next part (#1358). */
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .picture { flex: 1; min-height: 0; overflow: hidden; align-items: center; }
-  img, video, iframe { max-width: 100%; }
+  img, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }
   .font p { margin: 0.3em 0; overflow-wrap: anywhere; }

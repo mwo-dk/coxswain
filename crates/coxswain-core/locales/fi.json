@@ -3196,6 +3196,7 @@
  "notice.language_new_tui": "{language} on uusi käännös. Jos sana kuulostaa väärältä tai kömpelöltä, coxswain --languages kertoo, miten voit auttaa parantamaan sitä.",
  "notice.macos_folders": "macOS voi kysyä, saako Coxswain avata Työpöydän, Dokumentit, Lataukset tai irrotettavan levyn tai verkkolevyn: hakuapuri lukee tiedostosi siellä löytääkseen ne nimen ja tekstin perusteella. Salli kerran, niin macOS muistaa sen. Coxswain ei koskaan lue muiden appien tietoja (~/Library, Kuvat, Mail, Viestit) eikä tarvitse täyttä levyn käyttöoikeutta.",
  "notice.meaning": "Uutta: merkityshaku löytää tiedostot, jotka käsittelevät sanojasi, millä kielellä tahansa. Ota käyttöön",
+ "notice.media_from_memory": "Tämän järjestelmän verkkonäkymä (WebKitGTK vanhempi kuin 2.54) ei voi toistaa videota ja ääntä suoraan tiedostoista, joten esikatselu lukee jokaisen tiedoston ensin muistiin, enintään {max}. Suurempi tiedosto saa painikkeen, joka avaa sen sen omassa sovelluksessa. WebKitGTK 2.54 tai uudempi toistaa ne suoraan.",
  "notice.meaning_cpu": "Merkityshaku toimii suorittimella: {why}",
  "notice.meaning_error": "Merkityshaku ei pysty lukemaan, mistä tiedostot kertovat: {why}",
  "notice.meaning_metal": "Merkityshaku käyttää nyt Macisi näytönohjainta (Metal): noin {n}× nopeampi",
@@ -3314,6 +3315,7 @@
  "preview.media_missing": "Video ja ääni tarvitsevat GStreamerin good-liitännäiset toistuakseen tässä (gst-plugins-good; Debianissa ja Ubuntussa gstreamer1.0-plugins-good). Asenna ne ja avaa Coxswain uudelleen.",
  "preview.media_missing_cmd": "Video ja ääni tarvitsevat GStreamerin good-liitännäiset toistuakseen tässä. Asenna ne komennolla: {cmd}. Avaa sitten Coxswain uudelleen.",
  "preview.media_open": "Avaa sen ohjelmassa",
+ "preview.media_too_big": "Tämän järjestelmän verkkonäkymä toistaa videota ja ääntä vain muistista, enintään {max}, ja tämä tiedosto on {size}.",
  "preview.more": {
   "one": "… {n} lisää",
   "other": "… {n} lisää"

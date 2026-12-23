@@ -443,6 +443,35 @@ export function setViewerRules(rules, reads = {}) {
   readsByKind = reads;
 }
 
+let schemesProbe;
+/** Whether the web view plays video and sound from the app's own addresses (`asset:`, the
+ *  page's own). WebKitGTK 2.52 and older do not: their GStreamer source takes no address an
+ *  app registered, and every player ends in error 4. Asked once, with a tenth of a second of
+ *  silence the page ships (`public/media-probe.wav`), on the first player shown, never while
+ *  GStreamer's plugins are missing (`media_missing`: a player would take the page down). When
+ *  it fails the core is told, and says so once (`notices`). True when it cannot tell within
+ *  ten seconds. Under `npx tauri dev` the page is the dev server's, which plays everywhere. */
+export function schemesPlay() {
+  return (schemesProbe ??= new Promise((done) => {
+    const a = new Audio();
+    let said = false;
+    const end = (plays) => {
+      if (said) return;
+      said = true;
+      clearTimeout(timer);
+      a.removeAttribute("src");
+      a.load();
+      if (!plays) invoke("media_from_memory").catch(() => {});
+      done(plays);
+    };
+    const timer = setTimeout(() => end(true), 10e3);
+    a.preload = "metadata";
+    a.onloadedmetadata = () => end(true);
+    a.onerror = () => end(false);
+    a.src = "/media-probe.wav";
+  }));
+}
+
 /** The largest file inside an archive read whole into memory (`viewers::MAX_WHOLE`). */
 export const MAX_WHOLE = 64 * 1024 * 1024;
 /** What the viewer of `kind` needs of a file inside an archive (`viewers::reads`): `stream`

@@ -3196,6 +3196,7 @@
  "notice.language_new_tui": "{language} itzulpen berria da. Hitz batek gaizki edo baldar badirudi, coxswain --languages-ek esaten du nola lagundu hobetzen.",
  "notice.macos_folders": "macOS-ek galde dezake ea Coxswain-ek Mahaigaina, Dokumentuak, Deskargak, edo bolumen aldagarri edo sareko bat ireki dezakeen: bilaketa-laguntzaileak han irakurtzen ditu zure fitxategiak, izenaren eta testuaren arabera aurkitzeko. Baimendu behin, eta macOS-ek gogoratuko du. Coxswain-ek ez ditu inoiz beste aplikazioen datuak irakurtzen (~/Library, Argazkiak, Mail, Mezuak), eta ez du disko osorako sarbiderik behar.",
  "notice.meaning": "Berria: esanahiaren araberako bilaketak zure hitzei buruzko fitxategiak aurkitzen ditu, edozein hizkuntzatan. Aktibatu",
+ "notice.media_from_memory": "Sistema honen web-ikuspegiak (2.54 baino zaharragoa den WebKitGTK) ezin ditu bideoa eta soinua fitxategietatik zuzenean erreproduzitu, beraz aurrebistak fitxategi bakoitza memoriara irakurtzen du lehenik, {max} arte. Fitxategi handiago batek bere aplikazioan irekitzen duen botoi bat du. WebKitGTK 2.54 edo berriagoak zuzenean erreproduzitzen ditu.",
  "notice.meaning_cpu": "Esanahiaren araberako bilaketa PUZean dabil: {why}",
  "notice.meaning_error": "Esanahiaren araberako bilaketak ezin du irakurri fitxategiak zertaz diren: {why}",
  "notice.meaning_metal": "Esanahiaren araberako bilaketak zure Mac-aren GPUa erabiltzen du orain (Metal): {n}× inguru azkarrago",
@@ -3314,6 +3315,7 @@
  "preview.media_missing": "Bideoak eta soinuak GStreamer-en plugin onak behar dituzte hemen erreproduzitzeko (gst-plugins-good; gstreamer1.0-plugins-good Debian eta Ubuntun). Instalatu itzazu eta ireki Coxswain berriro.",
  "preview.media_missing_cmd": "Bideoak eta soinuak GStreamer-en good pluginak behar dituzte hemen erreproduzitzeko. Instalatu honela: {cmd}. Gero ireki berriro Coxswain.",
  "preview.media_open": "Ireki bere aplikazioan",
+ "preview.media_too_big": "Sistema honen web-ikuspegiak memoriatik bakarrik erreproduzitzen ditu bideoa eta soinua, {max} arte, eta fitxategi honek {size} ditu.",
  "preview.more": {
   "one": "… {n} gehiago",
   "other": "… {n} gehiago"

@@ -3146,6 +3146,7 @@
  "notice.language_new_tui": "{language} 是新的翻译。如有词语读来不对或别扭，coxswain --languages 会说明如何帮助改进。",
  "notice.macos_folders": "macOS 可能会询问 Coxswain 能否打开“桌面”“文稿”“下载”或可移除卷、网络卷：搜索辅助程序会读取那里的文件，以便按名称和文字搜索。允许一次后 macOS 会记住。Coxswain 从不读取其他应用的数据（~/Library、照片、邮件、信息），也不需要“完全磁盘访问权限”。",
  "notice.meaning": "新功能：语义搜索可用任何语言找出与你的词语相关的文件。开启它",
+ "notice.media_from_memory": "此系统的网页视图（早于 2.54 的 WebKitGTK）无法直接从文件播放视频和声音，因此预览会先将每个文件读入内存，最多 {max}。更大的文件会显示一个在其应用程序中打开的按钮。WebKitGTK 2.54 或更新版本可直接播放。",
  "notice.meaning_cpu": "语义搜索在 CPU 上运行：{why}",
  "notice.meaning_error": "语义搜索无法读取文件的内容主旨：{why}",
  "notice.meaning_metal": "语义搜索现在使用你 Mac 的 GPU（Metal）：快约 {n} 倍",
@@ -3258,6 +3259,7 @@
  "preview.media_missing": "要在这里播放视频和音频，需要 GStreamer 的 good 插件（gst-plugins-good；Debian 和 Ubuntu 上为 gstreamer1.0-plugins-good）。安装后请重新打开 Coxswain。",
  "preview.media_missing_cmd": "要在这里播放视频和音频，需要 GStreamer 的 good 插件。请用以下命令安装：{cmd}。然后重新打开 Coxswain。",
  "preview.media_open": "用对应的应用打开",
+ "preview.media_too_big": "此系统的网页视图只能从内存播放视频和声音，最多 {max}，而此文件为 {size}。",
  "preview.more": {
   "other": "… 还有 {n} 个"
  },

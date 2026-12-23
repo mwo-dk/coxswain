@@ -3296,6 +3296,7 @@
  "notice.language_new_tui": "{language} to nowe tłumaczenie. Jeśli jakieś słowo brzmi źle lub niezręcznie, coxswain --languages mówi, jak pomóc je poprawić.",
  "notice.macos_folders": "macOS może zapytać, czy Coxswain może otworzyć Biurko, Dokumenty, Pobrane albo wolumin wymienny lub sieciowy: pomocnik wyszukiwania czyta tam twoje pliki, aby znajdować je po nazwie i tekście. Zezwól raz, a macOS to zapamięta. Coxswain nigdy nie czyta danych innych aplikacji (~/Library, Zdjęcia, Mail, Wiadomości) i nie potrzebuje pełnego dostępu do dysku.",
  "notice.meaning": "Nowość: wyszukiwanie według znaczenia znajduje pliki o tym, co wpisujesz, w dowolnym języku. Włącz je",
+ "notice.media_from_memory": "Widok WWW tego systemu (WebKitGTK starszy niż 2.54) nie może odtwarzać wideo i dźwięku bezpośrednio z plików, więc podgląd najpierw wczytuje każdy plik do pamięci, do {max}. Większy plik dostaje przycisk, który otwiera go w jego aplikacji. WebKitGTK 2.54 lub nowszy odtwarza je bezpośrednio.",
  "notice.meaning_cpu": "Wyszukiwanie według znaczenia działa na procesorze: {why}",
  "notice.meaning_error": "Wyszukiwanie według znaczenia nie może odczytać, o czym są pliki: {why}",
  "notice.meaning_metal": "Wyszukiwanie według znaczenia używa teraz GPU twojego Maca (Metal): około {n}× szybciej",
@@ -3426,6 +3427,7 @@
  "preview.media_missing": "Aby odtwarzać tu wideo i dźwięk, potrzebne są wtyczki good GStreamera (gst-plugins-good; gstreamer1.0-plugins-good w Debianie i Ubuntu). Zainstaluj je, a potem otwórz Coxswain ponownie.",
  "preview.media_missing_cmd": "Do odtwarzania wideo i dźwięku potrzebne są tu wtyczki good GStreamera. Zainstaluj je poleceniem: {cmd}. Potem otwórz Coxswain ponownie.",
  "preview.media_open": "Otwórz w jego aplikacji",
+ "preview.media_too_big": "Widok WWW tego systemu odtwarza wideo i dźwięk tylko z pamięci, do {max}, a ten plik ma {size}.",
  "preview.more": {
   "few": "… jeszcze {n}",
   "many": "… jeszcze {n}",

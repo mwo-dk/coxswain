@@ -6,6 +6,7 @@
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import CopyLine from "./CopyLine.svelte";
+  import Media from "./Media.svelte";
   import Blocks from "./Blocks.svelte";
   import { frameFocus, usedInside, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
@@ -962,12 +963,11 @@
         {#if gpxMap?.file?.error}<p class="more">{gpxMap.file.error}</p>{:else if gpxMap?.file}<div class="media svg"><img src={convertFileSrc(gpxMap.file)} alt={e.name} /></div>{/if}
       {:else if kind === "video"}
         <div class="media">
-          <!-- svelte-ignore a11y_media_has_caption -->
           <!-- A codec the web view lacks: a frame of it instead, with MP4 offered (`media`). -->
-          <video src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))}></video>
+          <Media video url={src(e.path)} size={e.size} path={e.path} onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))} />
         </div>
       {:else if kind === "audio"}
-        <div class="media"><audio src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))}></audio></div>
+        <div class="media"><Media url={src(e.path)} size={e.size} path={e.path} onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))} /></div>
       {:else if kind === "pdf"}
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
              which a session cannot open yet, is shown here. -->
@@ -1188,7 +1188,7 @@
     place-items: center;
   }
   .media img,
-  .media video {
+  .media :global(video) {
     max-width: 100%;
     max-height: 60vh;
     border-radius: var(--r);

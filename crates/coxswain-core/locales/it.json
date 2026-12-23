@@ -3246,6 +3246,7 @@
  "notice.language_new_tui": "{language} è una nuova traduzione. Se una parola suona sbagliata o goffa, coxswain --languages spiega come aiutare a migliorarla.",
  "notice.macos_folders": "macOS può chiedere se Coxswain può aprire Scrivania, Documenti, Download, o un volume rimovibile o di rete: l’assistente di ricerca vi legge i tuoi file per trovarli per nome e testo. Consenti una volta e macOS lo ricorda. Coxswain non legge mai i dati di altre app (~/Library, Foto, Mail, Messaggi) e non ha bisogno dell’accesso completo al disco.",
  "notice.meaning": "Novità: la ricerca per significato trova i file che parlano delle tue parole, in ogni lingua. Attivala",
+ "notice.media_from_memory": "La vista web di questo sistema (WebKitGTK precedente alla 2.54) non può riprodurre video e audio direttamente dai file, quindi l'anteprima legge prima ogni file in memoria, fino a {max}. Un file più grande riceve un pulsante che lo apre nella sua applicazione. WebKitGTK 2.54 o successivo li riproduce direttamente.",
  "notice.meaning_cpu": "La ricerca per significato gira sulla CPU: {why}",
  "notice.meaning_error": "La ricerca per significato non riesce a leggere di cosa parlano i file: {why}",
  "notice.meaning_metal": "La ricerca per significato ora usa la GPU del tuo Mac (Metal): circa {n}× più veloce",
@@ -3370,6 +3371,7 @@
  "preview.media_missing": "Video e audio hanno bisogno dei plugin good di GStreamer per essere riprodotti qui (gst-plugins-good; gstreamer1.0-plugins-good su Debian e Ubuntu). Installali, poi riapri Coxswain.",
  "preview.media_missing_cmd": "Video e audio richiedono i plugin good di GStreamer per essere riprodotti qui. Installali con: {cmd}. Poi riapri Coxswain.",
  "preview.media_open": "Apri nella sua app",
+ "preview.media_too_big": "La vista web di questo sistema riproduce video e audio solo dalla memoria, fino a {max}, e questo file è di {size}.",
  "preview.more": {
   "many": "… altri {n}",
   "one": "… {n} altro",

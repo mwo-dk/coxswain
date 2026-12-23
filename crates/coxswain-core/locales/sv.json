@@ -3196,6 +3196,7 @@
  "notice.language_new_tui": "{language} är en ny översättning. Låter ett ord fel eller klumpigt berättar coxswain --languages hur du hjälper till att förbättra den.",
  "notice.macos_folders": "macOS kan fråga om Coxswain får öppna Skrivbord, Dokument, Hämtade filer eller en flyttbar volym eller nätverksvolym: sökhjälpen läser dina filer där för att hitta dem efter namn och text. Tillåt en gång så minns macOS det. Coxswain läser aldrig andra appars data (~/Library, Bilder, Mail, Meddelanden) och behöver inte full skivåtkomst.",
  "notice.meaning": "Nytt: sökning efter betydelse hittar filer om dina ord, på alla språk. Slå på den",
+ "notice.media_from_memory": "Systemets webbvy (WebKitGTK äldre än 2.54) kan inte spela upp video och ljud direkt från filerna, så förhandsvisningen läser in varje fil i minnet först, upp till {max}. En större fil får en knapp som öppnar den i dess program. WebKitGTK 2.54 eller nyare spelar upp dem direkt.",
  "notice.meaning_cpu": "Sökning efter betydelse körs på CPU:n: {why}",
  "notice.meaning_error": "Sökning efter betydelse kan inte läsa vad filerna handlar om: {why}",
  "notice.meaning_metal": "Sökning efter betydelse använder nu din Macs GPU (Metal): ungefär {n}× snabbare",
@@ -3314,6 +3315,7 @@
  "preview.media_missing": "Video och ljud behöver GStreamers goda insticksmoduler för att spelas här (gst-plugins-good; gstreamer1.0-plugins-good på Debian och Ubuntu). Installera dem och öppna Coxswain igen.",
  "preview.media_missing_cmd": "Video och ljud behöver GStreamers good-insticksprogram för att spelas här. Installera dem med: {cmd}. Öppna sedan Coxswain igen.",
  "preview.media_open": "Öppna i dess program",
+ "preview.media_too_big": "Systemets webbvy spelar bara upp video och ljud från minnet, upp till {max}, och den här filen är {size}.",
  "preview.more": {
   "one": "… {n} till",
   "other": "… {n} till"
