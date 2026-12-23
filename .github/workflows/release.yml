@@ -59,19 +59,19 @@ permissions:
   contents: read
 
 # A push that only tests shares one group with every other such push: one runs, one waits, and
-# a newer push replaces the waiting one (it never ran; the newer run tests its changes too, see
-# the `sys` step). A run that has started always runs to the end. Every run that may release
-# keeps a group of its own commit, so nothing replaces it: a push whose commit is titled
-# "Release " (packaging/release-pr.py's pull request) or changes Cargo.toml (where the version
-# lives; the safe side, as the version job's bump test cannot run here), a run by hand and the
-# Saturday rehearsal. Two runs for one commit (a push and a run by hand) wait for each other.
-# Two commits with the same version: the `draft` job's group below lets only one of them make
-# the release.
+# a newer push replaces the waiting one. A run that has started always runs to the end. Every
+# run that may release keeps a group of its own commit, so nothing replaces it: a push whose
+# commit is titled "Release …" (the release pull request, packaging/release-pr.py), a run by
+# hand, the Saturday rehearsal, and a rerun. Only the title can tell here (Actions gives no
+# changed files); a version bumped under another title that was replaced while waiting is
+# still released: the newer run compares the version with the last push run that ran, not only
+# with its parent (the version job), and tests the replaced pushes' changes too (`sys`).
+# Two runs for one commit (a push and a run by hand) wait for each other. Two commits with the
+# same version: the `draft` job's group below lets only one of them make the release.
 concurrency:
   group: >-
-    ${{ github.event_name == 'push' && github.event.head_commit && github.event.head_commit.modified
+    ${{ github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit
     && !startsWith(github.event.head_commit.message, 'Release ')
-    && !contains(github.event.head_commit.modified, 'Cargo.toml')
     && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
@@ -88,6 +88,7 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       sha: ${{ steps.v.outputs.sha }}
       date: ${{ steps.v.outputs.date }}
+      base: ${{ steps.v.outputs.base }}
       release: ${{ steps.v.outputs.release }}
       rehearsal: ${{ steps.v.outputs.rehearsal }}
       check: ${{ steps.v.outputs.check }}
@@ -111,6 +112,7 @@ jobs:
           REF: ${{ github.ref }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
           REHEARSAL: ${{ github.event_name == 'schedule' || inputs.rehearsal == true }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -140,7 +142,22 @@ jobs:
           # had three. It runs only what its pull request ran. A failed release run is fixed, then
           # Release is started by hand on master (workflow_dispatch). Until then the `unreleased`
           # job turns each such push's run red, naming the version, so it is not left unpublished.
-          parent="$(git show HEAD^:Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
+          # "Bumped" is against the last earlier push whose run ran (not cancelled, not waiting):
+          # a push's run that waited and was replaced by this one never ran, so a bump in it is
+          # this run's to release, and its changes this run's to test (`sys`). Not found, or the
+          # API fails: the parent, as `base` (then every system runs).
+          if [ "$EVENT" = push ]; then
+            if base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=master&event=push&per_page=100" \
+                -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"pending\" and .conclusion != \"cancelled\")][0].head_sha // empty"); then
+              echo "base=${base:-$BEFORE}" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning title=Runs not read::could not read the earlier Release runs: the bump is judged against the parent, and every system runs."
+              base=; echo base=unknown >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          from=HEAD^
+          if [ -n "${base:-}" ] && git fetch -q --depth=1 origin "$base"; then from=$base; fi
+          parent="$(git show "$from:Cargo.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
           if [ "$EVENT" = push ] && [ "$parent" = "$version" ]; then
             echo "::notice title=Tests only::this push did not bump the version ($tag): it tests what its pull request tested."
             { echo release=false; echo check=true; } >> "$GITHUB_OUTPUT"; exit 0
@@ -162,9 +179,7 @@ jobs:
           RELEASE: ${{ steps.v.outputs.release }}
           NONE: ${{ steps.v.outputs.none }}
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          BASE: ${{ steps.v.outputs.base || github.event.before }}
         run: |
           if [ "$NONE" = true ]; then
             echo ci=false >> "$GITHUB_OUTPUT"
@@ -172,16 +187,12 @@ jobs:
             printf '%s=true\n' ci freebsd netbsd openbsd illumos termux flatpak nix preview-speed >> "$GITHUB_OUTPUT"
           else
             echo ci=true >> "$GITHUB_OUTPUT"
-            # From the last earlier push whose run was not cancelled: a waiting run this one
-            # replaced never ran, so its changes are tested here. Not found: the push's own parent.
-            base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=master&event=push&per_page=100" \
-              -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .conclusion != \"cancelled\")][0].head_sha // empty") || base=
-            if [ -n "$base" ] && [ "$base" != "$BEFORE" ]; then
-              echo "::notice title=Tested since ${base:0:8}::the runs of the pushes after it were replaced while waiting: this run tests their changes too."
-            fi
-            base=${base:-$BEFORE}
-            git fetch -q --depth=1 origin "$base" || true # gone (a forced push): every system runs
-            python3 .github/changed-systems.py "$base" HEAD | tee -a "$GITHUB_OUTPUT"
+            # From the last earlier push whose run ran (the version job's `base`): the changes of
+            # the pushes whose waiting runs this one replaced are tested here too. Unknown (the
+            # runs could not be read, a forced push): every system runs.
+            [ "$BASE" != unknown ] || BASE=
+            [ -z "$BASE" ] || git fetch -q --depth=1 origin "$BASE" || true
+            python3 .github/changed-systems.py "$BASE" HEAD | tee -a "$GITHUB_OUTPUT"
           fi
 
   # A push that did not bump the version, while that version has no published release and no
