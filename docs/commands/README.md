@@ -39,4 +39,4 @@ the desktop app collects its output.
 Every key can be changed under `[keys]` ([Changing keys](../customise/keys.md)).
 
 ---
-[← Previous: Clouds](../organise/clouds.md) · [Next: The command line and its output →](command-line.md)
+[← Previous: Cloud storage](../organise/cloud-storage.md) · [Next: The command line and its output →](command-line.md)

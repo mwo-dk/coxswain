@@ -367,6 +367,17 @@ Read by both apps when they start, and by each after a change in its own Setting
 |---|---|---|---|
 | `disk_images` | bool | `false` | Open disk images (.iso, .dmg, .vhd, .vhdx, .vmdk, .qcow2, .vdi, .wim, raw .img), .chm help files and .cbr comics like folders, read-only, with an installed 7-Zip. Off: **Enter** opens them like any file; the preview shows a disk image's facts either way ([Disk images](../files/disk-images.md)) |
 
+## `[storage]`
+
+Cloud object stores, browsed read-only ([Cloud storage](../organise/cloud-storage.md)). Read by
+both apps when they start, and by each after a save in its own Settings. None is named by
+default, and nothing is asked of any server until you name one.
+
+| Key | Type | Default | Does |
+|---|---|---|---|
+| `preview_mb` | number | `16` | The largest object a preview or **F3** fetches, in megabytes |
+| `stores` | list of tables | none | Each store, a `[[storage.stores]]` table: `name`, `kind` (`s3` or `azure`), `endpoint`, `region`, `bucket`, `access_key_id`, `access_key_id_env`, `secret_key_env`, `session_token_env`, `path_style`, `connection_string_env` ([the keys](../organise/cloud-storage.md#configtoml)). Secrets only by the variable that holds them |
+
 ## `[modules]`
 
 Which viewers are loaded, in both apps ([Modules: choose the viewers](../customise/modules.md)). Read when the apps start and after a change in Settings.

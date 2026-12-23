@@ -117,4 +117,4 @@ No: the list is what your sync apps keep. To keep a folder of your own choosing 
 to a [favourites group](favourites.md).
 
 ---
-[← Previous: The sidebar](sidebar.md) · [Next: Commands, the user menu and scripts →](../commands/README.md)
+[← Previous: The sidebar](sidebar.md) · [Next: Cloud storage →](cloud-storage.md)
