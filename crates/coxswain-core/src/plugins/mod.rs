@@ -16,6 +16,7 @@ mod cabi;
 pub mod check;
 pub mod content;
 mod engine;
+mod fuel;
 mod handed;
 pub mod install;
 mod interp;

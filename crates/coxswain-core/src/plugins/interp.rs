@@ -212,6 +212,7 @@ fn engine() -> Engine {
     // Translated in full when it loads, as wasmtime compiles it: a call's fuel is its own work
     // alone, never the translation of what it reaches first.
     c.compilation_mode(wasmi::CompilationMode::Eager);
+    c.operator_cost(super::fuel::operator_cost());
     // A deep plugin traps on wasmi's own stack, never the thread's: the same 512 KiB as
     // wasmtime's, and wasmi's own limit on how deep its calls go.
     c.set_max_stack_height(WASM_STACK);

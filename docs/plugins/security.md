@@ -383,7 +383,7 @@ needs nothing different: the same component, the same contract, the same
 
 | | With wasmi |
 |---|---|
-| Fuel | wasmi's own count, close to one per instruction as with wasmtime, so a plugin's fuel per call differs a little between the two; reads cost the same |
+| Fuel | One for each turn of a loop and each call, not one per instruction: wasmi charges a loop's whole body at each turn, so a count per instruction would make an interpreter's plugin (JavaScript, Python) use about a hundred times wasmtime's fuel. A JavaScript plugin then uses about twice wasmtime's fuel and a Rust one about a tenth; the wall time below bounds both. Reads cost the same |
 | Wall time | A call runs a million fuel at a time; between those Coxswain looks at the clock, so a call stops at its deadline as it does with wasmtime. A module's start function runs the same way |
 | Memory, tables, instances, stack | The same caps: 256 MiB of memory, 100,000 table elements, 16 instances, 512 KiB of stack, each call on a thread of its own |
 | What comes back | Read and checked by Coxswain itself, value by value, within the same 64 MiB; a list is counted by what Coxswain makes of it, so a long list of empty items stops at the cap too |
