@@ -5883,6 +5883,7 @@
  "preview.wrap_too_long": "Zawijane są tylko teksty do {count} wierszy; ← → przewijają długie wiersze w bok",
  "preview.wrap_columns": "Wiersze w kolumnach nie są zawijane; ← → przewijają je w bok",
  "preview.key.pager": "Pokaż plik w swoim pagerze",
+ "preview.pager_terminal_app": "P pokazuje plik w twoim pagerze tylko w aplikacji terminalowej: aplikacja na pulpit nie ma terminala, w którym mogłaby go uruchomić",
  "preview.key.edit": "Edytuj plik",
  "preview.no_file_here": "Ten podgląd nie ma własnego pliku do przeglądania ani edycji",
  "chess.prev_game": "Poprzednia partia",

@@ -5701,6 +5701,7 @@
  "preview.wrap_too_long": "Kun tekster på op til {count} linjer ombrydes; ← → ruller lange linjer sidelæns",
  "preview.wrap_columns": "Linjer i kolonner ombrydes ikke; ← → ruller dem sidelæns",
  "preview.key.pager": "Vis filen i din pager",
+ "preview.pager_terminal_app": "P viser kun filen i din pager i terminalappen: skrivebordsappen har ingen terminal at køre den i",
  "preview.key.edit": "Redigér filen",
  "preview.no_file_here": "Denne forhåndsvisning har ingen fil at vise i pager eller redigere",
  "chess.prev_game": "Forrige parti",

@@ -5701,6 +5701,7 @@
  "preview.wrap_too_long": "Alleen teksten tot {count} regels worden afgebroken; ← → schuiven lange regels opzij",
  "preview.wrap_columns": "Regels in kolommen worden niet afgebroken; ← → schuiven ze opzij",
  "preview.key.pager": "Het bestand in je pager tonen",
+ "preview.pager_terminal_app": "P toont het bestand alleen in de terminal-app in je pager: de desktop-app heeft geen terminal om hem in te draaien",
  "preview.key.edit": "Het bestand bewerken",
  "preview.no_file_here": "Deze voorvertoning heeft geen eigen bestand om te bladeren of te bewerken",
  "chess.prev_game": "Vorige partij",
