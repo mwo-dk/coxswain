@@ -27,25 +27,20 @@ pub struct Dataset {
     pub mountpoint: PathBuf,
 }
 
-/// The `zfs` program: on PATH, or where the systems put it (a user's PATH on Linux has no
-/// `/sbin`; OpenZFS on macOS installs in `/usr/local/zfs/bin`).
-fn zfs_program() -> Option<PathBuf> {
-    crate::tools::which("zfs").or_else(|| {
-        [
-            "/sbin/zfs",
-            "/usr/sbin/zfs",
-            "/usr/local/sbin/zfs",
-            "/usr/local/zfs/bin/zfs",
-        ]
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
+/// The `zfs` (or `zpool`) program: on PATH, or where the systems put it (a user's PATH on Linux
+/// has no `/sbin`; OpenZFS on macOS installs in `/usr/local/zfs/bin`).
+pub(crate) fn program(name: &str) -> Option<PathBuf> {
+    crate::tools::which(name).or_else(|| {
+        ["/sbin", "/usr/sbin", "/usr/local/sbin", "/usr/local/zfs/bin"]
+            .iter()
+            .map(|d| Path::new(d).join(name))
+            .find(|p| p.is_file())
     })
 }
 
 /// What `zfs` with these arguments prints; its complaint as the error.
 fn zfs(args: &[&str]) -> io::Result<String> {
-    let program = zfs_program()
+    let program = program("zfs")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, crate::t!("zfs.no_program")))?;
     let mut c = crate::tools::command(program);
     c.args(args);

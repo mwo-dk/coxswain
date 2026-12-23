@@ -801,6 +801,7 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         ],
         // Every chat model Ask can take, in one list: the server's and the built-in ones, under
         // headings, then another one typed, and off.
+        "ask_engine" => vec![("openai".into(), t!("settings.meaning_openai")), ("ollama".into(), "Ollama".into())],
         "ask_model" => {
             let look = coxswain_core::setup::look(false);
             let mut v = chat_list(coxswain_core::setup::ask_choices(&cfg.search, look.as_deref()), look.is_some());

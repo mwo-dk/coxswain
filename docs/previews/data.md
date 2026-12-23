@@ -259,6 +259,15 @@ certificate in it, the server's first.
 
 Snappy, Gzip, Zstd, Brotli and LZ4, in both apps; nothing to install.
 
+#### What do `P1Y2M3DT1H2M3.004S` and `�` mean in a Parquet table?
+
+The first is an `INTERVAL` value (DuckDB writes them), shown as an ISO 8601 duration: here 1 year,
+2 months, 3 days, 1 hour, 2 minutes and 3.004 seconds, in both apps. `�` stands in a column
+the preview cannot read: one with a type it does not know, a damaged one, or one that needs more
+than the 1 GB a column may hold ([Limits](safety.md#limits)). The other columns of the row still
+show. After 16 such columns the rest of the row group is not read and shows `�` too, so a
+damaged file stays quick. When no column can be read, the table says why instead.
+
 #### A Parquet file's table says it needs more than 1024 MB. Why?
 
 A Parquet file says itself how large its parts are, and a few bytes can ask for all the memory. So

@@ -1082,6 +1082,11 @@
               {#if chat?.code_why}<p class="hint">{chat.code_why}</p>{/if}
             {/snippet}
             {@render field("ask_model", askModel)}
+            {@render text("ask_url", "http://localhost:8080/v1")}
+            {#if s.ask_url}
+              {@render choice("ask_engine", [["openai", t("settings.meaning_openai")], ["ollama", "Ollama"]])}
+              {#if s.ask_engine === "openai"}{@render text("ask_key_env", "OPENAI_API_KEY")}{/if}
+            {/if}
             {@render field("ask_code_model", codeModel)}
             {@render check("ask_think")}
             {@render num("ask_context", 2048, 131072)}
