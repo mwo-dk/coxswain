@@ -1004,6 +1004,22 @@ mod tests {
         a.str(&a.head.status).trim_start_matches("Sample program: ").to_string()
     }
 
+    /// On Windows a sandboxed program runs from a copy in its AppContainer's own folder: the
+    /// permissions of the plugin's folder, and of every folder above it, stay as they were.
+    #[cfg(windows)]
+    #[test]
+    fn a_sandboxed_program_changes_no_folders_permissions() {
+        let s = sample();
+        let before = permissions(&s.dir);
+        let boxed = Program::open(s.entry.clone(), s.dir.clone(), true).unwrap();
+        let body = "first line\nsecond line\n";
+        let f = file(body);
+        let mut t = Live::open_text_with(&boxed, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+        assert_eq!(permissions(&s.dir), before);
+        super::super::sandbox::windows::forget(&s.dir);
+    }
+
     /// On Windows, who may do what to `dir` and each folder above it (`icacls`), for a start
     /// that failed; elsewhere nothing.
     fn permissions(dir: &Path) -> String {

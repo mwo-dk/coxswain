@@ -723,7 +723,15 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 /// A folder of ours (not a link): removed; anything else there is left alone.
 fn remove_own(dir: &Path) -> Result<(), String> {
     match fs::symlink_metadata(dir) {
-        Ok(m) if m.is_dir() => fs::remove_dir_all(dir).map_err(io(dir)),
+        Ok(m) if m.is_dir() => {
+            // On Windows its programs' AppContainers go with it: each version folder's, and their
+            // copies in the AppContainers' own folders.
+            #[cfg(windows)]
+            for d in std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())) {
+                super::sandbox::windows::forget(&d);
+            }
+            fs::remove_dir_all(dir).map_err(io(dir))
+        }
         Ok(_) => Err(t!("plugin.not_folder", "path" => plain(dir))),
         Err(_) => Ok(()),
     }

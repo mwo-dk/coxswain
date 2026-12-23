@@ -104,7 +104,7 @@ fn pipe(child_reads: bool) -> io::Result<(OwnedHandle, OwnedHandle)> {
 }
 
 /// The AppContainer for the program in `dir`: one per folder, named by the folder's hash, so
-/// one plugin's sandbox cannot read another's folder.
+/// one plugin's sandbox cannot read another's copy.
 struct Sid(PSID);
 
 impl Drop for Sid {
@@ -114,63 +114,94 @@ impl Drop for Sid {
     }
 }
 
-fn container(dir: &Path) -> io::Result<Sid> {
+/// The AppContainer's name for the plugin folder `dir`: however its path is written, canonical
+/// and in one case, as Windows compares paths.
+fn name_of(dir: &Path) -> io::Result<Vec<u16>> {
     use sha2::Digest as _;
-    // One folder, one container, however its path is written: canonical, in one case, as
-    // Windows paths are compared.
     let canonical = std::fs::canonicalize(dir)?;
     let hash = sha2::Sha256::digest(canonical.to_string_lossy().to_lowercase().as_bytes());
     let name: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
-    let name = wide(OsStr::new(&format!("coxswain.plugin.{name}")));
+    Ok(wide(OsStr::new(&format!("coxswain.plugin.{name}"))))
+}
+
+/// The AppContainer for the plugin in `dir`, and the folder its program runs from: a copy of
+/// `dir` in the AppContainer's own folder (`%LOCALAPPDATA%\Packages\<name>\AC`), which it can
+/// reach wherever the plugin is installed, with no change to the permissions of the user's
+/// folders. That folder of its own is held to reading and running for it: it writes nothing.
+fn container(dir: &Path) -> io::Result<(Sid, std::path::PathBuf)> {
+    use windows_sys::Win32::Security::Isolation::*;
+    let name = name_of(dir)?;
     let mut sid: PSID = std::ptr::null_mut();
-    // SAFETY: a name of ours and a place for the SID.
-    let hr = unsafe { windows_sys::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    // SAFETY: names of ours and a place for the SID.
+    let hr = unsafe { CreateAppContainerProfile(name.as_ptr(), name.as_ptr(), name.as_ptr(), std::ptr::null(), 0, &mut sid) };
+    // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS): made at an earlier start.
+    let hr = if hr == 0x8007_00B7_u32 as i32 {
+        // SAFETY: as above.
+        unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) }
+    } else {
+        hr
+    };
     if hr < 0 {
         return Err(io::Error::from_raw_os_error(hr));
     }
     let sid = Sid(sid);
-    grant(dir, &sid).map_err(|e| io::Error::new(e.kind(), format!("read access to {}: {e}", dir.display())))?;
-    // An AppContainer cannot pass through a folder it has no entry for, as everyone else may
-    // (`Everyone` does not take it in): each folder above, up to the drive, lets it through,
-    // to list or read nothing.
-    for up in canonical.ancestors().skip(1) {
-        through(up, &sid).map_err(|e| io::Error::new(e.kind(), format!("a way through {} for the sandbox: {e}", up.display())))?;
-    }
-    Ok(sid)
+    let home = folder_of(&sid)?;
+    hold(&home, &sid).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", home.display())))?;
+    let run = home.join("plugin");
+    copy_in(dir, &run).map_err(|e| io::Error::new(e.kind(), format!("a copy in {}: {e}", run.display())))?;
+    Ok((sid, run))
 }
 
-/// `dir` and all in it readable and runnable by the AppContainer `sid`, as an ACE that its files
-/// inherit: what the program needs to load itself and its own libraries, and nothing more.
-fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
-    use windows_sys::Win32::Security::Authorization::*;
-    use windows_sys::Win32::Security::{ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SUB_CONTAINERS_AND_OBJECTS_INHERIT};
-    use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
-    let path = wide(dir.as_os_str());
-    // SAFETY: the system fills in the folder's ACL and its descriptor, both freed with LocalFree;
-    // the new entry names our SID, which outlives the calls.
+/// The AppContainer's own folder.
+fn folder_of(sid: &Sid) -> io::Result<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    // SAFETY: the strings the system hands back are read to their end and freed once each.
     unsafe {
-        let (mut dacl, mut sd): (*mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut());
-        let e = GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd);
-        if e != 0 {
-            return Err(io::Error::from_raw_os_error(e as i32));
+        let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+        if windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW(sid.0, &mut text) == 0 {
+            return Err(io::Error::last_os_error());
         }
-        if granted(dacl, sid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, true) {
-            LocalFree(sd);
-            return Ok(());
+        let mut path: windows_sys::core::PWSTR = std::ptr::null_mut();
+        let hr = windows_sys::Win32::Security::Isolation::GetAppContainerFolderPath(text, &mut path);
+        LocalFree(text.cast());
+        if hr < 0 {
+            return Err(io::Error::from_raw_os_error(hr));
         }
-        let ea = EXPLICIT_ACCESS_W {
-            grfAccessPermissions: FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-            grfAccessMode: GRANT_ACCESS,
-            grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-            Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: TRUSTEE_IS_SID, TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP, ptstrName: sid.0.cast() },
+        let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+        let p = std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len));
+        windows_sys::Win32::System::Com::CoTaskMemFree(path.cast());
+        Ok(p.into())
+    }
+}
+
+/// `home`, the AppContainer's own folder, and all in it: the user may do anything, the
+/// AppContainer `sid` only read and run (by default it could write there), nothing inherited
+/// from above. A folder Coxswain made for this; no folder of the user's is touched.
+fn hold(home: &Path, sid: &Sid) -> io::Result<()> {
+    use windows_sys::Win32::Security::Authorization::*;
+    use windows_sys::Win32::Security::{ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
+    let path = wide(home.as_os_str());
+    let user = wide(OsStr::new("CURRENT_USER"));
+    let entry = |rights: u32, form, name: *mut u16| EXPLICIT_ACCESS_W {
+        grfAccessPermissions: rights,
+        grfAccessMode: SET_ACCESS,
+        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: form, TrusteeType: TRUSTEE_IS_UNKNOWN, ptstrName: name },
+    };
+    let entries = [entry(FILE_ALL_ACCESS, TRUSTEE_IS_NAME, user.as_ptr().cast_mut()), entry(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, TRUSTEE_IS_SID, sid.0.cast())];
+    // SAFETY: a new ACL from our entries, written to the folder and freed once.
+    unsafe {
+        let mut acl: *mut ACL = std::ptr::null_mut();
+        let e = SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), std::ptr::null(), &mut acl);
+        let e = if e == 0 {
+            SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), acl, std::ptr::null())
+        } else {
+            e
         };
-        let mut new: *mut ACL = std::ptr::null_mut();
-        let e = SetEntriesInAclW(1, &ea, dacl, &mut new);
-        let e = if e == 0 { SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), new, std::ptr::null()) } else { e };
-        if !new.is_null() {
-            LocalFree(new.cast());
+        if !acl.is_null() {
+            LocalFree(acl.cast());
         }
-        LocalFree(sd);
         if e != 0 {
             return Err(io::Error::from_raw_os_error(e as i32));
         }
@@ -178,86 +209,52 @@ fn grant(dir: &Path, sid: &Sid) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether `dacl` already allows `sid` `want`, and when `inherited` so for all in the folder:
-/// the entry `grant` or `through` wrote at an earlier start.
-///
-/// # Safety
-/// `dacl` is null or an ACL the system gave.
-unsafe fn granted(dacl: *mut windows_sys::Win32::Security::ACL, sid: &Sid, want: u32, inherited: bool) -> bool {
-    use windows_sys::Win32::Security::{ACCESS_ALLOWED_ACE, CONTAINER_INHERIT_ACE, EqualSid, GetAce, OBJECT_INHERIT_ACE};
-    if dacl.is_null() {
-        return false;
-    }
-    // SAFETY: indexes below the ACL's own count; each ACE read by its header's type first.
-    unsafe {
-        for i in 0..u32::from((*dacl).AceCount) {
-            let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
-            if GetAce(dacl, i, &mut ace) == 0 {
-                continue;
-            }
-            let a = &*(ace as *const ACCESS_ALLOWED_ACE);
-            // ACCESS_ALLOWED_ACE_TYPE is 0.
-            let inherit = if inherited { (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) as u8 } else { 0 };
-            if a.Header.AceType == 0 && a.Header.AceFlags & inherit == inherit && a.Mask & want == want && EqualSid((&raw const a.SidStart).cast_mut().cast(), sid.0) != 0 {
-                return true;
+/// `run` made a copy of the plugin folder `dir`, unless it is one already: the same files, of
+/// the same lengths and times as last copied, kept in a stamp beside them.
+fn copy_in(dir: &Path, run: &Path) -> io::Result<()> {
+    fn files(dir: &Path, rel: &Path, out: &mut Vec<(std::path::PathBuf, u64, u128)>) -> io::Result<()> {
+        for e in std::fs::read_dir(dir.join(rel))? {
+            let e = e?;
+            let (t, rel) = (e.file_type()?, rel.join(e.file_name()));
+            if t.is_dir() {
+                files(dir, &rel, out)?;
+            } else if t.is_file() {
+                let m = e.metadata()?;
+                let when = m.modified()?.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+                out.push((rel, m.len(), when));
             }
         }
+        Ok(())
     }
-    false
+    let mut list = Vec::new();
+    files(dir, Path::new(""), &mut list)?;
+    list.sort();
+    let stamp: String = list.iter().map(|(p, len, when)| format!("{}\t{len}\t{when}\n", p.display())).collect();
+    let at = run.join(".coxswain-copied");
+    if std::fs::read_to_string(&at).is_ok_and(|s| s == stamp) {
+        return Ok(());
+    }
+    if run.exists() {
+        std::fs::remove_dir_all(run)?;
+    }
+    std::fs::create_dir_all(run)?;
+    for (rel, _, _) in &list {
+        let to = run.join(rel);
+        if let Some(up) = to.parent() {
+            std::fs::create_dir_all(up)?;
+        }
+        std::fs::copy(dir.join(rel), &to)?;
+    }
+    std::fs::write(at, stamp)
 }
 
-/// `sid` may pass through the folder `dir` (traverse, and read its attributes), for this folder
-/// alone: no entry its files or folders inherit. Written with `SetFileSecurityW`, which, unlike
-/// `SetNamedSecurityInfoW`, does not walk all below it again (a drive, a profile).
-fn through(dir: &Path, sid: &Sid) -> io::Result<()> {
-    use windows_sys::Win32::Security::Authorization::*;
-    use windows_sys::Win32::Security::*;
-    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_TRAVERSE, SYNCHRONIZE};
-    let want = FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
-    let path = wide(dir.as_os_str());
-    // SAFETY: the system fills in the folder's ACL and descriptor, freed with LocalFree; the new
-    // descriptor is ours and points at the new ACL until both are freed after the write.
-    unsafe {
-        let (mut dacl, mut sd): (*mut ACL, PSECURITY_DESCRIPTOR) = (std::ptr::null_mut(), std::ptr::null_mut());
-        let e = GetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl, std::ptr::null_mut(), &mut sd);
-        if e != 0 {
-            return Err(io::Error::from_raw_os_error(e as i32));
-        }
-        if granted(dacl, sid, want, false) {
-            LocalFree(sd);
-            return Ok(());
-        }
-        let ea = EXPLICIT_ACCESS_W {
-            grfAccessPermissions: want,
-            grfAccessMode: GRANT_ACCESS,
-            grfInheritance: NO_INHERITANCE,
-            Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: TRUSTEE_IS_SID, TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP, ptstrName: sid.0.cast() },
-        };
-        let mut new: *mut ACL = std::ptr::null_mut();
-        let mut e = SetEntriesInAclW(1, &ea, dacl, &mut new);
-        if e == 0 {
-            // The folder's own flags kept: whether it inherits from above, or is shut off.
-            let (mut control, mut revision) = (0u16, 0u32);
-            GetSecurityDescriptorControl(sd, &mut control, &mut revision);
-            let mut out: SECURITY_DESCRIPTOR = std::mem::zeroed();
-            let keep = control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED);
-            let ok = InitializeSecurityDescriptor((&raw mut out).cast(), 1) != 0
-                && SetSecurityDescriptorDacl((&raw mut out).cast(), 1, new, 0) != 0
-                && SetSecurityDescriptorControl((&raw mut out).cast(), SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED, keep) != 0
-                && SetFileSecurityW(path.as_ptr(), DACL_SECURITY_INFORMATION, (&raw mut out).cast()) != 0;
-            if !ok {
-                e = io::Error::last_os_error().raw_os_error().unwrap_or(5) as u32;
-            }
-        }
-        if !new.is_null() {
-            LocalFree(new.cast());
-        }
-        LocalFree(sd);
-        if e != 0 {
-            return Err(io::Error::from_raw_os_error(e as i32));
-        }
+/// The AppContainer of the plugin folder `dir`, with its folder and copy, removed with the
+/// plugin; nothing when it has none.
+pub(crate) fn forget(dir: &Path) {
+    if let Ok(name) = name_of(dir) {
+        // SAFETY: a name of ours.
+        unsafe { windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile(name.as_ptr()) };
     }
-    Ok(())
 }
 
 /// The job for one program: `memory` at most, killed when its handle closes, and when
@@ -307,7 +304,14 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
     let (err_r, err_w) = pipe(false)?;
     // Each step names itself in what fails, as which one did is not otherwise plain.
     let step = |what: &'static str| move |e: io::Error| io::Error::new(e.kind(), format!("{what}: {e}"));
-    let sid = if sandboxed { Some(container(dir).map_err(step("its AppContainer"))?) } else { None };
+    let boxed = if sandboxed { Some(container(dir).map_err(step("its AppContainer"))?) } else { None };
+    // Sandboxed, the program runs from its copy in the AppContainer's folder.
+    let (entry, dir) = match &boxed {
+        Some((_, run)) => (run.join(entry.strip_prefix(dir).map_err(|_| io::Error::other("the program is not in its folder"))?), run.clone()),
+        None => (entry.to_path_buf(), dir.to_path_buf()),
+    };
+    let (entry, dir) = (entry.as_path(), dir.as_path());
+    let sid = boxed.map(|(sid, _)| sid);
     let job = job(memory, sandboxed)?;
     let inherit: [HANDLE; 3] = [in_r.as_raw_handle(), out_w.as_raw_handle(), err_w.as_raw_handle()];
     let caps = SECURITY_CAPABILITIES { AppContainerSid: sid.as_ref().map_or(std::ptr::null_mut(), |s| s.0), Capabilities: std::ptr::null_mut(), CapabilityCount: 0, Reserved: 0 };
