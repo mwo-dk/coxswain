@@ -674,8 +674,8 @@ impl<'a> Reader<'a> {
                 _ => return Err(format!("its {PREVIEW} {name} is not of the contract's type")),
             }
         }
-        // `parallel` (#1202) is optional; exported, it is refused when not of its type, as
-        // wasmtime refuses it.
+        // `parallel` (#1202) is optional: without both functions it is not there, as with
+        // wasmtime; with them, refused when not of its type (wasmtime then fails every start).
         if let Some(inst) = parallel {
             let CompInst::Made(funcs) = &self.comp_insts[inst as usize] else {
                 return Err(format!("its {PARALLEL} is an import"));
@@ -686,10 +686,12 @@ impl<'a> Reader<'a> {
                 ("split", Sig { params: vec![Ty::String, Ty::U32], result: result(Ty::List(Box::new(pair(Ty::U64)))) }),
                 ("work", Sig { params: vec![Ty::String, Ty::U64, Ty::U64, Ty::U64], result: result(<(String, Option<u64>)>::ty()) }),
             ];
-            for (name, want) in want {
-                match funcs.get(name).map(|&f| (f, &self.plan.comp[f as usize])) {
-                    Some((f, CompFunc::Lift(_, sig, _))) if **sig == want => self.plan.exports.push(f),
-                    _ => return Err(format!("its {PARALLEL} {name} is missing or not of its type")),
+            if want.iter().all(|(name, _)| funcs.contains_key(*name)) {
+                for (name, want) in want {
+                    match &self.plan.comp[funcs[name] as usize] {
+                        CompFunc::Lift(_, sig, _) if **sig == want => self.plan.exports.push(funcs[name]),
+                        _ => return Err(format!("its {PARALLEL} {name} is not of its type")),
+                    }
                 }
             }
         }
@@ -1238,10 +1240,10 @@ impl Built<'_> {
                     let (module, start) = plan.modules.get(*m as usize).ok_or_else(|| halt(Halt::Trap("no such module".into())))?;
                     let mut imports = Vec::new();
                     for (n, imp) in module.imports().enumerate() {
-                        // A module may have a million imports: the deadline is looked at as they
-                        // are found, which costs no fuel.
-                        if n % 4096 == 4095 && Instant::now() >= store.data().deadline {
-                            return Err(halt(Halt::TimedOut));
+                        // A module may have a million imports: the deadline and a Stop are looked
+                        // at as they are found, which costs no fuel.
+                        if n % 4096 == 4095 {
+                            store.data().on_time()?;
                         }
                         let from = args.get(imp.module()).copied().ok_or_else(|| halt(Halt::Trap(format!("{} not handed to a module", imp.module()))))?;
                         imports.push(b.export(store, from, imp.name())?);
