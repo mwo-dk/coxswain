@@ -29,8 +29,11 @@
   // A file inside an archive is not on disk: it is previewed through a copy out of it, made
   // when the cursor rests on it. A locked one waits for its password.
   // So is one in a history: the copy is the file as it was at that commit.
-  const inside = $derived((!!pane?.archive || !!pane?.history) && !!raw && !raw.is_dir && raw.name !== "..");
+  // And one in cloud storage: the copy is the object, fetched up to `[storage] preview_mb`.
+  const inside = $derived((!!pane?.archive || !!pane?.history || !!pane?.storage) && !!raw && !raw.is_dir && raw.name !== "..");
   const inHistory = $derived(!!pane?.history && inside);
+  /** Only a copy shows these: nothing is read from memory or as it is unpacked. */
+  const copyOnly = $derived(inHistory || (!!pane?.storage && inside));
   /** Text and pictures inside an archive are read as they are unpacked, no copy made
    *  (`archive::head`, through `read_text` and `asset:`); logs, JSON Lines and a text over what
    *  `read_text` reads go to the log view, which pages through the entry as it is unpacked
@@ -44,7 +47,7 @@
    *  memory whole (`games::in_memory`), as a book is (a `.bin`, told by `chess_is_book` below);
    *  ChessBase and SCID come from a copy. */
   const chessInside = $derived(
-    inside && !inHistory && !moduleOff("chess") && (/\.(pgn|pgn\.gz|pgn\.zst|pdn|pbn|kif|kifu|csa|epd|fen)$/i.test(raw.name) || (/\.sgf$/i.test(raw.name) && raw.size <= MAX_WHOLE)) && !copied.includes(raw.path),
+    inside && !copyOnly && !moduleOff("chess") && (/\.(pgn|pgn\.gz|pgn\.zst|pdn|pbn|kif|kifu|csa|epd|fen)$/i.test(raw.name) || (/\.sgf$/i.test(raw.name) && raw.size <= MAX_WHOLE)) && !copied.includes(raw.path),
   );
   /** What the kind's viewer needs (`viewers::reads`): a stream or the whole file, read from
    *  memory as the archive unpacks it, or else a copy. */
@@ -56,7 +59,7 @@
   /** The documents with a Source switch (in the header): their source is drawn here. */
   const SOURCED = ["markdown", "mermaid", "graphviz", "asciidoc", "html"];
   const sourced = (k) => SOURCED.includes(k) && ui.previewSource === true;
-  const direct = $derived(inside && !inHistory && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= MAX_WHOLE)) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
+  const direct = $derived(inside && !copyOnly && !(DOCUMENTS.includes(previewKind(raw)) && !sourced(previewKind(raw))) && (reads(raw) === "stream" || (reads(raw) === "whole" && raw.size <= MAX_WHOLE)) && !(/\.bin$/i.test(raw.name) && raw.size > MAX_WHOLE) && !copied.includes(raw.path));
   /** A locked file read from memory whose password is wanted: asked for here, then read again
    *  (`tries`, which also makes the web view ask anew). The password is proved before anything
    *  shows: the core reads the file to its checksum first (`archive::head`). */
@@ -616,7 +619,7 @@
   $effect(() => {
     const cur = e;
     heard = null;
-    if (!cur || cur.is_dir || online || !isSpeech(cur.name) || pane.archive) return;
+    if (!cur || cur.is_dir || online || !isSpeech(cur.name) || inside) return;
     let timer;
     const ask = async () => {
       const tr = await invoke("transcript", { path: cur.path }).catch(() => null);
@@ -664,7 +667,8 @@
   $effect(() => {
     const cur = e;
     summary = null;
-    if (kind !== "folder" || !cur || cur.name === "..") return;
+    // In cloud storage the path is a virtual one: nothing on disk to count.
+    if (kind !== "folder" || !cur || cur.name === ".." || pane.storage) return;
     // A big folder answering after the cursor moved on must not show under another.
     let live = true;
     const timer = setTimeout(async () => {
@@ -685,7 +689,8 @@
   const notesDir = $derived(e?.is_dir && e.name !== ".." ? e.path : pane?.dir);
   $effect(() => {
     const dir = notesDir;
-    if (!dir) return;
+    // Cloud storage has no notes: its folders are not on this disk.
+    if (!dir || pane.storage) return;
     // Only the answer for the folder still under the cursor: a slow one must not land late.
     // A note that cannot be read is not saved over either.
     let live = true;
@@ -754,7 +759,7 @@
         {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
         <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
       {/if}
-      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
+      {#if e && !e.is_dir && isSpeech(e.name) && !inside}
         <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
         <section class="transcript">
           <h3>{t("whisper.transcript")}</h3>
@@ -902,6 +907,8 @@
           <p class="more">{peeked.error}</p>
         {:else if pane.history}
           <p class="more">{t("history.preview_opening")}</p>
+        {:else if pane.storage}
+          <p class="more">{t("storage.preview_opening")}</p>
         {:else}
           <p class="more">{t("archive.preview_opening", { archive: basename(pane.archive) })}</p>
         {/if}
@@ -1002,12 +1009,15 @@
             <dt>{t("preview.files_here")}</dt><dd>{size(summary.bytes)}</dd>
             {#if summary.newest}<dt>{t("preview.newest")}</dt><dd>{date(summary.newest)} ({age(summary.newest)})</dd>{/if}
           {/if}
+          <!-- In cloud storage nothing is measured: each folder would be requests to the store. -->
+          {#if !pane.storage}
           <dt>{t("preview.total_size")}</dt>
           <dd>
             {#if pane.sizes[e.path] !== undefined}{size(pane.sizes[e.path])}{:else}<button class="link" onclick={calcSize}>{t("preview.calculate")}</button>{/if}
             <!-- Where those bytes go: Space, the treemap. -->
             {#if !pane.archive && !pane.history && !pane.snapshot && !pane.package}· <button class="link" title={t("space.preview_tip")} onclick={() => openSpace(tab(), e.path)}>{"\u{f200}"} {t("space.open")}</button> <kbd>{ui.cfg.actions.space_view?.[1] ?? ""}</kbd>{/if}
           </dd>
+          {/if}
           {#if pane.git}<dt>{t("preview.git")}</dt><dd class="git">{pane.git.prompt}</dd>{/if}
         </dl>
       {/if}
@@ -1044,8 +1054,8 @@
       {/if}
     </div>
 
-    <!-- Notes belong to folders on disk: none inside an archive or a history. -->
-    {#if !pane.archive && !pane.history}
+    <!-- Notes belong to folders on disk: none inside an archive, a history or cloud storage. -->
+    {#if !pane.archive && !pane.history && !pane.storage}
     <section class="notes">
       <label for="notes">{"\u{f249}"} {notesDir === pane.dir ? t("preview.notes_here") : t("preview.notes_for", { name: e.name })}</label>
       <textarea id="notes" dir="auto" bind:this={noteArea} bind:value={note} onblur={saveNote} placeholder={t("preview.notes_placeholder")}></textarea>
@@ -1276,7 +1286,11 @@
     margin: 0 0 8px;
     font-size: 1.1em;
   }
+  /* A fact with several lines has several dd: each goes under the first, in the value column;
+     placed by themselves they fell into the name column and pushed the values out of sight (#1679). */
   .facts dd {
+    grid-column: 2;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
   .facts kbd {

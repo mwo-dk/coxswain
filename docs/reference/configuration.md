@@ -6,7 +6,7 @@ Both apps read one TOML file, `config.toml`. Set only what you want to change; e
 keeps its default. This page lists every key, with its type, its default, what it does, which
 app reads it and which Settings item writes it.
 
-![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), the fresh ones marked new, and Asia and the Pacific with 中文（台灣） and 中文（新加坡） marked new, then the button Suggest a better translation](../screenshots/settings-looks.png)
+![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), and Asia and the Pacific with 中文（台灣） and 中文（新加坡）, then the button Suggest a better translation](../screenshots/settings-looks.png)
 *Settings (**Ctrl+,** or **F12**, in either app) write single values into `config.toml`. The path is shown at the bottom: "Settings are stored in /home/demo/.config/coxswain/config.toml".*
 
 ## Contents
@@ -366,6 +366,17 @@ Read by both apps when they start, and by each after a change in its own Setting
 | Key | Type | Default | Does |
 |---|---|---|---|
 | `disk_images` | bool | `false` | Open disk images (.iso, .dmg, .vhd, .vhdx, .vmdk, .qcow2, .vdi, .wim, raw .img), .chm help files and .cbr comics like folders, read-only, with an installed 7-Zip. Off: **Enter** opens them like any file; the preview shows a disk image's facts either way ([Disk images](../files/disk-images.md)) |
+
+## `[storage]`
+
+Cloud object stores, browsed read-only ([Cloud storage](../organise/cloud-storage.md)). Read by
+both apps when they start, and by each after a save in its own Settings. None is named by
+default, and nothing is asked of any server until you name one.
+
+| Key | Type | Default | Does |
+|---|---|---|---|
+| `preview_mb` | number | `16` | The largest object a preview or **F3** fetches, in megabytes |
+| `stores` | list of tables | none | Each store, a `[[storage.stores]]` table: `name`, `kind` (`s3` or `azure`), `endpoint`, `region`, `bucket`, `access_key_id`, `access_key_id_env`, `secret_key_env`, `session_token_env`, `path_style`, `connection_string_env` ([the keys](../organise/cloud-storage.md#configtoml)). Secrets only by the variable that holds them |
 
 ## `[modules]`
 

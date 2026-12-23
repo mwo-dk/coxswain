@@ -8,7 +8,7 @@ the nearest bookmark, each changed file carries its glyph, **Ctrl+G** lists the 
 file or folder and **Alt+B** the bookmarks, as folders. It only reads, apart from **Alt+F** and **Alt+D**, which run
 `jj git fetch` ([Fetch and pull](fetch-and-pull.md)): nothing is committed, moved or snapshotted. Both apps do this, through the `jj` program you have installed.
 
-![The desktop app (Cyber) in ~/projects/lander, a Jujutsu repository without .git, the sidebar hidden: docs and src marked, the Last commit column with 2026-10-15 Ada on docs and src and 2026-10-10 Ada on README.md, and at the right of the pane's footer the line jj xkpqlmnu main with one added and one modified file](../screenshots/jj-line.png)
+![The desktop app in ~/projects/lander, a Jujutsu repository without .git, the sidebar hidden: docs and src marked, the Last commit column with 2026-12-18 Ada on docs and src and 2026-12-10 Ada on README.md, and at the right of the pane's footer the line jj lqlttupo main with one added and one modified file](../screenshots/jj-line.png)
 
 ![The terminal app in Classic blue: lander on the left with the cursor on src, docs marked added and src modified, src's last commit 147acdc with its date and Ada on the info line and the line jj vsvurszs main with one added and one modified file in the panel's bottom border; rocket on the right with its git line](../screenshots/tui-jj-line.png)
 
@@ -33,7 +33,7 @@ file or folder and **Alt+B** the bookmarks, as folders. It only reads, apart fro
    [Git history as folders](git-history.md), but for *All branches* and *Against upstream*,
    which are git's: **Alt+A** and **Alt+Y** say so on the status line.
 
-   ![The desktop app's lander/@history: the commits 14deafe Softer thrust (the working-copy commit), 4df1a7b Add the engine and the descent notes and 26df36a Start the lander, newest first](../screenshots/jj-history.png)
+   ![The desktop app's lander/@history: the commits 2e6a1f5 Softer thrust (the working-copy commit), 5cd6eff Add the engine and the descent notes and 56a5b77 Start the lander, newest first](../screenshots/jj-history.png)
 3. **Alt+B** lists the bookmarks: the local ones first, then the remote ones as `main@origin`.
    The bookmark on the working-copy commit or its parent has `*` before it. **Enter** on one
    shows its files. All as in [Git branches](git-branches.md).

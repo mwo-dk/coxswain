@@ -8,7 +8,7 @@ it comes from. Values set earlier are dimmed below the one git uses, and passwor
 are hidden until you ask. Coxswain only reads the config; **Alt+G** opens your own git tool to
 change it. Both apps do this.
 
-![The desktop app's Git config of rocket dialog in Cyber: [core], [include], [init], [remote "github"], [remote "origin"], [sendemail] with smtppass shown as •••• and a Show button, and [user] with email demo@rocket.example.org from local above a dimmed demo@example.com, global · set earlier; each line with its scope, its file, Copy and Open in editor, and under the list Coxswain only reads the config: Alt+G opens your git tool to change it](../screenshots/git-config.png)
+![The desktop app's Git config of rocket dialog in Nord: [core], [include], [init], [remote "github"], [remote "origin"], [sendemail] with smtppass shown as •••• and a Show button, and [user] with email demo@rocket.example.org from local above a dimmed demo@example.com, global · set earlier; each line with its scope, its file, Copy and Open in editor, and under the list Coxswain only reads the config: Alt+G opens your git tool to change it](../screenshots/git-config.png)
 
 ![The terminal app in Classic blue: Git config of rocket, full screen, the line •••• hides a password or token under the title, [alias] lines from the included .gitconfig-aliases, the scope and file of each line on the right, a hidden smtppass, the dimmed global email under the local one, and the key line Enter show or hide · F4 open its file · F5 copy the line · Alt+G open in your git tool · Esc close](../screenshots/tui-git-config.png)
 
