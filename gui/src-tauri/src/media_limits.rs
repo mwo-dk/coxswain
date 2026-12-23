@@ -1,0 +1,182 @@
+//! What the web views' video and sound may reach, on Linux and the BSDs, where WebKitGTK plays
+//! them with GStreamer in its web processes. GStreamer can be asked, by a file it plays, to
+//! open another address with its own elements, and those are bound by no page's policy and by
+//! no proxy. So before WebKit starts, two limits are set for every web process it starts:
+//!
+//! - GStreamer loads only plugins whose elements read nothing by address but what WebKit hands
+//!   them (`GST_PLUGIN_LOADING_WHITELIST`, each plugin by its name and folder): none that reads
+//!   from the network, a device or a file by its address. Only `coreelements`, which WebKit
+//!   cannot play without, keeps its file source; the files the app serves are checked for
+//!   movies that name another address (`coxswain_core::movie_refs`).
+//! - WebKit's own sandbox (bubblewrap), where the system lets it run, which gives a web process
+//!   no network of its own.
+//!
+//! Call early in `main`, before WebKit starts and before any thread of ours reads the
+//! environment.
+
+use std::ffi::{CStr, c_char, c_int, c_void};
+
+/// Protocols a plugin's sources may take and still be loaded: what WebKit feeds them itself, a
+/// `data:` address, and test pictures.
+const ALLOWED: [&str; 3] = ["appsrc", "data", "testbin"];
+/// Loaded whatever its sources take: WebKit plays nothing without it.
+const KEPT: [&str; 1] = ["coreelements"];
+/// The whitelist when GStreamer cannot be read: it names no plugin, so none loads.
+const NONE: &str = "coxswain-none";
+
+/// A plugin as the registry has it: its name, its file, and the protocols its sources take.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plugin {
+    pub name: String,
+    pub file: Option<String>,
+    pub sources: Vec<String>,
+}
+
+pub fn limit() {
+    // Safety: called early in main (`limit`), when no other thread reads the environment.
+    if std::env::var_os("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS").is_none() && !crate::sealed_check::without("sandbox") {
+        unsafe { std::env::set_var("WEBKIT_FORCE_SANDBOX", "1") };
+    }
+    if crate::sealed_check::without("plugins") {
+        return;
+    }
+    let plugins = registry();
+    let (list, refused) = match &plugins {
+        Some(p) => whitelist(p),
+        None => (NONE.to_string(), vec!["all: GStreamer's registry could not be read".to_string()]),
+    };
+    // Said only to someone looking into GStreamer, who sets GST_DEBUG.
+    if std::env::var_os("GST_DEBUG").is_some() && !refused.is_empty() {
+        eprintln!("coxswain-gui: GStreamer plugins the web views do not load: {}", refused.join(", "));
+    }
+    unsafe { std::env::set_var("GST_PLUGIN_LOADING_WHITELIST", list) };
+}
+
+/// The whitelist for `plugins`, and the names of those left out. Each plugin is named with its
+/// folder, so the list is never wider than one the user set (which limits what the registry
+/// holds here): only the plugins loaded now, from where they are loaded now.
+pub fn whitelist(plugins: &[Plugin]) -> (String, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut refused = Vec::new();
+    for p in plugins {
+        let Some(dir) = p.file.as_deref().and_then(|f| std::path::Path::new(f).parent()).and_then(|d| d.to_str()) else { continue };
+        // Characters the list uses for itself cannot be named in it.
+        let named = |s: &str| !s.is_empty() && !s.contains([':', ',', '@']);
+        if !named(&p.name) || !named(dir) {
+            continue;
+        }
+        if KEPT.contains(&p.name.as_str()) || p.sources.iter().all(|s| ALLOWED.contains(&s.to_ascii_lowercase().as_str())) {
+            kept.push(format!("{}@{dir}", p.name));
+        } else {
+            refused.push(p.name.clone());
+        }
+    }
+    let list = if kept.is_empty() { NONE.to_string() } else { kept.join(":") };
+    (list, refused)
+}
+
+/// The plugins GStreamer's registry holds, read through the library WebKitGTK loads; none when
+/// it is not loaded or does not start.
+fn registry() -> Option<Vec<Plugin>> {
+    #[repr(C)]
+    struct GList {
+        data: *mut c_void,
+        next: *mut GList,
+        prev: *mut GList,
+    }
+    unsafe fn sym<T>(name: &CStr) -> Option<T> {
+        // Safety: the caller names a symbol of the type `T` it asks for.
+        let p = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+        (!p.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, T>(&p) })
+    }
+    // Safety: each symbol is GStreamer's or GObject's own, with the signature they document;
+    // lists and strings are read as GStreamer hands them and freed with its own calls.
+    unsafe {
+        let init: unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char, *mut *mut c_void) -> c_int = sym(c"gst_init_check")?;
+        let get: unsafe extern "C" fn() -> *mut c_void = sym(c"gst_registry_get")?;
+        let plugins: unsafe extern "C" fn(*mut c_void) -> *mut GList = sym(c"gst_registry_get_plugin_list")?;
+        let free_plugins: unsafe extern "C" fn(*mut GList) = sym(c"gst_plugin_list_free")?;
+        let name_of: unsafe extern "C" fn(*mut c_void) -> *const c_char = sym(c"gst_plugin_get_name")?;
+        let file_of: unsafe extern "C" fn(*mut c_void) -> *const c_char = sym(c"gst_plugin_get_filename")?;
+        let features: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut GList = sym(c"gst_registry_get_feature_list_by_plugin")?;
+        let free_features: unsafe extern "C" fn(*mut GList) = sym(c"gst_plugin_feature_list_free")?;
+        let factory_type: unsafe extern "C" fn() -> usize = sym(c"gst_element_factory_get_type")?;
+        let is_a: unsafe extern "C" fn(*mut c_void, usize) -> c_int = sym(c"g_type_check_instance_is_a")?;
+        let uri_type: unsafe extern "C" fn(*mut c_void) -> c_int = sym(c"gst_element_factory_get_uri_type")?;
+        let protocols: unsafe extern "C" fn(*mut c_void) -> *const *const c_char = sym(c"gst_element_factory_get_uri_protocols")?;
+        const URI_SRC: c_int = 2;
+        if init(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let registry = get();
+        let factory = factory_type();
+        let text = |p: *const c_char| (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
+        let list = plugins(registry);
+        let mut found = Vec::new();
+        let mut at = list;
+        while !at.is_null() {
+            let plugin = (*at).data;
+            at = (*at).next;
+            let name_ptr = name_of(plugin);
+            let Some(name) = text(name_ptr) else { continue };
+            let mut sources = Vec::new();
+            let feats = features(registry, name_ptr);
+            let mut f = feats;
+            while !f.is_null() {
+                let feature = (*f).data;
+                f = (*f).next;
+                if is_a(feature, factory) == 0 || uri_type(feature) != URI_SRC {
+                    continue;
+                }
+                let mut p = protocols(feature);
+                // A source that names no protocol is refused as one that takes any.
+                if p.is_null() || (*p).is_null() {
+                    sources.push(String::new());
+                }
+                while !p.is_null() && !(*p).is_null() {
+                    sources.extend(text(*p));
+                    p = p.add(1);
+                }
+            }
+            free_features(feats);
+            found.push(Plugin { name, file: text(file_of(plugin)), sources });
+        }
+        free_plugins(list);
+        Some(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plugin(name: &str, sources: &[&str]) -> Plugin {
+        Plugin { name: name.into(), file: Some(format!("/usr/lib/gstreamer-1.0/libgst{name}.so")), sources: sources.iter().map(|s| s.to_string()).collect() }
+    }
+
+    #[test]
+    fn plugins_that_read_by_address_are_left_out() {
+        let (list, refused) = whitelist(&[
+            plugin("isomp4", &[]),
+            plugin("coreelements", &["file", "fd", "data"]),
+            plugin("app", &["appsrc"]),
+            plugin("rtsp", &["rtsp", "rtspu"]),
+            plugin("soup", &["http", "https"]),
+            plugin("udp", &["udp"]),
+            plugin("gio", &["file", "resource"]),
+            plugin("odd", &[""]),
+            plugin("upper", &["DATA"]),
+        ]);
+        assert_eq!(list, "isomp4@/usr/lib/gstreamer-1.0:coreelements@/usr/lib/gstreamer-1.0:app@/usr/lib/gstreamer-1.0:upper@/usr/lib/gstreamer-1.0");
+        assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd"]);
+    }
+
+    #[test]
+    fn a_plugin_that_cannot_be_named_is_not_loaded() {
+        let mut odd = plugin("isomp4", &[]);
+        odd.file = Some("/opt/a:b/libgstisomp4.so".into());
+        let static_one = Plugin { name: "staticelements".into(), file: None, sources: vec![] };
+        let (list, _) = whitelist(&[odd, static_one, plugin("we,ird", &[])]);
+        assert_eq!(list, NONE);
+    }
+}

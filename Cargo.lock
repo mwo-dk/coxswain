@@ -1241,6 +1241,7 @@ dependencies = [
  "getrandom 0.4.3",
  "gtk",
  "kamadak-exif",
+ "libc",
  "lofty",
  "mimalloc",
  "notify",

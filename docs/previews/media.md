@@ -260,6 +260,12 @@ it instead, and *Convert video or audio* → *To MP4* makes a copy that plays he
 GStreamer plugins (for example `gst-plugins-good`, `gst-plugins-bad`, `gst-libav`) add codecs.
 **Enter** plays it in your media player.
 
+On Linux and the BSDs the desktop app does not let GStreamer load its plugins that read from
+the network, a device or another file by address (RTSP, HTTP, UDP and the like): the previews
+play only the file itself. It also does not play a QuickTime or MP4 file that names another
+address to play instead of holding the video itself. Run the app with `GST_DEBUG=1` set and it prints
+which plugins it left out when it starts.
+
 #### Why does an AVI show a still picture instead of playing?
 
 The web view's player has no codec for it. ffmpeg shows its most telling frame of the first few

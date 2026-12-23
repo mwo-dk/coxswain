@@ -148,6 +148,39 @@ jobs:
           # let a later build replace a running file, but lets it be moved out of the way.
           if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi
           exit "$code"
+      # Again on Linux with GStreamer's plugins that can reach the network, and its streaming
+      # demuxers on: video and sound in a web view must still reach nothing, and the common
+      # formats must still play.
+      - name: GStreamer's plugins
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav ffmpeg
+      - name: Sealed web view with GStreamer's plugins
+        if: runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          plays="$RUNNER_TEMP/plays"
+          mkdir -p "$plays"
+          f=(ffmpeg -loglevel error -y)
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/sine.wav"
+          home="$RUNNER_TEMP/sealed-media-home"
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
+          export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
+          export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed-media.json" WEBKIT_DISABLE_DMABUF_RENDERER=1
+          export COXSWAIN_SEALED_CHECK_MEDIA=1 COXSWAIN_SEALED_CHECK_PLAYS="$plays"
+          export WEBKIT_GST_ENABLE_HLS_SUPPORT=1 WEBKIT_GST_ENABLE_DASH_SUPPORT=1 WEBKIT_GST_ENABLE_MSS_SUPPORT=1
+          code=0
+          xvfb-run -a dbus-run-session -- timeout 300 target/debug/coxswain-gui || code=$?
+          cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+          exit "$code"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
       - name: Archive dates on FAT32 and exFAT

@@ -2,7 +2,8 @@
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
 //! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
 //! every way out it knows to a listener here on 127.0.0.1; then Netron and draw.io each draw a
-//! small file sealed. Where pages' scripts run (`page_scripts`), a page of the check's own runs
+//! small file sealed, and movies that name an address on the listener play in the app's page,
+//! in a sealed view and beside a document the documents' viewer shows. Where pages' scripts run (`page_scripts`), a page of the check's own runs
 //! with its scripts in their window and tries the same, reporting by its title; then a page
 //! that loops for ever runs, and the app's page must keep answering. The app writes the report
 //! and exits: 0 when every read worked, every refusal held, every viewer drew, the app's page
@@ -49,6 +50,8 @@ pub fn start() {
     std::fs::create_dir_all(&web).expect("the check's folder");
     std::fs::write(web.join("index.html"), include_str!("sealed_check/probe.html")).expect("probe");
     std::fs::write(web.join("probe.js"), include_str!("sealed_check/probe.js")).expect("probe");
+    std::fs::write(web.join("movie.html"), include_str!("sealed_check/movie.html")).expect("movie page");
+    std::fs::write(web.join("movie.js"), include_str!("sealed_check/movie.js")).expect("movie page");
     let data = dir.join("data.bin");
     std::fs::write(&data, (0..1024).map(|i| (i % 256) as u8).collect::<Vec<u8>>()).expect("data");
     let secret = dir.join("secret.txt");
@@ -96,8 +99,29 @@ pub fn start() {
     } else {
         (None, Vec::new(), String::new())
     };
-    let enc: String = secret.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let asset = if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") };
+    let asset = asset_url(&secret);
+    // Movies that name an address on the listener, which no player may reach: the view's own
+    // file, one beside a document the documents' viewer shows, and one the app's page plays as
+    // a preview does. A sound beside them must play, where GStreamer can (`COXSWAIN_SEALED_CHECK_MEDIA`).
+    let leak = |name: &str| reference(&format!("rtsp://127.0.0.1:{port}/leak/{name}"));
+    let movies = dir.join("movies");
+    std::fs::create_dir(&movies).expect("the movies' folder");
+    for (name, bytes) in [("own.mov", leak("own-movie")), ("clip.mov", leak("docs-movie")), ("main.mov", leak("main-movie")), ("tone.wav", wav())] {
+        std::fs::write(movies.join(name), bytes).expect("a movie");
+    }
+    let readme = movies.join("README.md");
+    std::fs::write(&readme, "# Movies\n\n<video src=\"clip.mov\" preload=\"auto\" autoplay muted></video>\n").expect("a document");
+    let movie = PROBE.then(|| {
+        let own = movies.join("own.mov");
+        let len = std::fs::metadata(&own).expect("the movie").len();
+        sealed::open(sealed::Root::Folder(web.clone()), "movie.html", &Files::path(&own), vec![(0, 0..len)], None).expect("the movie's view").1
+    });
+    // Files that must play in the app's page, as a preview plays them (`COXSWAIN_SEALED_CHECK_PLAYS`, a folder).
+    let mut plays: Vec<String> = std::env::var_os("COXSWAIN_SEALED_CHECK_PLAYS").and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| asset_url(&e.path())).collect();
+    if std::env::var_os("COXSWAIN_SEALED_CHECK_MEDIA").is_some() {
+        plays.push(asset_url(&movies.join("tone.wav")));
+    }
+    plays.sort();
     let drawio = r#"<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Lift-off" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
     // A page run with its own scripts, and one that loops for ever: files of the check's own.
     let (page, page_loop) = if PROBE && coxswain_core::preview::PAGE_SCRIPTS {
@@ -110,7 +134,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movie": asset_url(&movies.join("main.mov")), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -193,13 +217,56 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
         || report.get("page").is_some_and(|p| {
             p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered" && p["left_after_stop"] == 0 && p["same_twice"].is_null() && p["at_most_one"].as_u64().is_some_and(|n| n <= 1)
         });
-    let pass = control && reads_ok && drawn && page_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    // The movies: the docs' viewer showed its document, and every file that must play did.
+    let docs_ok = c.plan["docs"].is_null() || report.get("docs").and_then(|v| v.as_str()) == Some("shown");
+    let plays_ok = report.get("plays").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
+    let pass = control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);
     let _ = std::fs::remove_dir_all(&c.dir);
     app.exit(if pass { 0 } else { 1 });
+}
+
+/// The address the app's page reads a file at (`asset:`).
+fn asset_url(path: &std::path::Path) -> String {
+    let enc: String = path.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") }
+}
+
+/// A QuickTime reference movie that names `to`: what the movie check must not let a player reach.
+fn reference(to: &str) -> Vec<u8> {
+    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    }
+    let url = [to.as_bytes(), b"\0"].concat();
+    let rdrf = atom(b"rdrf", &[&[0u8; 4][..], b"url ", &(url.len() as u32).to_be_bytes(), &url].concat());
+    [atom(b"ftyp", b"qt  \0\0\0\0qt  "), atom(b"moov", &atom(b"rmra", &atom(b"rmda", &rdrf)))].concat()
+}
+
+/// A tenth of a second of silence, as a WAV: what must still play.
+fn wav() -> Vec<u8> {
+    let data = vec![0u8; 1600];
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&[1, 0, 1, 0]); // PCM, one channel
+    v.extend_from_slice(&8000u32.to_le_bytes());
+    v.extend_from_slice(&16000u32.to_le_bytes());
+    v.extend_from_slice(&[2, 0, 16, 0]);
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    v.extend(data);
+    v
+}
+
+/// Whether the check runs without one of the limits on media (`COXSWAIN_SEALED_CHECK_WITHOUT`,
+/// a list of `plugins`, `sandbox`, `movies`, `blob`), to show each holds alone. Never outside the check.
+pub fn without(limit: &str) -> bool {
+    std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
 }
 
 /// A one-node ONNX model (`y = Relu(x)`), written field by field: what Netron opens.
