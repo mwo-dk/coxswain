@@ -92,6 +92,10 @@ The format is told from the first 50 lines. Empty lines are left out.
 | W3C extended (IIS) | Its `#Fields:` line | The fields that line names |
 | Plain text | Anything else | None: the lines as they are |
 
+A column is at most 40 characters wide, so the other columns stay on screen: a longer value, such
+as a long `msg`, is cut with `…`. In both apps. The cut changes only what is shown; the file and the
+filters see the whole value.
+
 A field that has no column (a key only some lines have) shows after the columns as
 `name=value`. A line without fields (the next line of a stack trace) shows as it is.
 
@@ -209,6 +213,12 @@ app's preview. *Follow log* in the action menu (**Shift+F10**) or **F9** opens i
 The lines of a stack trace are folded under the line they belong to. Press **z** in the viewer,
 or **Fold traces** (**z**) in the preview, to show them in full. In the desktop app a click on
 the **▸** does it too.
+
+#### Why is a long message cut with … in its column?
+
+A column is at most 40 characters wide, so that the other columns stay on screen. To read the
+whole line, press **c** (**Columns** in the desktop app) to turn the columns off: every line shows
+as it is in the file. Press **c** again for the columns. It is the same in both apps.
 
 #### Which log formats are read?
 
