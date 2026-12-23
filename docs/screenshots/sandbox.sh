@@ -59,8 +59,10 @@ fi
 # machine has installed and the next has not (Inter for the text, JetBrains Mono and Cascadia
 # Code for code, two Nerd Fonts for the icons), so its pictures differed between two otherwise
 # alike machines in every proportional letter. Inside the sandbox fontconfig hides those
-# families, and every picture uses the fallbacks after them (Noto Sans, MesloLGS Nerd Font), as
-# the pictures in docs/ do.
+# families, so the letters come from the fallbacks after them (system-ui, the system's own
+# interface font, and MesloLGS Nerd Font), as in the pictures in docs/. Machines with different
+# interface fonts still differ; other variants of those families (Inter Tight, JetBrains Mono
+# NL) are not hidden.
 exec 3<<'EOF'
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
