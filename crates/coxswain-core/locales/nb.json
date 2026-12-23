@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Endringer mot HEAD",
  "preview.close": "Lukk forhåndsvisningen ({key})",
  "preview.close_output": "Lukk kommandoutdataene og vis forhåndsvisningen igjen",
+ "preview.too_far_behind": "Forhåndsvisningen er fortsatt opptatt med de forrige tastene: trykk igjen om et øyeblikk",
  "preview.comic_empty": "Ingen bilder i denne tegneserien.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhold",

@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Modifications par rapport à HEAD",
  "preview.close": "Fermer l’aperçu ({key})",
  "preview.close_output": "Fermer la sortie de la commande et revenir à l’aperçu",
+ "preview.too_far_behind": "L’aperçu est encore occupé par les touches précédentes : appuyez de nouveau dans un instant",
  "preview.comic_empty": "Aucune image dans cette BD.",
  "preview.command_output": "Sortie de la commande",
  "preview.contents": "Contenu",

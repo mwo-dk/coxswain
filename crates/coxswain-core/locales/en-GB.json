@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Changes against HEAD",
  "preview.close": "Close the preview ({key})",
  "preview.close_output": "Close the command output and show the preview again",
+ "preview.too_far_behind": "The preview is still busy with the keys before: press it again in a moment",
  "preview.comic_empty": "No pictures in this comic.",
  "preview.command_output": "Command output",
  "preview.contents": "Contents",

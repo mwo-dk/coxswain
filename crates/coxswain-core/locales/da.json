@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Ændringer i forhold til HEAD",
  "preview.close": "Luk forhåndsvisningen ({key})",
  "preview.close_output": "Luk kommandoens output og vis forhåndsvisningen igen",
+ "preview.too_far_behind": "Forhåndsvisningen er stadig optaget af de forrige taster: tryk igen om et øjeblik",
  "preview.comic_empty": "Ingen billeder i denne tegneserie.",
  "preview.command_output": "Kommandooutput",
  "preview.contents": "Indhold",

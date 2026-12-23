@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Änderungen gegenüber HEAD",
  "preview.close": "Vorschau schließen ({key})",
  "preview.close_output": "Ausgabe des Befehls schließen und wieder die Vorschau zeigen",
+ "preview.too_far_behind": "Die Vorschau ist noch mit den vorigen Tasten beschäftigt: gleich noch einmal drücken",
  "preview.comic_empty": "Keine Bilder in diesem Comic.",
  "preview.command_output": "Befehlsausgabe",
  "preview.contents": "Inhalt",

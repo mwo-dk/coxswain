@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Muutokset HEADiin verrattuna",
  "preview.close": "Sulje esikatselu ({key})",
  "preview.close_output": "Sulje komennon tuloste ja näytä esikatselu taas",
+ "preview.too_far_behind": "Esikatselu käsittelee vielä edellisiä näppäimiä: paina hetken päästä uudelleen",
  "preview.comic_empty": "Tässä sarjakuvassa ei ole kuvia.",
  "preview.command_output": "Komennon tuloste",
  "preview.contents": "Sisältö",

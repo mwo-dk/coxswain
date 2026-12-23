@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "与 HEAD 相比的更改",
  "preview.close": "关闭预览（{key}）",
  "preview.close_output": "关闭命令输出，重新显示预览",
+ "preview.too_far_behind": "预览仍在处理之前的按键：请稍后再按一次",
  "preview.comic_empty": "这本漫画里没有图片。",
  "preview.command_output": "命令输出",
  "preview.contents": "内容",

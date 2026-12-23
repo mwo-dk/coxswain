@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "HEAD 대비 변경 내용",
  "preview.close": "미리 보기 닫기 ({key})",
  "preview.close_output": "명령 출력을 닫고 미리 보기를 다시 보기",
+ "preview.too_far_behind": "미리 보기가 아직 이전 키를 처리하는 중입니다. 잠시 후 다시 누르세요",
  "preview.comic_empty": "이 만화에는 그림이 없습니다.",
  "preview.command_output": "명령 출력",
  "preview.contents": "내용",

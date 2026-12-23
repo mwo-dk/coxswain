@@ -3257,6 +3257,7 @@
  "preview.changes_against_head": "Փոփոխություններ HEAD-ի համեմատ",
  "preview.close": "Փակել նախադիտումը ({key})",
  "preview.close_output": "Փակել հրամանի ելքը և կրկին ցույց տալ նախադիտումը",
+ "preview.too_far_behind": "Նախադիտումը դեռ զբաղված է նախորդ ստեղներով. մի փոքր հետո կրկին սեղմեք",
  "preview.comic_empty": "Այս կոմիքսում նկարներ չկան։",
  "preview.command_output": "Հրամանի ելք",
  "preview.contents": "Պարունակություն",

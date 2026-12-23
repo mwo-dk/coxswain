@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "HEADekiko aldaketak",
  "preview.close": "Itxi aurrebista ({key})",
  "preview.close_output": "Itxi komandoaren irteera eta erakutsi berriro aurrebista",
+ "preview.too_far_behind": "Aurrebista aurreko teklekin lanpetuta dago oraindik: sakatu berriro une batean",
  "preview.comic_empty": "Ez dago irudirik komiki honetan.",
  "preview.command_output": "Komandoaren irteera",
  "preview.contents": "Edukia",

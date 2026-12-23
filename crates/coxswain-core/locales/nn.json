@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Endringar mot HEAD",
  "preview.close": "Lukk førehandsvisinga ({key})",
  "preview.close_output": "Lukk utdata frå kommandoen og vis førehandsvisinga igjen",
+ "preview.too_far_behind": "Førehandsvisinga er framleis oppteken med dei førre tastane: trykk igjen om ei lita stund",
  "preview.comic_empty": "Ingen bilete i denne teikneserien.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhald",
