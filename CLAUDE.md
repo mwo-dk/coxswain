@@ -50,8 +50,13 @@ These rules hold for every contributor and every Claude session in this reposito
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
-  a pull request runs Linux, macOS and Windows on x64 (macOS on Apple Silicon), only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales); the ARM machines
+  a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
+  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file with `mac`,
+  `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
+  (in the file or in its diff),
+  `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
+  `.github/actions/` (`ci.yml`'s `changes` job); every push to `master` and every Release run test
+  macOS in full and catch the rest (`cfg(unix)` code that acts differently there). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -114,7 +119,7 @@ These rules hold for every contributor and every Claude session in this reposito
   The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
   `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
-  pass on Linux, macOS and Windows, squash merge only. Work on a branch, open the PR with
+  pass (on Linux, macOS and Windows; macOS on a pull request only for macOS code, above), squash merge only. Work on a branch, open the PR with
   `gh pr create`, then `gh pr merge --auto --squash` so it merges itself once CI is green.
   The squash commit title is what lands on `master`, so make the PR title a good commit title.
 - **Every pull request is reviewed before it merges.** A reviewer agent that did not write it
@@ -187,7 +192,9 @@ These rules hold for every contributor and every Claude session in this reposito
 
 - **Dependabot PRs are not merged as they are**: their commits would make dependabot[bot] a
   contributor. Apply the update in a PR of our own (with the checks below), then close the
-  Dependabot PR with a comment naming ours.
+  Dependabot PR with a comment naming ours. A bragd crate PR
+  (`bragd-*`, `rules-*`; Cargo is checked daily, other crates after a 7-day cooldown) is applied in
+  our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. Old code paths, compatibility shims,

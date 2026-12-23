@@ -35,7 +35,9 @@ export const preview = exportPlugin(Words);
 
 The walk-through, from an empty folder to a tested and installed plugin, is
 [A first plugin in JavaScript](https://github.com/mwo-dk/coxswain/blob/master/docs/plugins/first-plugin-javascript.md);
-a whole sample is `plugins/samples/js/` in the repository.
+a whole sample is `plugins/samples/js/` in the repository. To have Find and Ask read a large file
+on several threads, extend `Parallel`, export `parallel = exportParallel(...)` and build against
+the world `previewer-threads` of `wit/` (`wit/world.wit`).
 
 `npm run bind` makes `wit/`, `types/` and `src/limits.js` from Coxswain's own contract and limits
 (in a clone of the repository); `npm test` tests the builders.

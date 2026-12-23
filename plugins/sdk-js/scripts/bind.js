@@ -1,12 +1,12 @@
 // `npm run bind`: makes the package's copies of the contract from Coxswain's own, so the two cannot
 // drift apart (CI runs it and fails on a difference):
 //
-// - wit/preview.wit, a copy of crates/coxswain-core/wit/preview.wit, which a plugin's build hands
-//   to `jco componentize`;
+// - wit/preview.wit and wit/parallel.wit, copies of crates/coxswain-core/wit/'s, which a plugin's
+//   build hands to `jco componentize` with wit/world.wit (the world `previewer-threads`, by hand);
 // - types/, the contract's TypeScript types, generated from it by `jco guest-types`;
 // - src/limits.js, the limits the host checks, from crates/coxswain-core/src/plugins/limits.rs.
 import { execSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,14 +14,11 @@ const here = join(dirname(fileURLToPath(import.meta.url)), "..");
 const core = join(here, "../../crates/coxswain-core");
 
 mkdirSync(join(here, "wit"), { recursive: true });
-copyFileSync(join(core, "wit/preview.wit"), join(here, "wit/preview.wit"));
+for (const f of ["preview.wit", "parallel.wit"]) copyFileSync(join(core, "wit", f), join(here, "wit", f));
 
 // `jco` from node_modules/.bin, which `npm run` puts on PATH.
 rmSync(join(here, "types"), { recursive: true, force: true });
-// The world every plugin exports (the file also holds `switcher`, with the optional `switching`),
-// its types under the file's own name.
-execSync("jco guest-types wit/preview.wit --world-name previewer -o types -q", { cwd: here, stdio: "inherit" });
-renameSync(join(here, "types/previewer.d.ts"), join(here, "types/preview.d.ts"));
+execSync("jco guest-types wit -n previewer-threads --name preview -o types -q", { cwd: here, stdio: "inherit" });
 
 // Each `pub const NAME: type = value;` with the `///` lines above it. A value is a number, or a
 // product of numbers and earlier constants.

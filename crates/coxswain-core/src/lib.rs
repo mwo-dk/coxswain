@@ -61,6 +61,7 @@ pub mod go;
 pub mod graph;
 pub mod guide;
 pub mod handoff;
+pub mod health;
 pub mod helper;
 pub mod history;
 pub mod i18n;

@@ -1,0 +1,2 @@
+capacity	86
+autotrim	off

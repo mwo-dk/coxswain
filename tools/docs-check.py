@@ -332,6 +332,8 @@ def base_version(base: str | None) -> str | None:
 # or major release.
 NEEDS_HARDWARE = {
     "files-properties-zfs.png": "a FreeBSD desktop with ZFS",
+    "space-health.png": "a FreeBSD desktop with ZFS (never this machine's own disks in a picture)",
+    "tui-space-health.png": "FreeBSD with ZFS (never this machine's own disks in a picture)",
     "tui-zfs-snapshots.png": "FreeBSD with ZFS snapshots (the picture there shows the key bar before 12 Settings)",
     "freebsd-sidebar-be.png": "a FreeBSD desktop with a ZFS root, boot environments and jails",
     "macos-setup-builtin.png": "a Mac",
