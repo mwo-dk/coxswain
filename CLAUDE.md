@@ -11,7 +11,8 @@ These rules hold for every contributor and every Claude session in this reposito
   FreeBSD ports tree gets a Bugzilla update for minor releases and security fixes only), or the
   release does not go out. No `continue-on-error` on anything that makes a release file.
 - **Releases are automatic, in one run.** The version lives only in `Cargo.toml`
-  (`[workspace.package]`). Every push to `master` starts one *Release* run (`release.yml`). It
+  (`[workspace.package]`). Every push to `master` starts one *Release* run (`release.yml`); one that only tests is replaced
+  by a newer push while it is still waiting, never once it has started. It
   first decides whether the version has a GitHub release yet. If not, and this push is the one
   that bumped it (later pushes test only), it runs CI and every
   system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) as parts of that
@@ -51,7 +52,7 @@ These rules hold for every contributor and every Claude session in this reposito
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales). Its macOS jobs (Apple Silicon) run only when it touches macOS code: a file with `mac`,
+  locales). Its macOS jobs run on Intel Macs (a pull request tests macOS on Intel; master and Release runs test it on Apple Silicon) and only when it touches macOS code: a file with `mac`,
   `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
   (in the file or in its diff),
   `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or

@@ -13,7 +13,9 @@ elif ! grep -q "release not found" <<<"$out"; then
   echo "$out" >&2; exit 1
 fi
 # A run that may still publish it: one started by hand, or the bump's push (the release pull
-# request's merge, titled "Release X.Y.Z"). Other pushes' runs only test.
+# request's merge, titled "Release X.Y.Z"). Other pushes' runs only test, except one that replaced
+# the waiting run of a bump made under another title (release.yml): rare, and then this goes red
+# while that run may still publish it.
 others=$(gh run list -R "$REPO" --workflow release.yml --limit 100 --json databaseId,status,event,displayTitle \
   -q "[.[] | select(.status != \"completed\" and .databaseId != ${GITHUB_RUN_ID:-0}
         and (.event == \"workflow_dispatch\" or (.displayTitle + \" \" | startswith(\"Release $version \"))))] | length")

@@ -1,0 +1,1 @@
+| **A plugin's SVG never holds the keys.** While a plugin's SVG picture is drawn, its alt text stands in its place in both apps, and the keys keep working. | [Plugin security](plugins/security.md#an-svg-is-drawn-in-a-process-of-its-own) |

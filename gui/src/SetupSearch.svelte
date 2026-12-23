@@ -55,7 +55,7 @@
   let chosen = $state(undefined);
   const server = $derived(chosen !== undefined ? chosen : servers.find((f) => s.meaning_engine !== "builtin" && f.engine === s.meaning_engine && sameUrl(f.url, ui.cfg.server_url)) ?? (look ? (look.best != null ? look.found[look.best] : null) : undefined));
   const sameUrl = (a, b) => (a || "").replace(/\/$/, "") === (b || "").replace(/\/$/, "");
-  const name = (kind) => ({ ollama: "Ollama", lemonade: "Lemonade", lmstudio: "LM Studio", llamacpp: "llama.cpp", jan: "Jan", localai: "LocalAI" })[kind] ?? "OpenAI API";
+  const name = (kind) => ({ ollama: "Ollama", lemonade: "Lemonade", lmstudio: "LM Studio", llamacpp: "llama.cpp", jan: "Jan", localai: "LocalAI", strata: "Strata", basalt: "Basalt" })[kind] ?? "OpenAI API";
   const machineLine = $derived.by(() => {
     const m = look?.machine;
     if (!m) return "";

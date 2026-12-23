@@ -2585,18 +2585,24 @@ impl Viewer {
             // Read and decoded by the app's few picture threads, never while it draws (#1466): one
             // done within a frame is drawn at once, a slower one when a later draw finds it done
             // (the view is busy meanwhile, so the app draws again).
+            // Until it comes, its alt text (or "Reading…") stands in its place, as in the desktop
+            // app: a plugin's SVG can take its 2 seconds on the session's thread (#1634).
+            let waiting = |buf: &mut Buffer| {
+                let text = if alt.is_empty() { t!("preview.reading") } else { alt.to_string() };
+                Paragraph::new(text).style(pen.dim).wrap(Wrap { trim: false }).render_into(pic_area, buf)
+            };
             let fresh = self.state(id, rev).decoding.is_none();
             if fresh {
-                // A fetch that failed is tried again on the next draw; only what does not decode
-                // is kept as no picture.
-                let Ok(job) = self.decode(id, rev, size, source) else { return };
+                // A fetch that failed, or is still out on the session's thread, is tried again on
+                // the next draw; only what does not decode is kept as no picture.
+                let Ok(job) = self.decode(id, rev, size, source) else { return waiting(buf) };
                 // Its state replaced (a new revision) or dropped: the job is no longer wanted.
                 self.state(id, rev).decoding = Some(decoder::decode(job));
             }
             // One picture a draw is waited for, about a frame; the rest come with later draws.
             let wait = if fresh && !std::mem::replace(&mut self.waited, true) { DECODE_WAIT } else { Duration::ZERO };
             if !self.state(id, rev).decoded(wait) {
-                return;
+                return waiting(buf);
             }
         }
         // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
