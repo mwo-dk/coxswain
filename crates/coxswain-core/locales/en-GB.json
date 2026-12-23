@@ -4070,7 +4070,7 @@
  "space.measure_again": "Measure again",
  "space.measuring": "Measuring… {files} files, {size}",
  "space.no_ext": "(no extension)",
- "space.not_here": "Space shows folders on a disk, not inside an archive, a snapshot, a package or a git history",
+ "space.not_here": "Space shows folders on a disk, not inside an archive, a snapshot, a package, a git history or cloud storage",
  "space.online": "{count} files only in the cloud count 0 bytes: they take no space here",
  "space.open": "Where the space goes",
  "space.other_disk": "Other disk: {name}",

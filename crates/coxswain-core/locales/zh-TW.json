@@ -3999,7 +3999,7 @@
  "space.measure_again": "重新測量",
  "space.measuring": "正在測量… {files} 個檔案，{size}",
  "space.no_ext": "（無副檔名）",
- "space.not_here": "空間只顯示磁碟上的資料夾，不能用於壓縮檔、快照、套件或 Git 歷史記錄內部",
+ "space.not_here": "空間只顯示磁碟上的資料夾，不能用於壓縮檔、快照、套件、Git 歷史記錄或雲端儲存空間內部",
  "space.online": "{count} 個僅在雲端的檔案以 0 位元組計算：它們在這裡不佔空間",
  "space.open": "空間用在哪裡",
  "space.other_disk": "其他磁碟：{name}",

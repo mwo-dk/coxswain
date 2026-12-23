@@ -3999,7 +3999,7 @@
  "space.measure_again": "다시 측정",
  "space.measuring": "측정 중… 파일 {files}개, {size}",
  "space.no_ext": "(확장자 없음)",
- "space.not_here": "공간은 디스크의 폴더를 보여 줍니다. 압축 파일, 스냅숏, 패키지, git 기록 안은 보여 주지 않습니다",
+ "space.not_here": "공간은 디스크의 폴더를 보여 줍니다. 압축 파일, 스냅숏, 패키지, git 기록, 클라우드 저장소 안은 보여 주지 않습니다",
  "space.online": "클라우드에만 있는 파일 {count}개는 0바이트로 계산됩니다. 여기서는 공간을 차지하지 않습니다",
  "space.open": "공간이 쓰이는 곳",
  "space.other_disk": "다른 디스크: {name}",

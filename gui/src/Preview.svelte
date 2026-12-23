@@ -618,7 +618,7 @@
   $effect(() => {
     const cur = e;
     heard = null;
-    if (!cur || cur.is_dir || online || !isSpeech(cur.name) || pane.archive) return;
+    if (!cur || cur.is_dir || online || !isSpeech(cur.name) || inside) return;
     let timer;
     const ask = async () => {
       const tr = await invoke("transcript", { path: cur.path }).catch(() => null);
@@ -666,7 +666,8 @@
   $effect(() => {
     const cur = e;
     summary = null;
-    if (kind !== "folder" || !cur || cur.name === "..") return;
+    // In cloud storage the path is a virtual one: nothing on disk to count.
+    if (kind !== "folder" || !cur || cur.name === ".." || pane.storage) return;
     // A big folder answering after the cursor moved on must not show under another.
     let live = true;
     const timer = setTimeout(async () => {
@@ -687,7 +688,8 @@
   const notesDir = $derived(e?.is_dir && e.name !== ".." ? e.path : pane?.dir);
   $effect(() => {
     const dir = notesDir;
-    if (!dir) return;
+    // Cloud storage has no notes: its folders are not on this disk.
+    if (!dir || pane.storage) return;
     // Only the answer for the folder still under the cursor: a slow one must not land late.
     // A note that cannot be read is not saved over either.
     let live = true;
@@ -756,7 +758,7 @@
         {@const act = ["convert_media", "edit_pictures", "convert_geodata", "export_model", "export_kicad"][program]}
         <p class="more"><button class="render" onclick={() => convertMedia(program, [e.path])}>{t(`action.${act}`)}</button>{#if ui.cfg.actions[act]?.[1]} <kbd>{ui.cfg.actions[act][1]}</kbd>{/if}</p>
       {/if}
-      {#if e && !e.is_dir && isSpeech(e.name) && !pane.archive}
+      {#if e && !e.is_dir && isSpeech(e.name) && !inside}
         <!-- Its transcript, or Transcribe speech: done, under way, waiting, or given up. -->
         <section class="transcript">
           <h3>{t("whisper.transcript")}</h3>

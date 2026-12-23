@@ -4070,7 +4070,7 @@
  "space.measure_again": "Mittaa uudelleen",
  "space.measuring": "Mitataan… {files} tiedostoa, {size}",
  "space.no_ext": "(ei päätettä)",
- "space.not_here": "Tila näyttää levyn kansiot, ei arkiston, tilannevedoksen, paketin tai git-historian sisältöä",
+ "space.not_here": "Tila näyttää levyn kansiot, ei arkiston, tilannevedoksen, paketin, git-historian tai pilvitallennustilan sisältöä",
  "space.online": "{count} vain pilvessä olevaa tiedostoa lasketaan 0 tavuksi: ne eivät vie tilaa täällä",
  "space.open": "Mihin tila menee",
  "space.other_disk": "Toinen levy: {name}",

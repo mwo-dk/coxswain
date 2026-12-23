@@ -4070,7 +4070,7 @@
  "space.measure_again": "Mõõda uuesti",
  "space.measuring": "Mõõdan… {files} faili, {size}",
  "space.no_ext": "(laiendita)",
- "space.not_here": "Kettaruum näitab kettal olevaid kaustu, mitte arhiivi, hetktõmmise, paketi ega giti ajaloo sees",
+ "space.not_here": "Kettaruum näitab kettal olevaid kaustu, mitte arhiivi, hetktõmmise, paketi, giti ajaloo ega pilvesalvestuse sees",
  "space.online": "{count} ainult pilves olevat faili loetakse 0 baidiks: need ei võta siin ruumi",
  "space.open": "Kuhu ruum kaob",
  "space.other_disk": "Muu ketas: {name}",

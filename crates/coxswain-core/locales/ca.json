@@ -4141,7 +4141,7 @@
  "space.measure_again": "Mesura de nou",
  "space.measuring": "Mesurant… {files} fitxers, {size}",
  "space.no_ext": "(sense extensió)",
- "space.not_here": "Espai mostra carpetes d'un disc, no dins d'un arxiu, una instantània, un paquet o un historial de git",
+ "space.not_here": "Espai mostra carpetes d'un disc, no dins d'un arxiu, una instantània, un paquet, un historial de git o l'emmagatzematge al núvol",
  "space.online": "{count} fitxers només al núvol compten 0 bytes: aquí no ocupen espai",
  "space.open": "On va l'espai",
  "space.other_disk": "Un altre disc: {name}",

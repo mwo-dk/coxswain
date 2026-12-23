@@ -3999,7 +3999,7 @@
  "space.measure_again": "重新测量",
  "space.measuring": "正在测量… {files} 个文件，{size}",
  "space.no_ext": "（无扩展名）",
- "space.not_here": "空间只显示磁盘上的文件夹，不能用于压缩包、快照、软件包或 Git 历史内部",
+ "space.not_here": "空间只显示磁盘上的文件夹，不能用于压缩包、快照、软件包、Git 历史或云存储内部",
  "space.online": "{count} 个仅在云端的文件按 0 字节计算：它们在这里不占空间",
  "space.open": "空间用在哪里",
  "space.other_disk": "其他磁盘：{name}",

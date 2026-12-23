@@ -764,7 +764,8 @@
     folder_sizes: async () => {
       const tb = tab();
       const dirs = tb.marks.count ? await targets(tb) : (await pick(tb, "dirs")).map((e) => e.path);
-      // Inside an archive the sizes come with the listing.
+      // Inside an archive the sizes come with the listing; in cloud storage nothing is measured.
+      if (tb.storage) return void (ui.status = t("storage.no_summary"));
       if (!dirs.length || tb.archive) return;
       ui.status = tn("app.measuring", dirs.length);
       await measureFolders(tb, dirs);

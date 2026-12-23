@@ -4070,7 +4070,7 @@
  "space.measure_again": "Mål på nytt",
  "space.measuring": "Måler… {files} filer, {size}",
  "space.no_ext": "(ingen filendelse)",
- "space.not_here": "Plassvisning viser mapper på en disk, ikke inne i et arkiv, et øyeblikksbilde, en pakke eller en Git-historikk",
+ "space.not_here": "Plassvisning viser mapper på en disk, ikke inne i et arkiv, et øyeblikksbilde, en pakke, en Git-historikk eller skylagringen",
  "space.online": "{count} filer som bare ligger i skyen, teller 0 byte: de tar ingen plass her",
  "space.open": "Hvor plassen går",
  "space.other_disk": "Annen disk: {name}",

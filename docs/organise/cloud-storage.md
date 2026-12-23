@@ -89,7 +89,7 @@ this machine (`localhost`, `127.0.0.1`, an emulator) is fine.
 Folders here are not measured and a folder's preview shows no counts, no total size and no
 notes: each count or size would be another request. *Compare folders* is refused here for the same reason: copy the folders out first. A
 folder lists at most 100,000 entries; past that the status line says *Only the first 100000
-entries of this folder are listed*. A tab or panel that was in cloud storage when the app
+entries of this folder are listed: the store holds more*. A tab or panel that was in cloud storage when the app
 closed starts at home the next time, so nothing is asked of a store until you open it.
 
 A copy of a folder is whole or nothing: it is refused before anything is written when the folder

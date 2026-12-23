@@ -4141,7 +4141,7 @@
  "space.measure_again": "Medir de nuevo",
  "space.measuring": "Midiendo… {files} archivos, {size}",
  "space.no_ext": "(sin extensión)",
- "space.not_here": "Espacio muestra carpetas de un disco, no dentro de un archivo comprimido, una instantánea, un paquete o un historial de git",
+ "space.not_here": "Espacio muestra carpetas de un disco, no dentro de un archivo comprimido, una instantánea, un paquete, un historial de git o el almacenamiento en la nube",
  "space.online": "{count} archivos que solo están en la nube cuentan 0 bytes: no ocupan espacio acá",
  "space.open": "Adónde va el espacio",
  "space.other_disk": "Otro disco: {name}",

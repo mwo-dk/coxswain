@@ -4141,7 +4141,7 @@
  "space.measure_again": "Změřit znovu",
  "space.measuring": "Měřím… {files} souborů, {size}",
  "space.no_ext": "(bez přípony)",
- "space.not_here": "Místo ukazuje složky na disku, ne uvnitř archivu, snímku, balíčku nebo historie gitu",
+ "space.not_here": "Místo ukazuje složky na disku, ne uvnitř archivu, snímku, balíčku, historie gitu nebo cloudového úložiště",
  "space.online": "{count} souborů jen v cloudu se počítá jako 0 bajtů: tady nezabírají místo",
  "space.open": "Kam mizí místo",
  "space.other_disk": "Jiný disk: {name}",

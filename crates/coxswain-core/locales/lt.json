@@ -4141,7 +4141,7 @@
  "space.measure_again": "Matuoti iš naujo",
  "space.measuring": "Matuojama… failų: {files}, {size}",
  "space.no_ext": "(be plėtinio)",
- "space.not_here": "Vieta rodo aplankus diske, o ne archyvo, momentinės kopijos, paketo ar git istorijos vidų",
+ "space.not_here": "Vieta rodo aplankus diske, o ne archyvo, momentinės kopijos, paketo, git istorijos ar debesijos saugyklos vidų",
  "space.online": "Failų tik debesyje: {count}, jie skaičiuojami kaip 0 baitų: čia jie neužima vietos",
  "space.open": "Kur dingsta vieta",
  "space.other_disk": "Kitas diskas: {name}",

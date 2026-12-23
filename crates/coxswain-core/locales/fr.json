@@ -4141,7 +4141,7 @@
  "space.measure_again": "Mesurer à nouveau",
  "space.measuring": "Mesure en cours… {files} fichiers, {size}",
  "space.no_ext": "(sans extension)",
- "space.not_here": "Espace montre les dossiers d’un disque, pas l’intérieur d’une archive, d’un instantané, d’un paquet ou d’un historique git",
+ "space.not_here": "Espace montre les dossiers d’un disque, pas l’intérieur d’une archive, d’un instantané, d’un paquet, d’un historique git ou du stockage en ligne",
  "space.online": "{count} fichiers uniquement dans le cloud comptent 0 octet : ils ne prennent pas de place ici",
  "space.open": "Où va l’espace",
  "space.other_disk": "Autre disque : {name}",

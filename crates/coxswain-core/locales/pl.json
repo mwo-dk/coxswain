@@ -4212,7 +4212,7 @@
  "space.measure_again": "Zmierz ponownie",
  "space.measuring": "Mierzenie… plików: {files}, {size}",
  "space.no_ext": "(bez rozszerzenia)",
- "space.not_here": "Miejsce pokazuje foldery na dysku, nie wnętrze archiwum, migawki, pakietu ani historii gita",
+ "space.not_here": "Miejsce pokazuje foldery na dysku, nie wnętrze archiwum, migawki, pakietu, historii gita ani magazynu w chmurze",
  "space.online": "Plików tylko w chmurze: {count}, liczą się jako 0 bajtów: nie zajmują tu miejsca",
  "space.open": "Gdzie idzie miejsce",
  "space.other_disk": "Inny dysk: {name}",

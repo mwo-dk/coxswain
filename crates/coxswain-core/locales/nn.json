@@ -4070,7 +4070,7 @@
  "space.measure_again": "Mål på nytt",
  "space.measuring": "Måler… {files} filer, {size}",
  "space.no_ext": "(utan filtype)",
- "space.not_here": "Plassvising viser mapper på ein disk, ikkje inne i eit arkiv, eit augneblinksbilete, ein pakke eller ein Git-historikk",
+ "space.not_here": "Plassvising viser mapper på ein disk, ikkje inne i eit arkiv, eit augneblinksbilete, ein pakke, ein Git-historikk eller skylagringa",
  "space.online": "{count} filer som berre ligg i skya, tel 0 byte: dei tek ingen plass her",
  "space.open": "Kvar plassen går",
  "space.other_disk": "Anna disk: {name}",

@@ -1156,7 +1156,7 @@ export async function openAttrs() {
 /** Space on `dir` (default: the folder under the cursor, else the tab's): where the space goes,
  *  full window. Only folders on a disk. */
 export function openSpace(tb = tab(), dir) {
-  if (tb.archive || tb.history || tb.snapshot || tb.package) return void (ui.status = t("space.not_here"));
+  if (tb.archive || tb.history || tb.snapshot || tb.package || tb.storage) return void (ui.status = t("space.not_here"));
   const e = item(tb);
   const folder = dir ?? (e?.is_dir && e.name !== ".." && !tb.marks.count ? e.path : tb.dir);
   ui.modal = { kind: "space", feature: "space", root: folder };

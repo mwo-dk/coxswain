@@ -4141,7 +4141,7 @@
  "space.measure_again": "Mērīt vēlreiz",
  "space.measuring": "Mēra… failu: {files}, {size}",
  "space.no_ext": "(bez paplašinājuma)",
- "space.not_here": "Vieta rāda mapes diskā, nevis arhīva, momentuzņēmuma, pakotnes vai git vēstures iekšpusi",
+ "space.not_here": "Vieta rāda mapes diskā, nevis arhīva, momentuzņēmuma, pakotnes, git vēstures vai mākoņkrātuves iekšpusi",
  "space.online": "Failu tikai mākonī: {count}, tie tiek skaitīti kā 0 baiti: šeit tie neaizņem vietu",
  "space.open": "Kur paliek vieta",
  "space.other_disk": "Cits disks: {name}",

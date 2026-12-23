@@ -4070,7 +4070,7 @@
  "space.measure_again": "Neurtu berriro",
  "space.measuring": "Neurtzen… {files} fitxategi, {size}",
  "space.no_ext": "(luzapenik gabe)",
- "space.not_here": "Espazioak diskoko karpetak erakusten ditu, ez artxibo, argazki, pakete edo git historia baten barruan",
+ "space.not_here": "Espazioak diskoko karpetak erakusten ditu, ez artxibo, argazki, pakete, git historia edo hodeiko biltegi baten barruan",
  "space.online": "Hodeian bakarrik dauden {count} fitxategik 0 byte kontatzen dute: ez dute lekurik hartzen hemen",
  "space.open": "Espazioa nora doan",
  "space.other_disk": "Beste disko bat: {name}",

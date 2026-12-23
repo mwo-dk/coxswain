@@ -4070,7 +4070,7 @@
  "space.measure_again": "Mät igen",
  "space.measuring": "Mäter… {files} filer, {size}",
  "space.no_ext": "(ingen filändelse)",
- "space.not_here": "Utrymme visar mappar på en disk, inte inuti ett arkiv, en ögonblicksbild, ett paket eller en git-historik",
+ "space.not_here": "Utrymme visar mappar på en disk, inte inuti ett arkiv, en ögonblicksbild, ett paket, en git-historik eller molnlagringen",
  "space.online": "{count} filer som bara finns i molnet räknas som 0 byte: de tar ingen plats här",
  "space.open": "Vart utrymmet tar vägen",
  "space.other_disk": "Annan disk: {name}",

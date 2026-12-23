@@ -4070,7 +4070,7 @@
  "space.measure_again": "Neu messen",
  "space.measuring": "Messe… {files} Dateien, {size}",
  "space.no_ext": "(keine Endung)",
- "space.not_here": "Speicherplatz zeigt Ordner auf einem Datenträger, nicht in einem Archiv, einem Snapshot, einem Paket oder einem Git-Verlauf",
+ "space.not_here": "Speicherplatz zeigt Ordner auf einem Datenträger, nicht in einem Archiv, einem Snapshot, einem Paket, einem Git-Verlauf oder im Cloud-Speicher",
  "space.online": "{count} Dateien nur in der Cloud zählen 0 Bytes: sie belegen hier keinen Platz",
  "space.open": "Wohin der Platz geht",
  "space.other_disk": "Anderer Datenträger: {name}",

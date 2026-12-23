@@ -4070,7 +4070,7 @@
  "space.measure_again": "Opnieuw meten",
  "space.measuring": "Meten… {files} bestanden, {size}",
  "space.no_ext": "(geen extensie)",
- "space.not_here": "Ruimte toont mappen op een schijf, niet in een archief, een snapshot, een pakket of een git-geschiedenis",
+ "space.not_here": "Ruimte toont mappen op een schijf, niet in een archief, een snapshot, een pakket, een git-geschiedenis of de cloudopslag",
  "space.online": "{count} bestanden die alleen in de cloud staan tellen als 0 bytes: ze nemen hier geen ruimte in",
  "space.open": "Waar de ruimte blijft",
  "space.other_disk": "Andere schijf: {name}",
