@@ -2153,3 +2153,29 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
     assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
 }
+
+#[test]
+fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
+    // The cell's columns as drawn; a wide character's second column reads as a space.
+    let cut = |s: &str, w: u16| -> String {
+        let mut buf = Buffer::empty(Rect::new(0, 0, w, 1));
+        let cells: Vec<(char, Style)> = s.chars().map(|c| (c, Style::default())).collect();
+        put_cell(&mut buf, 0, 0, &cells, w as usize, Style::default());
+        (0..w).map(|x| buf[(x, 0)].symbol().to_string()).collect()
+    };
+    assert_eq!(cut("e4 e5 Nf3 Nc6 Bb5", 12), "e4 e5 Nf3…  ");
+    assert_eq!(cut("Qxd7+ Kxd7", 12), "Qxd7+ Kxd7  ");
+    assert_eq!(cut("abcdefghijklmnop", 12), "abcdefghijk…");
+    assert_eq!(cut("a bcdefghijklmnop", 12), "a bcdefghij…");
+    // No space before the `…`, however many there were.
+    assert_eq!(cut("abcdefg  hijklmnop", 12), "abcdefg…    ");
+    assert_eq!(cut("a  b", 3), "a… ");
+    // One and two columns.
+    assert_eq!(cut("abc", 1), "…");
+    assert_eq!(cut("abc", 2), "a…");
+    // Wide characters and emoji take two columns: one never straddles the `…`.
+    assert_eq!(cut("漢字", 2), "… ");
+    assert_eq!(cut("漢字", 3), "漢 …");
+    assert_eq!(cut("🙂🙂🙂", 5), "🙂 🙂 …");
+    assert_eq!(cut("🙂🙂🙂", 6), "🙂 🙂 🙂 ");
+}
