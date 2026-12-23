@@ -446,7 +446,7 @@ impl Lift<'_> {
 
     fn list(&mut self, e: &Ty, ptr: u32, len: u32) -> R<Val> {
         let (size, align) = (e.size(), e.align());
-        if ptr % align != 0 {
+        if !ptr.is_multiple_of(align) {
             return trap("a list not aligned");
         }
         let total = u64::from(len) * u64::from(size);
@@ -476,7 +476,7 @@ impl Lift<'_> {
     /// The value of type `t` at `at`.
     /// The value of type `t` at `at`, which must be aligned for it.
     pub(super) fn load(&mut self, t: &Ty, at: u32) -> R<Val> {
-        if at % t.align() != 0 {
+        if !at.is_multiple_of(t.align()) {
             return trap("a value not aligned");
         }
         self.load_at(t, at)

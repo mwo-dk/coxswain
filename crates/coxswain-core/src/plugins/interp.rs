@@ -978,7 +978,7 @@ impl<C: AsContextMut<Data = State>> Guest for Cx<'_, C> {
         call_sealed(self.cx, &f, &[W::I32(0), W::I32(0), W::I32(align as i32), W::I32(size as i32)], &mut out).map_err(Fault::Guest)?;
         let W::I32(p) = out[0] else { return Err(Fault::Trap("cabi_realloc gave no pointer".into())) };
         let p = p as u32;
-        if p % align != 0 || u64::from(p) + u64::from(size) > m.data_size(&*self.cx) as u64 {
+        if !p.is_multiple_of(align) || u64::from(p) + u64::from(size) > m.data_size(&*self.cx) as u64 {
             return Err(Fault::Trap("cabi_realloc gave memory out of bounds or not aligned".into()));
         }
         Ok(p)
@@ -1045,7 +1045,7 @@ fn host_call(caller: &mut Caller<'_, State>, f: &HostFn, sig: &Sig, memory: Opti
         results.iter_mut().zip(flat).for_each(|(r, v)| *r = v);
     } else {
         let Some(W::I32(at)) = params.last() else { return Err(halt(Halt::Trap("no place for the result".into()))) };
-        if *at as u32 % t.align() != 0 {
+        if !(*at as u32).is_multiple_of(t.align()) {
             return Err(halt(Halt::Trap("a result's place not aligned".into())));
         }
         cabi::store(&mut g, t, &v, *at as u32).map_err(fault)?;
@@ -1493,16 +1493,16 @@ impl Instance {
         })
     }
 
-    pub(super) fn open(&mut self, kind: &str, offer: &w::Offer, state: Option<&[u8]>) -> Result<Result<(Session, w::Kind, w::View), String>, Error> {
+    pub(super) fn open(&mut self, kind: &str, offer: &w::Offer, state: Option<&[u8]>) -> Answer<(Session, w::Kind, w::View)> {
         self.export(true, OPEN, vec![Val::String(kind.into()), offer.lower(), state.map(<[u8]>::to_vec).lower()])
     }
     /// `parallel::split`: none when the plugin does not export it.
-    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Result<Result<Vec<(u64, u64)>, String>, Error>> {
+    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Answer<Vec<(u64, u64)>>> {
         (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len(), vec![Val::String(kind.into()), Val::U32(parts)]))
     }
 
     /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
-    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Option<Result<Result<(String, Option<u64>), String>, Error>> {
+    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Option<Answer<(String, Option<u64>)>> {
         (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len() + 1, vec![Val::String(kind.into()), Val::U64(offset), Val::U64(length), Val::U64(cursor)]))
     }
 

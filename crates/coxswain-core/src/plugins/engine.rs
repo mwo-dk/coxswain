@@ -159,14 +159,16 @@ pub(super) enum Handle {
     Wasmi(interp::Session),
 }
 
-/// One running instance of a plugin, in its engine.
+/// One running instance of a plugin, in its engine. Not boxed: a session holds one, and it is
+/// never moved in a loop.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Instance {
     #[cfg(wasmtime)]
     Wasmtime(super::wasm::Instance),
     Wasmi(interp::Instance),
 }
 
-type Answer<T> = Result<Result<T, String>, Error>;
+pub(super) type Answer<T> = Result<Result<T, String>, Error>;
 
 /// Each of the contract's calls, in either engine: `$wt` how wasmtime makes it (with `store`
 /// and the previewer `p`), `$wi` how wasmi does (with `i`).
