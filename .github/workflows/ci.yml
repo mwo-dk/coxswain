@@ -500,6 +500,7 @@ jobs:
           echo "COXSWAIN_JS_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
+        id: plugin-tests
         shell: bash
         run: |
           set -o pipefail
@@ -510,7 +511,8 @@ jobs:
       # The sandboxed sample on macOS, when the tests failed (#1683): what it needs (a report,
       # never a failure), the sandbox's refusals of it and its crash reports.
       - name: macOS sandbox report
-        if: failure() && runner.os == 'macOS'
+        if: failure() && steps.plugin-tests.outcome == 'failure' && runner.os == 'macOS'
+        timeout-minutes: 15
         shell: bash
         run: |
           cargo test -p coxswain-core --features plugins --lib --locked what_the_sample_needs_in_the_sandbox -- --ignored --nocapture 2>&1 | grep -E '^SANDBOX|test result|error' || true

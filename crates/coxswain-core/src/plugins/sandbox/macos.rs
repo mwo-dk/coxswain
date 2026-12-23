@@ -59,7 +59,7 @@ mod tests {
 
     /// The sample program's start and a call, under the profile with each kind of thing added
     /// in turn, and once without the sandbox: which one it needs, for a start that fails in the
-    /// sandbox (#1683). Says what each got and never fails; CI runs it after the plugin tests.
+    /// sandbox (#1683). Says what each got and never fails; CI runs it when the plugin tests failed on macOS.
     #[test]
     #[ignore = "a report for CI's log"]
     fn what_the_sample_needs_in_the_sandbox() {
@@ -121,6 +121,11 @@ mod tests {
         runs.push((
             "profile as it is, no memory limit".into(),
             Some(PROFILE.to_string()),
+            false,
+        ));
+        runs.push((
+            "profile + allow default, no memory limit".into(),
+            Some(format!("{PROFILE}(allow default)\n")),
             false,
         ));
         runs.push(("no sandbox".into(), None, true));

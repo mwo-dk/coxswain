@@ -330,6 +330,11 @@ fn changes(dir: &std::path::Path) -> String {
         again.push(real.strip_prefix("/").unwrap_or(&real));
         eprintln!("escape: firmlink done");
         out += &format!(";firmlink:{}", said(std::fs::read(again.join("secret")).map(|_| ())));
+        // Below the root folder, whose own names the sandbox lets dyld read (#1683): a folder
+        // in it listed, or a file in it read.
+        let below = std::fs::read_dir("/Users").map(|_| ()).or_else(|_| std::fs::read("/private/etc/passwd").map(|_| ()));
+        eprintln!("escape: belowroot done");
+        out += &format!(";belowroot:{}", said(below));
     }
     out
 }
