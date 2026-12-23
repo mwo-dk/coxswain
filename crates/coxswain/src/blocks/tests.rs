@@ -667,6 +667,11 @@ fn bytes_are_read_from_the_file_by_the_rows_on_screen() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// An instant a link's question has waited for.
+fn waited() -> Instant {
+    Instant::now().checked_sub(crate::LINK_WAIT).expect("the clock is older than the wait")
+}
+
 #[test]
 fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     let mut v = viewer("mime", Files::default());
@@ -681,6 +686,11 @@ fn media_web_and_notes_in_tabs_and_a_link_asks_first() {
     v.follow("https://example.org/a".into());
     let s = screen(&mut v, 80, 14);
     assert!(s.contains("https://example.org/a") && s.contains("Rocket"), "{s}");
+    // The Enter that asked, held, repeats at once: nothing opens until the wait is over.
+    v.link_at = Instant::now() + Duration::from_secs(3600);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+    assert!(v.link.is_some() && v.said.as_deref() == Some(&t!("preview.link_wait")[..]), "still asking");
+    v.link_at = waited();
     assert_eq!(v.key(ch('y'), None), Outcome::Browse("https://example.org/a".into()));
     v.follow("chapter-2".into());
     assert_eq!(events(), vec!["Follow(\"chapter-2\")"]);
@@ -831,7 +841,15 @@ fn a_long_or_foreign_address_is_opened_only_as_shown_whole() {
     assert_eq!(v.link.as_deref(), Some("https://example.org/%C3%B8"));
     let shown = screen(&mut v, 80, 24);
     assert!(shown.contains("example.org\n") || shown.lines().any(|l| l.contains("example.org") && !l.contains("https")), "{shown}");
+    v.link_at = waited();
     assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Browse("https://example.org/%C3%B8".into()));
+    // Too small to show it whole: Enter opens nothing, keeps the question and says why.
+    v.follow("https://example.org/a".into());
+    v.link_at = waited();
+    screen(&mut v, 80, 3);
+    assert_eq!(v.key(key(KeyCode::Enter), None), Outcome::Stay);
+    assert!(v.link.is_some() && v.said.as_deref() == Some(&t!("preview.link_enlarge")[..]), "{:?}", v.said);
+    v.key(key(KeyCode::Esc), None);
     // A host that hides where it goes is refused, and the status line says so.
     for l in ["https://bank.example@evil.example/", "https://exa\u{202e}mple.org/"] {
         v.said = None;
@@ -2134,4 +2152,30 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     let (plain, tinted) = (row(4), row(5));
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
     assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
+}
+
+#[test]
+fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
+    // The cell's columns as drawn; a wide character's second column reads as a space.
+    let cut = |s: &str, w: u16| -> String {
+        let mut buf = Buffer::empty(Rect::new(0, 0, w, 1));
+        let cells: Vec<(char, Style)> = s.chars().map(|c| (c, Style::default())).collect();
+        put_cell(&mut buf, 0, 0, &cells, w as usize, Style::default());
+        (0..w).map(|x| buf[(x, 0)].symbol().to_string()).collect()
+    };
+    assert_eq!(cut("e4 e5 Nf3 Nc6 Bb5", 12), "e4 e5 Nf3…  ");
+    assert_eq!(cut("Qxd7+ Kxd7", 12), "Qxd7+ Kxd7  ");
+    assert_eq!(cut("abcdefghijklmnop", 12), "abcdefghijk…");
+    assert_eq!(cut("a bcdefghijklmnop", 12), "a bcdefghij…");
+    // No space before the `…`, however many there were.
+    assert_eq!(cut("abcdefg  hijklmnop", 12), "abcdefg…    ");
+    assert_eq!(cut("a  b", 3), "a… ");
+    // One and two columns.
+    assert_eq!(cut("abc", 1), "…");
+    assert_eq!(cut("abc", 2), "a…");
+    // Wide characters and emoji take two columns: one never straddles the `…`.
+    assert_eq!(cut("漢字", 2), "… ");
+    assert_eq!(cut("漢字", 3), "漢 …");
+    assert_eq!(cut("🙂🙂🙂", 5), "🙂 🙂 …");
+    assert_eq!(cut("🙂🙂🙂", 6), "🙂 🙂 🙂 ");
 }

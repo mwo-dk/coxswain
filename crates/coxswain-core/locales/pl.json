@@ -5800,6 +5800,8 @@
  "preview.no_more_hits": "Żaden kolejny wiersz nie pasuje",
  "preview.open_link": "Otworzyć ten adres w przeglądarce? {url} (podany przez {by}) Enter: otwórz · Esc: nie",
  "preview.link_refused": "Nie otwarto linku: jego adres nie jest zwykłym adresem internetowym ani e-mail, który Coxswain może bezpiecznie pokazać.",
+ "preview.link_enlarge": "Enter jeszcze niczego nie otwiera: powiększ okno, aby zobaczyć cały adres.",
+ "preview.link_wait": "Jeszcze nie otwarto: za chwilę naciśnij Enter ponownie.",
  "preview.staging": "Pobieranie zmiany od {what}… Esc: zatrzymaj",
  "preview.no_picture": "Tego obrazu nie da się tu pokazać: {alt}",
  "preview.media": "{alt} ({kind}, {size}): aplikacja na komputer go odtwarza lub pokazuje.",

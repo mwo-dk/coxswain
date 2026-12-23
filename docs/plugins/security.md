@@ -124,7 +124,11 @@ again**. A plugin's own error message, or an answer that breaks a rule, fails on
 
 Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 MiB and
 1,000,000,000 fuel a call; one fuel store for a file's whole text, at most 256 `text` calls, a
-cursor that must grow at each, and four times 2 seconds for them all. A plugin that keeps failing
+cursor that must grow at each, and four times 2 seconds for them all. A plugin that cuts a file
+into chunks for several threads gets 4 instances at most (fewer on fewer cores), each with its
+own 64 MiB, sharing that one fuel store, those 256 calls and that time; Coxswain itself holds at
+most about 84 MiB of their text while it joins it (17 MiB a part and the 16 MiB joined, at worst); its chunks are checked before any work starts
+([Text on several threads](contract.md#text-on-several-threads)). A plugin that keeps failing
 in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 
 ## What comes back is checked
@@ -171,6 +175,7 @@ they show a plugin's own PNG tile.
 | Limit | Value | When it is passed |
 |---|---|---|
 | The SVG | 8 MiB | *an SVG of more than 8 MiB* |
+| Its elements | 1,000,000, each copy that `<use>` makes counted (resvg's own limit): a `<use>` chain that multiplies is refused as this picture's fault and the preview goes on, unless the 2 seconds run out first | *not an SVG that can be drawn: … nodes limit reached* |
 | The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
 | Time | 2 seconds, as for any call; that process is stopped by its own PID, and the preview stops as at any cap: *This preview stopped:* with **Open again** | *drawing the SVG took longer than 2 s* |
 | Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all (the draw that passes the 6 seconds still finishes, up to its 2 seconds); past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call), so the store's 100 calls pay for at most about 200 seconds more before pictures are refused until your next key or click. A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |

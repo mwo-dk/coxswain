@@ -5709,6 +5709,8 @@
  "preview.no_more_hits": "No hi ha més files que coincideixin",
  "preview.open_link": "Obrir aquesta adreça al navegador? {url} (donada per {by}) Retorn: obre · Esc: no",
  "preview.link_refused": "L’enllaç no s’ha obert: la seva adreça no és una adreça web o de correu simple que Coxswain pugui mostrar amb seguretat.",
+ "preview.link_enlarge": "Intro encara no obre res: amplieu la finestra per veure l’adreça sencera.",
+ "preview.link_wait": "Encara no s’ha obert: torneu a prémer Intro d’aquí a un moment.",
  "preview.staging": "Obtenint el canvi de {what}… Esc: atura",
  "preview.no_picture": "Aquesta imatge no es pot mostrar aquí: {alt}",
  "preview.media": "{alt} ({kind}, {size}): l’aplicació d’escriptori el reprodueix o el mostra.",
