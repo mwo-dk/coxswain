@@ -79,6 +79,7 @@ mindmap
 | [Views: details, columns, thumbnails](panels/views.md) | Details, Miller columns, thumbnails, the columns menu, the age chip |
 | [Folder sizes](panels/folder-sizes.md) | Where they come from, how fresh, the size on `..` once known, measuring again, switching off |
 | [Space: where the space goes](panels/space.md) | Alt+U, a treemap of a folder or a drive: every file a rectangle by its size, coloured by kind, the bytes by type, the largest files, zoom, Delete from there; both apps |
+| [Disk health](panels/disk-health.md) | Beside Space's map: a ZFS pool's state and last scrub, btrfs unallocated space, disk errors and scrub, TRIM on SSDs, free space; what to do and when, with the line to copy; read only, never run; both apps |
 | [Git in the panels](panels/git.md) | The git line (worktree, detached HEAD, merge or rebase under way), upstream, remote and last fetch (the git line's tooltip, the terminal app's info line on `..`, a repository folder's own on hover), file glyphs, the last commit per file, the diff, recent repositories, Open in your git tool (Alt+G), the git config (Alt+C), user menu commands |
 | [Git history as folders](panels/git-history.md) | Ctrl+G, the commits of a file or folder with their graph, Alt+A all branches, Alt+Y against upstream, the files at a commit, preview and diff, F3, F5, read-only, limits |
 | [Who changed each line](panels/git-blame.md) | Alt+L, git blame in the viewer, the editor and the preview pane: commit, author and date per line, lines not committed, Mercurial, limits, stopping it |
@@ -109,6 +110,7 @@ mindmap
 | [Favourites](organise/favourites.md) | Named groups in the sidebar, add with +, remove with ×, rename and delete groups |
 | [The sidebar](organise/sidebar.md) | Ctrl+B, places, drives with free space, clouds, the bin, favourites, the last eight git repositories (by name, pinned ones kept) |
 | [Clouds](organise/clouds.md) | One entry per cloud account found on the machine (OneDrive, Google Drive, Dropbox, Nextcloud, iCloud, rclone and gvfs mounts), sidebar and Alt+F1, per system, no logins |
+| [Cloud storage](organise/cloud-storage.md) | Shift+F9, S3 (MinIO, R2 and others) and Azure Blob as read-only folders, previews, F5 copies out, secrets from variables |
 
 ## [Commands, the user menu and scripts](commands/README.md)
 
@@ -162,6 +164,7 @@ mindmap
 | [Logs: follow, filter, columns](previews/logs.md) | Logs, JSON Lines and big text files of any size in both apps: coloured by level, followed as written (stop at errors), filtered by level, text or `name=value`, fields as columns, stack traces folded; JSON Lines, logfmt, access logs, syslog, W3C |
 | [Documents: PDF, Word, EPUB, notebooks, mail, calendars](previews/documents.md) | PDF (and the line offering to make a scan searchable), Word .docx, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
 | [HTML pages, sandboxed](previews/html.md) | HTML files shown as sandboxed pages: what is allowed and blocked, scripts, the network, Rendered / Source |
+| [Run a page's own scripts](previews/html-scripts.md) | **Alt+Q** runs an HTML file's own scripts in a sealed window with no network and no other file, until you leave the file; why a window of its own, what macOS and Windows get |
 | [PowerPoint and Office: quick view and LibreOffice's exact view](previews/office.md) | PowerPoint quick view drawn in the app, LibreOffice's exact view after it, every other Office format, old ones (Works, Write, WordPerfect, Lotus 1-2-3, StarOffice, AbiWord, iWork) and Windows clip art (WMF, EMF); LibreOffice installed or Gotenberg's image |
 | [Data: trees, spreadsheets, databases and certificates](previews/data.md) | JSON/YAML/TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists, Coxswain's own index.bin and search.db |
 | [Cryptography bills of materials](previews/bom.md) | CycloneDX CBOMs as a rated tree or sunburst, with filters and a compare of two scans, in both apps |

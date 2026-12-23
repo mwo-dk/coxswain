@@ -26,6 +26,7 @@ Every key here is a default. Each one can be changed in `config.toml` under `[ke
 | [Views: details, columns, thumbnails](views.md) | **Alt+V**, Miller columns, thumbnails, the columns menu, the age chip |
 | [Folder sizes](folder-sizes.md) | Sizes that fill in by themselves, the size of the folder above on `..`, where they come from, measuring again |
 | [Space: where the space goes](space.md) | **Alt+U**: a folder or a drive as a treemap, every file a rectangle by its size and coloured by its kind; the bytes by type, the largest files, zooming, clean-up with Delete |
+| [Disk health](disk-health.md) | Space's third tab: ZFS pools, btrfs, TRIM and free space, read without root, with what to do and when and the line to copy; Coxswain never runs it |
 | [Git in the panels](git.md) | The git line with the upstream, last fetch and remote, glyphs per file, the last commit per file, the diff, recent repositories, **Alt+G** to open your git tool |
 | [Git history as folders](git-history.md) | **Ctrl+G**: a file's or folder's commits with a graph of branches and merges (**Alt+A**: all branches; **Alt+Y**: against the upstream), the files as they were, their diff, copying an old version out |
 | [Who changed each line](git-blame.md) | **Alt+L**: commit, author and date before each line of a file, in the viewer, the editor and the preview pane |

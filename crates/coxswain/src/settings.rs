@@ -610,6 +610,8 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
                 let to = if o.local { format!("{} ({})", o.to, t!("settings.privacy_local")) } else { o.to };
                 v.push(Row::Info(o.what.clone(), to, o.what));
             }
+            // Cloud storage has no fields: its stores are named in config.toml.
+            v.push(Row::Info(t!("sidebar.storage"), "[[storage.stores]]".into(), t!("settings.storage_hint")));
             v.push(Row::Head(t!("settings.history_servers"), "history_servers"));
             if s.servers.is_empty() {
                 v.push(Row::Info(t!("settings.history_servers_none"), String::new(), t!("settings.history_servers_hint")));
@@ -792,6 +794,7 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         ],
         // Every chat model Ask can take, in one list: the server's and the built-in ones, under
         // headings, then another one typed, and off.
+        "ask_engine" => vec![("openai".into(), t!("settings.meaning_openai")), ("ollama".into(), "Ollama".into())],
         "ask_model" => {
             let look = coxswain_core::setup::look(false);
             let mut v = chat_list(coxswain_core::setup::ask_choices(&cfg.search, look.as_deref()), look.is_some());
