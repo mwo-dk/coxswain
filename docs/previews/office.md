@@ -156,4 +156,4 @@ A conversion is stopped after the timeout. Large decks can take longer: raise *T
 (seconds)* (10 to 3600) in *Settings → Previews*.
 
 ---
-[← Previous: HTML pages, sandboxed](html.md) · [Next: Data →](data.md)
+[← Previous: Run a page's own scripts](html-scripts.md) · [Next: Data →](data.md)

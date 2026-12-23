@@ -1,0 +1,1 @@
+| **A key a slow preview cannot take yet says so.** In the terminal app, a key pressed while a preview is still working on eight others, **Esc** among them, is no longer lost without a word: the status line says the preview is still busy, so you press it again in a moment. | [Previews](previews/blocks.md#why-did-a-key-not-go-to-a-slow-preview) |
