@@ -31,13 +31,14 @@ jobs:
     outputs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
+      sql: ${{ steps.files.outputs.sql }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then printf 'code=true\nnative=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nsql=false\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | if .status != "modified" and (.filename | test("^docs/.*\\.md$")) then "page:" + .filename else .filename end')
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvP '^(docs/(?!flags/|changelog\.md$)|design/|CLAUDE\.md$|AGENTS\.md$|LICENSE$|packaging/.*/SUBMIT\.md$)'; then
@@ -51,6 +52,13 @@ jobs:
             echo native=false >> "$GITHUB_OUTPUT"
           else
             echo native=true >> "$GITHUB_OUTPUT"
+          fi
+          # SQL's own files (DuckDB, the vendored crate, the opener): the desktop app with SQL is
+          # built on every system, as the installers are, only then.
+          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql\.rs$)'; then
+            echo sql=true >> "$GITHUB_OUTPUT"
+          else
+            echo sql=false >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -124,6 +132,16 @@ jobs:
       # SQL (DuckDB) is off by default and on in every release file: its tests and the table
       # preview's with it.
       - run: cargo test -p coxswain-core --features sql --locked --lib -- 'sql::' 'preview::tables'
+      # The desktop app with SQL, as the installers have it, on each system: DuckDB's C++ must
+      # build and link with the app. Pull requests only, when SQL's own files change; a Release run
+      # builds the installers themselves.
+      - name: Desktop app with SQL
+        if: needs.changes.outputs.sql == 'true'
+        shell: bash
+        run: |
+          cargo build -p coxswain-gui --features sql --locked
+          exe=target/debug/coxswain-gui; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
       # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
       # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
       # range too, and reach nothing else; Netron and draw.io must draw in one

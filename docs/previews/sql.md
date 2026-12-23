@@ -93,7 +93,10 @@ that SQL is not in that build:
 - the OpenBSD port and pkgsrc on NetBSD, which build with the default features;
 - the illumos build, because DuckDB does not build there;
 - `cargo install coxswain` and a build from a clone, unless given `--features sql`
-  (`cargo install coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`).
+  (`cargo install coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`). On OpenBSD
+  and NetBSD `cargo install coxswain --features sql` fails: it builds DuckDB as published, which
+  does not compile there yet. A build from a clone (or the release archive's source) works, as
+  it carries the fix.
 
 ## In the terminal app
 
