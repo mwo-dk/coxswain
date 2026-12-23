@@ -190,7 +190,7 @@
  "feature.change_keys.q1": "Où changer une touche?",
  "feature.change_keys.q2": "Comment garder la touche par défaut et ajouter la mienne?",
  "feature.change_keys.q3": "J’ai attribué une touche et elle ne fait rien. Qu’est-ce qui ne va pas?",
- "feature.change_keys.try3": "Ajoutez une ligne comme folder_sizes = [\"Ctrl+K\"] sous [keys], enregistrez et relancez l’app; {help} montre la nouvelle touche. Lister une action remplace ses touches par défaut.",
+ "feature.change_keys.try3": "Ajoutez une ligne comme folder_sizes = [\"Ctrl+Alt+Z\"] sous [keys], enregistrez et relancez l’app; {help} montre la nouvelle touche. Lister une action remplace ses touches par défaut.",
  "feature.checksums.a2": "SHA-256 est ce que publient la plupart des téléchargements, et tout système sait le vérifier. BLAKE3 est bien plus rapide sur les gros fichiers; SHA-512 est là pour les listes qui l’utilisent.",
  "feature.checksums.q1": "Comment vérifier un SHA256SUMS téléchargé?",
  "feature.checksums.q2": "Quel algorithme choisir?",

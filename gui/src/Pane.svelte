@@ -64,6 +64,7 @@
   data-pane={index}
   aria-label={tr("pane.label", { n: index + 1 })}
   onpointerdown={() => focusPane(index)}
+  onmouseenter={() => t.git && gitFacts(t.git.root)}
 >
   <div class="tabs" role="tablist">
     {#each p.tabs as tb, i (tb.id)}
@@ -182,7 +183,8 @@
 </section>
 
 <style>
-  .bin-act {
+  /* After `.scope button`'s `font: inherit`, which would leave the glyphs to the look's own font. */
+  .scope .bin-act {
     font-family: var(--icon-font);
   }
   /* Right to left, "back" points right and the path chevrons point left. */
@@ -336,6 +338,7 @@
     margin-inline-start: auto;
     padding: 0 8px;
     border-radius: var(--r-pill);
+    font-family: var(--icon-font), var(--font), var(--scripts);
     font-size: 0.8em;
     color: var(--accent-fg);
     background: var(--accent-bg);

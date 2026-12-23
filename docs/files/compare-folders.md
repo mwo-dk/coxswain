@@ -92,7 +92,7 @@ line each:
 | *replace* | On both sides, not alike: the target's goes to the bin, the source's is copied over |
 | *to the bin* | Only on the target side: deleted, to the bin (only when ticked) |
 
-![The desktop app's window Make rocket-backup like rocket: the tick box Also delete what is only in rocket-backup (to the bin) ticked, the line 4 steps: 1 to copy, 2 to replace, 1 to the bin, and the steps replace Cargo.toml, copy README.md, to the bin notes-2023.txt in orange, replace src/main.rs, with the buttons Make them alike (4), Plan and Cancel](../screenshots/compare-sync-gui.png)
+![The desktop app's window Make rocket-backup like rocket: the tick box Also delete what is only in rocket-backup (to the bin) ticked, the line 4 steps: 1 to copy, 2 to replace, 1 to the bin, and the steps replace Cargo.toml, copy README.md, to the bin notes-2023.txt in red, replace src/main.rs, with the buttons Make them alike (4), Plan and Cancel](../screenshots/compare-sync-gui.png)
 *Make right like left in the desktop app: the plan, before anything changes.*
 
 Above the list a line sums it up: *5 steps: 3 to copy, 1 to replace, 1 to the bin (12 KB to

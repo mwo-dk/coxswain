@@ -66,7 +66,7 @@ cache folder. The archive is never changed.
 
 ![The terminal app in Classic blue inside chess-club.zip/Chess with the cursor on classics.pgn: the command line reads Enter: Open games · Inside an archive: F5 copies files out to the other panel](../screenshots/opening-enter-tui.png)
 
-![The desktop app inside chess-club.zip › Chess with the cursor on Classics.cbh: the status bar at the bottom reads Enter: Open games · Inside an archive: F5 copies files out to the other panel](../screenshots/opening-enter-gui.png)
+![The desktop app inside chess-club.zip › Chess with the cursor on Classics.cbh: the status bar at the bottom reads Enter: Open games · Shift+F10 / Menu: what you can do with this](../screenshots/opening-enter-gui.png)
 
 **Not read as archives:** `.rar` ([Why not RAR](../files/archives.md#why-not-rar); a `.cbr` comic opens through 7-Zip).
 **Enter** hands it to its application as any other file. **F3** shows its bytes. A `.cpio`,
