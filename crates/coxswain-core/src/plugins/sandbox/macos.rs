@@ -11,7 +11,8 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The profile: `ENTRY` and `DIR` are given as parameters, so no path is written into it. The
 /// data volume under `/System` (every user file again, by its firmlink) is denied after the
-/// rest, as a later rule wins.
+/// rest, as a later rule wins. The root folder itself (its list of names, nothing below it) may
+/// be read: dyld opens it to find the shared cache and aborts the program when it cannot (#1683).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))
@@ -23,6 +24,7 @@ const PROFILE: &str = r#"(version 1)
   (subpath "/private/var/db/dyld"))
 (allow file-read* (subpath "/usr/share") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/private/etc/localtime"))
 (allow file-read-metadata)
+(allow file-read-data (literal "/"))
 (deny file-read* file-map-executable (subpath "/System/Volumes/Data"))
 (allow file-write-data (literal "/dev/null"))
 (allow sysctl-read)
