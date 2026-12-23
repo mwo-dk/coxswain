@@ -8,7 +8,7 @@ with the command that upgrades your copy. It asks where your copy came from: Win
 nixpkgs or Termux for a copy from those, GitHub for the rest, so it names a version only once the
 command it shows can install it. Nothing is downloaded or installed by itself.
 
-![The desktop app (Cyber): at the right end of the command line row, next to Settings, the button Coxswain X.Y.Z is available, naming the newer version](../screenshots/reference-update.png)
+![The desktop app: at the right end of the command line row, next to Settings, the button Coxswain X.Y.Z is available, naming the newer version](../screenshots/reference-update.png)
 
 ## Contents
 

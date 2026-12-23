@@ -7,7 +7,7 @@
 or upload limit. **Enter** on `name.001` joins the parts back into `name` and checks the result
 against `name.sha256`. Both apps; nothing else needs to be installed.
 
-![The desktop app in the Cyber theme with installer.iso under the cursor and the menu Split file installer.iso: Parts of 100 MB, CD 650 MB, CD 700 MB, FAT32 USB stick 4 GB less a byte, DVD 4.7 GB, Another size…, numbered 1 to 6](../screenshots/split-menu.png)
+![The desktop app with installer.iso under the cursor and the menu Split file installer.iso: Parts of 100 MB, CD 650 MB, CD 700 MB, FAT32 USB stick 4 GB less a byte, DVD 4.7 GB, Another size…, numbered 1 to 6](../screenshots/split-menu.png)
 *Alt+X on a 1.3 GB disk image: the sizes offered.*
 
 ## Contents

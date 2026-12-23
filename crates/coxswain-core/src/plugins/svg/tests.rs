@@ -22,7 +22,7 @@ fn child_entry() {
         },
         // Past the memory cap: the child's own limit ends it (macOS: the parent's watch).
         Ok("eat") => {
-            assert!(super::super::cache::limit_process(MEMORY, None));
+            assert!(super::super::process::limit_process(MEMORY, None));
             let mut keep: Vec<Vec<u8>> = Vec::new();
             loop {
                 keep.push(std::hint::black_box(vec![1u8; 64 * 1024 * 1024]));
@@ -115,7 +115,10 @@ fn a_use_bomb_is_stopped() {
         defs += &format!(r#"<g id="u{i}">{}</g>"#, format!(r##"<use href="#u{}"/>"##, i - 1).repeat(10));
     }
     let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
-    assert!(drawn(&svg, 100, 100).is_err());
+    // usvg's limit of 1,000,000 elements, `<use>` copies counted, refuses it; a test build takes
+    // about 2 to 3 seconds to get there, so on a slow machine the deadline stops it first.
+    let got = run(child_command("draw"), svg.as_bytes(), (100, 100), crate::test_limit(DEADLINE));
+    assert!(matches!(&got, Err(Fail::Capped(_))) || matches!(&got, Err(Fail::Refused(m)) if m.contains("nodes limit")), "{got:?}");
 }
 
 /// A marker on each of a long path's vertices, and filters and masks layered deep: drawn within
@@ -201,7 +204,7 @@ fn an_svg_past_its_cap_and_a_broken_one_are_refused_plainly() {
 
 #[test]
 fn a_footprint_past_the_cap_or_unreadable_stops_the_child() {
-    let past = super::super::cache::past;
+    let past = super::super::process::past;
     assert!(!past(Some(MEMORY), MEMORY));
     assert!(past(Some(MEMORY + 1), MEMORY));
     assert!(past(None, MEMORY), "a watch that cannot read the footprint fails closed");

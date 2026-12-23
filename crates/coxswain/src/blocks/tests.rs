@@ -151,6 +151,15 @@ impl Preview for Demo {
                 out.regions.push(PR { x: 0, y: 0, width: 4, height: 4, tip: "top left".into() });
                 out.block(1, 0, B::Picture { width: 8, height: 8, source: PictureSource::File { file: 0, range: 0..u64::MAX, mime }, alt, regions: r..r + 1 });
             }
+            // A picture the session draws into one tile, as a plugin's SVG (#1634).
+            "tile" => {
+                let alt = out.text("a red drawing");
+                out.children.extend([1, 2]);
+                out.block(3, 0, B::Split { across: false, children: 0..2, shares: 0..0 });
+                out.regions.push(PR { x: 0, y: 0, width: 4, height: 4, tip: "top left".into() });
+                out.block(1, 0, B::Picture { width: 8, height: 8, source: PictureSource::Tiles(None), alt, regions: 0..1 });
+                out.block(2, 0, B::Pager { pages: Count::AtLeast(10), current: self.step });
+            }
             // A picture of tiles that says it is as large as can be.
             "huge" => {
                 let alt = out.text("a huge map");
@@ -286,6 +295,7 @@ impl Preview for Demo {
                 let l = out.line([sp(if n == 0 { "first page" } else { "another page" })]);
                 out.block(50, 0, B::Note { lines: l..l + 1 });
             }
+            Some(Want::Tile(..)) if self.kind == "tile" => out.got = Got::Tile(&RED),
             Some(Want::Hits(_)) => {
                 out.got = Got::Hits;
                 out.hits.extend([5, 40, 900]);
@@ -317,6 +327,13 @@ impl Preview for Demo {
         Ok(Next::Same)
     }
 }
+
+/// The tile of the demo's "tile" picture: 8 × 8 red pixels.
+static RED: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    let mut png = vec![];
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    png
+});
 
 /// What the demo proposes.
 const PROPOSED: &[u8] = b"HELLO\n";
@@ -1215,6 +1232,8 @@ struct Slow {
     slow_hits: bool,
     /// And each part of its proposals.
     slow_bytes: bool,
+    /// And its tiles: a plugin's SVG being drawn.
+    slow_tiles: bool,
     /// Set once a part of a proposal is asked for: file 0's bytes before the change are copied by then.
     asked: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -1228,12 +1247,15 @@ impl Driver for Slow {
         Driver::event(&mut self.host, e, now)
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
-        if self.slow_hits && matches!(want, Want::Hits(_)) {
+        if (self.slow_hits && matches!(want, Want::Hits(_))) || (self.slow_tiles && matches!(want, Want::Tile(..))) {
             let _ = self.gate.recv();
         }
         Driver::fetch(&mut self.host, block, revision, want, now)
     }
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
+        if self.slow_tiles && matches!(want, Want::Tile(..)) {
+            let _ = self.gate.recv();
+        }
         Driver::refetch(&mut self.host, block, revision, want)
     }
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
@@ -1302,7 +1324,7 @@ fn settle(v: &mut Viewer) {
 fn a_slow_session_never_holds_the_keys() {
     let host: Host<Demo> = Host::open(Files::default(), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), Some("Rocket".into()));
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), Some("Rocket".into()));
     settle(&mut v);
     screen(&mut v, 100, 30);
     settle(&mut v);
@@ -1325,6 +1347,38 @@ fn a_slow_session_never_holds_the_keys() {
     assert!(v.view.cells[0].1.contains(Marks::SELECTED), "the answer came in: the new view");
     let s = screen(&mut v, 100, 30);
     assert!(!s.contains("Working on"), "{s}");
+}
+
+/// A plugin's SVG drawn on the session's thread, however long it takes (its child may take
+/// 2 seconds): the UI loop turns meanwhile, keys are answered, and the picture's alt text stands
+/// in its place until it comes (#1634).
+#[test]
+fn the_ui_loop_turns_while_a_picture_is_drawn() {
+    let host: Host<Demo> = Host::open(Files::default(), "tile", Offer::terminal("en-GB", 40, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: true, asked: Default::default() }))), "drawing.svg".into(), Some("Rocket".into()));
+    settle(&mut v);
+    // The draw asks for the tile; the session's thread holds it until the word.
+    let s = screen(&mut v, 40, 12);
+    assert!(s.contains("a red drawing") && !s.contains('▀') && v.busy(), "its alt text while it is drawn: {s}");
+    let focus = v.focus;
+    for turn in 0..50 {
+        v.poll();
+        let s = screen(&mut v, 40, 12);
+        assert!(s.contains("a red drawing") && !s.contains('▀'), "turn {turn}: {s}");
+        // Tab moves the focus between the picture and the pager, here, at once.
+        v.key(key(KeyCode::Tab), None);
+        assert_ne!(v.focus, focus, "turn {turn}: the key was answered");
+        v.key(key(KeyCode::Tab), None);
+        assert_eq!(v.focus, focus, "turn {turn}");
+    }
+    assert!(v.busy(), "still drawn after 50 turns of the loop");
+    go.send(()).unwrap();
+    settle(&mut v);
+    screen(&mut v, 40, 12);
+    settle(&mut v);
+    let s = screen(&mut v, 40, 12);
+    assert!(s.contains('▀') && !s.contains("a red drawing"), "the picture came: {s}");
 }
 
 #[test]
@@ -1493,7 +1547,7 @@ fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
         let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
         let (go, gate) = std::sync::mpsc::channel();
         let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true, asked: asked.clone() }))), "a.txt".into(), Some("Rocket".into()));
+        let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: true, slow_tiles: false, asked: asked.clone() }))), "a.txt".into(), Some("Rocket".into()));
         settle(&mut v);
         go.send(()).unwrap();
         v.send(Event::Press("splice", None));
@@ -1840,12 +1894,77 @@ fn a_picture_is_decoded_off_the_draw() {
     std::fs::remove_dir_all(&d).unwrap();
 }
 
+/// #1559: Esc behind a session already 8 calls behind is not sent, and the status line says so;
+/// once the session has caught up, Esc goes back again.
+#[test]
+fn esc_on_a_session_far_behind_says_why_it_was_not_sent() {
+    let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 100, 30);
+    settle(&mut v);
+    // Eight presses of Save, none answered: the most the session may have out.
+    for _ in 0..8 {
+        v.key(ch('s'), None);
+    }
+    assert_eq!(v.said(), None, "all eight were sent");
+    assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
+    assert!(v.said().is_some_and(|s| s.contains("still busy")), "{:?}", v.said());
+    for _ in 0..8 {
+        go.send(()).unwrap();
+    }
+    settle(&mut v);
+    v.key(key(KeyCode::Esc), None);
+    assert!(v.busy() && v.said().is_none(), "sent this time: its call is out, nothing said");
+    go.send(()).unwrap();
+    settle(&mut v);
+}
+
+/// #1559: a file picked (or the picker left) and a change decided go to the session however far
+/// behind it is: the viewer has acted on them already, so none is refused or said to press again.
+#[test]
+fn a_pick_and_a_decision_reach_a_session_far_behind() {
+    let host: Host<Demo> = Host::open(Files::default(), "back", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut w = Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }));
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the first view never came");
+        let _ = Driver::view(&mut w);
+        while Driver::late(&mut w).is_some() {}
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for _ in 0..8 {
+        assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_ok());
+    }
+    assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_err(), "a ninth key is refused, and said");
+    assert!(Driver::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
+    assert!(Driver::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
+    for _ in 0..8 {
+        go.send(()).unwrap();
+    }
+    // Every call sent is answered: the eight presses, the decision and the pick.
+    let mut answers = 0;
+    let start = Instant::now();
+    while w.waiting() {
+        assert!(start.elapsed() < limit, "the session's answers never came");
+        if Driver::late(&mut w).is_some() {
+            answers += 1;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert_eq!(answers, 10);
+}
+
 /// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.
 #[test]
 fn n_goes_to_a_hit_that_comes_late() {
     let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 80, 12);
     settle(&mut v);
@@ -1864,7 +1983,7 @@ fn n_goes_to_a_hit_that_comes_late() {
 fn enter_on_a_tree_node_answered_late_opens_it() {
     let host: Host<Demo> = Host::open(Files::default(), "tree", Offer::terminal("en-GB", 60, 12), Instant::now()).unwrap();
     let (go, gate) = std::sync::mpsc::channel();
-    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: false, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
     settle(&mut v);
     screen(&mut v, 60, 12);
     settle(&mut v);
@@ -2152,6 +2271,23 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     let (plain, tinted) = (row(4), row(5));
     let mark = |cells: &[ratatui::buffer::Cell]| cells.iter().find(|c| c.symbol() == "▸").map(|c| c.bg).unwrap();
     assert_ne!(mark(&plain), mark(&tinted), "the tint still shows under the magenta");
+}
+
+#[test]
+fn a_chart_fills_its_area_and_a_photo_keeps_its_proportions() {
+    let bar = image::RgbaImage::new(16, 400);
+    let whole = Region { rect: (0, 0, 16, 400), tip: String::new() };
+    assert!(is_chart((16, 400), std::slice::from_ref(&whole)));
+    assert_eq!(fit_pixels(&bar, 1, 64, true).dimensions(), (1, 64));
+    assert_eq!(fit_pixels(&bar, 1, 64, false).dimensions(), (1, 25));
+    let columns: Vec<Region> = (0..31).map(|i| Region { rect: (i * 6, 0, 6, 100), tip: String::new() }).collect();
+    assert!(is_chart((186, 100), &columns));
+    assert_eq!(fit_pixels(&image::RgbaImage::new(186, 100), 60, 20, true).dimensions(), (60, 20));
+    // A photo, and a map whose parts are not columns.
+    assert!(!is_chart((400, 300), &[]));
+    assert!(!is_chart((400, 300), &[Region { rect: (10, 10, 50, 50), tip: String::new() }]));
+    assert!(!is_chart((800, 600), &[Region { rect: (0, 0, 800, 600), tip: String::new() }]), "a photo with one part over all of it");
+    assert!(!is_chart((186, 100), &columns[..1]), "one column is no graph");
 }
 
 #[test]

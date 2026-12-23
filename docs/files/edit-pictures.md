@@ -7,7 +7,7 @@ JPEG, PNG or WebP, smaller, without its location and the camera's other notes, o
 [ImageMagick](https://imagemagick.org/) does the work, in its container first, else as
 installed. The original is never changed and nothing is ever written over. Both apps.
 
-![The desktop app in the Cyber theme with Pictures/Holiday as thumbnails, three photos marked; the menu Convert or edit pictures is open with To JPEG, To PNG, To WebP, Smaller…, Without its location and camera data, Turned 90° clockwise, Turned 270° clockwise and Turned 180° clockwise, numbered 1 to 8](../screenshots/edit-pictures.png)
+![The desktop app with Pictures/Holiday as thumbnails, three photos marked; the menu Convert or edit pictures is open with To JPEG, To PNG, To WebP, Smaller…, Without its location and camera data, Turned 90° clockwise, Turned 270° clockwise and Turned 180° clockwise, numbered 1 to 8](../screenshots/edit-pictures.png)
 *Three photos marked, and what Convert or edit pictures can make of them.*
 
 ## Contents

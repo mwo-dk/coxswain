@@ -10,7 +10,7 @@ graph with [Netron](https://github.com/lutzroeder/netron), bundled with the app 
 offline. Coxswain only reads a model: it never runs it, reads no Python pickle and runs no code
 from the file.
 
-![The desktop app's preview pane on rocket-vision.onnx: its facts at the top (ONNX IR 8, made with pytorch 2.5.1, ai.onnx 17, the input image float32[batch,3,32,32] and the output probabilities float32[batch,5], 9 nodes, 6.5 k (6517) parameters, Conv, MaxPool and Relu twice each), Netron's graph under them in its dark colours: image, Conv with its weights, Relu, MaxPool, Conv, in the Cyber theme; under the graph the line Shift+F3: the keys to this page and back · Esc: back to the panels](../screenshots/neural-networks.png)
+![The desktop app's preview pane on rocket-vision.onnx: its facts at the top (ONNX IR 8, made with pytorch 2.5.1, ai.onnx 17, the input image float32[batch,3,32,32] and the output probabilities float32[batch,5], 9 nodes, 6.5 k (6517) parameters, Conv, MaxPool and Relu twice each, Flatten and Gemm once), Netron's graph under them in its dark colours: image, Conv with its weights, Relu, MaxPool, Conv; under the graph the line Shift+F3: the keys to this page and back · Esc: back to the panels](../screenshots/neural-networks.png)
 
 ![The terminal app's preview of rocket-vision.onnx, titled with its format, in tabs (Model, Layers, The file itself): the Layers tab open, with Inputs, Outputs and Most used operators as a tree, Inputs opened on image float32[batch,3,32,32]; the status line says the desktop app draws the graph](../screenshots/tui-neural-networks.png)
 

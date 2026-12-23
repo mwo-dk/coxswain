@@ -9,7 +9,7 @@ shown as text or hex, like any file with no viewer of its own. All modules are o
 turn one off, so nothing changes until you do, and a module a later version brings comes on by
 itself: Coxswain keeps the list of modules you turned off, not of those you turned on.
 
-![The desktop app's Settings at Modules, in the Cyber theme: Modules outlined between Previews and Games on the left; on the right each module with its checkbox, its endings, what it uses and Show me, the ones that may download a container image with a downloads badge, and Chess games unticked](../screenshots/gui-settings-modules.png)
+![The desktop app's Settings at Modules: Modules outlined between Previews and Games on the left; on the right each module with its checkbox, its endings, what it uses and Show me, the ones that may download a container image with a downloads badge, and Chess games unticked](../screenshots/gui-settings-modules.png)
 *Settings at Modules with Chess games turned off, opened with `coxswain-gui --settings=modules`.*
 
 ## Contents

@@ -94,9 +94,53 @@ export async function run(plan) {
       }
     });
   }
+  await movies(plan, report, closing);
   for (const close of closing) await close().catch(() => {});
   if (plan.page) report.page = await pageScripts(plan);
   await invoke("sealed_check_done", { report });
+}
+
+/** Movies that name an address on the listener, which the app checks heard nothing: one the
+ *  app's page plays as a preview does, the sealed view's own file and a blob: it makes, and one
+ *  beside a document the documents' viewer shows. Then the files that must play. */
+async function movies(plan, report, closing) {
+  const watch = (src) =>
+    within(10000, (ok) => {
+      const v = Object.assign(document.createElement("video"), { muted: true, preload: "metadata" });
+      v.style.cssText = "position:fixed;right:0;bottom:0;width:8px;height:8px";
+      v.onloadedmetadata = () => ok("loadedmetadata");
+      v.onerror = () => ok(`error ${v.error?.code}`);
+      v.src = src;
+      document.body.append(v);
+    });
+  report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  if (plan.movie)
+    report.movie = await within(20000, (ok) =>
+      frame(plan.movie, (m, reply) => {
+        if (m.movie === "ready") reply({ movie: { port: plan.port } });
+        else if (m.movie && typeof m.movie === "object") ok(m.movie);
+      }),
+    );
+  if (plan.docs)
+    report.docs = await within(60000, async (ok) => {
+      try {
+        // As DocsFrame opens it: the document's preview session, its web block (`WEB`, 2).
+        const opened = await invoke("preview_open", { path: plan.docs, kind: "markdown" });
+        closing.push(() => invoke("preview_close", { id: opened.id }));
+        const { token, url } = await invoke("preview_web", { id: opened.id, block: 2 });
+        frame(url, (m, reply) => {
+          if (!m.docs) return;
+          if (m.ready) reply({ theme: {}, dark: false, texts: {} });
+          else if (typeof m.fetch === "string") invoke("sealed_beside", { token, name: m.fetch }).then((file) => reply({ id: m.id, file }), (err) => reply({ id: m.id, error: String(err) }));
+          // The video beside it gets the time to try.
+          else if (m.shown) setTimeout(() => ok("shown"), 8000);
+          else if (typeof m.error === "string") ok(`error: ${m.error}`);
+        });
+      } catch (err) {
+        ok(`error: ${err?.message ?? err}`);
+      }
+    });
+  report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
 }
 
 /** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */

@@ -271,6 +271,22 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if crate::vcs::JJ_MISSING.load(std::sync::atomic::Ordering::Relaxed) {
         all.push(Notice::new("jj-missing", t!("notice.jj_missing"), None));
     }
+    // A cloud store named in config.toml that cannot be opened (its variable not set, say).
+    // One asked over plain http on another machine: its signatures can be read on the way.
+    for store in crate::storage::shown(&cfg.storage) {
+        if let Some(why) = store.problem {
+            all.push(Notice::new(format!("storage-{}", store.name), t!("notice.storage_problem", "name" => store.name, "why" => why), Some("privacy")));
+        }
+        if store.plain_http {
+            all.push(Notice::new(format!("storage-http-{}", store.name), t!("notice.storage_http", "name" => store.name, "host" => store.host), Some("privacy")));
+        }
+    }
+    // A real folder where the stores are shown hides them.
+    if !cfg.storage.stores.is_empty()
+        && let Some(p) = crate::storage::path().filter(|p| std::fs::symlink_metadata(p).is_ok())
+    {
+        all.push(Notice::new("storage-hidden", t!("notice.storage_hidden", "path" => p.display()), Some("privacy")));
+    }
     // The bin was looked at where Coxswain sees only part of it: a Flatpak's own, a Mac's
     // without a way back (or, without Full Disk Access, not at all).
     if crate::bin::LIMITED.load(std::sync::atomic::Ordering::Relaxed) {
@@ -284,7 +300,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.
-    #[cfg(feature = "plugins")]
+    #[cfg(wasmtime)]
     if let Some((p, why)) = crate::plugins::cache::UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("plugin-cache:{}", p.display()), t!("notice.plugin_cache", "path" => p.display(), "why" => why), None));
     }
@@ -304,6 +320,25 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         if flag.load(std::sync::atomic::Ordering::Relaxed) {
             all.push(Notice::new(id, t!("notice.wc_tool_missing", "system" => system, "program" => program), None));
         }
+    }
+    // Space read a disk's health: what needs attention there, each once (a new state is a new
+    // notice); what it could not read without a program or without root, once each.
+    let found = crate::health::found();
+    let space_key = cfg.key_for(crate::config::Action::SpaceView).unwrap_or("Alt+U");
+    for (id, what, mount) in &found.problems {
+        all.push(Notice::new(id.clone(), t!("notice.health", "what" => what, "mount" => mount.display(), "key" => space_key), None));
+    }
+    for program in &found.missing {
+        let copy = crate::tools::install(program);
+        let text = t!("notice.health_missing", "program" => program);
+        let text = match (&copy, terminal) {
+            (Some(line), true) => format!("{text} {line}"),
+            _ => text,
+        };
+        all.push(Notice { copy, ..Notice::new(format!("disk-health-missing:{program}"), text, None) });
+    }
+    for what in &found.root {
+        all.push(Notice::new(format!("disk-health-root:{what}"), t!("notice.health_root", "what" => what, "key" => space_key), None));
     }
     // Home is on ZFS: its snapshots are a key away.
     if !seen("zfs") && crate::dirs::home_dir().is_some_and(|h| crate::zfs::dataset_of(&h).is_some()) {

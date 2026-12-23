@@ -1,0 +1,1 @@
+| **The changelog and the README translate.** A long row of a table is sent to the model in parts, cut at its cells and sentences and put together again, so *Translate this page* no longer falls back to English with the cut-short message. Pages already translated are kept. | [The full guide](panels/full-guide.md) |

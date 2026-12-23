@@ -48,6 +48,8 @@ mod page_scripts;
 mod plugin_page;
 mod sealed;
 mod sealed_check;
+#[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+mod media_limits;
 mod tabs;
 mod viruses;
 
@@ -673,6 +675,10 @@ struct Meta {
     package: Option<String>,
     /// The folder is the system's bin (`bin`).
     bin: bool,
+    /// The folder is in cloud storage (`storage`): read-only, previewed from fetched copies.
+    storage: bool,
+    /// In cloud storage, a folder listed only in part: what the status line says.
+    storage_cut: Option<String>,
     /// Files in it may belong to an installed package (`bsd::packages_here`).
     packages: bool,
     /// In a model store's folder: the model each entry is (`local_models::names`).
@@ -729,7 +735,7 @@ async fn read_listing(dir: PathBuf, show_hidden: bool, sort: SortKey, reverse: b
     let disk_image = archive.as_deref().is_some_and(coxswain_core::archive::read_only);
     let nested = archive.is_some() && coxswain_core::archive::nested_dir(&dir);
     let image = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
-    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
+    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), storage_cut: coxswain_core::storage::cut(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
 }
 
 /// The stop of the blame or function history being read: a new one stops the one before.
@@ -969,6 +975,13 @@ fn children(s: &git::Status, dir: &Path) -> (BTreeMap<String, git::FileStatus>, 
 #[tauri::command]
 async fn zfs_facts(dir: PathBuf) -> Res<Option<coxswain_core::zfs::Facts>> {
     blocking(move || Ok(coxswain_core::zfs::facts(&dir))).await
+}
+
+/// The health of the disk `dir` is on, for Space's *Disk health*: read when Space opens, never
+/// in the background (`health::read`); none when no file system holds it.
+#[tauri::command]
+async fn disk_health(dir: PathBuf) -> Res<Option<coxswain_core::health::Health>> {
+    blocking(move || Ok(coxswain_core::health::read(&dir))).await
 }
 
 /// The boot environments and the jails, for the sidebar (FreeBSD).
@@ -1636,6 +1649,8 @@ struct SetupLook {
     builtin_runs: String,
     /// Whether the guide runs models on `machine`'s GPU (`Machine::gpu_for_models`).
     gpu_for_models: bool,
+    /// What answers at `ask_url`, the server Ask chats with when it is not the vectors'.
+    ask: Option<FoundView>,
 }
 
 #[tauri::command]
@@ -1650,7 +1665,8 @@ async fn setup_probe(ctx: tauri::State<'_, Ctx>) -> Res<SetupLook> {
         let best = setup::best(&found, &advice).and_then(|b| found.iter().position(|f| f.url == b.url));
         let runs = index.status().meaning_runs.filter(|_| cfg.meaning && cfg.meaning_engine == "builtin");
         let found = found.into_iter().map(FoundView::from).collect();
-        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()), gpu_for_models })
+        let ask = setup::ask_found(&cfg).map(FoundView::from);
+        Ok(SetupLook { found, machine, advice, best, builtin_runs: setup::builtin_runs(&cfg, runs.as_ref()), gpu_for_models, ask })
     })
     .await
 }
@@ -2324,6 +2340,13 @@ pub(crate) fn here(path: &Path) -> Res<()> {
     if coxswain_core::cloud::unasked(path) { Err(format!("{}: {}", path.display(), coxswain_core::t!("cloud.online_only"))) } else { Ok(()) }
 }
 
+/// Where cloud storage is shown, and how many stores config.toml names; none when it names none.
+#[tauri::command]
+fn storage_place() -> Option<(PathBuf, usize)> {
+    let n = coxswain_core::storage::named();
+    coxswain_core::storage::path().filter(|_| n > 0).map(|p| (p, n))
+}
+
 /// The user pressed *Download and preview*: the previews may read (and download) this file.
 #[tauri::command]
 fn cloud_fetch(path: PathBuf) {
@@ -2436,7 +2459,8 @@ fn archive_has_password(path: PathBuf) -> bool {
 async fn archive_peek(path: PathBuf) -> Res<PathBuf> {
     crate::here(&path)?;
     // A file in a history: as it was at that commit.
-    let peek = if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
+    // An object in cloud storage: fetched, up to `[storage] preview_mb`.
+    let peek = if coxswain_core::storage::inside(&path) { coxswain_core::storage::peek } else if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
     tauri::async_runtime::spawn_blocking(move || peek(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
@@ -3195,6 +3219,9 @@ fn main() {
         Some("--help" | "-h") => return println!("{USAGE}"),
         _ => {}
     }
+    // What video and sound in the web views may reach, set before WebKit starts.
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    media_limits::limit();
     coxswain_core::fs::lock_down();
     // What a write of an archive cut short by a crash left beside it.
     std::thread::spawn(coxswain_core::spill::at_start);
@@ -3214,6 +3241,7 @@ fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);
@@ -3358,11 +3386,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
+            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
             clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,

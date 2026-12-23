@@ -10,7 +10,7 @@ do this, for git, [Mercurial](mercurial.md) and [Jujutsu](jujutsu.md); a
 [Subversion](subversion.md) or [CVS](cvs.md) working copy gets Pull alone (`svn update`,
 `cvs update`).
 
-![The desktop app in Cyber on the rocket repository, docs under the cursor and its preview open, the git line master ↑1 ↓1, and the status line after Alt+F: Fetched. Against origin/master: ↓1 to pull, ↑1 to push.](../screenshots/fetch-pull.png)
+![The desktop app in Nord on the rocket repository, docs under the cursor and its preview open, the git line master ↑1 ↓1, and the status line after Alt+F: Fetched. Against origin/master: ↓1 to pull, ↑1 to push.](../screenshots/fetch-pull.png)
 
 ![The terminal app in Classic blue on rocket after Alt+D: the dialog Pull (fast-forward only) says Not pulled: this branch and origin/master have both moved on, so it cannot fast-forward. Coxswain never merges or rebases: do that in your git tool. The right panel's info line on .. ends with Alt+F fetch · Alt+D pull](../screenshots/tui-fetch-pull.png)
 
