@@ -9,8 +9,13 @@
 //!   over the network through other elements (`REFUSED`). Only `coreelements`, which WebKit
 //!   cannot play without, keeps its file source; the files the app serves are checked for
 //!   movies that name another address (`coxswain_core::movie_refs`).
-//! - WebKit's own sandbox (bubblewrap), where the system lets it run, which gives a web process
-//!   no network of its own.
+//! - WebKit's own sandbox (bubblewrap), which gives a web process no network of its own: only
+//!   where a trial run of bubblewrap works, and not in an AppImage, a Flatpak or a Snap, where
+//!   WebKit could not start a web process with it.
+//!
+//! The app's own look at the registry and the web processes' each keep a registry file of
+//! their own (`GST_REGISTRY`), so neither rewrites the other's, nor the one other GStreamer
+//! programs use, at every start.
 //!
 //! Call early in `main`, before WebKit starts and before any thread of ours reads the
 //! environment.
@@ -27,8 +32,12 @@ const REFUSED: [&str; 37] = [
     "adaptivedemux2", "hls", "dash", "smoothstreaming", "mse", "webrtc", "webrtcdsp", "sdpelem", "rtp", "rtpmanager", "rtpmanagerbad", "rtponvif", "rtsp", "rtspclientsink", "srt", "srtp",
     "rist", "nice", "dtls", "sctp", "tcp", "udp", "soup", "curl", "neonhttpsrc", "rtmp", "rtmp2", "gio", "rsrtsp", "rsrtp", "rswebrtc", "webrtchttp", "reqwest", "quinn", "aws", "ndi", "spotify",
 ];
-/// Loaded whatever its sources take: WebKit plays nothing without it.
-const KEPT: [&str; 1] = ["coreelements"];
+/// Loaded whatever their sources take: WebKit plays nothing without `coreelements`, and
+/// `video4linux2` reads a local device only and holds the hardware decoders of ARM machines.
+const KEPT: [&str; 2] = ["coreelements", "video4linux2"];
+/// Plugins that must be left out wherever they are installed: the sealed check fails if one is
+/// kept (`left_out`).
+pub const MUST_LEAVE_OUT: [&str; 3] = ["rtsp", "soup", "udp"];
 /// The whitelist when GStreamer cannot be read: it names no plugin, so none loads.
 const NONE: &str = "coxswain-none";
 
@@ -40,24 +49,92 @@ pub struct Plugin {
     pub sources: Vec<String>,
 }
 
+/// The plugins installed and those left out, as `limit` found them: none when it did not look.
+static FOUND: std::sync::OnceLock<(Vec<String>, Vec<String>)> = std::sync::OnceLock::new();
+
+/// The plugins of `MUST_LEAVE_OUT` that are installed and were loaded all the same, for the
+/// sealed check; none when GStreamer was not looked at (`without("plugins")`).
+pub fn left_out() -> Option<Vec<String>> {
+    let (installed, refused) = FOUND.get()?;
+    Some(MUST_LEAVE_OUT.iter().filter(|n| installed.iter().any(|i| i == *n) && !refused.iter().any(|r| r == *n)).map(|n| n.to_string()).collect())
+}
+
+/// Said only to someone looking into GStreamer, who sets GST_DEBUG.
+fn debug(what: &str) {
+    if std::env::var_os("GST_DEBUG").is_some() {
+        eprintln!("coxswain-gui: {what}");
+    }
+}
+
 pub fn limit() {
-    // Safety: called early in main (`limit`), when no other thread reads the environment.
+    // Safety, for each `set_var` here: called early in main, when no other thread reads the
+    // environment.
     if std::env::var_os("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS").is_none() && !crate::sealed_check::without("sandbox") {
-        unsafe { std::env::set_var("WEBKIT_FORCE_SANDBOX", "1") };
+        match sandbox_runs() {
+            Ok(()) => unsafe { std::env::set_var("WEBKIT_FORCE_SANDBOX", "1") },
+            Err(why) => debug(&format!("web processes run without WebKit's sandbox: {why}")),
+        }
     }
     if crate::sealed_check::without("plugins") {
         return;
+    }
+    // The registry files: the user's own when set, else one for this look and one for the web
+    // processes, in GStreamer's cache folder (which WebKit's sandbox lets them write).
+    let own = std::env::var_os("GST_REGISTRY").is_some();
+    let cache = gtk::glib::user_cache_dir().join("gstreamer-1.0");
+    let file = |kind: &str| cache.join(format!("registry.coxswain-{kind}{}.bin", std::env::consts::ARCH));
+    if !own {
+        let _ = std::fs::create_dir_all(&cache);
+        unsafe { std::env::set_var("GST_REGISTRY", file("scan-")) };
     }
     let plugins = registry();
     let (list, refused) = match &plugins {
         Some(p) => whitelist(p),
         None => (NONE.to_string(), vec!["all: GStreamer's registry could not be read".to_string()]),
     };
-    // Said only to someone looking into GStreamer, who sets GST_DEBUG.
-    if std::env::var_os("GST_DEBUG").is_some() && !refused.is_empty() {
-        eprintln!("coxswain-gui: GStreamer plugins the web views do not load: {}", refused.join(", "));
+    let _ = FOUND.set((plugins.iter().flatten().map(|p| p.name.clone()).collect(), refused.clone()));
+    if !refused.is_empty() {
+        debug(&format!("GStreamer plugins the web views do not load: {}", refused.join(", ")));
     }
     unsafe { std::env::set_var("GST_PLUGIN_LOADING_WHITELIST", list) };
+    if !own {
+        unsafe { std::env::set_var("GST_REGISTRY", file("")) };
+    }
+}
+
+/// Whether WebKit's sandbox can start a web process here: not in an AppImage, a Flatpak or a
+/// Snap, and only where bubblewrap and the D-Bus proxy are installed and a trial run of
+/// bubblewrap, with the namespaces WebKit asks for, works. Why not, when not.
+fn sandbox_runs() -> Result<(), String> {
+    if let Some(v) = ["APPIMAGE", "APPDIR", "SNAP", "FLATPAK_ID"].into_iter().find(|v| std::env::var_os(v).is_some()) {
+        return Err(format!("{v} is set"));
+    }
+    if std::path::Path::new("/.flatpak-info").exists() {
+        return Err("in a Flatpak".into());
+    }
+    let found = |name: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()));
+    for tool in ["bwrap", "xdg-dbus-proxy"] {
+        if !found(tool) {
+            return Err(format!("no {tool}"));
+        }
+    }
+    let mut trial = std::process::Command::new("bwrap")
+        .args(["--unshare-user", "--unshare-net", "--ro-bind", "/", "/", "true"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("bwrap: {e}"))?;
+    // A trial that hangs counts as one that fails; its own process alone is stopped.
+    for _ in 0..50 {
+        if let Some(status) = trial.try_wait().map_err(|e| e.to_string())? {
+            return if status.success() { Ok(()) } else { Err(format!("bwrap's trial: {status}")) };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = trial.kill();
+    let _ = trial.wait();
+    Err("bwrap's trial did not end".into())
 }
 
 /// The whitelist for `plugins`, and the names of those left out. Each plugin is named with its
@@ -74,7 +151,9 @@ pub fn whitelist(plugins: &[Plugin]) -> (String, Vec<String>) {
             continue;
         }
         if KEPT.contains(&p.name.as_str()) || (!REFUSED.contains(&p.name.as_str()) && p.sources.iter().all(|s| ALLOWED.contains(&s.to_ascii_lowercase().as_str()))) {
-            kept.push(format!("{}@{dir}", p.name));
+            // `name,name@dir/`: a list (the comma) names plugins, not a package, and the slash
+            // keeps out a folder whose name only starts the same.
+            kept.push(format!("{0},{0}@{dir}/", p.name));
         } else {
             refused.push(p.name.clone());
         }
@@ -176,8 +255,10 @@ mod tests {
             plugin("upper", &["DATA"]),
             plugin("hls", &[]),
             plugin("webrtc", &[]),
+            plugin("video4linux2", &["v4l2"]),
         ]);
-        assert_eq!(list, "isomp4@/usr/lib/gstreamer-1.0:coreelements@/usr/lib/gstreamer-1.0:app@/usr/lib/gstreamer-1.0:upper@/usr/lib/gstreamer-1.0");
+        let d = "/usr/lib/gstreamer-1.0/";
+        assert_eq!(list, format!("isomp4,isomp4@{d}:coreelements,coreelements@{d}:app,app@{d}:upper,upper@{d}:video4linux2,video4linux2@{d}"));
         assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd", "hls", "webrtc"]);
     }
 

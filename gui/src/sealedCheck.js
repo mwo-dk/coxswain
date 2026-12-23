@@ -85,7 +85,7 @@ async function movies(plan, report, closing) {
       v.src = src;
       document.body.append(v);
     });
-  report.main_movie = await watch(plan.main_movie);
+  report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
   if (plan.movie)
     report.movie = await within(20000, (ok) =>
       frame(plan.movie, (m, reply) => {

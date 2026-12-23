@@ -160,7 +160,7 @@ jobs:
       - name: Sealed web view with GStreamer's plugins
         if: runner.os == 'Linux'
         shell: bash
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
           plays="$RUNNER_TEMP/plays"
           mkdir -p "$plays"
@@ -176,13 +176,38 @@ jobs:
           home="$RUNNER_TEMP/sealed-media-home"
           mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
           export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
-          export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed-media.json" WEBKIT_DISABLE_DMABUF_RENDERER=1
-          export COXSWAIN_SEALED_CHECK_MEDIA=1 COXSWAIN_SEALED_CHECK_PLAYS="$plays"
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1 COXSWAIN_SEALED_CHECK_MEDIA=1 COXSWAIN_SEALED_CHECK_PLAYS="$plays"
           export WEBKIT_GST_ENABLE_HLS_SUPPORT=1 WEBKIT_GST_ENABLE_DASH_SUPPORT=1 WEBKIT_GST_ENABLE_MSS_SUPPORT=1
-          code=0
-          xvfb-run -a dbus-run-session -- timeout 300 target/debug/coxswain-gui || code=$?
-          cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
-          exit "$code"
+          # One run: `$1` names it, `$2` the limits it goes without; its exit code.
+          check() {
+            export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed-$1.json" COXSWAIN_SEALED_CHECK_WITHOUT="$2"
+            local code=0
+            xvfb-run -a dbus-run-session -- timeout 600 target/debug/coxswain-gui || code=$?
+            echo "::group::$1 (without: ${2:-nothing}): exit $code"
+            cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+            echo "::endgroup::"
+            return "$code"
+          }
+          registry="$XDG_CACHE_HOME/gstreamer-1.0"
+          fail=0
+          check all "" || { echo "::error::the sealed check with every limit failed"; fail=1; }
+          before=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || { echo "::error::no registry file of the app's own"; fail=1; }
+          # Each limit alone must hold: the plugins' list without the file check, the file check
+          # without the list. The second start must not have rewritten a registry file.
+          check plugins-only "movies,blob,sandbox" || { echo "::error::the plugins' list alone did not hold"; fail=1; }
+          after=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || true
+          [ "$before" = "$after" ] || { echo "::error::a second start rewrote GStreamer's registry: $before / $after"; fail=1; }
+          check files-only "plugins,sandbox" || { echo "::error::the file check alone did not hold"; fail=1; }
+          # The control: with no limit, the movies must reach the listener, or the check's
+          # silence proves nothing.
+          if check none "plugins,sandbox,movies,blob"; then
+            echo "::error::the sealed check passed with no limit: its movies prove nothing"; fail=1
+          else
+            for leak in main-movie main-id3 main-ape main-udta main-jp2 own-movie docs-movie blob-movie; do
+              grep -q "/leak/$leak " "$RUNNER_TEMP/sealed-none.json" || { echo "::error::with no limit, $leak was not heard"; fail=1; }
+            done
+          fi
+          exit "$fail"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
       - name: Archive dates on FAT32 and exFAT

@@ -70,12 +70,17 @@ pub fn start() {
         .expect("a port free for TCP and UDP");
     let h = heard.clone();
     std::thread::spawn(move || {
+        // Each connection read on a thread of its own: many at once (a player that retries) must
+        // not keep the later ones waiting past the end of the check.
         for mut c in tcp.incoming().flatten() {
-            let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-            let mut buf = [0u8; 256];
-            let n = c.read(&mut buf).unwrap_or(0);
-            let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
-            h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
+            let h = h.clone();
+            std::thread::spawn(move || {
+                let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+                let mut buf = [0u8; 256];
+                let n = c.read(&mut buf).unwrap_or(0);
+                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
+                h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
+            });
         }
     });
     let h = heard.clone();
@@ -106,7 +111,28 @@ pub fn start() {
     let leak = |name: &str| reference(&format!("rtsp://127.0.0.1:{port}/leak/{name}"));
     let movies = dir.join("movies");
     std::fs::create_dir(&movies).expect("the movies' folder");
-    for (name, bytes) in [("own.mov", leak("own-movie")), ("clip.mov", leak("docs-movie")), ("main.mov", leak("main-movie")), ("tone.wav", wav())] {
+    for (name, bytes) in [("own.mov", leak("own-movie")), ("clip.mov", leak("docs-movie")), ("tone.wav", wav())] {
+        std::fs::write(movies.join(name), bytes).expect("a movie");
+    }
+    // The app's page plays these as a preview does: a reference movie, and the same behind what
+    // GStreamer reads past or tells a movie by (a tag in front, another box first, Motion JPEG
+    // 2000), and playlists naming the listener.
+    let atom = |kind: &[u8; 4], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat();
+    let bare = |name: &str| reference(&format!("rtsp://127.0.0.1:{port}/leak/{name}"))[20..].to_vec();
+    let id3 = [&b"ID3\x04\0\0\0\0\0\x10"[..], &[0u8; 16]].concat();
+    let ape = [&b"APETAGEX"[..], &2000u32.to_le_bytes(), &16u32.to_le_bytes(), &[0u8; 16], &[0u8; 16]].concat();
+    let jp2 = [atom(b"jP  ", b"\r\n\x87\n"), atom(b"ftyp", b"mjp2\0\0\0\0mjp2")].concat();
+    let mpd = format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>http://127.0.0.1:{port}/leak/main-dash.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#);
+    let main = [
+        ("main.mov", leak("main-movie")),
+        ("main-id3.mov", [id3, leak("main-id3")].concat()),
+        ("main-ape.mov", [ape, leak("main-ape")].concat()),
+        ("main-udta.mov", [atom(b"udta", &[0; 8]), bare("main-udta")].concat()),
+        ("main-jp2.mj2", [jp2, bare("main-jp2")].concat()),
+        ("main.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:{port}/leak/main-hls.ts\n#EXT-X-ENDLIST\n").into_bytes()),
+        ("main.mpd", mpd.into_bytes()),
+    ];
+    for (name, bytes) in &main {
         std::fs::write(movies.join(name), bytes).expect("a movie");
     }
     let readme = movies.join("README.md");
@@ -134,7 +160,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movie": asset_url(&movies.join("main.mov")), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -220,8 +246,14 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // The movies: the docs' viewer showed its document, and every file that must play did.
     let docs_ok = c.plan["docs"].is_null() || report.get("docs").and_then(|v| v.as_str()) == Some("shown");
     let plays_ok = report.get("plays").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
-    let pass = control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
-    let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
+    // GStreamer's plugins that reach the network were left out wherever installed.
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    let kept = crate::media_limits::left_out();
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    let kept: Option<Vec<String>> = None;
+    let kept_ok = without("plugins") || kept.as_ref().is_none_or(Vec::is_empty);
+    let pass = kept_ok && control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    let full = serde_json::json!({ "pass": pass, "control_heard": control, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);

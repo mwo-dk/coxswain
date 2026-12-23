@@ -16,9 +16,14 @@ const REFUSED: [&[u8; 4]; 4] = [b"rmra", b"rmda", b"rdrf", b"cmov"];
 /// Entries of a sample description (`stsd`) or a data reference (`dref`) that make a track's
 /// samples, or its data, an address.
 const REFUSED_ENTRIES: [&[u8; 4]; 2] = [b"rtsp", b"hndl"];
-/// Boxes a QuickTime or MP4 file starts with: one that does, and then holds a box that cannot be
-/// read, is refused.
-const FIRST: [&[u8; 4]; 13] = [b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"uuid", b"styp", b"sidx", b"moof", b"junk", b"PICT"];
+/// Boxes of a QuickTime, MP4 or Motion JPEG 2000 file at its top, as GStreamer tells one: a file
+/// with one of them that holds a box that cannot be read is refused.
+const MOVIE_BOXES: [&[u8; 4]; 22] = [
+    b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"uuid", b"styp", b"sidx", b"moof", b"junk", b"PICT", b"udta", b"ssix", b"prft", b"emsg", b"mfra", b"pdin", b"meta", b"prfl", b"jP  ",
+];
+/// Tags in front of a file (ID3v2, APE) that GStreamer takes off before it tells what the rest is:
+/// at most this many are skipped.
+const MOST_TAGS: usize = 8;
 /// At most this many boxes and entries are read, and this deep: a file past them is refused.
 const MOST_BOXES: usize = 100_000;
 const MOST_DEPTH: usize = 8;
@@ -39,17 +44,56 @@ pub fn names_another_within(f: &mut (impl Read + Seek), range: std::ops::Range<u
     if playlist(f, &range)? {
         return Ok(true);
     }
+    let start = past_tags(f, range.clone())?;
+    if start != range.start && playlist(f, &(start..range.end))? {
+        return Ok(true);
+    }
     let mut walk = Walk { boxes: 0, movie: false };
-    walk.boxes(f, range.start, range.end, 0)
+    walk.boxes(f, start, range.end, 0)
+}
+
+/// Where a file starts past the ID3v2 and APE tags in front of it.
+fn past_tags(f: &mut (impl Read + Seek), range: std::ops::Range<u64>) -> io::Result<u64> {
+    let mut at = range.start;
+    for _ in 0..MOST_TAGS {
+        if at.saturating_add(32) > range.end {
+            break;
+        }
+        f.seek(SeekFrom::Start(at))?;
+        let mut head = [0u8; 32];
+        f.read_exact(&mut head)?;
+        let len = if &head[..3] == b"ID3" {
+            // Its size in four bytes of seven bits; a footer of ten more when its flags say so.
+            let size = head[6..10].iter().fold(0u64, |n, b| n << 7 | u64::from(b & 0x7f));
+            10 + size + if head[5] & 0x10 != 0 { 10 } else { 0 }
+        } else if &head[..8] == b"APETAGEX" {
+            32 + u64::from(u32::from_le_bytes(head[12..16].try_into().expect("four bytes")))
+        } else {
+            break;
+        };
+        at = at.saturating_add(len).min(range.end);
+    }
+    Ok(at)
 }
 
 /// [`names_another_within`] for a file on the disk, its verdict kept while the file keeps its
 /// size and time: a player reads one movie by many ranges.
 pub fn file_names_another(path: &Path, f: &mut std::fs::File, range: std::ops::Range<u64>) -> io::Result<bool> {
-    type Key = (PathBuf, Option<SystemTime>, u64, u64, u64);
+    /// The file as it is now: its time, size and, on Unix, its device, inode and change time, so
+    /// another file put in its place is read again.
+    type Key = (PathBuf, SystemTime, u64, (u64, u64, i64, i64), u64, u64);
     static SEEN: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
     let meta = f.metadata()?;
-    let key = (path.to_path_buf(), meta.modified().ok(), meta.len(), range.start, range.end);
+    #[cfg(unix)]
+    let node = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+    };
+    #[cfg(not(unix))]
+    let node = (0, 0, 0, 0);
+    // A file system that keeps no time: read every time.
+    let Ok(modified) = meta.modified() else { return names_another_within(f, range) };
+    let key = (path.to_path_buf(), modified, meta.len(), node, range.start, range.end);
     if let Some(v) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&key)) {
         return Ok(*v);
     }
@@ -63,7 +107,8 @@ pub fn file_names_another(path: &Path, f: &mut std::fs::File, range: std::ops::R
     Ok(v)
 }
 
-/// Whether the file is an HLS, DASH or Smooth Streaming playlist, by its first bytes.
+/// Whether the file is an HLS, DASH or Smooth Streaming playlist, or a multipart stream, by its
+/// first bytes.
 fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Result<bool> {
     f.seek(SeekFrom::Start(range.start))?;
     let mut head = Vec::new();
@@ -73,13 +118,17 @@ fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Res
     if text.starts_with("#EXTM3U") {
         return Ok(true);
     }
+    // A multipart stream, whose parts GStreamer tells one by one.
+    if text.starts_with("--") && text.to_ascii_lowercase().contains("content-type:") {
+        return Ok(true);
+    }
     // XML: its root element, past the declaration, comments and white space.
     Ok(text.starts_with('<') && ["<MPD", "<SmoothStreamingMedia"].iter().any(|root| text.contains(root)))
 }
 
 struct Walk {
     boxes: usize,
-    /// The file starts as a movie: a box that cannot be read is refused from then on.
+    /// A movie's box was seen at the top: a box that cannot be read is refused from then on.
     movie: bool,
 }
 
@@ -102,11 +151,8 @@ impl Walk {
             let mut head = [0u8; 8];
             f.read_exact(&mut head)?;
             let kind: [u8; 4] = head[4..8].try_into().expect("four bytes");
-            // The first box tells a movie from any other file.
-            if depth == 0 && !self.movie {
-                if !FIRST.contains(&&kind) {
-                    return Ok(false);
-                }
+            // Every box at the top is read, whatever comes first: a movie's box marks a movie.
+            if depth == 0 && MOVIE_BOXES.contains(&&kind) {
                 self.movie = true;
             }
             let (size, body) = match u32::from_be_bytes(head[..4].try_into().expect("four bytes")) {
@@ -246,6 +292,45 @@ mod tests {
         // An entry smaller than its header.
         let bad = [&4u32.to_be_bytes()[..], b"avc1"].concat();
         assert!(names([ftyp(), atom(b"moov", &track(&[bad], &[]))].concat()));
+    }
+
+    /// A reference movie with no `ftyp`, behind `first`.
+    fn reference_after(first: Vec<u8>) -> Vec<u8> {
+        [first, atom(b"moov", &atom(b"rmra", b""))].concat()
+    }
+
+    #[test]
+    fn a_reference_movie_is_found_whatever_comes_first() {
+        for first in [b"udta", b"ssix", b"prft", b"emsg", b"mfra", b"pdin", b"meta", b"prfl", b"zzzz"] {
+            assert!(names(reference_after(atom(first, &[0; 8]))), "{}", String::from_utf8_lossy(first));
+        }
+        // Motion JPEG 2000: its signature box, then `ftyp mjp2`.
+        assert!(names(reference_after([atom(b"jP  ", b"\r\n\x87\n"), atom(b"ftyp", b"mjp2\0\0\0\0mjp2")].concat())));
+        // A broken box after a JPEG 2000 signature counts as a movie's.
+        assert!(names([atom(b"jP  ", b"\r\n\x87\n"), [&2u32.to_be_bytes()[..], b"free"].concat()].concat()));
+    }
+
+    #[test]
+    fn tags_in_front_are_skipped() {
+        let id3 = |body: usize, footer: bool| {
+            let n = body as u32;
+            let size = [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f];
+            [&b"ID3\x04\0"[..], &[if footer { 0x10 } else { 0 }], &size, &vec![0u8; body + if footer { 10 } else { 0 }]].concat()
+        };
+        let ape = |body: usize| [&b"APETAGEX"[..], &2000u32.to_le_bytes(), &(body as u32).to_le_bytes(), &[0u8; 16], &vec![0u8; body]].concat();
+        assert!(names(reference_after(id3(300, false))));
+        assert!(names(reference_after(id3(200, true))));
+        assert!(names(reference_after(ape(64))));
+        assert!(names(reference_after([id3(40, false), ape(40), id3(40, false)].concat())));
+        assert!(names([id3(40, false), b"#EXTM3U\n".to_vec()].concat()));
+        // A song with its tag stays a song.
+        assert!(!names([id3(40, false), vec![0xff, 0xfb, 0x90, 0x64], vec![0; 400]].concat()));
+    }
+
+    #[test]
+    fn a_multipart_stream_is_refused() {
+        assert!(names(b"--frame\r\nContent-Type: video/quicktime\r\n\r\n....".to_vec()));
+        assert!(!names(b"-- a Lua comment\nprint(1)\n".to_vec()));
     }
 
     #[test]
