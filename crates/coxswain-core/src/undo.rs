@@ -2273,14 +2273,15 @@ mod tests {
                 let mut n = 0u64;
                 while {
                     // Bytes each time: Windows keeps the time of a file opened and written nothing.
+                    // A write or a look refused (a scanner holding the probe on Windows) is tried again.
                     n += 1;
-                    fs::write(&probe, n.to_string()).unwrap();
-                    fs::metadata(&probe).unwrap().modified().ok() <= newest
+                    fs::write(&probe, n.to_string()).is_err() || fs::metadata(&probe).ok().and_then(|m| m.modified().ok()) <= newest
                 } {
                     assert!(std::time::Instant::now() < limit, "the file clock stands still");
-                    std::thread::yield_now();
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
-                fs::remove_file(&probe).unwrap();
+                // Left behind at worst: the folder goes with `links`.
+                let _ = fs::remove_file(&probe);
             };
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
