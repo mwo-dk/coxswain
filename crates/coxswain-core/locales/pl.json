@@ -3428,7 +3428,7 @@
  "preview.media_missing_cmd": "Do odtwarzania wideo i dźwięku potrzebne są tu wtyczki good GStreamera. Zainstaluj je poleceniem: {cmd}. Potem otwórz Coxswain ponownie.",
  "preview.media_open": "Otwórz w jego aplikacji",
  "preview.media_too_big": "Widok WWW tego systemu odtwarza wideo i dźwięk tylko z pamięci, do {max}, a ten plik jest większy.",
- "preview.media_not_here": "Dźwięk i wideo odtwarzają się tu tylko z całego pliku na dysku, nie z jego części.",
+ "preview.media_not_here": "Dźwięk i wideo odtwarzają się tu tylko z całego pliku na dysku, nie z bloku wtyczki.",
  "preview.more": {
   "few": "… jeszcze {n}",
   "many": "… jeszcze {n}",

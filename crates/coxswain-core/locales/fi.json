@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Video ja ääni tarvitsevat GStreamerin good-liitännäiset toistuakseen tässä. Asenna ne komennolla: {cmd}. Avaa sitten Coxswain uudelleen.",
  "preview.media_open": "Avaa sen ohjelmassa",
  "preview.media_too_big": "Tämän järjestelmän verkkonäkymä toistaa videota ja ääntä vain muistista, enintään {max}, ja tämä tiedosto on suurempi.",
- "preview.media_not_here": "Ääntä ja videota toistetaan täällä vain kokonaisesta levyllä olevasta tiedostosta, ei sen osasta.",
+ "preview.media_not_here": "Ääntä ja videota toistetaan täällä vain kokonaisesta levyllä olevasta tiedostosta, ei laajennuksen lohkosta.",
  "preview.more": {
   "one": "… {n} lisää",
   "other": "… {n} lisää"

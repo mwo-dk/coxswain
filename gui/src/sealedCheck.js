@@ -130,7 +130,7 @@ async function movies(plan, report, closing) {
   const named = (urls, f) => Promise.all(urls.map(async (u) => [decodeURIComponent(u.split("/").pop()), await f(u)])).then(Object.fromEntries);
   report.main_from_memory = await named(plan.main_movies, fromMemory);
   report.plays_from_memory = await named(plan.plays, fromMemory);
-  report.main_blobs = Object.fromEntries(await Promise.all(plan.main_blobs.map(async ([name, bytes]) => [name, await watch(URL.createObjectURL(new Blob([new Uint8Array(bytes)])))])));
+  report.main_blobs = Object.fromEntries(await Promise.all(plan.main_blobs.map(async ([name, type, bytes]) => [`${name} ${type || "untyped"}`, await watch(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type })))])));
 }
 
 /** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */

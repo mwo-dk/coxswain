@@ -3260,7 +3260,7 @@
  "preview.media_missing_cmd": "여기서 동영상과 소리를 재생하려면 GStreamer good 플러그인이 필요합니다. 다음 명령으로 설치하세요: {cmd}. 그런 다음 Coxswain을 다시 여세요.",
  "preview.media_open": "해당 앱에서 열기",
  "preview.media_too_big": "이 시스템의 웹 보기는 메모리에서만 동영상과 소리를 재생하며({max}까지), 이 파일은 그보다 큽니다.",
- "preview.media_not_here": "소리와 동영상은 디스크에 있는 파일 전체에서만 재생되며, 파일의 일부에서는 재생되지 않습니다.",
+ "preview.media_not_here": "소리와 동영상은 디스크에 있는 파일 전체에서만 재생되며, 플러그인의 블록에서는 재생되지 않습니다.",
  "preview.more": {
   "other": "… {n}개 더"
  },

@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Bideoak eta soinuak GStreamer-en good pluginak behar dituzte hemen erreproduzitzeko. Instalatu honela: {cmd}. Gero ireki berriro Coxswain.",
  "preview.media_open": "Ireki bere aplikazioan",
  "preview.media_too_big": "Sistema honen web-ikuspegiak memoriatik bakarrik erreproduzitzen ditu bideoa eta soinua, {max} arte, eta fitxategi hau handiagoa da.",
- "preview.media_not_here": "Soinua eta bideoa diskoko fitxategi oso batetik bakarrik erreproduzitzen dira hemen, ez zati batetik.",
+ "preview.media_not_here": "Soinua eta bideoa diskoko fitxategi oso batetik bakarrik erreproduzitzen dira hemen, ez plugin baten bloketik.",
  "preview.more": {
   "one": "… {n} gehiago",
   "other": "… {n} gehiago"

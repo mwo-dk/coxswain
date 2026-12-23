@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Video og lyd kræver GStreamers gode plugins for at spille her. Installér dem med: {cmd}. Åbn derefter Coxswain igen.",
  "preview.media_open": "Åbn i dens program",
  "preview.media_too_big": "Systemets webvisning afspiller kun video og lyd fra hukommelsen, op til {max}, og denne fil er større.",
- "preview.media_not_here": "Lyd og video afspilles her kun fra en hel fil på disken, ikke fra en del af en.",
+ "preview.media_not_here": "Lyd og video afspilles her kun fra en hel fil på disken, ikke fra et plugins blok.",
  "preview.more": {
   "one": "… {n} mere",
   "other": "… {n} mere"

@@ -3260,7 +3260,7 @@
  "preview.media_missing_cmd": "要在這裡播放影片和音訊，需要 GStreamer 的 good 外掛。請用以下指令安裝：{cmd}。然後重新開啟 Coxswain。",
  "preview.media_open": "用對應的應用程式開啟",
  "preview.media_too_big": "此系統的網頁檢視只能從記憶體播放影片和聲音，最多 {max}，而此檔案更大。",
- "preview.media_not_here": "聲音和影片在此只能從磁碟上的完整檔案播放，無法從檔案的一部分播放。",
+ "preview.media_not_here": "聲音和影片在此只能從磁碟上的完整檔案播放，無法從外掛程式的區塊播放。",
  "preview.more": {
   "other": "… 還有 {n} 個"
  },

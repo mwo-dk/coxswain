@@ -135,7 +135,8 @@ pub fn start() {
         ("main.mpd", mpd.into_bytes()),
     ];
     // The page also plays each of these from a blob it makes of their bytes (`main_blobs`), as no
-    // file protocol checks them: only GStreamer's list of plugins holds then, so not without it.
+    // file protocol checks them, untyped and typed as a playlist and as a QuickTime movie: only
+    // GStreamer's list of plugins holds then, so not without it.
     for (name, bytes) in &main {
         std::fs::write(movies.join(name), bytes).expect("a movie");
     }
@@ -164,7 +165,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "main_blobs": main.iter().filter(|_| !without("plugins")).map(|(name, bytes)| (name, bytes)).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "main_blobs": main.iter().filter(|_| !without("plugins")).flat_map(|(name, bytes)| ["", "application/vnd.apple.mpegurl", "video/quicktime"].map(|kind| (name, kind, bytes))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -256,6 +257,10 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let main_count = c.plan["main_movies"].as_array().map_or(0, Vec::len);
     let memory_ok = without("movies") || report.get("main_from_memory").and_then(|m| m.as_object()).is_some_and(|m| m.len() == main_count && m.values().all(|v| v.as_str().is_some_and(|s| s.starts_with("refused"))));
     let memory_plays_ok = cfg!(any(windows, target_os = "macos")) || report.get("plays_from_memory").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
+    // A WebKitGTK older than 2.54 (`COXSWAIN_SEALED_CHECK_FROM_MEMORY`) plays nothing from the
+    // app's addresses: its files are judged on how they play from memory, and there must be some.
+    let from_memory = std::env::var_os("COXSWAIN_SEALED_CHECK_FROM_MEMORY").is_some();
+    let plays_ok = if from_memory { memory_plays_ok && !c.plan["plays"].as_array().is_none_or(Vec::is_empty) } else { plays_ok };
     // GStreamer's plugins that reach the network were left out wherever installed.
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     let kept = crate::media_limits::left_out();

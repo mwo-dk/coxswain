@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Video ja heli esitamiseks on siin vaja GStreameri good-pistikprogramme. Paigaldage need käsuga: {cmd}. Seejärel avage Coxswain uuesti.",
  "preview.media_open": "Ava tema rakenduses",
  "preview.media_too_big": "Selle süsteemi veebivaade esitab videot ja heli ainult mälust, kuni {max}, ja see fail on suurem.",
- "preview.media_not_here": "Heli ja videot esitatakse siin ainult terviklikust failist kettal, mitte selle osast.",
+ "preview.media_not_here": "Heli ja videot esitatakse siin ainult terviklikust failist kettal, mitte pistikprogrammi plokist.",
  "preview.more": {
   "one": "… veel {n}",
   "other": "… veel {n}"

@@ -3372,7 +3372,7 @@
  "preview.media_missing_cmd": "La vidéo et le son ont besoin des greffons good de GStreamer pour être lus ici. Installez-les avec : {cmd}. Puis rouvrez Coxswain.",
  "preview.media_open": "Ouvrir dans son application",
  "preview.media_too_big": "La vue web de ce système ne lit la vidéo et le son qu’en mémoire, jusqu’à {max}, et ce fichier est plus grand.",
- "preview.media_not_here": "Le son et la vidéo ne se lisent ici que depuis un fichier entier sur le disque, pas depuis une partie.",
+ "preview.media_not_here": "Le son et la vidéo ne se lisent ici que depuis un fichier entier sur le disque, pas depuis le bloc d’un plugin.",
  "preview.more": {
   "many": "… {n} de plus",
   "one": "… {n} de plus",

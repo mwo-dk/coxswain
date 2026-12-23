@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Video og lyd treng «good»-tillegga til GStreamer for å bli spelte av her. Installer dei med: {cmd}. Opne deretter Coxswain igjen.",
  "preview.media_open": "Opne i tilhøyrande app",
  "preview.media_too_big": "Nettvisinga i systemet spelar berre av video og lyd frå minnet, opptil {max}, og denne fila er større.",
- "preview.media_not_here": "Lyd og video blir her berre spela av frå ei heil fil på disken, ikkje frå ein del av ei.",
+ "preview.media_not_here": "Lyd og video blir her berre spela av frå ei heil fil på disken, ikkje frå blokka til eit programtillegg.",
  "preview.more": {
   "one": "… {n} til",
   "other": "… {n} til"

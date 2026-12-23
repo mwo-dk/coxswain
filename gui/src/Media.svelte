@@ -12,7 +12,8 @@
   /** The most read into memory (`notices::MEDIA_IN_MEMORY`); null where the web view is no
    *  WebKitGTK, which plays from the app's addresses. */
   const most = $derived(ui.cfg?.media_in_memory ?? null);
-  /** A preview is read only once it has stayed this long: holding Down past videos reads none. */
+  /** Where it is read into memory, only once it has stayed this long: holding Down past videos
+   *  reads none. */
   const SETTLE_MS = 300;
 
   /** `video`: else a song. `size`: the file's bytes as the listing says, when known. `path`:
@@ -34,11 +35,8 @@
     let gone = false;
     let blob = "";
     const stop = new AbortController();
-    const timer = setTimeout(async () => {
-      const plays = limit === null || (await schemesPlay());
-      if (gone) return;
-      if (plays) return (src = from);
-      if (size > limit) return (big = true);
+    let timer;
+    const read = async () => {
       try {
         const r = await fetch(from, { signal: stop.signal });
         if (!r.ok || !r.body) throw new Error(String(r.status));
@@ -62,7 +60,13 @@
       } catch {
         if (!gone) onerror?.();
       }
-    }, limit === null ? 0 : SETTLE_MS);
+    };
+    (limit === null ? Promise.resolve(true) : schemesPlay()).then((plays) => {
+      if (gone) return;
+      if (plays) return (src = from);
+      if (size > limit) return (big = true);
+      timer = setTimeout(read, SETTLE_MS);
+    });
     return () => {
       gone = true;
       clearTimeout(timer);
@@ -75,7 +79,7 @@
 {#if !own}
   <p class="more">{t("preview.media_not_here")}</p>
 {:else if big}
-  <p class="more">{t("preview.media_too_big", { max: sizeText(most) })}{#if path} <button class="link" onclick={() => invoke("open_path", { path })}>{t("preview.media_open")}</button>{/if}</p>
+  <p class="more">{t("preview.media_too_big", { max: sizeText(most) })}{#if path}{" "}<button class="link" onclick={() => invoke("open_path", { path })}>{t("preview.media_open")}</button>{/if}</p>
 {:else if !src}
   <p class="more">{t("preview.reading")}</p>
 {:else if video}

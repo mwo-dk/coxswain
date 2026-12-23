@@ -3372,7 +3372,7 @@
  "preview.media_missing_cmd": "Vaizdo ir garso įrašams čia groti reikia GStreamer good papildinių. Įdiekite juos komanda: {cmd}. Tada vėl atverkite Coxswain.",
  "preview.media_open": "Atverti jo programoje",
  "preview.media_too_big": "Šios sistemos žiniatinklio rodinys leidžia vaizdą ir garsą tik iš atminties, iki {max}, o šis failas didesnis.",
- "preview.media_not_here": "Garsas ir vaizdas čia leidžiami tik iš viso failo diske, ne iš jo dalies.",
+ "preview.media_not_here": "Garsas ir vaizdas čia leidžiami tik iš viso failo diske, ne iš papildinio bloko.",
  "preview.more": {
   "few": "… ir dar {n}",
   "one": "… ir dar {n}",

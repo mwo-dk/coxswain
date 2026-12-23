@@ -3316,7 +3316,7 @@
  "preview.media_missing_cmd": "Video och ljud behöver GStreamers good-insticksprogram för att spelas här. Installera dem med: {cmd}. Öppna sedan Coxswain igen.",
  "preview.media_open": "Öppna i dess program",
  "preview.media_too_big": "Systemets webbvy spelar bara upp video och ljud från minnet, upp till {max}, och den här filen är större.",
- "preview.media_not_here": "Ljud och video spelas här bara upp från en hel fil på disken, inte från en del av en.",
+ "preview.media_not_here": "Ljud och video spelas här bara upp från en hel fil på disken, inte från ett tilläggs block.",
  "preview.more": {
   "one": "… {n} till",
   "other": "… {n} till"
