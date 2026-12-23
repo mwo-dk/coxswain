@@ -158,7 +158,7 @@ nothing new; the terminal app reads it again when the cursor comes to it anew, a
 **Ctrl+R**. A narrow panel cuts the terminal app's line at its right end, so the remote, last
 on the line, is the first to go; a wider terminal shows all of it.
 
-![The desktop app (Cyber): the mouse on the git line master ↑1 in the footer of the pane in ~/projects/rocket, and its tooltip: /home/demo/projects/rocket, Upstream: origin/master, 1 ahead, 0 behind, Last fetch, Remote: https://git.example.org/demo/rocket.git, Click for the branches, Alt+G: open in your git tool](../screenshots/panels-git-facts.png)
+![The desktop app: the mouse on the git line master ↑1 in the footer of the pane in ~/projects/rocket, and its tooltip: /home/demo/projects/rocket, Upstream: origin/master, 1 ahead, 0 behind, Last fetch, Remote: https://git.example.org/demo/rocket.git, Click for the branches, Alt+C: the git config, Alt+G: open in your git tool, Alt+F: fetch · Alt+D: pull, fast-forward only (both contact the remote)](../screenshots/panels-git-facts.png)
 
 ![The terminal app: on the left ~/projects with the cursor on rocket, its git line, upstream and last fetch under the panel; on the right inside rocket, the cursor on .. and its upstream, last fetch and remote; the F-key bar ends with 12 Settings](../screenshots/tui-git-facts.png)
 
