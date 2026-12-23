@@ -64,6 +64,7 @@
   data-pane={index}
   aria-label={tr("pane.label", { n: index + 1 })}
   onpointerdown={() => focusPane(index)}
+  onmouseenter={() => t.git && gitFacts(t.git.root)}
 >
   <div class="tabs" role="tablist">
     {#each p.tabs as tb, i (tb.id)}
