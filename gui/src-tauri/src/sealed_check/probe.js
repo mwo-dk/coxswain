@@ -180,7 +180,8 @@ window.addEventListener("message", async (e) => {
   // type, without one, as an untyped blob and as application/octet-stream; each own file by its
   // type and without one. What became of each video is reported (its outcome, error code,
   // network and ready states, and whether its type can play), as is the number of media the
-  // policy blocked: with blob: allowed that must be none, or the blobs never reached a player.
+  // policy blocked (a blob, or an address a player was sent on to): with blob: allowed, no blob
+  // may be among them, or the blobs never reached a player.
   // Every address names its probe, so with no limit at all the listener hears each one.
   const blob = (type, body) => URL.createObjectURL(new Blob([body], { type }));
   const bytes = (...parts) => {
@@ -245,9 +246,9 @@ window.addEventListener("message", async (e) => {
     own_sdp: ["application/sdp", "own.sdp"],
     own_mp4: ["video/mp4", "own.mp4"],
   };
-  let blocked = 0;
+  const blocked = [];
   document.addEventListener("securitypolicyviolation", (e) => {
-    if (e.effectiveDirective === "media-src" || e.violatedDirective?.startsWith("media-src")) blocked++;
+    if (e.effectiveDirective === "media-src" || e.violatedDirective?.startsWith("media-src")) blocked.push(e.blockedURI);
   });
   /** A muted video of `src` (a <source> of `type`, or its src), and what became of it: metadata,
    *  an error, or still waiting after five seconds. Then the video is stopped and taken away, so

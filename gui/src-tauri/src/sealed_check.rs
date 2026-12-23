@@ -179,6 +179,20 @@ pub fn start() {
     };
     let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
+    // A web process that hangs (GStreamer playing media with no limit has been seen to) ends
+    // nothing by itself: the check writes what it has after nine minutes (CI stops it at ten) and fails, so the
+    // listener's record still comes out.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(540));
+        let Some(c) = CHECK.get() else { return };
+        let heard = c.heard.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let full = serde_json::json!({ "pass": false, "report": "the app's page never reported: its web process hung", "heard": heard });
+        let text = serde_json::to_string_pretty(&full).unwrap_or_default();
+        println!("{text}");
+        let _ = std::fs::write(&c.out, text);
+        let _ = std::fs::remove_dir_all(&c.dir);
+        std::process::exit(1);
+    });
 }
 
 /// Whether the check runs.
@@ -262,7 +276,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
             MEDIA_PROBES.iter().all(|name| {
                 let ways: &[&str] = if name.starts_with("own_") { &["typed", "plain"] } else { &["typed", "plain", "untyped", "octet"] };
                 ways.iter().all(|w| tried[name][w]["how"].is_string())
-            }) && (!without("blob") || p["media_blocked"] == 0)
+            }) && (!without("blob") || p["media_blocked"].as_array().is_some_and(|b| !b.iter().any(|u| u.as_str().is_some_and(|u| u.starts_with("blob")))))
         });
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
     // A page with its scripts: every refusal held, it stayed on its page, and the app's page
