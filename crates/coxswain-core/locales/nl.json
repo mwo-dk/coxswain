@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Een zip, tar of 7z opent als een map met {open}; de gewone bestandstoetsen kopiëren eruit, erin en tussen archieven.",
  "feature.ask.a1": "Met het ingebouwde chatmodel niets. Met dat van een server: de vraag, de beurten ervoor en tien passages met hun paden, naar het chatmodel op die server. Niets naar iemand anders.",
  "feature.ask.a2": "Het model antwoordt alleen vanuit de bronnen. Vraag het met andere woorden, of controleer met {search_text} dat het bestand gelezen is: niet-gelezen mappen, mappen met Alleen namen en bestanden die op vectoren wachten worden niet doorzocht.",
- "feature.ask.a3": "De server laadt het model bij de eerste vraag in het geheugen, en dat kan een halve minuut duren. Wachten op … blijft staan tot het eerste woord; Esc stopt het wachten.",
+ "feature.ask.a3": "Ja. Vul het adres in bij Chatserver onder Instellingen, Vragen. Zoeken op betekenis houdt zijn eigen vectorbron en er wordt niets opnieuw gemaakt.",
  "feature.ask.q1": "Wat wordt er verstuurd, en waarheen?",
  "feature.ask.q2": "Waarom zegt het dat de bronnen het antwoord niet bevatten?",
- "feature.ask.q3": "Het eerste antwoord duurt lang. Waarom?",
+ "feature.ask.q3": "Kan Vragen een server gebruiken die geen vectoren maakt, zoals Basalt?",
  "feature.ask.title": "Vragen",
  "feature.ask.what": "Beantwoordt een vraag vanuit de passages in je bestanden die er het dichtst bij liggen, met verwijzingen als [1], [2] en een lijst van de bronnen. Een vraag over een schaker wordt beantwoord uit al zijn of haar partijen in je partijdatabases. Formules, code en lijsten worden opgemaakt getoond; {clip_copy} kopieert het laatste antwoord zoals het model het schreef.",
  "feature.ask_code.a1": "Het leest code als code: hele functies en klassen met hun regels en inspringing, elk genoemd naar zijn onderdeel, in elke taal. Het antwoord blijft dat van het chatmodel: een groter model met meer ruimte ziet meer.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Wijzigingen ten opzichte van HEAD",
  "preview.close": "Voorvertoning sluiten ({key})",
  "preview.close_output": "De uitvoer van de opdracht sluiten en de voorvertoning weer tonen",
+ "preview.too_far_behind": "Het voorbeeld is nog bezig met de vorige toetsen: druk er zo dadelijk opnieuw op",
  "preview.comic_empty": "Geen afbeeldingen in deze strip.",
  "preview.command_output": "Opdrachtuitvoer",
  "preview.contents": "Inhoud",
@@ -5770,5 +5771,11 @@
  "feature.page_scripts.a3": "Hun webweergaven laten het WebRTC van een pagina, en op macOS een preconnect, langs elk beleid naar buiten, dus Coxswain voert daar de scripts van geen enkele pagina uit. De voorvertoning toont de pagina zonder, en {open} opent haar in je browser.",
  "feature.page_scripts.try1": "Zet de cursor op een HTML-bestand met eigen scripts, zoals een rapport met een zoekvak, en druk op {toggle_preview}: de pagina wordt zonder getoond, met Voer de scripts van deze pagina uit erboven.",
  "feature.page_scripts.try2": "Druk op {page_scripts} of op de knop: de pagina opent in een eigen venster met draaiende scripts, en de statusregel zegt dat ze geen netwerk heeft.",
- "feature.page_scripts.try3": "Zet de cursor op een ander bestand: het venster sluit en de scripts stoppen. {page_scripts} nog eens op de pagina stopt ze ook."
+ "feature.page_scripts.try3": "Zet de cursor op een ander bestand: het venster sluit en de scripts stoppen. {page_scripts} nog eens op de pagina stopt ze ook.",
+ "setting.ask_url": "Chatserver",
+ "setting.ask_url.hint": "Het adres van een server die alleen chat (Basalt, Strata, llama.cpp …), als hij de vectoren niet maakt. Leeg: Vragen gebruikt de server hierboven. Zoeken op betekenis houdt zijn eigen vectoren; er worden er geen opnieuw gemaakt.",
+ "setting.ask_engine": "De chatserver spreekt",
+ "setting.ask_engine.hint": "De OpenAI-API (Basalt, Strata, llama.cpp, LM Studio …) of die van Ollama zelf. Alleen gebruikt als er een chatserver is ingesteld.",
+ "setting.ask_key_env": "API-sleutel van de chatserver uit de omgevingsvariabele",
+ "setting.ask_key_env.hint": "De naam van de variabele die de sleutel van de chatserver bevat. De sleutel zelf wordt nooit in config.toml geschreven."
 }
