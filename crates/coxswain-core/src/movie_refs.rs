@@ -123,9 +123,13 @@ fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Res
     if text.starts_with("#EXTM3U") {
         return Ok(true);
     }
-    // A multipart stream, whose parts GStreamer tells one by one.
-    if text.starts_with("--") && text.to_ascii_lowercase().contains("content-type:") {
-        return Ok(true);
+    // A multipart stream, whose parts GStreamer tells one by one: a boundary line, then at once
+    // a part's header.
+    if let Some(rest) = text.strip_prefix("--") {
+        let header = rest.split_once('\n').map(|(_, next)| next.trim_start_matches('\r'));
+        if header.is_some_and(|h| h.len() >= 8 && h.as_bytes()[..8].eq_ignore_ascii_case(b"content-")) {
+            return Ok(true);
+        }
     }
     // XML: its root element, past the declaration, comments and white space.
     Ok(text.starts_with('<') && ["<MPD", "<SmoothStreamingMedia"].iter().any(|root| text.contains(root)))
@@ -133,7 +137,9 @@ fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Res
 
 struct Walk {
     boxes: usize,
-    /// A movie's box was seen at the top: a box that cannot be read is refused from then on.
+    /// A movie's box was seen at the top: a box at the top that cannot be read is refused from
+    /// then on. Inside a box, one that cannot be read ends that box's level, as it does for
+    /// GStreamer, so stray bytes in an old movie do not refuse it.
     movie: bool,
 }
 
@@ -150,7 +156,7 @@ impl Walk {
             }
             // Too short for a box header: the end of a file cut short, or a broken box.
             if at.saturating_add(8) > end {
-                return Ok(self.movie && depth > 0);
+                return Ok(false);
             }
             f.seek(SeekFrom::Start(at))?;
             let mut head = [0u8; 8];
@@ -164,7 +170,7 @@ impl Walk {
                 0 => (end - at, at + 8),
                 1 => {
                     if at.saturating_add(16) > end {
-                        return Ok(self.movie);
+                        return Ok(self.movie && depth == 0);
                     }
                     let mut large = [0u8; 8];
                     f.read_exact(&mut large)?;
@@ -173,7 +179,7 @@ impl Walk {
                 n => (u64::from(n), at + 8),
             };
             if size < body - at {
-                return Ok(self.movie);
+                return Ok(self.movie && depth == 0);
             }
             // Past the end: a file cut short, read as far as it goes.
             let next = at.saturating_add(size).min(end);
@@ -284,16 +290,20 @@ mod tests {
 
     #[test]
     fn a_movie_that_cannot_be_read_is_refused() {
-        // A box smaller than its header, at the top and inside the movie.
+        // A box smaller than its header at the top is refused.
         let broken = [&3u32.to_be_bytes()[..], b"free"].concat();
         assert!(names([ftyp(), broken.clone()].concat()));
-        assert!(names([ftyp(), atom(b"moov", &[atom(b"mvhd", &[0; 8]), broken].concat())].concat()));
+        // Inside the movie it ends that level, as for GStreamer, which reads nothing past it there:
+        // an old movie with stray bytes plays, and what follows in its parent is still read.
+        assert!(!names([ftyp(), atom(b"moov", &[atom(b"mvhd", &[0; 8]), broken.clone(), atom(b"rmra", b"")].concat())].concat()));
+        let in_track = atom(b"trak", &[broken, atom(b"zzzz", b"")].concat());
+        assert!(names([ftyp(), atom(b"moov", &[in_track, atom(b"rmra", b"")].concat())].concat()));
         // A movie header cut short, which may have held a reference: read as far as it goes.
         let mut cut = [ftyp(), atom(b"moov", &[atom(b"mvhd", &[0; 8]), atom(b"rmra", &[0; 32])].concat())].concat();
         cut.truncate(cut.len() - 20);
         assert!(names(cut.clone()));
         cut.truncate(cut.len() - 10);
-        assert!(names(cut), "cut inside the reference's header");
+        assert!(names(cut), "the reference's header there, its body cut");
         // An entry smaller than its header.
         let bad = [&4u32.to_be_bytes()[..], b"avc1"].concat();
         assert!(names([ftyp(), atom(b"moov", &track(&[bad], &[]))].concat()));
@@ -341,7 +351,10 @@ mod tests {
     #[test]
     fn a_multipart_stream_is_refused() {
         assert!(names(b"--frame\r\nContent-Type: video/quicktime\r\n\r\n....".to_vec()));
+        assert!(names(b"--frame\nContent-Type: video/quicktime\n\n....".to_vec()));
         assert!(!names(b"-- a Lua comment\nprint(1)\n".to_vec()));
+        assert!(!names(b"-- SQL\n-- Content-Type: in a comment\nselect 1;\n".to_vec()));
+        assert!(!names(b"--\nlocal t = { content_type = 1 }\n".to_vec()));
     }
 
     #[test]

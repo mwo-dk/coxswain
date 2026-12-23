@@ -113,29 +113,71 @@ fn sandbox_runs() -> Result<(), String> {
     if std::path::Path::new("/.flatpak-info").exists() {
         return Err("in a Flatpak".into());
     }
-    let found = |name: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()));
+    let built_in = webkit_tools();
+    let mut bwrap = None;
     for tool in ["bwrap", "xdg-dbus-proxy"] {
-        if !found(tool) {
-            return Err(format!("no {tool}"));
+        let path = tool_path(tool, &built_in).ok_or_else(|| format!("no {tool}"))?;
+        if tool == "bwrap" {
+            bwrap = Some(path);
         }
     }
-    let mut trial = std::process::Command::new("bwrap")
-        .args(["--unshare-user", "--unshare-net", "--ro-bind", "/", "/", "true"])
+    // WebKit's own namespaces and mounts, so a container that masks /proc fails here too.
+    let mut trial = std::process::Command::new(bwrap.expect("found above"))
+        .args(["--unshare-user", "--unshare-net", "--unshare-pid", "--unshare-uts", "--unshare-ipc"])
+        .args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("bwrap: {e}"))?;
     // A trial that hangs counts as one that fails; its own process alone is stopped.
-    for _ in 0..50 {
+    for _ in 0..1000 {
         if let Some(status) = trial.try_wait().map_err(|e| e.to_string())? {
             return if status.success() { Ok(()) } else { Err(format!("bwrap's trial: {status}")) };
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let _ = trial.kill();
     let _ = trial.wait();
     Err("bwrap's trial did not end".into())
+}
+
+/// Where a tool is: the path WebKit was built with when it names one that is there, else the
+/// first on `PATH`.
+fn tool_path(tool: &str, built_in: &[String]) -> Option<std::path::PathBuf> {
+    let own = built_in.iter().map(std::path::PathBuf::from).find(|p| p.file_name().is_some_and(|n| n == tool) && p.is_file());
+    own.or_else(|| std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(tool)).find(|f| f.is_file())))
+}
+
+/// The absolute paths of bwrap and xdg-dbus-proxy built into the WebKit library this app has
+/// loaded, which it runs by those paths rather than by `PATH`.
+fn webkit_tools() -> Vec<String> {
+    let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"webkit_web_view_new".as_ptr()) };
+    if sym.is_null() || unsafe { libc::dladdr(sym, &mut info) } == 0 || info.dli_fname.is_null() {
+        return Vec::new();
+    }
+    let file = unsafe { std::ffi::CStr::from_ptr(info.dli_fname) };
+    use std::os::unix::ffi::OsStrExt;
+    std::fs::read(std::ffi::OsStr::from_bytes(file.to_bytes())).map(|b| tool_strings(&b)).unwrap_or_default()
+}
+
+/// The strings in `bytes` (each ended by a NUL) that are absolute paths ending in `/bwrap` or
+/// `/xdg-dbus-proxy`.
+pub fn tool_strings(bytes: &[u8]) -> Vec<String> {
+    let mut found = Vec::new();
+    for tail in [&b"/bwrap\0"[..], b"/xdg-dbus-proxy\0"] {
+        for i in memchr::memmem::find_iter(bytes, tail) {
+            let end = i + tail.len() - 1;
+            let start = bytes[..end].iter().rposition(|&b| b == 0).map_or(0, |z| z + 1);
+            if let Ok(s) = std::str::from_utf8(&bytes[start..end]) {
+                if s.starts_with('/') && !s.contains(char::is_whitespace) && !found.iter().any(|f| f == s) {
+                    found.push(s.to_string());
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The whitelist for `plugins`, and the names of those left out. Each plugin is named with its
@@ -236,6 +278,23 @@ fn registry() -> Option<Vec<Plugin>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn webkit_s_own_tool_paths_are_found() {
+        let lib = b"\x7fELF\0--unshare-pid\0/usr/bin/bwrap\0bwrap\0x /bin/bwrap\0/nix/store/abc-xdg-dbus-proxy/bin/xdg-dbus-proxy\0/usr/bin/bwrap\0";
+        assert_eq!(super::tool_strings(lib), ["/usr/bin/bwrap", "/nix/store/abc-xdg-dbus-proxy/bin/xdg-dbus-proxy"]);
+        let dir = std::env::temp_dir().join(format!("coxswain-tool-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bwrap = dir.join("bwrap");
+        std::fs::write(&bwrap, b"").unwrap();
+        let built = [bwrap.to_string_lossy().into_owned()];
+        assert_eq!(super::tool_path("bwrap", &built), Some(bwrap.clone()));
+        // A built-in path that is not there is passed over for PATH.
+        let gone = [dir.join("gone/bwrap").to_string_lossy().into_owned()];
+        assert_ne!(super::tool_path("bwrap", &gone).as_deref(), Some(dir.join("gone/bwrap").as_path()));
+        std::fs::remove_file(&bwrap).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
     use super::*;
 
     fn plugin(name: &str, sources: &[&str]) -> Plugin {
