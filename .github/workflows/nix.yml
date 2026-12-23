@@ -39,6 +39,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 8 GB more swap on Linux: building SQL (DuckDB's C++) beside the rest starved the 16 GB
+      # runner, which lost contact with GitHub twice (#1563).
+      - name: More swap
+        if: runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 8G /mnt/more-swap
+          sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap
+          sudo swapon /mnt/more-swap
+          free -h
 
       # The packages' compiled dependencies (crane's buildDepsOnly, packaging/nix/package.nix),
       # kept between runs as a binary cache in a folder: a store path that changes only with
@@ -108,6 +118,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 8 GB more swap on Linux: building SQL (DuckDB's C++) beside the rest starved the 16 GB
+      # runner, which lost contact with GitHub twice (#1563).
+      - name: More swap
+        if: runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 8G /mnt/more-swap
+          sudo chmod 600 /mnt/more-swap
+          sudo mkswap /mnt/more-swap
+          sudo swapon /mnt/more-swap
+          free -h
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
       - name: Build
         run: |
