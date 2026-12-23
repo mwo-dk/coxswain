@@ -1,0 +1,1 @@
+| **A mirror address with a login stays out of download errors.** A failed model download from a mirror such as `https://user:pass@host` names only the host, never the login, even when the connection error repeats the address. | [Where models come from](search/models.md#where-models-come-from) |

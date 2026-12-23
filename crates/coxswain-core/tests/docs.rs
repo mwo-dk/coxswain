@@ -332,4 +332,6 @@ fn the_contract_page_holds_the_wit_as_it_is() {
     let wit = read(root().join("crates/coxswain-core/wit/preview.wit"));
     let page = read(root().join("docs/plugins/contract.md"));
     assert!(page.contains(&format!("```wit\n{wit}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/preview.wit word for word under The whole file");
+    let parallel = read(root().join("crates/coxswain-core/wit/parallel.wit"));
+    assert!(page.contains(&format!("```wit\n{parallel}```")), "docs/plugins/contract.md must hold crates/coxswain-core/wit/parallel.wit word for word under Text on several threads");
 }

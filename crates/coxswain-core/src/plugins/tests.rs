@@ -155,6 +155,116 @@ fn every_block_comes_through_drawn_by_the_app() {
     assert!(!a.cells[0].marks.contains(crate::preview::Marks::PICKABLE));
 }
 
+/// #1289: a plugin's SVG picture reaches the apps as one PNG tile the host drew in a child
+/// process, at the block's size; the plugin is not asked for it, and it is drawn once a revision.
+#[test]
+fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#;
+    let f = file("svg", &format!("SAMPLE1 svg\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, crate::preview::Block::Picture { source: crate::preview::PictureSource::Tiles(None), .. }), "an app is never handed the SVG");
+    drop(a);
+    assert!(l.fetch(1, 0, Want::Tile(1, 0, 0)).is_err(), "one tile only");
+    for _ in 0..2 {
+        l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
+        let mut a = Arena::default();
+        l.chunk(&mut a);
+        let crate::preview::Got::Tile(png) = a.got else { panic!("a tile") };
+        let img = image::load_from_memory(png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (40, 20));
+        assert_eq!(img.get_pixel(20, 10).0, [255, 0, 0, 255]);
+    }
+    assert_eq!(l.drawn.len(), 1, "drawn once");
+}
+
+/// #1289: a plugin that makes twenty new SVG revisions on every tick cannot keep the host
+/// drawing: each draw takes a call's fuel from the session's store, which ticks never fill, so
+/// the draws stop within one store; the user's next key fills it again.
+#[test]
+fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let (mut draws, mut refused) = (0, None);
+    'ticks: for rev in 1..=super::wasm::TANK_CALLS as u32 {
+        l.event(Event::Tick).unwrap();
+        for id in 2..22 {
+            match l.fetch(id, rev, Want::Tile(0, 0, 0)) {
+                Ok(()) => draws += 1,
+                Err(e) => {
+                    refused = Some((rev, e));
+                    break 'ticks;
+                }
+            }
+        }
+    }
+    let (rev, e) = refused.expect("the draws stopped");
+    assert!(matches!(&e, PE::Failed(m) if m.contains("fuel")), "{e:?}");
+    assert!(draws < super::wasm::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::wasm::TANK_CALLS);
+    // A key fills the store: the picture refused is drawn now.
+    l.event(Event::Press("count", None)).unwrap();
+    let id = 2 + (draws % 20) as u32;
+    l.fetch(id, rev, Want::Tile(0, 0, 0)).unwrap();
+}
+
+/// #1289: a view the user's act made (here the open) is drawn as the user scrolls and pages
+/// through it, however many SVG pictures it holds: three hundred on three pages, more than one
+/// fuel store would pay for.
+#[test]
+fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-many", &format!("SAMPLE1 svg-many\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let mut drawn = 0;
+    for page in 0..3u32 {
+        l.fetch(1, 0, Want::Page(u64::from(page))).unwrap();
+        let base = 1000 + 200 * page;
+        drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+    }
+    assert_eq!(drawn, 300);
+    assert!(300 > super::wasm::TANK_CALLS as usize);
+}
+
+/// #1289: an SVG whose draw is stopped at its deadline stops the session as a capped call does,
+/// after that one stall: nothing else of it is drawn or called. The child is stopped by the
+/// session itself, whatever exit it then reports. It is a
+/// child that hangs: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
+/// test build reaches in about 2 to 3 seconds, so it raced the deadline (`svg::tests`).
+#[test]
+fn an_svg_stopped_at_a_cap_stops_the_session() {
+    let f = file("svg", r#"SAMPLE1 svg
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    super::svg::tests::CHILD.with(|c| c.set("hang"));
+    let got = l.fetch(1, 0, Want::Tile(0, 0, 0)).err();
+    super::svg::tests::CHILD.with(|c| c.set("draw"));
+    assert!(matches!(&got, Some(PE::Capped(m)) if m.contains("longer")), "stopped at its deadline: {got:?}");
+    assert!(matches!(l.event(Event::Press("count", None)), Err(PE::Capped(_))), "the session takes no more calls");
+}
+
+/// #1289: the pictures of a view the user made are drawn without fuel only within `FREE_DRAWS`
+/// of wall time; past it, each draw pays fuel for its time, so slow pictures empty the store
+/// as slow calls do. Twenty pictures that each take `SLOW` before they draw: at most
+/// `FREE_DRAWS / SLOW` (and the one that crosses it) are free, and every one after pays at least
+/// `SLOW`'s share of a call.
+#[test]
+fn slow_svg_pictures_pay_fuel_past_the_free_time() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+    let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    let (call, before) = l.fuel();
+    super::svg::tests::CHILD.with(|c| c.set("slow"));
+    let drawn = (2..22).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+    super::svg::tests::CHILD.with(|c| c.set("draw"));
+    assert_eq!(drawn, 20);
+    let free = (session::FREE_DRAWS.as_millis() / super::svg::tests::SLOW.as_millis()) as u64 + 1;
+    let share = call * super::svg::tests::SLOW.as_millis() as u64 / session::CALL_TIME.as_millis() as u64;
+    let paid = before - l.fuel().1;
+    assert!(paid >= (20 - free) * share, "{paid} fuel paid for {} draws past the free time, at least {share} each", 20 - free);
+}
+
 #[test]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");
@@ -835,6 +945,40 @@ fn a_python_component_previews_a_file() {
     assert_eq!(l.all_text().unwrap(), "a\t1\nb, c\t2\n");
 }
 
+/// A sample component from another language's SDK that implements `Parallel`: its text on threads
+/// is its text from one session (a chunk a few lines, so every thread has work), and it was cut.
+fn text_on_threads_from(p: &Plugin, dir: &str, ext: &str, kind: &str, sep: &str) {
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/samples/{dir}/plugin.toml"))).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: kind.into() };
+    assert!(p.parallel(), "the sample exports parallel");
+    let body: String = std::iter::once(format!("name{sep}size\n")).chain((0..400).map(|i| format!("row {i}{sep}{i}\n"))).collect();
+    let f = file(&format!("a.{ext}"), &body);
+    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &run::helper_limits()).unwrap();
+    let one = l.all_text().unwrap();
+    let (many, spent) = parallel::text(p, kind, &Files::path(&f.0), &run::helper_limits(), parallel::THREADS, None).unwrap().expect("cut into chunks");
+    assert!(spent.instances > 1, "{spent:?}");
+    assert_eq!(many.replace("name\tsize\n", ""), one.replace("name\tsize\n", ""), "the same rows, in order");
+    assert!(many.contains("row 399\t399\n"));
+}
+
+#[test]
+fn a_tinygo_component_gives_its_text_on_threads() {
+    let Some(p) = tinygo() else { return };
+    text_on_threads_from(p, "tinygo", "tsv", "tsv", "\t");
+}
+
+#[test]
+fn a_python_component_gives_its_text_on_threads() {
+    let Some(p) = python() else { return };
+    text_on_threads_from(p, "python", "csv", "csv", ",");
+}
+
+#[test]
+fn a_javascript_component_gives_its_text_on_threads() {
+    let Some(p) = js() else { return };
+    text_on_threads_from(p, "js", "csv", "csv", ",");
+}
+
 #[test]
 fn a_javascript_component_previews_a_file() {
     let Some(p) = js() else { return };
@@ -1020,7 +1164,10 @@ fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let mut chosen = crate::config::PluginsConfig::default();
     chosen.types.insert("smp".into(), "sample/smp".into());
     registry::set(&chosen);
+    crate::store::WATCHERS.with(|w| w.set(0));
     scan(&store, &scfg, &go).unwrap();
+    // A Stop is watched for (#1202) on the file the plugin reads only, not on every file.
+    assert_eq!(crate::store::WATCHERS.with(|w| w.get()), 1, "one watcher: launches.smp's");
     assert_eq!(names("smp"), ["launches.smp"], "the plugin's text, and none of the archive's member");
     assert!(names("mission").is_empty());
     assert_eq!(names("voyage").len(), 1, "the member read by Coxswain");
@@ -1134,4 +1281,129 @@ Lift	4
     assert!(names("smp").is_empty(), "its text gone");
     assert_eq!(names("mission"), ["launches.smp"], "Coxswain's text again");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The sample's text on `threads` threads (#1202), in the search helper's limits.
+fn parts(what: &str, body: &str, threads: usize, stop: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<Option<(String, parallel::Spent)>, Error> {
+    let f = file(what, &format!("SAMPLE1 {what}\n{body}"));
+    parallel::text(sample(), "sample", &Files::path(&f.0), &run::helper_limits(), threads, stop)
+}
+
+#[test]
+fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
+    let body: String = (0..40).map(|i| format!("line {i}\tcell\n")).collect();
+    let (one, one_spent) = parts("parts", &body, 1, None).unwrap().expect("cut into chunks");
+    let (four, four_spent) = parts("parts", &body, parallel::THREADS, None).unwrap().unwrap();
+    assert_eq!(one, body.to_uppercase(), "every chunk, in order");
+    assert_eq!(four, one);
+    assert_eq!((one_spent.instances, four_spent.instances), (1, parallel::THREADS));
+    // The same calls, and no more fuel than one instance takes, give or take an instance's
+    // warming up.
+    assert_eq!(four_spent.calls, one_spent.calls);
+    assert_eq!(one_spent.calls, 1 + 2 * 40, "split, then two calls a chunk");
+    assert!(four_spent.fuel <= one_spent.fuel + one_spent.fuel / 10, "{four_spent:?} against {one_spent:?}");
+    // And no more time than one thread, on the same machine and the same file.
+    crate::assert_costs_at_most(1.5, || drop(parts("parts", &body, 1, None)), || drop(parts("parts", &body, parallel::THREADS, None)));
+    // A plugin that gives no chunks is read through a session, as before.
+    assert_eq!(parts("table", &body, parallel::THREADS, None), Ok(None));
+}
+
+#[test]
+fn chunks_that_overlap_fail_before_any_work() {
+    let got = parts("parts-overlap", "a\nb\nc\n", parallel::THREADS, None);
+    assert_eq!(got, Err(Error::Contract(vec!["chunk 1 starts before the chunk ahead of it ends".into()])));
+}
+
+#[test]
+fn a_failing_part_fails_the_file_on_threads_as_on_one() {
+    let body = "1\n2\n3\n4\n5\n6\n";
+    for threads in [1, parallel::THREADS] {
+        assert_eq!(parts("parts-fail", body, threads, None), Err(Error::Plugin("chunk three refused".into())), "{threads}");
+    }
+}
+
+#[test]
+fn a_stop_stops_every_part() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let stop = Arc::new(AtomicBool::new(false));
+    let f = file("parts-loop", "SAMPLE1 parts-loop\na\nb\nc\nd\ne\n");
+    // Fuel without end and a deadline past the test's limit: only the Stop ends the parts in time
+    // (and a broken Stop fails the test rather than hold it for ever).
+    let limit = crate::test_limit(std::time::Duration::from_secs(10));
+    let limits = Limits { fuel: u64::MAX / 1024, deadline: limit * 3, ..run::helper_limits() };
+    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
+    std::thread::scope(|s| {
+        let run = s.spawn(|| parallel::text(&p, "sample", &Files::path(&f.0), &limits, parallel::THREADS, Some(&stop)));
+        let began = std::time::Instant::now();
+        while p.calls_in_flight() < parallel::THREADS {
+            assert!(began.elapsed() < limit, "the parts did not start");
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::Relaxed);
+        while !run.is_finished() {
+            assert!(began.elapsed() < limit, "a part ran on after the Stop");
+            std::thread::yield_now();
+        }
+        assert_eq!(run.join().unwrap(), Err(Error::TimedOut));
+    });
+    assert_eq!(p.calls_in_flight(), 0);
+}
+
+#[test]
+fn a_stop_leaves_the_file_for_a_later_scan_and_counts_no_failure() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    let _g = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    let f = file("parts", "SAMPLE1 parts\na\nb\n");
+    let c = claim(false);
+    run::scan_started(&crate::config::SearchConfig::default());
+    let stopped = Arc::new(AtomicBool::new(true));
+    for _ in 0..run::FAILURES + 1 {
+        assert_eq!(crate::stop::during(&stopped, || run::text(&f.0, &c)), run::Text::Left { why: None });
+    }
+    assert_eq!(run::text(&f.0, &c), run::Text::Read(Some("A\nB\n".into())), "no failure counted: read once not stopped");
+}
+
+#[test]
+fn the_time_a_read_blocks_counts_against_the_deadline() {
+    let f = file("read-loop", "SAMPLE1 read-loop\n");
+    let mut i = sample().instance(Files::path(&f.0), &Limits::default()).unwrap();
+    i.deadline(std::time::Duration::from_secs(1));
+    i.slow_reads(std::time::Duration::from_millis(300));
+    let r = i.call(true, |store, p| p.coxswain_preview_preview().session().call_open_text(store, "sample"));
+    assert!(matches!(r, Err(Error::TimedOut)), "{r:?}");
+    // Each read takes 0.3 s or more: the deadline passes during the fourth, so the fifth is the
+    // last that may start. Counted ticks (one a read) let about ten through.
+    assert!(i.reads() <= 5, "{} reads", i.reads());
+}
+
+#[test]
+fn a_stop_reaches_the_start_and_open_text() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let limit = crate::test_limit(std::time::Duration::from_secs(10));
+    let limits = Limits { fuel: u64::MAX / 1024, deadline: limit * 3, ..run::helper_limits() };
+    let p = Plugin::load(&std::fs::read(sample_path()).unwrap(), &limits).unwrap();
+    // Set before: not even the start runs.
+    let set = Arc::new(AtomicBool::new(true));
+    let f = file("loop", "SAMPLE1 loop\n");
+    assert_eq!(Live::open_text_stopped(&p, &claim(false), Files::path(&f.0), &limits, &[set]).unwrap_err(), Error::TimedOut);
+    assert_eq!(p.calls_in_flight(), 0);
+    // Set while `open-text` loops: it ends at the next tick.
+    let stop = Arc::new(AtomicBool::new(false));
+    std::thread::scope(|s| {
+        let run = s.spawn(|| Live::open_text_stopped(&p, &claim(false), Files::path(&f.0), &limits, std::slice::from_ref(&stop)).map(drop));
+        let began = std::time::Instant::now();
+        while p.calls_in_flight() == 0 {
+            assert!(began.elapsed() < limit, "open-text did not start");
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::Relaxed);
+        while !run.is_finished() {
+            assert!(began.elapsed() < limit, "open-text ran on after the Stop");
+            std::thread::yield_now();
+        }
+        assert_eq!(run.join().unwrap(), Err(Error::TimedOut));
+    });
 }

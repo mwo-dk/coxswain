@@ -8,9 +8,11 @@
 //! | `text`, `tree`, `picture`, `pager`, `grid` | that block, its parts fetched |
 //! | `state` | a count that Count raises and the view's state keeps |
 //! | `busy` | a busy view that burns fuel on every tick |
+//! | `svg`, `svg-ticks`, `svg-many` | an SVG picture, the file after its first line; twenty of them, each a new revision on every tick; a hundred on each of three pages |
 //! | `web` | a web view of `index.html`, file 0 served; a message answered with its upper case |
 //! | `error` | an error message, with a line break and a direction override in it |
 //! | `loop`, `grow`, `panic`, `deep` | loops, allocates, panics or recurses without end when opened |
+//! | `read-loop` | reads a byte of file 0 without end when opened |
 //! | `wide`, `strings` | more than an answer may hold: 70 MiB of fields; over a million strings |
 //! | `app-button` | a button whose id is the app's own (`app:settings:plugins`) |
 //! | `cycle` | a tree whose node is its own child |
@@ -24,6 +26,8 @@
 //! | `big-pages`, `control-pages` | pages of 24 text headers of 1 MiB each: letters, or control characters |
 //! | `wide-lines`, `links`, `bad-link` | 1 MiB lines fetched again and by other kinds; links to encode; a link with a direction character |
 //! | `reads` | reads past the end and an unknown file, and says what it got |
+//! | `parts` | text on threads (`Parallel`): a chunk a line after the first, its text the line in upper case, in two calls |
+//! | `parts-overlap`, `parts-fail`, `parts-loop` | chunks that overlap; the third chunk's `work` fails; every `work` loops without end |
 //!
 //! The well-behaved views are built with the SDK's helpers; the misbehaving ones build the
 //! contract's types by hand, as a careless plugin would.
@@ -89,6 +93,9 @@ impl Plugin for Sample {
                     n = std::hint::black_box(n.wrapping_add(1));
                 }
             }
+            "read-loop" => loop {
+                std::hint::black_box(host::read(0, 0, 1));
+            },
             "grow" => {
                 let mut keep: Vec<Vec<u8>> = Vec::new();
                 loop {
@@ -128,6 +135,11 @@ impl Plugin for Sample {
             }
             "picture" => {
                 v.block(1, 0, Block::Picture(PictureBlock { width: 2, height: 2, source: PictureSource::Tiles(None), alt: "four squares".into(), regions: vec![] }));
+            }
+            // An SVG picture: the file after its first line, to its end, which the host draws.
+            "svg" => {
+                let range = Range { start: "SAMPLE1 svg\n".len() as u64, end: u64::MAX };
+                v.block(1, 0, Block::Picture(PictureBlock { width: 40, height: 20, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: "a red box".into(), regions: vec![] }));
             }
             "pager" => {
                 v.block(1, 0, Block::Pager(PagerBlock { pages: exact(3), current: 0 }));
@@ -192,6 +204,17 @@ impl Plugin for Sample {
             "big-tiles" => {
                 v.block(1, 0, Block::Picture(PictureBlock { width: 4096, height: 4096, source: PictureSource::Tiles(Some(2048)), alt: String::new(), regions: vec![] }));
             }
+            "svg-many" => {
+                v.block(1, 0, Block::Pager(PagerBlock { pages: exact(3), current: 0 }));
+            }
+            "svg-ticks" => {
+                let root = v.block(1, 0, tabs());
+                for id in 2..22 {
+                    let range = Range { start: "SAMPLE1 svg-ticks\n".len() as u64, end: u64::MAX };
+                    v.child(root, "svg", id, self.ticks as u32, Block::Picture(PictureBlock { width: 8, height: 8, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: String::new(), regions: vec![] }));
+                }
+                v.busy(true);
+            }
             "busy" => {
                 v.block(1, 0, note(&format!("ticks {}", self.ticks)));
                 v.busy(true);
@@ -239,6 +262,10 @@ impl Plugin for Sample {
             Event::Press((id, _)) if id == "add" => Reply::Propose(Proposal { summary: "Add a row".into(), change: Change::Append(6) }),
             Event::Press((id, _)) if id == "count" => {
                 self.count = self.count.wrapping_add(1);
+                Reply::View
+            }
+            Event::Tick if self.what == "svg-ticks" => {
+                self.ticks += 1;
                 Reply::View
             }
             Event::Tick if self.what == "busy" => {
@@ -319,6 +346,17 @@ impl Plugin for Sample {
                 blocks.extend((1..=24).map(|i| place(10 + i, Block::Text(TextBlock { lines: exact(0), language: String::new(), wrap: false, header: Some(c.repeat(1 << 20)) }))));
                 chunk(Got::Page(View { title: String::new(), blocks, focus: None, busy: false, ask: None, status: String::new(), state: vec![] }))
             }
+            // Page n: tabs (id 1000 + 200n) of a hundred SVG pictures (ids 1001 + 200n on).
+            ("svg-many", Want::Page(n)) => {
+                let mut v = ViewBuilder::new("page");
+                let base = 1000 + 200 * n as u32;
+                let root = v.block(base, 0, tabs());
+                for i in 1..=100 {
+                    let range = Range { start: "SAMPLE1 svg-many\n".len() as u64, end: u64::MAX };
+                    v.child(root, "svg", base + i, 0, Block::Picture(PictureBlock { width: 8, height: 8, source: PictureSource::File((0, range, "image/svg+xml".into())), alt: String::new(), regions: vec![] }));
+                }
+                chunk(Got::Page(v.finish()))
+            }
             ("pager", Want::Lines(_)) => chunk(Got::Lines(vec![plain("a line of a page")])),
             ("big-tiles", Want::Tile(_)) => {
                 // A 2,048-pixel tile padded to 20 MiB: within a tile's limits, past what is kept.
@@ -361,3 +399,62 @@ impl Plugin for Sample {
 }
 
 coxswain_plugin::export!(Sample);
+
+/// The whole of file 0 and its first line's `<what>`.
+fn input() -> Result<(Vec<u8>, String), String> {
+    let mut bytes = Vec::new();
+    File::input().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let first = bytes.split(|&b| b == b'\n').next().unwrap_or_default();
+    let what = String::from_utf8_lossy(first).strip_prefix("SAMPLE1 ").unwrap_or_default().to_string();
+    Ok((bytes, what))
+}
+
+impl Parallel for Sample {
+    fn split(_kind: &str, parts: u32) -> Result<Vec<(u64, u64)>, String> {
+        let (bytes, what) = input()?;
+        if !what.starts_with("parts") {
+            return Ok(vec![]);
+        }
+        // A chunk a line, the newline with it, after the first line.
+        let mut chunks = vec![];
+        let mut at = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |n| n + 1);
+        while at < bytes.len() && chunks.len() < parts as usize {
+            let end = bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |n| at + n + 1);
+            chunks.push((at as u64, (end - at) as u64));
+            at = end;
+        }
+        if what == "parts-overlap" && chunks.len() > 1 {
+            chunks[1].0 -= 1;
+        }
+        Ok(chunks)
+    }
+
+    fn work(_kind: &str, offset: u64, length: u64, cursor: u64) -> Result<(String, Option<u64>), String> {
+        let (_, what) = input()?;
+        match what.as_str() {
+            "parts-loop" => {
+                let mut n = 0u64;
+                loop {
+                    n = std::hint::black_box(n.wrapping_add(1));
+                }
+            }
+            "parts-fail" if offset > 0 && cursor == 0 => {
+                // The third chunk: a line starting `3`.
+                let b = host::read(0, offset, 1).unwrap_or_default();
+                if b == b"3" {
+                    return Err("chunk three refused".into());
+                }
+            }
+            _ => {}
+        }
+        let b = host::read(0, offset, length as u32).ok_or("no such chunk")?;
+        let line = String::from_utf8_lossy(&b).to_uppercase();
+        // Two calls: the line without its newline, then the newline.
+        Ok(match cursor {
+            0 => (line.trim_end_matches('\n').to_string(), Some(1)),
+            _ => (if line.ends_with('\n') { "\n".into() } else { String::new() }, None),
+        })
+    }
+}
+
+coxswain_plugin::export_parallel!(Sample);

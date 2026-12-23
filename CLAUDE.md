@@ -11,7 +11,8 @@ These rules hold for every contributor and every Claude session in this reposito
   FreeBSD ports tree gets a Bugzilla update for minor releases and security fixes only), or the
   release does not go out. No `continue-on-error` on anything that makes a release file.
 - **Releases are automatic, in one run.** The version lives only in `Cargo.toml`
-  (`[workspace.package]`). Every push to `master` starts one *Release* run (`release.yml`). It
+  (`[workspace.package]`). Every push to `master` starts one *Release* run (`release.yml`); one that only tests is replaced
+  by a newer push while it is still waiting, never once it has started. It
   first decides whether the version has a GitHub release yet. If not, and this push is the one
   that bumped it (later pushes test only), it runs CI and every
   system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) as parts of that
@@ -50,8 +51,13 @@ These rules hold for every contributor and every Claude session in this reposito
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
-  a pull request runs Linux, macOS and Windows on x64 (macOS on Apple Silicon), only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales); the ARM machines
+  a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
+  locales). Its macOS jobs run on Intel Macs (a pull request tests macOS on Intel; master and Release runs test it on Apple Silicon) and only when it touches macOS code: a file with `mac`,
+  `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
+  (in the file or in its diff),
+  `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
+  `.github/actions/` (`ci.yml`'s `changes` job); every push to `master` and every Release run test
+  macOS in full and catch the rest (`cfg(unix)` code that acts differently there). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -114,7 +120,7 @@ These rules hold for every contributor and every Claude session in this reposito
   The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
   `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
-  pass on Linux, macOS and Windows, squash merge only. Work on a branch, open the PR with
+  pass (on Linux, macOS and Windows; macOS on a pull request only for macOS code, above), squash merge only. Work on a branch, open the PR with
   `gh pr create`, then `gh pr merge --auto --squash` so it merges itself once CI is green.
   The squash commit title is what lands on `master`, so make the PR title a good commit title.
 - **Every pull request is reviewed before it merges.** A reviewer agent that did not write it
@@ -187,7 +193,9 @@ These rules hold for every contributor and every Claude session in this reposito
 
 - **Dependabot PRs are not merged as they are**: their commits would make dependabot[bot] a
   contributor. Apply the update in a PR of our own (with the checks below), then close the
-  Dependabot PR with a comment naming ours.
+  Dependabot PR with a comment naming ours. A bragd crate PR
+  (`bragd-*`, `rules-*`; Cargo is checked daily, other crates after a 7-day cooldown) is applied in
+  our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. Old code paths, compatibility shims,
@@ -316,14 +324,20 @@ Screenshots in `docs/screenshots/` are taken in a sandbox with a fake home, so n
 shows (Linux, needs `bwrap`): build release, then
 `docs/screenshots/sandbox.sh coxswain-gui /home/demo/projects/rocket` or
 `docs/screenshots/sandbox.sh alacritty -e coxswain`. `demo-home.sh` builds the demo files.
-`coxswain-gui --settings=<section>` opens Settings at a section. `SANDBOX_ARGS` adds bwrap
-arguments (a fake `/etc/hosts` so no server answers, a fake `/sys/class/power_supply`, a disk
-under `/run/media`).
+`coxswain-gui --settings=<section>` opens Settings at a section. The sandbox has a network of
+its own (only its own loopback, no name lookups), so no server on the host's localhost (a model
+server, a database) answers or shows in a picture; `SANDBOX_NET=host` shares the host's network
+for a picture that needs one; every service on the host's localhost then answers again (and the system bus is there), so pass
+a stand-in `/etc/hosts` and `/etc/nsswitch.conf` through `SANDBOX_ARGS`. `/run` is hidden (no
+system bus, no container sockets), and of the user's runtime folder only the Wayland socket is
+there (and the podman relay's). `SANDBOX_ARGS` adds bwrap arguments (a fake
+`/sys/class/power_supply`, a disk under `/run/media`).
 
 **Taking them without the desktop:** `docs/screenshots/cap.py` runs both apps in that sandbox on
 displays of their own, so nothing shows on screen and no key can reach another window. The
 desktop app runs on GTK's Broadway inside the sandbox (its pictures go through the sandbox's
-`/dev/shm`), shown by a headless Chromium; keys and clicks go to that page over the DevTools
+`/dev/shm`), shown by a headless Chromium (Broadway's page and WebKit's inspector come out of
+the sandbox's network through Unix sockets, relayed by `socat`); keys and clicks go to that page over the DevTools
 protocol, and pictures and GIF frames come from it. Broadway has no screen resolution, which
 WebKitGTK turns into a negative zoom, so the app gets a small preload that says 96 dpi. The
 terminal app runs in a tmux of its own, drawn in MesloLGM Nerd Font Mono. Each run gets its own

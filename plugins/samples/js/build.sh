@@ -8,10 +8,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target="${CARGO_TARGET_DIR:-$PWD/../../target}"
 mkdir -p "$target/js-sample"
-# The contract as the SDK carries it (npm may keep the SDK in a node_modules further up).
-wit=$(node --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("coxswain-plugin/wit/preview.wit")))')
+# The contract and the world with `parallel`, as the SDK carries them (npm may keep the SDK in a node_modules further up).
+wit=$(node --input-type=module -e 'import { fileURLToPath } from "node:url"; import { dirname } from "node:path"; console.log(dirname(fileURLToPath(import.meta.resolve("coxswain-plugin/wit/preview.wit"))))')
 npx --no-install jco componentize src/plugin.js --bundle \
-  --wit "$wit" --world-name previewer \
+  --wit "$wit" --world-name previewer-threads \
   --disable http fetch-event -o "$target/js-sample/js-sample.wasm" >&2
 cp plugin.toml "$target/js-sample/"
 # A path Rust can open on Windows too (Git Bash spells it /d/...).

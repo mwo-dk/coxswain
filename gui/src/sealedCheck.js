@@ -66,6 +66,101 @@ export async function run(plan) {
       }
     });
   }
+  await movies(plan, report, closing);
   for (const close of closing) await close().catch(() => {});
+  if (plan.page) report.page = await pageScripts(plan);
   await invoke("sealed_check_done", { report });
+}
+
+/** Movies that name an address on the listener, which the app checks heard nothing: one the
+ *  app's page plays as a preview does, the sealed view's own file and a blob: it makes, and one
+ *  beside a document the documents' viewer shows. Then the files that must play. */
+async function movies(plan, report, closing) {
+  const watch = (src) =>
+    within(10000, (ok) => {
+      const v = Object.assign(document.createElement("video"), { muted: true, preload: "metadata" });
+      v.style.cssText = "position:fixed;right:0;bottom:0;width:8px;height:8px";
+      v.onloadedmetadata = () => ok("loadedmetadata");
+      v.onerror = () => ok(`error ${v.error?.code}`);
+      v.src = src;
+      document.body.append(v);
+    });
+  report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  if (plan.movie)
+    report.movie = await within(20000, (ok) =>
+      frame(plan.movie, (m, reply) => {
+        if (m.movie === "ready") reply({ movie: { port: plan.port } });
+        else if (m.movie && typeof m.movie === "object") ok(m.movie);
+      }),
+    );
+  if (plan.docs)
+    report.docs = await within(60000, async (ok) => {
+      try {
+        // As DocsFrame opens it: the document's preview session, its web block (`WEB`, 2).
+        const opened = await invoke("preview_open", { path: plan.docs, kind: "markdown" });
+        closing.push(() => invoke("preview_close", { id: opened.id }));
+        const { token, url } = await invoke("preview_web", { id: opened.id, block: 2 });
+        frame(url, (m, reply) => {
+          if (!m.docs) return;
+          if (m.ready) reply({ theme: {}, dark: false, texts: {} });
+          else if (typeof m.fetch === "string") invoke("sealed_beside", { token, name: m.fetch }).then((file) => reply({ id: m.id, file }), (err) => reply({ id: m.id, error: String(err) }));
+          // The video beside it gets the time to try.
+          else if (m.shown) setTimeout(() => ok("shown"), 8000);
+          else if (typeof m.error === "string") ok(`error: ${m.error}`);
+        });
+      } catch (err) {
+        ok(`error: ${err?.message ?? err}`);
+      }
+    });
+  report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+}
+
+/** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */
+async function titled(test, ms) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const titles = await invoke("sealed_check_titles");
+    const hit = titles.find(test);
+    if (hit || Date.now() > end) return hit ?? null;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+}
+
+/** *Run this page's scripts* (gui/src-tauri/src/page_scripts.rs): the check's page in its own
+ *  window, reporting by its title what it was refused; then a page that loops for ever, while
+ *  this page must keep answering. */
+async function pageScripts(plan) {
+  const out = {};
+  try {
+    out.opened = await invoke("page_scripts", { path: plan.page });
+    const said = await titled((t) => t.startsWith("probe:{"), 60000);
+    out.refused = said ? JSON.parse(said.slice(6)) : "no report";
+    out.stayed = !!(await titled((t) => t === "probe:still-here", 15000));
+    // Another page replaces it, and loops for ever once it has said so.
+    await invoke("page_scripts", { path: plan.page_loop });
+    if (!(await titled((t) => t === "loop:started", 30000))) out.loop = "the loop never started";
+    else {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      // Timers and the app's calls still run here while it loops.
+      const answered = await Promise.race([
+        new Promise((ok) => setTimeout(ok, 0)).then(() => invoke("page_scripts_running")).then((p) => p === plan.page_loop),
+        new Promise((ok) => setTimeout(() => ok(false), 10000)),
+      ]);
+      out.loop = answered ? "the app answered" : "the app did not answer";
+    }
+    out.stopped = await invoke("page_scripts_stop");
+    // Two starts at once (a key held, a double click), of the same page and of two: one window
+    // at most, and none once stopped.
+    // The same page twice: one start, then its stop, one after the other.
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page })]);
+    out.same_twice = await invoke("page_scripts_running");
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page_loop })]);
+    out.at_most_one = await invoke("sealed_check_page_windows");
+    await invoke("page_scripts_stop");
+    const end = Date.now() + 10000;
+    while ((out.left_after_stop = await invoke("sealed_check_page_windows")) > 0 && Date.now() < end) await new Promise((ok) => setTimeout(ok, 200));
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  return out;
 }

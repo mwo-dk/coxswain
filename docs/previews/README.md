@@ -8,7 +8,7 @@ e-books, certificates, slides and LaTeX. Most are drawn by libraries built into 
 need a real program (LaTeX, LibreOffice, PlantUML, pandoc, DuckDB, ffmpeg, ImageMagick, calibre for e-books), which Coxswain runs from
 your install or from a network-less container.
 
-![Five previews side by side: Markdown with a Mermaid flow chart and a typeset formula, a Jupyter notebook with its code and a plot, a spreadsheet, a Word document and a font sample, all in the Cyber theme](../screenshots/gui-previews.png)
+![Five previews side by side: Markdown with a Mermaid flow chart and a typeset formula, a Jupyter notebook with its code and a plot, a spreadsheet, a Word document and a font sample, all in the Nord theme](../screenshots/gui-previews.png)
 *The same pane, five files: architecture.md (Rendered), telemetry.ipynb, budget.xlsx, debrief.docx and NotoSans-Regular.ttf.*
 
 The preview pane is **desktop-only**. It is drawn by the app's webview: a PDF viewer, SVG
@@ -49,7 +49,7 @@ flowchart TD
    header (its tooltip: *Close the preview (Esc)*). The `×` is there with nothing selected too,
    above *Nothing selected*.
 
-![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Alt+letter jumps to a name: type how it starts](../screenshots/previews-close.png)
+![The desktop app in the home folder with Videos under the cursor: the preview pane at the right shows Videos, its contents and its notes, with the × at the right of the pane's header; the status line reads Shift+F10 / Menu: what you can do with this](../screenshots/previews-close.png)
 
 Drag the pane's left edge to make it wider or narrower: from 240 pixels up to the whole window
 but the sidebar and 320 pixels left for the panes, so a wide screen can show a page wide. Whether it is open, its width, and every switch you set are kept in the
@@ -90,6 +90,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Logs: follow, filter, columns](logs.md) | Logs, JSON Lines and big text files of any size: coloured by level, followed, filtered by level, text or field, fields as columns, stack traces folded; both apps |
 | [Documents](documents.md) | PDF (with *Make PDF searchable* on a scan), Word `.docx`, EPUB, Jupyter notebooks, e-mail, AsciiDoc, reStructuredText, Typst, PostScript, XPS, calendars and contacts |
 | [HTML pages, sandboxed](html.md) | `.html` files shown as a browser shows them, with no script and nothing from the web |
+| [Run a page's own scripts](html-scripts.md) | **Alt+Q** runs a page's own scripts in a sealed window with no network, until you leave the file |
 | [PowerPoint and Office](office.md) | Slides drawn in the app at once, LibreOffice's exact view after, every other Office format, the old ones (Works, Write, WordPerfect, Lotus 1-2-3) and Windows clip art |
 | [Data](data.md) | JSON, YAML and TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists |
 | [Cryptography bills of materials](bom.md) | CycloneDX CBOMs as a rated tree or sunburst, filters, Found in, comparing two scans; full screen in the terminal app |

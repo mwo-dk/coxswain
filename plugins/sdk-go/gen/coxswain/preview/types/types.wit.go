@@ -609,11 +609,15 @@ func (self *PictureSource) Tiles() *cm.Option[uint32] {
 //
 // A range of a file handed in, which Coxswain decodes itself as it does an image
 // today
-// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of
-// those;
-// SVG only from trusted code until a plugin's SVG can be drawn in a process of its
-// own. An
-// app that cannot decode a type (the terminal app and AVIF) shows the alt text.
+// (JPEG, PNG, WebP, GIF with its animation, AVIF), or SVG (`image/svg+xml`), which
+// Coxswain
+// draws at the block's size (at most 4,096 pixels a side) in a process of its own
+// with a
+// memory cap and a 2-second limit, without fonts (text is not drawn) and without
+// reading
+// anything the SVG names; at most 8 MiB. An app that cannot decode a type (the terminal
+// app
+// and AVIF) shows the alt text.
 func PictureSourceFile(data cm.Tuple3[File, Range, string]) PictureSource {
 	return cm.New[PictureSource](1, data)
 }

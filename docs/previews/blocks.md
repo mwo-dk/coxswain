@@ -176,7 +176,9 @@ In the desktop app the preview stays in the preview pane:
   from link to link.
 - A web address in a link is shown whole in a small box, *Open this address in your browser?*,
   with the focus on **Open** when the preview has the keys: **Enter** opens it (only after the
-  key that asked was let go, so a held **Enter** opens nothing unread), **Tab** moves between
+  key that asked was let go; in the terminal app, which cannot tell a held key from presses, after a
+  short wait (an earlier press says *Not opened yet: press Enter again in a moment.*) and once the whole address is on screen: in a window too small for it the status line
+  says *Enter opens nothing yet: enlarge the window to see the whole address.*), **Tab** moves between
   **Open** and **Cancel**, and **Esc** or **Cancel** leaves it; the keys stay with the box while
   it shows. The box shows the host (for a
   `mailto:` link, the recipients) in bold on a line of its own, in ASCII (a look-alike letter
@@ -225,6 +227,15 @@ A pager (`less`, `$PAGER`) runs in a terminal, and the desktop app has none to r
 there says so on the status line, and F1's *This preview* leaves it out. **G** (go to a line)
 and **L** (line numbers) work in both apps, and are listed with **W** in **Shift+F10** and
 **F9** under *This preview* while a text has the focus.
+
+#### Why did a key not go to a slow preview?
+
+In the terminal app a preview that takes a while to answer is marked *Working on …*, and the
+keys go on to it, in the order typed. When eight of them are still waiting, the next is not
+sent, so a burst of keys is not replayed for minutes: the status line says *The preview is
+still busy with the keys before: press it again in a moment*. **Esc** and **Open again** too;
+press it again once the preview has answered. A file you picked for the preview, or a change you
+saved or discarded, always reaches it, however busy it is.
 
 #### Why does a picture look coarse in the terminal app?
 

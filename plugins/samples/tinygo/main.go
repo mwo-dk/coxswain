@@ -4,10 +4,12 @@
 // reads exist for the host's tests: "probe" tries every way out WASI names and says what each
 // got, "print" writes far more than the host keeps to stdout and stderr, "sleep" sleeps for an
 // hour; "handles", "random", "exit" and "spin" go past the sealed WASI's limits (handles kept,
-// random bytes asked for, exit, calls made).
+// random bytes asked for, exit, calls made). It also reads on threads (coxswain.Parallel): Find
+// and Ask get a large file as chunks of whole lines.
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -181,7 +183,63 @@ func (s *session) Text(cursor uint64) (string, *uint64, error) {
 	return t, nil, nil
 }
 
+// lines is the sample's text on threads: file 0 cut after line ends, each chunk its lines, as
+// they are (a TSV row is already a line of tab-separated cells).
+type lines struct{}
+
+func (lines) Split(kind string, parts uint32) ([]coxswain.Part, error) {
+	f := coxswain.Input()
+	size := f.Size()
+	cuts := []uint64{0}
+	buf := make([]byte, 4096)
+	for i := uint64(1); i < uint64(parts); i++ {
+		at := max(size*i/uint64(parts), cuts[len(cuts)-1])
+		// On to the end of the line the cut falls in.
+		for at < size {
+			n, _ := f.ReadAt(buf, int64(at))
+			if n == 0 {
+				break
+			}
+			if end := bytes.IndexByte(buf[:n], '\n'); end >= 0 {
+				at += uint64(end) + 1
+				break
+			}
+			at += uint64(n)
+		}
+		if cuts[len(cuts)-1] < at && at < size {
+			cuts = append(cuts, at)
+		}
+	}
+	cuts = append(cuts, size)
+	var out []coxswain.Part
+	for i := 1; i < len(cuts); i++ {
+		if cuts[i] > cuts[i-1] {
+			out = append(out, coxswain.Part{Offset: cuts[i-1], Length: cuts[i] - cuts[i-1]})
+		}
+	}
+	return out, nil
+}
+
+func (lines) Work(kind string, offset, length, cursor uint64) (string, *uint64, error) {
+	// The chunk from cursor on, up to 256 KiB a call, cut after its last line end.
+	want := min(length-cursor, 256*1024)
+	buf := make([]byte, want)
+	n, _ := coxswain.Input().ReadAt(buf, int64(offset+cursor))
+	data := buf[:n]
+	if cursor+want < length {
+		if last := bytes.LastIndexByte(data, '\n'); last >= 0 {
+			data = data[:last+1]
+		}
+	}
+	end := cursor + uint64(len(data))
+	if end >= length || len(data) == 0 {
+		return strings.ToValidUTF8(string(data), "\uFFFD"), nil, nil
+	}
+	return strings.ToValidUTF8(string(data), "\uFFFD"), &end, nil
+}
+
 func init() {
+	coxswain.ExportParallel(lines{})
 	coxswain.Export(func(kind string, offer coxswain.Offer, state []byte) (coxswain.Plugin, error) {
 		s, why := read(kind)
 		if s == nil {

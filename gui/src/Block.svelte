@@ -6,7 +6,7 @@
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
   import { t } from "./i18n.svelte.js";
-  import { keyString, invoke, convertFileSrc } from "./lib.js";
+  import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
   import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
@@ -755,6 +755,8 @@
           {@const svg = b.source?.mime === "image/svg+xml"}
           <img src={src} alt={b.alt} class:natural class:svg={svg && b.source.made} class:loading={svg} style:width={b.width && !natural ? "100%" : null} style:height={b.width && !natural ? "100%" : null} onload={(ev) => ev.currentTarget.classList.remove("loading")} onerror={(ev) => (ev.currentTarget.classList.remove("loading"), (st.broken = true), version++)} />
         {:else if b.source?.tiles !== undefined}
+          <!-- Until its first tile comes (a plugin's SVG can take 2 seconds to draw), its alt text, as for a file. -->
+          {#if (version, tiles.length > 0 && !tiles.some((tl) => st.items.has(`tile ${tl.key}`)))}<p class="more">{b.alt || t("preview.reading")}</p>{/if}
           {#each tiles as tl (tl.key)}
             {@const url = (version, st.items.get(`tile ${tl.key}`))}
             {@const px = tl.side * 2 ** tl.level * scale}
@@ -862,7 +864,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${x.key})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{x.key}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${keyShown(x.key)})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>
