@@ -75,6 +75,26 @@ jobs:
           ! ldd result-gui/bin/.coxswain-gui-wrapped | grep 'not found'
           export HOME=$(mktemp -d)
           timeout 5 result-gui/bin/coxswain-gui --index-helper || test $? = 124
+      - name: xvfb
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: xvfb
+      # The window opens and its web view's process runs.
+      - name: Desktop app starts
+        if: runner.os == 'Linux'
+        run: |
+          home=$(mktemp -d)
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
+          export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
+          xvfb-run -a dbus-run-session -- bash -c 'result-gui/bin/coxswain-gui > "$HOME/app.log" 2>&1 & app=$!
+            sleep 45
+            ps -eo pid,args | grep -v grep | grep WebKitWebProcess > "$HOME/web.txt" || true
+            kill -0 "$app" && kill "$app"'
+          cat "$home/app.log"
+          echo "web process: $(cat "$home/web.txt")"
+          test -s "$home/web.txt"
 
       - name: Dependencies, for the next run
         if: steps.deps.outputs.cache-hit != 'true'

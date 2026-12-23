@@ -183,6 +183,98 @@ jobs:
           # let a later build replace a running file, but lets it be moved out of the way.
           if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi
           exit "$code"
+      # Again on Linux with GStreamer's plugins that can reach the network, and its streaming
+      # demuxers on: video and sound in a web view must still reach nothing, and the common
+      # formats must still play. In a container with a current WebKitGTK and GStreamer: the
+      # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
+      # movies would prove nothing.
+      - name: ffmpeg
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: ffmpeg
+      - name: Sealed web view with GStreamer's plugins
+        if: runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 40
+        run: |
+          plays="$RUNNER_TEMP/plays"
+          mkdir -p "$plays"
+          f=(ffmpeg -loglevel error -y)
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mov"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx "$plays/vp8.webm"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/sine.wav"
+          # The image by its digest and the packages from Arch's archive of one day, so neither
+          # changes under the check.
+          printf '%s\n' 'FROM docker.io/library/archlinux@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334' \
+            'RUN echo '"'"'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch'"'"' > /etc/pacman.d/mirrorlist' \
+            'RUN pacman -Syyuu --noconfirm --needed webkit2gtk-4.1 gtk3 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav xorg-server-xvfb xorg-xauth dbus perl python && pacman -Scc --noconfirm' \
+            | docker build -q -t sealed-media - > /dev/null
+          home="$RUNNER_TEMP/sealed-media-home"
+          out="$RUNNER_TEMP/sealed-media-out"
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share" "$out"
+          chmod -R a+rwX "$home" "$out"
+          # One run: `$1` names it, `$2` the limits it goes without; its exit code. Fails, too,
+          # when the ordinary files did not play: then GStreamer or WebKit plays nothing there,
+          # and no movie's silence proves anything.
+          check() {
+            local code=0
+            docker run --rm --network none -v "$PWD/target/debug/coxswain-gui:/app/coxswain-gui:ro" \
+              -v "$plays:/plays:ro" -v "$home:/h" -v "$out:/out" sealed-media env HOME=/h XDG_CONFIG_HOME=/h/.config \
+              XDG_CACHE_HOME=/h/.cache XDG_DATA_HOME=/h/.local/share WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+              COXSWAIN_SEALED_CHECK_MEDIA=1 COXSWAIN_SEALED_CHECK_PLAYS=/plays WEBKIT_GST_ENABLE_HLS_SUPPORT=1 \
+              WEBKIT_GST_ENABLE_DASH_SUPPORT=1 WEBKIT_GST_ENABLE_MSS_SUPPORT=1 COXSWAIN_SEALED_CHECK="/out/sealed-$1.json" \
+              COXSWAIN_SEALED_CHECK_WITHOUT="$2" xvfb-run -a dbus-run-session -- timeout 600 /app/coxswain-gui || code=$?
+            echo "::group::$1 (without: ${2:-nothing}): exit $code"
+            cat "$out/sealed-$1.json" || echo "no report"
+            echo "::endgroup::"
+            local silent
+            silent=$(python3 - "$out/sealed-$1.json" <<'PY' 2>&1
+          import json, sys
+          plays = json.load(open(sys.argv[1]))["report"].get("plays") or {}
+          bad = [k.rsplit("/", 1)[-1] + ": " + str(v) for k, v in sorted(plays.items()) if v != "loadedmetadata"]
+          print(" ".join(bad) if plays else "none tried")
+          PY
+            ) || silent="no report"
+            if [ -n "$silent" ]; then
+              echo "::error::$1: the ordinary video and sound files did not play ($silent); with GStreamer or WebKit playing nothing, no movie's silence proves anything"
+              fail=1
+              return 1
+            fi
+            return "$code"
+          }
+          registry="$home/.cache/gstreamer-1.0"
+          fail=0
+          check all "" || { echo "::error::the sealed check with every limit failed"; fail=1; }
+          before=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || { echo "::error::no registry file of the app's own"; fail=1; }
+          # Each limit alone must hold: the plugins' list without the file check, the file check
+          # without the list. The second start must not have rewritten a registry file.
+          check plugins-only "movies,blob,sandbox" || { echo "::error::the plugins' list alone did not hold"; fail=1; }
+          after=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || true
+          [ "$before" = "$after" ] || { echo "::error::a second start rewrote GStreamer's registry: $before / $after"; fail=1; }
+          check files-only "plugins,sandbox" || { echo "::error::the file check alone did not hold"; fail=1; }
+          # The control: with no limit, the movies must reach the listener, or the check's
+          # silence proves nothing.
+          if check none "plugins,sandbox,movies,blob"; then
+            echo "::error::the sealed check passed with no limit: its movies prove nothing"; fail=1
+          else
+            # The app's page plays its movies at once, and each must be heard; the frames' movies
+            # (their own file, a blob:, beside a document) start later, by WebKit's own choice,
+            # and are not heard every time.
+            for leak in main-movie main-id3 main-ape main-udta main-jp2; do
+              grep -q "/leak/$leak " "$out/sealed-none.json" || { echo "::error::with no limit, $leak was not heard"; fail=1; }
+            done
+            for leak in own-movie docs-movie blob-movie; do
+              grep -q "/leak/$leak " "$out/sealed-none.json" || echo "::warning::with no limit, $leak was not heard this time"
+            done
+          fi
+          exit "$fail"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
       - name: Archive dates on FAT32 and exFAT

@@ -122,6 +122,13 @@ with its API key read from an environment variable.
 [Privacy](docs/reference/privacy.md) · [Update checks](docs/reference/updates.md) ·
 [Servers](docs/search/servers.md) · [Containers](docs/previews/containers.md)
 
+### Browse cloud storage
+
+Name an S3 store (Amazon S3, MinIO, Cloudflare R2 and others) or an Azure Blob account in
+`config.toml`, with its secret in an environment variable, and **Shift+F9** opens it as folders in
+both apps: buckets, objects previewed as you move, **F5** to copy them out. Read-only: nothing in
+the store is changed. [Cloud storage](docs/organise/cloud-storage.md)
+
 ## Troubleshooting
 
 | What you see | What to do |

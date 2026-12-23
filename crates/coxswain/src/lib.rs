@@ -358,6 +358,8 @@ impl Panel {
             Place::Package
         } else if coxswain_core::bin::is_bin(&self.dir) {
             Place::Bin
+        } else if coxswain_core::storage::inside(&self.dir) {
+            Place::Storage
         } else {
             Place::Disk
         };
@@ -974,6 +976,8 @@ pub struct App {
     last_click: Option<(Instant, u16, u16)>,
     /// Properties being read on a thread.
     props_rx: Option<mpsc::Receiver<Result<bfs::Props, String>>>,
+    /// An object being fetched from a cloud store on a thread, to view (`storage_view`).
+    storage_rx: Option<mpsc::Receiver<std::io::Result<PathBuf>>>,
     /// The panels' folders and their repositories' `.git`, watched: what changes on disk is
     /// read again.
     watch: coxswain_core::fs::Watch,
@@ -1229,7 +1233,7 @@ fn common_dir(files: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn virtual_list(dir: &Path) -> bool {
-    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some()
+    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some() || coxswain_core::storage::inside(dir)
 }
 
 impl App {
@@ -1344,6 +1348,7 @@ impl App {
             list_hold: tests::LIST_HOLD.with_borrow(Clone::clone),
             last_click: None,
             props_rx: None,
+            storage_rx: None,
             watch: Default::default(),
             space_back: None,
             waiting: Vec::new(),
@@ -1587,6 +1592,10 @@ impl App {
                     (p.entries, p.link) = (v, None);
                     p.error = None;
                     p.fill(keep.clone());
+                    // A store's folder too large to list whole: the status line says where it stops.
+                    if let Some(cut) = coxswain_core::storage::cut(&dir) {
+                        self.status = Some(cut);
+                    }
                     // Listed after its key had gone on: its folders measured now.
                     if !virtual_list(&dir) && self.panels[side].sizes.is_empty() {
                         self.measure(side);
@@ -1935,6 +1944,7 @@ impl App {
             Action::HistoryUpstream => self.history(history::Scope::Upstream),
             Action::Snapshots => self.snapshots(),
             Action::Bin => self.open_bin(self.active),
+            Action::CloudStorage => self.open_storage(self.active),
             Action::BinRestore => self.ask_bin(coxswain_core::bin::Op::Restore),
             Action::BinDelete => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::BinEmpty => self.ask_bin(coxswain_core::bin::Op::Empty),
@@ -2066,6 +2076,10 @@ impl App {
                 let bin = coxswain_core::bin::summary();
                 let what = if bin.open { coxswain_core::bin::summary_text(&bin) } else { t!("bin.finder_row") };
                 items.push(MenuItem { key: self.key_label(Action::Bin).to_string(), label: format!("{}: {what}", t!("sidebar.bin")), run: MenuRun::Bin(side), group: None });
+                // The cloud stores named in config.toml, each a folder of that place.
+                if let Some(p) = coxswain_core::storage::path().filter(|_| !self.cfg.storage.stores.is_empty()) {
+                    items.push(MenuItem { key: self.key_label(Action::CloudStorage).to_string(), label: t!("storage.goto_row", "n" => self.cfg.storage.stores.len()), run: MenuRun::Goto(side, Some(p)), group: None });
+                }
                 items.extend(places.into_iter().map(|p| {
                     let what = t!(if p.kind == "boot" { "bsd.boot_env" } else { "bsd.jail" });
                     let label = if p.note.is_empty() { format!("{what}: {}", p.name) } else { format!("{what}: {} ({})", p.name, p.note) };
@@ -2104,6 +2118,10 @@ impl App {
             }
             Action::View | Action::Edit | Action::EditHere => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_dir).map(|e| e.path.clone()) {
+                    // In cloud storage: F3 views a fetched copy; nothing is edited there.
+                    if coxswain_core::storage::inside(&e) {
+                        return if a == Action::View { self.storage_view(&e) } else { self.status = Some(t!("storage.read_only")) };
+                    }
                     // Inside an archive the file is not on disk: F3 views a copy of it, and
                     // editing waits until it is copied out.
                     if let Some((archive, _)) = coxswain_core::archive::split(&self.panel().dir) {
@@ -2167,6 +2185,10 @@ impl App {
             Action::Delete | Action::DeleteForever if coxswain_core::bin::is_bin(&self.panel().dir) => self.ask_bin(coxswain_core::bin::Op::Delete),
             Action::Move | Action::Rename | Action::NewFolder if coxswain_core::bin::is_bin(&self.panel().dir) => {
                 self.status = Some(t!("bin.read_only"));
+            }
+            // Cloud storage is read-only: nothing is changed there.
+            Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if coxswain_core::storage::inside(&self.panel().dir) => {
+                self.status = Some(t!("storage.read_only"));
             }
             // Nor in a git history: its commits and their files are as they were.
             Action::Move | Action::Rename | Action::NewFolder | Action::Delete | Action::DeleteForever if history::is_history(&self.panel().dir) => {
@@ -2995,6 +3017,10 @@ impl App {
 
     fn open(&mut self) {
         let Some(e) = self.panel().current() else { return };
+        // In cloud storage: into a folder, else the object fetched and viewed.
+        if coxswain_core::storage::inside(&e.path) {
+            return if e.is_dir || e.is_parent() { self.cd(self.active, e.path) } else { self.storage_view(&e.path) };
+        }
         // Enter goes into anything that holds things, and opens games on their board (`enter`).
         use coxswain_core::enter::{self, Enter};
         let inside = coxswain_core::archive::split(&self.panel().dir);
@@ -4513,6 +4539,31 @@ impl App {
         self.run = Some(Run::Shell { line: Line::from(cmd), typed: true, dir: self.panel().dir.clone(), wait: false });
     }
 
+    /// The cloud stores in panel `side` (`storage`); with none named, the status line says how to
+    /// name one.
+    fn open_storage(&mut self, side: usize) {
+        match coxswain_core::storage::path() {
+            Some(p) if !self.cfg.storage.stores.is_empty() => self.cd(side, p),
+            Some(_) => self.status = Some(t!("storage.none")),
+            None => self.status = Some(t!("storage.no_home")),
+        }
+    }
+
+    /// An object in a cloud store, fetched on a thread (to `[storage] preview_mb`) and viewed as
+    /// F3 does once it is here; the keys go on meanwhile.
+    fn storage_view(&mut self, path: &Path) {
+        if self.storage_rx.is_some() {
+            return self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
+        }
+        let (tx, rx) = mpsc::channel();
+        let p = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(coxswain_core::storage::peek(&p));
+        });
+        self.storage_rx = Some(rx);
+        self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
+    }
+
     /// The bin in panel `side`; on a Mac without Full Disk Access, in Finder (the notice says
     /// why).
     fn open_bin(&mut self, side: usize) {
@@ -4606,6 +4657,10 @@ impl App {
         // would hide the bin. Said at once, before anything starts.
         if !matches!(op, Some(Transfer::Delete(_))) && coxswain_core::bin::inside(&dst) {
             return self.status = Some(t!("bin.read_only"));
+        }
+        // Nor into cloud storage, nor out of it but by a copy.
+        if coxswain_core::storage::inside(&dst) || !matches!(op, Some(Transfer::Copy) | None) && src.iter().any(|s| coxswain_core::storage::inside(s)) {
+            return self.status = Some(t!("storage.read_only"));
         }
         // Measured in `finish`: while it runs, a folder's size would be halfway.
         self.forget(&job_op(op).touches(&src, &dst));
@@ -6169,6 +6224,22 @@ impl App {
         // The editor, and a preview whose change is being saved, are put aside while the jobs below
         // report: a box one opens waits for it.
         let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
+        // A fetch whose thread ended without a word (it panicked) frees F3 again.
+        let fetched = match self.storage_rx.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(r)) => Some(r),
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Some(Err(std::io::Error::other(t!("storage.bad_answer")))),
+            _ => None,
+        };
+        if let Some(r) = fetched {
+            self.storage_rx = None;
+            match r {
+                Ok(copy) => {
+                    self.status = None;
+                    self.view_or_edit(Action::View, &copy);
+                }
+                Err(e) => self.status = Some(e.to_string()),
+            }
+        }
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {
@@ -7165,6 +7236,7 @@ pub fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);

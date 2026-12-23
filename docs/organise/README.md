@@ -19,6 +19,7 @@ the others' keys there say which app has them.
 | [Favourites](favourites.md) | Named groups of folders in the sidebar: add, go, remove, rename and delete groups |
 | [The sidebar](sidebar.md) | **Ctrl+B**: places, drives with their free space, clouds, the bin, favourites and the last eight git repositories, by name, with pins |
 | [Clouds](clouds.md) | One entry per cloud account (OneDrive, Google Drive, Dropbox, Nextcloud, iCloud …) found on the machine, in the sidebar and under **Alt+F1** in the terminal app; no logins |
+| [Cloud storage](cloud-storage.md) | **Shift+F9**: S3 and Azure Blob stores named in `config.toml`, as folders, read-only; previews and **F5** to copy out |
 
 ## Keys at a glance
 
@@ -27,6 +28,7 @@ the others' keys there say which app has them.
 | **Alt+T** | *Colour tag* dialog | Status line: *Colour tag is available in the desktop app (coxswain-gui)* | Tag the marked files, or the one under the cursor |
 | **Alt+N** | Opens the preview pane, cursor in the notes field | *Folder notes is available in the desktop app (coxswain-gui)* | Write a note for a folder |
 | **Ctrl+B** | Shows or hides the sidebar | *Sidebar is available in the desktop app (coxswain-gui)* | The sidebar |
+| **Shift+F9** | Cloud storage in the active tab | Cloud storage in the panel | The stores named in `config.toml` ([Cloud storage](cloud-storage.md)) |
 | **Esc** | Leaves the notes field, which saves the note | — | |
 | Click | On a favourite, place, drive or repository: the active tab goes there | — | |
 
