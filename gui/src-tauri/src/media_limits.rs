@@ -107,16 +107,25 @@ pub fn limit() {
 /// Snap, and only where bubblewrap and the D-Bus proxy are installed and a trial run of
 /// bubblewrap, with the namespaces WebKit asks for, works. Why not, when not.
 fn sandbox_runs() -> Result<(), String> {
+    // WebKit has its sandbox on Linux only.
+    if !cfg!(target_os = "linux") {
+        return Err("not Linux".into());
+    }
     if let Some(v) = ["APPIMAGE", "APPDIR", "SNAP", "FLATPAK_ID"].into_iter().find(|v| std::env::var_os(v).is_some()) {
         return Err(format!("{v} is set"));
     }
     if std::path::Path::new("/.flatpak-info").exists() {
         return Err("in a Flatpak".into());
     }
-    let built_in = webkit_tools();
+    // Where most systems' WebKit looks; only when a tool is not there is the library read for
+    // the paths it was built with.
+    let usual = |tool: &str| Some(std::path::Path::new("/usr/bin").join(tool)).filter(|p| p.is_file());
+    let mut built_in = None;
     let mut bwrap = None;
     for tool in ["bwrap", "xdg-dbus-proxy"] {
-        let path = tool_path(tool, &built_in).ok_or_else(|| format!("no {tool}"))?;
+        let path = usual(tool)
+            .or_else(|| tool_path(tool, built_in.get_or_insert_with(webkit_tools)))
+            .ok_or_else(|| format!("no {tool}"))?;
         if tool == "bwrap" {
             bwrap = Some(path);
         }
@@ -159,7 +168,12 @@ fn webkit_tools() -> Vec<String> {
     }
     let file = unsafe { std::ffi::CStr::from_ptr(info.dli_fname) };
     use std::os::unix::ffi::OsStrExt;
-    std::fs::read(std::ffi::OsStr::from_bytes(file.to_bytes())).map(|b| tool_strings(&b)).unwrap_or_default()
+    let Ok(lib) = std::fs::File::open(std::ffi::OsStr::from_bytes(file.to_bytes())) else { return Vec::new() };
+    // Mapped, not read: the pages are those already loaded.
+    match unsafe { memmap2::Mmap::map(&lib) } {
+        Ok(map) => tool_strings(&map),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The strings in `bytes` (each ended by a NUL) that are absolute paths ending in `/bwrap` or
@@ -170,10 +184,12 @@ pub fn tool_strings(bytes: &[u8]) -> Vec<String> {
         for i in memchr::memmem::find_iter(bytes, tail) {
             let end = i + tail.len() - 1;
             let start = bytes[..end].iter().rposition(|&b| b == 0).map_or(0, |z| z + 1);
-            if let Ok(s) = std::str::from_utf8(&bytes[start..end]) {
-                if s.starts_with('/') && !s.contains(char::is_whitespace) && !found.iter().any(|f| f == s) {
-                    found.push(s.to_string());
-                }
+            if let Ok(s) = std::str::from_utf8(&bytes[start..end])
+                && s.starts_with('/')
+                && !s.contains(char::is_whitespace)
+                && !found.iter().any(|f| f == s)
+            {
+                found.push(s.to_string());
             }
         }
     }

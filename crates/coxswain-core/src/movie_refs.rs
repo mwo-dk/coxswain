@@ -123,13 +123,13 @@ fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Res
     if text.starts_with("#EXTM3U") {
         return Ok(true);
     }
-    // A multipart stream, whose parts GStreamer tells one by one: a boundary line, then at once
-    // a part's header.
-    if let Some(rest) = text.strip_prefix("--") {
-        let header = rest.split_once('\n').map(|(_, next)| next.trim_start_matches('\r'));
-        if header.is_some_and(|h| h.len() >= 8 && h.as_bytes()[..8].eq_ignore_ascii_case(b"content-")) {
-            return Ok(true);
-        }
+    // A multipart stream, whose parts GStreamer tells one by one. Its typefinder takes a file
+    // that starts with `--` and has a line starting `Content-Type:` in its first 256 bytes; any
+    // such line in the first 4 KB is refused here, past other headers and empty lines too.
+    if text.starts_with("--")
+        && text.split('\n').skip(1).any(|line| line.len() >= 13 && line.as_bytes()[..13].eq_ignore_ascii_case(b"content-type:"))
+    {
+        return Ok(true);
     }
     // XML: its root element, past the declaration, comments and white space.
     Ok(text.starts_with('<') && ["<MPD", "<SmoothStreamingMedia"].iter().any(|root| text.contains(root)))
@@ -352,6 +352,8 @@ mod tests {
     fn a_multipart_stream_is_refused() {
         assert!(names(b"--frame\r\nContent-Type: video/quicktime\r\n\r\n....".to_vec()));
         assert!(names(b"--frame\nContent-Type: video/quicktime\n\n....".to_vec()));
+        assert!(names(b"--frame\r\nX-Foo: 1\r\nContent-Length: 4\r\ncontent-TYPE: video/quicktime\r\n\r\n....".to_vec()));
+        assert!(names(b"--frame\n\nContent-Type: video/quicktime\n".to_vec()));
         assert!(!names(b"-- a Lua comment\nprint(1)\n".to_vec()));
         assert!(!names(b"-- SQL\n-- Content-Type: in a comment\nselect 1;\n".to_vec()));
         assert!(!names(b"--\nlocal t = { content_type = 1 }\n".to_vec()));

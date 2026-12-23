@@ -1244,6 +1244,7 @@ dependencies = [
  "libc",
  "lofty",
  "memchr",
+ "memmap2",
  "mimalloc",
  "notify",
  "objc2",
