@@ -1268,10 +1268,10 @@
  "feature.archives.what": "A zip, tar or 7z opens like a folder with {open}; the usual file keys copy out of it, into it and between archives.",
  "feature.ask.a1": "With the built-in chat model, nothing. With a server's, the question, the turns before it and ten passages with their paths, to the chat model on that server. Nothing to anyone else.",
  "feature.ask.a2": "The model answers from the sources only. Ask with other words, or check with {search_text} that the file is read: folders not read, Names only folders and files waiting for vectors are not searched.",
- "feature.ask.a3": "The server loads the model into memory on the first question, which can take half a minute. Waiting for … to answer shows until the first word; Esc stops the wait.",
+ "feature.ask.a3": "Yes. Put its address in Chat server under Settings, Ask. Search by meaning keeps its own vector source, and nothing is made again.",
  "feature.ask.q1": "What is sent, and where?",
  "feature.ask.q2": "Why does it say the sources do not hold the answer?",
- "feature.ask.q3": "The first answer takes long. Why?",
+ "feature.ask.q3": "Can Ask use a server that makes no vectors, such as Basalt?",
  "feature.ask.title": "Ask",
  "feature.ask.what": "Answers a question from the passages of your files closest to it, citing them as [1], [2] with the sources listed. A question about a chess player is answered from all his or her games in your game databases. Formulas, code and lists are shown formatted; {clip_copy} copies the last answer as the model wrote it.",
  "feature.ask_code.a1": "It reads it as code: whole functions and classes with their lines and indentation, each named after its item, in any language. The answer is still the chat model's: a larger model with more room sees more.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Changes against HEAD",
  "preview.close": "Close the preview ({key})",
  "preview.close_output": "Close the command output and show the preview again",
+ "preview.too_far_behind": "The preview is still busy with the keys before: press it again in a moment",
  "preview.comic_empty": "No pictures in this comic.",
  "preview.command_output": "Command output",
  "preview.contents": "Contents",
@@ -5806,5 +5807,11 @@
  "feature.sql.try3": "The answer shows in the SQL tab: press S to sort it by a column.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL cannot open a file whose name holds *, ? or [: DuckDB would read the name as a pattern. Rename the file, or query a copy."
+ "sql.glob_name": "SQL cannot open a file whose name holds *, ? or [: DuckDB would read the name as a pattern. Rename the file, or query a copy.",
+ "setting.ask_url": "Chat server",
+ "setting.ask_url.hint": "The address of a server that only chats (Basalt, Strata, llama.cpp …), when it does not make the vectors. Empty: Ask uses the server above. Search by meaning keeps its own vectors; none are made again.",
+ "setting.ask_engine": "Chat server speaks",
+ "setting.ask_engine.hint": "The OpenAI API (Basalt, Strata, llama.cpp, LM Studio …) or Ollama’s own. Used only when a chat server is set.",
+ "setting.ask_key_env": "Chat server’s API key from the environment variable",
+ "setting.ask_key_env.hint": "The name of the variable that holds the chat server’s key. The key itself is never written to config.toml."
 }

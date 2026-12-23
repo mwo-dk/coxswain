@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Zip, tar või 7z avaneb klahviga {open} nagu kaust; tavalised failiklahvid kopeerivad sellest välja, sinna sisse ja arhiivide vahel.",
  "feature.ask.a1": "Sisseehitatud vestlusmudeliga mitte midagi. Serveri mudeliga küsimus, sellele eelnenud vahetused ja kümme lõiku koos teedega, selle serveri vestlusmudelile. Kellelegi teisele mitte midagi.",
  "feature.ask.a2": "Mudel vastab ainult allikate põhjal. Küsi teiste sõnadega või kontrolli klahviga {search_text}, et fail on loetud: lugemata kaustu, Ainult nimed kaustu ja vektoreid ootavaid faile ei otsita.",
- "feature.ask.a3": "Server laadib mudeli esimese küsimuse ajal mällu, mis võib võtta pool minutit. Kuni esimese sõnani on näha „Ootan vastust mudelilt …”; Esc lõpetab ootamise.",
+ "feature.ask.a3": "Saab. Pane selle aadress Seaded, Küsi alt lahtrisse Vestlusserver. Tähenduspõhine otsing hoiab oma vektoriallika ja midagi ei tehta uuesti.",
  "feature.ask.q1": "Mida saadetakse ja kuhu?",
  "feature.ask.q2": "Miks öeldakse, et allikates pole vastust?",
- "feature.ask.q3": "Esimene vastus võtab kaua aega. Miks?",
+ "feature.ask.q3": "Kas Küsi saab kasutada serverit, mis vektoreid ei tee, näiteks Basalt?",
  "feature.ask.title": "Küsi",
  "feature.ask.what": "Vastab küsimusele sinu failide sellele kõige lähemate lõikude põhjal, viidates neile kui [1], [2] ja loetledes allikad. Küsimusele maletaja kohta vastatakse kõigi tema partiide põhjal teie partiiandmebaasides. Valemid, kood ja loendid kuvatakse vormindatult; {clip_copy} kopeerib viimase vastuse nii, nagu mudel selle kirjutas.",
  "feature.ask_code.a1": "See loeb seda koodina: terveid funktsioone ja klasse ridade ja taanetega, igaüks nimetatud oma osa järgi, igas keeles. Vastus on ikka vestlusmudeli oma: suurem mudel, millel on rohkem ruumi, näeb rohkem.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Muudatused võrreldes HEAD-iga",
  "preview.close": "Sulge eelvaade ({key})",
  "preview.close_output": "Sulge käsu väljund ja näita taas eelvaadet",
+ "preview.too_far_behind": "Eelvaade on veel eelmiste klahvidega hõivatud: vajutage hetke pärast uuesti",
  "preview.comic_empty": "Selles koomiksis pole pilte.",
  "preview.command_output": "Käsu väljund",
  "preview.contents": "Sisu",
@@ -5795,5 +5796,11 @@
  "feature.sql.try3": "Vastus kuvatakse vahekaardil SQL: vajuta S, et sortida veeru järgi.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL ei saa avada faili, mille nimes on *, ? või [: DuckDB loeks nime mustrina. Nimeta fail ümber või päri koopiat."
+ "sql.glob_name": "SQL ei saa avada faili, mille nimes on *, ? või [: DuckDB loeks nime mustrina. Nimeta fail ümber või päri koopiat.",
+ "setting.ask_url": "Vestlusserver",
+ "setting.ask_url.hint": "Ainult vestleva serveri aadress (Basalt, Strata, llama.cpp …), kui see vektoreid ei tee. Tühi: Küsi kasutab ülaltoodud serverit. Tähenduspõhine otsing hoiab oma vektorid; ühtegi ei tehta uuesti.",
+ "setting.ask_engine": "Vestlusserver räägib",
+ "setting.ask_engine.hint": "OpenAI API-t (Basalt, Strata, llama.cpp, LM Studio …) või Ollama enda oma. Kasutatakse ainult siis, kui vestlusserver on määratud.",
+ "setting.ask_key_env": "Vestlusserveri API võti keskkonnamuutujast",
+ "setting.ask_key_env.hint": "Muutuja nimi, milles on vestlusserveri võti. Võtit ennast ei kirjutata kunagi faili config.toml."
 }

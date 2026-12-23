@@ -1221,10 +1221,10 @@
  "feature.archives.what": "zip、tar 或 7z 用 {open} 就能像文件夹一样打开；常用的文件按键可从中复制出来、复制进去，或在压缩包之间复制。",
  "feature.ask.a1": "使用内置聊天模型时，什么都不发送。使用服务器的模型时，会把问题、之前的对话和十个段落及其路径发送给该服务器上的聊天模型。不会发给其他任何人。",
  "feature.ask.a2": "模型只根据来源回答。请换个说法再问，或用 {search_text} 确认文件已被读取：未读取的文件夹、“仅名称”文件夹和等待向量的文件都不会被搜索。",
- "feature.ask.a3": "服务器在第一个问题时才把模型加载到内存，可能需要半分钟。在第一个字出现前会显示“等待 … 回答”；按 Esc 可停止等待。",
+ "feature.ask.a3": "可以。在设置的提问里，把它的地址填入“聊天服务器”。按含义搜索保留自己的向量来源，不会重新生成任何内容。",
  "feature.ask.q1": "会发送什么？发送到哪里？",
  "feature.ask.q2": "为什么它说来源中没有答案？",
- "feature.ask.q3": "第一个回答很慢，为什么？",
+ "feature.ask.q3": "提问可以使用不生成向量的服务器（例如 Basalt）吗？",
  "feature.ask.title": "提问",
  "feature.ask.what": "根据文件中与问题最接近的段落回答，以 [1]、[2] 引用并列出来源。关于棋手的问题，会根据你的棋谱数据库中他或她的全部对局来回答。公式、代码和列表会按格式显示；按 {clip_copy} 可按模型所写的原文复制最后一个回答。",
  "feature.ask_code.a1": "它把代码当作代码读：完整的函数和类，保留行和缩进，各以其条目命名，任何语言都行。答案仍出自聊天模型：模型越大、空间越多，看得越多。",
@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "与 HEAD 相比的更改",
  "preview.close": "关闭预览（{key}）",
  "preview.close_output": "关闭命令输出，重新显示预览",
+ "preview.too_far_behind": "预览仍在处理之前的按键：请稍后再按一次",
  "preview.comic_empty": "这本漫画里没有图片。",
  "preview.command_output": "命令输出",
  "preview.contents": "内容",
@@ -5712,5 +5713,11 @@
  "feature.sql.try3": "答案显示在 SQL 标签页中：按 S 按列排序。",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL 无法打开名称含有 *、? 或 [ 的文件：DuckDB 会把名称当成模式。请重命名文件，或查询副本。"
+ "sql.glob_name": "SQL 无法打开名称含有 *、? 或 [ 的文件：DuckDB 会把名称当成模式。请重命名文件，或查询副本。",
+ "setting.ask_url": "聊天服务器",
+ "setting.ask_url.hint": "只聊天、不生成向量的服务器（Basalt、Strata、llama.cpp 等）的地址。留空：提问使用上面的服务器。按含义搜索保留自己的向量，不会重新生成任何向量。",
+ "setting.ask_engine": "聊天服务器使用的接口",
+ "setting.ask_engine.hint": "OpenAI API（Basalt、Strata、llama.cpp、LM Studio 等）或 Ollama 自己的接口。仅在设置了聊天服务器时使用。",
+ "setting.ask_key_env": "聊天服务器的 API 密钥（来自环境变量）",
+ "setting.ask_key_env.hint": "保存聊天服务器密钥的变量名。密钥本身绝不会写入 config.toml。"
 }

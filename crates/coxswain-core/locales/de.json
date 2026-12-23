@@ -1298,10 +1298,10 @@
  "feature.archives.what": "Ein Zip, Tar oder 7z öffnet sich mit {open} wie ein Ordner; die üblichen Dateitasten kopieren heraus, hinein und zwischen Archiven.",
  "feature.ask.a1": "Mit dem eingebauten Chatmodell nichts. Mit dem eines Servers die Frage, die Runden davor und zehn Abschnitte mit ihren Pfaden, an das Chatmodell auf diesem Server. An niemanden sonst.",
  "feature.ask.a2": "Das Modell antwortet nur aus den Quellen. Fragen Sie mit anderen Wörtern, oder prüfen Sie mit {search_text}, ob die Datei gelesen ist: Nicht gelesene Ordner, Ordner mit „Nur Namen“ und Dateien, die noch auf Vektoren warten, werden nicht durchsucht.",
- "feature.ask.a3": "Der Server lädt das Modell bei der ersten Frage in den Speicher, das kann eine halbe Minute dauern. Bis zum ersten Wort steht „Warte auf die Antwort von …“; Esc beendet das Warten.",
+ "feature.ask.a3": "Ja. Trage seine Adresse unter Einstellungen, Fragen bei Chat-Server ein. Die Bedeutungssuche behält ihre eigene Vektorquelle, nichts wird neu erzeugt.",
  "feature.ask.q1": "Was wird gesendet, und wohin?",
  "feature.ask.q2": "Warum heißt es, die Quellen enthielten die Antwort nicht?",
- "feature.ask.q3": "Die erste Antwort dauert lange. Warum?",
+ "feature.ask.q3": "Kann Fragen einen Server nutzen, der keine Vektoren erzeugt, etwa Basalt?",
  "feature.ask.title": "Fragen",
  "feature.ask.what": "Beantwortet eine Frage aus den Abschnitten Ihrer Dateien, die ihr am nächsten sind, zitiert sie als [1], [2] und listet die Quellen. Eine Frage zu einem Schachspieler wird aus allen seinen Partien in Ihren Partiedatenbanken beantwortet. Formeln, Code und Listen werden formatiert angezeigt; {clip_copy} kopiert die letzte Antwort so, wie das Modell sie geschrieben hat.",
  "feature.ask_code.a1": "Es liest ihn als Code: ganze Funktionen und Klassen mit Zeilen und Einrückung, jede nach ihrem Element benannt, in jeder Sprache. Die Antwort bleibt die des Chatmodells: ein größeres Modell mit mehr Platz sieht mehr.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Änderungen gegenüber HEAD",
  "preview.close": "Vorschau schließen ({key})",
  "preview.close_output": "Ausgabe des Befehls schließen und wieder die Vorschau zeigen",
+ "preview.too_far_behind": "Die Vorschau ist noch mit den vorigen Tasten beschäftigt: gleich noch einmal drücken",
  "preview.comic_empty": "Keine Bilder in diesem Comic.",
  "preview.command_output": "Befehlsausgabe",
  "preview.contents": "Inhalt",
@@ -5795,5 +5796,11 @@
  "feature.sql.try3": "Die Antwort erscheint im Reiter SQL: Drücken Sie S, um nach einer Spalte zu sortieren.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL kann keine Datei öffnen, deren Name *, ? oder [ enthält: DuckDB läse den Namen als Muster. Benennen Sie die Datei um oder fragen Sie eine Kopie ab."
+ "sql.glob_name": "SQL kann keine Datei öffnen, deren Name *, ? oder [ enthält: DuckDB läse den Namen als Muster. Benennen Sie die Datei um oder fragen Sie eine Kopie ab.",
+ "setting.ask_url": "Chat-Server",
+ "setting.ask_url.hint": "Die Adresse eines Servers, der nur chattet (Basalt, Strata, llama.cpp …), wenn er die Vektoren nicht erzeugt. Leer: Fragen nutzt den Server oben. Die Bedeutungssuche behält ihre eigenen Vektoren; es werden keine neu erzeugt.",
+ "setting.ask_engine": "Der Chat-Server spricht",
+ "setting.ask_engine.hint": "Die OpenAI-API (Basalt, Strata, llama.cpp, LM Studio …) oder die eigene von Ollama. Nur wirksam, wenn ein Chat-Server gesetzt ist.",
+ "setting.ask_key_env": "API-Schlüssel des Chat-Servers aus der Umgebungsvariablen",
+ "setting.ask_key_env.hint": "Der Name der Variablen, die den Schlüssel des Chat-Servers enthält. Der Schlüssel selbst wird nie in config.toml geschrieben."
 }

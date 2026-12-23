@@ -1346,10 +1346,10 @@
  "feature.archives.what": "Uno zip, tar o 7z si apre come una cartella con {open}; i soliti tasti dei file copiano fuori, dentro e tra archivi.",
  "feature.ask.a1": "Con il modello di chat integrato, nulla. Con quello di un server, la domanda, i turni precedenti e dieci passaggi con i loro percorsi, al modello di chat su quel server. Niente a nessun altro.",
  "feature.ask.a2": "Il modello risponde solo dalle fonti. Chiedi con altre parole, o verifica con {search_text} che il file sia letto: le cartelle non lette, le cartelle Solo nomi e i file in attesa dei vettori non vengono cercati.",
- "feature.ask.a3": "Il server carica il modello in memoria alla prima domanda, il che può richiedere mezzo minuto. In attesa della risposta di … resta visibile fino alla prima parola; Esc interrompe l’attesa.",
+ "feature.ask.a3": "Sì. Inserisci il suo indirizzo in Server di chat, in Impostazioni, Chiedi. La ricerca per significato mantiene la propria fonte di vettori e nulla viene rifatto.",
  "feature.ask.q1": "Cosa viene inviato, e dove?",
  "feature.ask.q2": "Perché dice che le fonti non contengono la risposta?",
- "feature.ask.q3": "La prima risposta ci mette molto. Perché?",
+ "feature.ask.q3": "Chiedi può usare un server che non produce vettori, come Basalt?",
  "feature.ask.title": "Chiedi",
  "feature.ask.what": "Risponde a una domanda dai passaggi dei tuoi file più vicini a essa, citandoli come [1], [2] con l’elenco delle fonti. Una domanda su un giocatore di scacchi trova risposta in tutte le sue partite nei tuoi database. Formule, codice ed elenchi sono mostrati formattati; {clip_copy} copia l’ultima risposta così come l’ha scritta il modello.",
  "feature.ask_code.a1": "Lo legge come codice: funzioni e classi intere con righe e rientri, ognuna chiamata come il suo elemento, in ogni linguaggio. La risposta resta del modello di chat: un modello più grande, con più spazio, vede di più.",
@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Modifiche rispetto a HEAD",
  "preview.close": "Chiudi l’anteprima ({key})",
  "preview.close_output": "Chiudi l’output del comando e torna all’anteprima",
+ "preview.too_far_behind": "L’anteprima è ancora occupata con i tasti precedenti: premilo di nuovo tra un momento",
  "preview.comic_empty": "Nessuna immagine in questo fumetto.",
  "preview.command_output": "Output del comando",
  "preview.contents": "Contenuto",
@@ -5889,5 +5890,11 @@
  "feature.sql.try3": "La risposta appare nella scheda SQL: premi S per ordinarla per una colonna.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL non può aprire un file il cui nome contiene *, ? o [: DuckDB leggerebbe il nome come un modello. Rinomina il file o interroga una copia."
+ "sql.glob_name": "SQL non può aprire un file il cui nome contiene *, ? o [: DuckDB leggerebbe il nome come un modello. Rinomina il file o interroga una copia.",
+ "setting.ask_url": "Server di chat",
+ "setting.ask_url.hint": "L’indirizzo di un server che si limita alla chat (Basalt, Strata, llama.cpp …), quando non produce i vettori. Vuoto: Chiedi usa il server qui sopra. La ricerca per significato mantiene i propri vettori; nessuno viene rifatto.",
+ "setting.ask_engine": "Il server di chat parla",
+ "setting.ask_engine.hint": "L’API OpenAI (Basalt, Strata, llama.cpp, LM Studio …) o quella di Ollama. Usato solo se è impostato un server di chat.",
+ "setting.ask_key_env": "Chiave API del server di chat dalla variabile d’ambiente",
+ "setting.ask_key_env.hint": "Il nome della variabile che contiene la chiave del server di chat. La chiave stessa non viene mai scritta in config.toml."
 }

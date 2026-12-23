@@ -1346,10 +1346,10 @@
  "feature.archives.what": "Zip, tar nebo 7z se klávesou {open} otevře jako složka; obvyklé klávesy pro soubory z něj kopírují, do něj i mezi archivy.",
  "feature.ask.a1": "S vestavěným chatovacím modelem nic. Se serverem otázka, předchozí výměny a deset úryvků s cestami, a to chatovacímu modelu na tom serveru. Nikomu jinému nic.",
  "feature.ask.a2": "Model odpovídá jen ze zdrojů. Zeptejte se jinými slovy, nebo ověřte pomocí {search_text}, že se soubor čte: nečtené složky, složky Jen názvy a soubory čekající na vektory se neprohledávají.",
- "feature.ask.a3": "Server při první otázce načítá model do paměti, což může trvat půl minuty. Do prvního slova se ukazuje Čeká se na odpověď od …; Esc čekání ukončí.",
+ "feature.ask.a3": "Ano. Zadejte jeho adresu do Chatovací server v Nastavení, Zeptat se. Hledání podle významu si nechává vlastní zdroj vektorů a nic se nedělá znovu.",
  "feature.ask.q1": "Co se posílá a kam?",
  "feature.ask.q2": "Proč to říká, že zdroje odpověď neobsahují?",
- "feature.ask.q3": "První odpověď trvá dlouho. Proč?",
+ "feature.ask.q3": "Může Zeptat se použít server, který nevytváří vektory, třeba Basalt?",
  "feature.ask.title": "Dotaz",
  "feature.ask.what": "Odpoví na otázku z úryvků vašich souborů, které jsou jí nejblíž, cituje je jako [1], [2] a uvádí zdroje. Otázka na šachistu se zodpoví ze všech jeho partií ve vašich databázích partií. Vzorce, kód a seznamy se zobrazují naformátované; {clip_copy} zkopíruje poslední odpověď tak, jak ji model napsal.",
  "feature.ask_code.a1": "Čte ho jako kód: celé funkce a třídy s řádky a odsazením, každou pojmenovanou podle jejího prvku, v každém jazyce. Odpověď je stále na modelu chatu: větší model s větším prostorem vidí víc.",
@@ -3321,6 +3321,7 @@
  "preview.changes_against_head": "Změny oproti HEAD",
  "preview.close": "Zavřít náhled ({key})",
  "preview.close_output": "Zavřít výstup příkazu a znovu ukázat náhled",
+ "preview.too_far_behind": "Náhled ještě zpracovává předchozí klávesy: stiskněte ji za chvíli znovu",
  "preview.comic_empty": "V tomto komiksu nejsou žádné obrázky.",
  "preview.command_output": "Výstup příkazu",
  "preview.contents": "Obsah",
@@ -5892,5 +5893,11 @@
  "feature.sql.try3": "Odpověď se zobrazí na kartě SQL: stiskem S ji seřadíte podle sloupce.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL neotevře soubor, jehož název obsahuje *, ? nebo [: DuckDB by název četlo jako vzor. Přejmenujte soubor, nebo se dotazujte kopie."
+ "sql.glob_name": "SQL neotevře soubor, jehož název obsahuje *, ? nebo [: DuckDB by název četlo jako vzor. Přejmenujte soubor, nebo se dotazujte kopie.",
+ "setting.ask_url": "Chatovací server",
+ "setting.ask_url.hint": "Adresa serveru, který jen chatuje (Basalt, Strata, llama.cpp …), když nevytváří vektory. Prázdné: Zeptat se používá server výše. Hledání podle významu si nechává vlastní vektory; žádný se nedělá znovu.",
+ "setting.ask_engine": "Chatovací server mluví",
+ "setting.ask_engine.hint": "Rozhraním OpenAI (Basalt, Strata, llama.cpp, LM Studio …) nebo vlastním rozhraním Ollamy. Použije se jen při nastaveném chatovacím serveru.",
+ "setting.ask_key_env": "Klíč API chatovacího serveru z proměnné prostředí",
+ "setting.ask_key_env.hint": "Název proměnné, která drží klíč chatovacího serveru. Samotný klíč se nikdy nezapisuje do config.toml."
 }

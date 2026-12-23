@@ -1298,10 +1298,10 @@
  "feature.archives.what": "En zip, tar eller 7z åpnes som en mappe med {open}; de vanlige filtastene kopierer ut av den, inn i den og mellom arkiver.",
  "feature.ask.a1": "Med den innebygde chatmodellen: ingenting. Med en servers modell: spørsmålet, samtalen før det og ti avsnitt med stiene sine, til chatmodellen på den serveren. Ingenting til noen andre.",
  "feature.ask.a2": "Modellen svarer bare ut fra kildene. Spør med andre ord, eller sjekk med {search_text} at filen er lest: mapper som ikke leses, mapper med Bare navn og filer som venter på vektorer, blir ikke søkt i.",
- "feature.ask.a3": "Serveren laster modellen inn i minnet ved første spørsmål, og det kan ta et halvt minutt. «Venter på at … skal svare» vises til det første ordet kommer; Esc avbryter ventingen.",
+ "feature.ask.a3": "Ja. Skriv adressen i Chatserver under Innstillinger, Spør. Søk etter betydning beholder sin egen vektorkilde, og ingenting lages på nytt.",
  "feature.ask.q1": "Hva sendes, og hvor?",
  "feature.ask.q2": "Hvorfor står det at kildene ikke inneholder svaret?",
- "feature.ask.q3": "Det første svaret tar lang tid. Hvorfor?",
+ "feature.ask.q3": "Kan Spør bruke en server som ikke lager vektorer, som Basalt?",
  "feature.ask.title": "Spør",
  "feature.ask.what": "Svarer på et spørsmål ut fra de avsnittene i filene dine som ligger nærmest det, og viser til dem som [1], [2] med kildene listet opp. Et spørsmål om en sjakkspiller besvares ut fra alle spillerens partier i partidatabasene dine. Formler, kode og lister vises formatert; {clip_copy} kopierer det siste svaret slik modellen skrev det.",
  "feature.ask_code.a1": "Den leser den som kode: hele funksjoner og klasser med linjer og innrykk, hver oppkalt etter elementet sitt, i alle språk. Svaret er fortsatt chatmodellens: en større modell med mer plass ser mer.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Endringer mot HEAD",
  "preview.close": "Lukk forhåndsvisningen ({key})",
  "preview.close_output": "Lukk kommandoutdataene og vis forhåndsvisningen igjen",
+ "preview.too_far_behind": "Forhåndsvisningen er fortsatt opptatt med de forrige tastene: trykk igjen om et øyeblikk",
  "preview.comic_empty": "Ingen bilder i denne tegneserien.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhold",
@@ -5795,5 +5796,11 @@
  "feature.sql.try3": "Svaret vises i fanen SQL: trykk på S for å sortere etter en kolonne.",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL kan ikke åpne en fil der navnet har *, ? eller [: DuckDB ville lese navnet som et mønster. Gi filen nytt navn, eller spør en kopi."
+ "sql.glob_name": "SQL kan ikke åpne en fil der navnet har *, ? eller [: DuckDB ville lese navnet som et mønster. Gi filen nytt navn, eller spør en kopi.",
+ "setting.ask_url": "Chatserver",
+ "setting.ask_url.hint": "Adressen til en server som bare chatter (Basalt, Strata, llama.cpp …), når den ikke lager vektorene. Tom: Spør bruker serveren over. Søk etter betydning beholder sine egne vektorer; ingen lages på nytt.",
+ "setting.ask_engine": "Chatserveren snakker",
+ "setting.ask_engine.hint": "OpenAI-API-et (Basalt, Strata, llama.cpp, LM Studio …) eller Ollamas eget. Brukes bare når en chatserver er satt.",
+ "setting.ask_key_env": "Chatserverens API-nøkkel fra miljøvariabelen",
+ "setting.ask_key_env.hint": "Navnet på variabelen som holder chatserverens nøkkel. Selve nøkkelen skrives aldri i config.toml."
 }

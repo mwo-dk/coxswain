@@ -1,0 +1,1 @@
+| **Parquet intervals show.** A Parquet file with an `INTERVAL` column (DuckDB writes them) shows its values as durations such as `P1M2DT3S` instead of calling the whole file damaged, and a column the preview cannot read shows `�` while the others still show. | [Data files](previews/data.md#what-do-p1y2m3dt1h2m3004s-and--mean-in-a-parquet-table) |

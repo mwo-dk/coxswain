@@ -1,0 +1,1 @@
+| **Ask can answer through a server that only chats.** Set *Chat server* under *Settings → Finding files → Details → Ask* (Basalt, Strata, llama.cpp, LM Studio …) while search by meaning keeps its own vector source; Settings names which server does what, in both apps, and no vector is made again. | [A chat-only server](search/ask.md#a-chat-only-server) | <!-- feature -->

@@ -1221,10 +1221,10 @@
  "feature.archives.what": "zip、tar 或 7z 用 {open} 就能像資料夾一樣開啟；常用的檔案按鍵可從中複製出來、複製進去，或在壓縮檔之間複製。",
  "feature.ask.a1": "使用內建聊天模型時，什麼都不送出。使用伺服器的模型時，會把問題、之前的對話和十個段落及其路徑送給該伺服器上的聊天模型。不會送給其他任何人。",
  "feature.ask.a2": "模型只根據來源回答。請換個說法再問，或用 {search_text} 確認檔案已被讀取：未讀取的資料夾、「僅名稱」資料夾和等待向量的檔案都不會被搜尋。",
- "feature.ask.a3": "伺服器在第一個問題時才把模型載入記憶體，可能要半分鐘。在第一個字出現前會顯示「等待 … 回答」；按 Esc 可停止等待。",
+ "feature.ask.a3": "可以。在設定的提問裡，把它的位址填入「聊天伺服器」。依語意搜尋保留自己的向量來源，不會重新產生任何內容。",
  "feature.ask.q1": "會送出什麼？送到哪裡？",
  "feature.ask.q2": "為什麼它說來源中沒有答案？",
- "feature.ask.q3": "第一個回答很慢，為什麼？",
+ "feature.ask.q3": "提問可以使用不產生向量的伺服器（例如 Basalt）嗎？",
  "feature.ask.title": "提問",
  "feature.ask.what": "根據檔案中與問題最接近的段落回答，以 [1]、[2] 引用並列出來源。關於棋手的問題，會根據你的棋譜資料庫中他或她的全部對局來回答。公式、程式碼和清單會依格式顯示；按 {clip_copy} 可依模型所寫的原文複製最後一個回答。",
  "feature.ask_code.a1": "它把程式碼當作程式碼讀：完整的函式和類別，保留行號與縮排，各以其項目命名，任何語言皆可。答案仍出自聊天模型：模型越大、空間越多，看得越多。",
@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "與 HEAD 相比的變更",
  "preview.close": "關閉預覽（{key}）",
  "preview.close_output": "關閉指令輸出，重新顯示預覽",
+ "preview.too_far_behind": "預覽仍在處理先前的按鍵：請稍後再按一次",
  "preview.comic_empty": "這本漫畫裡沒有圖片。",
  "preview.command_output": "指令輸出",
  "preview.contents": "內容",
@@ -5712,5 +5713,11 @@
  "feature.sql.try3": "答案顯示在 SQL 分頁中：按 S 依欄位排序。",
  "sql.button": "SQL…",
  "sql.tab": "SQL",
- "sql.glob_name": "SQL 無法開啟名稱含有 *、? 或 [ 的檔案：DuckDB 會把名稱當成樣式。請重新命名檔案，或查詢副本。"
+ "sql.glob_name": "SQL 無法開啟名稱含有 *、? 或 [ 的檔案：DuckDB 會把名稱當成樣式。請重新命名檔案，或查詢副本。",
+ "setting.ask_url": "聊天伺服器",
+ "setting.ask_url.hint": "只聊天、不產生向量的伺服器（Basalt、Strata、llama.cpp 等）的位址。留空：提問使用上方的伺服器。依語意搜尋保留自己的向量，不會重新產生任何向量。",
+ "setting.ask_engine": "聊天伺服器使用的介面",
+ "setting.ask_engine.hint": "OpenAI API（Basalt、Strata、llama.cpp、LM Studio 等）或 Ollama 自己的介面。僅在設定了聊天伺服器時使用。",
+ "setting.ask_key_env": "聊天伺服器的 API 金鑰（來自環境變數）",
+ "setting.ask_key_env.hint": "存放聊天伺服器金鑰的變數名稱。金鑰本身絕不會寫入 config.toml。"
 }
