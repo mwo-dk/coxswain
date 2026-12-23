@@ -37,8 +37,9 @@ pub(crate) struct Child {
     process: OwnedHandle,
     pid: u32,
     job: Arc<Job>,
-    /// The copy it runs from, held while it runs (sandboxed).
-    _copy: Option<RunCopy>,
+    /// The copy it runs from, held while it runs (sandboxed), or until its job is stopped by
+    /// `stop_all`, which then lets go of it.
+    _copy: Held,
 }
 
 impl Child {
@@ -130,19 +131,40 @@ fn name_of(dir: &Path) -> io::Result<String> {
     Ok(format!("coxswain.plugin.{name}"))
 }
 
-/// The programs this Coxswain started, by their AppContainer's name, so a plugin's removal
-/// stops its sessions first.
-static LIVE: std::sync::Mutex<Vec<(String, std::sync::Weak<Job>)>> = std::sync::Mutex::new(Vec::new());
+/// A program this Coxswain started: its AppContainer's name, its job, and the copy it runs from
+/// (sandboxed), with the hold on it.
+struct Run {
+    name: String,
+    job: std::sync::Weak<Job>,
+    copy: std::sync::Weak<std::sync::Mutex<Option<RunCopy>>>,
+}
+
+/// A program's copy and the hold on it, shared by its `Child` and `LIVE`.
+type Held = Arc<std::sync::Mutex<Option<RunCopy>>>;
+
+/// The programs this Coxswain started, so a plugin's removal stops its sessions first.
+static LIVE: std::sync::Mutex<Vec<Run>> = std::sync::Mutex::new(Vec::new());
+
+/// The live programs of the plugin folder named `name`: their jobs and copies.
+fn live_of(name: &str) -> Vec<(Arc<Job>, Option<Held>)> {
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    live.retain(|r| r.job.strong_count() > 0);
+    live.iter().filter(|r| r.name == name).filter_map(|r| Some((r.job.upgrade()?, r.copy.upgrade()))).collect()
+}
+
+/// The copies this Coxswain's programs of `name` run from (their keys).
+fn our_copies(name: &str) -> Vec<String> {
+    live_of(name)
+        .into_iter()
+        .filter_map(|(_, c)| c?.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.run.file_name()).map(|n| n.to_string_lossy().into_owned()))
+        .collect()
+}
 
 /// Every program of the plugin folder named `name` this Coxswain runs, stopped, with anything
-/// they started, and waited for a moment, so their files can go.
+/// they started, and waited for a moment; once a job has no process left, its hold on its copy
+/// is let go, so the copy can go.
 fn stop_all(name: &str) {
-    let jobs: Vec<Arc<Job>> = {
-        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-        live.retain(|(_, j)| j.strong_count() > 0);
-        live.iter().filter(|(n, _)| n == name).filter_map(|(_, j)| j.upgrade()).collect()
-    };
-    for j in jobs {
+    for (j, copy) in live_of(name) {
         // SAFETY: the job's own handle, open while `j` is.
         unsafe { TerminateJobObject(j.0, 1) };
         // Its processes gone: the job's count of them falls to none.
@@ -151,6 +173,11 @@ fn stop_all(name: &str) {
             // SAFETY: the job's handle and a place for its counts.
             let ok = unsafe { QueryInformationJobObject(j.0, JobObjectBasicAccountingInformation, (&raw mut info).cast(), size_of_val(&info) as u32, std::ptr::null_mut()) };
             if ok == 0 || info.ActiveProcesses == 0 {
+                if ok != 0
+                    && let Some(c) = &copy
+                {
+                    c.lock().unwrap_or_else(|e| e.into_inner()).take();
+                }
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -160,12 +187,13 @@ fn stop_all(name: &str) {
 
 /// The AppContainer for the plugin in `dir` (made at the first start), and its folder:
 /// `%LOCALAPPDATA%\Packages\<name>`.
-fn profile(name: &str, make: bool) -> io::Result<(Sid, PathBuf)> {
+fn profile(name: &str, make: bool) -> io::Result<(Sid, PathBuf, bool)> {
     use windows_sys::Win32::Security::Isolation::*;
     let w = wide(OsStr::new(name));
     let mut sid: PSID = std::ptr::null_mut();
     // SAFETY: names of ours and a place for the SID.
     let hr = if make { unsafe { CreateAppContainerProfile(w.as_ptr(), w.as_ptr(), w.as_ptr(), std::ptr::null(), 0, &mut sid) } } else { ALREADY };
+    let made = make && hr >= 0;
     // Made at an earlier start: its SID from its name.
     let hr = if hr == ALREADY {
         // SAFETY: as above.
@@ -179,7 +207,7 @@ fn profile(name: &str, make: bool) -> io::Result<(Sid, PathBuf)> {
     let sid = Sid(sid);
     let ac = folder_of(&sid)?;
     let top = ac.parent().map(Path::to_path_buf).ok_or_else(|| io::Error::other(format!("{}: no folder above it", ac.display())))?;
-    Ok((sid, top))
+    Ok((sid, top, made))
 }
 
 /// HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS).
@@ -204,13 +232,25 @@ pub(crate) struct RunCopy {
 /// copy goes only once nothing runs from it.
 fn container(dir: &Path, entry: &Path) -> io::Result<(Sid, RunCopy)> {
     let name = name_of(dir)?;
-    let (sid, top) = profile(&name, true)?;
-    let ac = top.join("AC");
-    std::fs::create_dir_all(&ac)?;
+    let (sid, top, made) = profile(&name, true)?;
+    let held = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", top.display()));
     let locks = top.join(LOCKS);
     std::fs::create_dir_all(&locks)?;
-    hold_tree(&top, &sid, true).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", top.display())))?;
+    // The locks out of its reach before one is made, then this start alone, then the rest held.
+    hold_tree(&locks, &sid, &locks, false).map_err(held)?;
     let _alone = alone(&locks)?;
+    let ac = top.join("AC");
+    let new_ac = !ac.exists();
+    std::fs::create_dir_all(&ac)?;
+    if made || new_ac {
+        // All the profile made: its folders, such as `AC\Temp`, writable for it by default.
+        hold_tree(&top, &sid, &locks, true).map_err(held)?;
+    } else {
+        // Each later start: the folders whose holds what is made in them inherits.
+        for d in [&top, &ac] {
+            hold_one(d, &sid, &locks, true).map_err(held)?;
+        }
+    }
     let want = wanted(dir, entry)?;
     let key = {
         use sha2::Digest as _;
@@ -242,6 +282,7 @@ fn container(dir: &Path, entry: &Path) -> io::Result<(Sid, RunCopy)> {
             std::fs::copy(dir.join(rel), &to)?;
         }
         std::fs::rename(&new, &run)?;
+        hold_tree(&run, &sid, &locks, true).map_err(held)?;
     }
     let in_use = lock_file(&locks, &key)?;
     in_use.lock_shared()?;
@@ -353,7 +394,19 @@ fn folder_of(sid: &Sid) -> io::Result<PathBuf> {
 /// user's alone. Each folder and file is set through a handle of its own, opened without
 /// following a link, and a link (a reparse point of any kind) is refused, so no folder of the
 /// user's is ever touched. A folder Coxswain made for this.
-fn hold_tree(path: &Path, sid: &Sid, its: bool) -> io::Result<()> {
+fn hold_tree(path: &Path, sid: &Sid, locks: &Path, its: bool) -> io::Result<()> {
+    let (dir, its) = hold_one(path, sid, locks, its)?;
+    if dir {
+        for e in std::fs::read_dir(path)? {
+            hold_tree(&e?.path(), sid, locks, its)?;
+        }
+    }
+    Ok(())
+}
+
+/// `path` alone held as `hold_tree` holds each: whether it is a folder, and whether the
+/// AppContainer may read it (not in `locks`).
+fn hold_one(path: &Path, sid: &Sid, locks: &Path, its: bool) -> io::Result<(bool, bool)> {
     use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
     use windows_sys::Win32::Storage::FileSystem::*;
     let f = std::fs::OpenOptions::new()
@@ -365,27 +418,22 @@ fn hold_tree(path: &Path, sid: &Sid, its: bool) -> io::Result<()> {
     if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::other(format!("{}: a link, not followed", path.display())));
     }
-    let its = its && path.file_name() != Some(OsStr::new(LOCKS));
-    dacl(&f, its.then_some(sid))?;
-    if m.is_dir() {
-        for e in std::fs::read_dir(path)? {
-            hold_tree(&e?.path(), sid, its)?;
-        }
-    }
-    Ok(())
+    let its = its && path != locks;
+    dacl(&f, its.then_some(sid), m.is_dir())?;
+    Ok((m.is_dir(), its))
 }
 
 /// `f`'s DACL: the user may do anything, `sid` (when given) read and run; protected from what
-/// is above, and inherited by what is made in it.
-fn dacl(f: &std::fs::File, sid: Option<&Sid>) -> io::Result<()> {
+/// is above, and, on a folder, inherited by what is made in it.
+fn dacl(f: &std::fs::File, sid: Option<&Sid>, dir: bool) -> io::Result<()> {
     use windows_sys::Win32::Security::Authorization::*;
-    use windows_sys::Win32::Security::{ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT};
+    use windows_sys::Win32::Security::{ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, PROTECTED_DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT};
     use windows_sys::Win32::Storage::FileSystem::{FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
     let user = wide(OsStr::new("CURRENT_USER"));
     let entry = |rights: u32, form, name: *mut u16| EXPLICIT_ACCESS_W {
         grfAccessPermissions: rights,
         grfAccessMode: SET_ACCESS,
-        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        grfInheritance: if dir { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { NO_INHERITANCE },
         Trustee: TRUSTEE_W { pMultipleTrustee: std::ptr::null_mut(), MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE, TrusteeForm: form, TrusteeType: TRUSTEE_IS_UNKNOWN, ptstrName: name },
     };
     let mut entries = vec![entry(FILE_ALL_ACCESS, TRUSTEE_IS_NAME, user.as_ptr().cast_mut())];
@@ -417,28 +465,47 @@ fn dacl(f: &std::fs::File, sid: Option<&Sid>) -> io::Result<()> {
 /// folder it is in, and the AppContainer is kept, so the next try finds it.
 pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     let Ok(name) = name_of(dir) else { return Ok(()) };
-    stop_all(&name);
-    let Ok((_sid, top)) = profile(&name, false) else { return Ok(()) };
+    let Ok((_sid, top, _)) = profile(&name, false) else {
+        stop_all(&name);
+        return Ok(());
+    };
     if !top.exists() {
-        return delete(&name).map_err(|e| (top, e));
+        stop_all(&name);
+        delete(&name);
+        return Ok(());
     }
     let locks = top.join(LOCKS);
     let mut held = Vec::new();
     if locks.is_dir() {
         held.push(alone(&locks).map_err(|e| (locks.clone(), e))?);
+        // First whether another Coxswain runs one, before this one's sessions are stopped.
+        let ours = our_copies(&name);
+        let mut busy = Vec::new();
         for e in std::fs::read_dir(top.join("AC")).into_iter().flatten().flatten() {
             let key = e.file_name().to_string_lossy().into_owned();
             if !key.starts_with("c-") || key.ends_with(".new") {
                 continue;
             }
             let f = lock_file(&locks, &key).map_err(|e| (locks.clone(), e))?;
-            if f.try_lock().is_err() {
+            if f.try_lock().is_ok() {
+                held.push(f);
+            } else if ours.contains(&key) {
+                busy.push((e.path(), f));
+            } else {
                 return Err((e.path(), io::Error::other("another Coxswain runs the program from it")));
+            }
+        }
+        stop_all(&name);
+        for (path, f) in busy {
+            if f.try_lock().is_err() {
+                return Err((path, io::Error::other("another Coxswain runs the program from it")));
             }
             held.push(f);
         }
+    } else {
+        stop_all(&name);
     }
-    delete(&name).map_err(|e| (top.clone(), e))?;
+    delete(&name);
     // What the system left of it; the locks, held, go too.
     let gone = if top.exists() { std::fs::remove_dir_all(&top) } else { Ok(()) };
     drop(held);
@@ -448,19 +515,19 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
 /// The folder of the AppContainer of the plugin folder `dir`, when it has one (for tests).
 #[cfg(test)]
 pub(crate) fn profile_folder(dir: &Path) -> Option<PathBuf> {
-    profile(&name_of(dir).ok()?, false).ok().map(|(_, top)| top)
+    profile(&name_of(dir).ok()?, false).ok().map(|(_, top, _)| top)
 }
 
-/// The AppContainer profile `name` deleted; one that is not there is no fault.
-fn delete(name: &str) -> io::Result<()> {
+/// The AppContainer profile `name` deleted. One that is not there is no fault; any other
+/// failure is said on stderr with its number, and what it leaves of the folder is then named
+/// by `forget`.
+fn delete(name: &str) {
     let w = wide(OsStr::new(name));
     // SAFETY: a name of ours.
     let hr = unsafe { windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile(w.as_ptr()) };
     // HRESULT_FROM_WIN32 of ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND and ERROR_NOT_FOUND.
-    if hr >= 0 || [0x8007_0002_u32, 0x8007_0003, 0x8007_0490].contains(&(hr as u32)) {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(hr))
+    if hr < 0 && ![0x8007_0002_u32, 0x8007_0003, 0x8007_0490].contains(&(hr as u32)) {
+        eprintln!("the AppContainer {name} was not deleted: {:#010x} {}", hr as u32, io::Error::from_raw_os_error(hr));
     }
 }
 
@@ -581,8 +648,9 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         Ok(Spawned {
             child: {
                 let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-                live.retain(|(_, j)| j.strong_count() > 0);
-                live.push((name, Arc::downgrade(&job)));
+                live.retain(|r| r.job.strong_count() > 0);
+                let copy = Arc::new(std::sync::Mutex::new(copy));
+                live.push(Run { name, job: Arc::downgrade(&job), copy: Arc::downgrade(&copy) });
                 Child { process, pid: pi.dwProcessId, job, _copy: copy }
             },
             stdin: in_w.into(),

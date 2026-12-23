@@ -1112,7 +1112,8 @@ mod tests {
 
     /// On Windows a sandboxed program runs from a copy in its AppContainer's own folder: the
     /// permissions of the plugin's folder, and of every folder above it, stay as they were; and
-    /// once forgotten, its AppContainer's folder is gone.
+    /// forgotten while a session of it is still open (a plugin removed while it is shown), the
+    /// session is stopped and its AppContainer's folder is gone.
     #[cfg(windows)]
     #[test]
     fn a_sandboxed_program_changes_no_folders_permissions() {
@@ -1128,9 +1129,9 @@ mod tests {
         let copies: Vec<_> = std::fs::read_dir(top.join("AC")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("c-")).collect();
         assert_eq!(copies.len(), 1, "{}", top.display());
         assert!(copies[0].path().join(own.p.entry.file_name().unwrap()).is_file(), "{}", copies[0].path().display());
-        drop(t);
         super::super::sandbox::windows::forget(&own.p.dir).unwrap();
         assert!(!top.exists(), "{} is left", top.display());
+        drop(t);
     }
 
     /// On Windows, who may do what to `dir` and each folder above it (`icacls`), for a start
@@ -1217,16 +1218,21 @@ mod tests {
         }
         let own = Own::new("escape", true);
         let boxed = &own.p;
+        // It does its work: the file it is shown, read through Coxswain.
+        let body = "first line\nsecond line\n";
+        let f = file(body);
+        let mut t = Live::open_text_with(boxed, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+        drop(t);
+        // On Windows its AppContainer's `AC\Temp`, made (as the user) when its profile has none,
+        // for the probes of what is above its copy.
+        #[cfg(windows)]
+        std::fs::create_dir_all(super::super::sandbox::windows::profile_folder(&boxed.dir).expect("its AppContainer").join("AC").join("Temp")).unwrap();
         let held = tried(&escape(boxed));
         assert_eq!(held.len(), want.len(), "{held:?}");
         for (k, v) in &held {
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
         }
-        // It still does its work: the file it is shown, read through Coxswain.
-        let body = "first line\nsecond line\n";
-        let f = file(body);
-        let mut t = Live::open_text_with(boxed, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
-        assert_eq!(t.all_text().unwrap(), body);
     }
 
     /// The sandbox's allowlist against other runtimes: each program named in

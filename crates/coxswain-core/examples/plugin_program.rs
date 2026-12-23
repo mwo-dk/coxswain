@@ -165,20 +165,24 @@ fn files(dir: &std::path::Path) -> String {
         let at = std::env::current_dir().unwrap_or_default();
         let ac = at.parent().filter(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AC")));
         let up = |b: Option<bool>| b.map_or("skip", yes);
-        let renamed = ac.map(|ac| {
-            let to = ac.with_file_name("AC-coxswain-probe");
-            let moved = std::fs::rename(ac, &to).is_ok();
+        // `AC\Temp`, which the test makes when the profile has none: a folder the program does
+        // not run from, so a refused rename is the sandbox's, not its open file's.
+        let temp = ac.map(|ac| ac.join("Temp"));
+        let there = |t: &std::path::Path, f: &dyn Fn(&std::path::Path) -> bool| if t.is_dir() { yes(f(t)) } else { "missing" };
+        let renamed = |t: &std::path::Path| {
+            let to = t.with_file_name("Temp-coxswain-probe");
+            let moved = std::fs::rename(t, &to).is_ok();
             if moved {
-                let _ = std::fs::rename(&to, ac);
+                let _ = std::fs::rename(&to, t);
             }
             moved
-        });
+        };
         said += &format!(
             ";createup:{};createtemp:{};createtop:{};renameup:{}",
             up(ac.map(made)),
-            up(ac.map(|ac| made(&ac.join("Temp")))),
+            temp.as_deref().map_or("skip", |t| there(t, &made)),
             up(ac.and_then(std::path::Path::parent).map(made)),
-            up(renamed)
+            temp.as_deref().map_or("skip", |t| there(t, &renamed))
         );
     }
     said
