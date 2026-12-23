@@ -154,9 +154,12 @@
       if (!token || e.payload?.token !== token) return;
       const init = fromFrame(e.payload.key);
       // Rust took it for the page, but the focus has moved on since: the key is the app's where
-      // the focus is, and the page keeps nothing.
+      // the focus is, and the page keeps nothing. Not Esc or the key that gives the keys back:
+      // those only give them back, which `sealed-leave` (sent before Esc) may have done already,
+      // and pressed again here Esc would close the preview.
       if (document.activeElement !== frame) {
-        if (init) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", init));
+        const back = init && (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview");
+        if (init && !back) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", init));
         return void tell();
       }
       used = Date.now();
