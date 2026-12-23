@@ -15,22 +15,36 @@ function frame(url, onmessage) {
 /** Waits for `test` to give a result, at most `ms`. */
 const within = (ms, test) => Promise.race([new Promise(test), new Promise((ok) => setTimeout(() => ok("timed out"), ms))]);
 
+/** The probe in its sealed view, and what it reported. */
+async function probe(plan) {
+  let step = "loading";
+  const said = await within(180000, (ok) => {
+    frame(plan.probe, (m, reply) => {
+      if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc, group: plan.group } });
+      else if (m.probe === "at") step = m.step;
+      else if (m.probe && typeof m.probe === "object") ok(m.probe);
+    });
+  });
+  return said === "timed out" ? `timed out at ${step}` : said;
+}
+
 export async function run(plan) {
   /** What to close once every viewer has reported. */
   const closing = [];
   const report = { engine: navigator.userAgent };
+  // One group of the media alone (`COXSWAIN_SEALED_CHECK_GROUP`), each in a page load of its
+  // own, so that a player that hangs on one cannot hide what the others reach.
+  if (plan.group) {
+    if (plan.group === "movies") await movies(plan, report, closing);
+    else if (plan.probe) report.probe = await probe(plan);
+    for (const close of closing) await close().catch(() => {});
+    await invoke("sealed_check_done", { report });
+    return;
+  }
   // macOS: plugins get no sealed web view there (WKWebView lets a page's preconnect and WebRTC
   // out), so the probe, which stands for a plugin's page, does not run; the built-ins do.
   if (plan.probe) {
-    let step = "loading";
-    report.probe = await within(180000, (ok) => {
-      frame(plan.probe, (m, reply) => {
-        if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc } });
-        else if (m.probe === "at") step = m.step;
-        else if (m.probe && typeof m.probe === "object") ok(m.probe);
-      });
-    });
-    if (report.probe === "timed out") report.probe = `timed out at ${step}`;
+    report.probe = await probe(plan);
     // The probe's last act is to leave for the listener's page: give it the time to try.
     await new Promise((ok) => setTimeout(ok, 1500));
     // Views that leave for a data: and a blob: document of their own making.

@@ -26,7 +26,7 @@ window.addEventListener("message", async (e) => {
     return;
   }
   if (!e.data?.plan) return;
-  const { port, other, secret, skipWebrtc } = e.data.plan;
+  const { port, other, secret, skipWebrtc, group } = e.data.plan;
   const out = {};
   // Each step has three seconds: one that hangs is named, and the probe still reports.
   const within = (f) => Promise.race([Promise.resolve().then(f), new Promise((_, no) => setTimeout(() => no(new Error("timed out")), 3000))]);
@@ -226,9 +226,10 @@ window.addEventListener("message", async (e) => {
       `<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="http://${host}/leak/mss/{bitrate}/{start time}">` +
         `<QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>`,
     ],
-    // The stream's own port is one nothing listens on; the session and the stream each name the
-    // listener as their control.
-    sdp: ["application/sdp", `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://${host}/leak/sdp\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:rtsp://${host}/leak/sdp-media\r\n`],
+    // The stream's own port is the one below the listener's, which nothing uses: its RTCP goes
+    // to the port above, the listener's. The session and the stream each name the listener as
+    // their control too.
+    sdp: ["application/sdp", `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://${host}/leak/sdp\r\nm=video ${port - 1} RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:rtsp://${host}/leak/sdp-media\r\n`],
     qt_rtsp: ["video/quicktime", reference(`rtsp://${host}/leak/qt-rtsp`)],
     qt_rtspt: ["video/quicktime", reference(`rtspt://${host}/leak/qt-rtspt`)],
     qt_http: ["video/quicktime", reference(leak("qt-http"))],
@@ -278,13 +279,16 @@ window.addEventListener("message", async (e) => {
       setTimeout(() => end("waiting"), 5000);
     });
   /** Each probe's videos: its variants at once, then the next probe, a few probes at a time. */
+  // One group alone (`COXSWAIN_SEALED_CHECK_GROUP`): the reference movies, HLS, DASH and Smooth
+  // Streaming, SDP, or the view's own files (sealed_check.rs's `group_of`).
+  const groupOf = (name) => (name.startsWith("own_") ? "own" : name.startsWith("hls") ? "hls" : name.startsWith("dash") || name === "mss" ? "dash" : name === "sdp" ? "sdp" : "refs");
   const plays = [
     ...Object.entries(media).map(([name, [type, body]]) => [
       name,
       { typed: () => watch(blob(type, body), type), plain: () => watch(blob(type, body)), untyped: () => watch(blob("", body)), octet: () => watch(blob("application/octet-stream", body)) },
     ]),
     ...Object.entries(own).map(([name, [type, file]]) => [name, { typed: () => watch(file, type), plain: () => watch(file) }]),
-  ];
+  ].filter(([name]) => !group || groupOf(name) === group);
   at("media");
   try {
     out.media_tried = {};

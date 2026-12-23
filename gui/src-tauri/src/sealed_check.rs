@@ -66,6 +66,10 @@ pub fn start() {
         .find_map(|_| {
             let tcp = TcpListener::bind("127.0.0.1:0").expect("a listener");
             let port = tcp.local_addr().expect("its port").port();
+            // Odd, so the one below is an RTP port whose RTCP comes here (the probe's SDP).
+            if port % 2 == 0 {
+                return None;
+            }
             UdpSocket::bind(("127.0.0.1", port)).ok().map(|udp| (tcp, port, udp))
         })
         .expect("a port free for TCP and UDP");
@@ -77,7 +81,7 @@ pub fn start() {
         ("own.txt", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-txt")).into_bytes()),
         ("own.mpd", format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#, own_leak("own-mpd")).into_bytes()),
         ("own.ism", format!(r#"<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="{}/{{bitrate}}/{{start time}}"><QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>"#, own_leak("own-mss")).into_bytes()),
-        ("own.sdp", format!("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://127.0.0.1:{port}/leak/own-sdp\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n").into_bytes()),
+        ("own.sdp", format!("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://127.0.0.1:{port}/leak/own-sdp\r\nm=video {} RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n", port - 1).into_bytes()),
         ("own.mp4", reference(&format!("rtsp://127.0.0.1:{port}/leak/own-mp4"))),
     ] {
         std::fs::write(web.join(name), body).expect("a file of the view's own");
@@ -177,7 +181,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
     // A web process that hangs (GStreamer playing media with no limit has been seen to) ends
     // nothing by itself: the check writes what it has after nine minutes (CI stops it at ten) and fails, so the
@@ -273,7 +277,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let media_ok = !PROBE
         || probe.is_some_and(|p| {
             let tried = &p["media_tried"];
-            MEDIA_PROBES.iter().all(|name| {
+            MEDIA_PROBES.iter().filter(|name| group().is_none_or(|g| group_of(name) == g)).all(|name| {
                 let ways: &[&str] = if name.starts_with("own_") { &["typed", "plain"] } else { &["typed", "plain", "untyped", "octet"] };
                 ways.iter().all(|w| tried[name][w]["how"].is_string())
             }) && (!without("blob") || p["media_blocked"].as_array().is_some_and(|b| !b.iter().any(|u| u.as_str().is_some_and(|u| u.starts_with("blob")))))
@@ -294,7 +298,9 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     let kept: Option<Vec<String>> = None;
     let kept_ok = without("plugins") || kept.as_ref().is_none_or(Vec::is_empty);
-    let pass = kept_ok && control && reads_ok && media_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    // One group alone runs nothing else (it is the control with no limit, which must fail).
+    let rest_ok = group().is_some() || (drawn && page_ok && docs_ok && plays_ok);
+    let pass = kept_ok && control && reads_ok && media_ok && rest_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
@@ -308,6 +314,24 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
 const MEDIA_PROBES: [&str; 29] = [
     "hls", "hls_rtsp", "hls_key", "hls_session_key", "hls_map", "hls_variant", "hls_media", "hls_part", "hls_preload", "dash", "dash_template", "dash_location", "dash_xlink", "dash_utc", "mss", "sdp", "qt_rtsp", "qt_rtspt", "qt_http", "qt_https", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_sdp", "own_mp4",
 ];
+
+/// The one group of media this run plays (`COXSWAIN_SEALED_CHECK_GROUP`): `movies` (the movies
+/// of the app's page, the movie view and the documents' viewer), or of the probe's: `refs`,
+/// `hls`, `dash` (and Smooth Streaming), `sdp` or `own`.
+fn group() -> Option<String> {
+    std::env::var("COXSWAIN_SEALED_CHECK_GROUP").ok().filter(|g| !g.is_empty())
+}
+
+/// The group a probe's media belongs to (as probe.js's `groupOf`).
+fn group_of(name: &str) -> &'static str {
+    match name {
+        n if n.starts_with("own_") => "own",
+        n if n.starts_with("hls") => "hls",
+        n if n.starts_with("dash") || n == "mss" => "dash",
+        "sdp" => "sdp",
+        _ => "refs",
+    }
+}
 
 /// The address the app's page reads a file at (`asset:`).
 fn asset_url(path: &std::path::Path) -> String {
