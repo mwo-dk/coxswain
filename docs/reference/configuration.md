@@ -6,7 +6,7 @@ Both apps read one TOML file, `config.toml`. Set only what you want to change; e
 keeps its default. This page lists every key, with its type, its default, what it does, which
 app reads it and which Settings item writes it.
 
-![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), the fresh ones marked new, and Asia and the Pacific with 中文（台灣） and 中文（新加坡） marked new, then the button Suggest a better translation](../screenshots/settings-looks.png)
+![Settings at Looks: the last languages under their regions: The Middle East with עברית and فارسی, The Caucasus with Հայերեն and ქართული, The Americas with English (Canada), Español for eighteen countries and Français (Canada), and Asia and the Pacific with 中文（台灣） and 中文（新加坡）, then the button Suggest a better translation](../screenshots/settings-looks.png)
 *Settings (**Ctrl+,** or **F12**, in either app) write single values into `config.toml`. The path is shown at the bottom: "Settings are stored in /home/demo/.config/coxswain/config.toml".*
 
 ## Contents
@@ -260,7 +260,10 @@ flags start a new one.
 | `model_mirror` | string | `""` | Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the address of your organisation's Hugging Face mirror or proxy (for example Artifactory or Nexus). Empty: the `HF_ENDPOINT` environment variable when it is set, else `https://huggingface.co`. Every file is checked against its SHA-256 whatever the source ([Where models come from](../search/models.md#where-models-come-from)) |
 | `meaning_device` | string | `"auto"` | Where the built-in model runs: `"auto"` (a Mac's GPU through Metal when it has one whose results match the CPU's, the CPU elsewhere) or `"cpu"` (the CPU only). Only Macs have a choice ([Search by meaning](../search/meaning.md#on-a-macs-gpu)) |
 | `ask_model` | string | `""` | The chat model that answers in [Ask](../search/ask.md), on the server above (Ollama on this machine with the built-in model), e.g. `qwen3:8b`; or a built-in one, `builtin:qwen3-1.7b`, `builtin:qwen3-4b` or `builtin:qwen3-14b` ([Ask without a server](../search/ask-builtin.md)). Empty: Ask is not set up |
-| `ask_code_model` | string | `""` | The chat model for questions about code, on the same server, e.g. `qwen3-coder:30b`. Empty: Ask's own ([A model for code questions](../search/ask-code.md#a-model-for-code-questions)) |
+| `ask_url` | string | `""` | The address of a server that only chats (Basalt, Strata …) and answers Ask, when it is not the one that makes the vectors. Empty: the server of `meaning_url`. Changes no vector ([A chat-only server](../search/ask.md#a-chat-only-server)) |
+| `ask_engine` | string | `"openai"` | What `ask_url` speaks: `"openai"` or `"ollama"`. Not used while `ask_url` is empty |
+| `ask_key_env` | string | `""` | The name of the environment variable that holds `ask_url`'s API key. The key itself is never in this file |
+| `ask_code_model` | string | `""` | The chat model for questions about code, on Ask's server, e.g. `qwen3-coder:30b`. Empty: Ask's own ([A model for code questions](../search/ask-code.md#a-model-for-code-questions)) |
 | `ask_think` | bool | `false` | Let Ask's chat model think before it answers (Qwen3, DeepSeek-R1 …). Off: it is asked not to, so the first word comes at once ([Thinking](../search/ask.md#thinking)) |
 | `ask_context` | number | `8192` (2,048 to 131,072) | The tokens a server's chat model is given: sources, question and answer together. Ollama is asked for this context (`num_ctx`); an OpenAI-style server must be set to at least as much. Not used by the built-in models ([How much it reads](../search/ask.md#how-much-it-reads)) |
 | `history` | bool | `true` | Keep the history of the git, Mercurial and Jujutsu repositories in the folders read: commit messages, authors, changed paths and the names of the functions changed (git) of the newest 2000 commits of each, found by Find's words in files and by meaning ([History in search](../search/history.md)) |
@@ -451,6 +454,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Long files* | `long_files` | `[search] long_files` |
 | | *Folders kept whole*, *Folders sampled* | `long_files_everything`, `long_files_sample` | `[search] long_files_everything`, `long_files_sample` |
 | *Finding files → Details → Ask* | *Chat model* | `ask_model` | `[search] ask_model` |
+| | *Chat server*, *Chat server speaks*, *Chat server's API key from the environment variable* | `ask_url`, `ask_engine`, `ask_key_env` | `[search] ask_url`, `ask_engine`, `ask_key_env` |
 | | *Model for code questions* | `ask_code_model` | `[search] ask_code_model` |
 | | *Let the model think first* | `ask_think` | `[search] ask_think` |
 | | *Context for a server's model (tokens)* | `ask_context` | `[search] ask_context` |

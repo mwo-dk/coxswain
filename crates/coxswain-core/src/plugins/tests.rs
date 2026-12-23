@@ -966,6 +966,40 @@ fn a_python_component_previews_a_file() {
     assert_eq!(l.all_text().unwrap(), "a\t1\nb, c\t2\n");
 }
 
+/// A sample component from another language's SDK that implements `Parallel`: its text on threads
+/// is its text from one session (a chunk a few lines, so every thread has work), and it was cut.
+fn text_on_threads_from(p: &Plugin, dir: &str, ext: &str, kind: &str, sep: &str) {
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/samples/{dir}/plugin.toml"))).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: kind.into() };
+    assert!(p.parallel(), "the sample exports parallel");
+    let body: String = std::iter::once(format!("name{sep}size\n")).chain((0..400).map(|i| format!("row {i}{sep}{i}\n"))).collect();
+    let f = file(&format!("a.{ext}"), &body);
+    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &run::helper_limits()).unwrap();
+    let one = l.all_text().unwrap();
+    let (many, spent) = parallel::text(p, kind, &Files::path(&f.0), &run::helper_limits(), parallel::THREADS, None).unwrap().expect("cut into chunks");
+    assert!(spent.instances > 1, "{spent:?}");
+    assert_eq!(many.replace("name\tsize\n", ""), one.replace("name\tsize\n", ""), "the same rows, in order");
+    assert!(many.contains("row 399\t399\n"));
+}
+
+#[test]
+fn a_tinygo_component_gives_its_text_on_threads() {
+    let Some(p) = tinygo() else { return };
+    text_on_threads_from(p, "tinygo", "tsv", "tsv", "\t");
+}
+
+#[test]
+fn a_python_component_gives_its_text_on_threads() {
+    let Some(p) = python() else { return };
+    text_on_threads_from(p, "python", "csv", "csv", ",");
+}
+
+#[test]
+fn a_javascript_component_gives_its_text_on_threads() {
+    let Some(p) = js() else { return };
+    text_on_threads_from(p, "js", "csv", "csv", ",");
+}
+
 #[test]
 fn a_javascript_component_previews_a_file() {
     let Some(p) = js() else { return };

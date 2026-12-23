@@ -8,7 +8,7 @@ once. You can follow it as it is written, and stop at the next error. You can ke
 warnings and errors, or the lines with a text or a field's value. Its fields can show as
 columns, and its stack traces fold under the line they belong to.
 
-![The desktop app in the Cyber theme with launch.log under the cursor in Documents: the preview pane at the right shows the buttons Follow Shift+F, Stop at errors Shift+E, Level: All levels e, Show only lines with & and Fold traces z above the log's lines, numbered 1 to 6 and then 10, the INFO lines green, the DEBUG line dim, the WARN line yellow and the ERROR line red, and traces folded under the lines](../screenshots/logs-gui.png)
+![The desktop app with launch.log under the cursor in Documents: the preview pane at the right shows the buttons Follow Shift+F, Stop at errors Shift+E, Level: All levels e, Show only lines with & and Fold traces z above the log's lines, numbered 1 to 6 and then 10, the DEBUG line dim, the WARN line yellow and the ERROR line red, and traces folded under the lines](../screenshots/logs-gui.png)
 *launch.log in the desktop app's preview: its three lines of stack trace are folded under the ERROR line, so the next line is the file's line 10.*
 
 ![The terminal app's viewer in Classic blue on telemetry.jsonl: the title names JSON Lines, UTF-8 and 5 lines, a header row time, level, msg, thrust_kn, user above five rows in columns coloured by level (debug grey italics, warn yellow, error red), the line Line 1 · 100% · traces folded and the key line starting F follow · E stop at errors](../screenshots/logs-tui.png)
@@ -91,6 +91,10 @@ The format is told from the first 50 lines. Empty lines are left out.
 | syslog (RFC 3164, RFC 5424, rsyslog's ISO time) | Half the lines | `time`, `host`, `app`, `pid`, `message` (and `msgid`, `data` in RFC 5424) |
 | W3C extended (IIS) | Its `#Fields:` line | The fields that line names |
 | Plain text | Anything else | None: the lines as they are |
+
+A column is at most 40 characters wide, so the other columns stay on screen: a longer value, such
+as a long `msg`, is cut with `…`. In both apps. The cut changes only what is shown; the file and the
+filters see the whole value.
 
 A field that has no column (a key only some lines have) shows after the columns as
 `name=value`. A line without fields (the next line of a stack trace) shows as it is.
@@ -209,6 +213,12 @@ app's preview. *Follow log* in the action menu (**Shift+F10**) or **F9** opens i
 The lines of a stack trace are folded under the line they belong to. Press **z** in the viewer,
 or **Fold traces** (**z**) in the preview, to show them in full. In the desktop app a click on
 the **▸** does it too.
+
+#### Why is a long message cut with … in its column?
+
+A column is at most 40 characters wide, so that the other columns stay on screen. To read the
+whole line, press **c** (**Columns** in the desktop app) to turn the columns off: every line shows
+as it is in the file. Press **c** again for the columns. It is the same in both apps.
 
 #### Which log formats are read?
 
