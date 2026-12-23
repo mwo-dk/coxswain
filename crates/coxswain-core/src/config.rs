@@ -565,7 +565,7 @@ impl Theme {
 
     pub fn nord() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#3b4252",
+            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#4c566a",
             accent: "#88c0d0", sel_bg: "#434c5e", dir: "#88c0d0", red: "#bf616a", green: "#a3be8c", yellow: "#ebcb8b",
             blue: "#81a1c1", magenta: "#b48ead", orange: "#d08770",
         })
