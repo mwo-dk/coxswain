@@ -192,7 +192,9 @@ These rules hold for every contributor and every Claude session in this reposito
 
 - **Dependabot PRs are not merged as they are**: their commits would make dependabot[bot] a
   contributor. Apply the update in a PR of our own (with the checks below), then close the
-  Dependabot PR with a comment naming ours.
+  Dependabot PR with a comment naming ours. A bragd crate PR
+  (`bragd-*`, `rules-*`; Cargo is checked daily, other crates after a 7-day cooldown) is applied in
+  our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. Old code paths, compatibility shims,
