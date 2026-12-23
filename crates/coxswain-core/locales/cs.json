@@ -3704,6 +3704,7 @@
  "setup.context_use": "Použít {n}",
  "setup.code_poor_cpu": "{model} tu běží na procesoru: otázka na kód by dlouho čekala na první slovo. Stejně jako Dotaz je rychlejší.",
  "setup.code_tip": "{model} tu běží dobře a je dělaný pro kód: může odpovídat na otázky na kód.",
+ "setup.tip_mlx": "Tento Mac má {gb} GB paměti. Server s MLX, například LM Studio (lmstudio.ai), spustí větší modely než vestavěné.",
  "setting.ask_model": "Chatovací model",
  "setting.ask_model.hint": "Model, který odpovídá na otázky z vašich souborů a uvádí své zdroje. Nabízejí se jen modely, které umí chatovat. builtin:qwen3-1.7b, builtin:qwen3-4b a builtin:qwen3-14b běží na tomto počítači.",
  "setting.ask_think": "Nechat model nejdřív přemýšlet",

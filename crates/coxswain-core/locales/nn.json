@@ -3635,6 +3635,7 @@
  "setup.context_use": "Bruk {n}",
  "setup.code_poor_cpu": "{model} køyrer på prosessoren her: eit kodespørsmål ville venta lenge på det første ordet. Same som Spør er raskare.",
  "setup.code_tip": "{model} køyrer godt her og er laga for kode: han kan svare på spørsmåla om kode.",
+ "setup.tip_mlx": "Denne Macen har {gb} GB minne. Ein tenar med MLX, til dømes LM Studio (lmstudio.ai), køyrer større modellar enn dei innebygde.",
  "setting.ask_model": "Chatmodell",
  "setting.ask_model.hint": "Modellen som svarar på spørsmål ut frå filene dine og oppgir kjeldene sine. Berre modellar som kan chatte, blir tilbodne. builtin:qwen3-1.7b, builtin:qwen3-4b og builtin:qwen3-14b køyrer på denne maskinen.",
  "setting.ask_think": "La modellen tenkje først",

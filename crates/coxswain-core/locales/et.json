@@ -3635,6 +3635,7 @@
  "setup.context_use": "Kasuta {n}",
  "setup.code_poor_cpu": "{model} töötab siin protsessoril: koodiküsimus ootaks kaua oma esimest sõna. Sama mis Küsi on kiirem.",
  "setup.code_tip": "{model} töötab siin hästi ja on tehtud koodi jaoks: see saab vastata koodiküsimustele.",
+ "setup.tip_mlx": "Selles Macis on {gb} GB mälu. MLX-iga server, näiteks LM Studio (lmstudio.ai), käitab suuremaid mudeleid kui sisseehitatud mudelid.",
  "setting.ask_model": "Vestlusmudel",
  "setting.ask_model.hint": "Mudel, mis vastab küsimustele sinu failide põhjal ja nimetab oma allikad. Pakutakse ainult vestelda oskavaid mudeleid. builtin:qwen3-1.7b, builtin:qwen3-4b ja builtin:qwen3-14b töötavad selles arvutis.",
  "setting.ask_think": "Lase mudelil enne mõelda",

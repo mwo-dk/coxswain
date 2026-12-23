@@ -172,6 +172,13 @@ tip names a mixture of experts first, else the smallest larger one. A server who
 the same size or smaller (`qwen3:8b` against Qwen3 14B, `nomic-embed-text`) says nothing, and
 with no server the built-in models stay the recommendation, as before.
 
+A Mac with 32 GB of memory or more where no server answers and a built-in model is in use gets
+one more tip: *This Mac has 64 GB of memory. A server with MLX, such as LM Studio (lmstudio.ai),
+runs larger models than the built-in ones.* It says nothing about speed (it has not been measured
+here), has no button and installs nothing. It is silenced like the others: **Don't show again**
+in Settings, **Delete** or × in Find, and **Show again** in Settings brings it back. It goes
+once a server answers.
+
 | Where | What |
 |---|---|
 | *Settings → Finding files*, the status | Under *Ask: Qwen3 14B, built in*, in grey (not red): the tip and **Use qwen3:30b-a3b** (desktop: a link; terminal: **Enter** on the *Ask* line) |

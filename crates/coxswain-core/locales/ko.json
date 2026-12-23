@@ -3566,6 +3566,7 @@
  "setup.context_use": "{n} 사용",
  "setup.code_poor_cpu": "{model}은(는) 여기서 프로세서에서 돕니다. 코드 질문은 첫 단어를 오래 기다리게 됩니다. 질문하기와 같음이 더 빠릅니다.",
  "setup.code_tip": "{model}은(는) 여기서 잘 돌고 코드용으로 만들어졌습니다. 코드 질문에 답할 수 있습니다.",
+ "setup.tip_mlx": "이 Mac에는 {gb} GB의 메모리가 있습니다. LM Studio(lmstudio.ai) 같은 MLX 서버는 내장 모델보다 큰 모델을 실행합니다.",
  "setting.ask_model": "채팅 모델",
  "setting.ask_model.hint": "파일에서 질문에 답하고 출처를 밝히는 모델. 채팅할 수 있는 모델만 표시합니다. builtin:qwen3-1.7b, builtin:qwen3-4b와 builtin:qwen3-14b는 이 컴퓨터에서 실행됩니다.",
  "setting.ask_think": "모델이 먼저 생각하게 하기",
