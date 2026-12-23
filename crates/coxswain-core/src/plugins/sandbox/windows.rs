@@ -206,7 +206,12 @@ fn profile(name: &str, make: bool) -> io::Result<(Sid, PathBuf, bool)> {
     }
     let sid = Sid(sid);
     let ac = folder_of(&sid)?;
-    let top = ac.parent().map(Path::to_path_buf).ok_or_else(|| io::Error::other(format!("{}: no folder above it", ac.display())))?;
+    // The folder Windows names is trusted only as `…\<name>\AC`, as every AppContainer's is.
+    let top = ac
+        .parent()
+        .filter(|top| ac.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AC")) && top.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        .map(Path::to_path_buf)
+        .ok_or_else(|| io::Error::other(format!("{}: not the folder of the AppContainer {name}", ac.display())))?;
     Ok((sid, top, made))
 }
 
@@ -483,15 +488,22 @@ fn dacl(f: &std::fs::File, sid: Option<&Sid>, dir: bool) -> io::Result<()> {
 /// cannot go (a copy another Coxswain runs from, a file that will not go) is named, with the
 /// folder it is in, and the AppContainer is kept, so the next try finds it.
 pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
+    // A plugin folder that is gone has no name to find its AppContainer by.
     let Ok(name) = name_of(dir) else { return Ok(()) };
-    let Ok((_sid, top, _)) = profile(&name, false) else {
-        stop_all(&name);
-        return Ok(());
+    let top = match profile(&name, false) {
+        Ok((_, top, _)) => top,
+        // No folder to be found for it: its profile, if it has one, deleted all the same.
+        Err(e) => {
+            stop_all(&name);
+            return delete(&name).map_err(|d| (PathBuf::from(&name), io::Error::new(d.kind(), format!("{d} (its folder: {e})"))));
+        }
     };
-    if !top.exists() {
+    if std::fs::symlink_metadata(&top).is_err() {
         stop_all(&name);
         return delete(&name).map_err(|e| (top, e));
     }
+    // A link where its folder should be is refused, and what it points to never touched.
+    refuse_link(&top)?;
     let locks = top.join(LOCKS);
     let mut held = Vec::new();
     if locks.is_dir() {
@@ -499,7 +511,12 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
         // First whether another Coxswain runs one, before this one's sessions are stopped.
         let ours = our_copies(&name);
         let mut busy = Vec::new();
-        for e in std::fs::read_dir(top.join("AC")).into_iter().flatten().flatten() {
+        let copies = match std::fs::read_dir(top.join("AC")) {
+            Ok(all) => all.collect::<io::Result<Vec<_>>>().map_err(|e| (top.join("AC"), e))?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err((top.join("AC"), e)),
+        };
+        for e in copies {
             let key = e.file_name().to_string_lossy().into_owned();
             if !key.starts_with("c-") || key.ends_with(".new") {
                 continue;
@@ -523,11 +540,78 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     } else {
         stop_all(&name);
     }
-    let deleted = delete(&name);
-    // What the system left of it; the locks, held, go too.
-    let gone = if top.exists() { std::fs::remove_dir_all(&top) } else { Ok(()) };
+    // Its folder, by Coxswain itself, which may do anything there: all but the locks while they
+    // are held, then the locks too (a held file goes, as it is open to be deleted).
+    clear(&top, &locks)?;
+    let _ = remove(&locks);
     drop(held);
-    deleted.and(gone).map_err(|e| (top, e))
+    remove(&top)?;
+    // Only then its profile: one whose folder stays is kept, for the next try to find it.
+    delete(&name).map_err(|e| (top, e))
+}
+
+/// `path` refused when it is a link (a reparse point of any kind), looked at without following it.
+fn refuse_link(path: &Path) -> Result<(), (PathBuf, io::Error)> {
+    use std::os::windows::fs::MetadataExt as _;
+    let m = std::fs::symlink_metadata(path).map_err(|e| (path.to_path_buf(), e))?;
+    if m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err((path.to_path_buf(), io::Error::other("a link, not followed")));
+    }
+    Ok(())
+}
+
+/// What is in the folder `top` but `keep`, removed (`remove`).
+fn clear(top: &Path, keep: &Path) -> Result<(), (PathBuf, io::Error)> {
+    let all = match std::fs::read_dir(top) {
+        Ok(all) => all,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err((top.to_path_buf(), e)),
+    };
+    for e in all {
+        let p = e.map_err(|e| (top.to_path_buf(), e))?.path();
+        if p != keep {
+            remove(&p)?;
+        }
+    }
+    Ok(())
+}
+
+/// `path` removed, and all in it, never through a link: a link (a reparse point of any kind) is
+/// removed itself, what it points to left as it is, a link to a folder whose target is gone too.
+/// One that is gone already is done. A file still held by a program just stopped is tried
+/// again for a while (`again`); what refuses is named.
+fn remove(path: &Path) -> Result<(), (PathBuf, io::Error)> {
+    use std::os::windows::fs::MetadataExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+    let m = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err((path.to_path_buf(), e)),
+    };
+    let (folder, link) = (m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0, m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0);
+    let named = |e| (path.to_path_buf(), e);
+    if folder && !link {
+        clear(path, Path::new(""))?;
+    }
+    if folder { again(|| std::fs::remove_dir(path)) } else { again(|| std::fs::remove_file(path)) }.map_err(named)
+}
+
+/// `step` until it succeeds, tried again for two seconds at most while what it removes is still
+/// held (a sharing violation, access denied, a folder not yet empty); gone already is done.
+fn again(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_DIR_NOT_EMPTY.
+    const HELD: [i32; 3] = [5, 32, 145];
+    let mut tries = 0;
+    loop {
+        match step() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if tries < 20 && e.raw_os_error().is_some_and(|c| HELD.contains(&c)) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
 }
 
 /// The folder of the AppContainer of the plugin folder `dir`, when it has one (for tests).
@@ -588,7 +672,8 @@ fn job(memory: u64, sandboxed: bool) -> io::Result<Job> {
     }
 }
 
-/// `entry` started in `dir` with an empty environment but `SystemRoot`, no window, its pipes
+/// `entry` started in `dir` with an empty environment but `SystemRoot` (and, sandboxed, its
+/// AppContainer's folders), no window, its pipes
 /// alone inherited, held by its job before it runs, and in its AppContainer when `sandboxed`.
 pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> io::Result<Spawned> {
     let (in_r, in_w) = pipe(true)?;
@@ -608,6 +693,8 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         Some((sid, copy)) => (Some(sid), Some(copy)),
         None => (None, None),
     };
+    // Its AppContainer's folder (`…\Packages\<name>\AC`), sandboxed.
+    let ac = copy.as_ref().and_then(|c| c.run.parent()).map(Path::to_path_buf);
     let job = Arc::new(job(memory, sandboxed)?);
     // In `LIVE` before it starts, so a removal meanwhile knows the copy is this Coxswain's.
     let copy: Held = Arc::new(std::sync::Mutex::new(copy));
@@ -621,9 +708,22 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
     let count = if sandboxed { 2 } else { 1 };
     let app = wide(entry.as_os_str());
     let mut cmd: Vec<u16> = std::iter::once(u16::from(b'"')).chain(entry.as_os_str().encode_wide()).chain([u16::from(b'"'), 0]).collect();
-    let mut env: Vec<u16> = Vec::new();
+    // `SystemRoot`, which DLLs need to load. Sandboxed, also the folders Windows points an
+    // AppContainer's environment into its own folder (`APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`,
+    // `USERPROFILE`): without them CreateProcessW fails with ERROR_ENVVAR_NOT_FOUND. Each names
+    // a folder of its own, none of the user's. Sorted, as Windows keeps an environment.
+    let mut vars: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if let Some(root) = std::env::var_os("SystemRoot") {
-        env.extend(OsStr::new("SystemRoot=").encode_wide().chain(root.encode_wide()).chain([0]));
+        vars.push(("SystemRoot", root));
+    }
+    if let Some(ac) = &ac {
+        let temp = ac.join("Temp").into_os_string();
+        vars.extend([("APPDATA", ac.clone().into_os_string()), ("LOCALAPPDATA", ac.clone().into_os_string()), ("TEMP", temp.clone()), ("TMP", temp), ("USERPROFILE", ac.clone().into_os_string())]);
+    }
+    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    let mut env: Vec<u16> = Vec::new();
+    for (k, v) in &vars {
+        env.extend(OsStr::new(k).encode_wide().chain([u16::from(b'=')]).chain(v.encode_wide()).chain([0]));
     }
     env.extend([0, 0]);
     let cwd = wide(dir.as_os_str());
@@ -676,5 +776,82 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
             stdout: out_r.into(),
             stderr: err_r.into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    /// A folder of the test's own, empty.
+    fn scratch(test: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-sandbox-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A junction `link` to `target` (no rights needed for one).
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+        assert!(ok.status.success(), "mklink /J: {}", String::from_utf8_lossy(&ok.stderr));
+    }
+
+    /// A link where an AppContainer's folder should be is refused, and removing one, or a folder
+    /// holding one, removes the link alone: what it points to stays as it was.
+    #[test]
+    fn a_link_is_never_followed_when_a_folder_is_removed() {
+        let d = scratch("link");
+        let target = d.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("keep"), "mine").unwrap();
+        let top = d.join("top");
+        junction(&top, &target);
+        assert!(refuse_link(&top).is_err());
+        remove(&top).unwrap();
+        assert!(std::fs::symlink_metadata(&top).is_err(), "the link is gone");
+        let inside = d.join("inside");
+        std::fs::create_dir_all(&inside).unwrap();
+        junction(&inside.join("link"), &target);
+        remove(&inside).unwrap();
+        assert!(!inside.exists());
+        assert_eq!(std::fs::read_to_string(target.join("keep")).unwrap(), "mine", "the target is untouched");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A file held for a moment, as a program just stopped holds its own, is tried again.
+    #[test]
+    fn a_file_held_for_a_moment_is_removed_once_let_go() {
+        let d = scratch("held");
+        std::fs::write(d.join("held"), "x").unwrap();
+        let f = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("held")).unwrap();
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(f);
+        });
+        remove(&d).unwrap();
+        let_go.join().unwrap();
+        assert!(!d.exists());
+    }
+
+    /// An AppContainer whose folder cannot be removed is kept, with the file that refused
+    /// named, so the next try finds both; that try removes them.
+    #[test]
+    fn an_appcontainer_whose_folder_stays_is_kept() {
+        let dir = scratch("kept");
+        let name = name_of(&dir).unwrap();
+        let (_, top, _) = profile(&name, true).unwrap();
+        std::fs::create_dir_all(top.join("AC")).unwrap();
+        let stuck = top.join("AC").join("stuck");
+        std::fs::write(&stuck, "x").unwrap();
+        let f = std::fs::OpenOptions::new().read(true).share_mode(0).open(&stuck).unwrap();
+        let (left, e) = forget(&dir).unwrap_err();
+        assert_eq!(left, stuck, "{e}");
+        assert!(profile(&name, false).is_ok() && top.exists(), "kept");
+        drop(f);
+        forget(&dir).unwrap();
+        assert!(!top.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
