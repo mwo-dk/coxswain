@@ -24,12 +24,13 @@ concurrency:
   group: illumos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Linux jobs run on our own runner when BIG_RUNNER is set, never for a pull request (release.yml, above `jobs:`).
 jobs:
   omnios:
     name: OmniOS r151058
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,7 +140,7 @@ jobs:
   openindiana:
     name: OpenIndiana 2026.04
     needs: omnios
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

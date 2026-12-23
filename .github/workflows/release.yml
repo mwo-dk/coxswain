@@ -63,11 +63,18 @@ concurrency:
   group: release-${{ github.sha }}
   cancel-in-progress: false
 
+# Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
+# the Linux test jobs of pushes, Release runs, the nightly run and the rehearsal run there
+# (`version`, `unreleased`, `stage` below; CI's Linux jobs; the FreeBSD, NetBSD, OpenBSD and
+# illumos VMs; Preview speed). Pull requests stay on GitHub's runners, and so does every job that
+# holds a channel's token or makes, signs or publishes a release file. Termux, Flatpak and Nix
+# need Docker or systemd and stay too. Delete the variable (gh variable delete BIG_RUNNER) and
+# every job runs on GitHub's runners again.
 jobs:
   # Cheap, and first: whether this version still needs a release, and what this run tests.
   # Releases only from this repository's master.
   version:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       issues: read # a rehearsal: release-pr.py reads the milestone's open issues
@@ -166,7 +173,7 @@ jobs:
   unreleased:
     needs: version
     if: needs.version.outputs.check == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -296,7 +303,7 @@ jobs:
   stage:
     needs: version
     if: needs.version.outputs.release == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       issues: read # release-pr.py reads the milestone's open issues
