@@ -1312,7 +1312,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
     }
     // Each cloud store named: listed and read when its folder is opened.
     for store in crate::storage::shown(&cfg.storage) {
-        v.push(Out { what: t!("settings.out.storage", "name" => store.name), to: store.host, local: false });
+        v.push(Out { what: t!("settings.out.storage", "name" => store.name), to: store.host, local: store.local });
     }
     if s.whisper && s.text {
         v.push(model("settings.out.whisper"));

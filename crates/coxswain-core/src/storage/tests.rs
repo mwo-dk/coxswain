@@ -129,6 +129,13 @@ fn files() -> BTreeMap<String, Vec<u8>> {
         ("docs/../evil.txt", b"evil".to_vec()),
         ("docs//twice.txt", b"x".to_vec()),
         ("photos/ø 1+2.jpg", b"jpeg".to_vec()),
+        // A file and a folder of one name; an empty object as a folder's marker (Azure's
+        // hierarchical namespace); one whose every answer is a 416.
+        ("both", b"abc".to_vec()),
+        ("both/x.txt", b"x".to_vec()),
+        ("hns", vec![]),
+        ("hns/y.txt", b"y".to_vec()),
+        ("odd416", b"z".to_vec()),
     ] {
         f.insert(k.to_string(), v);
     }
@@ -175,11 +182,14 @@ fn fake_s3() -> (StoreConfig, Arc<Mutex<Vec<Seen>>>) {
             let all = group(&objects, &prefix, s.param("delimiter").as_deref());
             let from: usize = s.param("continuation-token").map_or(0, |t| t.parse().unwrap());
             let page = &all[from..(from + 2).min(all.len())];
-            let mut body = String::from("<ListBucketResult>");
+            // Asked for, keys come URL-encoded, a space as `+` (as Amazon sends them).
+            let url = s.param("encoding-type").as_deref() == Some("url");
+            let name = |k: &str| if url { encode(k, true).replace("%20", "+") } else { quick_xml::escape::escape(k).into_owned() };
+            let mut body = String::from(if url { "<ListBucketResult><EncodingType>url</EncodingType>" } else { "<ListBucketResult>" });
             for (k, v) in page {
                 match v {
-                    None => body += &format!("<CommonPrefixes><Prefix>{k}</Prefix></CommonPrefixes>"),
-                    Some(v) => body += &format!("<Contents><Key>{}</Key><LastModified>2024-05-06T07:08:09.000Z</LastModified><Size>{}</Size></Contents>", quick_xml::escape::escape(k.as_str()), v.len()),
+                    None => body += &format!("<CommonPrefixes><Prefix>{}</Prefix></CommonPrefixes>", name(k)),
+                    Some(v) => body += &format!("<Contents><Key>{}</Key><LastModified>2024-05-06T07:08:09.000Z</LastModified><Size>{}</Size></Contents>", name(k), v.len()),
                 }
             }
             let more = from + 2 < all.len();
@@ -190,6 +200,7 @@ fn fake_s3() -> (StoreConfig, Arc<Mutex<Vec<Seen>>>) {
             return xml(body + "</ListBucketResult>");
         }
         match objects.get(key) {
+            _ if key == "odd416" => error(416, "InvalidRange"),
             Some(bytes) => object(bytes, s.headers.get("range")),
             None => error(404, "NoSuchKey"),
         }
@@ -239,7 +250,9 @@ fn an_s3_store_is_browsed_as_folders() {
     let top = list_in(&cfg, &root, &root.join("minio/media")).unwrap();
     // Every page of two read; `..` and the odd keys (`docs/../evil.txt`, `docs//twice.txt`) left
     // out, the folder's own marker `docs/` too.
-    assert_eq!(names(&top), ["../", "docs/", "photos/", "big.bin", "empty.txt", "readme.txt"]);
+    // `both` is a folder and a file; `hns`, empty, only marks its folder.
+    assert_eq!(names(&top), ["../", "both/", "docs/", "hns/", "photos/", "big.bin", "both", "empty.txt", "odd416", "readme.txt"]);
+    assert!(seen.lock().unwrap().iter().filter(|s| s.param("list-type").is_some()).all(|s| s.param("encoding-type").as_deref() == Some("url")));
     let readme = top.iter().find(|e| e.name == "readme.txt").unwrap();
     assert_eq!((readme.size, readme.path.clone()), (6, root.join("minio/media/readme.txt")));
     assert_eq!(readme.modified, "2024-05-06T07:08:09Z".parse::<jiff::Timestamp>().unwrap().as_second() as u64);
@@ -269,14 +282,35 @@ fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     assert_eq!((got.clone(), std::fs::metadata(&got).unwrap().len()), (dest.join("big.bin"), 3 << 20));
     // Never over a file that is there.
     assert_eq!(copy_out_in(&cfg, &root, &root.join("minio/media/big.bin"), &dest).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-    let docs = copy_out_in(&cfg, &root, &root.join("minio/media/docs"), &dest).unwrap();
-    assert_eq!(std::fs::read(docs.join("a.md")).unwrap(), b"# A\n");
-    assert_eq!(std::fs::read(docs.join("deep/c.txt")).unwrap(), b"c");
-    // A key that would climb out of the folder, or has an empty part, is never written.
-    assert!(!dest.join("evil.txt").exists() && !docs.join("twice.txt").exists());
+    // A folder with keys no file can be named after (one would climb out of it, one has an
+    // empty part): refused whole, the keys counted and the first named; nothing written.
+    let odd = copy_out_in(&cfg, &root, &root.join("minio/media/docs"), &dest).unwrap_err();
+    assert_eq!(odd.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(odd.to_string(), t!("storage.bad_keys", "n" => 2, "name" => "docs/../evil.txt"));
+    let deep = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest).unwrap();
+    assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
+    // The folder `hns`, its empty marker object left out; `both`, a file and a folder at once,
+    // refused.
+    let hns = copy_out_in(&cfg, &root, &root.join("minio/media/hns"), &dest).unwrap();
+    assert!(hns.is_dir() && std::fs::read(hns.join("y.txt")).unwrap() == b"y");
+    assert_eq!(copy_out_in(&cfg, &root, &root.join("minio/media/both"), &dest).unwrap_err().to_string(), t!("storage.clash", "name" => "both"));
+    // Only a ranged request's 416 means an empty object: a whole one's is an error.
+    assert!(copy_out_in(&cfg, &root, &root.join("minio/media/odd416"), &dest).is_err());
     let mut left: Vec<_> = std::fs::read_dir(&dest).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
-    assert_eq!(left, ["big.bin", "docs"], "no passing names left");
+    assert_eq!(left, ["big.bin", "deep", "hns"], "no passing names left");
+    // Once whole, with the permissions a new file and folder get here (its owner's only while
+    // it was written).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let probe = scratch("s3-copy-probe");
+        std::fs::write(probe.join("f"), b"").unwrap();
+        std::fs::create_dir(probe.join("d")).unwrap();
+        assert_eq!((mode(&dest.join("big.bin")), mode(&deep), mode(&deep.join("c.txt"))), (mode(&probe.join("f")), mode(&probe.join("d")), mode(&probe.join("f"))));
+        std::fs::remove_dir_all(&probe).unwrap();
+    }
     // Under another name, as F5 to a path does.
     copy_out_in(&cfg, &root, &root.join("minio/media/readme.txt"), &dest.join("notes.txt")).unwrap();
     assert_eq!(std::fs::read(dest.join("notes.txt")).unwrap(), b"hello\n");
@@ -306,7 +340,7 @@ fn a_missing_variable_is_named() {
     let e = Client::of(&store).err().unwrap();
     assert!(e.to_string().contains("COXSWAIN_TEST_UNSET_VARIABLE"), "{e}");
     let shown = shown(&StorageConfig { preview_mb: 1, stores: vec![store] });
-    assert_eq!(shown[0].host, "s3.us-east-1.amazonaws.com");
+    assert_eq!(shown[0].host, "https://s3.us-east-1.amazonaws.com");
     assert!(shown[0].problem.as_ref().is_some_and(|p| p.contains("COXSWAIN_TEST_UNSET_VARIABLE")));
     let odd = StoreConfig { name: "x".into(), kind: "ftp".into(), ..Default::default() };
     assert!(Client::of(&odd).is_err());
@@ -416,6 +450,7 @@ fn fake_azure(sas: bool) -> (StoreConfig, Arc<Mutex<Vec<Seen>>>) {
             return xml(format!("<EnumerationResults ContainerName=\"logs\"><Blobs>{items}</Blobs><NextMarker>{next}</NextMarker></EnumerationResults>"));
         }
         match objects.get(name) {
+            _ if name == "odd416" => error(416, "InvalidRange"),
             Some(bytes) => object(bytes, s.headers.get("x-ms-range")),
             None => error(404, "BlobNotFound"),
         }
@@ -439,15 +474,18 @@ fn an_azure_account_is_browsed_and_copied_from() {
         let root = root();
         assert_eq!(names(&list_in(&cfg, &root, &root.join("azurite")).unwrap()), ["../", "logs/", "media/", "pics/"]);
         let top = list_in(&cfg, &root, &root.join("azurite/logs")).unwrap();
-        assert_eq!(names(&top), ["../", "docs/", "photos/", "big.bin", "empty.txt", "readme.txt"]);
+        assert_eq!(names(&top), ["../", "both/", "docs/", "hns/", "photos/", "big.bin", "both", "empty.txt", "odd416", "readme.txt"]);
         assert_eq!(top.iter().find(|e| e.name == "readme.txt").unwrap().modified, 1252488002);
         assert_eq!(read_in(&cfg, &root, &root.join("azurite/logs/photos/ø 1+2.jpg")).unwrap(), b"jpeg");
         assert_eq!(read_in(&cfg, &root, &root.join("azurite/logs/empty.txt")).unwrap(), b"");
         assert_eq!(read_in(&cfg, &root, &root.join("azurite/logs/big.bin")).unwrap_err().kind(), io::ErrorKind::FileTooLarge);
         let dest = scratch(&format!("azure-copy-{sas}"));
-        let docs = copy_out_in(&cfg, &root, &root.join("azurite/logs/docs"), &dest).unwrap();
-        assert_eq!(std::fs::read(docs.join("deep/c.txt")).unwrap(), b"c");
-        assert!(!dest.join("evil.txt").exists());
+        let deep = copy_out_in(&cfg, &root, &root.join("azurite/logs/docs/deep"), &dest).unwrap();
+        assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
+        assert!(copy_out_in(&cfg, &root, &root.join("azurite/logs/docs"), &dest).is_err(), "odd keys in it");
+        let hns = copy_out_in(&cfg, &root, &root.join("azurite/logs/hns"), &dest).unwrap();
+        assert_eq!(std::fs::read(hns.join("y.txt")).unwrap(), b"y");
+        assert!(!dest.join("evil.txt").exists() && !dest.join("docs").exists());
         assert!(seen.lock().unwrap().iter().all(|s| s.method == "GET"));
         std::fs::remove_dir_all(&dest).unwrap();
     }
@@ -489,4 +527,197 @@ fn the_action_menu_offers_only_what_reads() {
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
     assert_eq!(crate::fs::delete(&dir.join("readme.txt")).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     std::fs::remove_dir_all(&src).unwrap();
+}
+
+// ---------------------------------------------------------------- copies that must not go wrong
+
+/// A server whose listings never end: each page one object and a new marker.
+fn endless() -> (StoreConfig, Arc<Mutex<Vec<Seen>>>) {
+    let (addr, seen) = serve(|s| {
+        if s.param("list-type").is_some() {
+            let n: usize = s.param("continuation-token").map_or(0, |t| t.parse().unwrap());
+            return xml(format!("<ListBucketResult><Contents><Key>all/{n}.txt</Key><Size>1</Size></Contents><IsTruncated>true</IsTruncated><NextContinuationToken>{}</NextContinuationToken></ListBucketResult>", n + 1));
+        }
+        (200, vec![], b"x".to_vec())
+    });
+    (s3_store(&addr), seen)
+}
+
+#[test]
+fn a_listing_without_end_stops_and_its_folder_is_not_copied_in_part() {
+    let (store, seen) = endless();
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    let root = root();
+    let dest = scratch("endless");
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/all"), &dest).unwrap_err();
+    assert_eq!(e.to_string(), t!("storage.too_many", "name" => "all", "n" => MAX_ENTRIES));
+    // Stopped at the page cap, and nothing fetched or written.
+    assert_eq!(seen.lock().unwrap().len(), MAX_PAGES);
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
+    // Browsing it shows what came, cut there.
+    assert_eq!(list_in(&cfg, &root, &root.join("minio/media/all")).unwrap().len(), 1 + MAX_PAGES);
+    std::fs::remove_dir_all(&dest).unwrap();
+    assert_eq!(next_page(MAX_ENTRIES, 1, "next", "").unwrap(), (false, true));
+    assert_eq!(next_page(10, 1, "", "").unwrap(), (false, false));
+    assert_eq!(next_page(10, 1, "same", "same").unwrap(), (false, false));
+}
+
+#[test]
+fn a_listing_too_large_to_read_is_refused() {
+    let (addr, _) = serve(|_| xml(format!("<ListBucketResult>{}</ListBucketResult>", "<Contents><Key>k</Key></Contents>".repeat((MAX_XML as usize) / 30))));
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![s3_store(&addr)] };
+    let e = list_in(&cfg, &root(), &root().join("minio/media")).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn a_stopped_copy_leaves_nothing_and_a_finished_one_is_noted_for_undo() {
+    let (store, _) = fake_s3();
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store.clone()] };
+    let root = root();
+    let dest = scratch("stopped");
+    // Stop at the first look, the second, …: each run leaves nothing behind, until one ends.
+    let mut k = 1;
+    loop {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::stop::TRIP.set(k);
+        let r = crate::stop::during(&stop, || copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest));
+        crate::stop::TRIP.set(0);
+        match r {
+            Err(e) => {
+                assert!(crate::stop::is(&e), "{e}");
+                assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0, "after a stop at look {k}");
+            }
+            Ok(to) => {
+                assert_eq!(std::fs::read(to.join("c.txt")).unwrap(), b"c");
+                break;
+            }
+        }
+        k += 1;
+        assert!(k < 100, "never ended");
+    }
+    assert!(k > 2, "Stop was looked at between pages and objects");
+    // Through the panels' copy: what it made is noted, so undo can take it back.
+    configure(&StorageConfig { preview_mb: 1, stores: vec![store] });
+    let mut made = None;
+    let to = crate::fs::copy_locked_noting(&path().unwrap().join("minio/media/readme.txt"), &dest, None, &mut made).unwrap();
+    assert_eq!((made, std::fs::read(&to).unwrap()), (Some(dest.join("readme.txt")), b"hello\n".to_vec()));
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+#[test]
+fn an_object_stored_gzipped_is_copied_as_its_bytes() {
+    use std::io::Write as _;
+    let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+    gz.write_all(b"<html>hello</html>").unwrap();
+    let packed = gz.finish().unwrap();
+    let body = packed.clone();
+    let (addr, _) = serve(move |s| {
+        if s.param("list-type").is_some() {
+            return xml("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>".into());
+        }
+        (200, vec![("Content-Encoding".into(), "gzip".into())], body.clone())
+    });
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![s3_store(&addr)] };
+    let root = root();
+    let dest = scratch("gzip");
+    let to = copy_out_in(&cfg, &root, &root.join("minio/media/page.html.gz"), &dest).unwrap();
+    assert_eq!(std::fs::read(to).unwrap(), packed);
+    assert_eq!(read_in(&cfg, &root, &root.join("minio/media/page.html.gz")).unwrap(), packed);
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+#[test]
+fn an_answer_that_stalls_fails_and_leaves_nothing() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let mut held = vec![];
+        for conn in listener.incoming() {
+            let Ok(mut c) = conn else { continue };
+            let mut r = io::BufReader::new(c.try_clone().unwrap());
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap_or(0) > 2 {
+                line.clear();
+            }
+            // Half the bytes it says it sends, then nothing.
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789");
+            held.push(c);
+        }
+    });
+    let mut store = s3_store(&addr);
+    store.path_style = Some(true);
+    let dest = scratch("stall");
+    // Ends at the idle limit: a read that waits for ever would hang the test here.
+    let res = Client::of(&store).unwrap().get("media", "a.bin", None).unwrap();
+    assert!(download(res, &dest.join("a.bin")).is_err());
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+#[test]
+fn names_windows_would_take_for_a_device_or_change_are_not_used() {
+    for bad in ["NUL", "con", "COM1", "aux.txt", "lpt9.log", "name.", "name ", "a:b", "a\\b"] {
+        assert!(!usable_on(bad, true), "{bad}");
+    }
+    for fine in ["NUL", "aux.txt", "name.", "name "] {
+        assert!(usable_on(fine, false), "{fine}");
+    }
+    for never in ["", ".", "..", "a/b", "a\0b"] {
+        assert!(!usable_on(never, false) && !usable_on(never, true), "{never:?}");
+    }
+    assert!(usable_on("console.log", true) && usable_on("COM10", true) && usable_on("ø 1+2.jpg", true));
+}
+
+#[test]
+fn a_bucket_in_the_host_name_must_fit_one() {
+    let mut c = S3 { endpoint: Endpoint::parse("https://s3.amazonaws.com"), region: "us-east-1".into(), path_style: false, key_id: "AKID".into(), secret: "s".into(), token: None };
+    assert!(c.check_bucket("my.bucket-1").is_ok());
+    for bad in ["My_Bucket", "a", "evil.com/x", "a@b", &"x".repeat(64)] {
+        assert_eq!(c.check_bucket(bad).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{bad}");
+    }
+    c.path_style = true;
+    assert!(c.check_bucket("My_Bucket").is_ok());
+}
+
+#[test]
+fn secrets_stay_out_of_what_is_printed_and_shown() {
+    let c = S3 { endpoint: Endpoint::parse("https://s3.amazonaws.com"), region: "us-east-1".into(), path_style: false, key_id: "AKID".into(), secret: "s".into(), token: Some("TOKEN".into()) };
+    let r = c.object("bucket", "k", None, "2013-05-24T00:00:00Z".parse().unwrap());
+    let printed = format!("{r:?}");
+    assert!(!printed.contains("Signature=") && !printed.contains("TOKEN"), "{printed}");
+    let sas = parse_conn("BlobEndpoint=https://acme.blob.core.windows.net/;SharedAccessSignature=sv=1&sig=SECRET").unwrap();
+    let key = parse_conn("AccountName=acme;AccountKey=a2V5").unwrap();
+    for printed in [format!("{sas:?}"), format!("{key:?}"), format!("{:?}", Azure { conn: sas }.blob("c", "b", None, "2013-05-24T00:00:00Z".parse().unwrap()))] {
+        assert!(!printed.contains("SECRET") && !printed.contains("a2V5") && !printed.contains("key\": [") && !printed.contains("SharedKey acme:"), "{printed}");
+    }
+    // A store's own message: one line, cut short.
+    let long = format!("{}\nsecond line", "m".repeat(1000));
+    let (addr, _) = serve(move |_| (500, vec![], format!("<Error><Code>Odd</Code><Message>{long}</Message></Error>").into_bytes()));
+    let e = get(&Req { url: format!("http://{addr}/"), headers: vec![] }).err().unwrap().to_string();
+    assert!(!e.contains('\n') && e.chars().count() < MAX_MESSAGE + 100, "{e}");
+    // The secret from the variable without the spaces or line end it was pasted with.
+    set_secret("TEST_TRIMMED", "  s3cret\n");
+    assert_eq!(secret("x", "TEST_TRIMMED").unwrap(), "s3cret");
+}
+
+#[test]
+fn stores_named_oddly_or_twice_or_over_plain_http_are_noticed() {
+    let mk = |name: &str, endpoint: &str| StoreConfig { name: name.into(), kind: "s3".into(), endpoint: endpoint.into(), access_key_id: "AKID".into(), secret_key_env: "TEST_S3_SECRET".into(), ..Default::default() };
+    set_secret("TEST_S3_SECRET", SECRET);
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![mk("a/b", ""), mk("twice", "https://x"), mk("twice", "https://y"), mk("far", "http://192.0.2.1:9000"), mk("near", "http://127.0.0.1:9000"), mk("ipv6", "http://[::1]:9000")] };
+    let shown = shown(&cfg);
+    assert!(shown[0].problem.is_some() && shown[1].problem.is_some() && shown[2].problem.is_some());
+    assert_eq!(shown.iter().map(|s| (s.plain_http, s.local)).collect::<Vec<_>>()[3..], [(true, false), (false, true), (false, true)]);
+    assert_eq!(shown[3].host, "http://192.0.2.1:9000");
+    // Listed once each, the odd name not at all.
+    assert_eq!(names(&list_in(&cfg, &root(), &root()).unwrap()), ["../", "twice/", "far/", "near/", "ipv6/"]);
+    // A preview cap past the most a preview holds is taken as that most.
+    assert_eq!(preview_bytes(&StorageConfig { preview_mb: 1 << 40, stores: vec![] }), MAX_PREVIEW_MB << 20);
+}
+
+#[test]
+fn folders_in_cloud_storage_are_not_compared() {
+    let f = crate::compare::folders::Folders::open(&path().unwrap().join("minio/media"), &std::env::temp_dir(), crate::compare::folders::Mode::Quick);
+    let found = f.found();
+    assert!(found.done && found.error.as_deref() == Some(t!("storage.no_compare").as_str()));
 }

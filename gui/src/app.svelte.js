@@ -1278,6 +1278,14 @@ export function resortSoon(t) {
   }, 250);
 }
 
+/** Whether `dir` is in cloud storage (`<home>/@storage`, `storage::path`). */
+function inStorage(dir) {
+  for (let d = dir; d; d = parent(d)) {
+    if (basename(d) === "@storage" && parent(d) === ui.cfg.home) return true;
+  }
+  return false;
+}
+
 /** A tab not read yet (restored with the session, or changed while in the background) is read
  *  as it is shown. A file (`coxswain-gui ~/Pictures/cat.jpg`) opens its folder with the cursor
  *  on it. A saved directory may be gone: the folder above it, else home. */
@@ -1358,7 +1366,8 @@ export async function init() {
   if (ui.cfg.pick) ui.pickName = ui.cfg.pick.save ?? "";
   ui.panes = (keep ? s.panes : [{ tabs: [{ dir: fromArgs[0] }] }, { tabs: [{ dir: fromArgs[1] }] }]).map((p, i) => ({
     active: Math.min(p.active ?? 0, p.tabs.length - 1),
-    tabs: p.tabs.map((x) => Object.assign(newTab(x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
+    // A tab left in cloud storage starts at home: no store is asked before the user opens it.
+    tabs: p.tabs.map((x) => Object.assign(newTab(inStorage(x.dir) ? ui.cfg.home : x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
   }));
   ui.activePane = s.activePane ?? 0;
   const t0 = tab(0);

@@ -785,7 +785,7 @@ fn copy_out_or_in(
     writable(dst)?;
     // Out of a cloud store: fetched, nothing there changes (a move is refused by `writable`).
     if crate::storage::inside(src) {
-        return crate::storage::copy_out(src, dst);
+        return crate::storage::copy_out(src, dst).inspect(|to| *made = Some(to.clone()));
     }
     if !src.exists()
         && let Some(at) = crate::history::split(src)

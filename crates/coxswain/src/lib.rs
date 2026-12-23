@@ -976,6 +976,8 @@ pub struct App {
     last_click: Option<(Instant, u16, u16)>,
     /// Properties being read on a thread.
     props_rx: Option<mpsc::Receiver<Result<bfs::Props, String>>>,
+    /// An object being fetched from a cloud store on a thread, to view (`storage_view`).
+    storage_rx: Option<mpsc::Receiver<std::io::Result<PathBuf>>>,
     /// The panels' folders and their repositories' `.git`, watched: what changes on disk is
     /// read again.
     watch: coxswain_core::fs::Watch,
@@ -1231,7 +1233,7 @@ fn common_dir(files: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn virtual_list(dir: &Path) -> bool {
-    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some()
+    history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some() || coxswain_core::storage::inside(dir)
 }
 
 impl App {
@@ -1346,6 +1348,7 @@ impl App {
             list_hold: tests::LIST_HOLD.with_borrow(Clone::clone),
             last_click: None,
             props_rx: None,
+            storage_rx: None,
             watch: Default::default(),
             space_back: None,
             waiting: Vec::new(),
@@ -4537,12 +4540,19 @@ impl App {
         }
     }
 
-    /// An object in a cloud store, fetched (to `[storage] preview_mb`) and viewed as F3 does.
+    /// An object in a cloud store, fetched on a thread (to `[storage] preview_mb`) and viewed as
+    /// F3 does once it is here; the keys go on meanwhile.
     fn storage_view(&mut self, path: &Path) {
-        match coxswain_core::storage::peek(path) {
-            Ok(copy) => self.view_or_edit(Action::View, &copy),
-            Err(e) => self.status = Some(e.to_string()),
+        if self.storage_rx.is_some() {
+            return self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
         }
+        let (tx, rx) = mpsc::channel();
+        let p = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(coxswain_core::storage::peek(&p));
+        });
+        self.storage_rx = Some(rx);
+        self.status = Some(t!("status.busy", "what" => Self::describe(std::slice::from_ref(&path.to_path_buf()))));
     }
 
     /// The bin in panel `side`; on a Mac without Full Disk Access, in Finder (the notice says
@@ -6205,6 +6215,16 @@ impl App {
         // The editor, and a preview whose change is being saved, are put aside while the jobs below
         // report: a box one opens waits for it.
         let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
+        if let Some(r) = self.storage_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.storage_rx = None;
+            match r {
+                Ok(copy) => {
+                    self.status = None;
+                    self.view_or_edit(Action::View, &copy);
+                }
+                Err(e) => self.status = Some(e.to_string()),
+            }
+        }
         if let Some(r) = self.props_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.props_rx = None;
             if self.status.as_deref() == Some(t!("app.reading_properties").as_str()) {

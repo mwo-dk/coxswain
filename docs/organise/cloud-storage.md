@@ -68,7 +68,13 @@ The connection string holds the account's key (`AccountKey=`) or a shared access
 (`SharedAccessSignature=`). `UseDevelopmentStorage=true` is Azurite on `127.0.0.1:10000`.
 
 Start the app from a shell that has the variables set (or set them for your session). A store
-whose variable is missing is still listed; opening it says which variable is not set.
+whose variable is missing is still listed; opening it says which variable is not set, and so
+does a notice. A name that cannot be a folder's (empty, or with a `/`) and a name used twice get
+a notice too; only the first of two stores of one name is used.
+
+Use `https://` endpoints. A store on another machine asked over plain `http://` gets a notice:
+on the way there, its requests can be read, a shared access signature with them. `http://` on
+this machine (`localhost`, `127.0.0.1`, an emulator) is fine.
 
 ## What you can do there
 
@@ -77,11 +83,21 @@ whose variable is missing is still listed; opening it says which variable is not
 | **Enter** on a folder, **Backspace** or `..` | Into it, or back up: the store's buckets, a bucket's folders and objects |
 | Cursor on an object (desktop app) | The preview fetches it and shows it, as for a file on disk, when it is at most 16 MB (`preview_mb`); a larger one says so |
 | **F3** (both apps), **Enter** on an object (terminal app) | The viewer on a fetched copy, to the same size |
-| **F5** | Copies the marked objects and folders (a whole bucket too) to the other panel's folder, as from a disk. Nothing is overwritten: a name that is there already is refused |
+| **F5** | Copies the marked objects and folders (a whole bucket too) to the other panel's folder, as from a disk. Nothing is overwritten: a name that is there already is refused. Stopping it (**Stop** on the progress bar in the desktop app, **Esc** in the terminal app, as for any copy: [Stopping it](../files/copy.md#stopping-it)) removes what it had written |
 | **F6**, **F7**, **F8**, **Shift+F6**, **F4** | Refused, the status line says *Cloud storage is read-only here* |
 
 Folders here are not measured and a folder's preview shows no counts: each would be another
-request. A folder lists at most 100,000 entries.
+request. *Compare folders* is refused here for the same reason: copy the folders out first. A
+folder lists at most 100,000 entries. A tab or panel that was in cloud storage when the app
+closed starts at home the next time, so nothing is asked of a store until you open it.
+
+A copy of a folder is whole or nothing: it is refused before anything is written when the folder
+holds more than 100,000 objects, when one of its keys cannot be a file's name here (see below; the
+message counts them and names the first), or when a file and a folder in it have the same name.
+An empty object named like a folder (as Azure makes them with a hierarchical namespace) is taken
+as that folder. Each file is its owner's only while it is written, then gets the permissions a
+new file gets. An object stored compressed (`Content-Encoding: gzip`) is copied as the bytes
+stored.
 
 ## The two apps
 
@@ -144,14 +160,21 @@ cursor never downloads gigabytes. Copy a larger object out with **F5** and look 
 #### Does browsing cost money?
 
 It can. Cloud stores charge per request and per byte sent out: each folder you open is one
-request per 1,000 entries, and each preview or copy fetches its object. A preview fetched once
-is kept for the run, so moving back to it asks nothing again.
+request per 1,000 entries, and each preview or copy fetches its object. The last 32 objects previewed
+are kept for the run, so moving back to one asks nothing again.
 
 #### Why are some objects missing from the listing?
 
 An object whose key would not make a name on a disk is left out: a key with an empty part
-(`a//b`), with `.` or `..` as a part, and on Windows one with `\` or `:`. A key ending in `/` is a
-folder's marker that consoles make, and is shown as that folder.
+(`a//b`), with `.` or `..` as a part, and on Windows one with `\` or `:`, a device's name (`NUL`,
+`CON`, `COM1`, `aux.txt`) or a dot or space at the end. A key ending in `/` is a folder's marker
+that consoles make, and is shown as that folder. A folder holding such a key is not copied
+whole: copy the rest of it a part at a time, or rename the key with the store's own tools.
+
+#### Does it go through my proxy?
+
+Yes. Requests go through the proxy that `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` names, except
+for the hosts in `NO_PROXY`, as the update check and model downloads do.
 
 #### Can I sign in with my company account (Entra ID) or a browser login?
 

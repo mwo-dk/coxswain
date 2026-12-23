@@ -272,10 +272,20 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         all.push(Notice::new("jj-missing", t!("notice.jj_missing"), None));
     }
     // A cloud store named in config.toml that cannot be opened (its variable not set, say).
+    // One asked over plain http on another machine: its signatures can be read on the way.
     for store in crate::storage::shown(&cfg.storage) {
         if let Some(why) = store.problem {
             all.push(Notice::new(format!("storage-{}", store.name), t!("notice.storage_problem", "name" => store.name, "why" => why), Some("privacy")));
         }
+        if store.plain_http {
+            all.push(Notice::new(format!("storage-http-{}", store.name), t!("notice.storage_http", "name" => store.name, "host" => store.host), Some("privacy")));
+        }
+    }
+    // A real folder where the stores are shown hides them.
+    if !cfg.storage.stores.is_empty()
+        && let Some(p) = crate::storage::path().filter(|p| std::fs::symlink_metadata(p).is_ok())
+    {
+        all.push(Notice::new("storage-hidden", t!("notice.storage_hidden", "path" => p.display()), Some("privacy")));
     }
     // The bin was looked at where Coxswain sees only part of it: a Flatpak's own, a Mac's
     // without a way back (or, without Full Disk Access, not at all).

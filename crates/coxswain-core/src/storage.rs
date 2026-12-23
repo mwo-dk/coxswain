@@ -30,10 +30,23 @@ use crate::t;
 /// The last segment of the place's path: `<home>/@storage`.
 pub const MARKER: &str = "@storage";
 
-/// The most entries a folder lists (1,000 a page): past it the listing ends there.
+/// The most entries a folder lists (1,000 a page): past it the listing ends there, and a copy
+/// of that folder is refused.
 const MAX_ENTRIES: usize = 100_000;
-/// The most bytes of a listing's or an error's answer read.
-const MAX_XML: u64 = 32 << 20;
+/// The most pages a listing asks for: a server that sends pages without end, or empty ones,
+/// stops there.
+const MAX_PAGES: usize = 1_000;
+/// The most bytes of a listing's answer read: a page of 1,000 keys is well under 1 MiB.
+const MAX_XML: u64 = 4 << 20;
+/// The largest `[storage] preview_mb` taken, in megabytes: a preview is held in memory.
+const MAX_PREVIEW_MB: u64 = 1024;
+/// How many fetched copies to look at are kept for this run; the oldest goes first.
+const PEEK_KEEP: usize = 32;
+/// The longest a read of an answer may wait for the next bytes before the request fails (in
+/// tests a few seconds: one test waits for it).
+const IDLE: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 30 });
+/// The most characters of a store's own message shown on the status line.
+const MAX_MESSAGE: usize = 200;
 /// The deepest a listing's XML may nest: S3's and Azure's are about 4 deep. Deeper is refused
 /// before anything is built, so a hostile answer cannot exhaust the stack.
 const MAX_XML_DEPTH: usize = 32;
@@ -135,6 +148,11 @@ pub struct Shown {
     pub kind: String,
     pub host: String,
     pub problem: Option<String>,
+    /// Asked over plain `http://` on another machine: what goes there, a key's signature or a
+    /// shared access signature too, can be read on the way.
+    pub plain_http: bool,
+    /// Asked on this machine (an emulator, a MinIO on `localhost`).
+    pub local: bool,
 }
 
 /// Every store named in config.toml, as Settings shows it.
@@ -142,23 +160,46 @@ pub fn shown(cfg: &StorageConfig) -> Vec<Shown> {
     cfg.stores
         .iter()
         .map(|s| {
-            let client = Client::of(s);
+            let named = cfg.stores.iter().filter(|o| o.name == s.name).count();
+            let problem = if !usable_name(&s.name) {
+                Some(t!("storage.bad_name", "name" => s.name))
+            } else if named > 1 {
+                Some(t!("storage.duplicate", "name" => s.name))
+            } else {
+                Client::of(s).err().map(|e| e.to_string())
+            };
+            let ep = endpoint_of(s);
             Shown {
                 name: s.name.clone(),
                 kind: s.kind.clone(),
                 host: host_of(s),
-                problem: client.err().map(|e| e.to_string()),
+                problem,
+                plain_http: ep.as_ref().is_some_and(|e| e.scheme == "http" && !loopback(&e.host)),
+                local: ep.as_ref().is_some_and(|e| loopback(&e.host)),
             }
         })
         .collect()
 }
 
-/// The server a store's requests go to, as `host[:port]`.
+/// The server a store's requests go to, as `scheme://host[:port]`.
 pub fn host_of(s: &StoreConfig) -> String {
+    endpoint_of(s).map_or_else(|| "https://*.blob.core.windows.net".into(), |e| format!("{}://{}", e.scheme, e.host))
+}
+
+fn endpoint_of(s: &StoreConfig) -> Option<Endpoint> {
     match s.kind.as_str() {
-        "azure" => azure_conn(s).map(|c| Endpoint::parse(&c.blob).host).unwrap_or_else(|_| "*.blob.core.windows.net".into()),
-        _ => s3_endpoint(s).host,
+        "azure" => azure_conn(s).ok().map(|c| Endpoint::parse(&c.blob)),
+        _ => Some(s3_endpoint(s)),
     }
+}
+
+/// Whether `host` (`name[:port]`) is this machine.
+fn loopback(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.rsplit_once(':').map_or(host, |(h, _)| h),
+    };
+    name == "localhost" || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 // ---------------------------------------------------------------- listing
@@ -175,7 +216,8 @@ fn list_in(cfg: &StorageConfig, root: &Path, dir: &Path) -> io::Result<Vec<Entry
     let mut out = vec![Entry { name: "..".into(), path: up, is_dir: true, ..Entry::default() }];
     let folder = |name: &str, modified: u64| Entry { name: name.to_string(), path: dir.join(name), is_dir: true, modified, ..Entry::default() };
     if at.store.is_empty() {
-        out.extend(cfg.stores.iter().filter(|s| usable_name(&s.name)).map(|s| folder(&s.name, 0)));
+        let mut seen = std::collections::HashSet::new();
+        out.extend(cfg.stores.iter().filter(|s| usable_name(&s.name) && seen.insert(&s.name)).map(|s| folder(&s.name, 0)));
         return Ok(out);
     }
     let store = store_of(cfg, &at.store)?;
@@ -189,27 +231,37 @@ fn list_in(cfg: &StorageConfig, root: &Path, dir: &Path) -> io::Result<Vec<Entry
         return Ok(out);
     }
     let prefix = if at.key.is_empty() { String::new() } else { format!("{}/", at.key) };
-    let (folders, objects) = client.list(&at.bucket, &prefix, true)?;
-    for p in folders {
+    let page = client.list(&at.bucket, &prefix, true)?;
+    let mut folders = std::collections::HashSet::new();
+    for p in page.dirs {
         let name = p.strip_prefix(&prefix).unwrap_or(&p).trim_end_matches('/');
-        if usable_name(name) {
+        if usable_name(name) && folders.insert(name.to_string()) {
             out.push(folder(name, 0));
         }
     }
-    for o in objects {
+    for o in page.objects {
         let name = o.key.strip_prefix(&prefix).unwrap_or(&o.key);
-        // A key that ends in `/` is a folder's marker, made by consoles; not a file.
-        if usable_name(name) {
+        // A key that ends in `/` is a folder's marker, made by consoles; not a file. An empty
+        // object named as a folder is one too (Azure's folders with a hierarchical namespace).
+        if usable_name(name) && !(o.size == 0 && folders.contains(name)) {
             out.push(Entry { name: name.to_string(), path: dir.join(name), size: o.size, modified: o.modified, ..Entry::default() });
         }
     }
     Ok(out)
 }
 
-/// A name that can be one part of a path, here and where a copy lands: not empty, `.` or `..`,
-/// and no separator in it (a key `a//b` or `a/../b` is left out of the listing).
+/// A name that can be one part of a path, here and where a copy lands (`usable_on`, for this
+/// system).
 fn usable_name(name: &str) -> bool {
-    !(name.is_empty() || name == "." || name == ".." || name.contains('/') || cfg!(windows) && (name.contains('\\') || name.contains(':')) || name.contains('\0'))
+    usable_on(name, cfg!(windows))
+}
+
+/// Not empty, `.` or `..`, and no separator or NUL in it (a key `a//b` or `a/../b` is left out
+/// of the listing); on Windows also no `\` or `:`, no device's name (`NUL`, `CON`, `COM1`,
+/// `aux.txt`) and no dot or space at the end, which Windows drops.
+fn usable_on(name: &str, windows: bool) -> bool {
+    let plain = !(name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']));
+    plain && !(windows && (name.contains(['\\', ':']) || crate::archive::device(name) || name.ends_with(['.', ' '])))
 }
 
 fn store_of<'a>(cfg: &'a StorageConfig, name: &str) -> io::Result<&'a StoreConfig> {
@@ -218,41 +270,71 @@ fn store_of<'a>(cfg: &'a StorageConfig, name: &str) -> io::Result<&'a StoreConfi
 
 // ---------------------------------------------------------------- reading
 
-/// Copies fetched to look at this run, by path, so moving the cursor back fetches nothing.
-static PEEKED: Mutex<Option<HashMap<PathBuf, PathBuf>>> = Mutex::new(None);
+/// Copies fetched to look at this run, by path, oldest first, so moving the cursor back fetches
+/// nothing; at most `PEEK_KEEP`, in a folder of their own that is not emptied by the next look.
+static PEEKED: Mutex<Option<Vec<(PathBuf, PathBuf)>>> = Mutex::new(None);
 
 /// A copy of an object to look at (the preview, F3), as `archive::peek` makes one of a file in
 /// an archive: fetched whole when it is at most `[storage] preview_mb`, else refused (copy it
 /// out with F5).
 pub fn peek(path: &Path) -> io::Result<PathBuf> {
-    if let Some(copy) = PEEKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(path).filter(|c| c.is_file()) {
+    if let Some((_, copy)) = PEEKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().iter().find(|(p, c)| p == path && c.is_file()) {
         return Ok(copy.clone());
     }
     let root = path_of_root().ok_or_else(|| io::Error::other(t!("storage.no_home")))?;
     let cfg = config();
     let bytes = read_in(&cfg, &root, path)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let copy = crate::archive::peek_write(path, &name, &bytes)?;
-    PEEKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(path.to_path_buf(), copy.clone());
+    let mut kept = PEEKED.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = kept.get_or_insert_default();
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = peek_folder()?.join(N.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string());
+    crate::fs::private_dir(&dir)?;
+    let copy = dir.join(if usable_name(&name) { name.as_str() } else { "file" });
+    std::fs::write(&copy, &bytes)?;
+    kept.retain(|(p, _)| p != path);
+    kept.push((path.to_path_buf(), copy.clone()));
+    while kept.len() > PEEK_KEEP {
+        let (_, old) = kept.remove(0);
+        if let Some(dir) = old.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
     Ok(copy)
+}
+
+/// This run's folder of fetched copies to look at.
+fn peek_folder() -> io::Result<PathBuf> {
+    #[cfg(test)]
+    return crate::archive::run_folder(&format!("storage-{:?}", std::thread::current().id()), false);
+    #[cfg(not(test))]
+    crate::archive::run_folder("storage", false)
 }
 
 /// The bytes of the object at `path`, when it is at most `preview_mb`.
 fn read_in(cfg: &StorageConfig, root: &Path, path: &Path) -> io::Result<Vec<u8>> {
     let at = split_in(root, path).filter(|at| !at.key.is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an object in a cloud store"))?;
     let store = store_of(cfg, &at.store)?;
-    let max = cfg.preview_mb.max(1) << 20;
+    let max = preview_bytes(cfg);
     let mut res = Client::of(store)?.get(&at.bucket, &at.key, Some(max))?;
     // 206 with the range, or 200 from a server that sends it all: never more than `max` read.
     if let Some(total) = res.total.filter(|&t| t > max) {
         return Err(too_large(&at.key, total, max));
     }
     let mut bytes = vec![];
-    (&mut res.body).take(max + 1).read_to_end(&mut bytes)?;
+    crate::stop::Reader(&mut res.body).take(max + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
         return Err(too_large(&at.key, bytes.len() as u64, max));
     }
+    if res.length.is_some_and(|l| l != bytes.len() as u64) {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, t!("storage.cut_short")));
+    }
     Ok(bytes)
+}
+
+/// `[storage] preview_mb` in bytes, from 1 MB to `MAX_PREVIEW_MB`.
+fn preview_bytes(cfg: &StorageConfig) -> u64 {
+    cfg.preview_mb.clamp(1, MAX_PREVIEW_MB) << 20
 }
 
 fn too_large(key: &str, size: u64, max: u64) -> io::Error {
@@ -262,7 +344,7 @@ fn too_large(key: &str, size: u64, max: u64) -> io::Error {
 
 /// Copy an object, or a folder of them (a whole bucket too), out of the stores to `dest`, as
 /// `fs::copy` would: into it when it is a folder. Returns where it landed; what was written is
-/// removed when it fails. Nothing in the store changes.
+/// removed when it fails or Stop is pressed. Nothing in the store changes.
 pub fn copy_out(src: &Path, dest: &Path) -> io::Result<PathBuf> {
     let root = path_of_root().ok_or_else(|| io::Error::other(t!("storage.no_home")))?;
     copy_out_in(&config(), &root, src, dest)
@@ -275,67 +357,158 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
     }
     let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !usable_name(&name) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("err.nothing_to_copy")));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.bad_key", "name" => name)));
     }
     let to = if dest.is_dir() { dest.join(&name) } else { dest.to_path_buf() };
     if std::fs::symlink_metadata(&to).is_ok() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("err.exists", "path" => to.display())));
     }
     let client = Client::of(store_of(cfg, &at.store)?)?;
+    let plan = plan(&client, &at)?;
     let tmp = crate::fs::beside(&to);
-    let r = copy_to(&client, &at, &tmp).and_then(|()| crate::fs::put(&tmp, &to));
+    let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| crate::fs::put(&tmp, &to));
     if r.is_err() {
         let _ = if tmp.is_dir() { std::fs::remove_dir_all(&tmp) } else { std::fs::remove_file(&tmp) };
     }
     r.map(|()| to)
 }
 
-/// `at` written at `to`: the object of that key, else (none there) the folder of that prefix.
-fn copy_to(client: &Client, at: &At, to: &Path) -> io::Result<()> {
+/// What a copy fetches: one object, or a folder's objects, each with the folders it lands in.
+#[derive(Debug, PartialEq)]
+enum Plan {
+    Object { key: String, size: u64 },
+    Folder { dirs: Vec<String>, files: Vec<(String, String, u64)> },
+}
+
+/// What copying `at` fetches, decided before anything is written: the folder of that prefix
+/// when there is one (an empty object of the same name is its marker), else the object. Refused
+/// whole, never copied in part: a folder past `MAX_ENTRIES`, a key with no name a disk takes
+/// (they are counted, the first named), a name that is both a file and a folder.
+fn plan(client: &Client, at: &At) -> io::Result<Plan> {
+    let prefix = if at.key.is_empty() { String::new() } else { format!("{}/", at.key) };
+    let listing = client.list(&at.bucket, &prefix, false)?;
+    if listing.truncated {
+        let name = if at.key.is_empty() { &at.bucket } else { &at.key };
+        return Err(io::Error::new(io::ErrorKind::Unsupported, t!("storage.too_many", "name" => name, "n" => MAX_ENTRIES)));
+    }
+    if listing.objects.is_empty() {
+        if at.key.is_empty() {
+            return Ok(Plan::Folder { dirs: vec![], files: vec![] });
+        }
+        return match client.get(&at.bucket, &at.key, Some(1)) {
+            Ok(got) => Ok(Plan::Object { key: at.key.clone(), size: got.total.unwrap_or(0) }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::new(io::ErrorKind::NotFound, t!("storage.gone", "name" => at.key))),
+            Err(e) => Err(e),
+        };
+    }
     if !at.key.is_empty() {
-        match client.get(&at.bucket, &at.key, None) {
-            Ok(res) => return download(res, to),
+        // A file `a` beside a folder `a/`: which one was meant cannot be told.
+        match client.get(&at.bucket, &at.key, Some(1)) {
+            Ok(got) if got.total.unwrap_or(0) > 0 => return Err(clash(&at.key)),
+            Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
     }
-    let prefix = if at.key.is_empty() { String::new() } else { format!("{}/", at.key) };
-    let (_, objects) = client.list(&at.bucket, &prefix, false)?;
-    if objects.is_empty() && !at.key.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, t!("storage.gone", "name" => at.key)));
-    }
-    std::fs::create_dir(to)?;
-    for o in objects {
+    let mut dirs = std::collections::BTreeSet::new();
+    let mut files = vec![];
+    let mut bad = vec![];
+    for o in &listing.objects {
         let rel = o.key.strip_prefix(&prefix).unwrap_or(&o.key);
-        // A folder's marker (`a/`), and a key that would land outside the folder or under a
-        // name no disk takes, are left out.
-        let parts: Vec<&str> = rel.split('/').collect();
-        let Some((file, dirs)) = parts.split_last() else { continue };
-        if file.is_empty() || !parts.iter().all(|p| usable_name(p)) {
+        // A folder's marker (`a/`).
+        if rel.is_empty() || rel.ends_with('/') && rel.trim_end_matches('/').split('/').all(usable_name) {
+            if !rel.is_empty() {
+                dirs.insert(rel.trim_end_matches('/').to_string());
+            }
             continue;
         }
-        let mut dir = to.to_path_buf();
-        for d in dirs {
-            dir.push(d);
-            if !dir.is_dir() {
-                std::fs::create_dir(&dir)?;
-            }
+        let parts: Vec<&str> = rel.split('/').collect();
+        if !parts.iter().all(|p| usable_name(p)) {
+            bad.push(o.key.clone());
+            continue;
         }
-        let res = client.get(&at.bucket, &o.key, None)?;
-        download(res, &dir.join(file))?;
+        for n in 1..parts.len() {
+            dirs.insert(parts[..n].join("/"));
+        }
+        files.push((rel.to_string(), o.key.clone(), o.size));
     }
-    Ok(())
+    if let Some(first) = bad.first() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.bad_keys", "n" => bad.len(), "name" => first)));
+    }
+    // An empty object named as a folder is that folder's marker (Azure's hierarchical
+    // namespace); one with bytes in it clashes with the folder.
+    let mut kept = vec![];
+    for f in files {
+        if dirs.contains(&f.0) {
+            if f.2 > 0 {
+                return Err(clash(&f.1));
+            }
+            continue;
+        }
+        kept.push(f);
+    }
+    Ok(Plan::Folder { dirs: dirs.into_iter().collect(), files: kept })
 }
 
-/// The object's bytes written to a new file `to`, all of them or an error.
-fn download(mut res: Got, to: &Path) -> io::Result<()> {
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-    let n = io::copy(&mut res.body, &mut f)?;
+fn clash(key: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, t!("storage.clash", "name" => key))
+}
+
+/// The plan's objects written at `to`, Stop looked at before each and inside each.
+fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()> {
+    match plan {
+        Plan::Object { key, .. } => download(client.get(bucket, key, None)?, to),
+        Plan::Folder { dirs, files } => {
+            let mut usual = vec![(to.to_path_buf(), made_private(to, true)?.1)];
+            for d in dirs {
+                crate::stop::check()?;
+                let p = to.join(d);
+                usual.push((p.clone(), made_private(&p, true)?.1));
+            }
+            for (rel, key, _) in files {
+                crate::stop::check()?;
+                download(client.get(bucket, key, None)?, &to.join(rel))?;
+            }
+            // Its owner's only while written; then as a copy from a disk would be.
+            for (p, perms) in usual.into_iter().rev() {
+                std::fs::set_permissions(p, perms)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// `path` made, a folder or a new file, with the permissions a new one gets, then kept to its
+/// owner while it is written: those permissions are returned, to be put back once it is whole.
+fn made_private(path: &Path, dir: bool) -> io::Result<(Option<std::fs::File>, std::fs::Permissions)> {
+    let f = if dir {
+        std::fs::create_dir(path)?;
+        None
+    } else {
+        Some(std::fs::OpenOptions::new().write(true).create_new(true).open(path)?)
+    };
+    let usual = std::fs::metadata(path)?.permissions();
+    #[cfg(unix)]
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(if dir { 0o700 } else { 0o600 }))?;
+    Ok((f, usual))
+}
+
+/// The object's bytes written to a new file `to`, all of them or an error: never more than the
+/// answer said it holds.
+fn download(res: Got, to: &Path) -> io::Result<()> {
+    let (f, usual) = made_private(to, false)?;
+    let mut f = f.expect("a file was made");
+    let mut body = crate::stop::Reader(res.body);
+    let n = match res.length {
+        Some(l) => io::copy(&mut (&mut body).take(l + 1), &mut f)?,
+        None => io::copy(&mut body, &mut f)?,
+    };
     if res.length.is_some_and(|l| l != n) {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, t!("storage.cut_short")));
     }
     f.flush()?;
-    crate::fs::sync_file(&f)
+    crate::fs::sync_file(&f)?;
+    std::fs::set_permissions(to, usual)
 }
 
 // ---------------------------------------------------------------- the stores' APIs
@@ -346,6 +519,37 @@ struct Object {
     key: String,
     size: u64,
     modified: u64,
+}
+
+/// A listing: the folders (each prefix, ending in `/`), the objects, and whether it stopped short
+/// (`MAX_ENTRIES`, `MAX_PAGES`).
+#[derive(Debug, Default)]
+struct Listing {
+    dirs: Vec<String>,
+    objects: Vec<Object>,
+    truncated: bool,
+}
+
+impl Listing {
+    /// After a page: whether to ask for the next, the listing marked cut short when it stops at
+    /// a limit.
+    fn more(&mut self, pages: usize, next: &str, last: &str) -> io::Result<bool> {
+        let (more, cut) = next_page(self.dirs.len() + self.objects.len(), pages, next, last)?;
+        self.truncated = cut;
+        Ok(more)
+    }
+}
+
+/// After `pages` pages holding `entries`, with the marker `next` for the one after (`last`
+/// asked for this one): whether to ask for it, and whether the listing stops short of the end
+/// at `MAX_ENTRIES` or `MAX_PAGES`. Stop is looked at between pages.
+fn next_page(entries: usize, pages: usize, next: &str, last: &str) -> io::Result<(bool, bool)> {
+    crate::stop::check()?;
+    if next.is_empty() || next == last {
+        return Ok((false, false));
+    }
+    let cut = entries >= MAX_ENTRIES || pages >= MAX_PAGES;
+    Ok((!cut, cut))
 }
 
 /// A store, ready to be asked.
@@ -371,11 +575,10 @@ impl Client {
         }
     }
 
-    /// The folders (each prefix, ending in `/`) and objects below `prefix`; `folders`: one
-    /// level, else every object below it.
-    fn list(&self, bucket: &str, prefix: &str, folders: bool) -> io::Result<(Vec<String>, Vec<Object>)> {
+    /// The folders and objects below `prefix`; `folders`: one level, else every object below it.
+    fn list(&self, bucket: &str, prefix: &str, folders: bool) -> io::Result<Listing> {
         match self {
-            Client::S3(c) => c.list(bucket, prefix, folders),
+            Client::S3(c) => c.check_bucket(bucket).and_then(|()| c.list(bucket, prefix, folders)),
             Client::Azure(c) => c.list(bucket, prefix, folders),
         }
     }
@@ -383,23 +586,29 @@ impl Client {
     /// An object's bytes, its first `max` only when given.
     fn get(&self, bucket: &str, key: &str, max: Option<u64>) -> io::Result<Got> {
         let range = max.map(|m| format!("bytes=0-{}", m.saturating_sub(1)));
-        let res = match self {
-            Client::S3(c) => get(&c.object(bucket, key, range.as_deref(), now())),
+        match self {
+            Client::S3(c) => {
+                c.check_bucket(bucket)?;
+                get(&c.object(bucket, key, range.as_deref(), now()))
+            }
             Client::Azure(c) => get(&c.blob(bucket, key, range.as_deref(), now())),
-        };
-        match res {
-            // An empty object has no first byte to give.
-            Err(e) if e.kind() == io::ErrorKind::Other && e.to_string().contains("InvalidRange") => Ok(Got { body: Box::new(io::empty()), total: Some(0), length: Some(0) }),
-            r => r,
         }
     }
 }
 
 /// A request: its URL and the headers it is signed with.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Req {
     url: String,
     headers: Vec<(String, String)>,
+}
+
+/// Without the signatures: a request may be printed, never its secrets.
+impl std::fmt::Debug for Req {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let headers: Vec<_> = self.headers.iter().map(|(k, v)| (k.as_str(), if matches!(k.as_str(), "authorization" | "x-amz-security-token") { "…" } else { v.as_str() })).collect();
+        f.debug_struct("Req").field("url", &redact(&self.url)).field("headers", &headers).finish()
+    }
 }
 
 /// An answer's body, the object's whole size (from `Content-Range`, else `Content-Length`) and
@@ -423,6 +632,8 @@ fn agent() -> &'static ureq::Agent {
                 .max_redirects(0)
                 .timeout_connect(Some(Duration::from_secs(15)))
                 .timeout_recv_response(Some(Duration::from_secs(60)))
+                // An answer that stops sending fails, rather than a copy that waits for ever.
+                .timeout_per_read(Some(IDLE))
         })
     })
 }
@@ -444,6 +655,10 @@ fn get(req: &Req) -> io::Result<Got> {
     if (200..300).contains(&status) {
         return Ok(Got { body: Box::new(body.into_reader()), total, length });
     }
+    // An empty object has no first byte to give: only a ranged request's 416 says so.
+    if status == 416 && req.headers.iter().any(|(k, _)| k == "range" || k == "x-ms-range") {
+        return Ok(Got { body: Box::new(io::empty()), total: Some(0), length: Some(0) });
+    }
     let text = body.with_config().limit(64 << 10).read_to_string().unwrap_or_default();
     let tree = Xml::parse(&text);
     let code = tree.as_ref().and_then(|t| t.find("Code")).map(|c| c.text.clone()).unwrap_or_default();
@@ -454,6 +669,8 @@ fn get(req: &Req) -> io::Result<Got> {
         _ => io::ErrorKind::Other,
     };
     let why = [code.as_str(), message.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(": ");
+    // The server's words go on the status line: one line, and not too long.
+    let why: String = why.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_MESSAGE).collect();
     Err(io::Error::new(kind, t!("storage.refused", "status" => status, "why" => if why.is_empty() { status.to_string() } else { why })))
 }
 
@@ -490,12 +707,12 @@ fn get_xml(req: &Req) -> io::Result<Xml> {
 fn secret(store: &str, var: &str) -> io::Result<String> {
     #[cfg(test)]
     if let Some(v) = tests::SECRETS.lock().unwrap().get(var) {
-        return Ok(v.clone());
+        return Ok(v.trim().to_string());
     }
     if var.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.no_env", "name" => store)));
     }
-    std::env::var(var).ok().filter(|v| !v.is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("storage.env_unset", "name" => store, "var" => var)))
+    std::env::var(var).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("storage.env_unset", "name" => store, "var" => var)))
 }
 
 // ---------------------------------------------------------------- URLs
@@ -540,6 +757,26 @@ fn encode(s: &str, slash: bool) -> String {
         }
     }
     out
+}
+
+/// `s` with each `%XX` and `+` (a space) decoded, as S3 sends keys with `encoding-type=url`.
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (b[i], hex) {
+            (b'+', _) => out.push(b' '),
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 2;
+            }
+            (c, _) => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Query parameters, sorted by name, as `a=b&c=d`.
@@ -653,11 +890,23 @@ impl S3 {
         Ok(xml.all("Bucket").map(|b| (b.text_of("Name"), b.find("CreationDate").map_or(0, |d| iso_secs(&d.text)))).collect())
     }
 
-    fn list(&self, bucket: &str, prefix: &str, folders: bool) -> io::Result<(Vec<String>, Vec<Object>)> {
+    /// A bucket in the host's name must be one a host name can hold.
+    fn check_bucket(&self, bucket: &str) -> io::Result<()> {
+        let fits = (3..=63).contains(&bucket.len()) && bucket.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+        if self.path_style || bucket.is_empty() || fits {
+            Ok(())
+        } else {
+            Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.bad_bucket", "name" => bucket)))
+        }
+    }
+
+    fn list(&self, bucket: &str, prefix: &str, folders: bool) -> io::Result<Listing> {
         let (ep, path) = self.place(bucket, "");
-        let (mut dirs, mut objects, mut token) = (vec![], vec![], String::new());
-        loop {
-            let mut params = vec![("list-type", "2"), ("prefix", prefix)];
+        let mut out = Listing::default();
+        let mut token = String::new();
+        for pages in 1.. {
+            // Keys come URL-encoded: a key with a control character in it still reads as XML.
+            let mut params = vec![("list-type", "2"), ("prefix", prefix), ("encoding-type", "url")];
             if folders {
                 params.push(("delimiter", "/"));
             }
@@ -665,21 +914,24 @@ impl S3 {
                 params.push(("continuation-token", &token));
             }
             let xml = get_xml(&self.sign(&ep, &path, &query(&params), None, now()))?;
-            dirs.extend(xml.all("CommonPrefixes").map(|p| p.text_of("Prefix")));
-            objects.extend(xml.all("Contents").map(|c| Object { key: c.text_of("Key"), size: c.text_of("Size").parse().unwrap_or(0), modified: c.find("LastModified").map_or(0, |d| iso_secs(&d.text)) }));
-            let next = xml.find("NextContinuationToken").map(|t| t.text.clone()).unwrap_or_default();
-            if xml.text_of("IsTruncated") != "true" || next.is_empty() || next == token || dirs.len() + objects.len() >= MAX_ENTRIES {
-                return Ok((dirs, objects));
+            let url = xml.text_of("EncodingType") == "url";
+            let key = |s: String| if url { decode(&s) } else { s };
+            out.dirs.extend(xml.all("CommonPrefixes").map(|p| key(p.text_of("Prefix"))));
+            out.objects.extend(xml.all("Contents").map(|c| Object { key: key(c.text_of("Key")), size: c.text_of("Size").parse().unwrap_or(0), modified: c.find("LastModified").map_or(0, |d| iso_secs(&d.text)) }));
+            let next = if xml.text_of("IsTruncated") == "true" { xml.find("NextContinuationToken").map(|t| t.text.clone()).unwrap_or_default() } else { String::new() };
+            if !out.more(pages, &next, &token)? {
+                break;
             }
             token = next;
         }
+        Ok(out)
     }
 }
 
 // ---------------------------------------------------------------- Azure
 
 /// An Azure storage account, from its connection string.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Conn {
     account: String,
     /// The account key, decoded; none with a shared access signature.
@@ -688,6 +940,14 @@ struct Conn {
     sas: Option<String>,
     /// The Blob service's URL, with the account in its path for Azurite.
     blob: String,
+}
+
+/// Without the key and the signature: a connection may be printed, never its secrets.
+impl std::fmt::Debug for Conn {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let hidden = |set: bool| if set { "…" } else { "none" };
+        f.debug_struct("Conn").field("account", &self.account).field("key", &hidden(self.key.is_some())).field("sas", &hidden(self.sas.is_some())).field("blob", &self.blob).finish()
+    }
 }
 
 struct Azure {
@@ -777,7 +1037,7 @@ impl Azure {
     fn containers(&self) -> io::Result<Vec<(String, u64)>> {
         let mut out = vec![];
         let mut marker = String::new();
-        loop {
+        for pages in 1.. {
             let mut params = vec![("comp", "list")];
             if !marker.is_empty() {
                 params.push(("marker", &marker));
@@ -785,17 +1045,19 @@ impl Azure {
             let xml = get_xml(&self.sign("/", &params, None, now()))?;
             out.extend(xml.all("Container").map(|c| (c.text_of("Name"), c.find("Last-Modified").map_or(0, |d| http_secs(&d.text)))));
             let next = xml.text_of("NextMarker");
-            if next.is_empty() || next == marker || out.len() >= MAX_ENTRIES {
-                return Ok(out);
+            if !next_page(out.len(), pages, &next, &marker)?.0 {
+                break;
             }
             marker = next;
         }
+        Ok(out)
     }
 
-    fn list(&self, container: &str, prefix: &str, folders: bool) -> io::Result<(Vec<String>, Vec<Object>)> {
+    fn list(&self, container: &str, prefix: &str, folders: bool) -> io::Result<Listing> {
         let path = format!("/{}", encode(container, false));
-        let (mut dirs, mut objects, mut marker) = (vec![], vec![], String::new());
-        loop {
+        let mut out = Listing::default();
+        let mut marker = String::new();
+        for pages in 1.. {
             let mut params = vec![("restype", "container"), ("comp", "list"), ("prefix", prefix)];
             if folders {
                 params.push(("delimiter", "/"));
@@ -804,14 +1066,15 @@ impl Azure {
                 params.push(("marker", &marker));
             }
             let xml = get_xml(&self.sign(&path, &params, None, now()))?;
-            dirs.extend(xml.all("BlobPrefix").map(|p| p.text_of("Name")));
-            objects.extend(xml.all("Blob").map(|b| Object { key: b.text_of("Name"), size: b.find("Content-Length").map_or(0, |l| l.text.parse().unwrap_or(0)), modified: b.find("Last-Modified").map_or(0, |d| http_secs(&d.text)) }));
+            out.dirs.extend(xml.all("BlobPrefix").map(|p| p.text_of("Name")));
+            out.objects.extend(xml.all("Blob").map(|b| Object { key: b.text_of("Name"), size: b.find("Content-Length").map_or(0, |l| l.text.parse().unwrap_or(0)), modified: b.find("Last-Modified").map_or(0, |d| http_secs(&d.text)) }));
             let next = xml.text_of("NextMarker");
-            if next.is_empty() || next == marker || dirs.len() + objects.len() >= MAX_ENTRIES {
-                return Ok((dirs, objects));
+            if !out.more(pages, &next, &marker)? {
+                break;
             }
             marker = next;
         }
+        Ok(out)
     }
 }
 
