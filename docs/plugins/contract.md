@@ -262,8 +262,18 @@ One caveat: the parts share the time and the fuel store, and a part past the cut
 until its next call. So a plugin close to those caps on one instance may pass them on several,
 and its file then fails where one instance would have read it.
 
-In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
-`export_parallel!` beside `export!`. The other SDKs do not have it yet.
+Every SDK has it. In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
+`export_parallel!` beside `export!`. In the Go SDK, give a `coxswain.Parallel` to
+`coxswain.ExportParallel` in `init` (the world needs `coxswain:preview/threads` beside `previewer`; a Go plugin
+without it builds as before and exports no `parallel`). In the JavaScript SDK, extend `Parallel` and add
+`export const parallel = exportParallel(MyParallel)`, built against the world `previewer-threads`
+of the package's `wit/world.wit`. In the Python SDK, subclass `Parallel` and call
+`export_parallel(MyParallel)`, built with `-w previewer-threads` and the SDK's `wit/world.wit`.
+Each SDK's sample reads on threads: see "Can Find and Ask read my large file on several threads?"
+in [Rust](first-plugin-rust.md#can-find-and-ask-read-my-large-file-on-several-threads),
+[Go](first-plugin-go.md#can-find-and-ask-read-my-large-file-on-several-threads),
+[JavaScript](first-plugin-javascript.md#can-find-and-ask-read-my-large-file-on-several-threads)
+and [Python](first-plugin-python.md#can-find-and-ask-read-my-large-file-on-several-threads).
 
 `parallel.wit`, word for word:
 

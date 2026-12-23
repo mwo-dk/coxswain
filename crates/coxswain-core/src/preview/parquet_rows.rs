@@ -40,6 +40,13 @@ const NAME: usize = 32;
 /// The precision a text is given, told to the crate as a decimal so that it is held as bytes and
 /// not copied, and still known as a text (a plain binary column stays bytes).
 const TEXT: i32 = i32::MAX;
+/// The precision an INTERVAL is given, told to the crate as a decimal, which it cannot read.
+const INTERVAL: i32 = i32::MAX - 1;
+/// The cell of a field that cannot be read, when others of its row can.
+const UNREAD: &str = "\u{FFFD}";
+/// How many fields of a row group are tried after the first that cannot be read: the rest are
+/// not, so that a file of thousands of broken fields costs no more than a few.
+const FAILED_MOST: usize = 16;
 /// What a size no reader knows is said to be.
 const UNSAID: u64 = u64::MAX;
 
@@ -579,13 +586,27 @@ impl Thrift<'_> {
 pub fn cells(file: &Arc<File>, group: &RowGroupMetaData, rows: &[u64], chars: usize, most: usize) -> std::result::Result<Vec<Vec<String>>, String> {
     let fields = group.schema_descr().root_schema().get_fields().len();
     let mut out: Vec<Vec<String>> = vec![vec![]; rows.len()];
+    let (mut first, mut failed) = (None, 0);
     for i in 0..fields {
-        caught(|| column(file, group, i, rows, chars, most, &mut out))?;
+        let read = if failed < FAILED_MOST { caught(|| column(file, group, i, rows, chars, most, &mut out)) } else { Err(String::new()) };
+        if let Err(e) = read {
+            first.get_or_insert(e);
+            failed += 1;
+            for row in &mut out {
+                row.truncate(i);
+                row.push(UNREAD.into());
+            }
+        }
     }
-    Ok(out)
+    match first {
+        Some(e) if failed == fields => Err(e),
+        _ => Ok(out),
+    }
 }
 
 fn column(file: &Arc<File>, group: &RowGroupMetaData, i: usize, rows: &[u64], chars: usize, most: usize, out: &mut [Vec<String>]) -> Result<()> {
+    #[cfg(test)]
+    tests::TRIED.set(tests::TRIED.get() + 1);
     let group = Group::new(file, group, i, most)?;
     let mut all = TreeBuilder::new().with_batch_size(1).as_iter(group.meta.schema_descr_ptr(), &group)?;
     let (mut next, mut last) = (0, None);
@@ -630,6 +651,7 @@ impl Short {
         let comma = |s: &mut Self, i| if i > 0 { s.write_str(", ") } else { Ok(()) };
         match f {
             Field::Decimal(d) if d.precision() == TEXT => self.text(d.data(), true),
+            Field::Decimal(d) if d.precision() == INTERVAL => self.interval(d.data()),
             // Its digits are worked out in all before the first is written.
             Field::Decimal(d) if d.data().len() > 256 => self.write_char('…'),
             Field::Group(row) => {
@@ -661,6 +683,40 @@ impl Short {
             }
             f => write!(self, "{f}"),
         }
+    }
+
+    /// An INTERVAL's months, days and milliseconds as an ISO 8601 duration.
+    fn interval(&mut self, data: &[u8]) -> std::fmt::Result {
+        if data.len() != 12 {
+            return self.write_str(UNREAD);
+        }
+        let n = |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+        let (m, d, ms) = (n(0), n(4), u64::from(n(8)));
+        let (years, months) = (m / 12, m % 12);
+        let (h, min, s, frac) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
+        self.write_char('P')?;
+        for (n, unit) in [(years, 'Y'), (months, 'M'), (d, 'D')] {
+            if n > 0 {
+                write!(self, "{n}{unit}")?;
+            }
+        }
+        if ms == 0 && m == 0 && d == 0 {
+            return self.write_str("T0S");
+        }
+        if ms > 0 {
+            self.write_char('T')?;
+            for (n, unit) in [(h, 'H'), (min, 'M')] {
+                if n > 0 {
+                    write!(self, "{n}{unit}")?;
+                }
+            }
+            match frac {
+                0 if s > 0 => write!(self, "{s}S")?,
+                0 => {}
+                _ => write!(self, "{s}.{}S", format!("{frac:03}").trim_end_matches('0'))?,
+            }
+        }
+        Ok(())
     }
 
     /// `data` as a text; what is not UTF-8 in it as the replacement character.
@@ -705,6 +761,16 @@ fn bytes(t: &TypePtr) -> Result<TypePtr> {
     let info = t.get_basic_info();
     let repetition = info.repetition();
     Ok(Arc::new(match &**t {
+        // A file's own decimal of a mark's digits shows as its bytes: the marks are this reader's.
+        SchemaType::PrimitiveType { physical_type, type_length, precision, .. } if info.converted_type() == ConvertedType::DECIMAL && matches!(*precision, TEXT | INTERVAL) => {
+            SchemaType::primitive_type_builder(info.name(), *physical_type).with_repetition(repetition).with_length(*type_length).build()?
+        }
+        SchemaType::PrimitiveType { physical_type: Type::FIXED_LEN_BYTE_ARRAY, type_length: 12, .. } if info.converted_type() == ConvertedType::INTERVAL => {
+            // Built as a decimal of one digit, which the builder allows, then given the mark.
+            let decimal = SchemaType::primitive_type_builder(info.name(), Type::FIXED_LEN_BYTE_ARRAY).with_repetition(repetition).with_converted_type(ConvertedType::DECIMAL).with_length(12).with_precision(1).with_scale(0).build()?;
+            let SchemaType::PrimitiveType { basic_info, physical_type, type_length, scale, .. } = decimal else { unreachable!() };
+            SchemaType::PrimitiveType { basic_info, physical_type, type_length, scale, precision: INTERVAL }
+        }
         SchemaType::PrimitiveType { .. } => {
             if t.get_physical_type() != Type::BYTE_ARRAY || !matches!(info.converted_type(), ConvertedType::UTF8 | ConvertedType::ENUM | ConvertedType::JSON) {
                 return Ok(t.clone());
@@ -1204,6 +1270,11 @@ mod tests {
     use parquet::data_type::Int32Type;
     use parquet::file::writer::SerializedFileWriter;
 
+    thread_local! {
+        /// How many fields `cells` tried to read on this thread.
+        pub(super) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     fn temp(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("coxswain-parquet-{}-{name}", std::process::id()))
     }
@@ -1495,6 +1566,120 @@ mod tests {
         assert_eq!(depth(footer(&out), DEEPEST).unwrap(), Some(3));
         let meta = opened("types.parquet", &out).unwrap();
         assert_eq!(meta.file_metadata().schema_descr().num_columns(), 28);
+    }
+
+    /// The cells of row 0 of a file written by the crate, read with `most`.
+    fn row_of(name: &str, file: &[u8], most: usize) -> std::result::Result<Vec<String>, String> {
+        let p = temp(name);
+        std::fs::write(&p, file).unwrap();
+        let f = Arc::new(File::open(&p).unwrap());
+        let got = cells(&f, open(&f).unwrap().row_group(0), &[0], 1000, most);
+        std::fs::remove_file(&p).unwrap();
+        got.map(|mut rows| rows.remove(0))
+    }
+
+    /// An INTERVAL (DuckDB writes them) shows its months, days and milliseconds, in a list too.
+    #[test]
+    fn an_interval_shows_as_a_duration() {
+        use parquet::data_type::{FixedLenByteArray, FixedLenByteArrayType};
+        let schema = "message m { required int32 id; optional fixed_len_byte_array(12) span (INTERVAL); optional group l (LIST) { repeated group list { optional fixed_len_byte_array(12) element (INTERVAL); } } }";
+        let schema = Arc::new(parquet::schema::parser::parse_message_type(schema).unwrap());
+        let span = |months: u32, days: u32, ms: u32| FixedLenByteArray::from([months, days, ms].iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>());
+        let mut out = vec![];
+        let mut w = SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int32Type>().write_batch(&[7], None, None).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<FixedLenByteArrayType>().write_batch(&[span(14, 3, 3_723_004)], Some(&[1]), None).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<FixedLenByteArrayType>().write_batch(&[span(0, 0, 0), span(0, 1, 500)], Some(&[3, 3]), Some(&[0, 1])).unwrap();
+        c.close().unwrap();
+        group.close().unwrap();
+        w.close().unwrap();
+        assert_eq!(row_of("interval.parquet", &out, MOST).unwrap(), ["7", "P1Y2M3DT1H2M3.004S", "[PT0S, P1DT0.5S]"]);
+    }
+
+    /// A field that cannot be read leaves the others: its cell says so; all of them failing is
+    /// the error.
+    #[test]
+    fn a_field_that_cannot_be_read_leaves_the_others() {
+        use parquet::data_type::Int64Type;
+        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int32 a; required int64 b; }").unwrap());
+        // `a` by a dictionary of one value, a few bytes; `b` as 1.6 MB of plain numbers.
+        let props = parquet::file::properties::WriterProperties::builder().set_dictionary_enabled(false).set_column_dictionary_enabled("a".into(), true);
+        let props = Arc::new(props.set_data_page_row_count_limit(usize::MAX).set_data_page_size_limit(4 << 20).build());
+        let mut out = vec![];
+        let mut w = SerializedFileWriter::new(&mut out, schema, props).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int32Type>().write_batch(&vec![1; 200_000], None, None).unwrap();
+        c.close().unwrap();
+        let mut c = group.next_column().unwrap().unwrap();
+        c.typed::<Int64Type>().write_batch(&vec![2; 200_000], None, None).unwrap();
+        c.close().unwrap();
+        group.close().unwrap();
+        w.close().unwrap();
+        assert_eq!(row_of("half.parquet", &out, MOST).unwrap(), ["1", "2"]);
+        assert_eq!(row_of("half.parquet", &out, 200_000).unwrap(), ["1", UNREAD]);
+        assert_eq!(row_of("half.parquet", &out, 1).unwrap_err(), crate::t!("preview.parquet_too_much", "mb" => "0"));
+    }
+
+    /// A file's own decimals with the digits this reader marks texts and intervals with show as
+    /// their bytes, never as a text or an interval.
+    #[test]
+    fn a_decimal_with_a_marks_digits_is_neither_a_text_nor_an_interval() {
+        use parquet::basic::{ConvertedType, Repetition, Type as Physical};
+        use parquet::data_type::ByteArrayType;
+        let decimal = |name: &str, precision| Arc::new(SchemaType::primitive_type_builder(name, Physical::BYTE_ARRAY).with_repetition(Repetition::REQUIRED).with_converted_type(ConvertedType::DECIMAL).with_precision(precision).with_scale(0).build().unwrap());
+        let schema = Arc::new(SchemaType::group_type_builder("m").with_fields(vec![decimal("t", TEXT), decimal("i", INTERVAL)]).build().unwrap());
+        let mut out = vec![];
+        let mut w = SerializedFileWriter::new(&mut out, schema, Default::default()).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        // Twelve bytes: 1 month, 2 days, 3 ms as an interval, "ab…" as a text.
+        let value: Vec<u8> = [0x6261_u32 | 1 << 16, 2, 3].iter().flat_map(|n| n.to_le_bytes()).collect();
+        for _ in 0..2 {
+            let mut c = group.next_column().unwrap().unwrap();
+            c.typed::<ByteArrayType>().write_batch(&[value.clone().into()], None, None).unwrap();
+            c.close().unwrap();
+        }
+        group.close().unwrap();
+        w.close().unwrap();
+        let row = row_of("marks.parquet", &out, MOST).unwrap();
+        let bytes = format!("{}", Field::Bytes(value.into()));
+        assert_eq!(row, [bytes.clone(), bytes]);
+    }
+
+    /// After a number of fields that cannot be read, the rest are not tried: a file of a thousand
+    /// broken fields costs what a few do.
+    #[test]
+    fn a_thousand_broken_fields_are_not_all_tried() {
+        use parquet::data_type::Int64Type;
+        let fields: String = (0..1000).map(|i| format!("required int64 c{i}; ")).collect();
+        let schema = Arc::new(parquet::schema::parser::parse_message_type(&format!("message m {{ {fields} }}")).unwrap());
+        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_dictionary_enabled(false).build());
+        let mut out = vec![];
+        let mut w = SerializedFileWriter::new(&mut out, schema, props).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        while let Some(mut c) = group.next_column().unwrap() {
+            c.typed::<Int64Type>().write_batch(&[1, 2, 3, 4], None, None).unwrap();
+            c.close().unwrap();
+        }
+        group.close().unwrap();
+        w.close().unwrap();
+        let tried = |most| {
+            TRIED.set(0);
+            let got = row_of("broken.parquet", &out, most);
+            (got, TRIED.get())
+        };
+        let (got, n) = tried(MOST);
+        assert_eq!((got.unwrap().len(), n), (1000, 1000));
+        // Each page over the bound: the first fields fail, the rest are not tried.
+        let (got, n) = tried(1);
+        assert_eq!(n, FAILED_MOST);
+        assert_eq!(got.unwrap_err(), crate::t!("preview.parquet_too_much", "mb" => "0"));
     }
 
     /// The footer read here once gives what the crate's own reader gives.

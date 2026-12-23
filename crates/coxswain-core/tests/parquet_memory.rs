@@ -285,6 +285,12 @@ fn a_crafted_parquet_file_does_not_take_the_memory() {
     }
     // Values of 2 GB each, split into byte streams, the crate makes room for before it reads.
     check(crafted("split", "fixed_len_byte_array(2147483647)", none, &[(&page(false, 0, &[], 100_000, 9), false)], 100_000), "values of 2 GB".into(), false);
+    // INTERVALs (DuckDB writes them): eight plain ones show; a page that says it unpacks to 2 GB
+    // from a few bytes, in every codec, does not take it.
+    check(crafted("interval", "fixed_len_byte_array(12) (INTERVAL)", none, &[(&page(false, 96, &[1; 96], 8, 0), false)], 8), "eight intervals".into(), true);
+    for codec in codecs() {
+        check(crafted("interval", "fixed_len_byte_array(12) (INTERVAL)", codec, &[(&page(false, i32::MAX, &zeros(codec, 100), 100, 0), false)], 8), format!("{codec}: intervals of 2 GB from a few bytes"), false);
+    }
     // Brotli's extension: its marker, then a window of 2^30.
     check(crafted("window", "int64", Compression::BROTLI(Default::default()), &[(&page(false, 800, &[0x11, 30, 0xff, 0xff, 0xff, 0xff, 0, 0, 0], 100, 0), false)], 100), "Brotli's large window".into(), false);
 

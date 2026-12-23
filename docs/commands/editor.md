@@ -12,7 +12,7 @@ opens this one too, rather than whichever of `vi`, `nano` and the like is instal
 ![The terminal app's built-in editor in Classic blue on engine.rs: line numbers, the title naming engine.rs, Rust, UTF-8, LF, 18 lines and modified, the word pub selected on line 12, Line 12, column 8 under the text and the key line at the bottom](../screenshots/editor-tui.png)
 *The terminal app: the editor full screen, with a word selected and a change not saved yet.*
 
-![The desktop app's editor window in Cyber over the panels on engine.rs: the buttons Save, Search, Replace, Go to line and Close with their keys, highlighted code with line numbers, and the search bar at the bottom with fuel typed and its first hit marked](../screenshots/editor-gui.png)
+![The desktop app's editor window over the panels on engine.rs: the buttons Save, Search, Replace, Go to line, Who changed, History of this function and Close with their keys, highlighted code with line numbers, and the search bar at the bottom with fuel typed and its first hit marked](../screenshots/editor-gui.png)
 *The desktop app: the editor window, searching for* fuel.
 
 ## Contents
