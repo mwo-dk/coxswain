@@ -149,16 +149,24 @@
     const gone = (e) => !e.relatedTarget && e.target !== frame && (outside = null);
     document.addEventListener("focusin", seen, true);
     document.addEventListener("focusout", gone, true);
-    const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
+    // Whether the last `sealed-leave` gave the keys back here: the Esc Rust sends after it is then
+    // spent.
+    let leftByEsc = false;
+    const left = listen("sealed-leave", () => {
+      leftByEsc = !!box?.contains(document.activeElement);
+      if (leftByEsc) leave();
+    });
     const keys = listen("sealed-key", (e) => {
       if (!token || e.payload?.token !== token) return;
       const init = fromFrame(e.payload.key);
       // Rust took it for the page, but the focus has moved on since: the key is the app's where
-      // the focus is, and the page keeps nothing. Not Esc or the key that gives the keys back:
-      // those only give them back, which `sealed-leave` (sent before Esc) may have done already,
-      // and pressed again here Esc would close the preview.
+      // the focus is, and the page keeps nothing. Not an Esc whose `sealed-leave` (sent just
+      // before it) gave the keys back here, which pressed again would close the preview, and not
+      // the key that gives the keys back, which does nothing else.
+      const spent = leftByEsc && init?.key === "Escape";
+      leftByEsc = false;
       if (document.activeElement !== frame) {
-        const back = init && (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview");
+        const back = spent || (init && ui.cfg?.keymap[keyString(init)] === "focus_preview");
         if (init && !back) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", init));
         return void tell();
       }
