@@ -385,6 +385,10 @@ mod tests {
         // `)` and `;` inside a query's own strings are text; FROM data alone is a query.
         assert_eq!(ask(&p, Format::Parquet, "SELECT ');' AS x").unwrap().rows, [[");"]]);
         assert_eq!(ask(&p, Format::Parquet, "FROM data LIMIT 1").unwrap().columns, ["id", "name", "score"]);
+        // PIVOT with its columns named runs; without them DuckDB would run a query of its own first,
+        // which query() refuses (docs/previews/sql.md says so).
+        assert_eq!(ask(&p, Format::Parquet, "PIVOT data ON score IN (0, 1) USING count(*) GROUP BY name ORDER BY name LIMIT 1").unwrap().columns, ["name", "0", "1"]);
+        assert!(ask(&p, Format::Parquet, "PIVOT data ON score USING count(*)").is_err());
         // A huge value is cut inside DuckDB, to a cell's length.
         let a = ask(&p, Format::Parquet, "SELECT repeat('x', 100000000) AS big").unwrap();
         assert_eq!((a.columns, a.rows[0][0].chars().count()), (vec!["big".to_string()], CELL));

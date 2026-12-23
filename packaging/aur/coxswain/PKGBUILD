@@ -29,7 +29,7 @@ build() {
   cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$PWD/target"
   cargo build --frozen --release -p coxswain --features sql
-  (cd gui && npx tauri build --no-bundle)
+  (cd gui && npx tauri build --no-bundle --features sql)
 }
 
 check() {

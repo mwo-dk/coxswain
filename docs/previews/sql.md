@@ -46,6 +46,9 @@ while the preview has the focus, with its key. Any SQL DuckDB knows can be used:
 `SUMMARIZE data`, `FROM data`. One query at a time: DuckDB's `query()` gets it as one string
 and runs it only when it is exactly one statement and a `SELECT`; a second statement, `COPY`,
 `SET`, `PRAGMA` or `CREATE` is refused before anything runs. A `;` at the end is left out.
+`PIVOT` needs its columns named with `IN`, as in `PIVOT data ON city IN ('Oslo', 'Rome') USING
+sum(score)`: without the list, DuckDB would first run a query of its own to find them, and
+`query()` refuses that.
 
 ## What a query can reach
 

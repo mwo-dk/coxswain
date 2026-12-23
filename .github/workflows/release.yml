@@ -517,11 +517,17 @@ jobs:
         run: |
           for i in 1 2 3 4; do
             # shellcheck disable=SC2086 # ARGS is "--target <triple>" or nothing
-            (cd gui && npm run tauri -- build $ARGS --config '{"bundle":{"resources":["THIRD-PARTY-NOTICES.md"]}}') && break
+            (cd gui && npm run tauri -- build $ARGS --features sql --config '{"bundle":{"resources":["THIRD-PARTY-NOTICES.md"]}}') && break
             [ "$i" = 4 ] && exit 1
             echo "::warning::The desktop build failed (try $i of 4): trying again."
           done
           shopt -s nullglob
+          # SQL (DuckDB) is in every desktop installer: a program built without it is not released.
+          exes=(target/release/coxswain-gui target/*/release/coxswain-gui target/release/coxswain-gui.exe target/*/release/coxswain-gui.exe)
+          [ ${#exes[@]} != 0 ] || { echo "::error::The desktop build left no program to check."; exit 1; }
+          for exe in "${exes[@]}"; do
+            grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
+          done
           mkdir out
           for b in target/release/bundle target/*/release/bundle; do
             files=("$b"/deb/*.deb "$b"/rpm/*.rpm "$b"/appimage/*.AppImage "$b"/dmg/*.dmg "$b"/msi/*.msi "$b"/nsis/*-setup.exe)
@@ -793,6 +799,9 @@ jobs:
           name="coxswain-terminal-$TAG-$TARGET"
           mkdir "$name" out
           cp LICENSE README.md boms/THIRD-PARTY-NOTICES.md "$name/"
+          # SQL (DuckDB) is in every release file: a program built without it is not released.
+          exe="target/$TARGET/release/coxswain"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then
             # A Windows without the Visual C++ Redistributable has no vcruntime140.dll (build.rs).
             # The import table names it in capitals; the changelog the app carries names it in
@@ -941,6 +950,7 @@ jobs:
             cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1038,6 +1048,7 @@ jobs:
             echo "data limit: $(ulimit -d) (hard $(ulimit -H -d))"
             cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
       - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         if: matrix.sys == 'openbsd'
@@ -1058,6 +1069,7 @@ jobs:
             echo "data limit: $(ulimit -d) (hard $(ulimit -H -d))"
             cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
       - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
         if: matrix.sys == 'illumos'

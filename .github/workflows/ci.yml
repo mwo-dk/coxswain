@@ -238,7 +238,7 @@ jobs:
         working-directory: gui
         shell: bash
         run: |
-          npx tauri build --debug --ci --bundles ${{ runner.os == 'Linux' && 'deb,appimage' || 'nsis,msi' }}
+          npx tauri build --debug --ci --features sql --bundles ${{ runner.os == 'Linux' && 'deb,appimage' || 'nsis,msi' }}
           # The menu entry (gui/src-tauri/coxswain.desktop): a file manager, handed the files and
           # folders it is opened with.
           if [ "$RUNNER_OS" = Linux ]; then

@@ -85,6 +85,9 @@ jobs:
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
             cargo test -p coxswain-core --features sql --locked --lib sql::
+            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
+            ulimit -H -d unlimited 2>/dev/null || true
+            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
             cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
