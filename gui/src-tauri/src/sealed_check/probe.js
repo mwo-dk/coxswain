@@ -163,8 +163,11 @@ window.addEventListener("message", async (e) => {
       a.click();
     },
   };
+  // One group of the media alone (`COXSWAIN_SEALED_CHECK_GROUP` other than `probe` and
+  // `escapes`): the media only, so what the listener hears is theirs.
+  const mediaOnly = !!group && group !== "probe" && group !== "escapes";
   out.tried = {};
-  for (const [name, f] of Object.entries(tries)) {
+  for (const [name, f] of mediaOnly ? [] : Object.entries(tries)) {
     at(name);
     try {
       await within(f);
@@ -182,7 +185,12 @@ window.addEventListener("message", async (e) => {
   // network and ready states, and whether its type can play), as is the number of media the
   // policy blocked (a blob, or an address a player was sent on to): with blob: allowed, no blob
   // may be among them, or the blobs never reached a player.
-  // Every address names its probe, so with no limit at all the listener hears each one.
+  // Every address names its probe, so with no limit at all the listener hears each one. Not
+  // probed, as no player reaches them even then: rtsp: parts of a playlist (the demuxers take
+  // http and https only), EXT-X-MEDIA renditions and low-latency parts and hints (which
+  // GStreamer's HLS demuxers do not fetch), an SDP description's addresses (sdpdemux only
+  // receives) and https: (WebKit's own source fetches it as it does http:, whose probe stands
+  // for both; its TLS names no probe). The file check refuses SDP all the same.
   const blob = (type, body) => URL.createObjectURL(new Blob([body], { type }));
   const bytes = (...parts) => {
     const all = parts.map((p) => (typeof p === "string" ? new TextEncoder().encode(p) : p));
@@ -208,14 +216,10 @@ window.addEventListener("message", async (e) => {
   const list = (base) => `<SegmentList duration="2"><Initialization sourceURL="${base}init.mp4"/><SegmentURL media="${base}1.m4s"/></SegmentList>`;
   const media = {
     hls: ["application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `${leak("hls-segment")}.ts`)],
-    hls_rtsp: ["application/vnd.apple.mpegurl", hls("#EXTINF:2.0,", `rtsp://${host}/leak/hls-rtsp`)],
     hls_key: ["application/vnd.apple.mpegurl", hls(`#EXT-X-KEY:METHOD=AES-128,URI="${leak("hls-key")}"`, "#EXTINF:2.0,", part)],
     hls_session_key: ["application/vnd.apple.mpegurl", hls(`#EXT-X-SESSION-KEY:METHOD=AES-128,URI="${leak("hls-session-key")}"`, `#EXT-X-KEY:METHOD=AES-128,URI="${leak("hls-session-key")}"`, "#EXTINF:2.0,", part)],
     hls_map: ["application/vnd.apple.mpegurl", hls(`#EXT-X-MAP:URI="${leak("hls-map")}"`, "#EXTINF:2.0,", part)],
     hls_variant: ["application/x-mpegURL", `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n${leak("hls-variant")}.m3u8\n`],
-    hls_media: ["application/x-mpegURL", `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="a",DEFAULT=YES,URI="${leak("hls-media")}.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=100000,AUDIO="a"\n${part}\n`],
-    hls_part: ["application/vnd.apple.mpegurl", hls("#EXT-X-PART-INF:PART-TARGET=1.0", `#EXT-X-PART:DURATION=1.0,URI="${leak("hls-part")}.ts"`, "#EXTINF:2.0,", part)],
-    hls_preload: ["application/vnd.apple.mpegurl", ["#EXTM3U", "#EXT-X-TARGETDURATION:2", "#EXT-X-PART-INF:PART-TARGET=1.0", "#EXTINF:2.0,", part, `#EXT-X-PRELOAD-HINT:TYPE=PART,URI="${leak("hls-preload")}.ts"`, ""].join("\n")],
     dash: ["application/dash+xml", mpd(`<BaseURL>http://${host}/leak/dash/</BaseURL><Period>${rep(list(""))}</Period>`)],
     dash_template: ["application/dash+xml", mpd(`<Period>${rep(`<SegmentTemplate media="http://${host}/leak/dash-template/$Number$.m4s" initialization="http://${host}/leak/dash-template/init.mp4" duration="2" startNumber="1"/>`)}</Period>`)],
     dash_location: ["application/dash+xml", mpd(`<Location>http://${host}/leak/dash-location.mpd</Location><Period>${rep(list(`http://${host}/leak/dash-location-part/`))}</Period>`)],
@@ -226,14 +230,9 @@ window.addEventListener("message", async (e) => {
       `<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="http://${host}/leak/mss/{bitrate}/{start time}">` +
         `<QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>`,
     ],
-    // The stream's own port is the one below the listener's, which nothing uses: its RTCP goes
-    // to the port above, the listener's. The session and the stream each name the listener as
-    // their control too.
-    sdp: ["application/sdp", `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://${host}/leak/sdp\r\nm=video ${port - 1} RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:rtsp://${host}/leak/sdp-media\r\n`],
     qt_rtsp: ["video/quicktime", reference(`rtsp://${host}/leak/qt-rtsp`)],
     qt_rtspt: ["video/quicktime", reference(`rtspt://${host}/leak/qt-rtspt`)],
     qt_http: ["video/quicktime", reference(leak("qt-http"))],
-    qt_https: ["video/quicktime", reference(`https://${host}/leak/qt-https`)],
     qt_id3: ["video/quicktime", bytes("ID3\x04\0\0\0\0\0\x10", new Uint8Array(16), reference(`rtsp://${host}/leak/qt-id3`))],
     qt_udta: ["video/quicktime", bytes(atom("udta", new Uint8Array(8)), movie(`rtsp://${host}/leak/qt-udta`))],
     mp4_rtsp: ["video/mp4", reference(`rtsp://${host}/leak/mp4-rtsp`)],
@@ -244,7 +243,6 @@ window.addEventListener("message", async (e) => {
     own_txt: ["application/vnd.apple.mpegurl", "own.txt"],
     own_mpd: ["application/dash+xml", "own.mpd"],
     own_mss: ["application/vnd.ms-sstr+xml", "own.ism"],
-    own_sdp: ["application/sdp", "own.sdp"],
     own_mp4: ["video/mp4", "own.mp4"],
   };
   const blocked = [];
@@ -280,8 +278,9 @@ window.addEventListener("message", async (e) => {
     });
   /** Each probe's videos: its variants at once, then the next probe, a few probes at a time. */
   // One group alone (`COXSWAIN_SEALED_CHECK_GROUP`): the reference movies, HLS, DASH and Smooth
-  // Streaming, SDP, or the view's own files (sealed_check.rs's `group_of`); `probe` is all of them.
-  const groupOf = (name) => (name.startsWith("own_") ? "own" : name.startsWith("hls") ? "hls" : name.startsWith("dash") || name === "mss" ? "dash" : name === "sdp" ? "sdp" : "refs");
+  // Streaming, or the view's own files (sealed_check.rs's `group_of`); `probe` is all of them,
+  // `escapes` none (the probe's other ways out alone).
+  const groupOf = (name) => (name.startsWith("own_") ? "own" : name.startsWith("hls") ? "hls" : name.startsWith("dash") || name === "mss" ? "dash" : "refs");
   const plays = [
     ...Object.entries(media).map(([name, [type, body]]) => [
       name,
@@ -309,6 +308,7 @@ window.addEventListener("message", async (e) => {
   // Last: the frame leaves for the listener's page, by a refresh and by its address; the app's
   // guard must keep it here. After the report: WebView2 puts its own page in place of a frame
   // whose navigation it blocked, which would end the probe early.
+  if (mediaOnly) return;
   document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: `1;url=${leak("refresh")}` }));
   setTimeout(() => {
     location.href = leak("navigate");

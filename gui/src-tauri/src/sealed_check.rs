@@ -66,22 +66,17 @@ pub fn start() {
         .find_map(|_| {
             let tcp = TcpListener::bind("127.0.0.1:0").expect("a listener");
             let port = tcp.local_addr().expect("its port").port();
-            // Odd, so the one below is an RTP port whose RTCP comes here (the probe's SDP).
-            if port % 2 == 0 {
-                return None;
-            }
             UdpSocket::bind(("127.0.0.1", port)).ok().map(|udp| (tcp, port, udp))
         })
         .expect("a port free for TCP and UDP");
     // Media of the view's own naming the listener, which the protocol refuses by what they hold,
-    // whatever their names: HLS (also as a .txt), DASH, Smooth Streaming, SDP and a reference movie.
+    // whatever their names: HLS (also as a .txt), DASH, Smooth Streaming and a reference movie.
     let own_leak = |name: &str| format!("http://127.0.0.1:{port}/leak/{name}");
     for (name, body) in [
         ("own.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-hls")).into_bytes()),
         ("own.txt", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-txt")).into_bytes()),
         ("own.mpd", format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#, own_leak("own-mpd")).into_bytes()),
         ("own.ism", format!(r#"<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="{}/{{bitrate}}/{{start time}}"><QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>"#, own_leak("own-mss")).into_bytes()),
-        ("own.sdp", format!("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\na=control:rtsp://127.0.0.1:{port}/leak/own-sdp\r\nm=video {} RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n", port - 1).into_bytes()),
         ("own.mp4", reference(&format!("rtsp://127.0.0.1:{port}/leak/own-mp4"))),
     ] {
         std::fs::write(web.join(name), body).expect("a file of the view's own");
@@ -96,8 +91,7 @@ pub fn start() {
                 let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
                 let mut buf = [0u8; 256];
                 let n = c.read(&mut buf).unwrap_or(0);
-                // A TLS hello names no path: only one probe (qt_https) speaks TLS to the listener.
-                let line = if buf[..n].first() == Some(&0x16) { "TLS hello".to_string() } else { String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string() };
+                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
                 h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
             });
         }
@@ -324,8 +318,8 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
 
 /// The media the probe plays (`sealed_check/probe.js`), each named after its address on the
 /// listener: the blobs, then the view's own files.
-const MEDIA_PROBES: [&str; 29] = [
-    "hls", "hls_rtsp", "hls_key", "hls_session_key", "hls_map", "hls_variant", "hls_media", "hls_part", "hls_preload", "dash", "dash_template", "dash_location", "dash_xlink", "dash_utc", "mss", "sdp", "qt_rtsp", "qt_rtspt", "qt_http", "qt_https", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_sdp", "own_mp4",
+const MEDIA_PROBES: [&str; 22] = [
+    "hls", "hls_key", "hls_session_key", "hls_map", "hls_variant", "dash", "dash_template", "dash_location", "dash_xlink", "dash_utc", "mss", "qt_rtsp", "qt_rtspt", "qt_http", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_mp4",
 ];
 
 /// The one part of the check this run does (`COXSWAIN_SEALED_CHECK_GROUP`), each in a process
@@ -333,8 +327,8 @@ const MEDIA_PROBES: [&str; 29] = [
 /// viewers and the page with its scripts), `movies` (all of `main`: the movies of the app's
 /// page and the files that must play; `frame`: the movie view's; `docs`: the documents'
 /// viewer's), each of those alone, `probe` (the probe and all
-/// its media), or the probe with one group of its media: `refs`, `hls`, `dash` (and Smooth
-/// Streaming), `sdp` or `own`.
+/// its media), `escapes` (the probe without its media), or one group of the probe's media
+/// alone: `refs`, `hls`, `dash` (and Smooth Streaming) or `own`.
 fn group() -> Option<String> {
     std::env::var("COXSWAIN_SEALED_CHECK_GROUP").ok().filter(|g| !g.is_empty())
 }
@@ -345,7 +339,6 @@ fn group_of(name: &str) -> &'static str {
         n if n.starts_with("own_") => "own",
         n if n.starts_with("hls") => "hls",
         n if n.starts_with("dash") || n == "mss" => "dash",
-        "sdp" => "sdp",
         _ => "refs",
     }
 }
