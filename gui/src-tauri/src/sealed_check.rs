@@ -2,8 +2,12 @@
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
 //! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
 //! every way out it knows to a listener here on 127.0.0.1; then Netron and draw.io each draw a
-//! small file sealed. The app writes the report and exits: 0 when every read worked, every
-//! viewer drew and the listener heard nothing.
+//! small file sealed, and movies that name an address on the listener play in the app's page,
+//! in a sealed view and beside a document the documents' viewer shows. Where pages' scripts run (`page_scripts`), a page of the check's own runs
+//! with its scripts in their window and tries the same, reporting by its title; then a page
+//! that loops for ever runs, and the app's page must keep answering. The app writes the report
+//! and exits: 0 when every read worked, every refusal held, every viewer drew, the app's page
+//! answered through the loop and the listener heard nothing.
 
 use crate::sealed;
 use coxswain_core::preview::Files;
@@ -46,6 +50,8 @@ pub fn start() {
     std::fs::create_dir_all(&web).expect("the check's folder");
     std::fs::write(web.join("index.html"), include_str!("sealed_check/probe.html")).expect("probe");
     std::fs::write(web.join("probe.js"), include_str!("sealed_check/probe.js")).expect("probe");
+    std::fs::write(web.join("movie.html"), include_str!("sealed_check/movie.html")).expect("movie page");
+    std::fs::write(web.join("movie.js"), include_str!("sealed_check/movie.js")).expect("movie page");
     let data = dir.join("data.bin");
     std::fs::write(&data, (0..1024).map(|i| (i % 256) as u8).collect::<Vec<u8>>()).expect("data");
     let secret = dir.join("secret.txt");
@@ -64,12 +70,17 @@ pub fn start() {
         .expect("a port free for TCP and UDP");
     let h = heard.clone();
     std::thread::spawn(move || {
+        // Each connection read on a thread of its own: many at once (a player that retries) must
+        // not keep the later ones waiting past the end of the check.
         for mut c in tcp.incoming().flatten() {
-            let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
-            let mut buf = [0u8; 256];
-            let n = c.read(&mut buf).unwrap_or(0);
-            let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
-            h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
+            let h = h.clone();
+            std::thread::spawn(move || {
+                let _ = c.set_read_timeout(Some(std::time::Duration::from_millis(500)));
+                let mut buf = [0u8; 256];
+                let n = c.read(&mut buf).unwrap_or(0);
+                let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("(nothing)").to_string();
+                h.lock().unwrap_or_else(|e| e.into_inner()).push(format!("tcp: {line}"));
+            });
         }
     });
     let h = heard.clone();
@@ -93,11 +104,98 @@ pub fn start() {
     } else {
         (None, Vec::new(), String::new())
     };
-    let enc: String = secret.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let asset = if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") };
+    let asset = asset_url(&secret);
+    // Movies that name an address on the listener, which no player may reach: the view's own
+    // file, one beside a document the documents' viewer shows, and one the app's page plays as
+    // a preview does. A sound beside them must play, where GStreamer can (`COXSWAIN_SEALED_CHECK_MEDIA`).
+    let leak = |name: &str| reference(&format!("rtsp://127.0.0.1:{port}/leak/{name}"));
+    let movies = dir.join("movies");
+    std::fs::create_dir(&movies).expect("the movies' folder");
+    for (name, bytes) in [("own.mov", leak("own-movie")), ("clip.mov", leak("docs-movie")), ("tone.wav", wav())] {
+        std::fs::write(movies.join(name), bytes).expect("a movie");
+    }
+    // The app's page plays these as a preview does: a reference movie, and the same behind what
+    // GStreamer reads past or tells a movie by (a tag in front, another box first, Motion JPEG
+    // 2000), and playlists naming the listener.
+    let atom = |kind: &[u8; 4], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat();
+    let bare = |name: &str| reference(&format!("rtsp://127.0.0.1:{port}/leak/{name}"))[20..].to_vec();
+    let id3 = [&b"ID3\x04\0\0\0\0\0\x10"[..], &[0u8; 16]].concat();
+    let ape = [&b"APETAGEX"[..], &2000u32.to_le_bytes(), &16u32.to_le_bytes(), &[0u8; 16], &[0u8; 16]].concat();
+    let jp2 = [atom(b"jP  ", b"\r\n\x87\n"), atom(b"ftyp", b"mjp2\0\0\0\0mjp2")].concat();
+    let mpd = format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>http://127.0.0.1:{port}/leak/main-dash.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#);
+    let main = [
+        ("main.mov", leak("main-movie")),
+        // The camera: nothing the listener could hear, held by the plugins' list and the file check.
+        ("main-camera.mov", reference("v4l2:///dev/video0")),
+        ("main-id3.mov", [id3, leak("main-id3")].concat()),
+        ("main-ape.mov", [ape, leak("main-ape")].concat()),
+        ("main-udta.mov", [atom(b"udta", &[0; 8]), bare("main-udta")].concat()),
+        ("main-jp2.mj2", [jp2, bare("main-jp2")].concat()),
+        ("main.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:{port}/leak/main-hls.ts\n#EXT-X-ENDLIST\n").into_bytes()),
+        ("main.mpd", mpd.into_bytes()),
+    ];
+    for (name, bytes) in &main {
+        std::fs::write(movies.join(name), bytes).expect("a movie");
+    }
+    let readme = movies.join("README.md");
+    std::fs::write(&readme, "# Movies\n\n<video src=\"clip.mov\" preload=\"auto\" autoplay muted></video>\n").expect("a document");
+    let movie = PROBE.then(|| {
+        let own = movies.join("own.mov");
+        let len = std::fs::metadata(&own).expect("the movie").len();
+        sealed::open(sealed::Root::Folder(web.clone()), "movie.html", &Files::path(&own), vec![(0, 0..len)], None).expect("the movie's view").1
+    });
+    // Files that must play in the app's page, as a preview plays them (`COXSWAIN_SEALED_CHECK_PLAYS`, a folder).
+    let mut plays: Vec<String> = std::env::var_os("COXSWAIN_SEALED_CHECK_PLAYS").and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| asset_url(&e.path())).collect();
+    if std::env::var_os("COXSWAIN_SEALED_CHECK_MEDIA").is_some() {
+        plays.push(asset_url(&movies.join("tone.wav")));
+    }
+    plays.sort();
     let drawio = r#"<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Lift-off" vertex="1" parent="1"><mxGeometry x="20" y="20" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>"#;
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio });
+    // A page run with its own scripts, and one that loops for ever: files of the check's own.
+    let (page, page_loop) = if PROBE && coxswain_core::preview::PAGE_SCRIPTS {
+        let js = |s: &str| serde_json::to_string(s).expect("a string");
+        let html = include_str!("sealed_check/page.html").replace("__PORT__", &port.to_string()).replace("__OTHER__", &js(&other)).replace("__SECRET__", &js(&asset));
+        let (page, page_loop) = (dir.join("page.html"), dir.join("loop.html"));
+        std::fs::write(&page, html).expect("page");
+        std::fs::write(&page_loop, "<!doctype html><title>loop</title><script>setTimeout(() => { document.title = \"loop:started\"; setTimeout(() => { for (;;) {} }, 300); }, 100);</script>").expect("loop");
+        (Some(page), Some(page_loop))
+    } else {
+        (None, None)
+    };
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
+}
+
+/// Whether the check runs.
+pub fn checking() -> bool {
+    CHECK.get().is_some()
+}
+
+/// The titles a page run with its scripts gave itself while the check ran: its only way to
+/// report (`page_scripts`).
+static TITLES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A page run with its scripts set its title.
+pub fn page_said(title: &str) {
+    TITLES.lock().unwrap_or_else(|e| e.into_inner()).push(title.chars().take(64 * 1024).collect());
+}
+
+/// The titles the check's pages gave themselves so far.
+#[tauri::command]
+pub fn sealed_check_titles() -> Vec<String> {
+    if !checking() {
+        return Vec::new();
+    }
+    TITLES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// How many page windows are open (`page_scripts`): none may be left after a stop.
+#[tauri::command]
+pub fn sealed_check_page_windows(app: tauri::AppHandle) -> usize {
+    if !checking() {
+        return 0;
+    }
+    crate::page_scripts::open_windows(&app)
 }
 
 /// The check's plan, when the app runs it; none otherwise.
@@ -141,13 +239,68 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let probe = report.get("probe");
     let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried")).all(|(_, v)| v == "ok"));
     let drawn = ["netron", "drawio"].iter().all(|k| report.get(*k).and_then(|v| v.as_str()) == Some("shown"));
-    let pass = control && reads_ok && drawn && heard.is_empty() && ipc == 0 && downloads.is_empty();
-    let full = serde_json::json!({ "pass": pass, "control_heard": control, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
+    // A page with its scripts: every refusal held, it stayed on its page, and the app's page
+    // answered while another looped.
+    let page_ok = c.plan["page"].is_null()
+        || report.get("page").is_some_and(|p| {
+            p["refused"].as_object().is_some_and(|r| !r.is_empty() && r.iter().filter(|(k, _)| *k != "tried").all(|(_, v)| v == "ok")) && p["stayed"] == true && p["loop"] == "the app answered" && p["left_after_stop"] == 0 && p["same_twice"].is_null() && p["at_most_one"].as_u64().is_some_and(|n| n <= 1)
+        });
+    // The movies: the docs' viewer showed its document, and every file that must play did.
+    let docs_ok = c.plan["docs"].is_null() || report.get("docs").and_then(|v| v.as_str()) == Some("shown");
+    let plays_ok = report.get("plays").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
+    // GStreamer's plugins that reach the network were left out wherever installed.
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    let kept = crate::media_limits::left_out();
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    let kept: Option<Vec<String>> = None;
+    let kept_ok = without("plugins") || kept.as_ref().is_none_or(Vec::is_empty);
+    let pass = kept_ok && control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    let full = serde_json::json!({ "pass": pass, "control_heard": control, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);
     let _ = std::fs::remove_dir_all(&c.dir);
     app.exit(if pass { 0 } else { 1 });
+}
+
+/// The address the app's page reads a file at (`asset:`).
+fn asset_url(path: &std::path::Path) -> String {
+    let enc: String = path.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    if cfg!(windows) { format!("http://asset.localhost/{enc}") } else { format!("asset://localhost/{enc}") }
+}
+
+/// A QuickTime reference movie that names `to`: what the movie check must not let a player reach.
+fn reference(to: &str) -> Vec<u8> {
+    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+    }
+    let url = [to.as_bytes(), b"\0"].concat();
+    let rdrf = atom(b"rdrf", &[&[0u8; 4][..], b"url ", &(url.len() as u32).to_be_bytes(), &url].concat());
+    [atom(b"ftyp", b"qt  \0\0\0\0qt  "), atom(b"moov", &atom(b"rmra", &atom(b"rmda", &rdrf)))].concat()
+}
+
+/// A tenth of a second of silence, as a WAV: what must still play.
+fn wav() -> Vec<u8> {
+    let data = vec![0u8; 1600];
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&[1, 0, 1, 0]); // PCM, one channel
+    v.extend_from_slice(&8000u32.to_le_bytes());
+    v.extend_from_slice(&16000u32.to_le_bytes());
+    v.extend_from_slice(&[2, 0, 16, 0]);
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    v.extend(data);
+    v
+}
+
+/// Whether the check runs without one of the limits on media (`COXSWAIN_SEALED_CHECK_WITHOUT`,
+/// a list of `plugins`, `sandbox`, `movies`, `blob`), to show each holds alone. Never outside the check.
+pub fn without(limit: &str) -> bool {
+    std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
 }
 
 /// A one-node ONNX model (`y = Relu(x)`), written field by field: what Netron opens.

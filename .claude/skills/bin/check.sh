@@ -12,7 +12,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-top=$(cd "$(git -C "$here" rev-parse --git-common-dir)/.." && pwd)  # the main checkout, shared by worktrees
+top=$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)  # the main checkout, shared by worktrees
 variant=code
 outside=FALSE
 nolink=FALSE

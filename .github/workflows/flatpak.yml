@@ -125,9 +125,16 @@ jobs:
             flatpak run io.github.mwo_dk.Coxswain ~/files > app.log 2>&1 & app=$!
             sleep 40
             ps -ef | grep -v grep | grep -- "coxswain-gui --index-helper" > helper.txt || true
+            # The web view process runs, with the limits on GStreamer from media_limits.rs.
+            ps -eo pid,args | grep -v grep | grep WebKitWebProcess > web.txt || true
+            while read -r pid _; do grep -a -o "GST_PLUGIN_LOADING_WHITELIST=.\{0,60\}" "/proc/$pid/environ" >> web-env.txt || true; done < web.txt
             kill -0 $app && kill $app; status=$?
             exit $status'
           cat app.log
           echo "helper: $(cat helper.txt)"
+          echo "web process: $(cat web.txt)"
+          echo "its GStreamer limits: $(cat web-env.txt)"
           test -s helper.txt
+          test -s web.txt
+          test -s web-env.txt
           ! grep -i "panicked" app.log

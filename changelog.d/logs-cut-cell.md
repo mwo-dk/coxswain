@@ -1,0 +1,1 @@
+| **The logs page says why a long value is cut with … in its column** (columns are 40 characters wide so the others stay on screen) and how to read the whole line: **c** turns the columns off, in both apps. | [Logs](previews/logs.md#questions) |

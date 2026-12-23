@@ -159,8 +159,16 @@ class Desktop:
                         f"socat UNIX-LISTEN:{wk},fork TCP:127.0.0.1:{self.inspector} >/dev/null 2>&1 &")
             for p, sock in ((self.port, bw), (self.inspector, wk)):
                 self.procs.append(subprocess.Popen(["socat", f"TCP-LISTEN:{p},bind=127.0.0.1,reuseaddr,fork", f"UNIX-CONNECT:{sock}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
+        # No session bus is in the sandbox. GLib's dconf worker and the app's first network call
+        # (libproxy, then the network monitor) each still look for one, from two threads at once,
+        # and take GLib's bus lock and its type lock in opposite orders: now and then, and nearly
+        # always on a busy machine, the app hangs before its window exists ("the window was not
+        # drawn"). Settings in memory, no proxy lookup, GLib's plain network monitor and no
+        # accessibility bridge leave nothing that asks for the bus. Only for cap.py's Broadway runs:
+        # on a Wayland desktop GTK takes its theme from dconf, and a picture there would change.
+        quiet_bus = "GSETTINGS_BACKEND=memory GIO_USE_PROXY_RESOLVER=dummy GIO_USE_NETWORK_MONITOR=base NO_AT_BRIDGE=1"
         run = (f"{broadway} until [ -e /home/demo/{go.name} ]; do sleep 0.2; done; rm /home/demo/{go.name}; "
-               f'exec env LD_PRELOAD={RUNTIME}/dpi96.so GDK_BACKEND=broadway BROADWAY_DISPLAY={self.display} WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:{self.inspector} LANG={self.lang} coxswain-gui "$@"')
+               f'exec env LD_PRELOAD={RUNTIME}/dpi96.so GDK_BACKEND=broadway BROADWAY_DISPLAY={self.display} WEBKIT_DISABLE_DMABUF_RENDERER=1 {quiet_bus} WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:{self.inspector} LANG={self.lang} coxswain-gui "$@"')
         self.procs.append(subprocess.Popen([str(SANDBOX), "sh", "-c", run, "sh", *self.args], env=env, stdout=open(RUNTIME / f"gui-{self.port}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True))
         for _ in range(100):
             try:
