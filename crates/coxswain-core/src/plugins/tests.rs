@@ -533,11 +533,14 @@ fn a_pagers_pages_cannot_pass_what_is_kept() {
 }
 
 /// The pages of `what` fetched before one is refused, and why it was. Its calls get time to
-/// spare: the count is what is kept, and an interpreter in a slow machine (wasmi, #1198) takes
-/// seconds to make 24 MiB of text.
+/// spare, past `CALL_TIME`: the count is what is kept, and an interpreter in a slow machine
+/// (wasmi, #1198) takes seconds to make 24 MiB of text.
 fn pages_kept(what: &str) -> (u64, PE) {
-    let limits = Limits { deadline: crate::test_limit(std::time::Duration::from_secs(60)), ..Limits::default() };
+    let time = crate::test_limit(std::time::Duration::from_secs(60));
+    let limits = Limits { deadline: time, ..Limits::default() };
+    super::session::TEST_CALL_TIME.with(|t| t.set(Some(time)));
     let (_f, r) = open_with(what, &terminal(), &limits, false);
+    super::session::TEST_CALL_TIME.with(|t| t.set(None));
     let mut l = r.unwrap_or_else(|e| panic!("{what}: {e}")).0;
     let mut n = 0;
     loop {

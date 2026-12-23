@@ -208,6 +208,22 @@ pub const MAX_KEPT_ALL: usize = 192 * 1024 * 1024;
 /// A call after `open` ends at this, whatever `Limits::deadline` says: the terminal app waits
 /// for each call it makes while it draws.
 pub const CALL_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(test)]
+thread_local! {
+    /// `CALL_TIME` for the sessions this test thread starts: a test that counts what is kept,
+    /// not time, gives a slow engine in a slow machine (wasmi, #1198) room for big answers.
+    pub(super) static TEST_CALL_TIME: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// `CALL_TIME`, or this test thread's own.
+fn call_time() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(t) = TEST_CALL_TIME.with(|t| t.get()) {
+        return t;
+    }
+    CALL_TIME
+}
+
 /// The wall time a user's act (the open, a key, a click) gives the SVG pictures of the view it
 /// made, drawn on the thread that asks for them (the terminal app's UI thread). Past it, a draw
 /// pays fuel for its time, a call's fuel for `CALL_TIME`, at least a twentieth of a call.
@@ -340,7 +356,7 @@ impl Live {
         check::view(&view, &ctx, false).map_err(broken)?;
         let mut view = view;
         shown_view(&mut view, &m.name);
-        instance.deadline(limits.deadline.min(CALL_TIME));
+        instance.deadline(limits.deadline.min(call_time()));
         let live = Live {
             name: m.name.clone(),
             kinds: m.kinds.clone(),
