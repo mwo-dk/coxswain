@@ -85,7 +85,8 @@ jobs:
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
             cargo test -p coxswain-core --features sql --locked --lib sql::
-            cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
+            # One job at a time: three programs with DuckDB linked at once ran the VM out of memory (ld killed).
+            cargo build -j 1 -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug
