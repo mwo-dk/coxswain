@@ -3219,6 +3219,7 @@
  "preview.changes_against_head": "HEAD との差分",
  "preview.close": "プレビューを閉じる ({key})",
  "preview.close_output": "コマンドの出力を閉じてプレビューに戻る",
+ "preview.too_far_behind": "プレビューはまだ前のキーを処理中です。少し待ってからもう一度押してください",
  "preview.comic_empty": "このコミックには画像がありません。",
  "preview.command_output": "コマンドの出力",
  "preview.contents": "内容",
@@ -5527,6 +5528,8 @@
  "preview.no_more_hits": "一致する行はもうありません",
  "preview.open_link": "このアドレスをブラウザーで開きますか？ {url}（{by} から） Enter: 開く · Esc: いいえ",
  "preview.link_refused": "リンクを開きませんでした。アドレスが、Coxswain が安全に表示できる通常のウェブまたはメールのアドレスではありません。",
+ "preview.link_enlarge": "Enter ではまだ何も開きません。アドレス全体を表示するにはウィンドウを大きくしてください。",
+ "preview.link_wait": "まだ開いていません。少し待ってからもう一度 Enter を押してください。",
  "preview.staging": "{what} の変更を取得中… Esc: 中止",
  "preview.no_picture": "この画像はここでは表示できません：{alt}",
  "preview.media": "{alt}（{kind}、{size}）: デスクトップアプリが再生または表示します。",
@@ -5655,5 +5658,24 @@
  "plugins.web_not_here": "このプラグインは独自の Web ページだけを表示しますが、このシステムでは Coxswain はまだプラグインに Web ページを許可していません",
  "bom.more": {
   "other": "他 {n} 件"
- }
+ },
+ "action.page_scripts": "このページのスクリプトを実行",
+ "hint.page_scripts": "{key} でこのページ自身のスクリプトをデスクトップアプリで実行します。ネットワークのない隔離されたウィンドウで動きます",
+ "page_scripts.terminal": "ページのスクリプトはデスクトップアプリでしか実行されません: ターミナルには、それを実行するウェブエンジンがありません。ここではページをスクリプトなしのテキストで表示します。",
+ "page_scripts.unavailable": "このシステムのウェブビューは、ページのスクリプトをネットワークから切り離しておけないため、Coxswain はここではスクリプトを一切実行しません。プレビューはスクリプトなしでページを表示し、Enter でブラウザーで開きます。",
+ "page_scripts.not_page": "このページのスクリプトを実行 には、ウェブページ (.html、.htm、.xhtml ファイル) が必要です。",
+ "page_scripts.running": "{name}: スクリプトは専用のウィンドウで、ネットワークなしで実行されています。ファイルを離れると閉じます。もう一度 {key} を押すと止まります。",
+ "page_scripts.stopped": "{name}: スクリプトを停止しました。",
+ "page_scripts.window": "{name}: スクリプト実行中、ネットワークなし",
+ "feature.page_scripts.title": "ページ自身のスクリプトを隔離して実行",
+ "feature.page_scripts.what": "{page_scripts} は、HTML ファイル自身のスクリプトを専用のウィンドウで、ネットワークも他のファイルもなしに、そのファイルを離れるまで実行します。",
+ "feature.page_scripts.q1": "ページは外へ何かを送ったり、自分のファイルを読んだりできますか?",
+ "feature.page_scripts.a1": "いいえ。ネットワークはまったくありません: fetch、WebSocket、フォーム、リンク、外へのナビゲーションのいずれも使えません。渡されるのはそのページ自身のファイルだけで、隣の画像すら渡されず、アプリや他のページにも届きません。",
+ "feature.page_scripts.q2": "プレビューペインではなく専用のウィンドウなのはなぜですか?",
+ "feature.page_scripts.a2": "無限ループするスクリプトがあると、アプリ自身のウェブビューではアプリ全体が固まります。専用のウィンドウなら止まるのはそのウィンドウだけで、ファイルを離れるかウィンドウを閉じれば終わります。",
+ "feature.page_scripts.q3": "macOS や Windows で使えないのはなぜですか?",
+ "feature.page_scripts.a3": "これらのウェブビューでは、ページの WebRTC や、macOS ではプリコネクトが、どんなポリシーも無視して外へ出てしまうため、Coxswain はそこではページのスクリプトを実行しません。プレビューはスクリプトなしでページを表示し、{open} でブラウザーで開きます。",
+ "feature.page_scripts.try1": "検索ボックスのあるレポートのように、独自のスクリプトを持つ HTML ファイルにカーソルを置いて {toggle_preview} を押します: ページはスクリプトなしで表示され、上に このページのスクリプトを実行 が出ます。",
+ "feature.page_scripts.try2": "{page_scripts} かボタンを押します: ページが専用のウィンドウで開いてスクリプトが動き、ステータス行にネットワークがないことが表示されます。",
+ "feature.page_scripts.try3": "カーソルを別のファイルに移します: ウィンドウが閉じてスクリプトが止まります。ページでもう一度 {page_scripts} を押しても止まります。"
 }

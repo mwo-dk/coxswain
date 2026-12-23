@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Ändringar mot HEAD",
  "preview.close": "Stäng förhandsvisningen ({key})",
  "preview.close_output": "Stäng kommandots utdata och visa förhandsvisningen igen",
+ "preview.too_far_behind": "Förhandsvisningen är fortfarande upptagen med de föregående tangenterna: tryck igen om en stund",
  "preview.comic_empty": "Inga bilder i den här serietidningen.",
  "preview.command_output": "Kommandots utdata",
  "preview.contents": "Innehåll",
@@ -5618,6 +5619,8 @@
  "preview.no_more_hits": "Inga fler rader matchar",
  "preview.open_link": "Öppna den här adressen i webbläsaren? {url} (från {by}) Enter: öppna · Esc: nej",
  "preview.link_refused": "Länken öppnades inte: adressen är inte en vanlig webb- eller e-postadress som Coxswain kan visa säkert.",
+ "preview.link_enlarge": "Enter öppnar inget än: gör fönstret större för att se hela adressen.",
+ "preview.link_wait": "Inte öppnat än: tryck på Enter igen om ett ögonblick.",
  "preview.staging": "Hämtar ändringen från {what} … Esc: avbryt",
  "preview.no_picture": "Bilden kan inte visas här: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivbordsappen spelar eller visar det.",
@@ -5749,5 +5752,24 @@
  "bom.more": {
   "one": "{n} till",
   "other": "{n} till"
- }
+ },
+ "action.page_scripts": "Kör den här sidans skript",
+ "hint.page_scripts": "{key} kör den här sidans egna skript i skrivbordsappen, i ett slutet fönster utan nätverk",
+ "page_scripts.terminal": "En sidas skript körs bara i skrivbordsappen: en terminal har ingen webbmotor att köra dem i. Här visas sidan som text, utan dem.",
+ "page_scripts.unavailable": "Det här systemets webbvy kan inte hålla en sidas skript borta från nätverket, så Coxswain kör inga här. Förhandsvisningen visar sidan utan dem; Enter öppnar den i din webbläsare.",
+ "page_scripts.not_page": "Kör den här sidans skript behöver en webbsida: en .html-, .htm- eller .xhtml-fil.",
+ "page_scripts.running": "{name}: dess skript körs i ett eget fönster, utan nätverk. När du lämnar filen stängs det; {key} igen stoppar dem.",
+ "page_scripts.stopped": "{name}: dess skript är stoppade.",
+ "page_scripts.window": "{name}: skript på, inget nätverk",
+ "feature.page_scripts.title": "Kör en sidas egna skript, slutet",
+ "feature.page_scripts.what": "{page_scripts} kör en HTML-fils egna skript i ett eget fönster, utan nätverk och utan några andra filer, tills du lämnar filen.",
+ "feature.page_scripts.q1": "Kan sidan skicka något utåt eller läsa mina filer?",
+ "feature.page_scripts.a1": "Nej. Den har inget nätverk alls: ingen fetch, WebSocket, formulär, länk eller navigering utåt. Den får sin egen fil och inget annat, inte ens bilderna bredvid, och når varken appen eller andra sidor.",
+ "feature.page_scripts.q2": "Varför ett eget fönster och inte förhandsvisningspanelen?",
+ "feature.page_scripts.a2": "Ett skript som loopar för evigt skulle frysa hela appen i appens egen webbvy. I ett eget fönster stannar bara det fönstret; att lämna filen eller stänga fönstret avslutar det.",
+ "feature.page_scripts.q3": "Varför erbjuds det inte på macOS eller Windows?",
+ "feature.page_scripts.a3": "Deras webbvyer låter en sidas WebRTC, och på macOS en preconnect, slippa ut förbi alla policyer, så Coxswain kör inga sidors skript där. Förhandsvisningen visar sidan utan dem, och {open} öppnar den i din webbläsare.",
+ "feature.page_scripts.try1": "Ställ markören på en HTML-fil som har egna skript, till exempel en rapport med en sökruta, och tryck {toggle_preview}: sidan visas utan dem, med Kör den här sidans skript ovanför.",
+ "feature.page_scripts.try2": "Tryck {page_scripts} eller på knappen: sidan öppnas i ett eget fönster med skripten igång, och statusraden säger att den inte har något nätverk.",
+ "feature.page_scripts.try3": "Flytta markören till en annan fil: fönstret stängs och skripten stannar. {page_scripts} igen på sidan stoppar dem också."
 }

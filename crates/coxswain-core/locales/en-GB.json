@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Changes against HEAD",
  "preview.close": "Close the preview ({key})",
  "preview.close_output": "Close the command output and show the preview again",
+ "preview.too_far_behind": "The preview is still busy with the keys before: press it again in a moment",
  "preview.comic_empty": "No pictures in this comic.",
  "preview.command_output": "Command output",
  "preview.contents": "Contents",
@@ -5629,6 +5630,8 @@
  "preview.no_more_hits": "No more rows match",
  "preview.open_link": "Open this address in your browser? {url} (given by {by}) Enter: open · Esc: no",
  "preview.link_refused": "The link was not opened: its address is not a plain web or mail address Coxswain can show safely.",
+ "preview.link_enlarge": "Enter opens nothing yet: enlarge the window to see the whole address.",
+ "preview.link_wait": "Not opened yet: press Enter again in a moment.",
  "preview.staging": "Fetching {what}’s change… Esc: stop",
  "preview.no_picture": "This picture cannot be shown here: {alt}",
  "preview.media": "{alt} ({kind}, {size}): the desktop app plays or shows it.",
@@ -5760,5 +5763,24 @@
  "bom.more": {
   "one": "{n} more",
   "other": "{n} more"
- }
+ },
+ "action.page_scripts": "Run this page's scripts",
+ "hint.page_scripts": "{key} runs this page's own scripts in the desktop app, in a sealed window with no network",
+ "page_scripts.terminal": "A page's scripts run only in the desktop app: a terminal has no web engine to run them in. Here the page is shown as text, without them.",
+ "page_scripts.unavailable": "This system's web view cannot keep a page's scripts off the network, so Coxswain runs none here. The preview shows the page without them; Enter opens it in your browser.",
+ "page_scripts.not_page": "Run this page's scripts takes a web page: an .html, .htm or .xhtml file.",
+ "page_scripts.running": "{name}: its scripts run in a window of their own, with no network. Leaving the file closes it; {key} again stops them.",
+ "page_scripts.stopped": "{name}: its scripts are stopped.",
+ "page_scripts.window": "{name}: scripts on, no network",
+ "feature.page_scripts.title": "Run a page's own scripts, sealed",
+ "feature.page_scripts.what": "{page_scripts} runs an HTML file's own scripts in a window of its own, with no network and no other file, until you leave the file.",
+ "feature.page_scripts.q1": "Can the page send anything out or read my files?",
+ "feature.page_scripts.a1": "No. It has no network at all: no fetch, WebSocket, form, link or navigation out. It gets its own file and nothing else, not even the pictures beside it, and cannot reach the app or other pages.",
+ "feature.page_scripts.q2": "Why a window of its own and not the preview pane?",
+ "feature.page_scripts.a2": "A script that loops for ever would freeze the whole app in the app's own web view. In a window of its own only that window stops; leaving the file or closing the window ends it.",
+ "feature.page_scripts.q3": "Why is it not offered on macOS or Windows?",
+ "feature.page_scripts.a3": "Their web views let a page's WebRTC, and on macOS a preconnect, out past any policy, so Coxswain runs no page's scripts there. The preview shows the page without them, and {open} opens it in your browser.",
+ "feature.page_scripts.try1": "Put the cursor on an HTML file that has scripts of its own, such as a report with a search box, and press {toggle_preview}: the page shows without them, with Run this page's scripts above it.",
+ "feature.page_scripts.try2": "Press {page_scripts} or the button: the page opens in a window of its own with its scripts running, and the status line says it has no network.",
+ "feature.page_scripts.try3": "Move the cursor to another file: the window closes and the scripts stop. {page_scripts} again on the page stops them too."
 }

@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Endringar mot HEAD",
  "preview.close": "Lukk førehandsvisinga ({key})",
  "preview.close_output": "Lukk utdata frå kommandoen og vis førehandsvisinga igjen",
+ "preview.too_far_behind": "Førehandsvisinga er framleis oppteken med dei førre tastane: trykk igjen om ei lita stund",
  "preview.comic_empty": "Ingen bilete i denne teikneserien.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhald",
@@ -5618,6 +5619,8 @@
  "preview.no_more_hits": "Ingen fleire rader passar",
  "preview.open_link": "Opne denne adressa i nettlesaren? {url} (gjeven av {by}) Enter: opne · Esc: nei",
  "preview.link_refused": "Lenka vart ikkje opna: adressa er ikkje ei vanleg nett- eller e-postadresse som Coxswain kan vise trygt.",
+ "preview.link_enlarge": "Enter opnar ikkje noko enno: gjer vindauget større for å sjå heile adressa.",
+ "preview.link_wait": "Ikkje opna enno: trykk Enter igjen om eit augeblink.",
  "preview.staging": "Hentar endringa frå {what} … Esc: stopp",
  "preview.no_picture": "Biletet kan ikkje visast her: {alt}",
  "preview.media": "{alt} ({kind}, {size}): skrivebordsappen spelar eller viser det.",
@@ -5749,5 +5752,24 @@
  "bom.more": {
   "one": "{n} til",
   "other": "{n} til"
- }
+ },
+ "action.page_scripts": "Køyr skripta på denne sida",
+ "hint.page_scripts": "{key} køyrer skripta til denne sida i skrivebordsappen, i eit lukka vindauge utan nettverk",
+ "page_scripts.terminal": "Skripta på ei side køyrer berre i skrivebordsappen: ein terminal har ingen nettmotor å køyre dei i. Her blir sida vist som tekst, utan dei.",
+ "page_scripts.unavailable": "Nettvisinga på dette systemet kan ikkje halde skripta på ei side unna nettverket, så Coxswain køyrer ingen her. Førehandsvisinga viser sida utan dei; Enter opnar ho i nettlesaren din.",
+ "page_scripts.not_page": "Køyr skripta på denne sida treng ei nettside: ei .html-, .htm- eller .xhtml-fil.",
+ "page_scripts.running": "{name}: skripta køyrer i eit eige vindauge, utan nettverk. Når du forlèt fila, blir lukka det; {key} igjen stoppar dei.",
+ "page_scripts.stopped": "{name}: skripta er stoppa.",
+ "page_scripts.window": "{name}: skript på, ikkje noko nettverk",
+ "feature.page_scripts.title": "Køyr skripta til ei side, lukka inne",
+ "feature.page_scripts.what": "{page_scripts} køyrer skripta til ei HTML-fil i eit eige vindauge, utan nettverk og utan andre filer, til du forlèt fila.",
+ "feature.page_scripts.q1": "Kan sida sende noko ut eller lese filene mine?",
+ "feature.page_scripts.a1": "Nei. Ho har ikkje noko nettverk i det heile: ingen fetch, WebSocket, skjema, lenkje eller navigering ut. Ho får si eiga fil og ingenting anna, ikkje eingong bileta ved sida av, og kjem ikkje til appen eller andre sider.",
+ "feature.page_scripts.q2": "Kvifor eit eige vindauge og ikkje førehandsvisingspanelet?",
+ "feature.page_scripts.a2": "Eit skript som går i løkkje for alltid ville fryse heile appen i appens eigen nettvising. I eit eige vindauge stoppar berre det vindauget; å forlate fila eller lukke vindauget avsluttar det.",
+ "feature.page_scripts.q3": "Kvifor blir det ikkje tilbode på macOS eller Windows?",
+ "feature.page_scripts.a3": "Nettvisingane deira lèt WebRTC på ei side, og på macOS ein preconnect, sleppe ut forbi kvar policy, så Coxswain køyrer ingen siders skript der. Førehandsvisinga viser sida utan dei, og {open} opnar ho i nettlesaren din.",
+ "feature.page_scripts.try1": "Set markøren på ei HTML-fil som har eigne skript, til dømes ein rapport med eit søkjefelt, og trykk {toggle_preview}: sida blir vist utan dei, med Køyr skripta på denne sida over seg.",
+ "feature.page_scripts.try2": "Trykk {page_scripts} eller på knappen: sida opnar seg i eit eige vindauge med skripta i gang, og statuslinja seier at ho ikkje har nettverk.",
+ "feature.page_scripts.try3": "Flytt markøren til ei anna fil: vindauget blir lukka og skripta stoppar. {page_scripts} igjen på sida stoppar dei òg."
 }
