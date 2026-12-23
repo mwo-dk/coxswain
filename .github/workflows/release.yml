@@ -64,17 +64,18 @@ concurrency:
   cancel-in-progress: false
 
 # Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
-# the Linux test jobs of pushes, Release runs, the nightly run and the rehearsal run there
-# (`version`, `unreleased`, `stage` below; CI's Linux jobs; the FreeBSD, NetBSD, OpenBSD and
-# illumos VMs; Preview speed). Pull requests stay on GitHub's runners, and so does every job that
-# holds a channel's token or makes, signs or publishes a release file. Termux, Flatpak and Nix
-# need Docker or systemd and stay too. Delete the variable (gh variable delete BIG_RUNNER) and
+# the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
+# Release runs, the nightly run, the rehearsal): `unreleased` below, CI's Linux jobs, the FreeBSD,
+# NetBSD, OpenBSD and illumos VMs, Preview speed. The runner refuses any other ref itself. Pull
+# requests stay on GitHub's runners, and so does every job whose outputs feed the draft, a
+# release file or publishing (`version`, `stage`, `draft` and after), and every job with a
+# channel's token. Termux, Flatpak and Nix need Docker or systemd and stay too. Delete the variable (gh variable delete BIG_RUNNER) and
 # every job runs on GitHub's runners again.
 jobs:
   # Cheap, and first: whether this version still needs a release, and what this run tests.
   # Releases only from this repository's master.
   version:
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       issues: read # a rehearsal: release-pr.py reads the milestone's open issues
@@ -173,7 +174,7 @@ jobs:
   unreleased:
     needs: version
     if: needs.version.outputs.check == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -303,7 +304,7 @@ jobs:
   stage:
     needs: version
     if: needs.version.outputs.release == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       issues: read # release-pr.py reads the milestone's open issues
@@ -362,6 +363,20 @@ jobs:
             while read -r f; do echo "::error title=No release::$f did not pass: $TAG is not released."; done <<<"$failed"
             exit 1
           fi
+      # Only this run's own commit, on this repository's master: the tests that passed may have run
+      # on our own runner, which must not choose what is released.
+      - name: This run's commit, on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          [ "$REPO" = mwo-dk/coxswain ] && [ "$REF" = refs/heads/master ] && [ "$SHA" = "$GITHUB_SHA" ] ||
+            { echo "::error::not this run's commit on master: $REPO $REF $SHA (run: $GITHUB_SHA)"; exit 1; }
+          status=$(gh api "repos/$REPO/compare/$SHA...master" -q .status)
+          [ "$status" = identical ] || [ "$status" = ahead ] ||
+            { echo "::error::$SHA is not on master ($status)"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

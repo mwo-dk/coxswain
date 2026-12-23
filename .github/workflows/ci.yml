@@ -19,7 +19,7 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
-# Linux jobs run on our own runner when BIG_RUNNER is set, never for a pull request (release.yml, above `jobs:`).
+# Linux jobs run on our own runner when BIG_RUNNER is set, on master only (release.yml, above `jobs:`).
 jobs:
   # A pull request that only edits docs pages, design notes, CLAUDE.md, AGENTS.md, LICENSE or a packaging
   # SUBMIT.md needs no build: the five machines below are skipped and "CI result" passes at once
@@ -28,7 +28,7 @@ jobs:
   # renamed docs page (a test checks every page against features::FEATURES): those get a "page:"
   # prefix, which never skips.
   changes:
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # its outputs choose what a Release run tests: GitHub's runner (release.yml)
     outputs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
@@ -97,7 +97,7 @@ jobs:
       # macOS code (`changes`). A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -295,7 +295,7 @@ jobs:
   # config.toml keys, flags) is checked by crates/coxswain-core/tests/docs.rs, in `test` above.
   docs:
     needs: changes
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -342,7 +342,7 @@ jobs:
     name: Modules left out
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -399,7 +399,7 @@ jobs:
       # macOS on a pull request only when it touches macOS code (`changes`).
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
-    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -633,7 +633,7 @@ jobs:
     name: CI result
     needs: [changes, test, modules, plugins, docs]
     if: always()
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}

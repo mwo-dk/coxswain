@@ -43,8 +43,9 @@ These rules hold for every contributor and every Claude session in this reposito
   system's workflow runs on it, so a fault no pull request caught shows up the next morning. Fix
   a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
-  when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`); pull
-  requests, release files, tokens, Mac and Windows stay on GitHub's runners. Delete the variable
+  when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
+  `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac
+  and Windows stay on GitHub's runners. Delete the variable
   (`gh variable delete BIG_RUNNER`) and every job runs on GitHub's runners again.
 - **Pull requests run the virtual machines only for their own packaging**: a system's workflow
   (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) runs on a pull request only when that

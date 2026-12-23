@@ -17,10 +17,10 @@ concurrency:
   group: nightly
   cancel-in-progress: false
 
-# Linux jobs run on our own runner when BIG_RUNNER is set, never for a pull request (release.yml, above `jobs:`).
+# Linux jobs run on our own runner when BIG_RUNNER is set, on master only (release.yml, above `jobs:`).
 jobs:
   changed:
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     outputs:
       run: ${{ steps.c.outputs.run }}
     steps:
@@ -42,7 +42,7 @@ jobs:
 
   # Every night: the version in Cargo.toml has a published release, or a Release run under way.
   unreleased:
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +98,7 @@ jobs:
     name: Real files
     needs: changed
     if: needs.changed.outputs.run == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
