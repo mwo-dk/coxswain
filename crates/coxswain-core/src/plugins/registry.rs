@@ -326,10 +326,6 @@ fn chosen(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, ext: &str) -> 
 /// its start, as `viewers` tells binary files), unless the user chose that plugin for its
 /// type. Cheap when no installed plugin reads its extension: nothing of the file is read then.
 pub fn claim(path: &Path) -> Option<Claim> {
-    // No engine to run one here (OpenBSD and NetBSD, #1198): no plugin takes a file.
-    if cfg!(any(target_os = "openbsd", target_os = "netbsd")) {
-        return None;
-    }
     let name = path.file_name()?.to_string_lossy().into_owned();
     // A file only in the cloud is not read to be told apart: it would download.
     if crate::cloud::unasked(path) {
@@ -756,10 +752,7 @@ pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> b
 
 /// Whether an untrusted program runs in the sandbox on this system (`sandbox::ready`).
 pub fn sandbox_ready() -> bool {
-    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-    return super::sandbox::ready().is_ok();
-    #[allow(unreachable_code)]
-    false
+    super::sandbox::ready().is_ok()
 }
 
 /// `[plugins] trusted` as config.toml at `path` has it, or nothing when it is missing, cannot be

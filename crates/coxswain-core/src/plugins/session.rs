@@ -14,10 +14,9 @@ use super::check::{self, Ctx};
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_MESSAGE, MAX_NAME, MAX_TEXT};
 use super::registry::Claim;
-pub(super) use super::wasm::bindings::coxswain::preview::types as w;
+use super::engine::{Answer, Handle, Instance};
 use super::program::{Call, Process, Program};
-use super::wasm::bindings::Previewer;
-use super::wasm::{Handle, Instance, State};
+pub(super) use super::types as w;
 use super::{Error as PluginError, Limits, Usage};
 use crate::preview::{
     Arena, Block, Button, Cell, Change, Count, Error, Event, Files, Got, GridOn, Head, Kind, Marks, Next, Node, Offer,
@@ -209,6 +208,22 @@ pub const MAX_KEPT_ALL: usize = 192 * 1024 * 1024;
 /// A call after `open` ends at this, whatever `Limits::deadline` says: the terminal app waits
 /// for each call it makes while it draws.
 pub const CALL_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(test)]
+thread_local! {
+    /// `CALL_TIME` for the sessions this test thread starts: a test that counts what is kept,
+    /// not time, gives a slow engine in a slow machine (wasmi, #1198) room for big answers.
+    pub(super) static TEST_CALL_TIME: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// `CALL_TIME`, or this test thread's own.
+fn call_time() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(t) = TEST_CALL_TIME.with(|t| t.get()) {
+        return t;
+    }
+    CALL_TIME
+}
+
 /// The wall time a user's act (the open, a key, a click) gives the SVG pictures of the view it
 /// made, drawn on the thread that asks for them (the terminal app's UI thread). Past it, a draw
 /// pays fuel for its time, a call's fuel for `CALL_TIME`, at least a twentieth of a call.
@@ -217,7 +232,9 @@ pub const FREE_DRAWS: std::time::Duration = std::time::Duration::from_secs(6);
 pub const STAGE_TIME: u32 = 15;
 
 /// What runs a session: a sealed instance and its session's handle, or a separate program, which
-/// is the session itself (#1203).
+/// is the session itself (#1203). Not boxed, as `Instance`: a session holds one, never moved in a
+/// loop.
+#[allow(clippy::large_enum_variant)]
 enum Engine {
     Wasm(Instance, Handle),
     Program(Process),
@@ -226,7 +243,7 @@ enum Engine {
 impl Engine {
     fn usage(&self) -> &Usage {
         match self {
-            Engine::Wasm(i, _) => &i.usage,
+            Engine::Wasm(i, _) => i.usage(),
             Engine::Program(p) => &p.usage,
         }
     }
@@ -262,8 +279,13 @@ impl Engine {
 
     /// One call's fuel taken from the store; false, and nothing taken, when it holds less.
     fn spend_call(&mut self) -> bool {
-        let call = self.fuel().0;
-        self.spend(call)
+        match self {
+            Engine::Wasm(i, _) => i.spend_call(),
+            Engine::Program(p) => {
+                let call = p.fuel().0;
+                p.spend(call)
+            }
+        }
     }
 
     fn stop(&mut self) {
@@ -274,16 +296,11 @@ impl Engine {
     }
 
     /// One call: `wasm` for a sealed instance, `call` as a program reads it.
-    fn call<T: Send + serde::de::DeserializeOwned>(
-        &mut self,
-        input: bool,
-        call: Call<'_>,
-        wasm: impl FnOnce(&mut wasmtime::Store<State>, &Previewer, Handle) -> wasmtime::Result<Result<T, String>> + Send,
-    ) -> Result<Result<T, String>, PluginError> {
+    fn call<T: serde::de::DeserializeOwned>(&mut self, input: bool, call: Call<'_>, wasm: impl FnOnce(&mut Instance, Handle) -> Answer<T>) -> Answer<T> {
         match self {
             Engine::Wasm(i, h) => {
                 let h = *h;
-                i.call(input, move |store, p| wasm(store, p, h))
+                wasm(i, h)
             }
             Engine::Program(p) => p.call(input, &call),
         }
@@ -430,7 +447,7 @@ impl Live {
             Runs::Wasm(plugin) => {
                 let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
                 let state = state.map(<[u8]>::to_vec);
-                let got = instance.call(true, move |store, p| p.coxswain_preview_preview().session().call_open(store, &read, &wo, state.as_deref())).map_err(stopped)?;
+                let got = instance.open(&read, &wo, state.as_deref()).map_err(stopped)?;
                 let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
                 (Engine::Wasm(instance, handle), k, view)
             }
@@ -449,7 +466,7 @@ impl Live {
         check::view(&view, &ctx, false).map_err(broken)?;
         let mut view = view;
         shown_view(&mut view, &m.name);
-        engine.deadline(limits.deadline.min(CALL_TIME));
+        engine.deadline(limits.deadline.min(call_time()));
         let live = Live {
             name: m.name.clone(),
             kinds: m.kinds.clone(),
@@ -487,7 +504,7 @@ impl Live {
             Runs::Wasm(plugin) => {
                 let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
                 let handle = instance
-                    .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
+                    .open_text(&read)?
                     .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
                 Engine::Wasm(instance, handle)
             }
@@ -539,7 +556,7 @@ impl Live {
             calls += 1;
             let (t, next) = self
                 .engine
-                .call(first, Call::Text { cursor: at }, move |store, p, h| p.coxswain_preview_preview().session().call_text(store, h, at))?
+                .call(first, Call::Text { cursor: at }, move |i, h| i.text(first, h, at))?
                 .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
             if t.len() > MAX_CHUNK {
                 return Err(PluginError::Contract(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
@@ -1102,7 +1119,7 @@ impl Preview for Live {
         }
         let n = self
             .engine
-            .call(input, Call::Event { event: &e }, |store, p, h| p.coxswain_preview_preview().session().call_event(store, h, &e))
+            .call(input, Call::Event { event: &e }, |i, h| i.event(input, h, &e))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.next(n, user)
@@ -1179,7 +1196,7 @@ impl Preview for Live {
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
             .engine
-            .call(false, Call::Fetch { block, revision, want: &wt }, |store, p, h| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
+            .call(false, Call::Fetch { block, revision, want: &wt }, |i, h| i.fetch(h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
@@ -1250,7 +1267,7 @@ impl Preview for Live {
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
         let (t, next) = self
             .engine
-            .call(false, Call::Text { cursor }, move |store, p, h| p.coxswain_preview_preview().session().call_text(store, h, cursor))
+            .call(false, Call::Text { cursor }, move |i, h| i.text(false, h, cursor))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
@@ -1274,7 +1291,7 @@ impl Preview for Live {
         // The proposal's bytes share one fuel store: staging fills nothing.
         let b = self
             .engine
-            .call(false, Call::Proposed { offset, length: MAX_CHUNK as u32 }, move |store, p, h| p.coxswain_preview_preview().session().call_proposed(store, h, offset, MAX_CHUNK as u32))
+            .call(false, Call::Proposed { offset, length: MAX_CHUNK as u32 }, move |i, h| i.proposed(h, offset, MAX_CHUNK as u32))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if b.len() > MAX_CHUNK {
@@ -1287,7 +1304,7 @@ impl Preview for Live {
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
         let n = self
             .engine
-            .call(true, Call::Decided { saved }, move |store, p, h| p.coxswain_preview_preview().session().call_decided(store, h, saved))
+            .call(true, Call::Decided { saved }, move |i, h| i.decided(h, saved))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.staging = None;

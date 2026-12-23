@@ -23,6 +23,7 @@
 //! host functions cannot reach the store's own, so a plugin may use up to twice its fuel, never
 //! more.
 
+use super::engine::{CALL_FUEL, MAX_HANDLES, MAX_RANDOM, OUTPUT_KEPT};
 use wasmtime::component::{Linker, Resource, ResourceTable};
 
 pub(super) mod bindings {
@@ -43,18 +44,10 @@ use bindings::wasi;
 
 type WResult<T> = wasmtime::Result<T>;
 
-/// What stdout and stderr keep, together.
-pub const OUTPUT_KEPT: usize = 64 * 1024;
-/// Random bytes one call may ask for.
-pub const MAX_RANDOM: u64 = 1024 * 1024;
-/// Handles the host has given that the plugin has not dropped.
-pub const MAX_HANDLES: usize = 10_000;
 /// What a monotonic clock reading moves the clock on by, in nanoseconds.
 const TICK_NS: u64 = 1000;
 /// The wall clock's start: 2000-01-01T00:00:00Z.
 const WALL_START: u64 = 946_684_800;
-/// What a call costs, as `host.read` does: about a thousand plain instructions.
-pub const CALL_FUEL: u64 = 1000;
 
 /// A wait (a pollable): ready once the plugin's clock is at `until`.
 pub struct Wait {

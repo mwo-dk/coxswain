@@ -15,8 +15,8 @@ A program is not sealed as a WebAssembly plugin is, so Coxswain runs it in **the
 sandbox**: there it reads its own folder, the system's libraries and the files Coxswain hands it,
 and nothing else. It cannot open your files, use the network or start other programs. If it
 needs more, you can **trust** it in Settings → Plugins; it then runs without a sandbox, with your
-rights. On illumos there is no sandbox for programs, so there a program runs only once you trust
-it.
+rights. On OpenBSD, NetBSD and illumos there is no sandbox for programs, so there a program runs
+only once you trust it.
 
 ## Contents
 
@@ -37,8 +37,7 @@ same for both apps and for `coxswain --plugin test`.
 | System | The sandbox | What the program may read |
 |---|---|---|
 | FreeBSD | Capsicum's capability mode. Coxswain starts the runtime linker (`/libexec/ld-elf.so.1 -f`) on the program's open file, with its folders as handles (`LD_LIBRARY_PATH_FDS`), each held to looking up and reading (`cap_rights_limit`), so nothing can be created, written, renamed or removed through them | Its own folder, `/lib`, `/usr/lib` and `/usr/local/lib`, for its libraries only; no path at all |
-| OpenBSD, NetBSD | No programs yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)) | |
-| illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
+| OpenBSD, NetBSD, illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
 | Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times) and where a link points (`readlink`, a handle opened with `O_PATH`), but not its contents |
 | macOS | The system's sandbox, with a profile that denies everything else, applied by `/usr/bin/sandbox-exec` | Its own folder, `/usr/lib`, `/usr/share`, `/System`, `/Library/Apple`; the details of any file, but not its contents; the names in `/` (dyld needs them), nothing below |
 | Windows | An AppContainer of its own, with no capabilities, in a job that allows one process. It runs from a copy of the plugin's `plugin.toml`, entry and `web\` in the AppContainer's own folder (`%LOCALAPPDATA%\Packages\coxswain.plugin.<hash>`), every file and folder of which Coxswain holds to reading and running for it, `AC\Temp` too; no permission of your folders is changed. A new copy is made beside the old one when the plugin's files change, and the old one goes once no program runs from it; all of it goes with the plugin, and after `coxswain --plugin test`. What Windows keeps for each AppContainer outside that folder stays writable for it: its own part of the registry and its own named objects (events, pipes), which no other program reads | Its own copy, and what Windows lets every AppContainer read, such as `C:\Windows` |
@@ -256,8 +255,8 @@ rows, columns, sizes, ids, revisions ([The contract](contract.md)).
 
 Not on FreeBSD, Linux, macOS and Windows: there it runs in the system's sandbox
 ([The sandbox](#the-sandbox)), which keeps it from your files, the network and other programs.
-Trust it only when it needs more; it then runs without a sandbox, with your rights. On illumos
-there is no sandbox, so a program runs only once you trust it.
+Trust it only when it needs more; it then runs without a sandbox, with your rights. On OpenBSD,
+NetBSD and illumos there is no sandbox, so a program runs only once you trust it.
 
 #### Why does my program fail in the sandbox but work when I test it by hand?
 

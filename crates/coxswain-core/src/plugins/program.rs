@@ -543,7 +543,7 @@ impl Process {
         let spent = began.elapsed().max(std::mem::take(&mut self.floor));
         self.tank = self.tank.saturating_sub(spent);
         let (kept, dropped) = std::mem::take(&mut *self.err.lock().unwrap_or_else(|e| e.into_inner()));
-        self.usage = Usage { fuel: 0, memory: 0, output: kept, output_dropped: dropped };
+        self.usage = Usage { output: kept, output_dropped: dropped, ..Usage::default() };
         let (late, large) = {
             let w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
             // A pipe that gave up at the deadline, as the watchdog stopped the program.

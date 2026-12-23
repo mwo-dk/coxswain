@@ -269,7 +269,6 @@ pub fn text(path: &Path, c: &Claim) -> Text {
 fn read_text(plugin: &Result<Arc<Plugin>, super::program::Program>, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
     let runs = match plugin {
         Ok(p) => {
-            #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
             if let Some((text, _)) = super::parallel::text(p, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
                 return Ok(text);
             }
@@ -278,13 +277,7 @@ fn read_text(plugin: &Result<Arc<Plugin>, super::program::Program>, c: &Claim, f
         // A program reads its file in one session: `parallel` is the sealed plugins' alone.
         Err(q) => super::session::Runs::Program(q),
     };
-    #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
     let mut live = super::Live::open_text_stopped(runs, c, files, limits, std::slice::from_ref(stop))?;
-    #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
-    let mut live = {
-        let _ = stop;
-        super::Live::open_text_with(runs, c, files, limits)?
-    };
     live.all_text()
 }
 
