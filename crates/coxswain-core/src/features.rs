@@ -79,6 +79,7 @@ pub const FEATURES: &[Feature] = &[
         &[FolderSizes, Columns],
     ),
     f("space", "panels/space.md", &[SpaceView, Delete, View, Edit]),
+    f("disk_health", "panels/disk-health.md", &[SpaceView]),
     f("git", "panels/git.md", &[History, Branches, Fetch, Pull, GitTool, Refresh]),
     f("git_history", "panels/git-history.md", &[History, HistoryAll, HistoryUpstream]),
     f("git_blame", "panels/git-blame.md", &[Blame, LineHistory, View, EditHere]),

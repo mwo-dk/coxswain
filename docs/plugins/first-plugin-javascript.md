@@ -147,7 +147,7 @@ npx jco componentize plugin.js --bundle \
   --disable http fetch-event -o package/csv-preview.wasm
 ```
 
-`--bundle` puts the SDK into the one module the engine runs. `--disable http fetch-event` is
+This is the build of a plugin without `Parallel`. `--bundle` puts the SDK into the one module the engine runs. `--disable http fetch-event` is
 needed: without it the component imports `wasi:http`, which Coxswain refuses. The rest of WASI
 (stdout, clocks, random numbers) Coxswain gives [sealed](security.md#the-sealed-wasi). The
 component is about 13 MB.
@@ -226,6 +226,7 @@ it, `coxswain --plugin remove csv-preview` removes it. See
 | `ViewBuilder` | `block(id, revision, block)`, `child(parent, label, id, revision, block)` under a split or tabs (shares adding up to 100; `undefined` when the parent has no room), `status`, `busy`, `state`, `ask`, `finish()` |
 | `note`, `fields`, `text`, `table`, `tree`, `buttons`, `button`, `split`, `tabs` | Blocks, each text cut to its limit |
 | `span`, `link`, `plain`, `rowOf`, `chunk`, `exact`, `atLeast` | Lines, table rows, a fetch's answer, counts |
+| `Parallel`, `exportParallel(P)` | Find and Ask's text of a large file on several threads: static `split` cuts file 0 into chunks, static `work` gives a chunk's text; `export const parallel = exportParallel(P)` ([Text on several threads](contract.md#text-on-several-threads)) |
 | `limits` | Every limit, made by `npm run bind` from the host's own |
 | `clip(s, max)` | A string cut to `max` UTF-8 bytes at a character's edge |
 
@@ -250,6 +251,17 @@ only notes that it leaves it out of the bundle.
 
 Build it with `--disable http fetch-event`, as in step 3. Coxswain gives a plugin no network, so
 it refuses a component that imports it.
+
+#### Can Find and Ask read my large file on several threads?
+
+Yes: extend `Parallel` with a static `split(kind, parts)` (the chunks, `[offset, length]` byte
+ranges of `File.input()`, in order and not overlapping) and a static `work(kind, offset, length,
+cursor)` (one chunk's text with `File.input().readAt`, and the next cursor), and export it beside
+`preview`: `export const parallel = exportParallel(Lines);`. Each chunk may run in another
+instance, so `work` cannot see what `split` or `open` kept in a variable. Build against the world
+that has both, with `--wit node_modules/coxswain-plugin/wit --world-name previewer-threads`
+(the folder, not `preview.wit` alone). Coxswain joins the chunks' texts in order.
+`plugins/samples/js/` cuts a file after line ends.
 
 #### Can I use TypeScript?
 

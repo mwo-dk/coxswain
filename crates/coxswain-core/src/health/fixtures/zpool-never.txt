@@ -1,0 +1,10 @@
+  pool: data
+ state: ONLINE
+  scan: none requested
+config:
+
+	NAME        STATE     READ WRITE CKSUM
+	data        ONLINE       0     0     0
+	  ada1      ONLINE       0     0     0
+
+errors: No known data errors
