@@ -273,6 +273,8 @@
  "action.toggle_hidden": "隠しファイル",
  "action.toggle_panels": "パネル表示の切り替え",
  "action.toggle_preview": "プレビュー",
+ "action.focus_preview": "キーをプレビューへ",
+ "preview.web_keys": "{key}: キーをこのページへ、また戻す · Esc: パネルへ戻す",
  "action.toggle_sidebar": "サイドバー",
  "action.toggle_view": "詳細/列/縮小版",
  "action.transcribe": "音声を文字にする",

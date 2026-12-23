@@ -244,6 +244,8 @@
  "action.toggle_hidden": "Hidden files",
  "action.toggle_panels": "Panels on/off",
  "action.toggle_preview": "Preview",
+ "action.focus_preview": "Keys to the preview",
+ "preview.web_keys": "{key}: the keys to this page and back · Esc: back to the panels",
  "action.toggle_sidebar": "Sidebar",
  "action.toggle_view": "Details/columns/thumbnails",
  "action.transcribe": "Transcribe speech",

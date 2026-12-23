@@ -759,6 +759,32 @@
       output = null;
       ui.showPreview = !ui.showPreview;
     },
+    // The keys to the preview pane (its first part, or the web page in it), and back (#1511).
+    focus_preview: async () => {
+      const here = () => document.querySelector("aside.preview");
+      if (here()?.contains(document.activeElement)) return document.activeElement.blur();
+      if (!ui.showPreview) {
+        output = null;
+        ui.showPreview = true;
+      }
+      // The first part that takes keys, or a web page: never the pane's own buttons or the notes.
+      // A pane just shown has none until its preview opens: up to two seconds, while the cursor
+      // stays on the same file.
+      const on = item()?.path;
+      for (let i = 0; i < 20 && item()?.path === on; i++) {
+        await tick();
+        const to = here()?.querySelector("[data-index][tabindex='0'], iframe");
+        // A plugin's page is inert until it is given the keys (SealedFrame.svelte).
+        if (to) {
+          to.inert = false;
+          to.focus();
+          // A page that cannot take the focus stays inert: it could take it later by itself.
+          if (to.tagName === "IFRAME" && document.activeElement !== to) to.inert = true;
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    },
     toggle_view: () => (tab().view = nextView(tab().view)),
     toggle_sidebar: () => (ui.showSidebar = !ui.showSidebar),
     edit_path: () => panes[ui.dual ? ui.activePane : 0]?.editPath(),

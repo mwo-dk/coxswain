@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Piilotetut tiedostot",
  "action.toggle_panels": "Paneelit päälle/pois",
  "action.toggle_preview": "Esikatselu",
+ "action.focus_preview": "Näppäimet esikatseluun",
+ "preview.web_keys": "{key}: näppäimet tälle sivulle ja takaisin · Esc: takaisin paneeleille",
  "action.toggle_sidebar": "Sivupalkki",
  "action.toggle_view": "Tiedot/sarakkeet/pikkukuvat",
  "action.transcribe": "Litteroi puhe",

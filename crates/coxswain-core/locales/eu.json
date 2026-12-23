@@ -274,6 +274,8 @@
  "action.toggle_hidden": "Fitxategi ezkutuak",
  "action.toggle_panels": "Panelak bai/ez",
  "action.toggle_preview": "Aurrebista",
+ "action.focus_preview": "Teklak aurrebistara",
+ "preview.web_keys": "{key}: teklak orri honetara eta itzuli · Esc: paneletara itzuli",
  "action.toggle_sidebar": "Alboko barra",
  "action.toggle_view": "Xehetasunak/zutabeak/miniaturak",
  "action.transcribe": "Transkribatu hizketa",

@@ -276,6 +276,8 @@
  "action.toggle_hidden": "Приховані файли",
  "action.toggle_panels": "Панелі ввімк./вимк.",
  "action.toggle_preview": "Попередній перегляд",
+ "action.focus_preview": "Клавіші до перегляду",
+ "preview.web_keys": "{key}: клавіші до цієї сторінки й назад · Esc: назад до панелей",
  "action.toggle_sidebar": "Бічна панель",
  "action.toggle_view": "Таблиця/стовпці/мініатюри",
  "action.transcribe": "Записати мовлення текстом",

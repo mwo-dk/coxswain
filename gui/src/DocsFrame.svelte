@@ -8,7 +8,6 @@
   import { invoke } from "./lib.js";
   import { t } from "./i18n.svelte.js";
   import SealedFrame from "./SealedFrame.svelte";
-  import { fromFrame } from "./frame-keys.js";
 
   /** `id`: the preview session; `block`: its `web` block; `ctx`: Blocks.svelte's (follow, say). */
   let { id, block, ctx, title = "" } = $props();
@@ -16,7 +15,6 @@
   let shown = $state(false);
   /** An HTML page (`docs/index.html#html`), not a document the viewer draws in the theme. */
   const isPage = $derived(/#html$/.test(block?.entry ?? ""));
-  let box = $state();
 
   /** The theme's colours and fonts the viewer draws with, as this page has them now. */
   const VARS = ["--preview-bg", "--preview-fg", "--font-size", "--panel-bg", "--panel-fg", "--status-bg", "--border-fg", "--font", "--mono-font", "--scripts", "--dialog-input-bg", "--accent-bg", "--r", "--r-sm", "--hidden-fg", "--git-added-fg", "--git-deleted-fg", "--git-modified-fg", "--git-renamed-fg", "--symlink-fg", "--search-hit-fg", "--directory-fg"];
@@ -34,29 +32,15 @@
       answer(invoke("preview_event", { id, event: { message: JSON.stringify(m.session) } }).then((r) => ({ reply: r.next === "reply" ? JSON.parse(r.text) : null })));
     else if (typeof m.link === "string" && /^(https?|mailto):/i.test(m.link)) ctx.follow(m.link.slice(0, 2048));
     else if (m.shown) shown = true;
-    else if (m.key) pressed(fromFrame(m.key));
     else if (typeof m.error === "string") ctx.say(m.error.slice(0, 300));
-  }
-
-  /** One of the app's keys, pressed in the frame (#1570): Esc gives the keys back to the panels,
-   *  as it does from any part of a preview; the others are pressed here, where the frame sits, so
-   *  the preview's buttons and the app have them as from any other part. */
-  function pressed(init) {
-    if (!init) return;
-    if (init.key === "Escape") {
-      // Blurring the frame itself leaves it the keys in WebKit: the focus comes out to the box
-      // first, then goes.
-      box?.focus();
-      box?.blur();
-    } else box?.dispatchEvent(new KeyboardEvent("keydown", init));
   }
 </script>
 
 <!-- A web page is drawn on white whatever the theme, as a browser draws one with no background
      of its own; its frame is light too, so a page that asks for a dark scheme gets its own dark
      page, painted by the frame. -->
-<div class="docs" class:page={isPage} data-shown={shown || undefined} bind:this={box} tabindex="-1">
-  <SealedFrame open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
+<div class="docs" class:page={isPage} data-shown={shown || undefined}>
+  <SealedFrame trusted open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
 </div>
 
 <style>
@@ -68,9 +52,6 @@
     border: 1px solid var(--border-fg);
     border-radius: var(--r-sm);
     overflow: hidden;
-  }
-  .docs:focus {
-    outline: none;
   }
   .docs.page {
     background: #fff;

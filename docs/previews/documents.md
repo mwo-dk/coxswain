@@ -32,6 +32,7 @@ one without starting the program it belongs to.
 | **Space** / **F3** | Shows or hides the pane | **F3** opens the document's preview full screen, in [blocks](blocks.md); a PDF its pages ([PDFs in the terminal app](#pdfs-in-the-terminal-app)) |
 | **Tab** | Moves through the preview's parts | The same; to the *Source* (or *Bytes*) tab too |
 | **↑** **↓** **PgUp** **PgDn** **Home** **End** **Space** | After a click in the document: scroll it; **←** **→** scroll a wide one (a wide table) sideways | Move through the text |
+| **Shift+F3** | Gives the document the keys (as a click in it does), and gives them back | – |
 | **Esc** | After a click in the document: gives the keys back to the panels (from a web page's own search field too); a second **Esc** hides the pane | Closes the preview |
 | **F1** … **F12**, **Menu**, **Ctrl+Tab** | The app's, after a click in the document too: **F5** copies and **F8** deletes the file under the cursor, as from the list | The same |
 | **Enter** | Opens the file in its program | The same |
@@ -205,7 +206,8 @@ both apps: [Documents search reads](../search/documents.md).
 
 The click gave the document the keys, so the arrows, **PgUp**, **PgDn** and **Space** scroll it,
 and **Tab** goes from link to link. **Esc** gives the keys back to the panels and leaves the
-pane open, also from a field of the page's own, such as a search box in a saved web page. The
+pane open, also from a field of the page's own, such as a search box in a saved web page; when
+the page uses that **Esc** itself (it closes something of its own), the next one gives them back. The
 function keys **F1** to **F12**, with or without **Shift**, **Ctrl** or **Alt**, the **Menu** key
 and **Ctrl+Tab** stay the app's all the time: **F3** hides the pane, **F5** copies, **F6** moves
 and **F8** deletes the file under the cursor in the list, asking first as always, and **F9**
