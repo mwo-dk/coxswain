@@ -1298,10 +1298,10 @@
  "feature.archives.what": "En zip, tar eller 7z åpnes som en mappe med {open}; de vanlige filtastene kopierer ut av den, inn i den og mellom arkiver.",
  "feature.ask.a1": "Med den innebygde chatmodellen: ingenting. Med en servers modell: spørsmålet, samtalen før det og ti avsnitt med stiene sine, til chatmodellen på den serveren. Ingenting til noen andre.",
  "feature.ask.a2": "Modellen svarer bare ut fra kildene. Spør med andre ord, eller sjekk med {search_text} at filen er lest: mapper som ikke leses, mapper med Bare navn og filer som venter på vektorer, blir ikke søkt i.",
- "feature.ask.a3": "Serveren laster modellen inn i minnet ved første spørsmål, og det kan ta et halvt minutt. «Venter på at … skal svare» vises til det første ordet kommer; Esc avbryter ventingen.",
+ "feature.ask.a3": "Ja. Skriv adressen i Chatserver under Innstillinger, Spør. Søk etter betydning beholder sin egen vektorkilde, og ingenting lages på nytt.",
  "feature.ask.q1": "Hva sendes, og hvor?",
  "feature.ask.q2": "Hvorfor står det at kildene ikke inneholder svaret?",
- "feature.ask.q3": "Det første svaret tar lang tid. Hvorfor?",
+ "feature.ask.q3": "Kan Spør bruke en server som ikke lager vektorer, som Basalt?",
  "feature.ask.title": "Spør",
  "feature.ask.what": "Svarer på et spørsmål ut fra de avsnittene i filene dine som ligger nærmest det, og viser til dem som [1], [2] med kildene listet opp. Et spørsmål om en sjakkspiller besvares ut fra alle spillerens partier i partidatabasene dine. Formler, kode og lister vises formatert; {clip_copy} kopierer det siste svaret slik modellen skrev det.",
  "feature.ask_code.a1": "Den leser den som kode: hele funksjoner og klasser med linjer og innrykk, hver oppkalt etter elementet sitt, i alle språk. Svaret er fortsatt chatmodellens: en større modell med mer plass ser mer.",
@@ -3270,6 +3270,7 @@
  "preview.changes_against_head": "Endringer mot HEAD",
  "preview.close": "Lukk forhåndsvisningen ({key})",
  "preview.close_output": "Lukk kommandoutdataene og vis forhåndsvisningen igjen",
+ "preview.too_far_behind": "Forhåndsvisningen er fortsatt opptatt med de forrige tastene: trykk igjen om et øyeblikk",
  "preview.comic_empty": "Ingen bilder i denne tegneserien.",
  "preview.command_output": "Kommandoutdata",
  "preview.contents": "Innhold",
@@ -5770,5 +5771,11 @@
  "feature.page_scripts.a3": "Nettvisningene deres lar en sides WebRTC, og på macOS en preconnect, slippe ut forbi enhver policy, så Coxswain kjører ingen siders skript der. Forhåndsvisningen viser siden uten dem, og {open} åpner den i nettleseren din.",
  "feature.page_scripts.try1": "Sett markøren på en HTML-fil som har egne skript, for eksempel en rapport med et søkefelt, og trykk {toggle_preview}: siden vises uten dem, med Kjør denne sidens skript over seg.",
  "feature.page_scripts.try2": "Trykk {page_scripts} eller på knappen: siden åpnes i et eget vindu med skriptene i gang, og statuslinjen sier at den ikke har nettverk.",
- "feature.page_scripts.try3": "Flytt markøren til en annen fil: vinduet lukkes og skriptene stopper. {page_scripts} igjen på siden stopper dem også."
+ "feature.page_scripts.try3": "Flytt markøren til en annen fil: vinduet lukkes og skriptene stopper. {page_scripts} igjen på siden stopper dem også.",
+ "setting.ask_url": "Chatserver",
+ "setting.ask_url.hint": "Adressen til en server som bare chatter (Basalt, Strata, llama.cpp …), når den ikke lager vektorene. Tom: Spør bruker serveren over. Søk etter betydning beholder sine egne vektorer; ingen lages på nytt.",
+ "setting.ask_engine": "Chatserveren snakker",
+ "setting.ask_engine.hint": "OpenAI-API-et (Basalt, Strata, llama.cpp, LM Studio …) eller Ollamas eget. Brukes bare når en chatserver er satt.",
+ "setting.ask_key_env": "Chatserverens API-nøkkel fra miljøvariabelen",
+ "setting.ask_key_env.hint": "Navnet på variabelen som holder chatserverens nøkkel. Selve nøkkelen skrives aldri i config.toml."
 }
