@@ -11,7 +11,7 @@ is one key or one click away.
 ![The terminal app's viewer in Classic blue on engine.rs: before each line its commit, author and date, fea8824 Demo User 2026-10-24 on most and 6596a7d Ada 2026-10-25 on line 13, then the line numbers; the key line ends with Alt+L who changed each line and Alt+J history of this function](../screenshots/blame-tui.png)
 *The terminal app: **Alt+L** in the viewer.*
 
-![The desktop app in Cyber with engine.rs under the cursor and the preview pane showing Who changed: each line's commit, author and date in grey before it, and the hint to click a line's commit for the history of its function](../screenshots/blame-gui.png)
+![The desktop app in Nord with engine.rs under the cursor and the preview pane showing Who changed: each line's commit, author and date in grey before it, and the hint to click a line's commit for the history of its function](../screenshots/blame-gui.png)
 *The desktop app: the preview pane with* Who changed *on.*
 
 ## Contents

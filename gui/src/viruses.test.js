@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("./app.svelte.js", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const at = src.indexOf("async function runViruses");
+// Cut at the first "\n}\n" after the function: this breaks if runViruses changes its closing shape.
 const body = src.slice(at, src.indexOf("\n}\n", at) + 2);
 const make = new Function("ui", "t", "invoke", "visibleTabs", "pick", "mark", "failure", `${body}\nreturn runViruses;`);
 

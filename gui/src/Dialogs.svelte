@@ -161,8 +161,12 @@
   const askOff = (m) => m.out?.ask ?? (askReady() ? (askProblem ? { off: "ask_model", detail: askProblem } : null) : { off: "ask_needs_meaning" });
   /** Whether the text in Find's field is wider than the field, so its start is scrolled out of sight. */
   let overflows = $state(false);
+  let width = $state(0);
+  const resized = () => (width = window.innerWidth);
+  $effect(() => (window.addEventListener("resize", resized), () => window.removeEventListener("resize", resized)));
   $effect(() => {
     void ui.modal?.query;
+    void width;
     tick().then(() => (overflows = !!input && input.scrollWidth > input.clientWidth));
   });
   async function askNow(m) {

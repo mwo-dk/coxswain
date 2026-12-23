@@ -6,7 +6,7 @@ Every command of the panels has a name, an *action*, and the keys that run it. T
 table in `config.toml` gives an action other keys, more keys, or none. Both apps read the same
 table, so a key you change works the same in the terminal app and the desktop app.
 
-![The desktop app's Help (F1) after the [keys] example on this page: Find shows Ctrl+P and Folder sizes Ctrl+Alt+Z, among the other actions with their keys; the F-key bar at the bottom](../screenshots/customise-keys.png)
+![The desktop app's Help (F1) after the [keys] example on this page: Folder sizes shows Ctrl+Alt+Z, among the other actions with their keys; the F-key bar at the bottom](../screenshots/customise-keys.png)
 
 ## Contents
 
@@ -28,9 +28,9 @@ table, so a key you change works the same in the terminal app and the desktop ap
 
    ```toml
    [keys]
-   quit = ["F10", "Ctrl+Q"]    # listing an action replaces its default keys
-   search = ["Ctrl+P"]         # Find on Ctrl+P only; Alt+F7 and Ctrl+F are free now
-   tag = []                    # [] unbinds it
+   quit = ["F10", "Ctrl+Q"]        # listing an action replaces its default keys
+   search = ["Ctrl+P"]             # Find on Ctrl+P only; Alt+F7 and Ctrl+F are free now
+   tag = []                        # [] unbinds it
    folder_sizes = ["Ctrl+Alt+Z"]   # an action without a default key gets one
    ```
 
