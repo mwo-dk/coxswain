@@ -498,6 +498,7 @@ impl Record {
                 renewed,
                 dead,
                 found,
+                freed: false,
             };
         }
         // Out of the bin: no other Coxswain deletes or empties between a listing and its move,
@@ -521,6 +522,7 @@ impl Record {
                     renewed: HashMap::new(),
                     dead: Dead { rec: self.bare(), last: false },
                     found: vec![],
+                    freed: false,
                 };
             }
             held => held,
@@ -599,6 +601,7 @@ impl Record {
             next: None,
             waits: None,
             again,
+            freed: keeps(self.kind) && self.tried >= 2 && done > 0,
             renewed,
             dead,
             found: vec![],
@@ -997,6 +1000,9 @@ pub struct Undone {
     /// The files of kept changes found back (`Record::recheck`), with their record's `at`.
     #[serde(skip)]
     found: Vec<(u64, PathBuf)>,
+    /// A change refused at least twice went back (in part): what blocked it has gone.
+    #[serde(skip)]
+    freed: bool,
 }
 
 /// The last operations, the newest last; for the app run only.
@@ -1068,6 +1074,14 @@ impl History {
     /// so no other program's file becomes theirs. That is the newest older one that wrote a file of
     /// that number, as a disk gives freed numbers out again.
     pub fn undone(&mut self, u: &mut Undone) {
+        // What blocked it often blocked other kept changes too (a hard link to several files, a
+        // locked folder): those refused for long are tried again first, the newest first, so the
+        // files it let go step back together, not one after another (#1562).
+        if u.freed {
+            for r in self.list.iter_mut().filter(|r| keeps(r.kind)) {
+                r.tried = r.tried.min(1);
+            }
+        }
         let at = u.dead.rec.at;
         let older = self.list.iter_mut().rev().filter(|r| r.at < at && matches!(r.kind, Kind::Replace | Kind::Edit));
         for i in older.flat_map(|r| &mut r.items) {
@@ -1852,6 +1866,33 @@ mod tests {
         h
     }
 
+    /// Two changes refused for long by one block (#1562, seed 25473): once the first goes back, the
+    /// other is tried next, not after the first's file has stepped back through the history.
+    #[test]
+    fn changes_blocked_together_go_back_together() {
+        let d = tmp("blocked-together");
+        let (x, y) = (d.join("x"), d.join("y"));
+        let text = |p: &Path| fs::read_to_string(p).unwrap();
+        for f in [&x, &y] {
+            fs::write(f, "1").unwrap();
+        }
+        let mut h = History::default();
+        replaced(&mut h, &[x.clone(), y.clone()], "1", "2");
+        replaced(&mut h, std::slice::from_ref(&x), "2", "3");
+        replaced(&mut h, std::slice::from_ref(&y), "2", "3");
+        for f in [&x, &y] {
+            fs::hard_link(f, d.join(format!("other-{}", name(f)))).unwrap();
+        }
+        assert_eq!([press(&mut h), press(&mut h), press(&mut h), press(&mut h)], [0, 0, 0, 0], "y twice, then x twice");
+        for f in [&x, &y] {
+            fs::remove_file(d.join(format!("other-{}", name(f)))).unwrap();
+        }
+        assert_eq!((press(&mut h), text(&y)), (1, "2".into()), "y's change goes back");
+        assert_eq!((press(&mut h), text(&x)), (1, "2".into()), "then x's, before y steps further back");
+        assert_eq!(press(&mut h), 2);
+        assert_eq!((text(&x), text(&y), h.list.len()), ("1".into(), "1".into(), 0));
+    }
+
     /// A kept change whose file is there holds back the older move of its folder (#1547), and with
     /// it the one before: once the block goes the change goes back, then the move, then the older
     /// one. Without the wait the move would take the file away from the change for good.
@@ -2196,8 +2237,9 @@ mod tests {
         // whose rename waits for such a replace (12311, 18629; #1547).
         // With the bin (CI): a delete, a move or a new folder older than a held move (12107,
         // 32566, 48251); a change that waited behind a newer one and so was never tried (36643), and so
-        // held a rename for a file that newer one found gone (409).
-        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251, 36643, 409];
+        // held a rename for a file that newer one found gone (409). Two files blocked by the same
+        // thing, which went back one after the other through the history once it had gone (25473).
+        let found = [307u32.wrapping_mul(1664525).wrapping_add(1013904223), 511, 980, 1222, 5510, 5811, 12311, 18629, 12107, 32566, 48251, 36643, 409, 25473];
         // A wider run: COXSWAIN_UNDO_SEEDS=0..20000, in release.
         let wide = std::env::var("COXSWAIN_UNDO_SEEDS").ok().and_then(|s| s.split_once("..").and_then(|(a, b)| Some(a.parse::<u32>().ok()?..b.parse::<u32>().ok()?)));
         let seeds: Vec<(u32, bool)> = match wide.clone() {

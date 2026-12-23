@@ -359,6 +359,9 @@ actions! {
     Notes = "notes", "Folder notes", Viewing, ["Alt+N"];
     // A PGN file's games, an EPD or FEN file's positions (`chess`): K for the king.
     Chess = "chess", "Open games", Viewing, ["Alt+K"];
+    // A web page's own scripts, run on request in a sealed window of their own (`preview::PAGE_SCRIPTS`,
+    // #1565). Q: free, and few names start with q, so quick search hardly misses it.
+    PageScripts = "page_scripts", "Run this page's scripts", Viewing, ["Alt+Q"];
     // App, the most used first.
     Help = "help", "Help", App, ["F1"];
     // F1's second tab, and F1 inside a dialog: no key of its own.
@@ -1694,6 +1697,15 @@ pub struct SearchConfig {
     /// above (Ollama on this machine when the vectors are the built-in model's), e.g.
     /// `qwen3:8b`. Empty: Ask is not set up.
     pub ask_model: String,
+    /// The server Ask's chat model runs on, when it is not the one that makes the vectors (a
+    /// server that only chats, such as Basalt): its base URL. Empty: the server of `meaning_url`.
+    /// Search by meaning keeps its own vector source either way; no vector is made again.
+    pub ask_url: String,
+    /// What `ask_url` speaks: "openai" (`/v1/chat/completions`: Basalt, Strata, llama.cpp, LM
+    /// Studio) or "ollama". Not used while `ask_url` is empty.
+    pub ask_engine: String,
+    /// The environment variable that holds `ask_url`'s API key, if it wants one.
+    pub ask_key_env: String,
     /// The chat model for questions about code (most of what Ask found is code, or the question
     /// names something in code), on the same server, e.g. `qwen3-coder:30b`. Empty: Ask's own.
     pub ask_code_model: String,
@@ -1778,6 +1790,9 @@ impl Default for SearchConfig {
             meaning_device: "auto".into(),
             model_mirror: String::new(),
             ask_model: String::new(),
+            ask_url: String::new(),
+            ask_engine: "openai".into(),
+            ask_key_env: String::new(),
             ask_code_model: String::new(),
             ask_think: false,
             ask_context: 8192,
