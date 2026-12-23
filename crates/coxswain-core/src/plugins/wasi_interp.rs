@@ -425,6 +425,7 @@ fn scan(text: &str, all: &mut HashMap<String, HashSet<String>>, world: &mut Vec<
                 Some(n) => (n, true),
                 None => (name.trim_end_matches(';'), false),
             };
+            let name = name.trim_start_matches('%');
             if !skip {
                 all.entry(iface.clone()).or_default().insert(name.to_string());
             }
@@ -439,6 +440,8 @@ fn scan(text: &str, all: &mut HashMap<String, HashSet<String>>, world: &mut Vec<
                 world.push(if i.contains(':') { i.to_string() } else { format!("{package}/{i}") });
             }
         } else if !skip && let Some((name, rest)) = line.split_once(':').filter(|(n, _)| !n.contains(' ')) {
+            // `%stream`: a name that is a WIT keyword, escaped; the component names it `stream`.
+            let name = name.trim_start_matches('%');
             let rest = rest.trim();
             let func = match open.last() {
                 Some(("resource", r)) if rest.starts_with("static func") => format!("[static]{r}.{name}"),
@@ -464,6 +467,8 @@ fn the_sealed_world_is_read_from_the_wit_files() {
     assert!(has("wasi:cli/exit", "exit-with-code"));
     assert!(has("wasi:filesystem/types", "[method]descriptor.open-at"));
     assert!(has("wasi:io/poll", "poll"));
+    // A keyword escaped in the WIT (`%stream`), named plainly by the component.
+    assert!(has("wasi:sockets/udp", "[method]udp-socket.stream"));
     // Unstable, as wasmtime leaves them out; and not in `imports`.
     assert!(!s.contains_key("wasi:clocks/timezone"));
     assert!(!has("wasi:sockets/network", "network-error-code"));

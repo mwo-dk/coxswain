@@ -404,12 +404,18 @@ impl<'a> Reader<'a> {
         let base = name.split('@').next().unwrap_or(name);
         let version = name.split_once('@').map_or("", |v| v.1);
         let wasi = wasi_interp::sealed().get(base).filter(|_| version.starts_with("0.2."));
-        if name != HOST && name != TYPES && wasi.is_none() {
-            return refuse("");
-        }
         let Some(item) = self.t.component_item_for_import(name) else { return refuse("") };
         let ComponentEntityType::Instance(id) = item.ty else { return refuse(" as no instance") };
         let t = self.t;
+        // An instance of types alone (componentize-py's `componentize-py:init/types`) needs
+        // nothing at run time: wasmtime's linker takes it whatever its name, and so does this.
+        let plain_type = |e: &ComponentEntityType| matches!(e, ComponentEntityType::Type { referenced, .. } if !matches!(referenced, ComponentAnyTypeId::Resource(_)));
+        if t[id].exports.values().all(|i| plain_type(&i.ty)) {
+            return Ok(());
+        }
+        if name != HOST && name != TYPES && wasi.is_none() {
+            return refuse("");
+        }
         for (export, item) in t[id].exports.iter() {
             let given = match &item.ty {
                 // Of the type the host gives it: what the host reads and answers is that type.
@@ -502,6 +508,9 @@ impl<'a> Reader<'a> {
                                 self.import(&name)?;
                                 self.comp_insts.push(CompInst::Import(name));
                             }
+                            // A type equal to one it has (componentize-py's `symbols`): nothing at
+                            // run time, as wasmtime's linker takes it; a new type index.
+                            ComponentTypeRef::Type(wasmparser::TypeBounds::Eq(_)) => self.types += 1,
                             _ => return Err(format!("it imports {name}, which Coxswain does not give")),
                         }
                     }
