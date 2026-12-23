@@ -1114,7 +1114,7 @@ jobs:
         include:
           - { sys: openbsd, target: x86_64-unknown-openbsd, service: packaging/openbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 140 # with SQL (DuckDB): 54 min without it on 20 Dec, x1.9 as SQL made the FreeBSD port (48 to 90 min), +30% (#1563)
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: *unix-steps
