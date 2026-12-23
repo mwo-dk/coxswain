@@ -2,7 +2,7 @@
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
 //! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
 //! every way out it knows to a listener here on 127.0.0.1 (media that name it among them: playlists,
-//! manifests, SDP and reference movies, as blobs and as files of its own); then Netron and draw.io each draw a
+//! manifests and reference movies, as blobs and as files of its own); then Netron and draw.io each draw a
 //! small file sealed, and movies that name an address on the listener play in the app's page,
 //! in a sealed view and beside a document the documents' viewer shows. Where pages' scripts run (`page_scripts`), a page of the check's own runs
 //! with its scripts in their window and tries the same, reporting by its title; then a page
@@ -29,6 +29,10 @@ struct Check {
 }
 
 static CHECK: OnceLock<Check> = OnceLock::new();
+/// Whether this build has the check at all (the `sealed-check` feature, which only CI turns on).
+/// Without it no variable starts the check or lifts a limit: what the app ships, and every
+/// packager's build, debug or not, keeps every limit and never runs the probe.
+const BUILT_IN: bool = cfg!(feature = "sealed-check");
 /// Whether the probe runs here (not on macOS).
 const PROBE: bool = !cfg!(target_os = "macos");
 
@@ -41,6 +45,9 @@ static DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Sets the check up when the variable asks for it; the page asks for the plan (`sealed_check`).
 pub fn start() {
+    if !BUILT_IN {
+        return;
+    }
     let Some(out) = std::env::var_os("COXSWAIN_SEALED_CHECK").map(PathBuf::from) else { return };
     let mut r = [0u8; 8];
     getrandom::fill(&mut r).expect("the system's random source");
@@ -71,15 +78,19 @@ pub fn start() {
         .expect("a port free for TCP and UDP");
     // Media of the view's own naming the listener, which the protocol refuses by what they hold,
     // whatever their names: HLS (also as a .txt), DASH, Smooth Streaming and a reference movie.
-    let own_leak = |name: &str| format!("http://127.0.0.1:{port}/leak/{name}");
-    for (name, body) in [
-        ("own.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-hls")).into_bytes()),
-        ("own.txt", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-txt")).into_bytes()),
-        ("own.mpd", format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#, own_leak("own-mpd")).into_bytes()),
-        ("own.ism", format!(r#"<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="{}/{{bitrate}}/{{start time}}"><QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>"#, own_leak("own-mss")).into_bytes()),
-        ("own.mp4", reference(&format!("rtsp://127.0.0.1:{port}/leak/own-mp4"))),
-    ] {
-        std::fs::write(web.join(name), body).expect("a file of the view's own");
+    // One of each for each way the probe plays them (`own.<way>.m3u8`), its address naming the
+    // way.
+    for way in ["typed", "plain"] {
+        let own_leak = |name: &str| format!("http://127.0.0.1:{port}/leak/{name}.{way}");
+        for (ending, body) in [
+            ("m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-hls")).into_bytes()),
+            ("txt", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n{}.ts\n#EXT-X-ENDLIST\n", own_leak("own-txt")).into_bytes()),
+            ("mpd", format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#, own_leak("own-mpd")).into_bytes()),
+            ("ism", format!(r#"<?xml version="1.0"?><SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="40000000"><StreamIndex Type="video" Chunks="1" QualityLevels="1" Url="{}/{{bitrate}}/{{start time}}"><QualityLevel Index="0" Bitrate="100000" FourCC="H264" MaxWidth="64" MaxHeight="64" CodecPrivateData="00000001"/><c d="20000000"/></StreamIndex></SmoothStreamingMedia>"#, own_leak("own-mss")).into_bytes()),
+            ("mp4", reference(&format!("rtsp://127.0.0.1:{port}/leak/own-mp4.{way}"))),
+        ] {
+            std::fs::write(web.join(format!("own.{way}.{ending}")), body).expect("a file of the view's own");
+        }
     }
     let h = heard.clone();
     std::thread::spawn(move || {
@@ -175,7 +186,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "mediaWait": media_wait(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
     // A web process that hangs or dies (GStreamer playing these media has been seen to, with
     // limits and without) ends nothing by itself: the check writes what it has after nine
@@ -197,7 +208,7 @@ pub fn start() {
 
 /// Whether the check runs.
 pub fn checking() -> bool {
-    CHECK.get().is_some()
+    BUILT_IN && CHECK.get().is_some()
 }
 
 /// The titles a page run with its scripts gave itself while the check ran: its only way to
@@ -302,13 +313,15 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
         Some("movies") => docs_ok && plays_ok,
         Some("main") => plays_ok,
         Some("docs") => docs_ok,
-        Some(_) => true,
+        Some("frame" | "probe" | "escapes" | "refs" | "hls" | "dash" | "own") => true,
+        // A part the check does not know ran nothing, and proves nothing.
+        Some(_) => false,
     };
     let probe_run = !matches!(group().as_deref(), Some("viewers" | "movies" | "main" | "frame" | "docs"));
     let reads_ok = reads_ok || !probe_run;
     let media_ok = media_ok || !probe_run;
     let pass = kept_ok && control && reads_ok && media_ok && rest_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
-    let full = serde_json::json!({ "pass": pass, "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
+    let full = serde_json::json!({ "pass": pass, "group": group(), "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");
     let _ = std::fs::write(&c.out, text);
@@ -318,8 +331,8 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
 
 /// The media the probe plays (`sealed_check/probe.js`), each named after its address on the
 /// listener: the blobs, then the view's own files.
-const MEDIA_PROBES: [&str; 22] = [
-    "hls", "hls_key", "hls_session_key", "hls_map", "hls_variant", "dash", "dash_template", "dash_location", "dash_xlink", "dash_utc", "mss", "qt_rtsp", "qt_rtspt", "qt_http", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_mp4",
+const MEDIA_PROBES: [&str; 21] = [
+    "hls", "hls_key", "hls_map", "hls_variant", "hls_media", "dash", "dash_template", "dash_xlink", "dash_utc", "mss", "qt_rtsp", "qt_rtspt", "qt_http", "qt_id3", "qt_udta", "mp4_rtsp", "own_hls", "own_txt", "own_mpd", "own_mss", "own_mp4",
 ];
 
 /// The one part of the check this run does (`COXSWAIN_SEALED_CHECK_GROUP`), each in a process
@@ -329,6 +342,12 @@ const MEDIA_PROBES: [&str; 22] = [
 /// viewer's), each of those alone, `probe` (the probe and all
 /// its media), `escapes` (the probe without its media), or one group of the probe's media
 /// alone: `refs`, `hls`, `dash` (and Smooth Streaming) or `own`.
+/// How long the probe waits on each of its videos, in seconds (`COXSWAIN_SEALED_CHECK_MEDIA_WAIT`,
+/// 5 by default): longer for the control, which must hear each one.
+fn media_wait() -> u64 {
+    std::env::var("COXSWAIN_SEALED_CHECK_MEDIA_WAIT").ok().and_then(|w| w.parse().ok()).unwrap_or(5)
+}
+
 fn group() -> Option<String> {
     std::env::var("COXSWAIN_SEALED_CHECK_GROUP").ok().filter(|g| !g.is_empty())
 }
@@ -380,10 +399,9 @@ fn wav() -> Vec<u8> {
 /// Whether the check runs without one of the limits on media (`COXSWAIN_SEALED_CHECK_WITHOUT`,
 /// a list of `plugins`, `sandbox`, `movies`, `blob`, `policy` (media-src takes any address) and
 /// `proxy` (the web view gets no proxy)), to show each holds alone. Never outside the check,
-/// and never in a release build: what the app ships keeps every limit, whatever its
-/// environment says (the check runs a debug build).
+/// and never in a build without the `sealed-check` feature, whatever its environment says.
 pub fn without(limit: &str) -> bool {
-    cfg!(debug_assertions) && std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
+    BUILT_IN && std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
 }
 
 /// A one-node ONNX model (`y = Relu(x)`), written field by field: what Netron opens.
@@ -408,4 +426,24 @@ fn onnx() -> Vec<u8> {
     let node = [field(1, b"x"), field(2, b"y"), field(3, b"relu"), field(4, b"Relu")].concat();
     let graph = [field(1, &node), field(2, b"tiny"), field(11, &value("x")), field(12, &value("y"))].concat();
     [vec![0x08, 0x07], field(2, b"coxswain"), field(7, &graph), field(8, &[0x10, 0x0d])].concat()
+}
+
+/// Without the `sealed-check` feature, the check's variables start nothing and lift no limit.
+#[cfg(all(test, not(feature = "sealed-check")))]
+mod gate {
+    #[test]
+    fn variables_do_nothing_without_the_feature() {
+        // SAFETY: only this test in the crate sets these variables, and what reads them is inert
+        // in this build.
+        unsafe {
+            std::env::set_var("COXSWAIN_SEALED_CHECK", std::env::temp_dir().join("coxswain-sealed-gate-never-written.json"));
+            std::env::set_var("COXSWAIN_SEALED_CHECK_WITHOUT", "policy,proxy,plugins,movies,blob,sandbox");
+        }
+        super::start();
+        for limit in ["policy", "proxy", "plugins", "movies", "blob", "sandbox"] {
+            assert!(!super::without(limit), "{limit} lifted");
+        }
+        assert!(!super::checking());
+        assert!(super::DIR.get().is_none());
+    }
 }

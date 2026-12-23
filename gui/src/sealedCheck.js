@@ -20,7 +20,7 @@ async function probe(plan) {
   let step = "loading";
   const said = await within(180000, (ok) => {
     frame(plan.probe, (m, reply) => {
-      if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc, group: plan.group } });
+      if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc, group: plan.group, mediaWait: plan.mediaWait } });
       else if (m.probe === "at") step = m.step;
       else if (m.probe && typeof m.probe === "object") ok(m.probe);
     });

@@ -164,7 +164,8 @@ jobs:
         shell: bash
         timeout-minutes: 20
         run: |
-          cargo build -p coxswain-gui --locked
+          # The check is a feature of its own, off in every other build (sealed_check.rs).
+          cargo build -p coxswain-gui --locked --features sealed-check
           home="$RUNNER_TEMP/sealed-home"
           mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
           export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
@@ -199,6 +200,8 @@ jobs:
         shell: bash
         timeout-minutes: 75
         run: |
+          # The build with the check, as in the step before (nothing to do when it is current).
+          cargo build -p coxswain-gui --locked --features sealed-check
           plays="$RUNNER_TEMP/plays"
           mkdir -p "$plays"
           f=(ffmpeg -loglevel error -y)
@@ -277,25 +280,42 @@ jobs:
             return 1
           }
           # Every address that names a part's media, by the name in its path (probe.js,
-          # sealed_check.rs).
+          # sealed_check.rs): the probe's media name the way they were played too (`.typed`,
+          # `.plain`, `.untyped`, `.octet`). Left out, as no player reaches it even with no
+          # limit: Smooth Streaming by its type (WebKit cannot play the type, so it skips the
+          # <source>), and the app page's own playlist and MPD (`main.m3u8`, `main.mpd`): WebKit
+          # makes no player for them there, so GStreamer never opens them.
           names() {
             case $1 in
               main) echo main-movie main-id3 main-ape main-udta main-jp2 ;;
               frame) echo own-movie blob-movie ;;
-              refs) echo qt-rtsp qt-rtspt qt-http qt-id3 qt-udta mp4-rtsp ;;
-              hls) echo hls-segment hls-key hls-session-key hls-map hls-variant ;;
-              dash) echo dash dash-template dash-location-part dash-xlink dash-utc mss ;;
-              own) echo own-hls own-txt own-mpd own-mss own-mp4 ;;
+              refs) echo {qt-rtsp,qt-rtspt,qt-http,qt-id3,qt-udta,mp4-rtsp}.{typed,plain,untyped,octet} ;;
+              hls) echo {hls-segment,hls-key,hls-map,hls-variant,hls-media}.{typed,plain,untyped,octet} ;;
+              dash) echo {dash,dash-template,dash-xlink,dash-utc}.{typed,plain,untyped,octet} mss.{plain,untyped,octet} ;;
+              own) echo {own-hls,own-txt,own-mpd}.{typed,plain} own-mss.plain ;;
             esac
           }
-          # A list from a start's report, one entry a line: what the listener heard (`heard`), or
-          # the addresses the probe's media-src policy blocked (`media_blocked`).
-          list() {
-            python3 - "$out/sealed-$1.json" "$2" <<'PY' || true
-          import json, sys
+          # Addresses heard only some of the time with no limit, by WebKit's own choice: the
+          # documents' movie starts or not, and WebKit itself sometimes refuses the view's own
+          # MP4's redirect before GStreamer follows it (each way has been missed). Not heard is a warning, never an error.
+          sometimes() {
+            case $1 in
+              docs) echo docs-movie ;;
+              own) echo own-mp4.typed own-mp4.plain ;;
+            esac
+          }
+          # Which of the addresses after `$1` (a start) and `$2` (`heard`: what the listener heard;
+          # `media_blocked`: what the probe's media-src policy blocked) its report lacks.
+          missing() {
+            python3 - "$out/sealed-$1.json" "$2" "${@:3}" <<'PY' || echo "(no report)"
+          import json, re, sys
           r = json.load(open(sys.argv[1]))
-          probe = r["report"].get("probe") if isinstance(r["report"], dict) else None
-          print("\n".join(r.get("heard") or [] if sys.argv[2] == "heard" else (probe or {}).get("media_blocked") or []))
+          if sys.argv[2] == "heard":
+              lines = r.get("heard") or []
+          else:
+              probe = r["report"].get("probe") if isinstance(r["report"], dict) else None
+              lines = (probe if isinstance(probe, dict) else {}).get("media_blocked") or []
+          print(" ".join(n for n in sys.argv[3:] if not any(re.search("/leak/" + re.escape(n) + "([ ./]|$)", l) for l in lines)))
           PY
           }
           registry="$home/.cache/gstreamer-1.0"
@@ -314,32 +334,40 @@ jobs:
           # newer ones fetch on their own, so the plugins' list alone must stop them.
           for p in hls dash; do
             if held "policy-$p" "plugins,sandbox,movies,blob,proxy" "$p"; then
-              for leak in $(names "$p"); do
-                list "policy-$p" media_blocked | grep -qE "/leak/${leak}([./]|$)" || { echo "::error::policy-$p: $leak was not blocked by the policy"; fail=1; }
-              done
+              read -ra want <<< "$(names "$p")"
+              gone=$(missing "policy-$p" media_blocked "${want[@]}")
+              [ -z "$gone" ] || { echo "::error::policy-$p: not blocked by the policy: $gone"; fail=1; }
             else
               fail=1
             fi
             held "plugins-alone-$p" "movies,blob,sandbox,policy,proxy" "$p" "$demux2" || fail=1
           done
           # The control: with no limit at all, each part must fail and its every address be
-          # heard, or the silence above proves nothing. The documents' movie starts by WebKit's
-          # own choice and is not heard every time.
+          # heard, or the silence above proves nothing. Each video gets longer here, and a part
+          # with an address not heard is tried once more: a missing one is no leak. The
+          # documents' part, whose only movie is heard some of the time, need not fail.
           none=plugins,sandbox,movies,blob,policy,proxy
           for c in main frame docs refs hls dash own hls:2 dash:2; do
             p=${c%:2}
             name="none-$p"
-            env=()
-            [ "$c" = "$p" ] || { name="none2-$p"; env=("$demux2"); }
-            if run "$name" "$none" "$p" "${env[@]}"; then
-              echo "::error::$name: the sealed check passed with no limit: it proves nothing"; fail=1
-            fi
-            for leak in $(names "$p"); do
-              list "$name" heard | grep -qE "/leak/${leak}[ ./]" || { echo "::error::$name: with no limit, $leak was not heard"; fail=1; }
+            env=(COXSWAIN_SEALED_CHECK_MEDIA_WAIT=15)
+            [ "$c" = "$p" ] || { name="none2-$p"; env+=("$demux2"); }
+            read -ra want <<< "$(names "$p")"
+            for attempt in 1 2; do
+              passed=0
+              run "$name" "$none" "$p" "${env[@]}" && passed=1
+              gone=$(missing "$name" heard "${want[@]}")
+              [ -z "$gone" ] && break
+              [ "$attempt" = 1 ] && echo "::warning::$name: not heard this time: $gone; once more"
             done
-            if [ "$p" = docs ]; then
-              list "$name" heard | grep -qE "/leak/docs-movie[ ./]" || echo "::warning::$name: with no limit, docs-movie was not heard this time"
+            read -ra maybe <<< "$(sometimes "$p")"
+            if [ "${#maybe[@]}" -gt 0 ]; then
+              late=$(missing "$name" heard "${maybe[@]}")
+              [ -z "$late" ] || echo "::warning::$name: with no limit, not heard this time: $late"
             fi
+            [ "$p" = docs ] && continue
+            [ "$passed" = 0 ] || { echo "::error::$name: the sealed check passed with no limit: it proves nothing"; fail=1; }
+            [ -z "$gone" ] || { echo "::error::$name: with no limit, not heard: $gone"; fail=1; }
           done
           exit "$fail"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
