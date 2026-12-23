@@ -341,7 +341,7 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     let served = served.start.min(real)..served.end.min(real);
     // A movie that names another address to play: the player would open it with its own means,
     // past the view's policy and its proxy.
-    if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::names_another_within(&mut file, served.clone())? {
+    if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::file_names_another(path, &mut file, served.clone())? {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     let len = served.end.saturating_sub(served.start);

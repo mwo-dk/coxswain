@@ -5,7 +5,8 @@
 //!
 //! - GStreamer loads only plugins whose elements read nothing by address but what WebKit hands
 //!   them (`GST_PLUGIN_LOADING_WHITELIST`, each plugin by its name and folder): none that reads
-//!   from the network, a device or a file by its address. Only `coreelements`, which WebKit
+//!   from the network, a device or a file by its address, and none of those that fetch or talk
+//!   over the network through other elements (`REFUSED`). Only `coreelements`, which WebKit
 //!   cannot play without, keeps its file source; the files the app serves are checked for
 //!   movies that name another address (`coxswain_core::movie_refs`).
 //! - WebKit's own sandbox (bubblewrap), where the system lets it run, which gives a web process
@@ -19,6 +20,13 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 /// Protocols a plugin's sources may take and still be loaded: what WebKit feeds them itself, a
 /// `data:` address, and test pictures.
 const ALLOWED: [&str; 3] = ["appsrc", "data", "testbin"];
+/// Never loaded, whether or not they have a source of their own: plugins that fetch, stream or
+/// talk over the network through other elements (playlists' demuxers, RTP, WebRTC, sockets), and
+/// those of gst-plugins-rs that reach a server.
+const REFUSED: [&str; 37] = [
+    "adaptivedemux2", "hls", "dash", "smoothstreaming", "mse", "webrtc", "webrtcdsp", "sdpelem", "rtp", "rtpmanager", "rtpmanagerbad", "rtponvif", "rtsp", "rtspclientsink", "srt", "srtp",
+    "rist", "nice", "dtls", "sctp", "tcp", "udp", "soup", "curl", "neonhttpsrc", "rtmp", "rtmp2", "gio", "rsrtsp", "rsrtp", "rswebrtc", "webrtchttp", "reqwest", "quinn", "aws", "ndi", "spotify",
+];
 /// Loaded whatever its sources take: WebKit plays nothing without it.
 const KEPT: [&str; 1] = ["coreelements"];
 /// The whitelist when GStreamer cannot be read: it names no plugin, so none loads.
@@ -65,7 +73,7 @@ pub fn whitelist(plugins: &[Plugin]) -> (String, Vec<String>) {
         if !named(&p.name) || !named(dir) {
             continue;
         }
-        if KEPT.contains(&p.name.as_str()) || p.sources.iter().all(|s| ALLOWED.contains(&s.to_ascii_lowercase().as_str())) {
+        if KEPT.contains(&p.name.as_str()) || (!REFUSED.contains(&p.name.as_str()) && p.sources.iter().all(|s| ALLOWED.contains(&s.to_ascii_lowercase().as_str()))) {
             kept.push(format!("{}@{dir}", p.name));
         } else {
             refused.push(p.name.clone());
@@ -166,9 +174,11 @@ mod tests {
             plugin("gio", &["file", "resource"]),
             plugin("odd", &[""]),
             plugin("upper", &["DATA"]),
+            plugin("hls", &[]),
+            plugin("webrtc", &[]),
         ]);
         assert_eq!(list, "isomp4@/usr/lib/gstreamer-1.0:coreelements@/usr/lib/gstreamer-1.0:app@/usr/lib/gstreamer-1.0:upper@/usr/lib/gstreamer-1.0");
-        assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd"]);
+        assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd", "hls", "webrtc"]);
     }
 
     #[test]

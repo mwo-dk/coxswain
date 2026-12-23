@@ -224,7 +224,7 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
         let len = file.metadata()?.len();
         // A movie that names another address to play is not played: the player would open it
         // with its own means, which no page's policy covers.
-        if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::names_another(&mut file)? {
+        if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::file_names_another(&path, &mut file, 0..len)? {
             return Ok(status(StatusCode::FORBIDDEN));
         }
         file.seek(SeekFrom::Start(0))?;

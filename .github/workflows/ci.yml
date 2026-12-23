@@ -166,7 +166,9 @@ jobs:
           mkdir -p "$plays"
           f=(ffmpeg -loglevel error -y)
           "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mov"
           "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx "$plays/vp8.webm"
           "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
           "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
           "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
