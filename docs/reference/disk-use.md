@@ -64,7 +64,7 @@ system; this page is about the room they take and getting it back.
 | `coxswain-replace-…/` (under *Your own files*) | Your files as they were before a [find and replace](../files/find-and-replace.md), so it can be undone (256 MB at most per replace); shown when there are some | **Remove** takes only those of apps that have ended (their finds and replaces can no longer be undone); a running app keeps its own | No |
 | `.coxswain-sync-…/` (under *Your own files*) | What a [folder sync](../files/compare-folders.md#where-did-my-replaced-files-go) that has ended replaced or deleted, where the bin could not take it (Windows, a disk without a bin); one row per folder, its line naming the synced folder | **Remove** deletes it for good | No |
 
-![Disk use in the desktop app, Cyber, with the row search.db: changes of commits, its size, what clearing it costs and Clear, under it what it holds](../screenshots/disk-use-changes-gui.png)
+![Disk use in the desktop app with the row search.db: changes of commits, its size, what clearing it costs and Clear, under it what it holds](../screenshots/disk-use-changes-gui.png)
 
 Each row shows its name, its size, what clearing costs, **Show in panel** (the active pane opens
 its folder, the cursor on the file; hover it for the path) and **Clear**. The small line under it
@@ -89,7 +89,7 @@ moment later (podman or docker is asked about each image by its exact name).
   too; the size on the button follows. The first click lists exactly what goes (*This goes:
   /home/me/.cache/coxswain/search.db, …*) and turns the button into *Clear these? Click again*.
 
-![Disk use scrolled down: Tectonic 1.4 MB and Typst 3.7 MB under Outside Coxswain's folder, the group Your own files, kept aside by Coxswain with quarantine/ 326 KB and only Show in panel, the box Also the built-in models not in use (8.9 GB) left alone, the box Also what Coxswain caused outside its folder (5.1 MB) ticked, the line This goes: with each path (search.db, index.bin and peek first, Tectonic and typst last), and the button Clear these? Click again](../screenshots/settings-disk-clear-all.png)
+![Disk use scrolled down: Tectonic 1.3 MB and Typst 3.5 MB under Outside Coxswain's folder, the group Your own files, kept aside by Coxswain with quarantine/ 318 KB and only Show in panel, the box Also the built-in models not in use (8.4 GB) left alone, the box Also what Coxswain caused outside its folder (4.9 MB) ticked, the line This goes: with each path (search.db, index.bin, previews and peek first, Tectonic and typst last), and the button Clear these? Click again](../screenshots/settings-disk-clear-all.png)
 
 How each is cleared:
 

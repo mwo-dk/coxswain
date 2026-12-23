@@ -39,7 +39,7 @@
 //! [dependencies]
 //! # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
 //! # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
-//! coxswain-plugin = "~3.0"
+//! coxswain-plugin = "~3.1"
 //! ```
 //!
 //! `src/lib.rs`, a CSV file as a table whose rows Coxswain fetches as the user scrolls:
@@ -109,6 +109,19 @@ wit_bindgen::generate!({
 
 #[doc(hidden)]
 pub use wit_bindgen::rt as __rt;
+
+/// The bindings of `parallel.wit`'s `threads` world: [`Parallel`] and [`export_parallel!`].
+#[doc(hidden)]
+pub mod threads {
+    wit_bindgen::generate!({
+        world: "threads",
+        path: "wit",
+        pub_export_macro: true,
+        export_macro_name: "__export_threads",
+        default_bindings_module: "coxswain_plugin::threads",
+        runtime_path: "coxswain_plugin::__rt",
+    });
+}
 
 pub use coxswain::preview::types::{
     App, Ask, Block, BytesBlock, ButtonsBlock, Button, Cell, Change, ChoiceBlock, Chunk, Count, Event, Field, File as FileNumber,
@@ -253,6 +266,47 @@ macro_rules! export {
             type Session = $crate::Session<$t>;
         }
         $crate::__export_previewer!(__CoxswainPlugin with_types_in $crate);
+    };
+}
+
+/// What a plugin also implements to have Find and Ask read a large file on several threads
+/// (`parallel.wit`): Coxswain calls `split` once, then `work` on each chunk, a few at a time, each
+/// in a sealed instance of its own (its own memory: nothing a call keeps in a `static` is seen by
+/// the others), and joins the chunks' texts in their order. Without it, or when `split` gives
+/// fewer than two chunks, the text comes from [`Plugin::open_text`] and [`Plugin::text`].
+pub trait Parallel: 'static {
+    /// File 0 ([`File::input`]) cut into at most `parts` chunks, each an offset and a length in
+    /// bytes: at least a byte each, in order, not overlapping, within the file.
+    fn split(kind: &str, parts: u32) -> Result<Vec<(u64, u64)>, String>;
+
+    /// The text of the chunk at `offset`, `length` bytes long, from `cursor` (0 at the chunk's
+    /// start), at most 1 MiB a call: the text and the next cursor, none at the chunk's end.
+    fn work(kind: &str, offset: u64, length: u64, cursor: u64) -> Result<(String, Option<u64>), String>;
+}
+
+#[doc(hidden)]
+pub struct __Parallel<T>(std::marker::PhantomData<T>);
+
+impl<T: Parallel> threads::exports::coxswain::preview::parallel::Guest for __Parallel<T> {
+    fn split(kind: String, parts: u32) -> Result<Vec<(u64, u64)>, String> {
+        let mut c = T::split(&kind, parts)?;
+        c.truncate(parts as usize);
+        Ok(c)
+    }
+    fn work(kind: String, offset: u64, length: u64, cursor: u64) -> Result<(String, Option<u64>), String> {
+        let (t, next) = T::work(&kind, offset, length, cursor)?;
+        Ok((clip(t, MAX_CHUNK), next))
+    }
+}
+
+/// Makes `$t`, a type implementing [`Parallel`], the component's `parallel` export, beside
+/// [`export!`]'s.
+#[macro_export]
+macro_rules! export_parallel {
+    ($t:ty) => {
+        #[doc(hidden)]
+        type __CoxswainParallel = $crate::__Parallel<$t>;
+        $crate::threads::__export_threads!(__CoxswainParallel with_types_in $crate::threads);
     };
 }
 

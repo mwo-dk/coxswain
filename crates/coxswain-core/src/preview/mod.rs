@@ -75,6 +75,12 @@ pub const MAX_CHUNK: usize = 1024 * 1024;
 /// app runs on WebKitGTK, which keeps the app's keys from a plugin's page (`sealed::app_keys`).
 pub const PLUGIN_WEB: bool = cfg!(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"));
 
+/// Whether the desktop app runs a web page's own scripts when asked (*Run this page's scripts*,
+/// #1565): where a plugin's page may run sealed ([`PLUGIN_WEB`]), for the same reason. The page
+/// runs in a sealed window of its own, whose web process an endless loop cannot share with the
+/// app's (#1507).
+pub const PAGE_SCRIPTS: bool = PLUGIN_WEB;
+
 /// Which app asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum App {
@@ -871,6 +877,8 @@ pub enum AppAction {
     ConvertEbook,
     /// *Build PDF of AsciiDoc* on the document shown (`preview::Document`).
     AdocPdf,
+    /// *Run this page's scripts* on the page shown (`preview::Document`).
+    PageScripts,
 }
 
 impl AppAction {
@@ -879,7 +887,7 @@ impl AppAction {
         match self {
             AppAction::Settings(s) => format!("app:settings:{s}"),
             AppAction::Copy(t) => format!("app:copy:{t}"),
-            AppAction::ConvertEbook | AppAction::AdocPdf => self.id_str().into(),
+            AppAction::ConvertEbook | AppAction::AdocPdf | AppAction::PageScripts => self.id_str().into(),
         }
     }
 
@@ -888,6 +896,7 @@ impl AppAction {
         match self {
             AppAction::ConvertEbook => "app:convert_ebook",
             AppAction::AdocPdf => "app:adoc_pdf",
+            AppAction::PageScripts => "app:page_scripts",
             AppAction::Settings(_) | AppAction::Copy(_) => "app:",
         }
     }
@@ -898,6 +907,7 @@ impl AppAction {
         match rest {
             "convert_ebook" => return Some(AppAction::ConvertEbook),
             "adoc_pdf" => return Some(AppAction::AdocPdf),
+            "page_scripts" => return Some(AppAction::PageScripts),
             _ => {}
         }
         if let Some(s) = rest.strip_prefix("settings:") {
@@ -955,7 +965,7 @@ mod tests {
 
     #[test]
     fn app_actions_round_trip_by_their_ids() {
-        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into()), AppAction::ConvertEbook, AppAction::AdocPdf] {
+        for a in [AppAction::Settings("disk_images".into()), AppAction::Copy("pkg install 7-zip".into()), AppAction::ConvertEbook, AppAction::AdocPdf, AppAction::PageScripts] {
             assert_eq!(AppAction::of(&a.id()), Some(a));
         }
         assert_eq!(AppAction::of("unlock"), None);

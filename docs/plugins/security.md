@@ -18,9 +18,11 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 - [What a plugin cannot do](#what-a-plugin-cannot-do)
 - [Limits on every call and session](#limits-on-every-call-and-session)
 - [What comes back is checked](#what-comes-back-is-checked)
+- [An SVG is drawn in a process of its own](#an-svg-is-drawn-in-a-process-of-its-own)
 - [What a web view can reach](#what-a-web-view-can-reach)
 - [Installing is a boundary too](#installing-is-a-boundary-too)
 - [Compiled once, and kept](#compiled-once-and-kept)
+- [On OpenBSD and NetBSD: interpreted](#on-openbsd-and-netbsd-interpreted)
 - [What is not covered yet](#what-is-not-covered-yet)
 - [Questions](#questions)
 
@@ -39,7 +41,8 @@ hold Coxswain up, and cannot pass off its output or its manifest as something el
 | Read a clock | Its own: it starts at 0 when the session starts and moves only as the plugin reads it or waits. Coxswain's own calls still tell it roughly how time goes ([below](#why-does-a-plugin-get-random-numbers-but-not-the-time)) |
 | Get random numbers | From the system, at most 1 MiB a call |
 
-That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift. Its
+That is all. The plugin is a WebAssembly component run by wasmtime, compiled with Cranelift (on
+OpenBSD and NetBSD by wasmi, an interpreter: [below](#on-openbsd-and-netbsd-interpreted)). Its
 linker holds the contract's `host` interface and a [sealed WASI](#the-sealed-wasi), nothing else.
 
 ## The sealed WASI
@@ -101,7 +104,7 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 
 | Limit | Default | When it is passed |
 |---|---|---|
-| Fuel, a call | 5,000,000,000 (about one per instruction; reads cost by their size) | *the plugin ran out of fuel* |
+| Fuel, a call | 5,000,000,000 (about one per instruction with wasmtime, sized for interpreters [on OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted); reads cost by their size) | *the plugin ran out of fuel* |
 | Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it, clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
 | Wall time | 10 seconds to open, its start and its `open` together; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all. A tick may take the 2 seconds too, so a busy plugin can keep one core at work until its session's fuel is gone. When the thread that times the calls cannot be started, no call is made | *the plugin took too long* |
@@ -119,11 +122,15 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 A trap (a panic, `unreachable`, a stack overflow, a read over 1 MiB) or a cap passed stops the
 session, never the program: the preview says *This preview stopped:* and why, with **Open
 again**. A plugin's own error message, or an answer that breaks a rule, fails only that call.
-`coxswain --plugin test` shows the fuel and memory each file used.
+`coxswain --plugin test` shows the fuel and memory each file used. Its fuel numbers do not compare between wasmtime and the interpreter on OpenBSD and NetBSD ([below](#on-openbsd-and-netbsd-interpreted)).
 
 Find and Ask's text sessions run in the search helper with less: 2 seconds, 64 MiB and
 1,000,000,000 fuel a call; one fuel store for a file's whole text, at most 256 `text` calls, a
-cursor that must grow at each, and four times 2 seconds for them all. A plugin that keeps failing
+cursor that must grow at each, and four times 2 seconds for them all. A plugin that cuts a file
+into chunks for several threads gets 4 instances at most (fewer on fewer cores), each with its
+own 64 MiB, sharing that one fuel store, those 256 calls and that time; Coxswain itself holds at
+most about 84 MiB of their text while it joins it (17 MiB a part and the 16 MiB joined, at worst); its chunks are checked before any work starts
+([Text on several threads](contract.md#text-on-several-threads)). A plugin that keeps failing
 in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 
 ## What comes back is checked
@@ -155,9 +162,60 @@ in a scan gets no more files in it ([Find and Ask](using.md#find-and-ask)).
 and direction marks kept, a tab kept in lines), a link's
   address in printable ASCII with the rest percent-encoded; never shown as markup. Pictures and media are decoded by
   Coxswain itself, from the types it allows: JPEG, PNG, WebP, GIF and AVIF for pictures; sound,
-  video, PDF and fonts for media. An SVG from a plugin is refused: no SVG a plugin wrote is parsed
-  or drawn until it can be in a process of its own with limits on memory and time
-  ([#1289](https://github.com/mwo-dk/coxswain/issues/1289)).
+  video, PDF and fonts for media. A plugin's SVG is never parsed in Coxswain's own process: it
+  is drawn in a process of its own ([below](#an-svg-is-drawn-in-a-process-of-its-own)).
+
+## An SVG is drawn in a process of its own
+
+An SVG can make its renderer do almost any amount of work: `<use>` chains that multiply, a
+marker on each of 100,000 vertices, nested patterns, filters (also from a style sheet), masks
+and clip paths that each take a layer the size of the picture. So a plugin's SVG picture is
+never drawn in the app: the app starts itself again (`--plugin-svg`, refused when its input is a
+terminal), hands it the SVG and the size, and takes back a PNG, which both apps then show as
+they show a plugin's own PNG tile.
+
+| Limit | Value | When it is passed |
+|---|---|---|
+| The SVG | 8 MiB | *an SVG of more than 8 MiB* |
+| Its elements | 1,000,000, each copy that `<use>` makes counted (resvg's own limit): a `<use>` chain that multiplies is refused as this picture's fault and the preview goes on, unless the 2 seconds run out first | *not an SVG that can be drawn: … nodes limit reached* |
+| The picture | The block's size, at most 4,096 pixels a side and 16 megapixels; a larger block is drawn smaller, keeping its shape | Drawn smaller |
+| Time | 2 seconds, as for any call; that process is stopped by its own PID, and the preview stops as at any cap: *This preview stopped:* with **Open again** | *drawing the SVG took longer than 2 s* |
+| Fuel | The pictures of a view your opening, key or click made are drawn as you scroll to them without fuel for 6 seconds of drawing in all (the draw that passes the 6 seconds still finishes, up to its 2 seconds); past that, each pays fuel for its time (a call's fuel for 2 seconds, at least a twentieth of a call), so the store's 100 calls pay for at most about 200 seconds more before pictures are refused until your next key or click. A picture of a view a tick or a web frame's message made takes one call's fuel from the session's store, which only your keys and clicks fill again: at most 100 such pictures a fill, fewer as the ticks take their share | *the plugin's SVG is not drawn: its session has no fuel left until the next key or click* |
+| Memory | 1 GiB | That process ends, and the preview stops as at any cap |
+
+How the memory cap is held, by system:
+
+| System | How |
+|---|---|
+| FreeBSD, NetBSD, illumos, Linux | The process's address space (`RLIMIT_AS`) |
+| OpenBSD | Its data size (`RLIMIT_DATA`: OpenBSD has no address-space limit; the data size holds the heap and every anonymous mapping), never above the hard limit of your login class, so a class below 1 GiB caps it lower |
+| macOS | The address space is not enforced there: Coxswain watches the process's footprint every 10 ms and stops it past 1 GiB, so it can pass the cap for that long |
+| Windows | A job object of its own |
+
+The 1 GiB counts the program as well as the drawing. The terminal app is small, so nearly all of
+it is left for drawing; the desktop app's program, with its web engine's libraries, already
+takes about a third, which leaves it about 690 MiB. A layered SVG that the terminal app draws
+can therefore fail in the desktop app where the cap is the address space.
+
+A process that cannot set its limit draws nothing and says so; on macOS, which may refuse the
+address space it does not enforce, the watch on the footprint is the limit instead, and a
+footprint that cannot be read stops the process as one past the cap. It also gets 10 seconds of
+processor time at most (user time on Windows), should Coxswain end while it draws, and on Unix
+no core file. The PNG it hands back is checked like a plugin's own tile, and must be the size
+asked for.
+
+The drawing is resvg's, built without fonts, raster pictures or gzip: **text in a plugin's SVG
+is not drawn** (draw it as paths, or send a PNG), a picture inside the SVG (`<image>`,
+`feImage`) is not drawn, and nothing the SVG names is read: no file by path or `file:`, no web
+address, no other SVG through `<use>`, no style sheet through `@import`. Drawn once a revision,
+however often the apps redraw it.
+
+Neither app waits for the drawing. The terminal app runs the session on a thread of its own and
+the desktop app runs each fetch off its window's thread, so while a picture is drawn its alt
+text (or *Reading…*) stands in its place, dimmed in the terminal app and in italics in the
+desktop app, and the keys keep working: scrolling, Tab between blocks, Esc to close. What the
+plugin itself must answer (a button, the next page) waits until the drawing is done, and comes
+then.
 
 ## What a web view can reach
 
@@ -314,6 +372,34 @@ Coxswain's is compiled again.
   whatever way you leave it, or a `--plugin test` of a package that is not installed; **Clear** in Disk use deletes all of
   it.
 
+## On OpenBSD and NetBSD: interpreted
+
+wasmtime does not run on OpenBSD and NetBSD: on OpenBSD the code Cranelift makes stops at the
+system's branch protection, and the newest wasmtime needs a newer Rust than OpenBSD packages; on
+NetBSD wasmtime does not handle the system's signals. There Coxswain runs plugins in wasmi, an
+interpreter written in Rust ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)). A plugin
+needs nothing different: the same component, the same contract, the same
+[sealed WASI](#the-sealed-wasi) and the same [limits](#limits-on-every-call-and-session).
+
+| | With wasmi |
+|---|---|
+| Fuel | Sized for interpreters. wasmi charges a loop's whole body at each turn, so an interpreter's plugin (JavaScript, Python) is charged about 115 times what wasmtime counts; a call therefore gets 128 of wasmi's fuel for each of its own, and what it used is shown divided by 128. A JavaScript plugin then uses about as much fuel as with wasmtime; a compiled one (Rust, Go) much less, so for it the wall time below, not the fuel, is what ends a long computation. The fuel `coxswain --plugin test` shows does not compare between the two engines. Reads and WASI calls cost the same |
+| Wall time | A call runs a million of wasmi's fuel at a time, which is never less than the instructions it runs that do work; between those Coxswain looks at the clock and the Stop, so a call stops at its deadline as it does with wasmtime, at most tens of milliseconds late. A module's start function runs the same way |
+| Memory, tables, instances, stack | The same caps: 256 MiB of memory, 100,000 table elements, 16 instances, 512 KiB of stack, each call on a thread of its own |
+| What comes back | Read and checked by Coxswain itself, value by value, within the same 64 MiB; a list is counted by what Coxswain makes of it, so a long list of empty items stops at the cap too |
+| Stop and parts | A Stop, and [text on several threads](contract.md#text-on-several-threads), work the same: each part is an instance of its own, and the Stop is looked at between slices and after every call to Coxswain, so a slow read counts against the deadline too |
+| Calls back into Coxswain | None from the plugin's `cabi_realloc` or a post-return (the canonical ABI's rule), and at most 4 calls into the plugin within each other |
+| Compiling | None: wasmi translates the plugin when it loads, in the app's own process, under the same screens of each function as at install. Nothing is kept in the cache folder |
+| Speed | An interpreter: a plugin's own work takes many times longer than with wasmtime. A preview of a small file opens at once; one that computes a lot reaches its deadline sooner, usually before its fuel runs out |
+
+wasmtime runs a component as it is; with wasmi Coxswain takes it apart itself, so it reads the
+shape the toolchains make (cargo-component and wit-bindgen, TinyGo, componentize-js,
+componentize-py) and refuses, when it loads, one it does not: async functions, strings not in
+UTF-8, a component start function or value, an export of a module or component, a component
+nested in any other way than wit-component's adapter, or a function whose types hold more than
+20,000 types. It refuses, too, an import of a WASI function whose type is not the one
+WASI 0.2 gives. CI runs every plugin test on both engines.
+
 ## What is not covered yet
 
 - **Separate programs** are not installed yet. They will run in the system's sandbox where it has
@@ -325,7 +411,6 @@ Coxswain's is compiled again.
   view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
   [#1404](https://github.com/mwo-dk/coxswain/issues/1404)). The same holds on illumos, where the
   desktop app could not keep the app's keys from a plugin's page.
-- **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
 - **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
@@ -362,6 +447,23 @@ Its fuel runs out, or its time passes, and its preview stops with *This preview 
 and why, and **Open again**. Coxswain goes on. A plugin that keeps itself busy on ticks empties
 its session's fuel store the same way.
 
+#### Why is the text in my plugin's SVG not drawn?
+
+Coxswain draws a plugin's SVG without fonts, so no font on your system is looked up or read for
+it. Turn the text into paths when you make the SVG, or draw the picture as a PNG tile yourself
+([An SVG is drawn in a process of its own](#an-svg-is-drawn-in-a-process-of-its-own)).
+
+#### Can an SVG from a plugin hang Coxswain?
+
+No. It is drawn in a process of its own, which is stopped by its own PID after 2 seconds and held
+to 1 GiB of memory. The preview then stops, as at any cap: it says *This preview stopped:* and
+why, with **Open again**, so one such picture costs one wait of 2 seconds. Each revision of a
+picture is drawn once. The pictures of a view get 6 seconds of drawing (and the one draw that
+passes them) before each draw costs the plugin fuel; the session's store then pays for about 200
+seconds more at most, as it does for the plugin's own calls, and after that no picture is drawn
+until your next key or click. Neither app waits for them meanwhile: the picture's alt text
+stands in its place and the keys keep working, while what the plugin must answer waits its turn.
+
 #### Can a plugin change my file?
 
 Only by proposing a change, and only when its manifest says `edits = true` (Settings → Plugins
@@ -374,14 +476,23 @@ and writes nothing until you choose Save; **Ctrl+Z**, once the preview is closed
 That is Cranelift compiling it, once, in a process of its own, so that every preview after it
 starts at once. A Rust plugin takes well under a second; one from componentize-py or
 componentize-js, which carries a whole interpreter, a few seconds on a machine with several
-cores. See [Compiled once, and kept](#compiled-once-and-kept).
+cores. See [Compiled once, and kept](#compiled-once-and-kept). On OpenBSD and NetBSD nothing is
+compiled: the plugin is read when it is first used ([On OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted)).
 
 #### Does the engine install signal handlers in Coxswain?
 
 Yes: wasmtime's own, for SIGSEGV, SIGILL and SIGFPE, with which it turns a plugin's
 out-of-bounds access into a trap. Turning them off would need its Spectre mitigations off too.
 They act only on faults in the plugin's compiled code; any other fault goes on to Coxswain's
-usual handling.
+usual handling. On OpenBSD and NetBSD, where wasmi runs plugins, the engine installs none: an
+interpreter checks every access itself.
+
+#### Why are plugins slower on OpenBSD and NetBSD?
+
+wasmtime, which turns a plugin into machine code, does not run there, so wasmi interprets it
+instead. The limits are the same, so a plugin that does a lot of work in one call can reach its
+deadline there and say *the plugin took too long* where it would not elsewhere. See
+[On OpenBSD and NetBSD: interpreted](#on-openbsd-and-netbsd-interpreted).
 
 ---
 [← Previous: Interactive previews, one contract](interactive.md) · [Next: Installing and testing a plugin →](install-and-test.md)

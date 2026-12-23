@@ -85,7 +85,7 @@ A copy can be stopped while it runs, in both apps, without a question:
 |---|---|---|
 | Stop | **Stop** on the progress bar, or **Esc** while the bar's Stop button has the focus | **Esc** while the status line shows the progress (`· Esc stops`) |
 
-![The desktop app copying two marked items from Big to Backups: the status line says Working on disk.img… (2/2) with a progress bar and a Stop button, and the half-copied file waits in Backups under a passing name, .disk.img.coxswain-tmp-2-0](../screenshots/files-copy-stop.png)
+![The desktop app copying two marked items from Big to Backups: the status line says Working on disk.img… (2/2) with a progress bar and a Stop button, and the half-copied file waits in Backups under a passing name, .disk.img.coxswain-tmp-2_45afcd18-40](../screenshots/files-copy-stop.png)
 
 ![The terminal app in Classic blue copying two marked items, tree and disk.img, from Big to Backups: the status line says Working on "disk.img"… (2/2) · Esc stops, and the half-copied file waits in Backups under a passing name starting .disk.img.coxswain-tmp](../screenshots/tui-copy-stop.png)
 

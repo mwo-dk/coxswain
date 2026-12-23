@@ -70,6 +70,10 @@ gtk = "0.19.0"
 # WebRTC and DNS prefetching off, whatever WebKitGTK's defaults become. wry's own targets.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 webkit2gtk = { version = "3.0.0", features = ["v2_38"] }
+# GStreamer's registry, read through the symbols WebKitGTK loads (`media_limits`).
+libc = "0.2"
+memchr = "2"
+memmap2 = "0.9"
 
 # mimalloc on OpenBSD, whose malloc holds threads back (#1090: four threads read a PGN 4.2 times
 # faster); the terminal app's static musl build takes it too. Other systems keep their own.

@@ -79,6 +79,7 @@ pub const FEATURES: &[Feature] = &[
         &[FolderSizes, Columns],
     ),
     f("space", "panels/space.md", &[SpaceView, Delete, View, Edit]),
+    f("disk_health", "panels/disk-health.md", &[SpaceView]),
     f("git", "panels/git.md", &[History, Branches, Fetch, Pull, GitTool, Refresh]),
     f("git_history", "panels/git-history.md", &[History, HistoryAll, HistoryUpstream]),
     f("git_blame", "panels/git-blame.md", &[Blame, LineHistory, View, EditHere]),
@@ -108,6 +109,7 @@ pub const FEATURES: &[Feature] = &[
     f("favourites", "organise/favourites.md", &[ToggleSidebar]),
     f("sidebar", "organise/sidebar.md", &[ToggleSidebar]),
     f("clouds", "organise/clouds.md", &[ToggleSidebar, GotoLeft, GotoRight]),
+    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     // commands
     f(
         "command_line",
@@ -166,6 +168,7 @@ pub const FEATURES: &[Feature] = &[
         &[TogglePreview, View, Open],
     ),
     f("html", "previews/html.md", &[TogglePreview, View, Open]),
+    f("page_scripts", "previews/html-scripts.md", &[PageScripts, ActionMenu, TogglePreview]),
     f(
         "office",
         "previews/office.md",

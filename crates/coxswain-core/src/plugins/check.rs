@@ -11,7 +11,7 @@
 
 use super::content::MAX_PROBLEMS;
 use super::limits::*;
-use super::wasm::bindings::coxswain::preview::types as w;
+use super::types as w;
 
 /// The broken rules found so far, at most `MAX_PROBLEMS`.
 #[derive(Default, Debug)]
@@ -44,10 +44,15 @@ impl Problems {
 /// The prefix of a button id the app runs itself (`preview::AppAction`): never a plugin's.
 pub const APP: &str = "app:";
 
-/// Pictures a plugin may hand in as a file range, which the apps decode themselves. No SVG: a
-/// plugin's SVG could carry scripts and links.
+/// Pictures a plugin may hand in as a file range, which the apps decode themselves. No SVG here:
+/// a plugin's SVG is drawn by the host in a child process (`svg_picture`).
 pub fn picture_type(m: &str) -> bool {
     matches!(m, "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/avif")
+}
+
+/// A plugin's SVG picture: drawn to a PNG in a child process (`svg`), never handed to an app.
+pub fn svg_picture(m: &str) -> bool {
+    m == "image/svg+xml"
 }
 
 /// Media the app's own viewers show: sound, video, PDF, a font's sample.
@@ -290,8 +295,8 @@ fn block(p: &mut Problems, ctx: &Ctx, i: usize, b: &w::Placed, page: bool) {
                 w::PictureSource::Tiles(_) => {}
                 w::PictureSource::File((f, r, mime)) => {
                     file(p, ctx, *f, r);
-                    if !picture_type(mime) {
-                        p.add(|| format!("a picture of type {:?}: PNG, JPEG, WebP, GIF or AVIF only", super::content::line(&mime.chars().take(64).collect::<String>())));
+                    if !picture_type(mime) && !svg_picture(mime) {
+                        p.add(|| format!("a picture of type {:?}: PNG, JPEG, WebP, GIF, AVIF or SVG only", super::content::line(&mime.chars().take(64).collect::<String>())));
                     }
                 }
             }
@@ -527,6 +532,18 @@ fn tile(p: &mut Problems, d: &[u8]) -> Option<(u32, u32)> {
     Some((wd, ht))
 }
 
+/// The PNG the SVG child drew, held to a plugin tile's rules and to the size it was asked for:
+/// the child is the app's own, but it drew what a plugin wrote.
+pub(super) fn drawn_tile(d: &[u8], size: (u32, u32)) -> Result<(), Vec<String>> {
+    let mut p = Problems::default();
+    if let Some(got) = tile(&mut p, d)
+        && got != size
+    {
+        p.add(|| format!("the SVG was drawn at {} by {}, not {} by {}", got.0, got.1, size.0, size.1));
+    }
+    p.done()
+}
+
 /// A proposed change: its summary, and a new file's name plain (no separator, `..` or nothing).
 pub(super) fn proposal(pr: &w::Proposal) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
@@ -641,7 +658,8 @@ mod tests {
         assert!(!broken(&media("image/svg+xml")).is_empty());
         let pic = |mime: &str, w: u32, h: u32| view(vec![placed(0, w::Block::Picture(w::PictureBlock { width: w, height: h, source: w::PictureSource::File((0, w::Range { start: 0, end: 1 }, mime.into())), alt: String::new(), regions: vec![] }))]);
         super::view(&pic("image/png", 10, 10), &CTX, false).unwrap();
-        assert!(!broken(&pic("image/svg+xml", 10, 10)).is_empty(), "no SVG from a plugin");
+        super::view(&pic("image/svg+xml", 10, 10), &CTX, false).unwrap();
+        assert!(!broken(&pic("text/html", 10, 10)).is_empty());
         assert!(!broken(&pic("image/png", 16_384, 16_384)).is_empty(), "past 64 megapixels");
     }
 

@@ -1,0 +1,17 @@
+  pool: tank
+ state: DEGRADED
+status: One or more devices could not be used because the label is missing or
+	invalid.  Sufficient replicas exist for the pool to continue
+	functioning in a degraded state.
+action: Replace the device using 'zpool replace'.
+   see: https://openzfs.github.io/openzfs-docs/msg/ZFS-8000-4J
+  scan: scrub repaired 0B in 01:12:40 with 0 errors on Sun Nov  1 03:00:00 2026
+config:
+
+	NAME                      STATE     READ WRITE CKSUM
+	tank                      DEGRADED     0     0     0
+	  mirror-0                DEGRADED     0     0     0
+	    ata-WDC_WD40EFRX-1    ONLINE       0     0     0
+	    1234567890123456789   UNAVAIL      0     0     0  was /dev/sdb1
+
+errors: No known data errors

@@ -61,7 +61,13 @@ pub enum Root {
     Bundled(&'static str),
     /// A folder on disk: a plugin package's `web/`. Nothing outside it is served, links included.
     Folder(PathBuf),
+    /// One web page on disk, run with its own scripts (`page_scripts`): served as [`PAGE`], with
+    /// nothing beside it, under [`page_policy`].
+    Page(PathBuf),
 }
+
+/// The one path a [`Root::Page`] view serves its page at.
+pub const PAGE: &str = "page.html";
 
 /// One open view.
 struct View {
@@ -73,6 +79,8 @@ struct View {
     beside: Option<(PathBuf, usize)>,
     /// Its scripts may compile WebAssembly (`wasm_allowed`).
     wasm: bool,
+    /// A page run with its own scripts: its answers carry [`page_policy`].
+    page: bool,
 }
 
 /// Whether a view's scripts may compile WebAssembly (`'wasm-unsafe-eval'`, which lets no script
@@ -122,6 +130,19 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
             return Err("a plugin's web view needs the app's network to be closed, which it is not".into());
         }
     }
+    if let Root::Page(_) = &root {
+        // A stranger's scripts: only where the engine keeps them off the network, and only with
+        // the proxy that answers nothing in place (the policy alone lets a preconnect out).
+        if !coxswain_core::preview::PAGE_SCRIPTS {
+            return Err(coxswain_core::t!("page_scripts.unavailable"));
+        }
+        if entry != PAGE || !serves.is_empty() || beside.is_some() {
+            return Err("a page run with its scripts is served alone".into());
+        }
+        if !cfg!(test) && !PROXIED.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("a page's scripts need the app's network to be closed, which it is not".into());
+        }
+    }
     let files: Vec<Source> = (0..files.len()).filter_map(|n| files.source(n)).collect();
     let mut checked = Vec::with_capacity(serves.len());
     for (n, r) in serves {
@@ -140,7 +161,8 @@ pub fn open(root: Root, entry: &str, files: &Files, serves: Vec<(u32, Range<u64>
     let token = token();
     let url = format!("{BASE}/{token}/web/{entry}");
     let wasm = wasm_allowed(&root);
-    lock().insert(token.clone(), View { root, files, serves: checked, beside: beside.map(|b| (b, 0)), wasm });
+    let page = matches!(root, Root::Page(_));
+    lock().insert(token.clone(), View { root, files, serves: checked, beside: beside.map(|b| (b, 0)), wasm, page });
     Ok((token, url))
 }
 
@@ -200,14 +222,26 @@ pub fn close(token: &str) {
 }
 
 /// The policy every answer of a view carries: its own addresses alone; WebAssembly only for a
-/// view `wasm_allowed`.
+/// view `wasm_allowed`. Video and sound only from the view's own files, which `file_answer`
+/// checks; never from a `blob:`, whose bytes a page makes itself.
 fn policy(token: &str, wasm: bool) -> String {
     let me = format!("{BASE}/{token}/");
     let wasm = if wasm { " 'wasm-unsafe-eval'" } else { "" };
+    let blob = if crate::sealed_check::without("blob") { " blob:" } else { "" };
     format!(
-        "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me} blob:; connect-src {me}; \
+        "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me}{blob}; connect-src {me}; \
          frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
     )
+}
+
+/// The policy of a page run with its own scripts (`page_scripts`): its inline scripts and styles
+/// run, and nothing is loaded or sent at all, not even from its own session: pictures and fonts
+/// only as `data:` and `blob:`, no fetch, no frame, worker, form, base or WebRTC. Sandboxed to
+/// scripts, so it has no origin (no storage, no cookies) and opens no pop-up. `'unsafe-eval'`
+/// gives a script no reach it does not have already: the page's own scripts are all untrusted.
+fn page_policy() -> &'static str {
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src 'none'; connect-src 'none'; \
+     frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
 }
 
 /// The answer to one request. `bundled` reads one of the app's own files by its path in the
@@ -216,10 +250,10 @@ fn policy(token: &str, wasm: bool) -> String {
 pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Response<Vec<u8>> {
     let path = req.uri().path().trim_start_matches('/');
     let (token, rest) = path.split_once('/').unwrap_or((path, ""));
-    let wasm = lock().get(token).is_some_and(|v| v.wasm);
+    let (wasm, page) = lock().get(token).map_or((false, false), |v| (v.wasm, v.page));
     let answer = || {
         Response::builder()
-            .header(header::CONTENT_SECURITY_POLICY, policy(token, wasm))
+            .header(header::CONTENT_SECURITY_POLICY, if page { page_policy().to_string() } else { policy(token, wasm) })
             // Only the frame (no origin: "null") may read what it fetches; the app's page has no need.
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "null")
             .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
@@ -252,7 +286,8 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
     let wants = {
         let views = lock();
         let Some(view) = views.get(token) else { return status(StatusCode::NOT_FOUND) };
-        if rest == "keys.js" {
+        // A page run with its own scripts is served alone: no keys' script either.
+        if rest == "keys.js" && !view.page {
             Wants::Keys
         } else if let Some(p) = rest.strip_prefix("web/") {
             let Some(p) = relative(p) else { return status(StatusCode::FORBIDDEN) };
@@ -273,6 +308,8 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
         Wants::Web(root, p) => {
             let body = match root {
                 Root::Bundled(dir) => bundled(&format!("{dir}/{p}")),
+                // The page alone, at its one path; a plain file no larger than a page.
+                Root::Page(file) => (p == PAGE && std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= MAX_WEB_FILE) && !unasked(&file)).then(|| std::fs::read(&file).ok()).flatten(),
                 Root::Folder(dir) => {
                     let path = p.split('/').fold(dir.clone(), |a, s| a.join(s));
                     // A link out of the folder is not followed.
@@ -283,8 +320,12 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
                 }
             };
             let Some(body) = body else { return status(StatusCode::NOT_FOUND) };
-            let mime = tauri::utils::mime_type::MimeType::parse_with_fallback(&body, &p, tauri::utils::mime_type::MimeType::OctetStream);
-            let body = if req.method() == Method::HEAD { Vec::new() } else if mime == "text/html" { with_keys(body, token) } else { body };
+            if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::names_another(&mut std::io::Cursor::new(&body[..])).unwrap_or(true) {
+                return status(StatusCode::FORBIDDEN);
+            }
+            let mime = if page { "text/html".to_string() } else { tauri::utils::mime_type::MimeType::parse_with_fallback(&body, &p, tauri::utils::mime_type::MimeType::OctetStream) };
+            // A page run with its own scripts is a window of its own: no keys to hand to the app's page.
+            let body = if req.method() == Method::HEAD { Vec::new() } else if !page && mime == "text/html" { with_keys(body, token) } else { body };
             answer().header(header::CONTENT_TYPE, mime).body(body).expect("a page's answer")
         }
         Wants::File(path, range) => {
@@ -324,6 +365,11 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     // The file may have shrunk since the view opened.
     let real = file.metadata()?.len();
     let served = served.start.min(real)..served.end.min(real);
+    // A movie that names another address to play: the player would open it with its own means,
+    // past the view's policy and its proxy.
+    if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::file_names_another(path, &mut file, served.clone())? {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     let len = served.end.saturating_sub(served.start);
     let resp = resp.header(header::CONTENT_TYPE, "application/octet-stream").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range, content-length");
     let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
@@ -518,16 +564,20 @@ pub fn app_keys(window: &tauri::WebviewWindow) {
 static PROXIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A listener that closes every connection at once: the web view's proxy. Its port, or none
-/// when no port could be had (the web view then keeps its policies alone).
+/// when no port could be had (the web view then keeps its policies alone). One for every web view
+/// the app makes (a page's scripts' window too), not a thread each.
 fn sink() -> Option<u16> {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = l.local_addr().ok()?.port();
-    std::thread::spawn(move || {
-        for c in l.incoming() {
-            drop(c);
-        }
-    });
-    Some(port)
+    static PORT: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    *PORT.get_or_init(|| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+        let port = l.local_addr().ok()?.port();
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                drop(c);
+            }
+        });
+        Some(port)
+    })
 }
 
 /// Tauri's script that holds the invoke key and sends the page's calls, as Tauri renders it, run
@@ -541,7 +591,9 @@ pub fn top_frame_ipc() -> String {
         .replace("__RAW_process_ipc_message_fn__", include_str!("tauri_ipc/process-ipc-message-fn.js"))
         .replace("__TEMPLATE_os_name__", &serde_json::to_string(std::env::consts::OS).expect("a string"))
         .replace("__TEMPLATE_fetch_channel_data_command__", "\"plugin:__TAURI_CHANNEL__|fetch\"");
-    format!("if (window === window.top) {{\n{script}\n}}\n")
+    // Nor a page run with its own scripts in a window of its own (`page_scripts`), whose top frame
+    // is a sealed address: it gets no key.
+    format!("if (window === window.top && location.protocol !== \"sealed:\" && location.host !== \"sealed.localhost\") {{\n{script}\n}}\n")
 }
 
 /// The app's built-in files, shared between Tauri and this protocol: looked up by their exact
@@ -796,6 +848,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A page run with its own scripts is served alone, at its one path, under the policy that
+    /// runs its inline scripts and loads nothing, its own session included; only where page
+    /// scripts may run at all.
+    #[test]
+    fn a_page_with_its_scripts_is_served_alone() {
+        let d = dir("page");
+        let f = d.join("report.html");
+        std::fs::write(&f, b"<p>hi<script>search()</script>").unwrap();
+        std::fs::write(d.join("style.css"), b"p {}").unwrap();
+        let opened = open(Root::Page(f.clone()), PAGE, &Files::default(), vec![], None);
+        if !coxswain_core::preview::PAGE_SCRIPTS {
+            assert!(opened.is_err());
+            return std::fs::remove_dir_all(&d).unwrap();
+        }
+        let (token, url) = opened.unwrap();
+        assert_eq!(url, format!("{BASE}/{token}/web/{PAGE}"));
+        let base = format!("sealed://localhost/{token}");
+        let r = ask(&format!("{base}/web/{PAGE}"), None);
+        assert_eq!((r.status(), r.body().as_slice()), (StatusCode::OK, &b"<p>hi<script>search()</script>"[..]));
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "text/html");
+        let csp = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(csp.starts_with("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval';"), "{csp}");
+        for part in ["connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "webrtc 'block'", "img-src data: blob:;", "media-src 'none'"] {
+            assert!(csp.contains(part), "{part}: {csp}");
+        }
+        assert!(!csp.contains(&token) && !csp.contains("sealed") && !csp.contains("wasm"), "nothing from its own session either: {csp}");
+        for path in ["web/style.css", "web/report.html", "file/0", "web/../web/page.html", "keys.js"] {
+            assert_ne!(ask(&format!("{base}/{path}"), None).status(), StatusCode::OK, "{path}");
+        }
+        assert_eq!(respond(&get(&format!("{base}/web/{PAGE}"), None), |_| None, |_| true).status(), StatusCode::NOT_FOUND, "only in the cloud");
+        close(&token);
+        assert_eq!(ask(&format!("{base}/web/{PAGE}"), None).status(), StatusCode::NOT_FOUND, "closed");
+        assert!(open(Root::Page(f.clone()), "index.html", &Files::default(), vec![], None).is_err());
+        assert!(open(Root::Page(f.clone()), PAGE, &Files::path(&f), vec![(0, 0..1)], None).is_err(), "nothing served beside it");
+        assert!(open(Root::Page(f.clone()), PAGE, &Files::default(), vec![], Some(d.clone())).is_err(), "no folder to add from");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// The copy of Tauri's invoke script is the Tauri in use's, so only the top-frame guard differs.
     #[test]
     fn the_invoke_script_is_tauris_own() {
@@ -809,7 +899,7 @@ mod tests {
             assert_eq!(lf(&std::fs::read_to_string(dir.join(name)).unwrap()), lf(ours), "Tauri's {name} changed: copy it into gui/src-tauri/src/tauri_ipc/");
         }
         let s = top_frame_ipc();
-        assert!(s.starts_with("if (window === window.top) {") && s.contains("__INVOKE_KEY__") && !s.contains("__TEMPLATE_") && !s.contains("__RAW_"));
+        assert!(s.starts_with("if (window === window.top && location.protocol !== \"sealed:\" && location.host !== \"sealed.localhost\") {") && s.contains("__INVOKE_KEY__") && !s.contains("__TEMPLATE_") && !s.contains("__RAW_"));
     }
 
     /// Files beside the model come only from its folder and below, links out of it refused, at

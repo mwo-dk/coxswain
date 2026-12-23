@@ -55,6 +55,13 @@ const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v", "ogv"];
 const AUDIO: &[&str] = &["mp3", "flac", "wav", "ogg", "m4a", "opus", "aac"];
 const FONT: &[&str] = &["ttf", "otf", "woff", "woff2"];
 const SHEET: &[&str] = &["csv", "tsv", "xlsx", "xlsm", "xlsb", "xls", "ods"];
+/// The endings of a web page (`html`).
+const PAGE: &[&str] = &["html", "htm", "xhtml"];
+
+/// Whether `path` is named as a web page: what *Run this page's scripts* takes.
+pub fn is_page(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| PAGE.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
 
 /// Kinds drawn in the browser (graphviz, asciidoc, parquet) or by an external tool
 /// (`preview_tools`), by their endings.
@@ -152,7 +159,7 @@ fn build() -> Vec<Rule> {
         ending(&["docx"], "docx"),
         ending(&["ipynb"], "notebook"),
         ending(&["mmd", "mermaid"], "mermaid"),
-        ending(&["html", "htm", "xhtml"], "html"),
+        ending(PAGE, "html"),
         // A log by its name, rotated ones and /var/log's without an ending too (`logs::is_log_name`);
         // a plain .jsonl or .ndjson is JSON Lines.
         name(

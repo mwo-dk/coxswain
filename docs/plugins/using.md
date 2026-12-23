@@ -82,7 +82,9 @@ A plugin is compiled once, when it is installed, and its machine code kept in Co
 folder, so its first preview starts at once. When that code is gone (the cache emptied, Coxswain
 updated), the next file it shows, or the next file Find and Ask read through it, compiles it
 again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
-[Compiled once, and kept](security.md#compiled-once-and-kept).
+[Compiled once, and kept](security.md#compiled-once-and-kept). On OpenBSD and NetBSD nothing is
+compiled: an interpreter runs the plugin
+([On OpenBSD and NetBSD](security.md#on-openbsd-and-netbsd-interpreted)).
 
 ![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
@@ -98,7 +100,10 @@ The text a plugin gives for Find and Ask (its `text`, apart from any view) is wh
 and meaning) and Ask read of a file the plugin shows, as of any other reader. The search helper
 opens a text session with less than a preview gets: 2 seconds, 64 MiB and 1,000,000,000 fuel a
 call, at most 256 calls and 8 seconds for a file's whole text, 16 MiB of it at most, and never for
-a file larger than *Largest file read* (`text_max_size`). A companion is handed in only as the file would be read itself: one that
+a file larger than *Largest file read* (`text_max_size`). A plugin may have a large file worked
+on up to 4 threads, each part in a sealed instance of its own, with the same text as on one
+([Text on several threads](contract.md#text-on-several-threads)); stopping the search
+helper (a scan cut short) stops every part, and the file is read at a later scan. A companion is handed in only as the file would be read itself: one that
 *Left out everywhere* (`text_exclude`) names, or one larger than *Largest file read*, counts as missing, so
 `server.key` beside `server.crt` is never read for Find and Ask when `*.key` is left out. A plugin
 that runs out of time, fuel or memory, or stops, five times in one scan gets no more files in that

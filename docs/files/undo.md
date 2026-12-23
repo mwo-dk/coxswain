@@ -164,12 +164,15 @@ line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z 
 | No room on the disk, a disk made read-only, a folder or file you may not write or read | yes |
 | The file has a second name (a hard link), an ACL, extended attributes, file flags or another owner now | yes |
 | Its permissions changed while it was being written back | yes |
-| The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it) | no: it is left as it is, and the copy goes |
+| The file has other content now, or another file, a link or a folder is in its place (for a preview's change, a file with the very content Save wrote counts as it; so it does for a find and replace whose new file the system would not describe when it was written) | no: it is left as it is, and the copy goes |
 | The copy kept aside is gone | no |
 
 The first time something is refused, the next **Ctrl+Z** tries it again at once. When it is refused
 again, also when other files of it went back that time, the one after goes on to the next older
-operation, and comes back to what was kept once the older ones are through. The status line always
+operation, and comes back to what was kept once the older ones are through. When one refused more
+than once goes back after all, what blocked it has gone, and it may have blocked others too (one
+hard link to several files, a disk put back): the next **Ctrl+Z** tries the other changes refused
+more than once again, the newest first, so their files go back together. The status line always
 names the operation the next **Ctrl+Z** works on, and how many of its files are ready.
 
 The order is kept file by file. While a find and replace or a preview's saved change of a file is
@@ -195,6 +198,10 @@ back to `Work`, and the ones after that go on with the older operations. A file 
 renamed or moved folder is no example: writing it changed the folder's date, so that rename or move
 is refused as *changed since* in any case, and waiting changes nothing for it.
 
+The first few times a change waits, the status line adds how to get past it: *To get past it: change,
+move or rename the file*, in both apps (a [hint](../panels/action-menu.md#the-hint-after-an-undo), so not with hints turned
+off); **F1** → Features → Undo answers it too.
+
 To get past a wait without clearing what blocks the change: change the file's content (the next
 **Ctrl+Z** then gives that change up: the file is not the one it wrote), move or rename the file, or quit the app,
 which ends the history. When the copy kept aside cannot be opened (its folder in the temporary
@@ -212,7 +219,10 @@ the next **Ctrl+Z** undoes, and says the move or rename waits until then.
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
 it wrote itself counts: when another program put a file of that name there, also one with the very
-same content, the find and replaces from before that are refused and not kept.
+same content, the find and replaces from before that are refused and not kept. The one exception is
+a replace whose new file the system would not describe right after writing it (a network share that
+dropped, say): Coxswain then knows that file by its content alone, so a file of that name with the
+very same content counts as it, and is written over by the undo.
 
 What you do while an undo runs is newer, and is undone first. A file changed by a newer find and
 replace or preview's change just then is refused by the running undo, and waits for the newer one like
@@ -264,6 +274,15 @@ to what the operation left. Move or delete it yourself if you still want to.
 Yes. **Ctrl+Z** puts the file back as it was before the newer one, and **Ctrl+Z** again as it was
 before the older one. When another program wrote or replaced the file in between, it is left as it is,
 and the list says so.
+
+#### Undo says a change waits. How do I get past it?
+
+A newer find and replace or saved change of a file cannot go back yet (a hard link, an ACL), so an
+older operation that would take that file away (a rename or move of its folder, say) waits, and
+the status line says *… waits until then*. Clear what blocks the newer change and press **Ctrl+Z**
+again; or change the file's content, or move or rename the file: the next **Ctrl+Z** then gives
+that change up, and the one after it goes on to the older operation. Quitting ends the history. See
+[What is tried again](#what-is-tried-again).
 
 #### Can I undo after restarting Coxswain?
 

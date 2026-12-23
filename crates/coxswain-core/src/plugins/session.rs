@@ -14,8 +14,8 @@ use super::check::{self, Ctx};
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_MESSAGE, MAX_NAME, MAX_TEXT};
 use super::registry::Claim;
-use super::wasm::bindings::coxswain::preview::types as w;
-use super::wasm::{Handle, Instance};
+use super::engine::{Handle, Instance};
+use super::types as w;
 use super::{Error as PluginError, Limits, Usage};
 use crate::preview::{
     Arena, Block, Button, Cell, Change, Count, Error, Event, Files, Got, GridOn, Head, Kind, Marks, Next, Node, Offer,
@@ -121,6 +121,16 @@ pub struct Live {
     pages: HashMap<(u32, u32), HashMap<u64, w::View>>,
     /// What the apps keep of each large block's revision, by (id, revision).
     fetched: HashMap<(u32, u32), Kept>,
+    /// Each SVG picture's revision drawn, or why it was not, by (id, revision): drawn once, however
+    /// often a redraw fetches it.
+    pub(super) drawn: HashMap<(u32, u32), Result<Vec<u8>, String>>,
+    /// The wall time left for drawing a user-made view's SVG pictures without fuel (`FREE_DRAWS`):
+    /// filled where `user_view` turns true.
+    free_draws: std::time::Duration,
+    /// Whether the view shown came from the user (the open, a key, a click): its SVG pictures, and
+    /// its pages', are drawn as the user scrolls to them without fuel. A view a tick or a frame's
+    /// message made costs a call's fuel a picture.
+    user_view: bool,
     /// When a message from the web frame last filled the fuel store: at most once a minute.
     message_fill: Option<std::time::Instant>,
     /// The app's offer: which app draws it.
@@ -198,6 +208,26 @@ pub const MAX_KEPT_ALL: usize = 192 * 1024 * 1024;
 /// A call after `open` ends at this, whatever `Limits::deadline` says: the terminal app waits
 /// for each call it makes while it draws.
 pub const CALL_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(test)]
+thread_local! {
+    /// `CALL_TIME` for the sessions this test thread starts: a test that counts what is kept,
+    /// not time, gives a slow engine in a slow machine (wasmi, #1198) room for big answers.
+    pub(super) static TEST_CALL_TIME: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// `CALL_TIME`, or this test thread's own.
+fn call_time() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(t) = TEST_CALL_TIME.with(|t| t.get()) {
+        return t;
+    }
+    CALL_TIME
+}
+
+/// The wall time a user's act (the open, a key, a click) gives the SVG pictures of the view it
+/// made, drawn on the thread that asks for them (the terminal app's UI thread). Past it, a draw
+/// pays fuel for its time, a call's fuel for `CALL_TIME`, at least a twentieth of a call.
+pub const FREE_DRAWS: std::time::Duration = std::time::Duration::from_secs(6);
 /// A proposal's bytes are staged within this many calls' deadlines in all.
 pub const STAGE_TIME: u32 = 15;
 
@@ -283,9 +313,15 @@ impl Live {
         &self.web
     }
 
+    /// One call's fuel, and what the session's store holds now.
+    #[cfg(test)]
+    pub(super) fn fuel(&self) -> (u64, u64) {
+        self.instance.fuel()
+    }
+
     /// What the last call used, against its limits (`coxswain --plugin test`).
     pub fn usage(&self) -> &Usage {
-        &self.instance.usage
+        self.instance.usage()
     }
 
     /// Opens a session of the plugin `c` names on `files`, for `offer`'s app, at `state` when
@@ -310,7 +346,7 @@ impl Live {
         let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
         let (read, wo) = (c.read.clone(), offer(o));
         let state = state.map(<[u8]>::to_vec);
-        let got = instance.call(true, move |store, p| p.coxswain_preview_preview().session().call_open(store, &read, &wo, state.as_deref())).map_err(stopped)?;
+        let got = instance.open(&read, &wo, state.as_deref()).map_err(stopped)?;
         let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
         let kind = view_kind(k);
         if !o.kinds.contains(&kind) || !m.kinds.contains(&kind) {
@@ -320,7 +356,7 @@ impl Live {
         check::view(&view, &ctx, false).map_err(broken)?;
         let mut view = view;
         shown_view(&mut view, &m.name);
-        instance.deadline(limits.deadline.min(CALL_TIME));
+        instance.deadline(limits.deadline.min(call_time()));
         let live = Live {
             name: m.name.clone(),
             kinds: m.kinds.clone(),
@@ -335,6 +371,9 @@ impl Live {
             chunk: None,
             pages: HashMap::new(),
             fetched: HashMap::new(),
+            drawn: HashMap::new(),
+            user_view: true,
+            free_draws: FREE_DRAWS,
             message_fill: None,
             app: o.app,
             staging: None,
@@ -345,10 +384,16 @@ impl Live {
 
     /// A text session for Find and Ask: the plugin's `open-text`, under `limits`.
     pub fn open_text_with(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits) -> Result<Live, PluginError> {
-        let mut instance = plugin.instance(files.clone(), limits)?;
+        Live::open_text_stopped(plugin, c, files, limits, &[])
+    }
+
+    /// `open_text_with`, its every call, the start and `open-text` too, ended at its next tick
+    /// once one of `stops` is set (a Stop).
+    pub fn open_text_stopped(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits, stops: &[std::sync::Arc<std::sync::atomic::AtomicBool>]) -> Result<Live, PluginError> {
+        let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
         let read = c.read.clone();
         let handle = instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
+            .open_text(&read)?
             .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
         instance.deadline(limits.deadline);
         Ok(Live {
@@ -365,6 +410,9 @@ impl Live {
             chunk: None,
             pages: HashMap::new(),
             fetched: HashMap::new(),
+            drawn: HashMap::new(),
+            user_view: true,
+            free_draws: FREE_DRAWS,
             message_fill: None,
             app: crate::preview::App::Terminal,
             staging: None,
@@ -389,7 +437,7 @@ impl Live {
             calls += 1;
             let (t, next) = self
                 .instance
-                .call(first, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, at))?
+                .text(first, h, at)?
                 .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
             if t.len() > MAX_CHUNK {
                 return Err(PluginError::Contract(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
@@ -418,6 +466,10 @@ impl Live {
             w::Next::View(v) => {
                 check::view(&v, &Ctx { files: self.files.len(), web: self.kind == Kind::Web }, false).map_err(broken)?;
                 self.view = v;
+                self.user_view = user;
+                if user {
+                    self.free_draws = FREE_DRAWS;
+                }
                 shown_view(&mut self.view, &self.name);
                 self.chunk = None;
                 // What the apps keep of a revision no longer shown goes with it; a page's blocks
@@ -426,6 +478,7 @@ impl Live {
                 self.pages.retain(|k, _| live.contains(k));
                 let in_pages: Vec<(u32, u32)> = self.pages.values().flat_map(|ps| ps.values()).flat_map(|p| p.blocks.iter().map(|b| (b.id, b.revision))).collect();
                 self.fetched.retain(|k, _| live.contains(k) || in_pages.contains(k));
+                self.drawn.retain(|k, _| live.contains(k) || in_pages.contains(k));
                 Next::View
             }
             w::Next::Same => Next::Same,
@@ -610,6 +663,8 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                 let regions = start..out.regions.len() as u32;
                 let source = match &pic.source {
                     w::PictureSource::Tiles(n) => PictureSource::Tiles(*n),
+                    // Drawn by the host into the one tile the apps fetch (`Live::fetch`).
+                    w::PictureSource::File((_, _, mime)) if check::svg_picture(mime) => PictureSource::Tiles(None),
                     w::PictureSource::File((file, r, mime)) => PictureSource::File { file: *file, range: r.start..r.end, mime: out.text(mime.as_str()) },
                 };
                 Block::Picture { width: pic.width, height: pic.height, source, alt, regions }
@@ -877,6 +932,25 @@ fn block_bytes(b: &w::Block) -> usize {
     }
 }
 
+/// A plugin's SVG picture, the range of a file it handed in, drawn in a child process (`svg`).
+fn svg_of(files: &Files, file: u32, r: &w::Range, width: u32, height: u32) -> Result<Vec<u8>, super::svg::Fail> {
+    use super::svg::Fail;
+    use std::io::{Read, Seek, SeekFrom};
+    // A range past the file's end (`0..u64::MAX` for all of it) reads to the end; at most one
+    // byte past the cap is read, and refused (`svg::run`).
+    let mut bytes = Vec::new();
+    files
+        .open(file)
+        .and_then(|mut f| {
+            f.seek(SeekFrom::Start(r.start))?;
+            f.take((r.end - r.start).min(super::svg::MAX_SVG + 1)).read_to_end(&mut bytes)
+        })
+        .map_err(|e| Fail::Refused(plain_error(&format!("the SVG cannot be read: {e}"))))?;
+    let png = super::svg::draw(&bytes, width, height)?;
+    check::drawn_tile(&png, super::svg::size(width, height)).map_err(|m| Fail::Refused(m.join("; ")))?;
+    Ok(png)
+}
+
 /// The block of the last view a fetch names, by id.
 fn block_of(v: &w::View, id: u32) -> Option<&w::Block> {
     v.blocks.iter().find(|b| b.id == id).map(|b| &b.block)
@@ -922,7 +996,7 @@ impl Preview for Live {
         }
         let n = self
             .instance
-            .call(input, move |store, p| p.coxswain_preview_preview().session().call_event(store, h, &e))
+            .event(input, h, &e)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.next(n, user)
@@ -947,13 +1021,59 @@ impl Preview for Live {
             return Err(Error::Failed(format!("more than {} MiB fetched of one block", MAX_KEPT >> 20)));
         }
         let of = of.cloned();
+        if let Some(w::Block::Picture(w::PictureBlock { width, height, source: w::PictureSource::File((file, r, mime)), .. })) = &of
+            && check::svg_picture(mime)
+        {
+            if !matches!(want, Want::Tile(0, 0, 0)) {
+                return Err(broken(vec!["an SVG picture is fetched as tile (0, 0, 0) only".into()]));
+            }
+            // A draw in a view no user act made costs a call's fuel from the session's store, so a
+            // plugin that makes new revisions on every tick cannot keep the host drawing: only the
+            // user's input fills it. A view the user's act made is drawn as the user scrolls it,
+            // within `FREE_DRAWS` of wall time; past it each draw pays fuel for its time. A draw
+            // stopped at its deadline or memory cap stops the session, as a capped call does.
+            if !self.drawn.contains_key(&(block, revision)) {
+                let (call, _) = self.instance.fuel();
+                let free = self.user_view && !self.free_draws.is_zero();
+                let paid = free || if self.user_view { self.instance.fuel().1 >= call / 20 } else { self.instance.spend_call() };
+                if !paid {
+                    return Err(Error::Failed("the plugin's SVG is not drawn: its session has no fuel left until the next key or click".into()));
+                }
+                let began = std::time::Instant::now();
+                let got = svg_of(&self.files, *file, r, *width, *height);
+                if self.user_view {
+                    let took = began.elapsed();
+                    let past = took.saturating_sub(self.free_draws);
+                    self.free_draws = self.free_draws.saturating_sub(took);
+                    if !past.is_zero() {
+                        let fuel = (call as u128 * past.as_nanos() / CALL_TIME.as_nanos()).clamp(u128::from(call / 20), u128::from(call)) as u64;
+                        let left = self.instance.fuel().1;
+                        self.instance.spend(fuel.min(left));
+                    }
+                }
+                match got {
+                    Err(super::svg::Fail::Capped(m)) => {
+                        self.instance.stop();
+                        return Err(Error::Capped(m));
+                    }
+                    got => {
+                        self.drawn.insert((block, revision), got.map_err(|e| e.to_string()));
+                    }
+                }
+            }
+            let png = self.drawn[&(block, revision)].clone().map_err(Error::Failed)?;
+            let c = w::Chunk { got: w::Got::Tile(png), marks: vec![], numbers: vec![] };
+            self.fetched.entry((block, revision)).or_default().add(parts(&c, &want));
+            self.chunk = Some(c);
+            return Ok(());
+        }
         let (wt, h) = (want_to(&want), self.handle);
         let asked = wt;
         // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_fetch(store, h, block, revision, wt))
+            .fetch(h, block, revision, wt)
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
@@ -1025,7 +1145,7 @@ impl Preview for Live {
         let h = self.handle;
         let (t, next) = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_text(store, h, cursor))
+            .text(false, h, cursor)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
@@ -1050,7 +1170,7 @@ impl Preview for Live {
         // The proposal's bytes share one fuel store: staging fills nothing.
         let b = self
             .instance
-            .call(false, move |store, p| p.coxswain_preview_preview().session().call_proposed(store, h, offset, MAX_CHUNK as u32))
+            .proposed(h, offset, MAX_CHUNK as u32)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if b.len() > MAX_CHUNK {
@@ -1064,7 +1184,7 @@ impl Preview for Live {
         let h = self.handle;
         let n = self
             .instance
-            .call(true, move |store, p| p.coxswain_preview_preview().session().call_decided(store, h, saved))
+            .decided(h, saved)
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.staging = None;

@@ -10,7 +10,7 @@ branch and *New branch here* makes a bookmark, as for git, and **Alt+F** / **Alt
 (and `hg update --check` when the branch has one head; [Fetch and pull](fetch-and-pull.md)); nothing else is written. Both apps do
 this, through the `hg` program you have installed.
 
-![The desktop app (Cyber) in ~/projects/glider, a Mercurial repository, the sidebar hidden: src marked modified, NOTES.txt unknown, the Last commit column with 2026-10-20 Ada on docs and src and 2026-10-12 Bob on README.md, and at the right of the pane's footer the line hg main with one modified and one unknown file](../screenshots/hg-line.png)
+![The desktop app in ~/projects/glider, a Mercurial repository, the sidebar hidden: src marked modified, NOTES.txt unknown, the Last commit column with 2026-12-14 Ada on docs and src and 2026-12-06 Bob on README.md, and at the right of the pane's footer the line hg main with one modified and one unknown file](../screenshots/hg-line.png)
 
 ![The terminal app in Classic blue: glider on the left with the cursor on src, marked modified, NOTES.txt marked unknown, src's last commit d1d61ac with its date and Ada on the info line and the line hg main with one modified and one unknown file in the panel's bottom border; rocket on the right with its git line](../screenshots/tui-hg-line.png)
 
@@ -37,7 +37,7 @@ this, through the `hg` program you have installed.
    The active bookmark (or, with none active, the working folder's branch) has `*` before it.
    **Enter** on one shows its files.
 
-   ![The desktop app's glider/@branches: * main · Add the wing, stable · Start the glider, default · Add the wing, each with its age](../screenshots/hg-branches.png)
+   ![The desktop app's glider/@branches: * main · Add the wing and default · Add the wing, each with its age](../screenshots/hg-branches.png)
 
 *Git history*, *Git branches*, *Switch to branch* and *New branch here* are in **F9**, in the
 action menu (**Shift+F10**) and in the git line's menu (a right-click on the line in the desktop

@@ -29,6 +29,7 @@ contract](interactive.md).
 - [Events and answers](#events-and-answers)
 - [Proposed changes](#proposed-changes)
 - [Text for Find and Ask](#text-for-find-and-ask)
+- [Text on several threads](#text-on-several-threads)
 - [Limits](#limits)
 - [What Coxswain checks](#what-coxswain-checks)
 - [Versions](#versions)
@@ -43,6 +44,8 @@ contract](interactive.md).
 | `host` | Coxswain to the plugin | `size` and `read`: the files handed in, read-only, by number |
 | `preview` | the plugin to Coxswain | The resource `session`: `open`, `open-text`, `event`, `fetch`, `text`, `proposed`, `decided` |
 | world `previewer` | | Imports `host`, exports `preview`: what every plugin is |
+| `parallel` (in `parallel.wit`) | the plugin to Coxswain | `split` and `work`: Find and Ask's text on several threads, for a plugin that wants it |
+| world `threads` (in `parallel.wit`) | | Exports `parallel`, beside `previewer`'s |
 
 A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
 (no folders, sockets, environment or real time): other languages' toolchains import it for their
@@ -117,7 +120,7 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `bytes` | Read by Coxswain | A range of a file handed in, drawn as hex and characters |
 | `table` | By range of rows | Columns, a row count, the column sorted by, whether a query may filter it |
 | `tree` | By parent and range | At most 16 columns after the label, a count of roots, the column sorted by |
-| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF or AVIF that Coxswain decodes), an alt text, up to 4,096 regions with tips |
+| `picture` | Tiles, or read by Coxswain | Its size, where its pixels come from (PNG tiles the plugin makes, or a range of a file in JPEG, PNG, WebP, GIF, AVIF or SVG that Coxswain decodes or draws), an alt text, up to 4,096 regions with tips |
 | `pager` | By page | A page count and the page shown; each page is a view of its own |
 | `timeline` | By range of step labels | A step count and the current step |
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |
@@ -127,6 +130,11 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `tabs` | Whole | Tab labels and their children |
 | `split` | Whole | Up to 8 children side by side or one above another, with their shares in percent |
 | `web` | | The sealed web view: an entry page in the package's `web/` folder and the file ranges it is served. Only in a view of kind `web`, alone, as the root |
+
+A picture keeps its proportions in both apps, except that the terminal app stretches a chart to
+fill its area: a bar at least eight times as tall as it is wide whose regions span its whole
+height, or a picture split into two or more regions that are columns of its whole height (a graph
+over time). A picture with one region over all of it is no chart.
 
 Text is made of spans, each in a named `role` (`plain`, `heading`, `dim`, `strong`, `emphasis`,
 `code`, `link`, `keyword`, `string`, `number`, `comment`, `added`, `removed`, `changed`, `match`,
@@ -226,6 +234,86 @@ Those sessions run with less than a preview: 2 seconds a call, 64 MiB of memory 
 
 The Rust SDK gives no text unless the plugin says what: `Plugin::text`.
 
+## Text on several threads
+
+A large file's text can be made on several threads, each in a sealed instance of its own
+(`crates/coxswain-core/wit/parallel.wit`, the same package). A plugin that exports `parallel`
+beside `preview` is asked first: `split(kind, 64)` cuts file 0 into at most 64 chunks, each an
+offset and a length in bytes. Coxswain checks every chunk before any work starts: at least a
+byte each, in order, not overlapping, within the file; one that breaks a rule fails the file.
+Then `work(kind, offset, length, cursor)` gives each chunk's text call by call, as `text` does
+(at most 1 MiB a call, a cursor that grows), on 4 instances at once (fewer on a machine with
+fewer cores), a round of that many chunks at a time. The texts are joined in the chunks' order
+and cut at 16 MiB as `text`'s are, so the text is the same on any number of threads. The parts
+of a round count their text together: a part whose chunk begins past the cut stops at its next
+call.
+
+| | One instance | All of them together |
+|---|---|---|
+| Memory | 64 MiB, as a text session | 4 instances at most, so 256 MiB; in Coxswain, the round's text and the text joined so far: at worst, when an early chunk is slow, 17 MiB a part and the 16 MiB joined, about 84 MiB |
+| Fuel | One call's, 1,000,000,000 | One text session's store, 100 calls' worth |
+| Time | 2 seconds a call | Four times one call's deadline |
+| Calls | | 256, `split` included |
+
+A part that fails (a refusal, a trap, a cap) fails the file, as one instance would at that
+chunk, and stops the parts after it; a Stop of the search helper stops every part at its next
+tenth of a second (its start and `open-text` too, on one instance), and the file waits for a
+later scan. A plugin that does not export
+`parallel`, or whose `split` gives fewer than two chunks, is read through `open-text` and
+`text`. Each instance has its own memory: what one keeps is not seen by the others, so `work`
+reads its chunk itself.
+
+One caveat: the parts share the time and the fuel store, and a part past the cut draws on them
+until its next call. So a plugin close to those caps on one instance may pass them on several,
+and its file then fails where one instance would have read it.
+
+Every SDK has it. In the Rust SDK, implement `Parallel` (`split`, `work`) beside `Plugin` and add
+`export_parallel!` beside `export!`. In the Go SDK, give a `coxswain.Parallel` to
+`coxswain.ExportParallel` in `init` (the world needs `coxswain:preview/threads` beside `previewer`; a Go plugin
+without it builds as before and exports no `parallel`). In the JavaScript SDK, extend `Parallel` and add
+`export const parallel = exportParallel(MyParallel)`, built against the world `previewer-threads`
+of the package's `wit/world.wit`. In the Python SDK, subclass `Parallel` and call
+`export_parallel(MyParallel)`, built with `-w previewer-threads` and the SDK's `wit/world.wit`.
+Each SDK's sample reads on threads: see "Can Find and Ask read my large file on several threads?"
+in [Rust](first-plugin-rust.md#can-find-and-ask-read-my-large-file-on-several-threads),
+[Go](first-plugin-go.md#can-find-and-ask-read-my-large-file-on-several-threads),
+[JavaScript](first-plugin-javascript.md#can-find-and-ask-read-my-large-file-on-several-threads)
+and [Python](first-plugin-python.md#can-find-and-ask-read-my-large-file-on-several-threads).
+
+`parallel.wit`, word for word:
+
+```wit
+/// Text for Find and Ask on several threads (#863, decision 9): a plugin that exports `parallel`
+/// beside `preview` has file 0 cut into chunks, and each chunk's text made in a sealed instance
+/// of its own, at most 4 at once. Coxswain joins the chunks' texts in the chunks' order, so the
+/// text is the same however many threads there are. A plugin that does not export it, or whose
+/// `split` gives fewer than two chunks, is read through `open-text` and `text` as before.
+///
+/// Limits. `split` gives at most 64 chunks: byte ranges of file 0, each at least one byte, in
+/// order, not overlapping, within the file; Coxswain checks them all before any work starts, and
+/// fails the file otherwise. Each instance has the memory one text session has; one call's fuel
+/// and deadline are those of a `text` call; all the instances share one text session's store of
+/// fuel, its 256 calls and its time. A part that fails fails the whole file and stops the
+/// others, as a Stop does. As with `text`: at most 1 MiB a call, a cursor that grows, 16 MiB of
+/// text in all.
+interface parallel {
+  /// File 0 cut into at most `parts` chunks for the manifest's `[[reads]]` entry `kind`: each
+  /// an offset and a length in bytes.
+  split: func(kind: string, parts: u32) -> result<list<tuple<u64, u64>>, string>;
+
+  /// Text of the chunk at `offset`, `length` bytes long, from a cursor of the plugin's own (0 at
+  /// the chunk's start), at most 1 MiB: the text and the next cursor, none at the chunk's end.
+  /// An instance may be handed several chunks one after another, in no set order.
+  work: func(kind: string, offset: u64, length: u64, cursor: u64) -> result<tuple<string, option<u64>>, string>;
+}
+
+/// What a plugin that also works on threads exports beside `previewer`'s, whose `host` it reads
+/// file 0 with.
+world threads {
+  export parallel;
+}
+```
+
 ## Limits
 
 Every answer is counted while it is lifted out of the plugin's memory, so an answer past a limit
@@ -275,8 +363,8 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - a split's shares add up to 100, one a child; a grid has `columns` × `rows` cells and edge labels
   of that length, and its arrows stay inside it; tabs have one label a child;
 - a `file` is one handed in, and a range does not end before it starts;
-- a picture's file is JPEG, PNG, WebP, GIF or AVIF; never SVG from a plugin, until a plugin's SVG
-  can be drawn in a process of its own ([#1289](https://github.com/mwo-dk/coxswain/issues/1289));
+- a picture's file is JPEG, PNG, WebP, GIF, AVIF or SVG; an SVG is drawn by Coxswain in a
+  process of its own ([Security](security.md#an-svg-is-drawn-in-a-process-of-its-own));
   a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*`;
 - a tile starts with the PNG signature and header, and its header says at most 16,384 pixels a
   side and 64 megapixels;
@@ -528,9 +616,11 @@ interface types {
     /// pixels a side, 64 megapixels.
     tiles(option<u32>),
     /// A range of a file handed in, which Coxswain decodes itself as it does an image today
-    /// (JPEG, PNG, WebP, GIF with its animation, AVIF). The media type must be one of those;
-    /// SVG only from trusted code until a plugin's SVG can be drawn in a process of its own. An
-    /// app that cannot decode a type (the terminal app and AVIF) shows the alt text.
+    /// (JPEG, PNG, WebP, GIF with its animation, AVIF), or SVG (`image/svg+xml`), which Coxswain
+    /// draws at the block's size (at most 4,096 pixels a side) in a process of its own with a
+    /// memory cap and a 2-second limit, without fonts (text is not drawn) and without reading
+    /// anything the SVG names; at most 8 MiB. An app that cannot decode a type (the terminal app
+    /// and AVIF) shows the alt text.
     file(tuple<file, range, string>),
   }
 

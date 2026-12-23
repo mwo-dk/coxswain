@@ -16,6 +16,11 @@
 //! the folder is capped, the least recently used going first.
 
 use super::Error;
+#[cfg(target_os = "macos")]
+use super::process::resident;
+use super::process::limit_process;
+#[cfg(target_os = "macos")]
+use super::process::past;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
@@ -594,54 +599,15 @@ pub fn start() {
 }
 
 /// The child's own limits, set before it reads a byte: an address space of `CHILD_MEMORY`
-/// (enforced on Linux, the BSDs and illumos; macOS does not enforce it, and relies on
-/// `wasm::screen`), no core file, and on Windows a job holding it to the same memory. Its
-/// compiling threads are at most `CHILD_THREADS`.
+/// (`limit_process`), no core file. Its compiling threads are at most `CHILD_THREADS`.
 fn limit_child() {
-    #[cfg(unix)]
-    {
-        let set = |what, n: u64| {
-            let r = libc::rlimit {
-                rlim_cur: n as libc::rlim_t,
-                rlim_max: n as libc::rlim_t,
-            };
-            // SAFETY: setrlimit reads the struct it is given.
-            unsafe { libc::setrlimit(what, &r) };
-        };
-        set(libc::RLIMIT_CORE, 0);
-        set(libc::RLIMIT_AS, CHILD_MEMORY);
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
-        // SAFETY: a job of our own, its limit struct zeroed then filled, for this process; the
-        // job's handle stays open for the life of the process, as the limit must.
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if !job.is_null() {
-                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-                info.ProcessMemoryLimit = CHILD_MEMORY as usize;
-                SetInformationJobObject(
-                    job,
-                    JobObjectExtendedLimitInformation,
-                    (&raw const info).cast(),
-                    std::mem::size_of_val(&info) as u32,
-                );
-                AssignProcessToJobObject(job, GetCurrentProcess());
-            }
-        }
-    }
+    limit_process(CHILD_MEMORY, None);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(cores.min(CHILD_THREADS))
         .build_global();
 }
+
 
 /// The child: reads the `.wasm` from stdin, compiles it under the child's caps and writes its
 /// cache file. Exit 0 when written; 1 with the reason on stderr.
@@ -749,7 +715,7 @@ pub(super) fn run_child(
     // macOS does not enforce the child's address space: its footprint is watched here.
     let over = |_pid: u32| {
         #[cfg(target_os = "macos")]
-        return resident(_pid).is_some_and(|r| r > CHILD_MEMORY);
+        return past(resident(_pid), CHILD_MEMORY);
         #[cfg(not(target_os = "macos"))]
         false
     };
@@ -812,21 +778,6 @@ pub(super) fn run_child(
     }
 }
 
-/// A process's physical footprint in bytes, compressed memory included (macOS).
-#[cfg(target_os = "macos")]
-fn resident(pid: u32) -> Option<u64> {
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
-    // SAFETY: proc_pid_rusage writes a `rusage_info_v2` for `RUSAGE_INFO_V2` into the struct it
-    // is given.
-    let got = unsafe {
-        libc::proc_pid_rusage(
-            pid as libc::c_int,
-            libc::RUSAGE_INFO_V2,
-            (&raw mut info).cast(),
-        )
-    };
-    (got == 0).then_some(info.ri_phys_footprint)
-}
 
 #[cfg(test)]
 mod tests;
