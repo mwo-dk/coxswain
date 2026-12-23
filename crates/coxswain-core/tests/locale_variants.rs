@@ -115,7 +115,7 @@ cortá=corta creá=crea dejá=deja descargá=descarga deshacé=deshaz destildá=
 empaquetá=empaqueta empezá=empieza encontrá=encuentra entrá=entra escribí=escribe esperá=espera exportá=exporta
 extraé=extrae guardá=guarda hacé=haz indicá=indica ingresá=ingresa instalá=instala jugá=juega leé=lee llamá=llama
 mantené=mantén marcá=marca mirá=mira mostrá=muestra mové=mueve ocultá=oculta ordená=ordena pasá=pasa pegá=pega poné=pon
-preguntá=pregunta presioná=presiona previsualizá=previsualiza probá=prueba recorré=recorre reiniciá=reinicia
+preguntá=pregunta quitá=quita presioná=presiona previsualizá=previsualiza probá=prueba recorré=recorre reiniciá=reinicia
 renombrá=renombra respondé=responde revisá=revisa salí=sal seguí=sigue subí=sube terminá=termina tildá=marca tocá=toca
 usá=usa volvé=vuelve
 abrís=abres activás=activas apretás=presionas cambiás=cambias cerrás=cierras copiás=copias decís=dices elegís=eliges

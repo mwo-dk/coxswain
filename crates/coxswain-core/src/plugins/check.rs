@@ -11,7 +11,7 @@
 
 use super::content::MAX_PROBLEMS;
 use super::limits::*;
-use super::wasm::bindings::coxswain::preview::types as w;
+use super::types as w;
 
 /// The broken rules found so far, at most `MAX_PROBLEMS`.
 #[derive(Default, Debug)]

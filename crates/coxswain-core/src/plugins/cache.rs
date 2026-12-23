@@ -16,6 +16,11 @@
 //! the folder is capped, the least recently used going first.
 
 use super::Error;
+#[cfg(target_os = "macos")]
+use super::process::resident;
+use super::process::limit_process;
+#[cfg(target_os = "macos")]
+use super::process::past;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
@@ -627,61 +632,6 @@ fn limit_child() {
         .build_global();
 }
 
-/// This process's memory held to `bytes`, and no core file: its address space on Unix (enforced
-/// on Linux, the BSDs and illumos; macOS does not enforce it, so a parent watches the child's
-/// footprint with `resident`), a job of its own on Windows. With `cpu`, its processor time too
-/// (user time on Windows), against a child its parent can no longer stop. False when a limit
-/// could not be set.
-pub(super) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
-    #[cfg(unix)]
-    {
-        let set = |what, n: u64| {
-            let r = libc::rlimit {
-                rlim_cur: n as libc::rlim_t,
-                rlim_max: n as libc::rlim_t,
-            };
-            // SAFETY: setrlimit reads the struct it is given.
-            unsafe { libc::setrlimit(what, &r) == 0 }
-        };
-        set(libc::RLIMIT_CORE, 0);
-        // macOS may refuse an address space it would not enforce anyway: there the parent's
-        // watch on the footprint is the cap.
-        let space = set(libc::RLIMIT_AS, bytes) || cfg!(target_os = "macos");
-        space && cpu.is_none_or(|t| set(libc::RLIMIT_CPU, t.as_secs().max(1)))
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-            JOB_OBJECT_LIMIT_PROCESS_TIME, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectExtendedLimitInformation, SetInformationJobObject,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
-        // SAFETY: a job of our own, its limit struct zeroed then filled, for this process; the
-        // job's handle stays open for the life of the process, as the limit must.
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return false;
-            }
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-            info.ProcessMemoryLimit = bytes as usize;
-            if let Some(t) = cpu {
-                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME;
-                // In 100-nanosecond units.
-                info.BasicLimitInformation.PerProcessUserTimeLimit = (t.as_nanos() / 100) as i64;
-            }
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                (&raw const info).cast(),
-                std::mem::size_of_val(&info) as u32,
-            ) != 0
-                && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
-        }
-    }
-}
 
 /// The child: reads the `.wasm` from stdin, compiles it under the child's caps and writes its
 /// cache file. Exit 0 when written; 1 with the reason on stderr.
@@ -853,14 +803,6 @@ pub(super) fn run_child(
     }
 }
 
-/// Whether a child whose footprint is `footprint` is past `cap`, where watching it is the cap
-/// (macOS): a footprint that cannot be read counts as past, so the watch never fails open. Read
-/// before the child's exit is looked at, so one that has just ended keeps its own status.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(super) fn past(footprint: Option<u64>, cap: u64) -> bool {
-    footprint.is_none_or(|r| r > cap)
-}
-
 /// Keys whose compile child ended without a word in this run.
 static MUTE: Mutex<Vec<[u8; 32]>> = Mutex::new(Vec::new());
 
@@ -872,22 +814,6 @@ fn first_mute(key: &Key) -> bool {
         m.push(key.full);
     }
     first
-}
-
-/// A process's physical footprint in bytes, compressed memory included (macOS).
-#[cfg(target_os = "macos")]
-pub(super) fn resident(pid: u32) -> Option<u64> {
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
-    // SAFETY: proc_pid_rusage writes a `rusage_info_v2` for `RUSAGE_INFO_V2` into the struct it
-    // is given.
-    let got = unsafe {
-        libc::proc_pid_rusage(
-            pid as libc::c_int,
-            libc::RUSAGE_INFO_V2,
-            (&raw mut info).cast(),
-        )
-    };
-    (got == 0).then_some(info.ri_phys_footprint)
 }
 
 #[cfg(test)]

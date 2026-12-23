@@ -817,7 +817,7 @@
  "feature.transcripts.q3": "Pourquoi s’est-il arrêté?",
  "feature.transcripts.try3": "Une question dit combien d’enregistrements, combien d’heures de son et à peu près combien de temps cela prend ici. Enter transcrit en arrière-plan; Esc laisse tout. Rien n’est transcrit sans cet Enter.",
  "feature.undo.q1": "Puis-je annuler une suppression?",
- "feature.undo.q3": "Puis-je annuler après avoir redémarré Coxswain?",
+ "feature.undo.q3": "Annuler dit qu’une modification attend. Comment passer outre?",
  "feature.undo.try4": "Appuyez sur {undo} quand il ne reste rien : la ligne d’état dit Rien à annuler. Une suppression définitive n’est jamais annulée; un fichier placé dans la corbeille en revient.",
  "feature.updates.a3": "Mettez à jour. Ou décochez Rechercher une nouvelle version dans Réglages → Confidentialité et mises à jour; le bouton disparaît à la prochaine vérification horaire ou au prochain démarrage de l’app.",
  "feature.updates.q1": "Coxswain se met-il à jour tout seul?",

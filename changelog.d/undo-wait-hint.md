@@ -1,0 +1,1 @@
+| **Undo says how to get past a change that waits.** When an older undo waits for a newer change that cannot go back, the status line adds, the first few times, that changing, moving or renaming the file gets past it, in both apps; **F1** → Features → Undo answers it too. | [Undo](files/undo.md#what-is-tried-again) |

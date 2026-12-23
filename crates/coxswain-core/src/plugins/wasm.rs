@@ -11,11 +11,13 @@
 
 use super::cache;
 use super::content;
+use super::engine::*;
+use super::handed::Handed;
+pub(super) use super::screen::*;
 use super::limits::{MAX_READ, MAX_RESULT};
 use super::wasi::{self, Wasi};
 use super::{Error, Limits, Usage};
 use crate::preview::Files;
-use std::io::{Read, Seek, SeekFrom};
 use std::time::{Duration, Instant};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,84 +30,12 @@ pub(super) mod bindings {
 
 use bindings::{Previewer, PreviewerPre};
 
-/// The optional `parallel` interface (`wit/parallel.wit`, #1202): not in the world Coxswain
-/// binds, so a plugin without it loads, and looked up by name.
-const PARALLEL: &str = "coxswain:preview/parallel@0.2.0";
+/// `parallel`'s functions (`engine::PARALLEL`).
 type Split = TypedFunc<(String, u32), (Result<Vec<(u64, u64)>, String>,)>;
 type Work = TypedFunc<(String, u64, u64, u64), (Result<(String, Option<u64>), String>,)>;
-/// A `parallel` call's answer: none when not exported, else the call's outcome and the plugin's.
-pub(super) type Parallel<T> = Option<Result<Result<T, String>, Error>>;
 
-/// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
-/// plain instructions) and, for `read`, one per this many bytes read.
-const READ_CALL_FUEL: u64 = 1000;
-const BYTES_PER_FUEL: u64 = 8;
-/// Core instances one call may make: a component holds its module and a few shims.
-const MAX_INSTANCES: usize = 16;
-/// Its tables (the module's function table, the shims') and their elements, all together.
-const MAX_TABLES: usize = 8;
-const MAX_TABLE_ELEMENTS: usize = 100_000;
-/// One linear memory: a component's own module has one, its shims none.
-const MAX_MEMORIES: usize = 1;
-/// What Cranelift is handed at most: the `.wasm` file, and one function's code (Cranelift's time
-/// grows about with the square of a function's size, so one huge function could hold a load for
-/// minutes). In this process the caps stay tight; in the apps' child process, which is stopped
-/// on a deadline (`cache::deadline`) and held to `cache::CHILD_MEMORY`, they make room for the
-/// interpreters other languages' toolchains embed (#1216).
-pub(super) struct Caps {
-    pub wasm_bytes: usize,
-    pub function_bytes: u64,
-    /// Cranelift on every core.
-    pub parallel: bool,
-    /// Blocks and branches in all the file's functions together, when nothing else bounds the
-    /// compile's time (in this process: no deadline, no memory limit).
-    pub file_blocks: Option<u64>,
-}
-pub(super) const IN_PROCESS: Caps = Caps {
-    wasm_bytes: 8 * 1024 * 1024,
-    function_bytes: 128 * 1024,
-    parallel: false,
-    // Two functions at the per-function cap: 32,000 `br_if`s each took 5 s on one thread (three
-    // 15.5 s, 0.22 GB). The TinyGo sample has 13,528, the Rust sample 3,090.
-    file_blocks: Some(64_000),
-};
-/// Measured (#1216): componentize-py 0.25's smallest component is 18 MB with a 417 KiB function,
-/// componentize-js's 12 MB with a 168 KiB one; each compiles in 3-5 s on every core.
-pub(super) const CHILD: Caps = Caps {
-    wasm_bytes: 64 * 1024 * 1024,
-    function_bytes: 512 * 1024,
-    parallel: true,
-    // Bounded by the deadline and the memory limit instead: componentize-py has 419,715,
-    // componentize-js 502,725.
-    file_blocks: None,
-};
-/// What Cranelift's cost for one function depends on, at most (#1216, measured on a release
-/// build, 8 threads; `docs/plugins/security.md` has the table):
-/// - variables: parameters, locals, and the most values its operand stack holds at once;
-/// - blocks and branches: every block, `else`, branch, `br_table` target and return, and what
-///   wasmtime makes several blocks of weighted (`edges`; plain calls cost little: 64,000 took
-///   0.9 s); time grows with their square (20,000 `if`s 3.2 s, 32,000 8 s,
-///   64,000 26 s, 125,000 `br_if`s 125 s);
-/// - variables times blocks, the memory of SSA building when values live across blocks (62
-///   locals read after 32,000 `if`s: 0.37 GB; eight such functions at once 2.8 GB);
-/// - blocks that take or give values, and those values added up, each far dearer than a plain
-///   block (16,000 `if`s with a result: 1.6 GB; 4,000: 0.12 GB).
-///
-/// Largest in real components: componentize-py 280 variables, 16,299 blocks, 246,240 variables
-/// times blocks, 1 block with values; componentize-js 186, 9,795, 780,084, 1,254 carrying
-/// 1,254 values; TinyGo's sample 117, 636, 66,780, 8; the Rust sample 28, 401, 11,228, 0. The
-/// same in both places.
-pub(super) const MAX_VARIABLES: u64 = 4_096;
-pub(super) const MAX_BLOCKS: u64 = 32_000;
-pub(super) const MAX_VARIABLES_BY_BLOCKS: u64 = 2_000_000;
-pub(super) const MAX_TYPED_BLOCKS: u64 = 4_000;
-pub(super) const MAX_CARRIED: u64 = 20_000;
 /// The deadline and a Stop are looked at once a tick of this.
 const TICK: Duration = Duration::from_millis(100);
-/// The plugin's stack, and the stack of the thread a call runs on: room for it and for
-/// wasmtime's own frames, so a deep plugin traps instead of overflowing the thread.
-const WASM_STACK: usize = 512 * 1024;
-const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 
 /// A plugin compiled and linked, ready for calls.
 pub struct Plugin {
@@ -116,10 +46,8 @@ pub struct Plugin {
 }
 
 pub(super) struct State {
-    /// The files handed in, by number; each opened at its first `size` or `read`, and its size
-    /// then is the most ever read of it.
-    files: Files,
-    open: Vec<Option<(crate::preview::Reader, u64)>>,
+    /// The files handed in, by number.
+    files: Handed,
     /// The cap on all memories together, and what they hold now.
     memory: usize,
     memory_used: usize,
@@ -127,14 +55,11 @@ pub(super) struct State {
     hit_memory: bool,
     table_elements: usize,
     wasi: Wasi,
+    /// This call's fuel charged for reads (`Usage::host`).
+    #[cfg(test)]
+    host: u64,
     /// When this call must end: looked at on every tick, so the time a host call blocked counts.
     end: Instant,
-    /// Each read waits this long first, for a test of a slow disk.
-    #[cfg(test)]
-    read_delay: Duration,
-    /// The reads made so far.
-    #[cfg(test)]
-    reads: u32,
     /// Set from outside (a Stop, another part that failed): the call ends at its next tick.
     stops: Vec<Arc<AtomicBool>>,
 }
@@ -142,18 +67,15 @@ pub(super) struct State {
 impl State {
     fn new(files: Files, memory: usize, fuel: u64) -> State {
         State {
-            files,
-            open: Vec::new(),
+            files: Handed::new(files),
             memory,
             memory_used: 0,
             hit_memory: false,
             table_elements: 0,
+            #[cfg(test)]
+            host: 0,
             wasi: Wasi::new(fuel),
             end: Instant::now(),
-            #[cfg(test)]
-            read_delay: Duration::ZERO,
-            #[cfg(test)]
-            reads: 0,
             stops: Vec::new(),
         }
     }
@@ -163,33 +85,6 @@ impl State {
     fn stopped(&self) -> bool {
         self.stops.iter().any(|f| f.load(Ordering::Relaxed))
     }
-
-    /// File `n`, opened at its first use as the apps open it (`Files::open`: file 0 as shown,
-    /// the others without following a link), a plain file only. None when there is no such file
-    /// or it cannot be read.
-    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
-        let i = n as usize;
-        if i >= self.open.len() {
-            if n >= self.files.len() {
-                return None;
-            }
-            self.open.resize_with(i + 1, || None);
-        }
-        if self.open[i].is_none() {
-            let f = self.files.open(n).ok()?;
-            let meta = f.metadata().ok().filter(|m| m.is_file())?;
-            self.open[i] = Some((f, meta.len()));
-        }
-        self.open[i].as_mut()
-    }
-}
-
-/// `used` after one of several things grows from `current` to `desired`, if that keeps the
-/// total within `cap`.
-fn grown(used: usize, current: usize, desired: usize, cap: usize) -> Option<usize> {
-    used.checked_sub(current)?
-        .checked_add(desired)
-        .filter(|&t| t <= cap)
 }
 
 impl ResourceLimiter for State {
@@ -253,6 +148,10 @@ fn engine() -> Result<Engine, Error> {
 
 /// Charge a call's fuel; out of it is the same trap as running out in WebAssembly.
 fn charge(store: &mut StoreContextMut<State>, cost: u64) -> wasmtime::Result<()> {
+    #[cfg(test)]
+    {
+        store.data_mut().host += cost;
+    }
     let left = store.get_fuel()?;
     if left < cost {
         store.set_fuel(0)?;
@@ -270,7 +169,7 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
         "size",
         |mut store: StoreContextMut<State>, (file,): (u32,)| {
             charge(&mut store, READ_CALL_FUEL)?;
-            Ok((store.data_mut().file(file).map(|f| f.1),))
+            Ok((store.data_mut().files.size(file),))
         },
     )?;
     host.func_wrap(
@@ -283,216 +182,13 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
                 &mut store,
                 READ_CALL_FUEL + u64::from(length) / BYTES_PER_FUEL,
             )?;
-            #[cfg(test)]
-            {
-                store.data_mut().reads += 1;
-                std::thread::sleep(store.data().read_delay);
-            }
-            let Some((f, size)) = store.data_mut().file(file) else {
-                return Ok((None,));
-            };
-            if offset > *size {
-                return Ok((None,));
-            }
-            // Never past the size the plugin was told, even when the file grows meanwhile.
-            let take = u64::from(length).min(*size - offset);
-            let mut buf = Vec::new();
-            f.seek(SeekFrom::Start(offset))?;
-            f.take(take).read_to_end(&mut buf)?;
-            Ok((Some(buf),))
+            Ok((store.data_mut().files.read(file, offset, length)?,))
         },
     )?;
     wasi::link(&mut linker, |s| &mut s.wasi)?;
     Ok(linker)
 }
 
-/// What Cranelift is not handed: a function too large to compile in reasonable time, or strings
-/// in an encoding other than UTF-8 (the contract's, and what the lifting budget counts).
-/// One function's shape, as `screen` counts it.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Shape {
-    pub bytes: u64,
-    pub variables: u64,
-    pub blocks: u64,
-    /// Blocks that take or give values (a result, or a function type), and those values added
-    /// up: each costs Cranelift far more than a plain block.
-    pub typed: u64,
-    pub carried: u64,
-}
-
-/// The blocks and edges an instruction adds to a function's graph.
-fn edges(op: &wasmparser::Operator) -> u64 {
-    use wasmparser::Operator as O;
-    match op {
-        O::BrTable { targets } => u64::from(targets.len()) + 1,
-        O::Block { .. }
-        | O::Loop { .. }
-        | O::If { .. }
-        | O::Else
-        | O::Try { .. }
-        | O::TryTable { .. }
-        | O::Catch { .. }
-        | O::CatchAll
-        | O::Delegate { .. }
-        | O::Br { .. }
-        | O::BrIf { .. }
-        | O::BrOnNull { .. }
-        | O::BrOnNonNull { .. }
-        | O::BrOnCast { .. }
-        | O::BrOnCastFail { .. }
-        | O::Return
-        | O::ReturnCall { .. }
-        | O::Throw { .. }
-        | O::ThrowRef
-        | O::Rethrow { .. }
-        | O::Unreachable
-        | O::TableSet { .. }
-        | O::MemoryGrow { .. } => 1,
-        O::TableFill { .. } => 2,
-        // wasmtime makes several blocks of each (a table's lazy start, a signature check):
-        // 25,000 in one function took as long or as much memory as 2-5 times as many `if`s.
-        O::CallIndirect { .. }
-        | O::ReturnCallIndirect { .. }
-        | O::CallRef { .. }
-        | O::ReturnCallRef { .. }
-        | O::TableGet { .. }
-        | O::TableGrow { .. }
-        | O::TableInit { .. } => 4,
-        O::TableCopy { .. } => 6,
-        _ => 0,
-    }
-}
-
-/// Walks every function of `wasm` (the component's modules too), validating each as it goes so
-/// its operand stack is known, and hands `each` the shape so far after every instruction; `each`
-/// stops the walk with its reason. Linear in the size: nothing is compiled.
-pub(super) fn walk(
-    wasm: &[u8],
-    mut each: impl FnMut(&Shape) -> Result<(), String>,
-) -> Result<(), String> {
-    use wasmparser::{BlockType as B, Operator as O};
-    use wasmparser::{
-        CanonicalFunction, CanonicalOption, FuncValidatorAllocations, Parser, Payload,
-        ValidPayload, Validator, WasmFeatures, WasmModuleResources,
-    };
-    let e = |e: wasmparser::BinaryReaderError| e.to_string();
-    // Every proposal: this only counts, and wasmtime refuses what it does not take afterwards.
-    let mut validator = Validator::new_with_features(WasmFeatures::all());
-    let mut allocs = FuncValidatorAllocations::default();
-    for payload in Parser::new(0).parse_all(wasm) {
-        let payload = payload.map_err(e)?;
-        if let Payload::ComponentCanonicalSection(section) = &payload {
-            for f in section.clone() {
-                let options = match f.map_err(e)? {
-                    CanonicalFunction::Lift { options, .. }
-                    | CanonicalFunction::Lower { options, .. } => options,
-                    // The others that carry options are async only, refused while wasmtime's
-                    // `component-model-async` stays out of the build.
-                    _ => continue,
-                };
-                if options
-                    .iter()
-                    .any(|o| matches!(o, CanonicalOption::UTF16 | CanonicalOption::CompactUTF16))
-                {
-                    return Err("strings not in UTF-8".into());
-                }
-            }
-        }
-        let ValidPayload::Func(func, body) = validator.payload(&payload).map_err(e)? else {
-            continue;
-        };
-        let mut shape = Shape {
-            bytes: body.range().end.saturating_sub(body.range().start),
-            ..Shape::default()
-        };
-        each(&shape)?;
-        let mut v = func.into_validator(std::mem::take(&mut allocs));
-        v.read_locals(&mut body.get_binary_reader()).map_err(e)?;
-        let declared = u64::from(v.len_locals());
-        shape.variables = declared;
-        shape.blocks = 1;
-        each(&shape)?;
-        let mut ops = body.get_operators_reader().map_err(e)?;
-        while !ops.eof() {
-            let (op, at) = ops.read_with_offset().map_err(e)?;
-            let n = edges(&op);
-            shape.blocks += n;
-            v.op(at, &op).map_err(e)?;
-            let ty = match &op {
-                O::Block { blockty }
-                | O::Loop { blockty }
-                | O::If { blockty }
-                | O::Try { blockty } => Some(*blockty),
-                O::TryTable { try_table } => Some(try_table.ty),
-                _ => None,
-            };
-            // Read after `op` validated it, so a function type's index is known to be one.
-            let carried = match ty {
-                Some(B::Type(_)) => 1,
-                Some(B::FuncType(i)) => v.resources().sub_type_at(i).map_or(0, |t| {
-                    let f = t.unwrap_func();
-                    (f.params().len() + f.results().len()) as u64
-                }),
-                _ => 0,
-            };
-            if carried > 0 {
-                shape.typed += 1;
-                shape.carried += carried;
-            }
-            shape.variables = shape
-                .variables
-                .max(declared + u64::from(v.operand_stack_height()));
-            each(&shape)?;
-        }
-        allocs = v.into_allocations();
-    }
-    Ok(())
-}
-
-/// What Cranelift is not handed: a function past `caps` or the counts above, or strings in an
-/// encoding other than UTF-8 (the contract's, and what the lifting budget counts).
-pub(super) fn screen(wasm: &[u8], caps: &Caps) -> Result<(), String> {
-    // The blocks of the functions before this one, and of this one so far (a function's walk
-    // starts at 0 blocks).
-    let (mut before, mut this) = (0u64, 0u64);
-    walk(wasm, |s| {
-        if s.blocks == 0 {
-            before += this;
-        }
-        this = s.blocks;
-        if s.bytes > caps.function_bytes {
-            Err(format!(
-                "a function of {} KiB, at most {} KiB",
-                s.bytes / 1024,
-                caps.function_bytes / 1024
-            ))
-        } else if s.variables > MAX_VARIABLES {
-            Err(format!(
-                "a function of more than {MAX_VARIABLES} variables (parameters, locals and values on its stack)"
-            ))
-        } else if s.blocks > MAX_BLOCKS {
-            Err(format!(
-                "a function of more than {MAX_BLOCKS} blocks and branches"
-            ))
-        } else if s.typed > MAX_TYPED_BLOCKS || s.carried > MAX_CARRIED {
-            Err(format!(
-                "a function of more than {MAX_TYPED_BLOCKS} blocks taking or giving values, or more than {MAX_CARRIED} such values"
-            ))
-        } else if s.variables * s.blocks > MAX_VARIABLES_BY_BLOCKS {
-            Err(format!(
-                "a function of {} variables and more than {} blocks and branches",
-                s.variables,
-                MAX_VARIABLES_BY_BLOCKS / s.variables.max(1)
-            ))
-        } else if let Some(most) = caps.file_blocks.filter(|m| before + this > *m) {
-            Err(format!(
-                "more than {most} blocks and branches in all, compiled here"
-            ))
-        } else {
-            Ok(())
-        }
-    })
-}
 
 fn load_error(e: String) -> Error {
     Error::Load(content::plain_error(&e))
@@ -729,10 +425,6 @@ impl Plugin {
 
 }
 
-/// The calls' worth of fuel a session holds: each event the user makes (not a tick, not a
-/// fetch, which a redraw makes too) fills it up again, so normal use never empties it; a plugin
-/// busy for ever on ticks or fetches does (`docs/plugins/interactive.md`, "Sessions and caps").
-pub(super) const TANK_CALLS: u64 = 100;
 
 /// One running instance of a plugin: a preview session's, or a text session's for Find and Ask.
 /// Its memory lives while it does; each call gets its fuel, its deadline and its answer's budget.
@@ -757,12 +449,8 @@ pub(super) struct Instance {
 
 impl Plugin {
     /// A new instance on `files`, its start run under `limits` like any call; the deadline is for
-    /// it and the calls after it together, until `Instance::deadline` is set.
-    pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
-        self.instance_stopped(files, limits, &[])
-    }
-
-    /// `instance`, ended by any of `stops` from its start on.
+    /// it and the calls after it together, until `Instance::deadline` is set. Ended by any of
+    /// `stops` from its start on.
     pub(super) fn instance_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
         let mut state = State::new(files, limits.memory, limits.fuel);
         state.stops = stops.to_vec();
@@ -820,16 +508,10 @@ impl Instance {
         Some(self.run(false, false, move |store, _| f.call(store, (kind, offset, length, cursor)).map(|(r,)| r)))
     }
 
-    /// Each read waits `d` first, as on a slow disk.
+    /// The files handed to it.
     #[cfg(test)]
-    pub(super) fn slow_reads(&mut self, d: Duration) {
-        self.store.data_mut().read_delay = d;
-    }
-
-    /// The reads made so far.
-    #[cfg(test)]
-    pub(super) fn reads(&self) -> u32 {
-        self.store.data().reads
+    pub(super) fn handed(&mut self) -> &mut Handed {
+        &mut self.store.data_mut().files
     }
 
     /// The fuel left in the store, to share one store among several instances.
@@ -840,13 +522,6 @@ impl Instance {
     /// The fuel left in the store.
     pub(super) fn tank_left(&self) -> u64 {
         self.tank
-    }
-
-    /// One call's worth of fuel taken from the session's store for host work the plugin asked
-    /// for (drawing its SVG), which only the user's input fills up again; false, and nothing
-    /// taken, when the store holds less.
-    pub(super) fn spend_call(&mut self) -> bool {
-        self.spend(self.limits.fuel)
     }
 
     /// `spend_call` for `fuel`; false, and nothing taken, when the store holds less.
@@ -920,6 +595,10 @@ impl Instance {
         let store = &mut self.store;
         store.set_fuel(fuel).map_err(|e| Error::Load(e.to_string()))?;
         store.data_mut().wasi.renew(fuel);
+        #[cfg(test)]
+        {
+            store.data_mut().host = 0;
+        }
         store.data_mut().wasi.output.clear();
         store.data_mut().wasi.dropped = 0;
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
@@ -946,7 +625,13 @@ impl Instance {
             memory: 0,
             output: std::mem::take(&mut w.output),
             output_dropped: w.dropped,
+            #[cfg(test)]
+            host: w.spent,
         };
+        #[cfg(test)]
+        {
+            self.usage.host += self.store.data().host;
+        }
         self.usage.memory = self.store.data().memory_used;
         self.tank = self.tank.saturating_sub(used);
         got.map_err(|e| {
