@@ -12,7 +12,7 @@ folder from the action menu. Before a choice is saved, Coxswain says what it cos
 long files it touches, about how much more room they take, and about how long reading them and
 making their vectors takes on this machine.
 
-![The desktop app's action menu on the folder logs, Long files: sample or everything… open: Everything here with Long files kept whole: 2; about 5.8 MB more on the disk; about a minute to read them and make their vectors, Sample here, and Like the folders above (Sample) · now](../screenshots/long-files-menu.png)
+![The desktop app's action menu on the folder logs, Long files: sample or everything… open: Everything here with Long files kept whole: 2; about 7.0 MB more on the disk; about a minute to read them., Sample here with No long file changes now; files read later follow the choice., and Like the folders above (Sample) · now](../screenshots/long-files-menu.png)
 
 ## Contents
 
