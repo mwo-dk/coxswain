@@ -14,7 +14,7 @@ an annotated PGN file when you ask. Both apps have it, in the same view
 
 ![The Opera Game in the desktop app at 15…Nxd7: Engine on, Stockfish 17.1 at depth 20 above the moves with 1–3 step through a line and its three lines numbered 1 to 3; line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, which is marked and shown on the board, with Line 1, move 2 of 3 under the lines and the buttons Play this line and Back to the game](../screenshots/gui-chess-play.png)
 
-![The terminal app in the Opera Game at 15…Nxd7, its pieces drawn in block characters; above the moves Stockfish 17.1 at depth 20 with 1–3 step through a line, its three lines numbered 1 to 3, line 1 (mate in two: Qb8+ Nxb8 Rd8#) stepped through to its second move, Nxb8, marked and shown on the board, and Line 1, move 2 of 3 under the lines with the keys](../screenshots/tui-chess-play.png)
+![The terminal app in the Opera Game at 15…Nxd7, its pieces drawn in block characters; in the side column Stockfish 17.1 at depth 20 with its lines, #2 (Qb8+ Nxb8 Rd8#) and +4.10, the second line too long for its column and ending in … after a whole move; line 1 stepped through to its second move, Nxb8, shown on the board, and Line 1, move 2 of 3 in the status line with the keys](../screenshots/tui-chess-play.png)
 
 - [Playing a move](#playing-a-move)
 - [Your line](#your-line)
