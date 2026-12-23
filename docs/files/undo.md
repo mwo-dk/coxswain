@@ -169,7 +169,10 @@ line names what the next **Ctrl+Z** undoes: *Undo: replace in "a.txt" · Ctrl+Z 
 
 The first time something is refused, the next **Ctrl+Z** tries it again at once. When it is refused
 again, also when other files of it went back that time, the one after goes on to the next older
-operation, and comes back to what was kept once the older ones are through. The status line always
+operation, and comes back to what was kept once the older ones are through. When one refused more
+than once goes back after all, what blocked it has gone, and it may have blocked others too (one
+hard link to several files, a disk put back): the next **Ctrl+Z** tries the other changes refused
+more than once again, the newest first, so their files go back together. The status line always
 names the operation the next **Ctrl+Z** works on, and how many of its files are ready.
 
 The order is kept file by file. While a find and replace or a preview's saved change of a file is
