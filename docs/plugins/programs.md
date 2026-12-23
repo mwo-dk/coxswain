@@ -103,8 +103,8 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   `execveat`), so another file put in its place between the check and the start is not the one
   that runs. There a `#!` script needs `/dev/fd` (on FreeBSD, `fdescfs` mounted). On Windows the
   file stays open, with no other program allowed to write, rename or delete it, until the
-  program has started. On macOS the file is hashed and then started by its path: a program that
-  can write to the plugin's folder can swap the file in that moment.
+  program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
+  path: a program that can write to the plugin's folder can swap the file in that moment.
 - **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
   mistake anywhere, no program runs unsandboxed until it is mended.
 - **Two Coxswains writing trust at once** (the terminal app and the desktop app) take turns:

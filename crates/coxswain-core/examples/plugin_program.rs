@@ -371,7 +371,9 @@ unsafe fn errno() -> &'static mut libc::c_int {
     return unsafe { &mut *libc::__errno_location() };
     #[cfg(any(target_os = "freebsd", target_os = "macos"))]
     return unsafe { &mut *libc::__error() };
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+    #[cfg(any(target_os = "android", target_os = "openbsd", target_os = "netbsd"))]
+    return unsafe { &mut *libc::__errno() };
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
     return unsafe { &mut *libc::___errno() };
 }
 

@@ -9,7 +9,7 @@
 //! | Linux | Landlock (the disk) and a seccomp filter (sockets, new processes, other processes' signals and memory) |
 //! | macOS | The system's sandbox profile language, through `/usr/bin/sandbox-exec` |
 //! | Windows | An AppContainer of its own with no capabilities, in a job that allows one process |
-//! | illumos | None: a program runs only once trusted |
+//! | OpenBSD, NetBSD, illumos | None: a program runs only once trusted (#1703) |
 //!
 //! Every sandbox fails closed: when it cannot be set up, the program does not start, and only
 //! the user's trust runs it, unsandboxed.

@@ -401,7 +401,7 @@ impl Watch {
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         while !w.done {
             #[cfg(target_os = "macos")]
-            if super::cache::resident(_pid).is_some_and(|r| r > MEMORY) {
+            if super::process::resident(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
                 let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
             }

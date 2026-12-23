@@ -96,8 +96,10 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             cargo build -p coxswain -p coxswain-gui --locked
-            # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample,
-            # then both apps built with them.
+            # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
+            # and the sample separate program (examples/plugin_program.rs), then both apps built
+            # with them.
+            cargo build -p coxswain-core --features plugins --example plugin_program --locked
             COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --features plugins --lib --locked plugins::
             cargo check -p coxswain -p coxswain-gui --features coxswain/plugins,coxswain-gui/plugins --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
