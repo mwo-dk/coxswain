@@ -554,7 +554,8 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
         v.extend([Span::styled(fit(name, left), s), bar.clone(), Span::styled(right(&sz, sw), s)]);
         if show_date {
             v.push(bar);
-            v.push(Span::styled(fit(&if e.is_parent() { String::new() } else { date(e.modified) }, dw), s));
+            // 0: no date known (a store, a bucket, an entry in an archive without one).
+            v.push(Span::styled(fit(&if e.is_parent() || e.modified == 0 { String::new() } else { date(e.modified) }, dw), s));
         }
         lines.push(Line::from(v));
     }
