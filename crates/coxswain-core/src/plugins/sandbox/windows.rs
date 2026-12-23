@@ -236,19 +236,38 @@ fn container(dir: &Path, entry: &Path) -> io::Result<(Sid, RunCopy)> {
     let held = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", top.display()));
     let locks = top.join(LOCKS);
     std::fs::create_dir_all(&locks)?;
-    // The locks out of its reach before one is made, then this start alone, then the rest held.
-    hold_tree(&locks, &sid, &locks, false).map_err(held)?;
+    // The locks folder out of its reach before a lock is made in it (they inherit its hold),
+    // then this start alone, then the rest held.
+    hold_one(&locks, &sid, &locks, false).map_err(held)?;
     let _alone = alone(&locks)?;
+    // Removed while this start waited (`forget`): nothing is made again.
+    if std::fs::symlink_metadata(locks.join("starts.lock")).is_err() {
+        return Err(io::Error::other(format!("{}: removed meanwhile", top.display())));
+    }
     let ac = top.join("AC");
-    let new_ac = !ac.exists();
-    std::fs::create_dir_all(&ac)?;
-    if made || new_ac {
+    if made {
+        std::fs::create_dir_all(&ac)?;
+    } else if !ac.is_dir() {
+        return Err(io::Error::other(format!("{}: its AppContainer has no AC folder", top.display())));
+    }
+    let marker = locks.join("held");
+    if made || !marker.exists() {
         // All the profile made: its folders, such as `AC\Temp`, writable for it by default.
         hold_tree(&top, &sid, &locks, true).map_err(held)?;
+        std::fs::write(&marker, b"")?;
     } else {
-        // Each later start: the folders whose holds what is made in them inherits.
+        // Each later start: the folders whose holds what is made in them inherits, and all
+        // that is in them but the copies, which Windows or the profile may have added since.
         for d in [&top, &ac] {
             hold_one(d, &sid, &locks, true).map_err(held)?;
+            for e in std::fs::read_dir(d)? {
+                let e = e?;
+                let n = e.file_name().to_string_lossy().into_owned();
+                if (d == &ac && n.starts_with("c-")) || (d == &top && (e.path() == locks || n == "AC")) {
+                    continue;
+                }
+                hold_tree(&e.path(), &sid, &locks, true).map_err(held)?;
+            }
         }
     }
     let want = wanted(dir, entry)?;
@@ -471,8 +490,7 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     };
     if !top.exists() {
         stop_all(&name);
-        delete(&name);
-        return Ok(());
+        return delete(&name).map_err(|e| (top, e));
     }
     let locks = top.join(LOCKS);
     let mut held = Vec::new();
@@ -505,11 +523,11 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     } else {
         stop_all(&name);
     }
-    delete(&name);
+    let deleted = delete(&name);
     // What the system left of it; the locks, held, go too.
     let gone = if top.exists() { std::fs::remove_dir_all(&top) } else { Ok(()) };
     drop(held);
-    gone.map_err(|e| (top, e))
+    deleted.and(gone).map_err(|e| (top, e))
 }
 
 /// The folder of the AppContainer of the plugin folder `dir`, when it has one (for tests).
@@ -519,16 +537,16 @@ pub(crate) fn profile_folder(dir: &Path) -> Option<PathBuf> {
 }
 
 /// The AppContainer profile `name` deleted. One that is not there is no fault; any other
-/// failure is said on stderr with its number, and what it leaves of the folder is then named
-/// by `forget`.
-fn delete(name: &str) {
+/// failure names the profile left, with its number.
+fn delete(name: &str) -> io::Result<()> {
     let w = wide(OsStr::new(name));
     // SAFETY: a name of ours.
     let hr = unsafe { windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile(w.as_ptr()) };
     // HRESULT_FROM_WIN32 of ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND and ERROR_NOT_FOUND.
     if hr < 0 && ![0x8007_0002_u32, 0x8007_0003, 0x8007_0490].contains(&(hr as u32)) {
-        eprintln!("the AppContainer {name} was not deleted: {:#010x} {}", hr as u32, io::Error::from_raw_os_error(hr));
+        return Err(io::Error::other(format!("its AppContainer profile {name} is left ({:#010x}: {})", hr as u32, io::Error::from_raw_os_error(hr))));
     }
+    Ok(())
 }
 
 /// The job for one program: `memory` at most, killed when its handle closes, and when
@@ -591,6 +609,13 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         None => (None, None),
     };
     let job = Arc::new(job(memory, sandboxed)?);
+    // In `LIVE` before it starts, so a removal meanwhile knows the copy is this Coxswain's.
+    let copy: Held = Arc::new(std::sync::Mutex::new(copy));
+    {
+        let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        live.retain(|r| r.job.strong_count() > 0);
+        live.push(Run { name, job: Arc::downgrade(&job), copy: Arc::downgrade(&copy) });
+    }
     let inherit: [HANDLE; 3] = [in_r.as_raw_handle(), out_w.as_raw_handle(), err_w.as_raw_handle()];
     let caps = SECURITY_CAPABILITIES { AppContainerSid: sid.as_ref().map_or(std::ptr::null_mut(), |s| s.0), Capabilities: std::ptr::null_mut(), CapabilityCount: 0, Reserved: 0 };
     let count = if sandboxed { 2 } else { 1 };
@@ -646,13 +671,7 @@ pub(crate) fn spawn(entry: &Path, dir: &Path, memory: u64, sandboxed: bool) -> i
         }
         drop((in_r, out_w, err_w));
         Ok(Spawned {
-            child: {
-                let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-                live.retain(|r| r.job.strong_count() > 0);
-                let copy = Arc::new(std::sync::Mutex::new(copy));
-                live.push(Run { name, job: Arc::downgrade(&job), copy: Arc::downgrade(&copy) });
-                Child { process, pid: pi.dwProcessId, job, _copy: copy }
-            },
+            child: Child { process, pid: pi.dwProcessId, job, _copy: copy },
             stdin: in_w.into(),
             stdout: out_r.into(),
             stderr: err_r.into(),
