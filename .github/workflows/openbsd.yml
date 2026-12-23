@@ -69,6 +69,8 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "7.9"
           usesh: true
+          # Three programs with DuckDB linked at once outgrow the default 6 GB (ld was killed on NetBSD, #1563).
+          mem: 12288
           custom-shell-name: vmsh
           prepare: |
             sh packaging/pkg-retry.sh pkg_add -u

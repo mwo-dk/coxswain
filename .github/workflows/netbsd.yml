@@ -67,6 +67,8 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          # Three programs with DuckDB linked at once outgrow the default 6 GB (ld was killed, #1563).
+          mem: 12288
           custom-shell-name: vmsh
           prepare: |
             /usr/sbin/pkg_add pkgin || true
@@ -85,8 +87,7 @@ jobs:
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
             cargo test -p coxswain-core --features sql --locked --lib sql::
-            # One job at a time: three programs with DuckDB linked at once ran the VM out of memory (ld killed).
-            cargo build -j 1 -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
+            cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug
