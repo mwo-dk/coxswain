@@ -25,6 +25,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,8 @@ const TANK_CALLS: u32 = 100;
 /// How often the watchdog looks at a program's footprint (macOS).
 #[cfg(target_os = "macos")]
 const LOOK: Duration = Duration::from_millis(250);
+/// How often a running call looks at its Stops (a sealed plugin looks at each tick).
+const STOP_TICK: Duration = Duration::from_millis(50);
 
 /// A program plugin, ready to start: its entry, opened, and the folder it runs in. On FreeBSD,
 /// illumos, Linux and Android the process runs the very file opened (`fexecve`), so the copy
@@ -119,6 +122,12 @@ impl Program {
     /// The program started on `files`: its `open` (or `open-text`) and the calls after it share
     /// `limits.deadline` until `Process::deadline` is set.
     pub(super) fn start(&self, files: Files, limits: &Limits) -> Result<Process, Error> {
+        self.start_stopped(files, limits, &[])
+    }
+
+    /// `start`, its every call stopped, the program with it, within a tick once one of `stops`
+    /// is set (a Stop), as a sealed plugin's.
+    pub(super) fn start_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Process, Error> {
         let mut c = Command::new(&self.entry);
         c.env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
@@ -202,7 +211,7 @@ impl Program {
             }
         };
         let child = Arc::new(Mutex::new(child));
-        let watch = Arc::new(Watch::default());
+        let watch = Arc::new(Watch { stops: stops.to_vec(), ..Watch::default() });
         let dog = {
             let (watch, child) = (watch.clone(), child.clone());
             std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid))
@@ -274,6 +283,8 @@ enum Said<T> {
 struct Watch {
     m: Mutex<Watched>,
     cv: Condvar,
+    /// A call is stopped, as at its deadline, once one of these is set (a Stop).
+    stops: Vec<Arc<AtomicBool>>,
 }
 
 #[derive(Default)]
@@ -298,8 +309,9 @@ impl Watch {
                 let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
             }
             let now = Instant::now();
+            let stopped = w.until.is_some() && self.stops.iter().any(|s| s.load(Ordering::Relaxed));
             let wait = match w.until {
-                Some(t) if t <= now => {
+                Some(t) if t <= now || stopped => {
                     w.late = true;
                     w.until = None;
                     let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
@@ -310,6 +322,8 @@ impl Watch {
             };
             #[cfg(target_os = "macos")]
             let wait = Some(wait.map_or(LOOK, |d| d.min(LOOK)));
+            // A Stop is looked at each tick while a call runs.
+            let wait = if self.stops.is_empty() { wait } else { wait.map(|d| d.min(STOP_TICK)) };
             w = match wait {
                 Some(d) => self.cv.wait_timeout(w, d).unwrap_or_else(|e| e.into_inner()).0,
                 None => self.cv.wait(w).unwrap_or_else(|e| e.into_inner()),
@@ -831,6 +845,26 @@ mod tests {
             Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A Stop (the store's, for Find and Ask) ends a program's call within a tick, long before
+    /// its deadline, as it does a sealed plugin's.
+    #[test]
+    fn a_stop_ends_a_programs_call_before_its_deadline() {
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let f = file("x\n");
+        let set = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                stop.store(true, Ordering::Relaxed);
+            })
+        };
+        let limits = Limits { deadline: crate::test_limit(Duration::from_secs(30)), ..Limits::default() };
+        let c = claim("hang");
+        let got = Live::open_text_stopped(&sample(), &c, Files::path(&f.0), &limits, std::slice::from_ref(&stop));
+        set.join().unwrap();
+        assert!(matches!(got, Err(Error::TimedOut)), "{:?}", got.err());
     }
 
     #[test]

@@ -82,8 +82,10 @@ files, use the network and start other programs.
   marked to be inherited by another program it starts at that moment; the sandbox
   ([#1204](https://github.com/mwo-dk/coxswain/issues/1204)) passes the three pipes alone.
 - **One process is one session:** one open preview, or one file read for Find and Ask. The
-  process is stopped when the preview closes, after five minutes with no input, and when it
-  passes a cap.
+  process is stopped when the preview closes, after five minutes with no input, when it
+  passes a cap, and when Find and Ask stop reading (a Stop). A program reads each file in one
+  process: [text on several threads](contract.md#text-on-several-threads) is for sealed
+  plugins only.
 - **Stopping:** Coxswain stops it by its own process ID, never a group. On Windows a job object
   also ends anything it started. Elsewhere, a program that starts others must stop them itself
   when its stdin closes.

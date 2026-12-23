@@ -1,0 +1,1 @@
+| **Cut table cells end in …** In the terminal app a table cell of links too long for its column (an engine line in chess) now ends with `…` at a move, as other cut cells do, instead of stopping mid-move. | [The engine](previews/chess-play.md#the-engine) |
