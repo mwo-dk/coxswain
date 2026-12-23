@@ -1286,7 +1286,11 @@
     margin: 0 0 8px;
     font-size: 1.1em;
   }
+  /* A fact with several lines has several dd: each goes under the first, in the value column;
+     placed by themselves they fell into the name column and pushed the values out of sight (#1679). */
   .facts dd {
+    grid-column: 2;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
   .facts kbd {

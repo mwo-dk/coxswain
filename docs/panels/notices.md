@@ -17,7 +17,7 @@ a time in its status line, lists the same under *Settings → Overview* (**F12**
 - [In the terminal app](#in-the-terminal-app)
 - [Questions](#questions)
 
-![The desktop app's window in Cyber with coxswain X.Y.Z in its title bar, two panes on the home folder, the command line with the Settings button and its count, and the F-key bar](../screenshots/panels-title.png)
+![The desktop app's window in Nord with coxswain X.Y.Z in its title bar, two panes on the home folder, the command line with the Settings button, and the F-key bar](../screenshots/panels-title.png)
 
 ## How to use it
 
@@ -67,7 +67,7 @@ with them* (with the key of the command line). Each has **Show me**, which opens
 
 ## What you see
 
-![Settings at Overview, scrolled to What's new: For you with the meaning tip (Show me, Dismiss) and the tesseract install line (Copy, Show me, Dismiss), then the 2.0.0 notes](../screenshots/whats-new.png)
+![Settings at Overview, scrolled to What's new: For you with the meaning tip (Show me, Dismiss), the GStreamer line (Dismiss) and the tesseract install line (Copy, Show me, Dismiss), then the notes of the newest version](../screenshots/whats-new.png)
 
 **The Settings button.** *⚙ Settings* with a small number after it, in the accent colour (in
 Cyber, a green outline around green figures). No number: nothing new.

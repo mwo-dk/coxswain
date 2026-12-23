@@ -31,13 +31,20 @@ jobs:
     outputs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
+      mac: ${{ steps.files.outputs.mac }}
     steps:
+      # The macOS test below reads the changed files and their diff (the merge and its base).
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then printf 'code=true\nnative=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nmac=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | if .status != "modified" and (.filename | test("^docs/.*\\.md$")) then "page:" + .filename else .filename end')
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvP '^(docs/(?!flags/|changelog\.md$)|design/|CLAUDE\.md$|AGENTS\.md$|LICENSE$|packaging/.*/SUBMIT\.md$)'; then
@@ -52,6 +59,31 @@ jobs:
           else
             echo native=true >> "$GITHUB_OUTPUT"
           fi
+          # macOS runners are few and shared, so a pull request runs its macOS jobs only when it
+          # touches macOS code: a file with mac, macos or darwin as a word of its path, or with a
+          # macOS cfg (in it now, or added or removed by the diff), the desktop app (gui/src-tauri:
+          # bundle, signing), the Homebrew taps, the macOS self-test, Cargo.lock, this workflow and
+          # its actions. A moved file counts by both its names. Every push to master and every
+          # Release run test macOS in full (the `-z "$PR"` line above).
+          cfg='target_os *= *"macos"|target_vendor *= *"apple"'
+          mac=false
+          if ! changed=$(git diff --name-only --no-renames HEAD^1 HEAD) || [ -z "$changed" ]; then
+            echo "macOS: the diff is not known"
+            mac=true
+          elif [ -n "$(git diff --name-only --no-renames -G"$cfg" HEAD^1 HEAD)" ]; then
+            echo "macOS: a macOS cfg added or removed"
+            mac=true
+          else
+            while IFS= read -r f; do
+              if grep -qP '^(gui/src-tauri/|packaging/taps/|tools/selftest/macos\.sh$|Cargo\.lock$|\.github/workflows/ci\.yml$|\.github/actions/)|(^|[/._-])(mac|macos|darwin)([./_-]|$)' <<<"$f" \
+                || { [ -f "$f" ] && grep -qE "$cfg" "$f"; }; then
+                echo "macOS: $f"
+                mac=true
+                break
+              fi
+            done <<<"$changed"
+          fi
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.os }}
@@ -60,10 +92,13 @@ jobs:
     strategy:
       fail-fast: false
       # The ARM machines run on every push to master and every release (called from release.yml),
-      # not on pull requests; a pull request of texts only runs Linux. A skipped matrix entry is simply absent, so "CI result" is unaffected.
+      # not on pull requests; a pull request of texts only runs Linux, and macOS only when it touches
+      # macOS code (`changes`). A skipped matrix entry is simply absent, so "CI result" is unaffected.
+      # "macos-latest" stays the job's name; on a pull request `runs-on` puts it on GitHub's Intel Macs
+      # (Apple Silicon capacity is too scarce: jobs waited hours and were dropped).
       matrix:
-        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -362,9 +397,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
+      # macOS on a pull request only when it touches macOS code (`changes`).
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
+    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -483,6 +519,7 @@ jobs:
           cargo clippy --locked -p coxswain-plugin -p coxswain-sample-plugin --target wasm32-unknown-unknown --all-targets -- -D warnings
           # The published crate holds copies of the contract and the limits: still the host's own.
           cmp sdk/wit/preview.wit ../crates/coxswain-core/wit/preview.wit
+          cmp sdk/wit/parallel.wit ../crates/coxswain-core/wit/parallel.wit
           cmp sdk/src/limits.rs ../crates/coxswain-core/src/plugins/limits.rs
           # Packed and built as crates.io would (the release publishes it).
           cargo package --locked -p coxswain-plugin
@@ -605,6 +642,10 @@ jobs:
           MODULES: ${{ needs.modules.result }}
           PLUGINS: ${{ needs.plugins.result }}
           DOCS: ${{ needs.docs.result }}
+          MAC: ${{ needs.changes.outputs.mac }}
+          EVENT: ${{ github.event_name }}
         run: |
+          # macOS may be left out only on a pull request; master and every Release run test it.
+          if [ "$EVENT" != pull_request ] && [ "$MAC" != true ]; then echo "::error::macOS was left out of a run that is no pull request"; exit 1; fi
           echo "changes: $CHANGES, test: $TEST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
           [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }

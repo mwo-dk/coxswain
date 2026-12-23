@@ -9,7 +9,7 @@ machine. Coxswain finds them from what is on the disk. It never logs in to a clo
 one anything and sends nothing anywhere.
 
 ![The desktop app with the sidebar's CLOUDS section under DRIVES: Dropbox – Personal and Nextcloud – demo@cloud.example.com, each with a cloud icon. Nextcloud is highlighted, and the left pane shows its folder with Receipts, Shared and Holiday plan.md](../screenshots/gui-clouds.png)
-*Two clouds in the sidebar, the Nextcloud one open in the left pane (Cyber theme).*
+*Two clouds in the sidebar, the Nextcloud one open in the left pane (Nord theme).*
 
 ## Contents
 

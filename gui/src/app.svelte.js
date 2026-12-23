@@ -1090,12 +1090,12 @@ async function runViruses(paths) {
       return;
     }
     // Marked in the panes: each file found there, and each folder with one in it.
-    const holds = (e) => e.name !== ".." && report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
+    const holds = (e) => report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
     for (const v of visibleTabs()) {
-      const hit = v.items.filter(holds);
+      const hit = (await pick(v, "all")).filter(holds);
       if (!hit.length) continue;
-      v.marked.clear();
-      for (const e of hit) v.marked.add(e.path);
+      await mark(v, "none");
+      await mark(v, { paths: hit.map((e) => e.path) });
     }
     ui.modal = { kind: "viruses", feature: "virus_scan", report, notes, quarantine, choices: report.found.map(() => "nothing"), cursor: 0 };
   } catch (err) {

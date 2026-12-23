@@ -5,7 +5,9 @@
 // rows there are, and Coxswain fetches what is on screen.
 //
 // A plugin extends `Plugin`, and its main module exports `preview = exportPlugin(MyPlugin)`;
-// `jco componentize` makes the component from it against wit/preview.wit.
+// `jco componentize` makes the component from it against wit/preview.wit. A plugin that also
+// reads on threads extends `Parallel` and exports `parallel = exportParallel(...)` too, against
+// the world `previewer-threads` of wit/world.wit.
 /// <reference path="../types/preview.d.ts" />
 import { read, size } from "coxswain:preview/host@0.2.0";
 import * as limits from "./limits.js";
@@ -208,6 +210,63 @@ export function exportPlugin(P) {
     }
   }
   return { Session };
+}
+
+/**
+ * What a plugin also implements to have Find and Ask read a large file on several threads
+ * (`parallel.wit`): Coxswain calls the static `split` once, then `work` on each chunk, a few at
+ * a time, each in a sealed instance of its own (its own memory: nothing kept in a module variable
+ * is seen by the others), and joins the chunks' texts in their order. Without it, or when `split`
+ * gives fewer than two chunks, the text comes from `Plugin.openText` and `text`. Build the
+ * component against the world `previewer-threads` (`wit/world.wit`) and export
+ * `export const parallel = exportParallel(MyParallel);`.
+ */
+export class Parallel {
+  /**
+   * File 0 (`File.input()`) cut into at most `parts` chunks, each `[offset, length]` in bytes: at
+   * least a byte each, in order, not overlapping, within the file.
+   * @param {string} kind
+   * @param {number} parts
+   * @returns {Array<[number | bigint, number | bigint]>}
+   */
+  static split(kind, parts) {
+    throw "the plugin has no static split";
+  }
+
+  /**
+   * The text of the chunk at `offset`, `length` bytes long, from `cursor` (0n at the chunk's
+   * start), at most 1 MiB a call: the text and the next cursor, undefined at the chunk's end.
+   * @param {string} kind
+   * @param {bigint} offset
+   * @param {bigint} length
+   * @param {bigint} cursor
+   * @returns {[string, bigint | number | undefined]}
+   */
+  static work(kind, offset, length, cursor) {
+    throw "the plugin has no static work";
+  }
+}
+
+/**
+ * The `parallel` interface's export over a class: `export const parallel = exportParallel(MyParallel);`.
+ * @param {typeof Parallel} P
+ */
+export function exportParallel(P) {
+  return {
+    /** @param {string} kind @param {number} parts @returns {Array<[bigint, bigint]>} */
+    split(kind, parts) {
+      return guard(() => P.split(kind, parts).slice(0, parts).map(([o, l]) => [BigInt(o), BigInt(l)]));
+    },
+    /** @param {string} kind @param {bigint} offset @param {bigint} length @param {bigint} cursor @returns {[string, bigint | undefined]} */
+    work(kind, offset, length, cursor) {
+      return guard(() => {
+        const [t, n] = P.work(kind, offset, length, cursor);
+        // Never cut, as for `Plugin.text`.
+        if (new TextEncoder().encode(t).length > limits.MAX_CHUNK) throw new Error(`text of more than ${limits.MAX_CHUNK} bytes in one call: give it by cursor`);
+        return [t, n === undefined || n === null ? undefined : BigInt(n)];
+      });
+    },
+  };
 }
 
 /**

@@ -98,7 +98,7 @@ fn run() {
                 return None;
             }
             // Kept no larger than a terminal shows.
-            image.map(|i| if i.width() > super::KEEP || i.height() > super::KEEP { super::fit_pixels(&i, super::KEEP, super::KEEP) } else { i })
+            image.map(|i| if i.width() > super::KEEP || i.height() > super::KEEP { super::fit_pixels(&i, super::KEEP, super::KEEP, false) } else { i })
         }))
         .ok()
         .flatten();
