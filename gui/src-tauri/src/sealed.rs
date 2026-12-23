@@ -430,6 +430,7 @@ pub fn sealed_held(token: String, held: Option<bool>) {
 struct AppKey {
     key: String,
     code: String,
+    repeat: bool,
     ctrl_key: bool,
     shift_key: bool,
     alt_key: bool,
@@ -438,7 +439,7 @@ struct AppKey {
 
 /// The key GTK names `name` with these modifiers, when it is one of the app's: Esc, F1-F12 and
 /// the menu key with any modifier, and Ctrl+Tab (the keys keys.js hands over).
-fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool) -> Option<AppKey> {
+fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, repeat: bool) -> Option<AppKey> {
     let key = match name {
         "Escape" => "Escape",
         "Menu" => "ContextMenu",
@@ -446,7 +447,7 @@ fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool) -> Option
         f if f.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n)) => f,
         _ => return None,
     };
-    Some(AppKey { key: key.into(), code: key.into(), ctrl_key: ctrl, shift_key: shift, alt_key: alt, meta_key: meta })
+    Some(AppKey { key: key.into(), code: key.into(), repeat, ctrl_key: ctrl, shift_key: shift, alt_key: alt, meta_key: meta })
 }
 
 /// A plugin's page never sees the app's keys (#1511, #1639). Its script could keep them from
@@ -460,13 +461,32 @@ pub fn app_keys(window: &tauri::WebviewWindow) {
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     {
         let to = window.clone();
-        let _ = window.with_webview(move |w| {
+        let hooked = window.with_webview(move |w| {
             use gtk::gdk::ModifierType as M;
+            use gtk::glib::translate::IntoGlib;
             use gtk::prelude::WidgetExt;
             use tauri::Emitter;
+            // The keys held down now, by GTK's value: a press of one is a repeat until its release.
+            static DOWN: Mutex<std::collections::BTreeSet<u32>> = Mutex::new(std::collections::BTreeSet::new());
+            let down = || DOWN.lock().unwrap_or_else(|e| e.into_inner());
+            w.inner().connect_key_release_event(move |_, ev| {
+                down().remove(&ev.keyval().into_glib());
+                gtk::glib::Propagation::Proceed
+            });
+            // When a held page last said it was in use (`sealed-busy`): once a second at most.
+            static BUSY: Mutex<Option<std::time::Instant>> = Mutex::new(None);
             w.inner().connect_key_press_event(move |_, ev| {
                 let m = ev.state();
-                let Some(key) = ev.keyval().name().and_then(|n| app_key(&n, m.contains(M::CONTROL_MASK), m.contains(M::SHIFT_MASK), m.contains(M::MOD1_MASK), m.intersects(M::SUPER_MASK | M::META_MASK))) else {
+                let repeat = !down().insert(ev.keyval().into_glib());
+                let Some(key) = ev.keyval().name().and_then(|n| app_key(&n, m.contains(M::CONTROL_MASK), m.contains(M::SHIFT_MASK), m.contains(M::MOD1_MASK), m.intersects(M::SUPER_MASK | M::META_MASK), repeat)) else {
+                    // Another key, typed into a page that holds the keys: the page is in use.
+                    if let Some((token, _)) = pages().iter().find(|(_, h)| **h) {
+                        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+                        if busy.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1)) {
+                            *busy = Some(std::time::Instant::now());
+                            let _ = to.emit("sealed-busy", serde_json::json!({ "token": token }));
+                        }
+                    }
                     return gtk::glib::Propagation::Proceed;
                 };
                 let mut pages = pages();
@@ -484,6 +504,11 @@ pub fn app_keys(window: &tauri::WebviewWindow) {
                 gtk::glib::Propagation::Stop
             });
         });
+        // Without it a plugin's page would see the app's keys; it still gives them back on Esc
+        // (SealedFrame.svelte), but say so.
+        if let Err(e) = hooked {
+            eprintln!("coxswain-gui: the app's keys are not kept from plugins' pages: {e}");
+        }
     }
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     let _ = window;
@@ -594,6 +619,7 @@ pub async fn sealed_beside(token: String, name: String) -> Result<u32, String> {
 /// The view is gone.
 #[tauri::command]
 pub fn sealed_close(token: String) {
+    pages().remove(&token);
     close(&token);
 }
 
@@ -603,13 +629,14 @@ mod tests {
 
     #[test]
     fn the_app_keys_from_gtk() {
-        let k = |n: &str, ctrl: bool, shift: bool| app_key(n, ctrl, shift, false, false).map(|k| (k.key, k.ctrl_key, k.shift_key));
+        let k = |n: &str, ctrl: bool, shift: bool| app_key(n, ctrl, shift, false, false, false).map(|k| (k.key, k.ctrl_key, k.shift_key));
         assert_eq!(k("Escape", false, false), Some(("Escape".into(), false, false)));
         assert_eq!(k("F1", false, false), Some(("F1".into(), false, false)));
         assert_eq!(k("F12", false, true), Some(("F12".into(), false, true)));
         assert_eq!(k("Menu", false, false), Some(("ContextMenu".into(), false, false)));
         assert_eq!(k("Tab", true, false), Some(("Tab".into(), true, false)));
         assert_eq!(k("ISO_Left_Tab", true, true), Some(("Tab".into(), true, true)), "Ctrl+Shift+Tab");
+        assert!(app_key("F8", false, false, false, false, true).is_some_and(|k| k.repeat), "a key held down says so");
         for (n, ctrl) in [("Tab", false), ("F13", false), ("F0", false), ("Fx", false), ("a", true), ("Return", false), ("ISO_Left_Tab", false)] {
             assert_eq!(k(n, ctrl, false), None, "{n} stays the page's");
         }

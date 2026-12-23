@@ -856,7 +856,7 @@
               <section>
                 <div class="head">
                   <b>{f.title}</b>
-                  {#each f.keys as [label, keys] (label)}<span class="key">{label} {#each keys.split(" / ") as k (k)}<kbd>{k}</kbd>{/each}</span>{/each}
+                  {#each f.keys as [label, keys] (label)}<span class="key">{label} {#each keys.split(" / ") as k, j (j)}<kbd>{k}</kbd>{/each}</span>{/each}
                   <span class="grow"></span>
                   <button title={t("features.read_more_tip")} onclick={() => readMore(m, f)}>{t("features.read_more")}</button>
                 </div>
@@ -884,7 +884,7 @@
               <!-- A preview drawn in blocks that had the focus: its own keys, then its buttons. -->
               {#if m.preview}
                 <tr class="head"><th colspan="2">{t("preview.this_preview")}</th></tr>
-                {#each m.preview.help as [keys, what], i (i)}<tr><td>{what}</td><td>{#each keys ? keys.split(" / ") : [] as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
+                {#each m.preview.help as [keys, what], i (i)}<tr><td>{what}</td><td>{#each keys ? keys.split(" / ") : [] as k, j (j)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
                 {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{x.key}</kbd>{/if}</td></tr>{/each}
               {/if}
               <!-- Under group headings, the most used first; the first configured key first, and a

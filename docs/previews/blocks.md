@@ -174,7 +174,7 @@ In the desktop app the preview stays in the preview pane:
   no page can keep it. A plugin's page
   takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
   that, and after **Esc** it waits for the next one, so its own script cannot take the keys back.
-  A plugin's page that keeps taking the keys by itself (three times within five seconds) is
+  A plugin's page that keeps taking the keys by itself (three times within five seconds, or five times since you last gave it the keys) is
   closed, and the preview says *This page kept taking the keys, so it was closed.* The function
   keys, the menu key and **Ctrl+Tab** are the app's in every web page: the app takes them before a
   plugin's page sees them, so **F1**, **F9** and **Shift+F10** work from inside it.

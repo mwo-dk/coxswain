@@ -323,7 +323,8 @@ Coxswain's is compiled again.
   WebRTC out, past any policy, and WebView2 sends WebRTC's STUN over UDP past the proxy that holds
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web
   view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
-  [#1404](https://github.com/mwo-dk/coxswain/issues/1404)).
+  [#1404](https://github.com/mwo-dk/coxswain/issues/1404)). The same holds on illumos, where the
+  desktop app could not keep the app's keys from a plugin's page.
 - **OpenBSD and NetBSD** have no engine yet ([#1198](https://github.com/mwo-dk/coxswain/issues/1198)).
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.

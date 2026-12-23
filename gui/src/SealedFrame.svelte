@@ -8,7 +8,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
-  import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, reclaim, stealing, STEALS } from "./frame-keys.js";
+  import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, reclaim, stealing, STEALS, STEALS_SINCE_GIVEN } from "./frame-keys.js";
   import { ui, keyOf } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
 
@@ -20,8 +20,9 @@
    *  page, which expects a white page under it). `trusted`: a built-in viewer's page, whose
    *  app keys (keys.js) are pressed here; a plugin's page has only those that give the keys
    *  back. `held`: whether a plugin's page was given the keys and holds them now (a click on it or
-   *  the key that gives it them); a built-in viewer's, never. */
-  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, trusted = false, token = $bindable(null), held = $bindable(false) } = $props();
+   *  the key that gives it them); a built-in viewer's, never. `used`: when a plugin's page holding
+   *  the keys was last used (a key pressed in it, a click on it), ms. */
+  let { viewer = null, open = null, opened = null, title, onmessage, failed, light = false, trusted = false, token = $bindable(null), held = $bindable(false), used = $bindable(0) } = $props();
 
   let frame = $state();
   let box = $state();
@@ -76,7 +77,14 @@
     if (!frame || e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
     // Only while the frame has the keys: a page that only shows could take the focus from a
     // field, or (a built-in viewer's flaw) press the app's keys unasked.
-    if (e.data.sealedKey) return void (trusted && document.activeElement === frame && pressed(fromFrame(e.data.sealedKey), e.data.handled));
+    if (e.data.sealedKey) {
+      const init = fromFrame(e.data.sealedKey);
+      if (trusted) return void (document.activeElement === frame && pressed(init, e.data.handled));
+      // A plugin's page: its keys come from Rust; should they not (no hold on GTK's keys), its
+      // Esc and the key that gives the keys back still give them back, and nothing else.
+      if (init && document.activeElement === frame && (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview")) leave();
+      return;
+    }
     onmessage?.(e.data, reply);
   }
 
@@ -89,12 +97,16 @@
     frame.inert = false;
     frame.focus();
     if (document.activeElement !== frame) frame.inert = true;
+    else (given = 0), (used = Date.now());
   }
 
   // A plugin's page with the keys: the app's keys are taken before they reach it (`sealed::app_keys`).
   const tell = () => {
     if (trusted) return;
+    const was = held;
     held = !trusted && !!frame && !frame.inert && document.activeElement === frame;
+    // Given the keys (a click, the key that gives them): its count of steals starts again.
+    if (held && !was) (given = 0), (used = Date.now());
     if (token && !stolen) invoke("sealed_held", { token, held }).catch(() => {});
   };
   // Known to Rust from the start: Esc tells every plugin view to give the keys back.
@@ -102,10 +114,13 @@
   /** When the page last took the focus by itself; after a few in a few seconds the view closes
    *  (`stealing`): each steal blurs whatever had the focus (a rename field, a menu). */
   let steals = [];
+  /** Steals since the user last gave the page the keys: a slow loop is closed too. */
+  let given = 0;
   let stolen = $state(false);
   function stole() {
     steals = stealing(steals, Date.now());
-    if (steals.length < STEALS) return;
+    given += 1;
+    if (steals.length < STEALS && given < STEALS_SINCE_GIVEN) return;
     stolen = true;
     held = false;
     url = "";
@@ -135,12 +150,26 @@
     document.addEventListener("focusin", seen, true);
     document.addEventListener("focusout", gone, true);
     const left = listen("sealed-leave", () => box?.contains(document.activeElement) && leave());
-    const keys = listen("sealed-key", (e) => token && e.payload?.token === token && pressed(fromFrame(e.payload.key)));
+    const keys = listen("sealed-key", (e) => {
+      if (!token || e.payload?.token !== token) return;
+      const init = fromFrame(e.payload.key);
+      // Rust took it for the page, but the focus has moved on since: the key is the app's where
+      // the focus is, and the page keeps nothing.
+      if (document.activeElement !== frame) {
+        if (init) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", init));
+        return void tell();
+      }
+      used = Date.now();
+      pressed(init);
+    });
+    // Any other key pressed in the page while it holds them: it is in use.
+    const busy = listen("sealed-busy", (e) => token && e.payload?.token === token && (used = Date.now()));
     return () => {
       document.removeEventListener("focusin", seen, true);
       document.removeEventListener("focusout", gone, true);
       left.then((f) => f());
       keys.then((f) => f());
+      busy.then((f) => f());
       if (token) invoke("sealed_held", { token, held: null }).catch(() => {});
     };
   });

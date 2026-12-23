@@ -5,6 +5,7 @@
   import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
+  import { IN_USE } from "./frame-keys.js";
   import CopyLine from "./CopyLine.svelte";
   import Blocks from "./Blocks.svelte";
   import DocsFrame from "./DocsFrame.svelte";
@@ -164,7 +165,8 @@
    *  the preview them (SealedFrame): its messages count as input (`message`) only then, else as
    *  `heard` (#1426, #1639). */
   let frameHeld = $state(false);
-  const inFrame = () => frameHeld && document.hasFocus();
+  let frameUsed = $state(0);
+  const inFrame = () => frameHeld && document.hasFocus() && Date.now() - frameUsed < IN_USE;
   let bodyW = $state(0);
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
@@ -840,7 +842,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe"><SealedFrame opened={opened.web} title={e.name} bind:held={frameHeld} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe"><SealedFrame opened={opened.web} title={e.name} bind:held={frameHeld} bind:used={frameUsed} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
