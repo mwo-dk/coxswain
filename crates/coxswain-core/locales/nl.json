@@ -1386,7 +1386,7 @@
  "feature.change_keys.what": "De tabel [keys] in config.toml geeft elke actie andere toetsen, meer toetsen of geen, in beide apps hetzelfde.",
  "feature.change_keys.try1": "Druk op {help}: elke actie staat in de lijst met de toetsen die ze nu heeft.",
  "feature.change_keys.try2": "Druk op {settings} en kies Toetsen: dezelfde lijst met een filter, alleen-lezen, en de regel Toetsen worden gewijzigd in config.toml onder [keys]. config.toml openen opent het bestand bij zijn tabel [keys] (terminal-app: de eerste rij doet dat).",
- "feature.change_keys.try3": "Voeg een regel toe zoals folder_sizes = [\"Ctrl+K\"] onder [keys], sla op en start de app opnieuw; {help} toont de nieuwe toets. Een actie opgeven vervangt haar standaardtoetsen.",
+ "feature.change_keys.try3": "Voeg een regel toe zoals folder_sizes = [\"Ctrl+Alt+Z\"] onder [keys], sla op en start de app opnieuw; {help} toont de nieuwe toets. Een actie opgeven vervangt haar standaardtoetsen.",
  "feature.change_keys.try4": "Als een toets niets doet, druk dan op {menu}, kies Toetsen tonen zoals ze binnenkomen en druk erop: als er niets verschijnt, bereikt de toets Coxswain niet en is een andere nodig.",
  "feature.chess.a1": "Ja: speel je eigen zetten vanaf het bord, en Engine vraagt een geïnstalleerde Stockfish om de beste zetten. Schaken: verder spelen en de engine heeft de details.",
  "feature.chess.a2": "Ja: een ChessBase-database (.cbh, met de bestanden .cbg, .cbp en .cbt ernaast) opent als een PGN-bestand, met partijen, spelers, toernooien, varianten en commentaar (pijlen en gekleurde velden op het bord), en een .cbv-archief als de database die het bevat. SCID-databases (.si4, .si5) worden ook gelezen.",

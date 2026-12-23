@@ -1434,7 +1434,7 @@
  "feature.change_keys.what": "Tabulka [keys] v config.toml dá každé akci jiné klávesy, další klávesy, nebo žádné, v obou aplikacích stejně.",
  "feature.change_keys.try1": "Stiskněte {help}: vypíše se každá akce s klávesami, které má teď.",
  "feature.change_keys.try2": "Stiskněte {settings} a vyberte Klávesy: stejný seznam s filtrem, jen pro čtení, a řádek Klávesy se mění v config.toml pod [keys]. Otevřít config.toml otevře soubor u tabulky [keys] (terminálová aplikace: první řádek).",
- "feature.change_keys.try3": "Přidejte pod [keys] řádek jako folder_sizes = [\"Ctrl+K\"], uložte a spusťte aplikaci znovu; {help} ukáže novou klávesu. Uvedení akce nahradí její výchozí klávesy.",
+ "feature.change_keys.try3": "Přidejte pod [keys] řádek jako folder_sizes = [\"Ctrl+Alt+Z\"], uložte a spusťte aplikaci znovu; {help} ukáže novou klávesu. Uvedení akce nahradí její výchozí klávesy.",
  "feature.change_keys.try4": "Pokud klávesa nic nedělá, stiskněte {menu}, vyberte Ukázat klávesy, jak přicházejí, a stiskněte ji: pokud se nic neukáže, klávesa Coxswainu nedorazí a je potřeba jiná.",
  "feature.chess.a1": "Ano: hrajte vlastní tahy ze šachovnice a Engine se zeptá nainstalovaného Stockfishe na nejlepší tahy. Šachy: hraní dál a engine má podrobnosti.",
  "feature.chess.a2": "Ano: databáze ChessBase (.cbh se soubory .cbg, .cbp a .cbt vedle ní) se otevře jako soubor PGN, s partiemi, hráči, turnaji, variantami a komentáři (šipky a obarvená pole na šachovnici), a archiv .cbv jako databáze, kterou obsahuje. Čtou se i databáze SCID (.si4, .si5).",

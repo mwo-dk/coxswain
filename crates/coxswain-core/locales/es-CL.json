@@ -151,7 +151,7 @@
  "feature.change_keys.a2": "Pon las dos en la lista, como search = [\"Alt+F7\", \"Ctrl+F\", \"Ctrl+P\"]. Listar una acción reemplaza todas sus teclas predeterminadas.",
  "feature.change_keys.try1": "Presiona {help}: cada acción está listada con las teclas que tiene ahora.",
  "feature.change_keys.try2": "Presiona {settings} y elige Teclas: la misma lista con un filtro, de solo lectura, y la línea Las teclas se cambian en config.toml bajo [keys]. Abrir config.toml abre el archivo en su tabla [keys] (app de terminal: la primera fila lo hace).",
- "feature.change_keys.try3": "Agrega una línea como folder_sizes = [\"Ctrl+K\"] bajo [keys], guarda y vuelve a iniciar la app; {help} muestra la tecla nueva. Listar una acción reemplaza sus teclas predeterminadas.",
+ "feature.change_keys.try3": "Agrega una línea como folder_sizes = [\"Ctrl+Alt+Z\"] bajo [keys], guarda y vuelve a iniciar la app; {help} muestra la tecla nueva. Listar una acción reemplaza sus teclas predeterminadas.",
  "feature.change_keys.try4": "Si una tecla no hace nada, presiona {menu}, elige Mostrar las teclas como llegan y apretala: si no se muestra nada, la tecla no le llega a Coxswain y hace falta otra.",
  "feature.checksums.a1": "Pon el cursor sobre él y presiona Enter, o elige Verificar sumas de verificación en el menú de acciones ({action_menu}). Un diálogo dice cuántos archivos están OK, cambiados o faltan, y los elementos que contienen un archivo cambiado quedan marcados.",
  "feature.checksums.try1": "Marca unos archivos en una carpeta descartable (o pon el cursor sobre uno) y presiona {make_checksums}: un menú ofrece SHA-256, SHA-512 y BLAKE3 con el nombre que recibe cada lista.",

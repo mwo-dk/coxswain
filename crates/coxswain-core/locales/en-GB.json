@@ -1356,7 +1356,7 @@
  "feature.change_keys.what": "The [keys] table in config.toml gives any action other keys, more keys, or none, the same in both apps.",
  "feature.change_keys.try1": "Press {help}: every action is listed with the keys it has now.",
  "feature.change_keys.try2": "Press {settings} and choose Keys: the same list with a filter, read-only, and the line Keys are changed in config.toml under [keys]. Open config.toml opens the file at its [keys] table (terminal app: the first row does).",
- "feature.change_keys.try3": "Add a line such as folder_sizes = [\"Ctrl+K\"] under [keys], save and start the app again; {help} shows the new key. Listing an action replaces its default keys.",
+ "feature.change_keys.try3": "Add a line such as folder_sizes = [\"Ctrl+Alt+Z\"] under [keys], save and start the app again; {help} shows the new key. Listing an action replaces its default keys.",
  "feature.change_keys.try4": "If a key does nothing, press {menu}, pick Show keys as they arrive and press it: if nothing is shown, the key does not reach Coxswain and another one is needed.",
  "feature.chess.a1": "Yes: play your own moves from the board, and Engine asks an installed Stockfish for its best moves. Chess: playing on and the engine has the details.",
  "feature.chess.a2": "Yes: a ChessBase database (.cbh, with its .cbg, .cbp and .cbt files beside it) opens like a PGN file, with its games, players, tournaments, variations and annotations (arrows and coloured squares on the board), and a .cbv archive as the database it holds. SCID databases (.si4, .si5) are read too.",
