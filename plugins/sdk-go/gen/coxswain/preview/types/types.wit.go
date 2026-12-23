@@ -936,8 +936,8 @@ type ChoiceBlock struct {
 // allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app
 // shows
 // `alt` (at most 4 KiB). Sound and video are not
-// played yet: the desktop app plays only its own previews' files, and says so in their
-// place.
+// played yet: the desktop app plays only its own previews' files, and says so in
+// their place.
 //
 //	record media-block {
 //		file: file,
