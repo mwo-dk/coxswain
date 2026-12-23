@@ -590,7 +590,9 @@ pub(super) fn sha256(mut r: impl std::io::Read) -> std::io::Result<String> {
 /// The program plugin installed in `dir` as trust names it: its id and the SHA-256 of its entry
 /// (read from `entry`, an opened file), of its `plugin.toml` and of its `web/` folder.
 pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
-    fingerprint_of(m, dir, &std::fs::read(dir.join("plugin.toml"))?, entry)
+    only_its_files(dir, &m.entry)?;
+    let manifest = install::read_plain(&dir.join("plugin.toml"), manifest::MAX_BYTES).map_err(std::io::Error::other)?;
+    fingerprint_of(m, dir, &manifest, entry)
 }
 
 /// `fingerprint`, of the manifest's bytes as read. The folder must hold nothing but those (a
@@ -617,15 +619,24 @@ pub(super) fn open_entry(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// The version folder of a program holds `plugin.toml`, its entry and `web/`, nothing else.
 fn only_its_files(dir: &Path, entry: &str) -> std::io::Result<()> {
+    match stray(dir, entry)? {
+        None => Ok(()),
+        Some(name) => Err(std::io::Error::other(format!("{name} beside the program"))),
+    }
+}
+
+/// The first file or folder in a program's version folder that is none of `plugin.toml`, its
+/// entry and `web/`, by name: trust never hashed it.
+pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let (name, kind) = (e.file_name(), e.file_type()?);
         let ok = (name == "plugin.toml" || name == entry) && kind.is_file() || name == "web" && kind.is_dir();
         if !ok {
-            return Err(std::io::Error::other(format!("{} beside the program", name.to_string_lossy())));
+            return Ok(Some(name.to_string_lossy().into_owned()));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The SHA-256 of `web/`: each file's path in it (sorted, `/` between its parts), length and
@@ -684,6 +695,12 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
         static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
         let m = file.metadata()?;
         let key = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+        // git's racy rule: a file changed within the clock's grain of now could change again
+        // with the same change time, so it is neither kept nor taken from what was kept.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        if m.ctime() >= now - RACY_SECS {
+            return hash(file);
+        }
         if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             let mut f = file;
             f.seek(std::io::SeekFrom::Start(0))?;
@@ -699,6 +716,10 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
     }
     hash(file)
 }
+
+/// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+const RACY_SECS: i64 = 2;
 
 /// Whether `file`'s change time is the kernel's own: on a local file system of these, yes; on
 /// FAT, exFAT, FUSE or a network share it may be what a driver or server says, so it is hashed
@@ -761,6 +782,9 @@ pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::
         let (m, dir) = install::installed(id).and_then(Result::ok).filter(|(m, _)| m.kind == Kind::Program).ok_or_else(|| crate::t!("err.unknown_setting", "name" => "plugins.trusted"))?;
         if !runnable(&m.entry, cfg!(windows)) {
             return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
+        }
+        if let Some(file) = stray(&dir, &m.entry).map_err(|e| e.to_string())? {
+            return Err(crate::t!("plugins.stray", "name" => m.name, "file" => super::content::plain_error(&file)));
         }
         let f = open_entry(&dir.join(&m.entry)).map_err(|e| e.to_string())?;
         Some(fingerprint(&m, &dir, &f).map_err(|e| e.to_string())?)

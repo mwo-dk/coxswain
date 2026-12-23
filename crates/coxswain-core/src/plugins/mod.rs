@@ -20,6 +20,8 @@ pub mod content;
 pub mod install;
 pub mod limits;
 pub mod manifest;
+#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
+pub mod parallel;
 pub mod registry;
 pub mod run;
 #[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
@@ -84,7 +86,8 @@ pub struct Usage {
     /// All the plugin's memories together, at their largest.
     pub memory: usize,
     /// What the plugin wrote to stdout and stderr (WASI), its first 64 KiB as written, and how
-    /// many bytes past them were dropped.
+    /// many bytes past them were dropped; a program's stderr, its last 64 KiB and how many bytes
+    /// before them.
     pub output: Vec<u8>,
     pub output_dropped: u64,
 }

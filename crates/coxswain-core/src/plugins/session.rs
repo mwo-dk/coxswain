@@ -476,17 +476,23 @@ impl Live {
 
     /// A text session for Find and Ask: the plugin's `open-text`, under `limits`.
     pub fn open_text_with<'p>(plugin: impl Into<Runs<'p>>, c: &Claim, files: Files, limits: &Limits) -> Result<Live, PluginError> {
+        Live::open_text_stopped(plugin, c, files, limits, &[])
+    }
+
+    /// `open_text_with`, its every call, the start and `open-text` too, ended at its next tick
+    /// once one of `stops` is set (a Stop).
+    pub fn open_text_stopped<'p>(plugin: impl Into<Runs<'p>>, c: &Claim, files: Files, limits: &Limits, stops: &[std::sync::Arc<std::sync::atomic::AtomicBool>]) -> Result<Live, PluginError> {
         let read = c.read.clone();
         let mut engine = match plugin.into() {
             Runs::Wasm(plugin) => {
-                let mut instance = plugin.instance(files.clone(), limits)?;
+                let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
                 let handle = instance
                     .call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, &read))?
                     .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
                 Engine::Wasm(instance, handle)
             }
             Runs::Program(p) => {
-                let mut process = p.start(files.clone(), limits)?;
+                let mut process = p.start_stopped(files.clone(), limits, stops)?;
                 let got: Result<(), String> = process.call(true, &Call::OpenText { kind: &read })?;
                 got.map_err(|m| PluginError::Plugin(plain_error(&m)))?;
                 Engine::Program(process)

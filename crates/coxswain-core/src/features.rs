@@ -166,6 +166,7 @@ pub const FEATURES: &[Feature] = &[
         &[TogglePreview, View, Open],
     ),
     f("html", "previews/html.md", &[TogglePreview, View, Open]),
+    f("page_scripts", "previews/html-scripts.md", &[PageScripts, ActionMenu, TogglePreview]),
     f(
         "office",
         "previews/office.md",

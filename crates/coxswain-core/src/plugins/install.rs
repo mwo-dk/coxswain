@@ -115,7 +115,7 @@ fn plain(path: &Path) -> String {
 }
 
 /// A plain file (no link, no folder) of at most `max` bytes.
-fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+pub(super) fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     let shown = plain(path);
     let cannot = |e: std::io::Error| t!("plugin.cannot_read", "path" => shown, "error" => e);
     let meta = fs::symlink_metadata(path).map_err(cannot)?;
@@ -164,10 +164,23 @@ pub(crate) fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File>
     #[cfg(not(any(unix, windows)))]
     let _ = no_link;
     let f = o.open(path)?;
-    if no_link && f.metadata()?.file_type().is_symlink() {
+    if no_link && is_link(&f.metadata()?) {
         return Err(std::io::Error::other("a link"));
     }
     Ok(f)
+}
+
+/// Whether `m` is a link: on Windows any reparse point (a symbolic link, a junction, an app
+/// execution alias or another kind), not only those Rust names links.
+pub(crate) fn is_link(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if std::os::windows::fs::MetadataExt::file_attributes(m) & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    m.file_type().is_symlink()
 }
 
 /// Why a plugin does not run here, or none (#863 decision 16).
@@ -724,17 +737,25 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 fn remove_own(dir: &Path) -> Result<(), String> {
     match fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() => {
-            // On Windows its programs' AppContainers go with it: each version folder's, and their
-            // copies in the AppContainers' own folders.
-            #[cfg(windows)]
-            for d in std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())) {
-                super::sandbox::windows::forget(&d);
-            }
+            forget_programs(dir)?;
             fs::remove_dir_all(dir).map_err(io(dir))
         }
         Ok(_) => Err(t!("plugin.not_folder", "path" => plain(dir))),
         Err(_) => Ok(()),
     }
+}
+
+/// On Windows the AppContainers of the programs in `dir` and in its version folders, with their
+/// copies in the AppContainers' own folders, removed first, their sessions in this Coxswain
+/// stopped; or what is left, named. Elsewhere nothing.
+fn forget_programs(dir: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    for d in std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())) {
+        super::sandbox::windows::forget(&d).map_err(|(left, e)| io(&left)(e))?;
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+    Ok(())
 }
 
 /// The lock both apps take around an install and a remove. Its name is no plugin's id.
@@ -838,6 +859,12 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
         return Err(e);
     }
     if installed.is_some() {
+        // The AppContainers are named by their folders' paths: those of `dest`'s version folders
+        // go now, as they would not be found once moved aside.
+        if let Err(e) = forget_programs(&dest) {
+            let _ = remove_own(&new);
+            return Err(e);
+        }
         if let Err(e) = fs::rename(&dest, &old) {
             let _ = remove_own(&new);
             return Err(io(&dest)(e));
@@ -1065,6 +1092,11 @@ pub fn try_file(m: &Manifest, dir: &Path, plugin: &Loaded, file: &Path, limits: 
     };
     let claim = super::registry::Claim { manifest: m.clone(), dir: dir.to_path_buf(), read: read.id.clone() };
     super::session::try_session(runs, &claim, files, limits, &mut tried);
+    // Its AppContainer and copy go with the test (Windows), unless another Coxswain runs it.
+    #[cfg(windows)]
+    if matches!(plugin, Loaded::Program) {
+        let _ = super::sandbox::windows::forget(dir);
+    }
     tried
 }
 

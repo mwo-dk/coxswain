@@ -41,13 +41,14 @@ same for both apps and for `coxswain --plugin test`.
 | illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
 | Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times) and where a link points (`readlink`, a handle opened with `O_PATH`), but not its contents |
 | macOS | The system's sandbox, with a profile that denies everything else, applied by `/usr/bin/sandbox-exec` | Its own folder, `/usr/lib`, `/usr/share`, `/System`, `/Library/Apple`; the details of any file, but not its contents |
-| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process. It runs from a copy of the plugin's folder in the AppContainer's own folder (`%LOCALAPPDATA%\Packages\coxswain.plugin.<hash>\AC`), which Coxswain holds to reading and running for it; no permission of your folders is changed. The copy is made again when the plugin's files change, and removed with the plugin | Its own copy, and what Windows lets every AppContainer read, such as `C:\Windows` |
+| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process. It runs from a copy of the plugin's `plugin.toml`, entry and `web\` in the AppContainer's own folder (`%LOCALAPPDATA%\Packages\coxswain.plugin.<hash>`), every file and folder of which Coxswain holds to reading and running for it, `AC\Temp` too; no permission of your folders is changed. A new copy is made beside the old one when the plugin's files change, and the old one goes once no program runs from it; all of it goes with the plugin, and after `coxswain --plugin test`. What Windows keeps for each AppContainer outside that folder stays writable for it: its own part of the registry and its own named objects (events, pipes), which no other program reads | Its own copy, and what Windows lets every AppContainer read, such as `C:\Windows` |
 
 On each of them the program:
 
 - **cannot open your files.** It reads the file it shows through Coxswain, by number, as before
   ([The wire](#the-wire)). Nothing in the sandbox can write to the disk, nor change a file's
-  size, mode, owner, times or extended attributes by its path.
+  size, mode, owner, times or extended attributes by its path (on Windows but its own part of
+  the registry, above).
 - **cannot use the network.** On Linux it can make no socket but a connected Unix stream pair of
   its own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
   bind one.
@@ -92,8 +93,9 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 - **The folder holds nothing else.** A program's version folder may hold only `plugin.toml`, its
   entry and `web/`. Anything else beside them (a library the program would load, another
   program) is not hashed, so Coxswain refuses to trust the program, or to start it, in the
-  sandbox or not, while it is there. The entry must be a plain file, not a link; on Windows it
-  must end in `.exe`.
+  sandbox or not, while it is there; the preview names the file it found, so a stray
+  `.DS_Store` or `Thumbs.db` can be removed. The entry must be a plain file, not a link (on
+  Windows no reparse point of any kind); on Windows it must end in `.exe`.
 - **What the program itself loads from elsewhere is not pinned.** Libraries of the system, or
   files a trusted program reads outside its folder, are not hashed. An untrusted program runs in
   [the sandbox](#the-sandbox), which reads only its folder and the system's libraries.
@@ -128,13 +130,17 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 - **An empty environment:** no variables at all. On Windows it gets only `SystemRoot`, which
   DLLs need to load; in FreeBSD's sandbox the runtime linker gets `LD_LIBRARY_PATH_FDS`.
 - **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
-- **Handles:** stdin, stdout and stderr are pipes, and the program gets no other handle. On
-  Linux, the BSDs, illumos and macOS every other handle closes when the program starts. On
-  Windows Coxswain starts it with a list of the handles it inherits, the three pipes alone, and
-  suspended: it runs only once its job holds it.
+- **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
+  other handle closes when the program starts, but for one on FreeBSD, illumos, Linux and
+  Android: its own entry file, open for reading only, as the program is started from it
+  (`fexecve`) and a `#!` script's interpreter reads it. On Windows Coxswain starts it with a
+  list of the handles it inherits, the three pipes alone, and suspended: it runs only once its
+  job holds it.
 - **One process is one session:** one open preview, or one file read for Find and Ask. The
-  process is stopped when the preview closes, after five minutes with no input, and when it
-  passes a cap.
+  process is stopped when the preview closes, after five minutes with no input, when it
+  passes a cap, and when Find and Ask stop reading (a Stop). A program reads each file in one
+  process: [text on several threads](contract.md#text-on-several-threads) is for sealed
+  plugins only.
 - **Stopping:** Coxswain stops it by its own process ID, never a group. On Windows a job object
   also ends anything it started. Elsewhere, a trusted program that starts others must stop them
   itself when its stdin closes; a sandboxed one starts none.

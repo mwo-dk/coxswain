@@ -67,5 +67,56 @@ export async function run(plan) {
     });
   }
   for (const close of closing) await close().catch(() => {});
+  if (plan.page) report.page = await pageScripts(plan);
   await invoke("sealed_check_done", { report });
+}
+
+/** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */
+async function titled(test, ms) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const titles = await invoke("sealed_check_titles");
+    const hit = titles.find(test);
+    if (hit || Date.now() > end) return hit ?? null;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+}
+
+/** *Run this page's scripts* (gui/src-tauri/src/page_scripts.rs): the check's page in its own
+ *  window, reporting by its title what it was refused; then a page that loops for ever, while
+ *  this page must keep answering. */
+async function pageScripts(plan) {
+  const out = {};
+  try {
+    out.opened = await invoke("page_scripts", { path: plan.page });
+    const said = await titled((t) => t.startsWith("probe:{"), 60000);
+    out.refused = said ? JSON.parse(said.slice(6)) : "no report";
+    out.stayed = !!(await titled((t) => t === "probe:still-here", 15000));
+    // Another page replaces it, and loops for ever once it has said so.
+    await invoke("page_scripts", { path: plan.page_loop });
+    if (!(await titled((t) => t === "loop:started", 30000))) out.loop = "the loop never started";
+    else {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      // Timers and the app's calls still run here while it loops.
+      const answered = await Promise.race([
+        new Promise((ok) => setTimeout(ok, 0)).then(() => invoke("page_scripts_running")).then((p) => p === plan.page_loop),
+        new Promise((ok) => setTimeout(() => ok(false), 10000)),
+      ]);
+      out.loop = answered ? "the app answered" : "the app did not answer";
+    }
+    out.stopped = await invoke("page_scripts_stop");
+    // Two starts at once (a key held, a double click), of the same page and of two: one window
+    // at most, and none once stopped.
+    // The same page twice: one start, then its stop, one after the other.
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page })]);
+    out.same_twice = await invoke("page_scripts_running");
+    await Promise.all([invoke("page_scripts", { path: plan.page }), invoke("page_scripts", { path: plan.page_loop })]);
+    out.at_most_one = await invoke("sealed_check_page_windows");
+    await invoke("page_scripts_stop");
+    const end = Date.now() + 10000;
+    while ((out.left_after_stop = await invoke("sealed_check_page_windows")) > 0 && Date.now() < end) await new Promise((ok) => setTimeout(ok, 200));
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  return out;
 }

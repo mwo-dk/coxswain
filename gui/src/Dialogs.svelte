@@ -5,7 +5,7 @@
   import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
-  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff } from "./lib.js";
+  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
@@ -650,6 +650,8 @@
         packNow(m);
         return true;
       case "confirm":
+        // A link's question: the Enter that asked, held, repeats; it opens nothing unread.
+        if (m.link && e.repeat) return true;
         if (k === "Enter" || k === "y" || k === "Shift+Y") confirm(m);
         else if (k === "n" || k === "Shift+N") close();
         return true;
@@ -885,7 +887,7 @@
               {#if m.preview}
                 <tr class="head"><th colspan="2">{t("preview.this_preview")}</th></tr>
                 {#each m.preview.help as [keys, what] (keys)}<tr><td>{what}</td><td>{#each keys ? keys.split(" / ") : [] as k (k)}<kbd>{k}</kbd>{/each}</td></tr>{/each}
-                {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{x.key}</kbd>{/if}</td></tr>{/each}
+                {#each m.preview.buttons as x, i (i)}<tr><td>{x.label}</td><td>{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</td></tr>{/each}
               {/if}
               <!-- Under group headings, the most used first; the first configured key first, and a
                    letter key written as on the keyboard: Ctrl+G, not Ctrl+g. -->

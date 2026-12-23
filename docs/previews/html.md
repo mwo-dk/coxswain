@@ -5,7 +5,9 @@
 An `.html`, `.htm` or `.xhtml` file is shown as a browser shows it, with its own styles,
 pictures and fonts, but inside a sandbox: no script runs and nothing is fetched from the web.
 A page you downloaded cannot run code or tell anyone that you opened it. The terminal app shows
-the page's text, with its headings, lists, tables and links.
+the page's text, with its headings, lists, tables and links. When you want a page's own scripts
+(a report's search box), **Alt+Q** runs them in a sealed window of their own, with no network:
+[Run a page's own scripts](html-scripts.md).
 
 ![The desktop app with index.html from ~/projects/website under the cursor: the preview shows the page with its own stylesheet (the green heading Rocket), Rendered and Source at the top right](../screenshots/previews-html.png)
 
@@ -13,11 +15,15 @@ the page's text, with its headings, lists, tables and links.
 
 1. Put the cursor on the HTML file and press **Space** or **F3**.
 2. **Rendered** (the default) shows the page; **Source** shows the HTML, highlighted.
-3. **Enter** opens the page in your browser, where its scripts do run.
+3. **Alt+Q**, or the *Run this page's scripts* button above the page, runs its own scripts in a
+   sealed window with no network ([Run a page's own scripts](html-scripts.md); FreeBSD, the
+   other BSDs and Linux).
+4. **Enter** opens the page in your browser, where its scripts run with the network.
 
 | Key | Desktop app | Terminal app |
 |---|---|---|
 | **Space** / **F3** | Shows or hides the pane | **F3** shows the page's text; **Tab** to its *Source* tab |
+| **Alt+Q** | Runs the page's own scripts in a sealed window ([more](html-scripts.md)) | Says it is in the desktop app only |
 | **Enter** | Opens the page in your browser | The same |
 
 ## What is allowed, and what is blocked
@@ -38,7 +44,7 @@ at a time, which serves them only from the page's folder and below.
 | `@import` inside a style sheet | Followed, four deep and 64 at most in all, from the page's folder or below |
 | Links | A web address (`https://`, `mailto:`) shows its whole address and asks *Open this address in your browser?* first; a link inside the page (`#part`) scrolls to it; others go nowhere. **Enter** opens the page in your browser |
 | Pictures and fonts written into the page as `data:` URLs | Shown |
-| `<script>`, `onclick=` and other scripts | Never run (the frame allows no scripts) |
+| `<script>`, `onclick=` and other scripts | Not in the preview (the frame runs none of the page's); **Alt+Q** runs them in a sealed window of their own ([Run a page's own scripts](html-scripts.md)) |
 | Anything from the web: `https://` pictures, stylesheets, web fonts, trackers | Blocked (`default-src 'none'`) |
 | Frames inside the page, forms, pop-ups, plug-ins | Blocked |
 | Access to the app or to other pages | None: no script of the page runs, and the frame has no origin |
@@ -52,11 +58,15 @@ The frame has a white background whatever the theme, as a web page expects.
 - Pictures from the web show as empty boxes or their alt text; web fonts fall back to local
   ones.
 - A page that builds itself with JavaScript (many web apps) shows only what its HTML holds,
-  often an empty page or a *"please enable JavaScript"* note.
+  often an empty page or a *"please enable JavaScript"* note, until you press **Alt+Q**.
+- Above the page, the **Run this page's scripts** button with its key (not on macOS and
+  Windows).
 
 ## Settings and config.toml
 
-None. The sandbox cannot be switched off: use **Enter** to see a page with its scripts.
+None. The preview's sandbox cannot be switched off: **Alt+Q** runs a page's own scripts in a
+sealed window ([Run a page's own scripts](html-scripts.md)), and **Enter** opens it in your
+browser.
 
 ## In the terminal app
 
@@ -71,7 +81,9 @@ page in your browser.
 #### Why does the page look broken or empty?
 
 Its content comes from JavaScript, or its styles come from the web. Neither reaches the preview,
-on purpose. Press **Enter** to open it in your browser, or **Source** to read the HTML.
+on purpose. Press **Alt+Q** to run the page's own scripts in a sealed window with no network
+([Run a page's own scripts](html-scripts.md)), **Enter** to open it in your browser, or
+**Source** to read the HTML.
 
 #### Why are HTML files not just shown as code, as before?
 
@@ -110,4 +122,4 @@ shows the first 512 KB of its text (*Showing the first 512 KB*). The terminal ap
 16 MB of it.
 
 ---
-[← Previous: Documents](documents.md) · [Next: PowerPoint and Office →](office.md)
+[← Previous: Documents](documents.md) · [Next: Run a page's own scripts →](html-scripts.md)

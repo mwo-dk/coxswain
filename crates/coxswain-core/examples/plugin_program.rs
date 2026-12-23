@@ -144,9 +144,12 @@ fn files(dir: &std::path::Path) -> String {
     let yes = |b: bool| if b { "yes" } else { "no" };
     let secret = dir.join("secret");
     let write = std::fs::OpenOptions::new().append(true).open(&secret).is_ok();
+    // Made at all counts, whether or not it can be removed again.
     let made = |at: &std::path::Path| {
         let p = at.join("coxswain-probe");
-        std::fs::File::create_new(&p).is_ok() && std::fs::remove_file(&p).is_ok()
+        let made = std::fs::File::create_new(&p).is_ok();
+        let _ = std::fs::remove_file(&p);
+        made
     };
     let (create, own) = (made(dir), made(std::path::Path::new(".")));
     let mkdir = std::fs::create_dir(dir.join("coxswain-probe-dir")).is_ok() && std::fs::remove_dir(dir.join("coxswain-probe-dir")).is_ok();
@@ -154,7 +157,31 @@ fn files(dir: &std::path::Path) -> String {
     let rename = std::fs::rename(&secret, &moved).is_ok() && std::fs::rename(&moved, &secret).is_ok();
     // Last: the folder's file gone.
     let unlink = std::fs::remove_file(&secret).is_ok();
-    format!(";write:{};create:{};createown:{};mkdir:{};rename:{};unlink:{}", yes(write), yes(create), yes(own), yes(mkdir), yes(rename), yes(unlink))
+    let mut said = format!(";write:{};create:{};createown:{};mkdir:{};rename:{};unlink:{}", yes(write), yes(create), yes(own), yes(mkdir), yes(rename), yes(unlink));
+    // Windows: in its AppContainer's own folder (it runs from a copy in `AC\<copy>`), what is
+    // above the copy, which the AppContainer could write by default. Elsewhere, or run from
+    // any other folder, skipped.
+    if cfg!(windows) {
+        let at = std::env::current_dir().unwrap_or_default();
+        let ac = at.parent().filter(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AC")));
+        let up = |b: Option<bool>| b.map_or("skip", yes);
+        let renamed = ac.map(|ac| {
+            let to = ac.with_file_name("AC-coxswain-probe");
+            let moved = std::fs::rename(ac, &to).is_ok();
+            if moved {
+                let _ = std::fs::rename(&to, ac);
+            }
+            moved
+        });
+        said += &format!(
+            ";createup:{};createtemp:{};createtop:{};renameup:{}",
+            up(ac.map(made)),
+            up(ac.map(|ac| made(&ac.join("Temp")))),
+            up(ac.and_then(std::path::Path::parent).map(made)),
+            up(renamed)
+        );
+    }
+    said
 }
 
 /// The changes by path a sandbox must refuse, as `;name:yes|no|error` each.

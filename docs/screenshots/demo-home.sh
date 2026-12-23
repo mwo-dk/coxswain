@@ -296,6 +296,41 @@ cat > "$d/Downloads/launch-news.html" <<'EOF'
 <img src="https://example.com/images/liftoff.jpg" alt="Lift-off"> <img src="https://example.com/images/crowd.jpg" alt="The crowd">
 <p>Pictures: the launch team.</p>
 EOF
+# A self-contained report with its own script: a search box that filters its rows, which runs
+# only with Run this page's scripts (#1565).
+cat > "$d/Documents/test-report.html" <<'EOF'
+<!doctype html>
+<meta charset="utf-8">
+<title>Flight 7 test report</title>
+<style>
+  body { font-family: sans-serif; margin: 1.5rem; color: #222; }
+  h1 { font-size: 1.4rem; } input { font-size: 1rem; padding: .3rem; width: 16rem; }
+  table { border-collapse: collapse; margin-top: 1rem; } td, th { border: 1px solid #ccc; padding: .3rem .6rem; text-align: left; }
+  .pass { color: #2e7d32; } .fail { color: #c62828; font-weight: bold; } #count { color: #666; margin-left: .6rem; }
+</style>
+<h1>Flight 7 test report</h1>
+<p><input id="q" placeholder="Search the tests"><span id="count">Search needs this page's scripts.</span></p>
+<table id="t">
+  <tr><th>Test</th><th>Result</th><th>Time</th></tr>
+  <tr><td>engine ignition</td><td class="pass">passed</td><td>0.8 s</td></tr>
+  <tr><td>engine shutdown</td><td class="pass">passed</td><td>0.6 s</td></tr>
+  <tr><td>fuel valve opens</td><td class="pass">passed</td><td>0.2 s</td></tr>
+  <tr><td>fuel valve closes</td><td class="fail">failed</td><td>1.4 s</td></tr>
+  <tr><td>guidance roll</td><td class="pass">passed</td><td>2.1 s</td></tr>
+  <tr><td>guidance pitch</td><td class="pass">passed</td><td>2.0 s</td></tr>
+  <tr><td>parachute deploy</td><td class="pass">passed</td><td>3.2 s</td></tr>
+</table>
+<script>
+  const q = document.getElementById("q"), rows = [...document.querySelectorAll("#t tr")].slice(1), count = document.getElementById("count");
+  const show = () => {
+    let n = 0;
+    for (const r of rows) n += (r.hidden = !r.textContent.toLowerCase().includes(q.value.toLowerCase())) ? 0 : 1;
+    count.textContent = `${n} of ${rows.length} tests`;
+  };
+  q.addEventListener("input", show);
+  show();
+</script>
+EOF
 # Old languages, for the highlighted previews and the terminal app's viewer.
 mkdir -p "$d/projects/legacy"
 cat > "$d/projects/legacy/PAYROLL.cbl" <<'EOF'

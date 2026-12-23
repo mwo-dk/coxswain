@@ -17,8 +17,10 @@ use super::{Error, Limits, Usage};
 use crate::preview::Files;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::{Duration, Instant};
-use wasmtime::component::{Component, Linker, ResourceAny};
-use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use wasmtime::component::{Component, ComponentExportIndex, Linker, ResourceAny, TypedFunc};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap, UpdateDeadline};
 
 pub(super) mod bindings {
     // The serde derives carry the same types over a separate program's pipes (`program`): its
@@ -57,6 +59,14 @@ pub(super) mod bindings {
 }
 
 use bindings::{Previewer, PreviewerPre};
+
+/// The optional `parallel` interface (`wit/parallel.wit`, #1202): not in the world Coxswain
+/// binds, so a plugin without it loads, and looked up by name.
+const PARALLEL: &str = "coxswain:preview/parallel@0.2.0";
+type Split = TypedFunc<(String, u32), (Result<Vec<(u64, u64)>, String>,)>;
+type Work = TypedFunc<(String, u64, u64, u64), (Result<(String, Option<u64>), String>,)>;
+/// A `parallel` call's answer: none when not exported, else the call's outcome and the plugin's.
+pub(super) type Parallel<T> = Option<Result<Result<T, String>, Error>>;
 
 /// Fuel a `size` or `read` costs: a fixed part (a call costs as much time as about a thousand
 /// plain instructions) and, for `read`, one per this many bytes read.
@@ -122,7 +132,7 @@ pub(super) const MAX_BLOCKS: u64 = 32_000;
 pub(super) const MAX_VARIABLES_BY_BLOCKS: u64 = 2_000_000;
 pub(super) const MAX_TYPED_BLOCKS: u64 = 4_000;
 pub(super) const MAX_CARRIED: u64 = 20_000;
-/// The deadline is counted in ticks of this.
+/// The deadline and a Stop are looked at once a tick of this.
 const TICK: Duration = Duration::from_millis(100);
 /// The plugin's stack, and the stack of the thread a call runs on: room for it and for
 /// wasmtime's own frames, so a deep plugin traps instead of overflowing the thread.
@@ -133,6 +143,8 @@ const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 pub struct Plugin {
     engine: Engine,
     pre: PreviewerPre<State>,
+    /// `parallel`'s `split` and `work`, when the component exports them.
+    parallel: Option<(ComponentExportIndex, ComponentExportIndex)>,
 }
 
 pub(super) struct State {
@@ -147,6 +159,16 @@ pub(super) struct State {
     hit_memory: bool,
     table_elements: usize,
     wasi: Wasi,
+    /// When this call must end: looked at on every tick, so the time a host call blocked counts.
+    end: Instant,
+    /// Each read waits this long first, for a test of a slow disk.
+    #[cfg(test)]
+    read_delay: Duration,
+    /// The reads made so far.
+    #[cfg(test)]
+    reads: u32,
+    /// Set from outside (a Stop, another part that failed): the call ends at its next tick.
+    stops: Vec<Arc<AtomicBool>>,
 }
 
 impl State {
@@ -159,11 +181,21 @@ impl State {
             hit_memory: false,
             table_elements: 0,
             wasi: Wasi::new(fuel),
+            end: Instant::now(),
+            #[cfg(test)]
+            read_delay: Duration::ZERO,
+            #[cfg(test)]
+            reads: 0,
+            stops: Vec::new(),
         }
     }
 }
 
 impl State {
+    fn stopped(&self) -> bool {
+        self.stops.iter().any(|f| f.load(Ordering::Relaxed))
+    }
+
     /// File `n`, opened at its first use as the apps open it (`Files::open`: file 0 as shown,
     /// the others without following a link), a plain file only. None when there is no such file
     /// or it cannot be read.
@@ -283,6 +315,11 @@ fn link(engine: &Engine) -> wasmtime::Result<Linker<State>> {
                 &mut store,
                 READ_CALL_FUEL + u64::from(length) / BYTES_PER_FUEL,
             )?;
+            #[cfg(test)]
+            {
+                store.data_mut().reads += 1;
+                std::thread::sleep(store.data().read_delay);
+            }
             let Some((f, size)) = store.data_mut().file(file) else {
                 return Ok((None,));
             };
@@ -698,7 +735,8 @@ impl Plugin {
             .instantiate_pre(component)
             .and_then(PreviewerPre::new)
             .map_err(|e| load_error(format!("{e:#}")))?;
-        Ok(Plugin { engine, pre })
+        let parallel = component.get_export_index(None, PARALLEL).and_then(|i| Some((component.get_export_index(Some(&i), "split")?, component.get_export_index(Some(&i), "work")?)));
+        Ok(Plugin { engine, pre, parallel })
     }
 
     /// `load` under the caps of the child that compiles at install (a componentize-js or
@@ -708,6 +746,11 @@ impl Plugin {
         let (engine, body) = compile(wasm, &CHILD)?;
         let component = unsafe_deserialize(&engine, &body)?;
         Plugin::linked(engine, &component)
+    }
+
+    /// Whether it exports `parallel` (`wit/parallel.wit`): Find and Ask read it on threads.
+    pub fn parallel(&self) -> bool {
+        self.parallel.is_some()
     }
 
     /// Its calls in flight now, as the ticker counts them.
@@ -729,6 +772,7 @@ pub(super) struct Instance {
     engine: Engine,
     store: Store<State>,
     previewer: Option<Previewer>,
+    parallel: Option<(Split, Work)>,
     limits: Limits,
     /// Fuel left in the session's store.
     tank: u64,
@@ -747,12 +791,25 @@ impl Plugin {
     /// A new instance on `files`, its start run under `limits` like any call; the deadline is for
     /// it and the calls after it together, until `Instance::deadline` is set.
     pub(super) fn instance(&self, files: Files, limits: &Limits) -> Result<Instance, Error> {
-        let mut store = Store::new(&self.engine, State::new(files, limits.memory, limits.fuel));
+        self.instance_stopped(files, limits, &[])
+    }
+
+    /// `instance`, ended by any of `stops` from its start on.
+    pub(super) fn instance_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Instance, Error> {
+        let mut state = State::new(files, limits.memory, limits.fuel);
+        state.stops = stops.to_vec();
+        let mut store = Store::new(&self.engine, state);
         store.limiter(|s| s as &mut dyn ResourceLimiter);
+        // Each tick: the deadline and a Stop looked at.
+        store.epoch_deadline_callback(|s| {
+            let s = s.data();
+            Ok(if s.stopped() || Instant::now() >= s.end { UpdateDeadline::Interrupt } else { UpdateDeadline::Continue(1) })
+        });
         let mut i = Instance {
             engine: self.engine.clone(),
             store,
             previewer: None,
+            parallel: None,
             limits: limits.clone(),
             tank: limits.fuel.saturating_mul(TANK_CALLS),
             usage: Usage::default(),
@@ -760,9 +817,16 @@ impl Plugin {
             floor: 0,
             opening: Some(Instant::now() + limits.deadline),
         };
-        let pre = self.pre.clone();
-        let p = i.run(true, true, move |store, _| pre.instantiate(store))?;
+        let (pre, parallel) = (self.pre.clone(), self.parallel);
+        let (p, par) = i.run(true, true, move |store, _| {
+            let inst = pre.instance_pre().instantiate(&mut *store)?;
+            let p = Previewer::new(&mut *store, &inst)?;
+            // Exports of those names with other types are refused like a missing contract part.
+            let par = parallel.map(|(s, w)| Ok::<_, wasmtime::Error>((inst.get_typed_func(&mut *store, s)?, inst.get_typed_func(&mut *store, w)?))).transpose()?;
+            Ok((p, par))
+        })?;
         i.previewer = Some(p);
+        i.parallel = par;
         Ok(i)
     }
 }
@@ -772,6 +836,42 @@ impl Instance {
     /// asked for (a tick, a frame's message) that answers cheaply still empties it in time.
     pub(super) fn floor(&mut self) {
         self.floor = self.limits.fuel / 20;
+    }
+
+    /// `parallel::split`: none when the plugin does not export it.
+    pub(super) fn split(&mut self, kind: &str, parts: u32) -> Parallel<Vec<(u64, u64)>> {
+        let (f, _) = self.parallel?;
+        let kind = kind.to_string();
+        Some(self.run(false, false, move |store, _| f.call(store, (kind, parts)).map(|(r,)| r)))
+    }
+
+    /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
+    pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Parallel<(String, Option<u64>)> {
+        let (_, f) = self.parallel?;
+        let kind = kind.to_string();
+        Some(self.run(false, false, move |store, _| f.call(store, (kind, offset, length, cursor)).map(|(r,)| r)))
+    }
+
+    /// Each read waits `d` first, as on a slow disk.
+    #[cfg(test)]
+    pub(super) fn slow_reads(&mut self, d: Duration) {
+        self.store.data_mut().read_delay = d;
+    }
+
+    /// The reads made so far.
+    #[cfg(test)]
+    pub(super) fn reads(&self) -> u32 {
+        self.store.data().reads
+    }
+
+    /// The fuel left in the store, to share one store among several instances.
+    pub(super) fn tank(&mut self, fuel: u64) {
+        self.tank = fuel;
+    }
+
+    /// The fuel left in the store.
+    pub(super) fn tank_left(&self) -> u64 {
+        self.tank
     }
 
     /// `fuel` taken from the session's store for host work the plugin asked for (drawing its
@@ -824,6 +924,11 @@ impl Instance {
         if self.dead {
             return Err(Error::Trap("the plugin is not running".into()));
         }
+        // Stopped: no call starts, said as a deadline passed (the caller knows its Stop).
+        if self.store.data().stopped() {
+            self.dead = true;
+            return Err(Error::TimedOut);
+        }
         if input {
             self.tank = self.limits.fuel.saturating_mul(TANK_CALLS);
         }
@@ -847,9 +952,8 @@ impl Instance {
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
         // it copies them out, so an answer past it costs no more than this.
         store.set_hostcall_fuel(MAX_RESULT);
-        let ticks = time.as_millis().div_ceil(TICK.as_millis()).max(1);
-        store.set_epoch_deadline(u64::try_from(ticks).unwrap_or(u64::MAX));
-        store.epoch_deadline_trap();
+        store.data_mut().end = Instant::now() + time;
+        store.set_epoch_deadline(1);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()
                 .name("plugin-call".into())

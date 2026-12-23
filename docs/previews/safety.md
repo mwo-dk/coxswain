@@ -38,7 +38,8 @@ open it outside the pane:
   notebooks, Word documents, slides, EPUB chapters, AsciiDoc, reStructuredText, Graphviz and
   HTML notebook outputs. Mermaid runs with `securityLevel: "strict"`; AsciiDoc in secure mode,
   without includes. HTML files are shown in a frame that allows no scripts at all ([HTML
-  pages](html.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
+  pages](html.md)). A page's own scripts run only when you press **Alt+Q** on it, in a sealed
+  window of their own with no network ([Run a page's own scripts](html-scripts.md)). A rendered file's own `<style>` sheets are dropped (only a diagram keeps
   its own), and what it draws stays inside the preview: nothing it places "fixed" can cover the
   window.
 - **Follow a link to a second file.** A file a preview reads besides the one shown (a file picked
@@ -163,7 +164,11 @@ frame inside it, a download, WebRTC, the app's own calls by every channel) to a 
 same machine and to the app; the check fails if either hears anything. On Windows the probe
 leaves WebRTC out (see above); on macOS the check runs Netron and draw.io only. The listener
 hears connections, not name lookups: on Linux and the BSDs WebKitGTK's WebRTC and DNS
-prefetching are switched off by the app, so a page cannot make one.
+prefetching are switched off by the app, so a page cannot make one. On Linux the same check
+runs a page with its own scripts in their window ([Run a page's own scripts](html-scripts.md)):
+it tries the same ways out, reads of its own file, the files beside it, other views and the
+app's files, storage and cookies, and leaving its page, and then a page that loops for ever
+runs while the app must keep answering.
 
 ## Speed
 
