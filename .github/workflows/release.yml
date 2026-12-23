@@ -7,6 +7,8 @@ name: Release
 # A push without a new version runs only what its pull request ran: CI, and each system whose
 # pull-request `paths` the push touches (.github/changed-systems.py). So does a later push while
 # the new version is still unreleased: only the push that bumped it (or a run by hand) releases.
+# Such a test-only run that is still waiting is replaced by a newer push, which then tests the
+# changes of both (`concurrency` below); one that has started runs to the end.
 # nightly.yml runs every system at night when master changed.
 # To release, merge a release pull request: it bumps `version` in Cargo.toml and moves the
 # changelog.d/ rows into the version's row (CLAUDE.md); release-pr.yml opens it on Sundays.
@@ -56,11 +58,21 @@ on:
 permissions:
   contents: read
 
-# The tests of one commit run once to the end; two runs for one commit (a push and a run by
-# hand) wait for each other. Two commits with the same version: the `draft` job's group below
-# lets only one of them make the release.
+# A push that only tests shares one group with every other such push: one runs, one waits, and
+# a newer push replaces the waiting one (it never ran; the newer run tests its changes too, see
+# the `sys` step). A run that has started always runs to the end. Every run that may release
+# keeps a group of its own commit, so nothing replaces it: a push whose commit is titled
+# "Release " (packaging/release-pr.py's pull request) or changes Cargo.toml (where the version
+# lives; the safe side, as the version job's bump test cannot run here), a run by hand and the
+# Saturday rehearsal. Two runs for one commit (a push and a run by hand) wait for each other.
+# Two commits with the same version: the `draft` job's group below lets only one of them make
+# the release.
 concurrency:
-  group: release-${{ github.sha }}
+  group: >-
+    ${{ github.event_name == 'push' && github.event.head_commit && github.event.head_commit.modified
+    && !startsWith(github.event.head_commit.message, 'Release ')
+    && !contains(github.event.head_commit.modified, 'Cargo.toml')
+    && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
 jobs:
@@ -71,6 +83,7 @@ jobs:
     permissions:
       contents: read
       issues: read # a rehearsal: release-pr.py reads the milestone's open issues
+      actions: read # a push: the last earlier Release run that was not cancelled
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       sha: ${{ steps.v.outputs.sha }}
@@ -150,6 +163,8 @@ jobs:
           NONE: ${{ steps.v.outputs.none }}
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           if [ "$NONE" = true ]; then
             echo ci=false >> "$GITHUB_OUTPUT"
@@ -157,8 +172,16 @@ jobs:
             printf '%s=true\n' ci freebsd netbsd openbsd illumos termux flatpak nix preview-speed >> "$GITHUB_OUTPUT"
           else
             echo ci=true >> "$GITHUB_OUTPUT"
-            git fetch -q --depth=1 origin "$BEFORE" || true # gone (a forced push): every system runs
-            python3 .github/changed-systems.py "$BEFORE" HEAD | tee -a "$GITHUB_OUTPUT"
+            # From the last earlier push whose run was not cancelled: a waiting run this one
+            # replaced never ran, so its changes are tested here. Not found: the push's own parent.
+            base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=master&event=push&per_page=100" \
+              -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .conclusion != \"cancelled\")][0].head_sha // empty") || base=
+            if [ -n "$base" ] && [ "$base" != "$BEFORE" ]; then
+              echo "::notice title=Tested since ${base:0:8}::the runs of the pushes after it were replaced while waiting: this run tests their changes too."
+            fi
+            base=${base:-$BEFORE}
+            git fetch -q --depth=1 origin "$base" || true # gone (a forced push): every system runs
+            python3 .github/changed-systems.py "$base" HEAD | tee -a "$GITHUB_OUTPUT"
           fi
 
   # A push that did not bump the version, while that version has no published release and no
