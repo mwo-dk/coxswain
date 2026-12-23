@@ -159,7 +159,9 @@ impl Worker {
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
     fn call(&mut self, c: Call) -> Option<Answer> {
-        if self.out >= MOST_OUT {
+        // A file picked or a change decided is never refused: the viewer has acted on it already,
+        // and there is one at a time, so it cannot pile up (#1559).
+        if self.out >= MOST_OUT && !matches!(c, Call::Picked(..) | Call::Decided(..)) {
             return None;
         }
         let alone = self.out == 0;
@@ -271,6 +273,10 @@ impl Worker {
     }
 
     fn next(&mut self, c: Call) -> Result<Next, Error> {
+        // A key not sent is said, never lost without a word (#1559): Esc too, pressed again later.
+        if self.out >= MOST_OUT && !self.dead && matches!(c, Call::Event(..)) {
+            return Err(Error::Failed(t!("preview.too_far_behind")));
+        }
         match self.call(c) {
             Some(Answer::Next(r)) => r,
             Some(a) => {
@@ -380,6 +386,9 @@ impl Driver for Worker {
         self.stopped.clone()
     }
     fn open_again(&mut self, now: Instant) -> Result<(), Error> {
+        if self.out >= MOST_OUT && !self.dead {
+            return Err(Error::Failed(t!("preview.too_far_behind")));
+        }
         match self.call(Call::OpenAgain(now)) {
             Some(Answer::Opened(r)) => r,
             Some(a) => {
