@@ -506,6 +506,11 @@ pub fn install_line(program: &str, manager: Manager) -> Option<String> {
         "openscad" => [
             "openscad", "openscad", "openscad", "", "openscad", "openscad", "openscad", "openscad", "--cask openscad", "OpenSCAD.OpenSCAD",
         ],
+        // smartmontools' smartctl and btrfs-progs, for Space's disk health (`health`).
+        "smartctl" => [
+            "smartmontools", "smartmontools", "smartmontools", "", "smartmontools", "smartmontools", "smartmontools", "smartmontools", "smartmontools", "",
+        ],
+        "btrfs" => ["", "", "", "", "btrfs-progs", "btrfs-progs", "btrfs-progs", "btrfsprogs", "", ""],
         // ImageMagick 7 (`magick`), for pictures (`media`).
         "magick" => [
             "ImageMagick7",
