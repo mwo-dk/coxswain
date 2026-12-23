@@ -1,0 +1,1 @@
+| **A link's question explains itself.** In the terminal app, Enter on a link in a window too small to show the whole address says to enlarge the window, and a held Enter no longer opens a link unread, in Ask and in the previews (also in Ask in the desktop app). | [Ask](search/ask.md#questions), [Previews](previews/blocks.md) |

@@ -271,6 +271,8 @@ actions! {
     BinRestore = "bin_restore", "Restore from the bin", Files, [];
     BinDelete = "bin_delete", "Delete from the bin for good", Files, [];
     BinEmpty = "bin_empty", "Empty the bin", Files, [];
+    // Cloud object stores as folders, read-only (`storage`): Shift+F9, free in both apps.
+    CloudStorage = "cloud_storage", "Cloud storage", Files, ["Shift+F9"];
     // Archives, the most used first.
     Extract = "extract", "Extract archive", Archives, ["Ctrl+E"];
     Pack = "pack", "Pack into an archive", Archives, ["Alt+F5"];
@@ -359,6 +361,9 @@ actions! {
     Notes = "notes", "Folder notes", Viewing, ["Alt+N"];
     // A PGN file's games, an EPD or FEN file's positions (`chess`): K for the king.
     Chess = "chess", "Open games", Viewing, ["Alt+K"];
+    // A web page's own scripts, run on request in a sealed window of their own (`preview::PAGE_SCRIPTS`,
+    // #1565). Q: free, and few names start with q, so quick search hardly misses it.
+    PageScripts = "page_scripts", "Run this page's scripts", Viewing, ["Alt+Q"];
     // App, the most used first.
     Help = "help", "Help", App, ["F1"];
     // F1's second tab, and F1 inside a dialog: no key of its own.
@@ -562,7 +567,7 @@ impl Theme {
 
     pub fn nord() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#3b4252",
+            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#4c566a",
             accent: "#88c0d0", sel_bg: "#434c5e", dir: "#88c0d0", red: "#bf616a", green: "#a3be8c", yellow: "#ebcb8b",
             blue: "#81a1c1", magenta: "#b48ead", orange: "#d08770",
         })
@@ -1694,6 +1699,15 @@ pub struct SearchConfig {
     /// above (Ollama on this machine when the vectors are the built-in model's), e.g.
     /// `qwen3:8b`. Empty: Ask is not set up.
     pub ask_model: String,
+    /// The server Ask's chat model runs on, when it is not the one that makes the vectors (a
+    /// server that only chats, such as Basalt): its base URL. Empty: the server of `meaning_url`.
+    /// Search by meaning keeps its own vector source either way; no vector is made again.
+    pub ask_url: String,
+    /// What `ask_url` speaks: "openai" (`/v1/chat/completions`: Basalt, Strata, llama.cpp, LM
+    /// Studio) or "ollama". Not used while `ask_url` is empty.
+    pub ask_engine: String,
+    /// The environment variable that holds `ask_url`'s API key, if it wants one.
+    pub ask_key_env: String,
     /// The chat model for questions about code (most of what Ask found is code, or the question
     /// names something in code), on the same server, e.g. `qwen3-coder:30b`. Empty: Ask's own.
     pub ask_code_model: String,
@@ -1778,6 +1792,9 @@ impl Default for SearchConfig {
             meaning_device: "auto".into(),
             model_mirror: String::new(),
             ask_model: String::new(),
+            ask_url: String::new(),
+            ask_engine: "openai".into(),
+            ask_key_env: String::new(),
             ask_code_model: String::new(),
             ask_think: false,
             ask_context: 8192,
@@ -1885,6 +1902,8 @@ pub struct Config {
     pub gui: GuiConfig,
     pub git: GitConfig,
     pub archive: ArchiveConfig,
+    /// `[storage]`: cloud object stores browsed read-only (`storage`).
+    pub storage: StorageConfig,
     pub chess: ChessConfig,
     pub modules: ModulesConfig,
     pub plugins: PluginsConfig,
@@ -2002,6 +2021,53 @@ pub struct ArchiveConfig {
     pub disk_images: bool,
 }
 
+/// `[storage]`: the cloud object stores the user named, browsed as folders, read-only
+/// (`storage`). None is named by default: nothing is asked of any server until one is.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StorageConfig {
+    /// The largest object a preview or F3 fetches, in megabytes; a larger one is copied out.
+    pub preview_mb: u64,
+    /// `[[storage.stores]]`: each store, by the name its folder has.
+    pub stores: Vec<StoreConfig>,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        StorageConfig { preview_mb: 16, stores: vec![] }
+    }
+}
+
+/// One cloud object store (`[[storage.stores]]`). Secrets are never written here: each comes
+/// from the environment variable a `*_env` key names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StoreConfig {
+    /// The name of its folder.
+    pub name: String,
+    /// `s3` (Amazon S3 and the stores that speak its API: MinIO, Cloudflare R2, Backblaze B2,
+    /// Wasabi, Hetzner, Scaleway, OVH) or `azure` (Azure Blob Storage, Azurite).
+    pub kind: String,
+    /// S3: the server, as `https://host[:port]`. Empty: Amazon S3 in `region`.
+    pub endpoint: String,
+    /// S3: the region requests are signed for. Empty: `us-east-1` (R2: `auto`).
+    pub region: String,
+    /// Only this bucket (container), for a key that may not list them all. Empty: all.
+    pub bucket: String,
+    /// S3: the access key ID, or the variable that holds it (`access_key_id_env`).
+    pub access_key_id: String,
+    pub access_key_id_env: String,
+    /// S3: the variable that holds the secret access key, and a session token's (optional).
+    pub secret_key_env: String,
+    pub session_token_env: String,
+    /// S3: the bucket in the path (`endpoint/bucket/key`) rather than in the host name. Unset:
+    /// in the path when `endpoint` is set, in the host name for Amazon S3.
+    pub path_style: Option<bool>,
+    /// Azure: the variable that holds the storage account's connection string (an account key
+    /// or a shared access signature in it; `UseDevelopmentStorage=true` for Azurite).
+    pub connection_string_env: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GitConfig {
@@ -2048,6 +2114,7 @@ impl Default for Config {
             gui: GuiConfig::default(),
             git: GitConfig::default(),
             archive: ArchiveConfig::default(),
+            storage: StorageConfig::default(),
             modules: ModulesConfig::default(),
             plugins: PluginsConfig::default(),
             chess: ChessConfig::default(),

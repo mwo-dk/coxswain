@@ -1,0 +1,7 @@
+// The world of a JavaScript plugin that also works on threads (`parallel.wit`): the contract's
+// `previewer` and `threads`, in one component. A plugin that does not extend `Parallel` builds
+// against `previewer` alone.
+world previewer-threads {
+  include previewer;
+  include threads;
+}

@@ -8,7 +8,7 @@ commit, read-only, as in a [history](git-history.md). **Alt+S** switches to the 
 the cursor, after asking; *New branch here* makes one. **Alt+W** lists the repository's
 worktrees, and **Enter** on one opens its folder. Both apps do this.
 
-![The desktop app's left pane in ~/projects/rocket/@branches with the badge branches of rocket: feature/engine · Add the throttle, * master ↑1 · Document the build, origin/master · Rename the plan, add the wind rule](../screenshots/git-branches.png)
+![The desktop app's left pane in ~/projects/rocket/@branches with the badge branches of rocket: feature/engine · Add the throttle, * master ↑1 · Document the build, origin/master · Merge the wind check](../screenshots/git-branches.png)
 
 ![The terminal app in Classic blue, the left panel titled /home/demo/projects/rocket/@branches [branches], the cursor on * master ↑1 and the info line with its commit id, date and author](../screenshots/tui-git-branches.png)
 

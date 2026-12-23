@@ -69,6 +69,7 @@ Every flag: [Command-line flags](command-line-flags.md#the-terminal-app-coxswain
 | Git history as folders (**Ctrl+G**): the commits of a file or folder, the files as they were, **F3** and **F5** on them | [Git history in the terminal app](#git-history-in-the-terminal-app) |
 | Git branches (**Alt+B**) and worktrees (**Alt+W**): a branch's files, switching (**Alt+S**), new branches | [Git branches and worktrees](../panels/git-branches.md#in-the-terminal-app) |
 | ZFS snapshots as folders (**Alt+Z**), the diff of a file against now (**Enter**), copied back with **F5**; the dataset in the panel's bottom border | [ZFS snapshots as folders](../files/zfs-snapshots.md#in-the-terminal-app) |
+| Cloud storage (**Shift+F9**, or *Cloud storage* under **Alt+F1**/**Alt+F2**): S3 and Azure Blob stores as read-only folders, **F3** and **Enter** view an object, **F5** copies out | [Cloud storage](../organise/cloud-storage.md#the-two-apps) |
 | Properties (**Alt+Enter**) as text, with ZFS, the FreeBSD package and file flags; *F9 → File flags* and *F9 → Files of this package* | [Properties](../files/properties.md#in-the-terminal-app) |
 | Your cloud accounts under **Alt+F1** / **Alt+F2**, as NC's drive menu | [Clouds](../organise/clouds.md#in-the-terminal-app) |
 | The system's bin under **Alt+F1** / **Alt+F2**: restore, delete for good, empty | [The bin](../files/bin.md) |

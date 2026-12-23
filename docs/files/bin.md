@@ -14,7 +14,7 @@ preview, **F3**, **F5** (copy out) and Find work on the files in it as on any ot
 - [Settings and config.toml](#settings-and-configtoml)
 - [Questions](#questions)
 
-![The desktop app: the sidebar's Bin row, 5 items · 106 KB, highlighted; the left pane is the bin, each name followed by the folder it came from (budget 2025.ods /home/demo/Documents) and a Deleted column (2d, 23h); above it the badge 5 items · 106 KB and three icon buttons: restore, delete for good, empty](../screenshots/gui-bin.png)
+![The desktop app: the sidebar's Bin row, 5 items · 89.4 KB, highlighted; the left pane is the bin, each name followed by the folder it came from (budget 2025.ods /home/demo/Documents) and a Deleted column (2d, 23h); above it the badge 5 items · 89.4 KB and three icon buttons: restore, delete for good, empty](../screenshots/gui-bin.png)
 *The bin in the desktop app, opened from the sidebar. The status line's hint names the action menu.*
 
 ## How to reach it

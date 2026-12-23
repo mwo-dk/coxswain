@@ -7,6 +7,8 @@ name: Release
 # A push without a new version runs only what its pull request ran: CI, and each system whose
 # pull-request `paths` the push touches (.github/changed-systems.py). So does a later push while
 # the new version is still unreleased: only the push that bumped it (or a run by hand) releases.
+# Such a test-only run that is still waiting is replaced by a newer push, which then tests the
+# changes of both (`concurrency` below); one that has started runs to the end.
 # nightly.yml runs every system at night when master changed.
 # To release, merge a release pull request: it bumps `version` in Cargo.toml and moves the
 # changelog.d/ rows into the version's row (CLAUDE.md); release-pr.yml opens it on Sundays.
@@ -56,11 +58,21 @@ on:
 permissions:
   contents: read
 
-# The tests of one commit run once to the end; two runs for one commit (a push and a run by
-# hand) wait for each other. Two commits with the same version: the `draft` job's group below
-# lets only one of them make the release.
+# A push that only tests shares one group with every other such push: one runs, one waits, and
+# a newer push replaces the waiting one. A run that has started always runs to the end. Every
+# run that may release keeps a group of its own commit, so nothing replaces it: a push whose
+# commit is titled "Release …" (the release pull request, packaging/release-pr.py), a run by
+# hand, the Saturday rehearsal, and a rerun. Only the title can tell here (Actions gives no
+# changed files); a version bumped under another title that was replaced while waiting is
+# still released: the newer run compares the version with the last push run that ran, not only
+# with its parent (the version job), and tests the replaced pushes' changes too (`sys`).
+# Two runs for one commit (a push and a run by hand) wait for each other. Two commits with the
+# same version: the `draft` job's group below lets only one of them make the release.
 concurrency:
-  group: release-${{ github.sha }}
+  group: >-
+    ${{ github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit
+    && !startsWith(github.event.head_commit.message, 'Release ')
+    && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
 jobs:
@@ -71,10 +83,12 @@ jobs:
     permissions:
       contents: read
       issues: read # a rehearsal: release-pr.py reads the milestone's open issues
+      actions: read # a push: the last earlier Release run that was not cancelled
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       sha: ${{ steps.v.outputs.sha }}
       date: ${{ steps.v.outputs.date }}
+      base: ${{ steps.v.outputs.base }}
       release: ${{ steps.v.outputs.release }}
       rehearsal: ${{ steps.v.outputs.rehearsal }}
       check: ${{ steps.v.outputs.check }}
@@ -98,6 +112,7 @@ jobs:
           REF: ${{ github.ref }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
           REHEARSAL: ${{ github.event_name == 'schedule' || inputs.rehearsal == true }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -127,7 +142,28 @@ jobs:
           # had three. It runs only what its pull request ran. A failed release run is fixed, then
           # Release is started by hand on master (workflow_dispatch). Until then the `unreleased`
           # job turns each such push's run red, naming the version, so it is not left unpublished.
-          parent="$(git show HEAD^:Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
+          # "Bumped" is against the last earlier push whose run ran (not cancelled, not waiting):
+          # a push's run that waited and was replaced by this one never ran, so a bump in it is
+          # this run's to release, and its changes this run's to test (`sys`). A run titled
+          # "Release …" is never replaced (`concurrency`), so it counts even when cancelled: a
+          # cancelled release run is started again by hand, as a failed one. (A bump under another
+          # title whose run is cancelled by hand once started is released by the next push.) Not
+          # found, or the API fails: the parent, as `base` (then every system runs).
+          if [ "$EVENT" = push ]; then
+            if base=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=master&event=push&per_page=100" \
+                -q "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .status != \"pending\" and (.conclusion != \"cancelled\" or (.display_title | ascii_downcase | startswith(\"release \"))))][0].head_sha // empty"); then
+              echo "base=${base:-$BEFORE}" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning title=Runs not read::could not read the earlier Release runs: the bump is judged against the parent, and every system runs."
+              base=; echo base=unknown >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          from=HEAD^
+          if [ -n "${base:-}" ]; then
+            if git fetch -q --depth=1 origin "$base"; then from=$base
+            else echo "::warning title=Base not fetched::${base:0:8} could not be fetched: the bump is judged against the parent."; fi
+          fi
+          parent="$(git show "$from:Cargo.toml" 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
           if [ "$EVENT" = push ] && [ "$parent" = "$version" ]; then
             echo "::notice title=Tests only::this push did not bump the version ($tag): it tests what its pull request tested."
             { echo release=false; echo check=true; } >> "$GITHUB_OUTPUT"; exit 0
@@ -149,7 +185,7 @@ jobs:
           RELEASE: ${{ steps.v.outputs.release }}
           NONE: ${{ steps.v.outputs.none }}
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.v.outputs.base || github.event.before }}
         run: |
           if [ "$NONE" = true ]; then
             echo ci=false >> "$GITHUB_OUTPUT"
@@ -157,8 +193,12 @@ jobs:
             printf '%s=true\n' ci freebsd netbsd openbsd illumos termux flatpak nix preview-speed >> "$GITHUB_OUTPUT"
           else
             echo ci=true >> "$GITHUB_OUTPUT"
-            git fetch -q --depth=1 origin "$BEFORE" || true # gone (a forced push): every system runs
-            python3 .github/changed-systems.py "$BEFORE" HEAD | tee -a "$GITHUB_OUTPUT"
+            # From the last earlier push whose run ran (the version job's `base`): the changes of
+            # the pushes whose waiting runs this one replaced are tested here too. Unknown (the
+            # runs could not be read, a forced push): every system runs.
+            [ "$BASE" != unknown ] || BASE=
+            [ -z "$BASE" ] || git fetch -q --depth=1 origin "$BASE" || true
+            python3 .github/changed-systems.py "$BASE" HEAD | tee -a "$GITHUB_OUTPUT"
           fi
 
   # A push that did not bump the version, while that version has no published release and no
@@ -533,6 +573,31 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
+      # The AppImage starts and so does its web view's process: an AppImage cannot run WebKit's
+      # sandbox, and the app asking for it there would stop at once (media_limits.rs).
+      - name: xvfb
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: xvfb
+      - name: The AppImage starts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          home=$(mktemp -d)
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
+          image=$(ls "$PWD"/out/*.AppImage)
+          chmod +x "$image"
+          export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" APPIMAGE_EXTRACT_AND_RUN=1
+          cd "$home" || exit 1
+          xvfb-run -a dbus-run-session -- bash -c '"$1" > app.log 2>&1 & app=$!
+            sleep 45
+            ps -eo pid,args | grep -v grep | grep WebKitWebProcess > web.txt || true
+            kill -0 "$app" && kill "$app"' start "$image"
+          cat app.log
+          echo "web process: $(cat web.txt)"
+          test -s web.txt
       # Its files' hashes as this job's output, which no other job can change: verify takes the
       # artifact only with these bytes, so one another job replaced through the artifact API fails.
       - id: sums

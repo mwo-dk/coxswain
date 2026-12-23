@@ -7,7 +7,7 @@
 `b3sum` read. **Enter** on such a list checks every file it names, and says which are OK,
 changed or missing. Both apps; nothing else needs to be installed.
 
-![The desktop app in the Cyber theme with Downloads/rocket-1.4.0 in the left pane, SHA256SUMS under the cursor, and the dialog Checksums in SHA256SUMS: OK: 2, changed: 1, missing: 1, with Details listing the changed archive and the missing rocket-1.4.0-x86_64.msi](../screenshots/checksums-verify.png)
+![The desktop app with Downloads/rocket-1.4.0 in the left pane, SHA256SUMS under the cursor, and the dialog Checksums in SHA256SUMS: OK: 2, changed: 1, missing: 1, with Details listing the changed archive and the missing rocket-1.4.0-x86_64.msi](../screenshots/checksums-verify.png)
 *Enter on a downloaded SHA256SUMS: one archive changed, one file missing; the changed one is
 marked.*
 
