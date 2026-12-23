@@ -22,8 +22,9 @@ const MOVIE_BOXES: [&[u8; 4]; 22] = [
     b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"uuid", b"styp", b"sidx", b"moof", b"junk", b"PICT", b"udta", b"ssix", b"prft", b"emsg", b"mfra", b"pdin", b"meta", b"prfl", b"jP  ",
 ];
 /// Tags in front of a file (ID3v2, APE) that GStreamer takes off before it tells what the rest is:
-/// at most this many are skipped.
+/// at most this many are skipped, of at most this many bytes in all; a file with more is refused.
 const MOST_TAGS: usize = 8;
+const MOST_TAG_BYTES: u64 = 64 << 20;
 /// At most this many boxes and entries are read, and this deep: a file past them is refused.
 const MOST_BOXES: usize = 100_000;
 const MOST_DEPTH: usize = 8;
@@ -44,7 +45,7 @@ pub fn names_another_within(f: &mut (impl Read + Seek), range: std::ops::Range<u
     if playlist(f, &range)? {
         return Ok(true);
     }
-    let start = past_tags(f, range.clone())?;
+    let Some(start) = past_tags(f, range.clone())? else { return Ok(true) };
     if start != range.start && playlist(f, &(start..range.end))? {
         return Ok(true);
     }
@@ -52,10 +53,11 @@ pub fn names_another_within(f: &mut (impl Read + Seek), range: std::ops::Range<u
     walk.boxes(f, start, range.end, 0)
 }
 
-/// Where a file starts past the ID3v2 and APE tags in front of it.
-fn past_tags(f: &mut (impl Read + Seek), range: std::ops::Range<u64>) -> io::Result<u64> {
+/// Where a file starts past the ID3v2 and APE tags in front of it; none when there are more of
+/// them than are skipped.
+fn past_tags(f: &mut (impl Read + Seek), range: std::ops::Range<u64>) -> io::Result<Option<u64>> {
     let mut at = range.start;
-    for _ in 0..MOST_TAGS {
+    for tags in 0..=MOST_TAGS {
         if at.saturating_add(32) > range.end {
             break;
         }
@@ -71,9 +73,12 @@ fn past_tags(f: &mut (impl Read + Seek), range: std::ops::Range<u64>) -> io::Res
         } else {
             break;
         };
+        if tags == MOST_TAGS || at.saturating_add(len) - range.start > MOST_TAG_BYTES {
+            return Ok(None);
+        }
         at = at.saturating_add(len).min(range.end);
     }
-    Ok(at)
+    Ok(Some(at))
 }
 
 /// [`names_another_within`] for a file on the disk, its verdict kept while the file keeps its
@@ -323,6 +328,12 @@ mod tests {
         assert!(names(reference_after(ape(64))));
         assert!(names(reference_after([id3(40, false), ape(40), id3(40, false)].concat())));
         assert!(names([id3(40, false), b"#EXTM3U\n".to_vec()].concat()));
+        // Eight are skipped; a ninth is refused, as is a tag larger than they may be in all.
+        let plain = [ftyp(), atom(b"moov", &atom(b"mvhd", &[0; 100]))].concat();
+        assert!(!names([vec![id3(40, false); 8].concat(), plain.clone()].concat()));
+        assert!(names([vec![id3(40, false); 9].concat(), plain.clone()].concat()));
+        let huge = [&b"ID3\x04\0\0\x7f\x7f\x7f\x7f"[..], &[0u8; 64]].concat();
+        assert!(names([huge, plain].concat()));
         // A song with its tag stays a song.
         assert!(!names([id3(40, false), vec![0xff, 0xfb, 0x90, 0x64], vec![0; 400]].concat()));
     }

@@ -125,6 +125,8 @@ pub fn start() {
     let mpd = format!(r#"<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>http://127.0.0.1:{port}/leak/main-dash.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#);
     let main = [
         ("main.mov", leak("main-movie")),
+        // The camera: nothing the listener could hear, held by the plugins' list and the file check.
+        ("main-camera.mov", reference("v4l2:///dev/video0")),
         ("main-id3.mov", [id3, leak("main-id3")].concat()),
         ("main-ape.mov", [ape, leak("main-ape")].concat()),
         ("main-udta.mov", [atom(b"udta", &[0; 8]), bare("main-udta")].concat()),

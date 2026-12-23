@@ -25,19 +25,20 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 /// Protocols a plugin's sources may take and still be loaded: what WebKit feeds them itself, a
 /// `data:` address, and test pictures.
 const ALLOWED: [&str; 3] = ["appsrc", "data", "testbin"];
-/// Never loaded, whether or not they have a source of their own: plugins that fetch, stream or
-/// talk over the network through other elements (playlists' demuxers, RTP, WebRTC, sockets), and
-/// those of gst-plugins-rs that reach a server.
-const REFUSED: [&str; 37] = [
+/// Never loaded, whether or not they have a source of their own: the camera (`v4l2://`, which a
+/// file could switch on; the stateless decoders of `v4l2codecs` stay), plugins that fetch, stream
+/// or talk over the network through other elements (playlists' demuxers, RTP, WebRTC, sockets),
+/// and those of gst-plugins-rs that reach a server.
+const REFUSED: [&str; 38] = [
+    "video4linux2",
     "adaptivedemux2", "hls", "dash", "smoothstreaming", "mse", "webrtc", "webrtcdsp", "sdpelem", "rtp", "rtpmanager", "rtpmanagerbad", "rtponvif", "rtsp", "rtspclientsink", "srt", "srtp",
     "rist", "nice", "dtls", "sctp", "tcp", "udp", "soup", "curl", "neonhttpsrc", "rtmp", "rtmp2", "gio", "rsrtsp", "rsrtp", "rswebrtc", "webrtchttp", "reqwest", "quinn", "aws", "ndi", "spotify",
 ];
-/// Loaded whatever their sources take: WebKit plays nothing without `coreelements`, and
-/// `video4linux2` reads a local device only and holds the hardware decoders of ARM machines.
-const KEPT: [&str; 2] = ["coreelements", "video4linux2"];
+/// Loaded whatever its sources take: WebKit plays nothing without it.
+const KEPT: [&str; 1] = ["coreelements"];
 /// Plugins that must be left out wherever they are installed: the sealed check fails if one is
 /// kept (`left_out`).
-pub const MUST_LEAVE_OUT: [&str; 3] = ["rtsp", "soup", "udp"];
+pub const MUST_LEAVE_OUT: [&str; 4] = ["rtsp", "soup", "udp", "video4linux2"];
 /// The whitelist when GStreamer cannot be read: it names no plugin, so none loads.
 const NONE: &str = "coxswain-none";
 
@@ -256,10 +257,11 @@ mod tests {
             plugin("hls", &[]),
             plugin("webrtc", &[]),
             plugin("video4linux2", &["v4l2"]),
+            plugin("v4l2codecs", &[]),
         ]);
         let d = "/usr/lib/gstreamer-1.0/";
-        assert_eq!(list, format!("isomp4,isomp4@{d}:coreelements,coreelements@{d}:app,app@{d}:upper,upper@{d}:video4linux2,video4linux2@{d}"));
-        assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd", "hls", "webrtc"]);
+        assert_eq!(list, format!("isomp4,isomp4@{d}:coreelements,coreelements@{d}:app,app@{d}:upper,upper@{d}:v4l2codecs,v4l2codecs@{d}"));
+        assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd", "hls", "webrtc", "video4linux2"]);
     }
 
     #[test]
