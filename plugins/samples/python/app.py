@@ -1,6 +1,8 @@
 """A Coxswain plugin in Python, built with componentize-py: it previews CSV and TSV files (a first
 line of column names, then rows) as a table whose rows Coxswain fetches as the user scrolls. A
-Reverse button turns the rows round, under a new revision, so Coxswain fetches them again."""
+Reverse button turns the rows round, under a new revision, so Coxswain fetches them again. It also
+implements `Parallel`: Find and Ask read a large file on several threads, a chunk of whole lines each
+(a quoted cell with a line break in it is split in two: kept short for the sample)."""
 
 import csv
 import io
@@ -64,3 +66,41 @@ class Table(Plugin):
 
 
 export(Table)
+
+
+class Lines(Parallel):
+    """Text for Find and Ask on threads: file 0 cut after line ends, each chunk's lines as rows."""
+
+    @classmethod
+    def split(cls, kind, parts):
+        f = File.input()
+        cuts = [0]
+        for i in range(1, parts):
+            at = max(f.size * i // parts, cuts[-1])
+            # On to the end of the line the cut falls in.
+            while at < f.size:
+                got = f.read_at(at, 4096)
+                end = got.find(b"\n")
+                if end >= 0 or not got:
+                    at += end + 1 if end >= 0 else len(got)
+                    break
+                at += len(got)
+            if cuts[-1] < at < f.size:
+                cuts.append(at)
+        cuts.append(f.size)
+        return [(a, b - a) for a, b in zip(cuts, cuts[1:]) if b > a]
+
+    @classmethod
+    def work(cls, kind, offset, length, cursor):
+        # The chunk from `cursor` on, up to 256 KiB a call, cut after its last line end.
+        want = min(length - cursor, 256 * 1024)
+        data = File.input().read_at(offset + cursor, want)
+        if cursor + want < length and b"\n" in data:
+            data = data[: data.rindex(b"\n") + 1]
+        rows = csv.reader(io.StringIO(data.decode("utf-8", "replace"), newline=""), delimiter="\t" if kind == "tsv" else ",")
+        text = "".join("\t".join(row) + "\n" for row in rows)
+        end = cursor + len(data)
+        return text, (end if end < length and data else None)
+
+
+export_parallel(Lines)

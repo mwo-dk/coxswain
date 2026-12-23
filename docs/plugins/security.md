@@ -208,6 +208,13 @@ is not drawn** (draw it as paths, or send a PNG), a picture inside the SVG (`<im
 address, no other SVG through `<use>`, no style sheet through `@import`. Drawn once a revision,
 however often the apps redraw it.
 
+Neither app waits for the drawing. The terminal app runs the session on a thread of its own and
+the desktop app runs each fetch off its window's thread, so while a picture is drawn its alt
+text (or *Reading…*) stands in its place, dimmed in the terminal app and in italics in the
+desktop app, and the keys keep working: scrolling, Tab between blocks, Esc to close. What the
+plugin itself must answer (a button, the next page) waits until the drawing is done, and comes
+then.
+
 ## What a web view can reach
 
 A plugin whose manifest names `web` may show its own page in the desktop app's preview pane. The
@@ -430,8 +437,8 @@ why, with **Open again**, so one such picture costs one wait of 2 seconds. Each 
 picture is drawn once. The pictures of a view get 6 seconds of drawing (and the one draw that
 passes them) before each draw costs the plugin fuel; the session's store then pays for about 200
 seconds more at most, as it does for the plugin's own calls, and after that no picture is drawn
-until your next key or click. The terminal app draws them while it waits, so it can pause for
-that long ([#1634](https://github.com/mwo-dk/coxswain/issues/1634)).
+until your next key or click. Neither app waits for them meanwhile: the picture's alt text
+stands in its place and the keys keep working, while what the plugin must answer waits its turn.
 
 #### Can a plugin change my file?
 

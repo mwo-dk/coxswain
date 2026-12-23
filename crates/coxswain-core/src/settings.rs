@@ -142,7 +142,7 @@ pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
     if !uses_server {
         return None;
     }
-    let url = server_url(s);
+    let url = if name == "meaning_url" { server_url(s) } else { ask_server_url(s) };
     if !is_local(&url) {
         return Some(host(&url).to_string());
     }
@@ -264,6 +264,9 @@ pub const OPTIONS: &[Opt] = &[
         Search,
         &[Leaves],
     ),
+    opt("ask_url", &["search", "ask_url"], Search, &[]),
+    opt("ask_engine", &["search", "ask_engine"], Search, &[]),
+    opt("ask_key_env", &["search", "ask_key_env"], Search, &[]),
     opt("ask_think", &["search", "ask_think"], Search, &[]),
     opt("ask_context", &["search", "ask_context"], Search, &[]),
     opt("preview_prefer", &["preview", "prefer"], Previews, &[]),
@@ -374,7 +377,7 @@ pub const GROUPS: &[Group] = &[
     group(Search, "reads", Some("settings.group.reads"), &["search_text", "search_archives", "search_archives_everywhere", "search_history", "search_commit_changes", "search_commit_changes_in", "search_cloud", "cloud_read", "search_tika", "search_whisper", "whisper_model", "text_max_size", "max_results"]),
     group(Search, "folders", Some("settings.group.folders"), &["text_roots", "names_only", "text_exclude", "name_roots", "name_exclude", "watch"]),
     group(Search, "meaning", Some("settings.group.meaning"), &["search_meaning", "meaning_engine", "meaning_url", "meaning_model", "meaning_key_env", "meaning_device", "long_files", "long_files_everything", "long_files_sample"]),
-    group(Search, "ask", Some("settings.group.ask"), &["ask_model", "ask_code_model", "ask_think", "ask_context"]),
+    group(Search, "ask", Some("settings.group.ask"), &["ask_model", "ask_url", "ask_engine", "ask_key_env", "ask_code_model", "ask_think", "ask_context"]),
     group(Previews, "previews_general", Some("settings.group.general"), &["preview_prefer", "preview_timeout"]),
     group(Previews, "documents", Some("settings.group.documents"), &["latex_auto", "drawio"]),
     group(Previews, "images", Some("settings.group.images"), &["preview_container", "latex_image", "image_updates", "image_prune"]),
@@ -528,6 +531,7 @@ pub fn save_to(
         crate::i18n::set_language(crate::i18n::resolve(&cfg.language));
     }
     crate::disk_image::set_open(cfg.archive.disk_images);
+    crate::storage::configure(&cfg.storage);
     crate::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     crate::plugins::registry::set(&cfg.plugins);
@@ -601,7 +605,7 @@ impl Level {
         // Before Ask is chosen no model is set: count the server it would use.
         let mut c = s.clone();
         // A server on this machine has no model to send on yet.
-        if c.ask_model.is_empty() && !is_local(&server_url(&c)) {
+        if c.ask_model.is_empty() && !is_local(&ask_server_url(&c)) {
             c.ask_model = "server".into();
         }
         let mut b = badges(self.costs(), "ask_model", &c);
@@ -987,6 +991,16 @@ pub fn server_url(s: &SearchConfig) -> String {
     }
 }
 
+/// The server Ask's chat model runs on: `ask_url` when one is set (a server that only chats),
+/// else the one that makes the vectors (Ollama here with the built-in vectors).
+pub fn ask_server_url(s: &SearchConfig) -> String {
+    if s.ask_url.is_empty() {
+        server_url(s)
+    } else {
+        s.ask_url.clone()
+    }
+}
+
 /// A server error in words with the step it calls for, not as it came: a server that does not
 /// answer is said to be so.
 fn cause(why: &str, url: &str) -> String {
@@ -1127,7 +1141,7 @@ pub fn status(
         Ok(()) => {
             ask.text = match crate::chat::of(&s.ask_model) {
                 Some(_) => crate::chat::shown(&s.ask_model),
-                None => t!("settings.status.server", "model" => s.ask_model, "host" => host(&url)),
+                None => t!("settings.status.server", "model" => s.ask_model, "host" => host(&ask_server_url(s))),
             };
             ask.step = Some(Step::TryIt);
         }
@@ -1294,7 +1308,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         }
         None if crate::find::ask_ready(s).is_ok() => match leaves_to(s, "ask_model").or(code) {
             Some(h) => v.push(out("settings.out.ask", &h, false)),
-            None => v.push(out("settings.out.ask", host(&url), true)),
+            None => v.push(out("settings.out.ask", host(&ask_server_url(s)), true)),
         },
         None => {}
     }
@@ -1308,6 +1322,10 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
             &t!("settings.out.cloud_where"),
             false,
         ));
+    }
+    // Each cloud store named: listed and read when its folder is opened.
+    for store in crate::storage::shown(&cfg.storage) {
+        v.push(Out { what: t!("settings.out.storage", "name" => store.name), to: store.host, local: store.local });
     }
     if s.whisper && s.text {
         v.push(model("settings.out.whisper"));
@@ -1391,6 +1409,18 @@ mod tests {
     use super::*;
 
     /// "Can leave this machine" shows only for a server that is not this machine, naming it.
+    #[test]
+    fn a_chat_server_of_its_own_is_the_one_ask_leaves_to() {
+        let mut s = SearchConfig { meaning_engine: "builtin".into(), ask_model: "m".into(), ..Default::default() };
+        assert_eq!(ask_server_url(&s), crate::meaning::OLLAMA);
+        s.ask_url = "https://chat.example.com/v1".into();
+        assert_eq!(leaves_to(&s, "ask_model").as_deref(), Some("chat.example.com"));
+        assert!(leaves_to(&s, "meaning_url").is_none());
+        s.ask_url = "http://127.0.0.1:8080/v1".into();
+        assert_eq!(ask_server_url(&s), s.ask_url);
+        assert_eq!(server_url(&s), crate::meaning::OLLAMA);
+    }
+
     #[test]
     fn the_leaves_badge_follows_the_server() {
         let any = |s: &SearchConfig| {

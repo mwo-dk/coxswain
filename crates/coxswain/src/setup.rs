@@ -206,7 +206,7 @@ pub fn run() {
     // 4. Ask: the built-in chat model, or one on that server (Ollama here with the built-in
     // model for the vectors).
     heading(t!("setup.step_ask"));
-    let ask_server = server.clone().or_else(|| found.iter().find(|f| f.kind == Kind::Ollama).cloned());
+    let ask_server = if search().ask_url.is_empty() { server.clone().or_else(|| found.iter().find(|f| f.kind == Kind::Ollama).cloned()) } else { setup::ask_found(&search()) };
     let mut asked = false;
     println!("{}", t!("setup.ask_builtin_hint"));
     // On a processor only when it is quick enough here: the probe says (under a second).

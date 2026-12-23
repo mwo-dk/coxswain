@@ -7,7 +7,7 @@ with its author, date and subject and what it changed there. With lines selected
 those lines instead. It is `git log -L` (in Mercurial `hg log -L`), in both apps: in the viewer, the built-in editor and
 the desktop app's [who changed each line](git-blame.md) view.
 
-![The desktop app in Cyber: the window engine.rs › impl Engine › fn burn with Commits: 2, the newest, 6596a7d by Ada, Fix the fuel valve, open with its diff of the function, and the older one, Add the engine, closed](../screenshots/line-history-gui.png)
+![The desktop app in Nord: the window engine.rs › impl Engine › fn burn with Commits: 2, the newest, d201c3a by Ada, Fix the fuel valve, open with its diff of the function, and the older one, Add the engine, closed](../screenshots/line-history-gui.png)
 *The desktop app: a click on line 13's commit in the preview.*
 
 ![The terminal app in Classic blue: a viewer titled engine.rs › impl Engine › fn burn with each commit's line, its subject and its change coloured as a diff](../screenshots/line-history-tui.png)

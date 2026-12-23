@@ -2012,6 +2012,14 @@ impl Viewer {
                             return None;
                         }
                         let rows = (u32::from(area.height) * u32::from(share(i)) / total) as u16;
+                        // A wide chart (a graph over a game) gets its share, and never fewer rows
+                        // than it needs to be read: six of half blocks, its tip and its frame (#1615).
+                        if let Some(B::Picture { width, height, regions, .. }) = view.blocks.get(k).map(|p| &p.block)
+                            && width > height
+                            && is_chart((*width, *height), part(&view.regions, regions))
+                        {
+                            return Some(rows.max(CHART_ROWS).min(area.height));
+                        }
                         let most = rows.max(area.height / 3).max(1);
                         self.natural_height(view, k, area.width).map(|n| n.clamp(1, most))
                     })
@@ -2610,18 +2618,24 @@ impl Viewer {
             // Read and decoded by the app's few picture threads, never while it draws (#1466): one
             // done within a frame is drawn at once, a slower one when a later draw finds it done
             // (the view is busy meanwhile, so the app draws again).
+            // Until it comes, its alt text (or "Reading…") stands in its place, as in the desktop
+            // app: a plugin's SVG can take its 2 seconds on the session's thread (#1634).
+            let waiting = |buf: &mut Buffer| {
+                let text = if alt.is_empty() { t!("preview.reading") } else { alt.to_string() };
+                Paragraph::new(text).style(pen.dim).wrap(Wrap { trim: false }).render_into(pic_area, buf)
+            };
             let fresh = self.state(id, rev).decoding.is_none();
             if fresh {
-                // A fetch that failed is tried again on the next draw; only what does not decode
-                // is kept as no picture.
-                let Ok(job) = self.decode(id, rev, size, source) else { return };
+                // A fetch that failed, or is still out on the session's thread, is tried again on
+                // the next draw; only what does not decode is kept as no picture.
+                let Ok(job) = self.decode(id, rev, size, source) else { return waiting(buf) };
                 // Its state replaced (a new revision) or dropped: the job is no longer wanted.
                 self.state(id, rev).decoding = Some(decoder::decode(job));
             }
             // One picture a draw is waited for, about a frame; the rest come with later draws.
             let wait = if fresh && !std::mem::replace(&mut self.waited, true) { DECODE_WAIT } else { Duration::ZERO };
             if !self.state(id, rev).decoded(wait) {
-                return;
+                return waiting(buf);
             }
         }
         // Kitty's or sixel pictures where the terminal shows them, unless a dialog covers them
@@ -2652,7 +2666,7 @@ impl Viewer {
         };
         let (w, h) = (pic_area.width, pic_area.height);
         if pic.drawn.as_ref().is_none_or(|(at, _)| *at != (w, h)) {
-            pic.drawn = Some(((w, h), fit_pixels(img, u32::from(w), u32::from(h) * 2)));
+            pic.drawn = Some(((w, h), fit_pixels(img, u32::from(w), u32::from(h) * 2, is_chart(size, regions))));
         }
         let Some((_, small)) = &pic.drawn else { return };
         let (pw, ph) = small.dimensions();
@@ -2777,11 +2791,31 @@ fn decode_in(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     (img.width() <= side && img.height() <= side && u64::from(img.width()) * u64::from(img.height()) <= PICTURE_PIXELS).then(|| img.to_rgba8())
 }
 
-/// The picture scaled to fit `w` × `h` pixels, its sides in proportion.
-fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+/// The fewest rows a wide chart is given down a column, its frame and tip included.
+const CHART_ROWS: u16 = 9;
+
+/// Whether a picture is a chart drawn to fill its area (#1615): a bar at least eight times as tall
+/// as it is wide whose parts to pick span its whole height (an evaluation bar), or a picture split
+/// into two or more columns to pick, each its whole height (a graph over a game). A photo keeps its
+/// proportions, even with one part to pick that covers it all, and so does a map.
+fn is_chart(size: (u32, u32), regions: &[Region]) -> bool {
+    let (w, h) = size;
+    let full_height = !regions.is_empty() && regions.iter().all(|r| r.rect.1 == 0 && r.rect.3 >= h);
+    let bar = h >= w.saturating_mul(8);
+    let columns = regions.len() >= 2 && regions.iter().all(|r| r.rect.2 < w);
+    full_height && (bar || columns)
+}
+
+/// The picture scaled to fit `w` × `h` pixels, its sides in proportion, or to fill them for a
+/// chart: a bar one column wide beside a board, or a graph a few rows high, is unreadable in
+/// proportion.
+fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32, chart: bool) -> image::RgbaImage {
     let (iw, ih) = img.dimensions();
     if iw == 0 || ih == 0 || w == 0 || h == 0 {
         return image::RgbaImage::new(0, 0);
+    }
+    if chart {
+        return image::imageops::resize(img, w, h, image::imageops::FilterType::Triangle);
     }
     let scale = (w as f64 / iw as f64).min(h as f64 / ih as f64);
     let (nw, nh) = (((iw as f64 * scale) as u32).clamp(1, w), ((ih as f64 * scale) as u32).clamp(1, h));

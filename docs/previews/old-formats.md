@@ -8,7 +8,7 @@ Coxswain reads them all itself, in pure Rust, with no program to install. The de
 preview shows them; both apps say what each file holds, in the desktop app under the preview
 and in the terminal app in **Properties** (**Alt+Enter**) and **F3**.
 
-![The desktop app in the Cyber theme with boing.iff, an Amiga IFF picture, under the cursor: the preview pane shows the red and white checked ball on its grid, and under it Format Amiga IFF ILBM, Size in pixels 320 × 200 and Colours 32 colours from a palette](../screenshots/gui-old-picture.png)
+![The desktop app with boing.iff, an Amiga IFF picture, under the cursor: the preview pane shows the red and white checked ball on its grid, and under it Format Amiga IFF ILBM, Size in pixels 320 × 200 and Colours 32 colours from a palette](../screenshots/gui-old-picture.png)
 *An Amiga IFF picture in the preview, with its facts under it.*
 
 ## Contents
@@ -136,7 +136,7 @@ is not read). The text is read in the code page the table names: DOS 437 and 850
 to 1256, and the Asian ones; a shapefile's `.cpg` beside it wins. In the terminal app **F3**
 opens it full screen.
 
-![The desktop app with fleet.dbf under the cursor: the preview pane says dBase, with the tabs fleet · 4 and Schema, a Filter line, and the table NAME, MASS, LAUNCHED, FLOWN with Vostok 1, Mercury, Gemini and Apollo 11, their dates and ticks](../screenshots/gui-dbf.png), MASS N(8,2), LAUNCHED D(8), FLOWN L(1), and the records Vostok 1, Mercury, Gemini, Apollo 11 with their dates and ticks](../screenshots/gui-dbf.png)
+![The desktop app with fleet.dbf under the cursor: the preview pane says dBase, with the tabs fleet · 4 and Schema, a Filter line, and the table NAME, MASS, LAUNCHED, FLOWN with Vostok 1, Mercury, Gemini and Apollo 11, their dates and ticks, and under it Format dBase, Rows 4, Fields 4, Code page 850 and Last changed](../screenshots/gui-dbf.png)
 
 ## Tracker music
 

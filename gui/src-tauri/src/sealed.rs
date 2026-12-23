@@ -222,12 +222,14 @@ pub fn close(token: &str) {
 }
 
 /// The policy every answer of a view carries: its own addresses alone; WebAssembly only for a
-/// view `wasm_allowed`.
+/// view `wasm_allowed`. Video and sound only from the view's own files, which `file_answer`
+/// checks; never from a `blob:`, whose bytes a page makes itself.
 fn policy(token: &str, wasm: bool) -> String {
     let me = format!("{BASE}/{token}/");
     let wasm = if wasm { " 'wasm-unsafe-eval'" } else { "" };
+    let blob = if crate::sealed_check::without("blob") { " blob:" } else { "" };
     format!(
-        "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me} blob:; connect-src {me}; \
+        "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me}{blob}; connect-src {me}; \
          frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
     )
 }
@@ -310,6 +312,9 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
                 }
             };
             let Some(body) = body else { return status(StatusCode::NOT_FOUND) };
+            if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::names_another(&mut std::io::Cursor::new(&body[..])).unwrap_or(true) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let mime = if page { "text/html".to_string() } else { tauri::utils::mime_type::MimeType::parse_with_fallback(&body, &p, tauri::utils::mime_type::MimeType::OctetStream) };
             let body = if req.method() == Method::HEAD { Vec::new() } else { body };
             answer().header(header::CONTENT_TYPE, mime).body(body).expect("a page's answer")
@@ -334,6 +339,11 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     // The file may have shrunk since the view opened.
     let real = file.metadata()?.len();
     let served = served.start.min(real)..served.end.min(real);
+    // A movie that names another address to play: the player would open it with its own means,
+    // past the view's policy and its proxy.
+    if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::file_names_another(path, &mut file, served.clone())? {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     let len = served.end.saturating_sub(served.start);
     let resp = resp.header(header::CONTENT_TYPE, "application/octet-stream").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range, content-length");
     let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());

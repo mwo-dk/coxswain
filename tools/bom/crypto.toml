@@ -43,7 +43,7 @@ apps = ["terminal", "desktop"]
 
 [[library]]
 crate = "hmac"
-provides = []
+provides = ["hmac-sha256"]
 apps = ["terminal", "desktop"]
 
 [[library]]
@@ -108,10 +108,11 @@ primitive = "hash"
 oid = "2.16.840.1.101.3.4.2.1"
 param_set = "256"
 functions = ["digest"]
-purpose = "Checks that a downloaded model for search by meaning is the file expected; makes and verifies SHA256SUMS lists of the user's files (Checksums)"
+purpose = "Checks that a downloaded model for search by meaning is the file expected; makes and verifies SHA256SUMS lists of the user's files (Checksums); hashes the requests signed for cloud object stores (Cloud storage)"
 found = [
   { file = "crates/coxswain-core/src/meaning.rs", pattern = "Sha256::new()" },
   { file = "crates/coxswain-core/src/checksum.rs", pattern = "sha2::Sha256::new()" },
+  { file = "crates/coxswain-core/src/storage.rs", pattern = "Sha256::digest(canonical.as_bytes())" },
 ]
 
 [[asset]]
@@ -186,6 +187,16 @@ mode = "ctr"
 functions = ["decrypt"]
 purpose = "Opens ZIP archives that others locked with 128-bit AES"
 found = [{ file = "crates/coxswain-core/src/archive.rs", pattern = "by_index_decrypt(i, pw" }]
+
+[[asset]]
+ref = "hmac-sha256"
+name = "HMAC-SHA256"
+type = "algorithm"
+primitive = "mac"
+param_set = "256"
+functions = ["tag"]
+purpose = "Signs the read-only requests to cloud object stores the user named: AWS Signature Version 4 for S3 and the stores that speak its API, Shared Key for Azure Blob Storage (Cloud storage)"
+found = [{ file = "crates/coxswain-core/src/storage.rs", pattern = "hmac::Hmac::<Sha256>::new_from_slice(key)" }]
 
 [[asset]]
 ref = "hmac-sha1"
