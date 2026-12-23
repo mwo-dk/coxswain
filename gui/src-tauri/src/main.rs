@@ -242,8 +242,9 @@ struct UiConfig {
     /// Why video and sound cannot play in the preview here, if they cannot.
     media_missing: Option<String>,
     /// The most of a song or video read into memory where the web view plays none from the
-    /// app's own addresses (`notices::MEDIA_IN_MEMORY`, `Media.svelte`).
-    media_in_memory: u64,
+    /// app's own addresses (`notices::MEDIA_IN_MEMORY`, `Media.svelte`): on Linux and the BSDs,
+    /// whose WebKitGTK may be older than 2.54; `None` elsewhere, where nothing is asked.
+    media_in_memory: Option<u64>,
     /// The formats Pack offers.
     pack_formats: &'static [coxswain_core::archive::PackFormat],
     /// Every archive ending, and those of archives that take a password (`archive::endings`).
@@ -360,7 +361,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
         media_missing: coxswain_core::tools::media_missing(),
-        media_in_memory: coxswain_core::notices::MEDIA_IN_MEMORY,
+        media_in_memory: (!cfg!(any(windows, target_os = "macos"))).then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
         pack_formats: coxswain_core::archive::PACK_FORMATS,
         archive_endings: coxswain_core::archive::endings(),
         disk_endings: coxswain_core::disk_image::endings(),

@@ -134,6 +134,8 @@ pub fn start() {
         ("main.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:{port}/leak/main-hls.ts\n#EXT-X-ENDLIST\n").into_bytes()),
         ("main.mpd", mpd.into_bytes()),
     ];
+    // The page also plays each of these from a blob it makes of their bytes (`main_blobs`), as no
+    // file protocol checks them: only GStreamer's list of plugins holds then, so not without it.
     for (name, bytes) in &main {
         std::fs::write(movies.join(name), bytes).expect("a movie");
     }
@@ -162,7 +164,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "main_blobs": main.iter().filter(|_| !without("plugins")).map(|(name, bytes)| (name, bytes)).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
 }
 
@@ -248,13 +250,19 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // The movies: the docs' viewer showed its document, and every file that must play did.
     let docs_ok = c.plan["docs"].is_null() || report.get("docs").and_then(|v| v.as_str()) == Some("shown");
     let plays_ok = report.get("plays").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
+    // Read into memory as a WebKitGTK older than 2.54 plays them (`Media.svelte`): the file
+    // protocol refused every movie that names an address, and on Linux and the BSDs, whose page
+    // may play a blob, every file that must play played from memory too.
+    let main_count = c.plan["main_movies"].as_array().map_or(0, Vec::len);
+    let memory_ok = without("movies") || report.get("main_from_memory").and_then(|m| m.as_object()).is_some_and(|m| m.len() == main_count && m.values().all(|v| v.as_str().is_some_and(|s| s.starts_with("refused"))));
+    let memory_plays_ok = cfg!(any(windows, target_os = "macos")) || report.get("plays_from_memory").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
     // GStreamer's plugins that reach the network were left out wherever installed.
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     let kept = crate::media_limits::left_out();
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     let kept: Option<Vec<String>> = None;
     let kept_ok = without("plugins") || kept.as_ref().is_none_or(Vec::is_empty);
-    let pass = kept_ok && control && reads_ok && drawn && page_ok && docs_ok && plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    let pass = kept_ok && control && reads_ok && drawn && page_ok && docs_ok && plays_ok && memory_ok && memory_plays_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "control_heard": control, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");

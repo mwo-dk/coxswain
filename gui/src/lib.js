@@ -445,29 +445,32 @@ export function setViewerRules(rules, reads = {}) {
 
 let schemesProbe;
 /** Whether the web view plays video and sound from the app's own addresses (`asset:`, the
- *  page's own). WebKitGTK 2.52 and older do not: their GStreamer source takes no address an
- *  app registered, and every player ends in error 4. Asked once, with a tenth of a second of
- *  silence the page ships (`public/media-probe.wav`), on the first player shown, never while
- *  GStreamer's plugins are missing (`media_missing`: a player would take the page down). When
- *  it fails the core is told, and says so once (`notices`). True when it cannot tell within
- *  ten seconds. Under `npx tauri dev` the page is the dev server's, which plays everywhere. */
+ *  page's own). WebKitGTK older than 2.54 does not: its GStreamer source takes no address an
+ *  app registered, and every player ends in error 4 (`MEDIA_ERR_SRC_NOT_SUPPORTED`). Asked on
+ *  Linux and the BSDs only (`media_in_memory` is set there, `Media.svelte`), with a tenth of a
+ *  second of silence the page ships (`public/media-probe.wav`), on the first player shown, never
+ *  while GStreamer's plugins are missing (`media_missing`: a player would take the page down).
+ *  Only error 4 counts as "no": then the core is told, and says so once (`notices`). Any other
+ *  answer is kept; no answer within ten seconds counts as "plays" this time and is asked again
+ *  by the next player. Under `npx tauri dev` the page is the dev server's, which plays anywhere. */
 export function schemesPlay() {
   return (schemesProbe ??= new Promise((done) => {
     const a = new Audio();
     let said = false;
-    const end = (plays) => {
+    const end = (plays, keep = true) => {
       if (said) return;
       said = true;
       clearTimeout(timer);
       a.removeAttribute("src");
       a.load();
+      if (!keep) schemesProbe = undefined;
       if (!plays) invoke("media_from_memory").catch(() => {});
       done(plays);
     };
-    const timer = setTimeout(() => end(true), 10e3);
+    const timer = setTimeout(() => end(true, false), 10e3);
     a.preload = "metadata";
     a.onloadedmetadata = () => end(true);
-    a.onerror = () => end(false);
+    a.onerror = () => end(a.error?.code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
     a.src = "/media-probe.wav";
   }));
 }

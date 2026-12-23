@@ -461,7 +461,8 @@ declare module 'coxswain:preview/types@0.2.0' {
    * Something the app's own viewer or player shows from a range of a file, which Coxswain
    * feeds by range: sound, video, a PDF, a font's sample. The media type must be one Coxswain
    * allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app shows
-   * `alt` (at most 4 KiB).
+   * `alt` (at most 4 KiB). Sound and video are not
+   * played yet: the desktop app plays only its own previews' files, and says so in their place.
    */
   export interface MediaBlock {
     file: File,

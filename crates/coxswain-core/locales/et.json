@@ -3315,7 +3315,8 @@
  "preview.media_missing": "Video ja heli vajavad siin mängimiseks GStreameri häid pluginaid (gst-plugins-good; Debianis ja Ubuntus gstreamer1.0-plugins-good). Paigalda need ja ava Coxswain uuesti.",
  "preview.media_missing_cmd": "Video ja heli esitamiseks on siin vaja GStreameri good-pistikprogramme. Paigaldage need käsuga: {cmd}. Seejärel avage Coxswain uuesti.",
  "preview.media_open": "Ava tema rakenduses",
- "preview.media_too_big": "Selle süsteemi veebivaade esitab videot ja heli ainult mälust, kuni {max}, ja see fail on {size}.",
+ "preview.media_too_big": "Selle süsteemi veebivaade esitab videot ja heli ainult mälust, kuni {max}, ja see fail on suurem.",
+ "preview.media_not_here": "Heli ja videot esitatakse siin ainult terviklikust failist kettal, mitte selle osast.",
  "preview.more": {
   "one": "… veel {n}",
   "other": "… veel {n}"

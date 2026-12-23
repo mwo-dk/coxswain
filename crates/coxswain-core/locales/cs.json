@@ -3371,7 +3371,8 @@
  "preview.media_missing": "Pro přehrávání videa a zvuku zde jsou potřeba zásuvné moduly GStreamer good (gst-plugins-good; gstreamer1.0-plugins-good na Debianu a Ubuntu). Nainstalujte je a pak Coxswain otevřete znovu.",
  "preview.media_missing_cmd": "Pro přehrávání videa a zvuku zde jsou potřeba zásuvné moduly GStreamer good. Nainstalujte je příkazem: {cmd}. Pak Coxswain otevřete znovu.",
  "preview.media_open": "Otevřít v jeho aplikaci",
- "preview.media_too_big": "Webové zobrazení tohoto systému přehrává video a zvuk jen z paměti, až do {max}, a tento soubor má {size}.",
+ "preview.media_too_big": "Webové zobrazení tohoto systému přehrává video a zvuk jen z paměti, až do {max}, a tento soubor je větší.",
+ "preview.media_not_here": "Zvuk a video se zde přehrávají jen z celého souboru na disku, ne z jeho části.",
  "preview.more": {
   "few": "… {n} další",
   "one": "… {n} další",

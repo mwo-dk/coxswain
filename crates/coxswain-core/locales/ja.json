@@ -3259,7 +3259,8 @@
  "preview.media_missing": "ここで動画と音声を再生するには GStreamer の good プラグイン (gst-plugins-good、Debian と Ubuntu では gstreamer1.0-plugins-good) が必要です。インストールしてから Coxswain を開き直してください。",
  "preview.media_missing_cmd": "ここで動画と音声を再生するには GStreamer の good プラグインが必要です。次のコマンドでインストールしてください: {cmd}。その後 Coxswain を開き直してください。",
  "preview.media_open": "そのアプリで開く",
- "preview.media_too_big": "このシステムの Web ビューはメモリからのみ動画と音声を再生します ({max} まで)。このファイルは {size} です。",
+ "preview.media_too_big": "このシステムの Web ビューはメモリからのみ動画と音声を再生します ({max} まで)。このファイルはそれより大きいです。",
+ "preview.media_not_here": "音声と動画は、ディスク上のファイル全体からのみ再生できます。ファイルの一部からは再生できません。",
  "preview.more": {
   "other": "… 他 {n} 件"
  },

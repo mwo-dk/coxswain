@@ -1,59 +1,81 @@
 <script>
-  // A song or video from the app's file protocol (`url`), for the preview and its blocks. Where
-  // the web view plays nothing from the app's own addresses (`schemesPlay`: WebKitGTK 2.52 and
-  // older), the file is read through that same protocol, with all its checks, into a blob of
-  // the page's own, up to `most`; a larger one is said, with its own app a click
-  // away. Nothing else here makes a blob a player plays.
-  import { onDestroy } from "svelte";
+  // A song or video from the app's file protocol (`url`, an `asset:` address made from a path),
+  // for the preview and its blocks; any other address is refused. Where the web view plays
+  // nothing from the app's own addresses (`schemesPlay`: WebKitGTK older than 2.54, on Linux and
+  // the BSDs), the file is read through that same protocol, with all its checks (`movie_refs`
+  // among them), into a blob of the page's own, up to `most` bytes as counted while it is read;
+  // a larger one is said, with its own app a click away. This is the only blob a player plays.
   import { t } from "./i18n.svelte.js";
-  import { invoke, size as sizeText, schemesPlay } from "./lib.js";
+  import { invoke, convertFileSrc, size as sizeText, schemesPlay } from "./lib.js";
   import { ui } from "./app.svelte.js";
 
-  /** The most read into memory (`notices::MEDIA_IN_MEMORY`). */
-  const most = $derived(ui.cfg?.media_in_memory ?? 0);
+  /** The most read into memory (`notices::MEDIA_IN_MEMORY`); null where the web view is no
+   *  WebKitGTK, which plays from the app's addresses. */
+  const most = $derived(ui.cfg?.media_in_memory ?? null);
+  /** A preview is read only once it has stayed this long: holding Down past videos reads none. */
+  const SETTLE_MS = 300;
 
-  /** `video`: else a song. `size`: the file's bytes, when known. `path`: what *Open in its app*
-   *  opens. `onerror`: the player could not play it, or the file could not be read. */
+  /** `video`: else a song. `size`: the file's bytes as the listing says, when known. `path`:
+   *  what *Open in its app* opens. `onerror`: the player could not play it, or the file could
+   *  not be read. */
   let { video = false, url, size, path, poster, label, onerror } = $props();
 
+  /** Only the app's own file protocol: never a `blob:` or `data:` someone else made. */
+  const own = $derived(typeof url === "string" && url.startsWith(convertFileSrc("")));
   /** What the player plays: `url`, or the blob read from it; "" while unknown or too large. */
   let src = $state("");
   let big = $state(false);
-  let blob = "";
-  const drop = () => {
-    if (blob) URL.revokeObjectURL(blob);
-    blob = "";
-  };
-  onDestroy(drop);
   $effect(() => {
     const from = url;
-    let gone = false;
+    const limit = most;
     src = "";
     big = false;
-    schemesPlay().then(async (plays) => {
+    if (!own) return;
+    let gone = false;
+    let blob = "";
+    const stop = new AbortController();
+    const timer = setTimeout(async () => {
+      const plays = limit === null || (await schemesPlay());
       if (gone) return;
       if (plays) return (src = from);
-      if (size > most) return (big = true);
+      if (size > limit) return (big = true);
       try {
-        const r = await fetch(from);
-        if (!r.ok) throw new Error(String(r.status));
-        const bytes = await r.blob();
+        const r = await fetch(from, { signal: stop.signal });
+        if (!r.ok || !r.body) throw new Error(String(r.status));
+        // Counted as it comes, whatever the listing or the answer's headers said.
+        const parts = [];
+        let got = 0;
+        for (const reader = r.body.getReader(); ; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          got += value.length;
+          if (got > limit) {
+            stop.abort();
+            if (!gone) big = true;
+            return;
+          }
+          parts.push(value);
+        }
         if (gone) return;
-        drop();
-        src = blob = URL.createObjectURL(bytes);
+        blob = URL.createObjectURL(new Blob(parts, { type: r.headers.get("content-type") ?? "" }));
+        src = blob;
       } catch {
         if (!gone) onerror?.();
       }
-    });
+    }, limit === null ? 0 : SETTLE_MS);
     return () => {
       gone = true;
-      drop();
+      clearTimeout(timer);
+      stop.abort();
+      if (blob) URL.revokeObjectURL(blob);
     };
   });
 </script>
 
-{#if big}
-  <p class="more">{t("preview.media_too_big", { max: sizeText(most), size: sizeText(size) })}{#if path} <button class="link" onclick={() => invoke("open_path", { path })}>{t("preview.media_open")}</button>{/if}</p>
+{#if !own}
+  <p class="more">{t("preview.media_not_here")}</p>
+{:else if big}
+  <p class="more">{t("preview.media_too_big", { max: sizeText(most) })}{#if path} <button class="link" onclick={() => invoke("open_path", { path })}>{t("preview.media_open")}</button>{/if}</p>
 {:else if !src}
   <p class="more">{t("preview.reading")}</p>
 {:else if video}

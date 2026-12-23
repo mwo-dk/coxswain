@@ -3302,7 +3302,8 @@
  "preview.media_missing": "ویدیو و صدا برای پخش در اینجا به افزونه‌های good از GStreamer نیاز دارند (gst-plugins-good؛ gstreamer1.0-plugins-good در Debian و Ubuntu). آن‌ها را نصب کنید، سپس Coxswain را دوباره باز کنید.",
  "preview.media_missing_cmd": "ویدیو و صدا برای پخش در اینجا به افزونه‌های good از GStreamer نیاز دارند. با این فرمان نصبشان کنید: {cmd}. سپس Coxswain را دوباره باز کنید.",
  "preview.media_open": "باز کردن در برنامه‌ی خودش",
- "preview.media_too_big": "نمای وب این سیستم ویدیو و صدا را فقط از حافظه پخش می‌کند، تا {max}، و این پرونده {size} است.",
+ "preview.media_too_big": "نمای وب این سیستم ویدیو و صدا را فقط از حافظه پخش می‌کند، تا {max}، و این پرونده بزرگ‌تر است.",
+ "preview.media_not_here": "صدا و ویدیو اینجا فقط از یک پروندهٔ کامل روی دیسک پخش می‌شوند، نه از بخشی از آن.",
  "preview.more": {
   "one": "… {n} مورد دیگر",
   "other": "… {n} مورد دیگر"

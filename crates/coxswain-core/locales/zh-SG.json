@@ -3259,7 +3259,8 @@
  "preview.media_missing": "要在这里播放视频和音频，需要 GStreamer 的 good 插件（gst-plugins-good；Debian 和 Ubuntu 上为 gstreamer1.0-plugins-good）。安装后请重新打开 Coxswain。",
  "preview.media_missing_cmd": "要在这里播放视频和音频，需要 GStreamer 的 good 插件。请用以下命令安装：{cmd}。然后重新打开 Coxswain。",
  "preview.media_open": "用对应的应用打开",
- "preview.media_too_big": "此系统的网页视图只能从内存播放视频和声音，最多 {max}，而此文件为 {size}。",
+ "preview.media_too_big": "此系统的网页视图只能从内存播放视频和声音，最多 {max}，而此文件更大。",
+ "preview.media_not_here": "声音和视频在此只能从磁盘上的完整文件播放，无法从文件的一部分播放。",
  "preview.more": {
   "other": "… 还有 {n} 个"
  },

@@ -282,6 +282,21 @@ mod tests {
         r.body(Vec::new()).unwrap()
     }
 
+    /// Linux and the BSDs (Tauri builds those with `tauri.linux.conf.json`) let the app's page
+    /// play a `blob:`, for a WebKitGTK that plays nothing from `asset:` (`Media.svelte`); that
+    /// policy is the one for every system with only that added, and no other system gets it.
+    #[test]
+    fn only_linux_and_the_bsds_play_media_from_a_blob() {
+        let csp = |file: &str| {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap()).unwrap();
+            v["app"]["security"]["csp"].as_str().unwrap().to_string()
+        };
+        let (all, linux) = (csp("tauri.conf.json"), csp("tauri.linux.conf.json"));
+        let media = "media-src 'self' asset: http://asset.localhost;";
+        assert!(all.contains(media) && !all.contains("media-src 'self' asset: http://asset.localhost blob:"));
+        assert_eq!(linux, all.replace(media, "media-src 'self' asset: http://asset.localhost blob:;"));
+    }
+
     #[test]
     fn only_the_apps_own_origins_are_let_read() {
         let from = |o: &str| allowed_origin(&Request::builder().uri("asset://localhost/x").header("origin", o).body(Vec::new()).unwrap());

@@ -3371,7 +3371,8 @@
  "preview.media_missing": "Video un skaņai šeit atskaņošanai vajag GStreamer labos spraudņus (gst-plugins-good; Debian un Ubuntu – gstreamer1.0-plugins-good). Instalējiet tos un atveriet Coxswain vēlreiz.",
  "preview.media_missing_cmd": "Video un skaņai šeit atskaņošanai vajag GStreamer good spraudņus. Instalējiet tos ar: {cmd}. Pēc tam atveriet Coxswain vēlreiz.",
  "preview.media_open": "Atvērt tā lietotnē",
- "preview.media_too_big": "Šīs sistēmas tīmekļa skats atskaņo video un skaņu tikai no atmiņas, līdz {max}, un šis fails ir {size}.",
+ "preview.media_too_big": "Šīs sistēmas tīmekļa skats atskaņo video un skaņu tikai no atmiņas, līdz {max}, un šis fails ir lielāks.",
+ "preview.media_not_here": "Skaņa un video šeit tiek atskaņoti tikai no vesela faila diskā, nevis no tā daļas.",
  "preview.more": {
   "one": "… vēl {n}",
   "other": "… vēl {n}",

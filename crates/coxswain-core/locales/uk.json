@@ -3427,7 +3427,8 @@
  "preview.media_missing": "Щоб відтворювати тут відео і звук, потрібні плагіни GStreamer good (gst-plugins-good; gstreamer1.0-plugins-good у Debian і Ubuntu). Встановіть їх, потім відкрийте Coxswain знову.",
  "preview.media_missing_cmd": "Для відтворення відео й звуку тут потрібні плагіни good для GStreamer. Встановіть їх командою: {cmd}. Потім відкрийте Coxswain знову.",
  "preview.media_open": "Відкрити в його програмі",
- "preview.media_too_big": "Веб-перегляд цієї системи відтворює відео і звук лише з пам'яті, до {max}, а цей файл має {size}.",
+ "preview.media_too_big": "Веб-перегляд цієї системи відтворює відео і звук лише з пам'яті, до {max}, а цей файл більший.",
+ "preview.media_not_here": "Звук і відео відтворюються тут лише з цілого файлу на диску, а не з його частини.",
  "preview.more": {
   "few": "… ще {n}",
   "many": "… ще {n}",

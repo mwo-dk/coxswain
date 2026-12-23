@@ -318,9 +318,9 @@
     } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
-      // A song or video plays only from a file the app's protocol serves, which refuses one that
-      // names another address to play (`movie_refs`); never from bytes a session sends.
-      if (/^(audio|video)\//.test(src.mime)) return void ctx.send({ unplayable: b.id });
+      // A song or video plays only from a whole file on disk, which the app's file protocol serves
+      // and checks (`movie_refs`), never from bytes a session sends: it is not read.
+      if (/^(audio|video)\//.test(src.mime)) return;
       ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
         if (!r || s.dropped) return;
         s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
@@ -850,14 +850,19 @@
       </label>
     {:else if b.type === "media"}
       {@const url = (version, st.url)}
-      {#if !url}<p class="more">{b.alt || t("preview.reading")}</p>
+      <!-- A song or video: only a whole file on disk, by its path, through the app's file protocol
+           (`Media.svelte`), never what is in the store. Without GStreamer's plugins a player
+           would take the whole page down: said instead, with the file's own app a click away
+           (`media_missing`). A codec the player lacks: the session is told, and shows the frame
+           or waveform instead. -->
+      {#if /^(audio|video)\//.test(b.mime)}
+        {#if ui.cfg?.media_missing}
+          <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
+        {:else if !b.path}<p class="more">{t("preview.media_not_here")}</p>
+        {:else}<Media video={b.mime.startsWith("video/")} url={convertFileSrc(b.path)} size={b.end - b.start} path={b.path} poster={b.poster ? convertFileSrc(b.poster) : undefined} label={b.alt} onerror={() => ctx.send({ unplayable: b.id })} />
+        {/if}
+      {:else if !url}<p class="more">{b.alt || t("preview.reading")}</p>
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
-      <!-- Without GStreamer's plugins a player would take the whole page down: said instead, with
-           the file's own app a click away (`media_missing`). -->
-      {:else if /^(audio|video)\//.test(b.mime) && ui.cfg?.media_missing}
-        <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
-      <!-- A codec the player lacks: the session is told, and shows the frame or waveform instead. -->
-      {:else if /^(audio|video)\//.test(b.mime)}<Media video={b.mime.startsWith("video/")} {url} size={b.end - b.start} path={b.path} poster={b.poster ? convertFileSrc(b.poster) : undefined} label={b.alt} onerror={() => ctx.send({ unplayable: b.id })} />
       {:else if b.mime.startsWith("font/") && family}
         <div class="font" style:font-family="'{family}'">
           <p style:font-size="2.6em">{t("preview.font_sample1")}</p>

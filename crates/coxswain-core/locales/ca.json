@@ -3371,7 +3371,8 @@
  "preview.media_missing": "El vídeo i el so necessiten els connectors good de GStreamer per reproduir-se aquí (gst-plugins-good; gstreamer1.0-plugins-good a Debian i Ubuntu). Instal·leu-los i torneu a obrir Coxswain.",
  "preview.media_missing_cmd": "El vídeo i el so necessiten els connectors good de GStreamer per reproduir-se aquí. Instal·leu-los amb: {cmd}. Després torneu a obrir Coxswain.",
  "preview.media_open": "Obre amb la seva aplicació",
- "preview.media_too_big": "La vista web d'aquest sistema només reprodueix vídeo i so des de la memòria, fins a {max}, i aquest fitxer ocupa {size}.",
+ "preview.media_too_big": "La vista web d'aquest sistema només reprodueix vídeo i so des de la memòria, fins a {max}, i aquest fitxer és més gran.",
+ "preview.media_not_here": "El so i el vídeo només es reprodueixen aquí des d'un fitxer sencer al disc, no des d'una part.",
  "preview.more": {
   "many": "… {n} més",
   "one": "… {n} més",

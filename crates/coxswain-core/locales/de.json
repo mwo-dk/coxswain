@@ -3315,7 +3315,8 @@
  "preview.media_missing": "Video und Ton brauchen die guten Plugins von GStreamer, um hier zu spielen (gst-plugins-good; gstreamer1.0-plugins-good unter Debian und Ubuntu). Installieren Sie sie und öffnen Sie Coxswain erneut.",
  "preview.media_missing_cmd": "Video und Ton brauchen die Good-Plugins von GStreamer, um hier abgespielt zu werden. Installieren Sie sie mit: {cmd}. Öffnen Sie Coxswain danach erneut.",
  "preview.media_open": "In ihrem Programm öffnen",
- "preview.media_too_big": "Die Webansicht dieses Systems spielt Video und Ton nur aus dem Arbeitsspeicher ab, bis zu {max}, und diese Datei hat {size}.",
+ "preview.media_too_big": "Die Webansicht dieses Systems spielt Video und Ton nur aus dem Arbeitsspeicher ab, bis zu {max}, und diese Datei ist größer.",
+ "preview.media_not_here": "Ton und Video spielen hier nur aus einer ganzen Datei auf der Festplatte, nicht aus einem Teil davon.",
  "preview.more": {
   "one": "… {n} weiterer",
   "other": "… {n} weitere"

@@ -3371,7 +3371,8 @@
  "preview.media_missing": "Video e audio hanno bisogno dei plugin good di GStreamer per essere riprodotti qui (gst-plugins-good; gstreamer1.0-plugins-good su Debian e Ubuntu). Installali, poi riapri Coxswain.",
  "preview.media_missing_cmd": "Video e audio richiedono i plugin good di GStreamer per essere riprodotti qui. Installali con: {cmd}. Poi riapri Coxswain.",
  "preview.media_open": "Apri nella sua app",
- "preview.media_too_big": "La vista web di questo sistema riproduce video e audio solo dalla memoria, fino a {max}, e questo file è di {size}.",
+ "preview.media_too_big": "La vista web di questo sistema riproduce video e audio solo dalla memoria, fino a {max}, e questo file è più grande.",
+ "preview.media_not_here": "Audio e video si riproducono qui solo da un file intero su disco, non da una sua parte.",
  "preview.more": {
   "many": "… altri {n}",
   "one": "… {n} altro",

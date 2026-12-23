@@ -3302,7 +3302,8 @@
  "preview.media_missing": "აქ ვიდეოსა და ხმის დასაკრავად GStreamer-ის good დანამატებია საჭირო (gst-plugins-good; Debian-სა და Ubuntu-ზე gstreamer1.0-plugins-good). დააყენეთ ისინი და Coxswain ხელახლა გახსენით.",
  "preview.media_missing_cmd": "აქ ვიდეოსა და ხმის დასაკრავად GStreamer-ის good დანამატებია საჭირო. დააყენეთ ასე: {cmd}. შემდეგ Coxswain ხელახლა გახსენით.",
  "preview.media_open": "მის აპში გახსნა",
- "preview.media_too_big": "ამ სისტემის ვებხედი ვიდეოს და ხმას მხოლოდ მეხსიერებიდან უკრავს, {max}-მდე, ეს ფაილი კი {size}-ია.",
+ "preview.media_too_big": "ამ სისტემის ვებხედი ვიდეოს და ხმას მხოლოდ მეხსიერებიდან უკრავს, {max}-მდე, ეს ფაილი კი უფრო დიდია.",
+ "preview.media_not_here": "ხმა და ვიდეო აქ მხოლოდ დისკზე არსებული მთლიანი ფაილიდან იკვრება და არა მისი ნაწილიდან.",
  "preview.more": {
   "one": "… კიდევ {n}",
   "other": "… კიდევ {n}"

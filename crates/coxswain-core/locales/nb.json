@@ -3315,7 +3315,8 @@
  "preview.media_missing": "Video og lyd trenger GStreamers «good»-tillegg for å spilles av her (gst-plugins-good; gstreamer1.0-plugins-good på Debian og Ubuntu). Installer dem, og åpne deretter Coxswain igjen.",
  "preview.media_missing_cmd": "Video og lyd trenger GStreamers «good»-tillegg for å spilles av her. Installer dem med: {cmd}. Åpne deretter Coxswain igjen.",
  "preview.media_open": "Åpne i tilhørende app",
- "preview.media_too_big": "Systemets nettvisning spiller bare av video og lyd fra minnet, opptil {max}, og denne filen er {size}.",
+ "preview.media_too_big": "Systemets nettvisning spiller bare av video og lyd fra minnet, opptil {max}, og denne filen er større.",
+ "preview.media_not_here": "Lyd og video spilles her bare av fra en hel fil på disken, ikke fra en del av en.",
  "preview.more": {
   "one": "… {n} til",
   "other": "… {n} til"
