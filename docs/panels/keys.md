@@ -105,6 +105,7 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **Alt+T** | Colour tag | `tag` | Tag the marked files ([Colour tags](../organise/tags.md)) | – |
 | **Alt+M** | Permissions and dates | `attrs` | Permission bits and dates of the marked files, planned first ([Permissions and dates](../files/permissions-and-dates.md)) | The same |
 | **Alt+Z** | ZFS snapshots | `snapshots` | The snapshots of the folder's ZFS dataset, as folders ([ZFS snapshots](../files/zfs-snapshots.md)) | The same |
+| **Shift+F9** | Cloud storage | `cloud_storage` | The S3 and Azure Blob stores named in `config.toml`, as read-only folders ([Cloud storage](../organise/cloud-storage.md)) | The same |
 | **Ctrl+F2** | Compare folders | `compare_folders` | The two panes' folders compared, every entry marked; again: its menu ([Compare folders](../files/compare-folders.md)) | The same |
 | **Shift+F2** | Compare files | `compare_files` | The two files side by side in a window: text, documents, pictures, bytes ([Compare files](../files/compare-files.md)) | The same, full screen; one under the other below 120 columns |
 | – | File flags | `flags` | Properties, where the flags are ticked ([File flags](../files/properties.md#zfs-packages-and-file-flags)) | A line to edit your file's user flags |

@@ -109,6 +109,7 @@ pub const FEATURES: &[Feature] = &[
     f("favourites", "organise/favourites.md", &[ToggleSidebar]),
     f("sidebar", "organise/sidebar.md", &[ToggleSidebar]),
     f("clouds", "organise/clouds.md", &[ToggleSidebar, GotoLeft, GotoRight]),
+    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     // commands
     f(
         "command_line",

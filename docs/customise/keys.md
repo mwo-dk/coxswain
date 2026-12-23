@@ -143,6 +143,7 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `adoc_pdf` | none | `drawio_export` | none |
 | `scan_viruses` | **Alt+I** | `compare_folders` | **Ctrl+F2** |
 | `replace` | **Alt+R** | `key_test` | none |
+| `cloud_storage` | **Shift+F9** | | |
 
 ¹ The desktop app only. In the terminal app the key still belongs to the action, and pressing it
 says *… is available in the desktop app (coxswain-gui)* on the command line.

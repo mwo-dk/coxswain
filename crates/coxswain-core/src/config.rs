@@ -271,6 +271,8 @@ actions! {
     BinRestore = "bin_restore", "Restore from the bin", Files, [];
     BinDelete = "bin_delete", "Delete from the bin for good", Files, [];
     BinEmpty = "bin_empty", "Empty the bin", Files, [];
+    // Cloud object stores as folders, read-only (`storage`): Shift+F9, free in both apps.
+    CloudStorage = "cloud_storage", "Cloud storage", Files, ["Shift+F9"];
     // Archives, the most used first.
     Extract = "extract", "Extract archive", Archives, ["Ctrl+E"];
     Pack = "pack", "Pack into an archive", Archives, ["Alt+F5"];
@@ -1903,6 +1905,8 @@ pub struct Config {
     pub gui: GuiConfig,
     pub git: GitConfig,
     pub archive: ArchiveConfig,
+    /// `[storage]`: cloud object stores browsed read-only (`storage`).
+    pub storage: StorageConfig,
     pub chess: ChessConfig,
     pub modules: ModulesConfig,
     pub plugins: PluginsConfig,
@@ -2020,6 +2024,53 @@ pub struct ArchiveConfig {
     pub disk_images: bool,
 }
 
+/// `[storage]`: the cloud object stores the user named, browsed as folders, read-only
+/// (`storage`). None is named by default: nothing is asked of any server until one is.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StorageConfig {
+    /// The largest object a preview or F3 fetches, in megabytes; a larger one is copied out.
+    pub preview_mb: u64,
+    /// `[[storage.stores]]`: each store, by the name its folder has.
+    pub stores: Vec<StoreConfig>,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        StorageConfig { preview_mb: 16, stores: vec![] }
+    }
+}
+
+/// One cloud object store (`[[storage.stores]]`). Secrets are never written here: each comes
+/// from the environment variable a `*_env` key names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StoreConfig {
+    /// The name of its folder.
+    pub name: String,
+    /// `s3` (Amazon S3 and the stores that speak its API: MinIO, Cloudflare R2, Backblaze B2,
+    /// Wasabi, Hetzner, Scaleway, OVH) or `azure` (Azure Blob Storage, Azurite).
+    pub kind: String,
+    /// S3: the server, as `https://host[:port]`. Empty: Amazon S3 in `region`.
+    pub endpoint: String,
+    /// S3: the region requests are signed for. Empty: `us-east-1` (R2: `auto`).
+    pub region: String,
+    /// Only this bucket (container), for a key that may not list them all. Empty: all.
+    pub bucket: String,
+    /// S3: the access key ID, or the variable that holds it (`access_key_id_env`).
+    pub access_key_id: String,
+    pub access_key_id_env: String,
+    /// S3: the variable that holds the secret access key, and a session token's (optional).
+    pub secret_key_env: String,
+    pub session_token_env: String,
+    /// S3: the bucket in the path (`endpoint/bucket/key`) rather than in the host name. Unset:
+    /// in the path when `endpoint` is set, in the host name for Amazon S3.
+    pub path_style: Option<bool>,
+    /// Azure: the variable that holds the storage account's connection string (an account key
+    /// or a shared access signature in it; `UseDevelopmentStorage=true` for Azurite).
+    pub connection_string_env: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GitConfig {
@@ -2066,6 +2117,7 @@ impl Default for Config {
             gui: GuiConfig::default(),
             git: GitConfig::default(),
             archive: ArchiveConfig::default(),
+            storage: StorageConfig::default(),
             modules: ModulesConfig::default(),
             plugins: PluginsConfig::default(),
             chess: ChessConfig::default(),

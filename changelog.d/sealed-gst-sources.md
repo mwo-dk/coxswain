@@ -1,0 +1,1 @@
+| **Video and sound play only the file itself.** On Linux and the BSDs the desktop app's previews and web views no longer let GStreamer open a network address or another file a movie names; such a movie does not play. | [Video and sound](previews/media.md#why-does-a-video-not-play) |
