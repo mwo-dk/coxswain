@@ -5355,6 +5355,8 @@
  "storage.clash": "Un fichier et un dossier s’appellent tous deux {name} dans le magasin : impossible de savoir lequel copier, rien n’a donc été copié",
  "storage.bad_bucket": "Le bucket {name} ne peut pas faire partie du nom d’un serveur : réglez path_style = true pour ce magasin dans config.toml",
  "storage.no_compare": "Les dossiers du stockage cloud ne sont pas comparés : copiez-les d’abord ailleurs",
+ "storage.listing_cut": "Seules les {n} premières entrées de ce dossier sont listées : le magasin en contient davantage",
+ "storage.case_clash": "Des noms qui ne diffèrent que par la casse, comme {name}, ne feraient qu’un seul fichier sur ce disque : rien n’a été copié",
  "settings.out.storage": "Stockage cloud {name} : listé et lu à son ouverture",
  "notice.storage_problem": "Le stockage cloud {name} ne peut pas être ouvert : {why}",
  "notice.storage_http": "Le stockage cloud {name} est interrogé en http simple sur {host} : ce qui est envoyé, signatures comprises, peut être lu en chemin. Utilisez https sauf si le réseau est le vôtre.",

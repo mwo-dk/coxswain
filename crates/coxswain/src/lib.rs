@@ -1592,6 +1592,10 @@ impl App {
                     (p.entries, p.link) = (v, None);
                     p.error = None;
                     p.fill(keep.clone());
+                    // A store's folder too large to list whole: the status line says where it stops.
+                    if let Some(cut) = coxswain_core::storage::cut(&dir) {
+                        self.status = Some(cut);
+                    }
                     // Listed after its key had gone on: its folders measured now.
                     if !virtual_list(&dir) && self.panels[side].sizes.is_empty() {
                         self.measure(side);
@@ -6215,7 +6219,13 @@ impl App {
         // The editor, and a preview whose change is being saved, are put aside while the jobs below
         // report: a box one opens waits for it.
         let editing = if matches!(self.dialog, Some(Dialog::Edit { .. })) || self.holding() && matches!(self.dialog, Some(Dialog::Preview(_))) { self.dialog.take() } else { None };
-        if let Some(r) = self.storage_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        // A fetch whose thread ended without a word (it panicked) frees F3 again.
+        let fetched = match self.storage_rx.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(r)) => Some(r),
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Some(Err(std::io::Error::other(t!("storage.bad_answer")))),
+            _ => None,
+        };
+        if let Some(r) = fetched {
             self.storage_rx = None;
             match r {
                 Ok(copy) => {

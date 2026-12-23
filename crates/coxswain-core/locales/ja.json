@@ -5173,6 +5173,8 @@
  "storage.clash": "ストア内に {name} というファイルとフォルダの両方があります。どちらをコピーするか決められないため、何もコピーしていません",
  "storage.bad_bucket": "バケット {name} はサーバー名の一部にできません。config.toml でこのストアに path_style = true を設定してください",
  "storage.no_compare": "クラウドストレージのフォルダは比較できません。先に外にコピーしてください",
+ "storage.listing_cut": "このフォルダの先頭 {n} 件だけを表示しています。ストアにはさらにあります",
+ "storage.case_clash": "大文字と小文字だけが違う名前（{name} など）は、このディスク上では 1 つのファイルになります。何もコピーしませんでした",
  "settings.out.storage": "クラウドストレージ {name}：開いたときに一覧と読み取りを行います",
  "notice.storage_problem": "クラウドストレージ {name} を開けません：{why}",
  "notice.storage_http": "クラウドストレージ {name} への問い合わせは {host} への暗号化なしの http で行われます。送信内容は署名も含め、途中で読み取られる可能性があります。ネットワークが自分のものでない限り https を使ってください。",

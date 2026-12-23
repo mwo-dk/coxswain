@@ -5184,6 +5184,8 @@
  "storage.clash": "存储中既有名为 {name} 的文件，也有同名的文件夹：无法判断要复制哪一个，所以什么都没有复制",
  "storage.bad_bucket": "存储桶 {name} 不能作为服务器名称的一部分：请在 config.toml 中为此存储设置 path_style = true",
  "storage.no_compare": "云存储中的文件夹不作比较：请先把它们复制出来",
+ "storage.listing_cut": "仅列出此文件夹的前 {n} 个条目：存储中还有更多",
+ "storage.case_clash": "仅大小写不同的名称（如 {name}）在此磁盘上会变成同一个文件：未复制任何内容",
  "settings.out.storage": "云存储 {name}：打开时列出并读取",
  "notice.storage_problem": "无法打开云存储 {name}：{why}",
  "notice.storage_http": "云存储 {name} 通过 {host} 上的普通 http 访问：所发送的内容（包括签名）在途中可被读取。除非网络是你自己的，否则请使用 https。",

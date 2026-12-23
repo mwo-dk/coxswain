@@ -232,6 +232,7 @@ fn list_in(cfg: &StorageConfig, root: &Path, dir: &Path) -> io::Result<Vec<Entry
     }
     let prefix = if at.key.is_empty() { String::new() } else { format!("{}/", at.key) };
     let page = client.list(&at.bucket, &prefix, true)?;
+    note_cut(dir, page.truncated);
     let mut folders = std::collections::HashSet::new();
     for p in page.dirs {
         let name = p.strip_prefix(&prefix).unwrap_or(&p).trim_end_matches('/');
@@ -248,6 +249,25 @@ fn list_in(cfg: &StorageConfig, root: &Path, dir: &Path) -> io::Result<Vec<Entry
         }
     }
     Ok(out)
+}
+
+/// The folders whose last listing stopped short at `MAX_ENTRIES` or `MAX_PAGES`, so the apps
+/// can say so (`cut`).
+static CUT: Mutex<Option<std::collections::HashSet<PathBuf>>> = Mutex::new(None);
+
+fn note_cut(dir: &Path, cut: bool) {
+    let mut c = CUT.lock().unwrap_or_else(|e| e.into_inner());
+    let c = c.get_or_insert_default();
+    if cut {
+        c.insert(dir.to_path_buf());
+    } else {
+        c.remove(dir);
+    }
+}
+
+/// What the status line says after listing `dir` when the store had more than was listed.
+pub fn cut(dir: &Path) -> Option<String> {
+    CUT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|c| c.contains(dir)).map(|_| t!("storage.listing_cut", "n" => MAX_ENTRIES))
 }
 
 /// A name that can be one part of a path, here and where a copy lands (`usable_on`, for this
@@ -435,6 +455,13 @@ fn plan(client: &Client, at: &At) -> io::Result<Plan> {
     if let Some(first) = bad.first() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.bad_keys", "n" => bad.len(), "name" => first)));
     }
+    // Names that differ only in case land on one file where the disk ignores case (Windows,
+    // macOS): refused rather than one written over the other.
+    if cfg!(any(windows, target_os = "macos")) {
+        if let Some(name) = case_clash(dirs.iter().map(String::as_str).chain(files.iter().map(|f| f.0.as_str()))) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.case_clash", "name" => name)));
+        }
+    }
     // An empty object named as a folder is that folder's marker (Azure's hierarchical
     // namespace); one with bytes in it clashes with the folder.
     let mut kept = vec![];
@@ -448,6 +475,17 @@ fn plan(client: &Client, at: &At) -> io::Result<Plan> {
         kept.push(f);
     }
     Ok(Plan::Folder { dirs: dirs.into_iter().collect(), files: kept })
+}
+
+/// The first of `paths` that another differs from only in case.
+fn case_clash<'a>(paths: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen: HashMap<String, &str> = HashMap::new();
+    for p in paths {
+        if let Some(other) = seen.insert(p.to_lowercase(), p).filter(|o| *o != p) {
+            return Some(other);
+        }
+    }
+    None
 }
 
 fn clash(key: &str) -> io::Error {

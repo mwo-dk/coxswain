@@ -554,8 +554,9 @@ fn a_listing_without_end_stops_and_its_folder_is_not_copied_in_part() {
     // Stopped at the page cap, and nothing fetched or written.
     assert_eq!(seen.lock().unwrap().len(), MAX_PAGES);
     assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
-    // Browsing it shows what came, cut there.
+    // Browsing it shows what came, cut there, and the apps can say so.
     assert_eq!(list_in(&cfg, &root, &root.join("minio/media/all")).unwrap().len(), 1 + MAX_PAGES);
+    assert_eq!(cut(&root.join("minio/media/all")), Some(t!("storage.listing_cut", "n" => MAX_ENTRIES)));
     std::fs::remove_dir_all(&dest).unwrap();
     assert_eq!(next_page(MAX_ENTRIES, 1, "next", "").unwrap(), (false, true));
     assert_eq!(next_page(10, 1, "", "").unwrap(), (false, false));
@@ -720,4 +721,16 @@ fn folders_in_cloud_storage_are_not_compared() {
     let f = crate::compare::folders::Folders::open(&path().unwrap().join("minio/media"), &std::env::temp_dir(), crate::compare::folders::Mode::Quick);
     let found = f.found();
     assert!(found.done && found.error.as_deref() == Some(t!("storage.no_compare").as_str()));
+}
+
+#[test]
+fn names_that_differ_only_in_case_are_found() {
+    assert_eq!(case_clash(["A", "A/x.txt", "a/y.txt", "a"].into_iter()), Some("A"));
+    assert_eq!(case_clash(["docs", "docs/a.md", "docs"].into_iter()), None);
+    assert_eq!(case_clash(["Ø.txt", "ø.txt"].into_iter()), Some("Ø.txt"));
+    // A whole listing is not marked cut.
+    let (store, _) = fake_s3();
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    list_in(&cfg, &root(), &root().join("minio/media")).unwrap();
+    assert_eq!(cut(&root().join("minio/media")), None);
 }

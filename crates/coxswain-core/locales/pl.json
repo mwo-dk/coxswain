@@ -5446,6 +5446,8 @@
  "storage.clash": "W magazynie zarówno plik, jak i folder nazywa się {name}: nie wiadomo, który skopiować, więc nic nie skopiowano",
  "storage.bad_bucket": "Bucket {name} nie może być częścią nazwy serwera: ustaw dla tego magazynu path_style = true w config.toml",
  "storage.no_compare": "Foldery w magazynie w chmurze nie są porównywane: najpierw skopiuj je na zewnątrz",
+ "storage.listing_cut": "Wyświetlono tylko pierwsze {n} wpisów tego folderu: magazyn zawiera ich więcej",
+ "storage.case_clash": "Nazwy różniące się tylko wielkością liter, na przykład {name}, byłyby na tym dysku jednym plikiem: nic nie skopiowano",
  "settings.out.storage": "Magazyn w chmurze {name}: wyświetlany i czytany po otwarciu",
  "notice.storage_problem": "Nie można otworzyć magazynu w chmurze {name}: {why}",
  "notice.storage_http": "Magazyn w chmurze {name} jest odpytywany zwykłym http pod adresem {host}: to, co jest wysyłane, także podpisy, można odczytać po drodze. Używaj https, chyba że sieć jest twoja.",

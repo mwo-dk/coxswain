@@ -5264,6 +5264,8 @@
  "storage.clash": "Varastossa sekä tiedoston että kansion nimi on {name}: ei voi tietää, kumpi kopioidaan, joten mitään ei kopioitu",
  "storage.bad_bucket": "Bucket {name} ei voi olla osa palvelimen nimeä: aseta tälle varastolle path_style = true tiedostossa config.toml",
  "storage.no_compare": "Pilvitallennuksen kansioita ei verrata: kopioi ne ensin ulos",
+ "storage.listing_cut": "Tämän kansion vain {n} ensimmäistä kohtaa luetellaan: varastossa on enemmän",
+ "storage.case_clash": "Nimet, jotka eroavat vain kirjainkoossa, kuten {name}, olisivat tällä levyllä yksi tiedosto: mitään ei kopioitu",
  "settings.out.storage": "Pilvitallennus {name}: luetellaan ja luetaan, kun avaat sen",
  "notice.storage_problem": "Pilvitallennusta {name} ei voi avata: {why}",
  "notice.storage_http": "Pilvitallennukselta {name} kysytään pelkällä http:llä osoitteessa {host}: lähetetyn, myös allekirjoitukset, voi lukea matkalla. Käytä https:ää, ellei verkko ole omasi.",

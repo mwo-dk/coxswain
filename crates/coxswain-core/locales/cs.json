@@ -5358,6 +5358,8 @@
  "storage.clash": "V úložišti je {name} souborem i složkou zároveň: nelze poznat, co zkopírovat, proto se nic nezkopírovalo",
  "storage.bad_bucket": "Bucket {name} nemůže být součástí názvu serveru: nastavte pro toto úložiště v config.toml path_style = true",
  "storage.no_compare": "Složky v cloudovém úložišti se neporovnávají: nejdřív je zkopírujte ven",
+ "storage.listing_cut": "Zobrazuje se jen prvních {n} položek této složky: úložiště jich obsahuje víc",
+ "storage.case_clash": "Názvy, které se liší jen velikostí písmen, například {name}, by na tomto disku byly jedním souborem: nic se nezkopírovalo",
  "settings.out.storage": "Cloudové úložiště {name}: vypíše se a čte při otevření",
  "notice.storage_problem": "Cloudové úložiště {name} nejde otevřít: {why}",
  "notice.storage_http": "Cloudové úložiště {name} se na {host} dotazuje přes prosté http: co se posílá, včetně podpisů, lze cestou přečíst. Používejte https, pokud síť není vaše vlastní.",

@@ -5355,6 +5355,8 @@
  "storage.clash": "{name} és alhora un fitxer i una carpeta del magatzem: no es pot saber quin copiar, així que no s'ha copiat res",
  "storage.bad_bucket": "El bucket {name} no pot formar part del nom d'un servidor: posa path_style = true per a aquest magatzem a config.toml",
  "storage.no_compare": "Les carpetes de l'emmagatzematge al núvol no es comparen: copia-les a fora primer",
+ "storage.listing_cut": "Només es mostren les primeres {n} entrades d'aquesta carpeta: el magatzem en té més",
+ "storage.case_clash": "Els noms que només es diferencien en majúscules i minúscules, com {name}, serien un sol fitxer en aquest disc: no s'ha copiat res",
  "settings.out.storage": "Emmagatzematge al núvol {name}: es llista i es llegeix en obrir-lo",
  "notice.storage_problem": "No es pot obrir l'emmagatzematge al núvol {name}: {why}",
  "notice.storage_http": "L'emmagatzematge al núvol {name} es demana per http sense xifrar a {host}: el que s'envia, signatures incloses, es pot llegir pel camí. Fes servir https tret que la xarxa sigui teva.",

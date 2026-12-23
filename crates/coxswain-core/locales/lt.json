@@ -5355,6 +5355,8 @@
  "storage.clash": "Saugykloje ir failas, ir aplankas vadinasi {name}: negalima pasakyti, kurį kopijuoti, todėl nieko nenukopijuota",
  "storage.bad_bucket": "Bucket {name} negali būti serverio pavadinimo dalis: config.toml nustatykite šiai saugyklai path_style = true",
  "storage.no_compare": "Debesies saugyklos aplankai nepalyginami: pirmiausia nukopijuokite juos lauk",
+ "storage.listing_cut": "Išvardyti tik pirmieji {n} šio aplanko įrašai: saugykloje jų yra daugiau",
+ "storage.case_clash": "Pavadinimai, kurie skiriasi tik raidžių didumu, pavyzdžiui, {name}, šiame diske taptų vienu failu: nieko nenukopijuota",
  "settings.out.storage": "Debesies saugykla {name}: išvardijama ir skaitoma ją atidarius",
  "notice.storage_problem": "Debesies saugyklos {name} neįmanoma atidaryti: {why}",
  "notice.storage_http": "Debesies saugyklos {name} klausiama paprastu http adresu {host}: tai, kas siunčiama, įskaitant parašus, gali būti perskaityta pakeliui. Naudokite https, nebent tinklas jūsų paties.",

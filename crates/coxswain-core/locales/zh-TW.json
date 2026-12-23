@@ -5184,6 +5184,8 @@
  "storage.clash": "儲存中既有名為 {name} 的檔案，也有同名的資料夾：無法判斷要複製哪一個，所以什麼都沒有複製",
  "storage.bad_bucket": "貯體 {name} 不能作為伺服器名稱的一部分：請在 config.toml 中為此儲存設定 path_style = true",
  "storage.no_compare": "雲端儲存空間中的資料夾不作比較：請先把它們複製出來",
+ "storage.listing_cut": "僅列出此資料夾的前 {n} 個項目：儲存空間中還有更多",
+ "storage.case_clash": "僅大小寫不同的名稱（如 {name}）在此磁碟上會變成同一個檔案：未複製任何內容",
  "settings.out.storage": "雲端儲存空間 {name}：開啟時列出並讀取",
  "notice.storage_problem": "無法開啟雲端儲存空間 {name}：{why}",
  "notice.storage_http": "雲端儲存空間 {name} 透過 {host} 上的一般 http 存取：所傳送的內容（包括簽章）在途中可被讀取。除非網路是你自己的，否則請使用 https。",

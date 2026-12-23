@@ -5355,6 +5355,8 @@
  "storage.clash": "Nell'archivio sia un file sia una cartella si chiamano {name}: non si può sapere quale copiare, quindi non è stato copiato nulla",
  "storage.bad_bucket": "Il bucket {name} non può far parte del nome di un server: imposta path_style = true per questo archivio in config.toml",
  "storage.no_compare": "Le cartelle nell'archiviazione cloud non vengono confrontate: copiale prima fuori",
+ "storage.listing_cut": "Vengono elencate solo le prime {n} voci di questa cartella: l'archivio ne contiene altre",
+ "storage.case_clash": "Nomi che differiscono solo per maiuscole e minuscole, come {name}, diventerebbero un unico file su questo disco: non è stato copiato nulla",
  "settings.out.storage": "Archiviazione cloud {name}: elencata e letta quando la apri",
  "notice.storage_problem": "L'archiviazione cloud {name} non si può aprire: {why}",
  "notice.storage_http": "L'archiviazione cloud {name} viene interrogata in http semplice su {host}: ciò che viene inviato, firme comprese, può essere letto lungo il percorso. Usa https a meno che la rete non sia tua.",

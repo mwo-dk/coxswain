@@ -5264,6 +5264,8 @@
  "storage.clash": "Både en fil og en mappe heter {name} i lageret: det kan ikke avgjøres hvilken som skal kopieres, så ingenting ble kopiert",
  "storage.bad_bucket": "Bucketen {name} kan ikke være del av et servernavn: sett path_style = true for dette lageret i config.toml",
  "storage.no_compare": "Mapper i skylagring sammenlignes ikke: kopier dem ut først",
+ "storage.listing_cut": "Bare de første {n} oppføringene i denne mappen er listet opp: lagringen har flere",
+ "storage.case_clash": "Navn som bare skiller seg i store og små bokstaver, for eksempel {name}, ville blitt én fil på denne disken: ingenting ble kopiert",
  "settings.out.storage": "Skylagring {name}: listes og leses når du åpner den",
  "notice.storage_problem": "Skylagringen {name} kan ikke åpnes: {why}",
  "notice.storage_http": "Skylagringen {name} spørres over vanlig http hos {host}: det som sendes, signaturene også, kan leses underveis. Bruk https med mindre nettverket er ditt eget.",

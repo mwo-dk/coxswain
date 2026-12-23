@@ -5264,6 +5264,8 @@
  "storage.clash": "Im Speicher heißen sowohl eine Datei als auch ein Ordner {name}: Es lässt sich nicht sagen, welches kopiert werden soll, daher wurde nichts kopiert",
  "storage.bad_bucket": "Der Bucket {name} kann kein Teil eines Servernamens sein: Setzen Sie für diesen Speicher in config.toml path_style = true",
  "storage.no_compare": "Ordner im Cloud-Speicher werden nicht verglichen: Kopieren Sie sie zuerst heraus",
+ "storage.listing_cut": "Nur die ersten {n} Einträge dieses Ordners werden aufgelistet: Der Speicher enthält mehr",
+ "storage.case_clash": "Namen, die sich nur in der Groß- und Kleinschreibung unterscheiden, etwa {name}, wären auf diesem Datenträger eine einzige Datei: Es wurde nichts kopiert",
  "settings.out.storage": "Cloud-Speicher {name}: wird beim Öffnen aufgelistet und gelesen",
  "notice.storage_problem": "Cloud-Speicher {name} lässt sich nicht öffnen: {why}",
  "notice.storage_http": "Cloud-Speicher {name} wird über unverschlüsseltes http bei {host} abgefragt: Was gesendet wird, auch die Signaturen, kann unterwegs mitgelesen werden. Verwenden Sie https, außer das Netz gehört Ihnen.",

@@ -5264,6 +5264,8 @@
  "storage.clash": "Både en fil och en mapp heter {name} i lagret: det går inte att avgöra vilken som ska kopieras, så inget kopierades",
  "storage.bad_bucket": "Bucketen {name} kan inte vara en del av ett servernamn: ange path_style = true för det här lagret i config.toml",
  "storage.no_compare": "Mappar i molnlagring jämförs inte: kopiera ut dem först",
+ "storage.listing_cut": "Bara de första {n} posterna i den här mappen listas: lagret innehåller fler",
+ "storage.case_clash": "Namn som bara skiljer sig i versaler och gemener, till exempel {name}, skulle bli en enda fil på den här disken: ingenting kopierades",
  "settings.out.storage": "Molnlagring {name}: listas och läses när du öppnar den",
  "notice.storage_problem": "Molnlagringen {name} kan inte öppnas: {why}",
  "notice.storage_http": "Molnlagringen {name} frågas över vanlig http hos {host}: det som skickas, signaturerna också, kan läsas på vägen. Använd https om inte nätverket är ditt eget.",

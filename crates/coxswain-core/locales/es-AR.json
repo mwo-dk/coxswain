@@ -5355,6 +5355,8 @@
  "storage.clash": "En el almacén, {name} es a la vez un archivo y una carpeta: no se puede saber cuál copiar, así que no se copió nada",
  "storage.bad_bucket": "El bucket {name} no puede ser parte del nombre de un servidor: poné path_style = true para este almacén en config.toml",
  "storage.no_compare": "Las carpetas del almacenamiento en la nube no se comparan: copialas afuera primero",
+ "storage.listing_cut": "Solo se listan las primeras {n} entradas de esta carpeta: el almacén tiene más",
+ "storage.case_clash": "Los nombres que solo se diferencian en mayúsculas y minúsculas, como {name}, serían un solo archivo en este disco: no se copió nada",
  "settings.out.storage": "Almacenamiento en la nube {name}: se lista y se lee al abrirlo",
  "notice.storage_problem": "No se puede abrir el almacenamiento en la nube {name}: {why}",
  "notice.storage_http": "El almacenamiento en la nube {name} se consulta por http sin cifrar en {host}: lo que se envía, firmas incluidas, se puede leer en el camino. Usá https a menos que la red sea tuya.",

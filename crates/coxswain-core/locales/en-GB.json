@@ -5277,6 +5277,8 @@
  "storage.clash": "Both a file and a folder are named {name} in the store: which one to copy cannot be told, so nothing was copied",
  "storage.bad_bucket": "The bucket {name} cannot be part of a server's name: set path_style = true for this store in config.toml",
  "storage.no_compare": "Folders in cloud storage are not compared: copy them out first",
+ "storage.listing_cut": "Only the first {n} entries of this folder are listed: the store holds more",
+ "storage.case_clash": "Names that differ only in case, such as {name}, would be one file on this disk: nothing was copied",
  "settings.out.storage": "Cloud storage {name}: listed and read when you open it",
  "notice.storage_problem": "Cloud storage {name} cannot be opened: {why}",
  "notice.storage_http": "Cloud storage {name} is asked over plain http at {host}: what is sent, its signatures too, can be read on the way. Use https unless the network is your own.",

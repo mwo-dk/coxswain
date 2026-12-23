@@ -5264,6 +5264,8 @@
  "storage.clash": "Hoidlas on nii fail kui ka kaust nimega {name}: pole võimalik öelda, kumba kopeerida, seega midagi ei kopeeritud",
  "storage.bad_bucket": "Bucket {name} ei saa olla serveri nime osa: määra sellele hoidlale failis config.toml path_style = true",
  "storage.no_compare": "Pilvesalvestuse kaustu ei võrrelda: kopeeri need esmalt välja",
+ "storage.listing_cut": "Selle kausta esimesed {n} kirjet on loetletud: hoidlas on neid rohkem",
+ "storage.case_clash": "Nimed, mis erinevad ainult suur- ja väiketähtede poolest, näiteks {name}, oleksid sellel kettal üks fail: midagi ei kopeeritud",
  "settings.out.storage": "Pilvesalvestus {name}: loetletakse ja loetakse avamisel",
  "notice.storage_problem": "Pilvesalvestust {name} ei saa avada: {why}",
  "notice.storage_http": "Pilvesalvestuselt {name} küsitakse lihtsa http kaudu aadressil {host}: saadetut, ka allkirju, saab teel lugeda. Kasuta https, kui võrk pole sinu oma.",

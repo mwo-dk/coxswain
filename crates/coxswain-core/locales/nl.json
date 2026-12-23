@@ -5264,6 +5264,8 @@
  "storage.clash": "Zowel een bestand als een map heet {name} in de opslag: het is niet te zeggen welke gekopieerd moet worden, dus er is niets gekopieerd",
  "storage.bad_bucket": "De bucket {name} kan geen deel van een servernaam zijn: stel voor deze opslag path_style = true in in config.toml",
  "storage.no_compare": "Mappen in cloudopslag worden niet vergeleken: kopieer ze eerst eruit",
+ "storage.listing_cut": "Alleen de eerste {n} items van deze map worden getoond: de opslag bevat er meer",
+ "storage.case_clash": "Namen die alleen in hoofdletters verschillen, zoals {name}, zouden op deze schijf één bestand worden: er is niets gekopieerd",
  "settings.out.storage": "Cloudopslag {name}: wordt getoond en gelezen als u hem opent",
  "notice.storage_problem": "Cloudopslag {name} kan niet worden geopend: {why}",
  "notice.storage_http": "Cloudopslag {name} wordt via gewone http bevraagd op {host}: wat wordt verstuurd, ook de handtekeningen, kan onderweg worden gelezen. Gebruik https, tenzij het netwerk van jou is.",

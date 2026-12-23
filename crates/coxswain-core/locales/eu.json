@@ -5264,6 +5264,8 @@
  "storage.clash": "Biltegian fitxategi bati eta karpeta bati {name} deitzen zaie: ezin da jakin zein kopiatu, beraz ez da ezer kopiatu",
  "storage.bad_bucket": "{name} bucketa ezin da zerbitzari baten izenaren zati izan: ezarri path_style = true biltegi honentzat config.toml-en",
  "storage.no_compare": "Hodei-biltegiratzeko karpetak ez dira alderatzen: kopiatu lehenik kanpora",
+ "storage.listing_cut": "Karpeta honen lehen {n} sarrerak soilik zerrendatzen dira: biltegiak gehiago ditu",
+ "storage.case_clash": "Maiuskula-minuskulagatik soilik bereizten diren izenak, adibidez {name}, fitxategi bakarra izango lirateke disko honetan: ez da ezer kopiatu",
  "settings.out.storage": "Hodei-biltegiratzea {name}: irekitzean zerrendatu eta irakurtzen da",
  "notice.storage_problem": "Hodei-biltegiratzea {name} ezin da ireki: {why}",
  "notice.storage_http": "{name} hodei-biltegiratzea http hutsez eskatzen da {host} helbidean: bidaltzen dena, sinadurak barne, bidean irakur daiteke. Erabili https, sarea zurea ez bada.",

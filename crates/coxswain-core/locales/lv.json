@@ -5355,6 +5355,8 @@
  "storage.clash": "Krātuvē gan fails, gan mape sauc {name}: nevar pateikt, kuru kopēt, tāpēc nekas netika nokopēts",
  "storage.bad_bucket": "Bucket {name} nevar būt servera nosaukuma daļa: config.toml iestatiet šai krātuvei path_style = true",
  "storage.no_compare": "Mākoņkrātuves mapes netiek salīdzinātas: vispirms nokopējiet tās ārā",
+ "storage.listing_cut": "Uzskaitīti tikai pirmie {n} šīs mapes ieraksti: krātuvē to ir vairāk",
+ "storage.case_clash": "Nosaukumi, kas atšķiras tikai ar burtu reģistru, piemēram, {name}, šajā diskā kļūtu par vienu failu: nekas netika nokopēts",
  "settings.out.storage": "Mākoņkrātuve {name}: tiek uzskaitīta un lasīta, kad to atverat",
  "notice.storage_problem": "Mākoņkrātuvi {name} nevar atvērt: {why}",
  "notice.storage_http": "Mākoņkrātuvei {name} tiek jautāts pa vienkāršu http adresē {host}: to, kas tiek sūtīts, arī parakstus, var nolasīt pa ceļam. Izmantojiet https, ja vien tīkls nav jūsu paša.",

@@ -674,6 +674,8 @@ struct Meta {
     bin: bool,
     /// The folder is in cloud storage (`storage`): read-only, previewed from fetched copies.
     storage: bool,
+    /// In cloud storage, a folder listed only in part: what the status line says.
+    storage_cut: Option<String>,
     /// Files in it may belong to an installed package (`bsd::packages_here`).
     packages: bool,
     /// In a model store's folder: the model each entry is (`local_models::names`).
@@ -730,7 +732,7 @@ async fn read_listing(dir: PathBuf, show_hidden: bool, sort: SortKey, reverse: b
     let disk_image = archive.as_deref().is_some_and(coxswain_core::archive::read_only);
     let nested = archive.is_some() && coxswain_core::archive::nested_dir(&dir);
     let image = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
-    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
+    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), storage_cut: coxswain_core::storage::cut(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
 }
 
 /// The stop of the blame or function history being read: a new one stops the one before.

@@ -347,6 +347,7 @@ export async function load(t, dir = t.dir, focus) {
     t.package = r.package;
     t.bin = r.bin;
     t.storage = r.storage;
+    if (r.storage_cut) ui.status = r.storage_cut;
     t.packages = r.packages;
     // In a model store's folder: the model each entry is, shown beside its name.
     t.models = r.models ?? null;
