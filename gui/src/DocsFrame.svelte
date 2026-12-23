@@ -28,7 +28,7 @@
   function onmessage(m, reply) {
     if (!m.docs) return;
     const answer = (p) => p.then((r) => reply({ id: m.id, ...r }), (err) => reply({ id: m.id, error: String(err?.message ?? err).slice(0, 300) }));
-    if (m.ready) reply({ ...theme(), texts: { reading: t("preview.reading"), too_large: t("render.too_large"), not_built: t("modules.not_built") } });
+    if (m.ready) reply({ ...theme(), texts: { reading: t("preview.reading"), too_large: t("render.too_large"), too_long: t("oserr.timed_out"), not_built: t("modules.not_built") } });
     else if (typeof m.fetch === "string" && Number.isInteger(m.id)) answer(invoke("sealed_beside", { token, name: m.fetch }).then((file) => ({ file })));
     else if (m.session && typeof m.session === "object" && Number.isInteger(m.id))
       answer(invoke("preview_event", { id, event: { message: JSON.stringify(m.session) } }).then((r) => ({ reply: r.next === "reply" ? JSON.parse(r.text) : null })));

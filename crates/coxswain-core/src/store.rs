@@ -4989,6 +4989,8 @@ static TEST_DISKS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 /// long (a game file's games table being made, `chess::games::search_text`) gives up within a
 /// tenth of a second of a stop or a clear.
 fn read_stoppably<T>(halt: &(dyn Fn() -> bool + Sync), read: impl FnOnce() -> T) -> T {
+    #[cfg(test)]
+    WATCHERS.with(|w| w.set(w.get() + 1));
     let flag = std::sync::Arc::new(AtomicBool::new(false));
     let over = AtomicBool::new(false);
     std::thread::scope(|s| {
@@ -5006,6 +5008,12 @@ fn read_stoppably<T>(halt: &(dyn Fn() -> bool + Sync), read: impl FnOnce() -> T)
         watch.thread().unpark();
         out
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The watchers `read_stoppably` started on this thread: what a test counts.
+    pub(crate) static WATCHERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Read the text of the files waiting for it: those on disk, then those inside archives, one
@@ -5070,8 +5078,12 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 crate::tools::took_too_long();
                 let read = || crate::extract::text_up_to(Path::new(path), *size, cfg.text_max_size, cap);
                 // Only a game file read through its games table (`chess::games::search_text`)
-                // waits long enough to need watching.
+                // waits long enough to need watching, and a plugin's calls (#1202).
                 let games = *size > crate::extract::MAX_TEXT as u64 && crate::chess::format(Path::new(path)).is_some();
+                // Only a file a plugin claims: a thread a file for every file would cost a scan
+                // of many files dear.
+                #[cfg(feature = "plugins")]
+                let games = games || crate::plugins::run::scan_reads_some() && crate::plugins::registry::claim(Path::new(path)).is_some();
                 let text = if games { read_stoppably(&halt, read) } else { read() };
                 // A plugin that gets no more files this scan: the file stays unread for a later
                 // one, and the store says so once, naming the plugin and why.
