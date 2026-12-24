@@ -22,7 +22,7 @@ async function pluginPage(view, onmessage, ended) {
     if (page === 0) return void early.push(p);
     if (p.page !== page) return;
     if (p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
-    else if (p.kind === "stopped") ended?.();
+    else if (p.kind === "stopped") ended?.(p);
   });
   page = await invoke("plugin_page_show", { token: view.token, url: view.url, place: { x: 0, y: 0, w: 600, h: 400, shown: true } });
   for (const p of early.splice(0)) if (p.page === page && p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
@@ -260,7 +260,7 @@ async function endsBadly(view, says) {
     // Timers and the app's calls still run here while it goes wrong (it may have ended already).
     out.answered = await atMost(wait(0).then(() => invoke("sealed_check_plugin_pages")).then((n) => typeof n.open === "number"), 10000, false);
     const t0 = Date.now();
-    out.ended = await atMost(gone.then(() => true), 60000, false);
+    out.ended = await atMost(gone.then((p) => ((out.stole = p?.stole === true), true)), 60000, false);
     // For the reader: a flood ended by its limits goes within a few seconds, a loop by the
     // watchdog's ten.
     out.ms = Date.now() - t0;
@@ -280,7 +280,9 @@ async function endsBadly(view, says) {
 /** A page that listens to keys: it must hear none while it does not hold the keys, and hear them
  *  when it does (the control, without which hearing nothing proves nothing). */
 async function keysHeard(view) {
-  const out = { unheld: [], held: [] };
+  const out = { unheld: [], held: [], app: [] };
+  // The app's keys pressed in the page come to the app, not to the page (`plugin_page`).
+  const keys = await listen("plugin-page", ({ payload: p }) => p?.kind === "key" && out.app.push(p.key?.key));
   try {
     let into = out.unheld;
     let started;
@@ -296,12 +298,36 @@ async function keysHeard(view) {
   } catch (err) {
     out.error = String(err?.message ?? err);
   }
+  keys();
+  return out;
+}
+
+/** A page whose script takes the focus again and again, never given the keys: it must never hold
+ *  them (`held` stays empty). Were it to get the focus, it would be given it back and closed. */
+async function neverStole(view) {
+  const out = { held: [], stole: false };
+  const said = await listen("plugin-page", ({ payload: p }) => {
+    if (p?.kind === "held" && p.held) out.held.push(p.page);
+    if (p?.kind === "stopped" && p.stole) out.stole = true;
+  });
+  try {
+    let started;
+    const go = new Promise((ok) => (started = ok));
+    const { stop } = await pluginPage(view, (m) => m?.check === "started" && started());
+    out.started = await atMost(go.then(() => true), 30000, false);
+    await wait(3000);
+    await stop();
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  said();
   return out;
 }
 
 async function pluginPages(views) {
   const out = {};
   out.keys = await keysHeard(views.keys);
+  out.steal = await neverStole(views.steal);
   for (const [name, says] of [["loop", true], ["loop_now", false], ["flood", true], ["flood_small", true]]) out[name] = await endsBadly(views[name], says);
   return out;
 }

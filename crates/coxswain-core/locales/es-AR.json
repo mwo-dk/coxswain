@@ -279,6 +279,7 @@
  "preview.web_keys": "{key}: las teclas a esta página y de vuelta · Esc: vuelven a los paneles",
  "preview.web_stopped": "La página del complemento dejó de responder y se cerró.",
  "preview.web_again": "Abrirla de nuevo",
+ "preview.web_stole": "Esta página tomaba el teclado una y otra vez, así que se cerró.",
  "action.toggle_sidebar": "Barra lateral",
  "action.toggle_view": "Detalles/columnas/miniaturas",
  "action.transcribe": "Transcribir el habla",

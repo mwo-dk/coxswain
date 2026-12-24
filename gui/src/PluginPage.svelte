@@ -6,7 +6,9 @@
   // dialog) lies over the place. Its messages come as `plugin-page` events; `onmessage(data, user,
   // reply)` gets them, `user` when the user was in the page (#1426). Keys (#1511): the page is
   // inert until a click on it or the key that gives the preview the keys (`focus_preview`, which
-  // App.svelte sends here by `data-plugin-page`); Esc and that key give them back.
+  // App.svelte sends here by `data-plugin-page`); Esc and that key give them back. The app's other
+  // keys, taken in Rust before the page sees them, are pressed here (`key`), and a page that keeps
+  // taking the keys by itself is closed there (`stole`, #1639).
   import { onMount, tick } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { invoke, keyString } from "./lib.js";
@@ -23,6 +25,8 @@
   /** The page's number while it is shown (`plugin_page_show`), 0 before. */
   let page = $state(0);
   let stopped = $state(false);
+  /** Closed for taking the keys by itself again and again. */
+  let stole = $state(false);
   let failed = $state("");
   let held = false;
   let last = "";
@@ -53,6 +57,7 @@
   function start() {
     const mine = ++starts;
     stopped = false;
+    stole = false;
     failed = "";
     last = "";
     page = 0;
@@ -94,9 +99,17 @@
         const had = p.held === true || held || box?.contains(document.activeElement);
         held = false;
         stopped = true;
+        stole = p.stole === true;
         page = 0;
         // The user was in it: Enter opens it again at once.
         if (had) tick().then(() => again?.focus());
+      } else if (p.kind === "key") {
+        // One of the app's keys, pressed in the page: Esc and the key that gives the preview the
+        // keys give them back; the others are pressed here, where the page sits.
+        const init = fromFrame(p.key);
+        if (!init) return;
+        if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") leave();
+        else box?.dispatchEvent(new KeyboardEvent("keydown", init));
       } else if (p.kind === "message" && p.data && typeof p.data === "object") {
         // Esc and the key that gives the preview the keys give them back; a plugin's page gets
         // none of the app's other keys.
@@ -123,7 +136,7 @@
   {#if stopped}
     <!-- Enter and Space are the button's own: neither the preview's keys nor the panels' see them. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <p class="more" onkeydown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}>{t("preview.web_stopped")} <button bind:this={again} data-plugin-again onclick={start}>{t("preview.web_again")}</button> <kbd>Enter</kbd></p>
+    <p class="more" onkeydown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}>{t(stole ? "preview.web_stole" : "preview.web_stopped")} <button bind:this={again} data-plugin-again onclick={start}>{t("preview.web_again")}</button> <kbd>Enter</kbd></p>
   {:else if failed}
     <p class="more">{failed}</p>
   {:else}

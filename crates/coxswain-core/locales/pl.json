@@ -280,6 +280,7 @@
  "preview.web_keys": "{key}: klawisze do tej strony i z powrotem · Esc: z powrotem do paneli",
  "preview.web_stopped": "Strona wtyczki przestała odpowiadać i została zamknięta.",
  "preview.web_again": "Otwórz ponownie",
+ "preview.web_stole": "Ta strona ciągle przejmowała klawisze, więc została zamknięta.",
  "action.toggle_sidebar": "Pasek boczny",
  "action.toggle_view": "Szczegóły/kolumny/miniatury",
  "action.transcribe": "Transkrybuj mowę",

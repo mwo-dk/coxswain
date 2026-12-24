@@ -279,6 +279,7 @@
  "preview.web_keys": "{key}: klávesy do této stránky a zpět · Esc: zpět panelům",
  "preview.web_stopped": "Stránka zásuvného modulu přestala odpovídat a byla zavřena.",
  "preview.web_again": "Otevřít znovu",
+ "preview.web_stole": "Tato stránka si stále brala klávesy, proto byla zavřena.",
  "action.toggle_sidebar": "Postranní panel",
  "action.toggle_view": "Podrobnosti/sloupce/miniatury",
  "action.transcribe": "Přepsat řeč",

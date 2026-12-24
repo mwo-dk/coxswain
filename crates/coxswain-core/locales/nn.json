@@ -278,6 +278,7 @@
  "preview.web_keys": "{key}: tastane til denne sida og tilbake · Esc: tilbake til panela",
  "preview.web_stopped": "Sida til programtillegget slutta å svare og vart lukka.",
  "preview.web_again": "Opna henne igjen",
+ "preview.web_stole": "Sida tok tastane om og om att, så ho vart lukka.",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljar/kolonnar/miniatyrbilete",
  "action.transcribe": "Skriv ut tale",

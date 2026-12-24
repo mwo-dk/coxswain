@@ -277,6 +277,7 @@
  "preview.web_keys": "{key}: キーをこのページへ、また戻す · Esc: パネルへ戻す",
  "preview.web_stopped": "プラグインのページが応答しなくなったため閉じました。",
  "preview.web_again": "もう一度開く",
+ "preview.web_stole": "このページがキー入力を何度も奪ったため、閉じました。",
  "action.toggle_sidebar": "サイドバー",
  "action.toggle_view": "詳細/列/縮小版",
  "action.transcribe": "音声を文字にする",

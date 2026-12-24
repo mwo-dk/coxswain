@@ -447,6 +447,33 @@ pub fn no_webrtc(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
+/// One of the app's keys, as the app's page takes it (`fromFrame` in gui/src/frame-keys.js): a
+/// plugin's page has its own web view, which hands these to the app (`plugin_page`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AppKey {
+    pub key: String,
+    code: String,
+    repeat: bool,
+    ctrl_key: bool,
+    shift_key: bool,
+    alt_key: bool,
+    meta_key: bool,
+}
+
+/// The key GTK names `name` with these modifiers, when it is one of the app's: Esc, F1-F12 and
+/// the menu key with any modifier, and Ctrl+Tab (the keys keys.js hands over).
+pub(crate) fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, repeat: bool) -> Option<AppKey> {
+    let key = match name {
+        "Escape" => "Escape",
+        "Menu" => "ContextMenu",
+        "Tab" | "ISO_Left_Tab" if ctrl => "Tab",
+        f if f.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n)) => f,
+        _ => return None,
+    };
+    Some(AppKey { key: key.into(), code: key.into(), repeat, ctrl_key: ctrl, shift_key: shift, alt_key: alt, meta_key: meta })
+}
+
 /// Whether the web view's network was sent to the proxy that answers nothing (`no_network`).
 static PROXIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -564,6 +591,21 @@ pub fn sealed_close(token: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_keys_from_gtk() {
+        let k = |n: &str, ctrl: bool, shift: bool| app_key(n, ctrl, shift, false, false, false).map(|k| (k.key, k.ctrl_key, k.shift_key));
+        assert_eq!(k("Escape", false, false), Some(("Escape".into(), false, false)));
+        assert_eq!(k("F1", false, false), Some(("F1".into(), false, false)));
+        assert_eq!(k("F12", false, true), Some(("F12".into(), false, true)));
+        assert_eq!(k("Menu", false, false), Some(("ContextMenu".into(), false, false)));
+        assert_eq!(k("Tab", true, false), Some(("Tab".into(), true, false)));
+        assert_eq!(k("ISO_Left_Tab", true, true), Some(("Tab".into(), true, true)), "Ctrl+Shift+Tab");
+        assert!(app_key("F8", false, false, false, false, true).is_some_and(|k| k.repeat), "a key held down says so");
+        for (n, ctrl) in [("Tab", false), ("F13", false), ("F0", false), ("Fx", false), ("a", true), ("Return", false), ("ISO_Left_Tab", false)] {
+            assert_eq!(k(n, ctrl, false), None, "{n} stays the page's");
+        }
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("coxswain-test-sealed-{name}-{}", std::process::id()));

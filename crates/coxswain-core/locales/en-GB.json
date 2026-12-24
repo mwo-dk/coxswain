@@ -248,6 +248,7 @@
  "preview.web_keys": "{key}: the keys to this page and back · Esc: back to the panels",
  "preview.web_stopped": "The plugin's page stopped answering and was closed.",
  "preview.web_again": "Open it again",
+ "preview.web_stole": "This page kept taking the keys, so it was closed.",
  "action.toggle_sidebar": "Sidebar",
  "action.toggle_view": "Details/columns/thumbnails",
  "action.transcribe": "Transcribe speech",

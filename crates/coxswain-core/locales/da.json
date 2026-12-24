@@ -278,6 +278,7 @@
  "preview.web_keys": "{key}: tasterne til denne side og tilbage · Esc: tilbage til panelerne",
  "preview.web_stopped": "Pluginets side holdt op med at svare og blev lukket.",
  "preview.web_again": "Åbn den igen",
+ "preview.web_stole": "Siden blev ved med at tage tasterne, så den blev lukket.",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljer/kolonner/miniaturer",
  "action.transcribe": "Skriv tale ud",

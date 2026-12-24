@@ -279,6 +279,7 @@
  "preview.web_keys": "{key} : les touches à cette page et retour · Esc : retour aux panneaux",
  "preview.web_stopped": "La page du module a cessé de répondre et a été fermée.",
  "preview.web_again": "La rouvrir",
+ "preview.web_stole": "Cette page reprenait sans cesse le clavier, elle a donc été fermée.",
  "action.toggle_sidebar": "Barre latérale",
  "action.toggle_view": "Détails/colonnes/vignettes",
  "action.transcribe": "Transcrire la parole",

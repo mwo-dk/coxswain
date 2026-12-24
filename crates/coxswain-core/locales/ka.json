@@ -278,6 +278,7 @@
  "preview.web_keys": "{key}: ღილაკები ამ გვერდზე და უკან · Esc: უკან პანელებზე",
  "preview.web_stopped": "მოდულის გვერდმა პასუხი შეწყვიტა და დაიხურა.",
  "preview.web_again": "ხელახლა გახსნა",
+ "preview.web_stole": "ეს გვერდი ისევ და ისევ იღებდა კლავიშებს, ამიტომ დაიხურა.",
  "action.toggle_sidebar": "გვერდითი პანელი",
  "action.toggle_view": "დეტალები/სვეტები/მინიატიურები",
  "action.transcribe": "მეტყველების ჩაწერა",

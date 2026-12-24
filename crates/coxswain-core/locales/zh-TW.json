@@ -248,6 +248,7 @@
  "preview.web_keys": "{key}：按鍵交給此頁面，再按收回 · Esc：交回面板",
  "preview.web_stopped": "外掛程式的頁面停止回應，已關閉。",
  "preview.web_again": "重新開啟",
+ "preview.web_stole": "此頁面不斷搶走按鍵，因此已關閉。",
  "action.toggle_sidebar": "側邊欄",
  "action.toggle_view": "詳細／欄／縮圖",
  "action.transcribe": "轉錄語音",

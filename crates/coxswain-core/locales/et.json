@@ -278,6 +278,7 @@
  "preview.web_keys": "{key}: klahvid sellele lehele ja tagasi · Esc: tagasi paneelidele",
  "preview.web_stopped": "Pistikprogrammi leht lakkas vastamast ja suleti.",
  "preview.web_again": "Ava uuesti",
+ "preview.web_stole": "See leht võttis ikka ja jälle klahvid endale, seega see suleti.",
  "action.toggle_sidebar": "Külgriba",
  "action.toggle_view": "Üksikasjad/veerud/pisipildid",
  "action.transcribe": "Kirjuta kõne üles",

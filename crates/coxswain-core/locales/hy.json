@@ -278,6 +278,7 @@
  "preview.web_keys": "{key}․ ստեղները այս էջին և հետ · Esc․ հետ վահանակներին",
  "preview.web_stopped": "Հավելվածի էջը դադարեց պատասխանել և փակվեց։",
  "preview.web_again": "Կրկին բացել",
+ "preview.web_stole": "Այս էջը անընդհատ վերցնում էր ստեղները, ուստի այն փակվեց։",
  "action.toggle_sidebar": "Կողագոտի",
  "action.toggle_view": "Մանրամասներ/սյունակներ/մանրապատկերներ",
  "action.transcribe": "Գրի առնել խոսքը",

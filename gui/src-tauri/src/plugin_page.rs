@@ -25,8 +25,10 @@
 //!
 //! Keys (#1511): the page is inert until a click on it or the key that gives the preview the keys
 //! (`focus_preview`, `plugin_page_focus`): until then it gets no click, wheel or pointer move, and
-//! when its own script takes the focus, the app's page gets it back at once. Esc always leaves it,
-//! taken here before WebKit hands it to the page. One page at a time: a new one ends the last.
+//! when its own script takes the focus, the app's page gets it back at once; one that keeps taking
+//! it is closed (`stealing`, #1639). Esc always leaves it, and the app's other keys (the function
+//! keys, the menu key, Ctrl+Tab) go to the app's page, all taken here before WebKit hands them to
+//! the page. One page at a time: a new one ends the last.
 
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -104,8 +106,8 @@ pub fn plugin_page_stop(app: tauri::AppHandle, page: u64) {
     gtk_page::on_main(&app, move |main| gtk_page::stop(main, page));
 }
 
-/// The self-check's keys (`sealed_check_keys`): "a" pressed and let go on the page `page`, as a
-/// page holding the keys gets it (`held`) or as one that does not.
+/// The self-check's keys (`sealed_check_keys`): "a", then F1 (one of the app's), pressed and let
+/// go on the page `page`, as a page holding the keys gets them (`held`) or as one that does not.
 pub fn check_keys(app: &tauri::AppHandle, page: u64, held: bool) {
     gtk_page::on_main(app, move |_| gtk_page::keys(page, held));
 }
@@ -122,8 +124,27 @@ enum Said {
     /// Esc left the page: the app's page has the keys.
     Left { page: u64 },
     /// The page stopped answering (or its process ended, or it sent too much) and was closed;
-    /// `held`: it had the keys then.
-    Stopped { page: u64, held: bool },
+    /// `held`: it had the keys then; `stole`: closed for taking the keys by itself (`stealing`).
+    Stopped { page: u64, held: bool, stole: bool },
+    /// One of the app's keys (`sealed::app_key`), pressed in the page while it holds the keys:
+    /// taken before the page sees it, for the app's page to press where the page sits.
+    Key { page: u64, key: crate::sealed::AppKey },
+}
+
+/// A page that takes the keys by itself this many times within `STEAL_SPAN` is closed (#1639),
+/// and so is one that takes them `STEALS_SINCE_GIVEN` times, however slowly, since the user last
+/// gave it the keys. Each steal is given back at once, but takes the focus from where it was.
+const STEALS: usize = 3;
+const STEAL_SPAN: std::time::Duration = std::time::Duration::from_secs(5);
+const STEALS_SINCE_GIVEN: u32 = 5;
+
+/// One more steal at `now`: `times` keeps those within `STEAL_SPAN`, `given` counts those since the
+/// user gave the page the keys. True when the page is closed for it.
+fn stealing(times: &mut Vec<std::time::Instant>, given: &mut u32, now: std::time::Instant) -> bool {
+    times.retain(|t| now.duration_since(*t) < STEAL_SPAN);
+    times.push(now);
+    *given += 1;
+    times.len() >= STEALS || *given >= STEALS_SINCE_GIVEN
 }
 
 /// Whether the user is in the page (#1426): the app's window active, the pointer over the page or
@@ -259,6 +280,12 @@ mod gtk_page {
         since: Cell<Option<Instant>>,
         /// Seconds in a row with more than `MOST_A_SECOND` messages.
         flood: Cell<u32>,
+        /// The focus taken by the page's own script (`stealing`): when, and how often since the
+        /// user last gave it the keys.
+        steals: RefCell<Vec<Instant>>,
+        given: Cell<u32>,
+        /// Keys held down now, by GTK's value: a press of one is a repeat until its release.
+        down: RefCell<std::collections::BTreeSet<u32>>,
     }
 
     thread_local! {
@@ -379,12 +406,12 @@ mod gtk_page {
     }
 
     /// The page shown ended by the app: its process stopped answering, or ended by itself.
-    fn stopped(app: &tauri::AppHandle, main: &Main, page: u64) {
+    fn stopped(app: &tauri::AppHandle, main: &Main, page: u64, stole: bool) {
         if let Some(p) = take(page) {
             // Read before it goes: its leaving says it no longer has them.
             let held = p.state.held.get();
             end(main, p);
-            emit(app, Said::Stopped { page, held });
+            emit(app, Said::Stopped { page, held, stole });
         }
     }
 
@@ -448,25 +475,26 @@ mod gtk_page {
                 p.view.grab_focus();
             }
             let was = p.state.held.replace(held);
-            let keyval: u32 = *gtk::gdk::keys::constants::a;
-            let code = gtk::gdk::Keymap::for_display(&window.display()).and_then(|k| k.entries_for_keyval(keyval).first().map(|e| e.keycode() as u16)).unwrap_or(38);
-            for kind in [gtk::gdk::ffi::GDK_KEY_PRESS, gtk::gdk::ffi::GDK_KEY_RELEASE] {
-                // SAFETY: a key event made and filled here, owned by `event` from then on.
-                let event = unsafe {
-                    let e = gtk::gdk::ffi::gdk_event_new(kind);
-                    let k = &mut (*e).key;
-                    k.window = window.to_glib_full();
-                    k.send_event = 1;
-                    k.time = 0;
-                    k.keyval = keyval;
-                    k.hardware_keycode = code;
-                    let seat = gtk::gdk::ffi::gdk_display_get_default_seat(window.display().to_glib_none().0);
-                    if !seat.is_null() {
-                        gtk::gdk::ffi::gdk_event_set_device(e, gtk::gdk::ffi::gdk_seat_get_keyboard(seat));
-                    }
-                    gtk::gdk::Event::from_glib_full(e)
-                };
-                p.view.event(&event);
+            for (keyval, code) in [(*gtk::gdk::keys::constants::a, 38), (*gtk::gdk::keys::constants::F1, 67)] {
+                let code = gtk::gdk::Keymap::for_display(&window.display()).and_then(|k| k.entries_for_keyval(keyval).first().map(|e| e.keycode() as u16)).unwrap_or(code);
+                for kind in [gtk::gdk::ffi::GDK_KEY_PRESS, gtk::gdk::ffi::GDK_KEY_RELEASE] {
+                    // SAFETY: a key event made and filled here, owned by `event` from then on.
+                    let event = unsafe {
+                        let e = gtk::gdk::ffi::gdk_event_new(kind);
+                        let k = &mut (*e).key;
+                        k.window = window.to_glib_full();
+                        k.send_event = 1;
+                        k.time = 0;
+                        k.keyval = keyval;
+                        k.hardware_keycode = code;
+                        let seat = gtk::gdk::ffi::gdk_display_get_default_seat(window.display().to_glib_none().0);
+                        if !seat.is_null() {
+                            gtk::gdk::ffi::gdk_event_set_device(e, gtk::gdk::ffi::gdk_seat_get_keyboard(seat));
+                        }
+                        gtk::gdk::Event::from_glib_full(e)
+                    };
+                    p.view.event(&event);
+                }
             }
             p.state.held.set(was);
         });
@@ -494,7 +522,7 @@ mod gtk_page {
                 // No place for it (the app's web view is not where Tauri puts it): said as stopped,
                 // so the pane does not stay blank.
                 let (Some(overlay), Some(context)) = (overlay(&main), main.web_context()) else {
-                    return emit(&app, Said::Stopped { page, held: false });
+                    return emit(&app, Said::Stopped { page, held: false, stole: false });
                 };
                 let settings = webkit2gtk::Settings::new();
                 settings.set_enable_webrtc(false);
@@ -592,7 +620,11 @@ mod gtk_page {
                 });
                 // Nor a key let go: a page without the keys learns nothing of the user's typing.
                 let s = state.clone();
-                view.connect_key_release_event(move |_, _| if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
+                view.connect_key_release_event(move |_, ev| {
+                    use gtk::glib::translate::IntoGlib;
+                    s.down.borrow_mut().remove(&ev.keyval().into_glib());
+                    if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop }
+                });
                 let s = state.clone();
                 view.connect_enter_notify_event(move |_, _| {
                     s.over.set(true);
@@ -604,22 +636,30 @@ mod gtk_page {
                     s.over.set(false);
                     glib::Propagation::Proceed
                 });
-                // Esc always leaves it, before the page sees it.
+                // Esc always leaves it, and the app's other keys (`sealed::app_key`: the function
+                // keys, the menu key, Ctrl+Tab) are the app's: all taken before the page sees them.
                 let (s, m, a) = (state.clone(), main.clone(), app.clone());
                 view.connect_key_press_event(move |_, ev| {
+                    use gtk::gdk::ModifierType as M;
+                    use gtk::glib::translate::IntoGlib;
+                    let repeat = !s.down.borrow_mut().insert(ev.keyval().into_glib());
                     if !s.held.get() {
                         return glib::Propagation::Stop;
                     }
                     // Esc alone, a mouse button held or not.
-                    use gtk::gdk::ModifierType as M;
                     let mods = M::CONTROL_MASK | M::SHIFT_MASK | M::MOD1_MASK | M::SUPER_MASK | M::META_MASK | M::HYPER_MASK;
-                    if ev.keyval() == gtk::gdk::keys::constants::Escape && !ev.state().intersects(mods) {
+                    let st = ev.state();
+                    if ev.keyval() == gtk::gdk::keys::constants::Escape && !st.intersects(mods) {
                         s.allowed.set(false);
                         m.grab_focus();
                         emit(&a, Said::Left { page });
                         return glib::Propagation::Stop;
                     }
                     s.acted.set(Some(Instant::now()));
+                    if let Some(key) = ev.keyval().name().and_then(|n| crate::sealed::app_key(&n, st.contains(M::CONTROL_MASK), st.contains(M::SHIFT_MASK), st.contains(M::MOD1_MASK), st.intersects(M::SUPER_MASK | M::META_MASK), repeat)) {
+                        emit(&a, Said::Key { page, key });
+                        return glib::Propagation::Stop;
+                    }
                     glib::Propagation::Proceed
                 });
                 // A focus it took by itself goes straight back.
@@ -627,9 +667,20 @@ mod gtk_page {
                 view.connect_focus_in_event(move |_, _| {
                     if !s.allowed.get() {
                         let m = m.clone();
-                        soon(move || m.grab_focus());
+                        // One that keeps taking it is closed: each steal blurs where the focus was.
+                        let mut given = s.given.get();
+                        let closed = super::stealing(&mut s.steals.borrow_mut(), &mut given, Instant::now());
+                        s.given.set(given);
+                        if closed {
+                            let a = a.clone();
+                            soon(move || stopped(&a, &m, page, true));
+                        } else {
+                            soon(move || m.grab_focus());
+                        }
                         return glib::Propagation::Stop;
                     }
+                    // Given the keys by the user: its count of steals starts again.
+                    s.given.set(0);
                     s.held.set(true);
                     emit(&a, Said::Held { page, held: true });
                     glib::Propagation::Proceed
@@ -684,7 +735,7 @@ mod gtk_page {
                                 v.terminate_web_process();
                             }
                             let (m, a) = (m.clone(), a.clone());
-                            soon(move || stopped(&a, &m, page));
+                            soon(move || stopped(&a, &m, page, false));
                         }
                         Heard::Pass => {
                             let Some(text) = value.map(|v| v.to_str()) else { return };
@@ -705,7 +756,7 @@ mod gtk_page {
                         DYING.with(|d| d.borrow_mut().retain(|x| x != v));
                     } else {
                         let (m, a) = (m.clone(), a.clone());
-                        soon(move || stopped(&a, &m, page));
+                        soon(move || stopped(&a, &m, page, false));
                     }
                 });
 
@@ -740,7 +791,7 @@ mod gtk_page {
                         Tick::End => {
                             v.terminate_web_process();
                             let (m, a) = (m.clone(), a.clone());
-                            soon(move || stopped(&a, &m, page));
+                            soon(move || stopped(&a, &m, page, false));
                         }
                         // Its session closed (its preview did): the page goes with it, whatever
                         // the app's page did.
@@ -769,6 +820,24 @@ mod tests {
 
     /// The view shows its own session's pages alone: not another session's, nor its files, nor
     /// the app's page, a `data:` document or the web.
+    #[test]
+    fn a_page_that_keeps_taking_the_keys_is_closed() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let (mut times, mut given) = (Vec::new(), 0);
+        for i in 1..STEALS {
+            assert!(!stealing(&mut times, &mut given, t0 + Duration::from_millis(100 * i as u64)), "not yet");
+        }
+        assert!(stealing(&mut times, &mut given, t0 + Duration::from_millis(100 * STEALS as u64)), "one more within the span");
+        // Far apart they never add up within the span, but a slow loop is closed all the same.
+        let (mut times, mut given) = (Vec::new(), 0);
+        for i in 1..STEALS_SINCE_GIVEN {
+            assert!(!stealing(&mut times, &mut given, t0 + STEAL_SPAN * i), "steal {i}");
+            assert_eq!(times.len(), 1);
+        }
+        assert!(stealing(&mut times, &mut given, t0 + STEAL_SPAN * STEALS_SINCE_GIVEN), "the slow loop");
+    }
+
     #[test]
     fn only_its_own_sessions_pages() {
         let t = "0a1b2c";
