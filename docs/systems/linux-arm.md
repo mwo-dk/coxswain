@@ -140,6 +140,12 @@ terminal app there: it needs nothing from the system.
 
 Not yet: the cask is for x86-64 Linux. The formula for the terminal app works on ARM.
 
+#### Why does a video say Reading… before it plays?
+
+Raspberry Pi OS and Ubuntu on ARM bring a WebKitGTK older than 2.54, which plays no video or
+sound straight from Coxswain's files, and so does the AppImage. The preview reads each one into
+memory first, up to 256 MB ([Video and sound](../previews/media.md#why-does-a-video-say-reading-first-or-that-it-is-too-large-to-play-here)).
+
 #### Why is search by meaning so slow on my Pi?
 
 The built-in model runs on the Pi's processor. Use a model server on another computer, or let it

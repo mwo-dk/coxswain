@@ -6,7 +6,7 @@
 //! - Linux, the BSDs, illumos and Termux: the freedesktop.org bin, the home one
 //!   (`$XDG_DATA_HOME/Trash`) and each disk's (`.Trash/<uid>`, `.Trash-<uid>`): `files/<name>`
 //!   with its `info/<name>.trashinfo`. In a Flatpak only the app's own home bin.
-//! - Windows: the Recycle Bin of every drive, through the shell (`trash::os_limited`).
+//! - Windows: the Recycle Bin of every drive, through the shell (`os_bin`).
 //! - macOS: `~/.Trash`, which needs Full Disk Access to be listed; the system gives apps no way
 //!   to put a file back, and the whole bin is emptied by Finder.
 
@@ -519,7 +519,7 @@ pub(crate) mod fd {
             .map(|d| d.join("Trash"))
             .into_iter()
             .collect();
-        // The disks' bins, as the trash crate finds them; never in tests, which have a home of
+        // The disks' bins, at each mount point's top; never in tests, which have a home of
         // their own and must not look at the machine's disks. A Flatpak sees only its own.
         #[cfg(all(
             not(any(test, feature = "test-home")),
@@ -531,13 +531,13 @@ pub(crate) mod fd {
             not(target_os = "solaris")
         ))]
         if crate::tools::flatpak().is_none() {
-            dirs.extend(trash::os_limited::trash_folders().unwrap_or_default());
+            dirs.extend(disk_candidates(crate::machine::mount_points().into_iter()));
         }
         #[cfg(all(
             not(any(test, feature = "test-home")),
             any(target_os = "illumos", target_os = "solaris")
         ))]
-        dirs.extend(disk_bins(
+        dirs.extend(disk_candidates(
             crate::machine::mounted().into_iter().map(|m| m.mount),
         ));
         dirs.sort();
@@ -617,6 +617,16 @@ pub(crate) mod fd {
         allow(dead_code)
     )]
     pub fn disk_bins(tops: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+        let mut out = disk_candidates(tops);
+        out.retain(|d| real(&Bin::at(d.clone())));
+        out
+    }
+
+    /// Where these disks' tops may have a bin of this user's, whether or not it passes `real`:
+    /// for `usable`, which judges them and names a refused one with items in the notice.
+    #[cfg(unix)]
+    #[cfg_attr(any(test, feature = "test-home", target_os = "android"), allow(dead_code))]
+    pub fn disk_candidates(tops: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
         let mut out = vec![];
@@ -624,7 +634,6 @@ pub(crate) mod fd {
             out.push(top.join(".Trash").join(uid.to_string()));
             out.push(top.join(format!(".Trash-{uid}")));
         }
-        out.retain(|d| real(&Bin::at(d.clone())));
         out
     }
 
@@ -1560,28 +1569,25 @@ mod sys {
 #[cfg(windows)]
 mod sys {
     use super::*;
-    use trash::os_limited;
+    use crate::os_bin::{self, Entry};
 
     /// Each item of every drive's Recycle Bin, with its place there.
-    fn items() -> io::Result<Vec<(trash::TrashItem, Item)>> {
-        let list = os_limited::list().map_err(io::Error::other)?;
-        Ok(list
+    fn items() -> io::Result<Vec<(Entry, Item)>> {
+        Ok(os_bin::list()?
             .into_iter()
-            .map(|t| {
-                let path = PathBuf::from(&t.id);
-                let name = t.name.to_string_lossy().into_owned();
-                let (is_dir, is_symlink, size) = sized(&path, t.time_deleted);
-                let origin = t.original_parent.join(&name);
+            .map(|e| {
+                let path = PathBuf::from(&e.id);
+                let (is_dir, is_symlink, size) = sized(&path, e.deleted);
                 let item = Item {
-                    name,
+                    name: e.name.to_string_lossy().into_owned(),
                     path,
-                    origin,
-                    deleted: t.time_deleted,
+                    origin: e.parent.join(&e.name),
+                    deleted: e.deleted,
                     is_dir,
                     is_symlink,
                     size,
                 };
-                (t, item)
+                (e, item)
             })
             .collect())
     }
@@ -1595,7 +1601,7 @@ mod sys {
         vec![]
     }
 
-    fn chosen(paths: &[PathBuf]) -> Result<Vec<(trash::TrashItem, Item)>, String> {
+    fn chosen(paths: &[PathBuf]) -> Result<Vec<(Entry, Item)>, String> {
         Ok(items()
             .map_err(|e| e.to_string())?
             .into_iter()
@@ -1614,40 +1620,41 @@ mod sys {
                 };
             }
         };
-        for (mut t, i) in list {
+        for (e, i) in list {
             let mut to = i.origin.clone();
             if fs::symlink_metadata(&to).is_ok() {
                 if !free_name {
                     done.taken.push(i.path);
                     continue;
                 }
-                to = free_in(&t.original_parent, i.name.as_ref());
+                to = free_in(&e.parent, &e.name);
             }
             // Restored under the name asked for, which is also what the clash check looks at.
-            t.name = to.file_name().unwrap_or_default().to_os_string();
-            match os_limited::restore_all([t]) {
+            match os_bin::restore(&e, to.file_name().unwrap_or_default()) {
                 Ok(()) => done.done += 1,
-                Err(e) => done.failed.push(failed(&to, e)),
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists && !free_name => done.taken.push(i.path),
+                Err(err) => done.failed.push(failed(&to, err)),
             }
         }
         done
     }
 
+    fn purged(l: &[Entry]) -> Done {
+        match os_bin::purge(l) {
+            Ok(()) => Done {
+                done: l.len(),
+                ..Done::default()
+            },
+            Err(e) => Done {
+                failed: vec![e.to_string()],
+                ..Done::default()
+            },
+        }
+    }
+
     pub fn delete(paths: &[PathBuf]) -> Done {
         match chosen(paths) {
-            Ok(l) => {
-                let n = l.len();
-                match os_limited::purge_all(l.into_iter().map(|(t, _)| t)) {
-                    Ok(()) => Done {
-                        done: n,
-                        ..Done::default()
-                    },
-                    Err(e) => Done {
-                        failed: vec![e.to_string()],
-                        ..Done::default()
-                    },
-                }
-            }
+            Ok(l) => purged(&l.into_iter().map(|(e, _)| e).collect::<Vec<_>>()),
             Err(e) => Done {
                 failed: vec![e],
                 ..Done::default()
@@ -1656,20 +1663,8 @@ mod sys {
     }
 
     pub fn empty() -> Done {
-        match os_limited::list() {
-            Ok(l) => {
-                let n = l.len();
-                match os_limited::purge_all(l) {
-                    Ok(()) => Done {
-                        done: n,
-                        ..Done::default()
-                    },
-                    Err(e) => Done {
-                        failed: vec![e.to_string()],
-                        ..Done::default()
-                    },
-                }
-            }
+        match os_bin::list() {
+            Ok(l) => purged(&l),
             Err(e) => Done {
                 failed: vec![e.to_string()],
                 ..Done::default()
@@ -2301,6 +2296,27 @@ mod tests {
         fs::rename(t2.join(".Trash"), &shared).unwrap();
         symlink(&shared, t2.join(".Trash")).unwrap();
         assert!(disk_bins([d.join("c"), t2.clone(), t.clone()].into_iter()).is_empty());
+    }
+
+    /// The machine's disk bins reach the judge unfiltered: a stick whose `.Trash-<uid>/files`
+    /// leads to the home is refused and named for the notice, not left out unsaid.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_disk_bin_is_named_for_the_notice() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let d = crate::fs::Scratch::named("bin-named");
+        let d = fs::canonicalize(&*d).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let bin = d.join(format!(".Trash-{uid}"));
+        fs::create_dir_all(bin.join("info")).unwrap();
+        fs::write(bin.join("info/x.trashinfo"), "[Trash Info]\nPath=x\n").unwrap();
+        fs::create_dir(d.join("elsewhere")).unwrap();
+        symlink(d.join("elsewhere"), bin.join("files")).unwrap();
+        let (ok, named) = judged(disk_candidates([d.clone()].into_iter()));
+        assert!(ok.is_empty());
+        assert_eq!(named, Some(bin));
     }
 
     /// A disk's bin another user could have made, or could lead elsewhere, is no bin: nothing

@@ -143,6 +143,12 @@ Linux sees only *Linux files* until a folder is shared. In the Files app, right-
 
 Yes, once Google Drive (or a folder in it) is shared with Linux: `/mnt/chromeos/GoogleDrive/MyDrive`.
 
+#### Why does a video say Reading… before it plays?
+
+ChromeOS's Linux is Debian 12 or 13, whose WebKitGTK is older than 2.54 and plays no video or
+sound straight from Coxswain's files. The preview reads each one into memory first, up to 256 MB
+([Video and sound](../previews/media.md#why-does-a-video-say-reading-first-or-that-it-is-too-large-to-play-here)).
+
 #### Does search by meaning use the Chromebook's graphics?
 
 No. Linux on ChromeOS has no GPU for computing; the built-in model runs on the processor.

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, frameStole, reclaim } from "./frame-keys.js";
+import { fromFrame, escKept, frameLeft, frameGuard, leaveFrame, frameStole, reclaim, stealing, STEALS, STEAL_SPAN } from "./frame-keys.js";
 
 /** gui/sealed/keys.js run in a window of its own: its listener, and what it posts. */
 function frame() {
@@ -125,7 +125,7 @@ test("the focus a plugin's page took goes back where it was, else to the panels"
     const frame = { inert: true };
     const field = { isConnected: true, focus: () => (doc.activeElement = field) };
     doc.activeElement = frame;
-    reclaim(frame, box, field, false, doc);
+    assert.equal(reclaim(frame, box, field, false, doc), true, "a steal, counted");
     assert.equal(doc.activeElement, field);
   }
   // That field can no longer take it (hidden, disabled): the frame is left all the same.
@@ -153,9 +153,20 @@ test("the focus a plugin's page took goes back where it was, else to the panels"
   for (const [frame, trusted] of [[{ inert: false }, false], [{ inert: true }, true]]) {
     const doc = {};
     doc.activeElement = frame;
-    reclaim(frame, box, null, trusted, doc);
+    assert.equal(reclaim(frame, box, null, trusted, doc), false, "no steal");
     assert.equal(doc.activeElement, frame);
   }
+});
+
+test("a page that keeps taking the focus is closed after a few steals close together", () => {
+  let times = [];
+  for (let i = 1; i < STEALS; i++) times = stealing(times, i * 100);
+  assert.equal(times.length, STEALS - 1, "not yet");
+  assert.equal(stealing(times, STEALS * 100).length, STEALS, "one more closes it");
+  // Steals far apart never add up.
+  times = [];
+  for (let i = 0; i < 10; i++) times = stealing(times, i * STEAL_SPAN);
+  assert.equal(times.length, 1);
 });
 
 /** What keys.js says about an Esc after the page has had it. */

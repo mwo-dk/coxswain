@@ -66,7 +66,7 @@ All three ask first, naming how many items and their size, and say that it canno
 
 | Action | Does |
 |---|---|
-| *Restore from the bin* | Puts the marked items (or the one under the cursor) back where they were; on the BSDs, illumos and Linux the folder is made again if it is gone. When another file has the place now, nothing is overwritten: Coxswain asks *Restore under a free name*, which puts it beside that file as `name (2)`; Esc leaves it in the bin. A file that came into your home's bin from another disk goes back across, copied and then removed from the bin, as **F6** moves between disks |
+| *Restore from the bin* | Puts the marked items (or the one under the cursor) back where they were; on the BSDs, illumos and Linux the folder is made again if it is gone. When another file has the place now, nothing is overwritten: Coxswain asks *Restore under a free name*, which puts it beside that file as `name (2)`; Esc leaves it in the bin. On Windows, a name taken in the instant before the move gives the item a name of Windows' own, `name (2)`, which Coxswain names and counts as not restored ([below](#what-if-a-file-of-that-name-is-there-again)). A file that came into your home's bin from another disk goes back across, copied and then removed from the bin, as **F6** moves between disks |
 | *Delete from the bin for good* | Deletes the marked items, folders with all in them. Also **F8** and **Shift+F8** in the bin |
 | *Empty the bin* | Deletes everything in the bin for good: what it held when it started. On the BSDs, illumos and Linux a file put in the bin while it empties (from the other app, a browser, the desktop) stays there. Also from the sidebar row's menu, from anywhere |
 
@@ -132,6 +132,12 @@ goes back to the folder it came from; the status line says *Restored 1 item*.
 Nothing is overwritten. After the others are restored, a second question says *Another file has
 the place of report.pdf now. Restore it beside that one, under a free name such as “name (2)”?*
 Enter restores it as `report (2).pdf` next to the other; Esc leaves it in the bin.
+
+On Windows another program can take the name in the instant between that check and the move.
+Windows then gives the item a new name itself, and nothing is overwritten. Coxswain says so: the
+status line names the file with *something else is there now, so nothing was overwritten →
+report (2).pdf*. That item counts as not restored, though it has left the bin; find it under the
+new name in its folder. Undo (**Ctrl+Z**) after **F8** says the same.
 
 #### Why can I not restore on a Mac?
 

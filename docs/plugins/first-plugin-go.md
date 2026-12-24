@@ -237,6 +237,12 @@ chunks' texts in order. A plugin that calls `ExportParallel` needs `coxswain:pre
 `parallel.wit` copied beside `preview.wit` by `build.sh`: copy both from
 `plugins/samples/tinygo/`, which cuts a TSV file after line ends. A plugin built as before, with a world of `previewer` alone, needs no change and exports no
 `parallel`; its text comes from `Text`.
+#### Can a plugin switch between its web view and blocks while the preview is open?
+
+Yes: give the session a `Switch() (coxswain.Kind, bool)` method (the interface `coxswain.Switcher`). It is asked after each event answered with `coxswain.ReplyView()`; answer the new kind and `true`, and Coxswain asks `View` for that kind's view. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
+manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
+one, so it shows what a refusal looks like. The SDK's world is `switcher`; a plugin whose own `world.wit` includes `previewer` alone builds as before and keeps its kind: copy `wit/world.wit` from `plugins/samples/tinygo/` to switch. See [Switching the kind of
+view](contract.md#switching-the-kind-of-view).
 
 #### Can my plugin print, or read the clock?
 

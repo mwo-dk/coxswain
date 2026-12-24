@@ -176,9 +176,11 @@ In the desktop app the preview stays in the preview pane:
   them back: on FreeBSD, the other BSDs and Linux the app takes it before the page sees it, so
   no page can keep it. A plugin's page
   takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
-  that, and after **Esc** it waits for the next one, so its own script cannot take the keys back. In a plugin's
-  page only **Esc** and **Shift+F3** are the app's, and the other function keys, the menu key and
-  **Ctrl+Tab** do nothing there; in Netron, draw.io and a document they are the app's too.
+  that, and after **Esc** it waits for the next one, so its own script cannot take the keys back.
+  A plugin's page that keeps taking the keys by itself (three times within five seconds, or five times since you last gave it the keys) is
+  closed, and the preview says *This page kept taking the keys, so it was closed.* The function
+  keys, the menu key and **Ctrl+Tab** are the app's in every web page: the app takes them before a
+  plugin's page sees them, so **F1**, **F9** and **Shift+F10** work from inside it.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for

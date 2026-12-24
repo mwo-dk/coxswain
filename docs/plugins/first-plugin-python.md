@@ -230,6 +230,12 @@ chunk may run in another instance, so `work` cannot see what `split` or `open` k
 against the world that has both: put `preview.wit`, `parallel.wit` and the SDK's
 `wit/world.wit` in one folder and pass `-d` that folder and `-w previewer-threads`.
 Coxswain joins the chunks' texts in order. `plugins/samples/python/` cuts a file after line ends.
+#### Can a plugin switch between its web view and blocks while the preview is open?
+
+Yes: override `Plugin.switch()`. It is asked after each event answered with `Reply.VIEW`; return `Kind.WEB` or `Kind.BLOCKS`, and Coxswain asks `view` for that kind's view. `export` registers the `switching` export by itself. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
+manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
+one, so it shows what a refusal looks like. Build with `-w switcher` instead of `-w previewer` (`-w switcher-threads` with `Parallel` too; the world is in the SDK's `wit/world.wit`); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
+view](contract.md#switching-the-kind-of-view).
 
 #### Why is the component 18 MB?
 

@@ -3,8 +3,10 @@
 // every key while it has the focus, so this hands the app's own keys to the app's page by message
 // (`{ sealedKey }`), which takes only those (`fromFrame`, gui/src/frame-keys.js). They are Esc
 // (gives the keys back), the function keys and the menu key with any modifier, and Ctrl+Tab.
-// Scrolling keys, Tab and typing stay in the frame. A built-in viewer's page has them all; a
-// plugin's page only those that give the keys back (SealedFrame.svelte).
+// Scrolling keys, Tab and typing stay in the frame. A built-in viewer's page has them all. A
+// plugin's page gets no key of the app's on Linux and the BSDs, where the app takes them before
+// WebKit hands them to it (`sealed::app_keys`); what this script says from a plugin's page counts
+// only as Esc or the key that gives the keys back, and only gives them back (SealedFrame.svelte).
 // Esc goes to the page first, so a viewer's find bar or dialog still closes on it: it is posted
 // once the page is done with it, saying whether the page did something with it (`handled`: it
 // called preventDefault or changed itself). Only a built-in viewer keeps the keys then, and a

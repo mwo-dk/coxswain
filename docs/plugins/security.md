@@ -105,7 +105,7 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Limit | Default | When it is passed |
 |---|---|---|
 | Fuel, a call | 5,000,000,000 (about one per instruction with wasmtime, sized for interpreters [on OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted); reads cost by their size) | *the plugin ran out of fuel* |
-| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it (not a page that opened under a pointer left resting), clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
+| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it, clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
 | Wall time | 10 seconds to open, its start and its `open` together; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all. A tick may take the 2 seconds too, so a busy plugin can keep one core at work until its session's fuel is gone. When the thread that times the calls cannot be started, no call is made | *the plugin took too long* |
 | Sessions | 4 previews of one plugin at once; Find and Ask's text sessions counted apart | *A plugin shows at most 4 previews at once: close one first* |
@@ -410,7 +410,8 @@ WASI 0.2 gives. CI runs every plugin test on both engines.
   WebRTC out, past any policy, and WebView2 sends WebRTC's STUN over UDP past the proxy that holds
   the rest of its traffic, so there a plugin shows its blocks only, or says once that it needs a web
   view ([Interactive previews](interactive.md#two-kinds-of-view-negotiated),
-  [#1404](https://github.com/mwo-dk/coxswain/issues/1404)).
+  [#1404](https://github.com/mwo-dk/coxswain/issues/1404)). The same holds on illumos, where the
+  desktop app could not keep the app's keys from a plugin's page.
 - **Reading a hung network file system** can hold a call past its wall time: the deadline is
   checked in the plugin's code, not inside a read.
 - **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
@@ -418,8 +419,8 @@ WASI 0.2 gives. CI runs every plugin test on both engines.
 - **No signed packages** and no catalogue: the publisher is what the plugin says.
 - **Scrolling alone in a plugin's web page** is not seen by Coxswain: the page is another
   document, whose wheel events never reach the app. Someone who only scrolls in it for more than a
-  minute stops counting as there, so its messages count as ticks until they click, type or move
-  into it again; its session may then stop as idle after 5 minutes, and opens again at its state
+  minute stops counting as there, so its messages count as ticks until they click or type in it
+  again; its session may then stop as idle after 5 minutes, and opens again at its state
   with the next input.
 
 ## Questions

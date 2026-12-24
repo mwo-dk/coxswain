@@ -81,8 +81,7 @@ submit, and that low-quality work is closed. So:
      fork <https://github.com/termux-user-repository/tur>, put it in `tur/coxswain/build.sh`
      (set `TERMUX_PKG_MAINTAINER="@<your GitHub name>"`), and open the pull request there; users then run `pkg install tur-repo && pkg install coxswain`.
    - *Maintainer:* new packages in the main repository use `@termux`; keep it unless they ask.
-   - *The trash crate:* it has no Android code, so Coxswain leaves it out there and, since
-     2.7.2, has a small trash of its own on Android (`~/.local/share/Trash`, the freedesktop.org
+   - *The trash:* Coxswain has a small trash of its own on Android (`~/.local/share/Trash`, the freedesktop.org
      layout; on the phone's shared storage F8 asks to delete for good). Nothing to patch.
    - *Bundled C:* the build compiles SQLite and Oniguruma from their crates (`rusqlite`
      `bundled`, `onig`). If they want the system libraries, add `TERMUX_PKG_DEPENDS="oniguruma"`

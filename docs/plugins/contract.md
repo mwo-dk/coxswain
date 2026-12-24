@@ -128,7 +128,7 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |
 | `buttons` | Whole | Buttons, each with an id, a label, a suggested key, whether it is enabled, and a prompt for a line of text |
 | `choice` | Whole | One of several options |
-| `media` | Read by Coxswain | Sound, video, a PDF or a font from a range of a file, played or shown by the desktop app; the terminal app shows the alt text |
+| `media` | Read by Coxswain | A PDF or a font from a range of a file, shown by the desktop app; sound and video are not played yet (the desktop app plays only its own previews' files, by path, and shows a line that says so instead); the terminal app shows the alt text |
 | `tabs` | Whole | Tab labels and their children |
 | `split` | Whole | Up to 8 children side by side or one above another, with their shares in percent |
 | `web` | | The sealed web view: an entry page in the package's `web/` folder and the file ranges it is served. Only in a view of kind `web`, alone, as the root |
@@ -220,8 +220,11 @@ offer holds: after a refused switch it is still drawn as the old kind.
 `switching` is optional, so plugins built for `previewer` before it existed load as before: it was
 added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
 SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names the new kind, and
-`switched` is answered with `Plugin::view`; the Go, JavaScript and Python SDKs build
-for `previewer` and cannot switch yet.
+`switched` is answered with `Plugin::view`. The other SDKs have the same: Go's `Switcher`
+(`Switch() (Kind, bool)`, optional, on the session), JavaScript's `switch()` with
+`export const switching = exportSwitching(preview)`, and Python's `Plugin.switch()`; each is
+built for the world `switcher`. A plugin built for `previewer` as before keeps the kind it opened
+with.
 
 ## Proposed changes
 
@@ -387,7 +390,8 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - a `file` is one handed in, and a range does not end before it starts;
 - a picture's file is JPEG, PNG, WebP, GIF, AVIF or SVG; an SVG is drawn by Coxswain in a
   process of its own ([Security](security.md#an-svg-is-drawn-in-a-process-of-its-own));
-  a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*`;
+  a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*` (sound and video
+  are accepted but not played yet);
 - a tile starts with the PNG signature and header, and its header says at most 16,384 pixels a
   side and 64 megapixels;
 - a tree's node is not its own child, and no node id comes twice in one answer; a row or node has
@@ -765,7 +769,8 @@ interface types {
   /// Something the app's own viewer or player shows from a range of a file, which Coxswain
   /// feeds by range: sound, video, a PDF, a font's sample. The media type must be one Coxswain
   /// allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app shows
-  /// `alt` (at most 4 KiB).
+  /// `alt` (at most 4 KiB). Sound and video are not
+  /// played yet: the desktop app plays only its own previews' files, and says so in their place.
   record media-block {
     file: file,
     range: range,
@@ -1123,7 +1128,7 @@ a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a 
 Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an event with
 `switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
 the manifest names, so the terminal app never switches to a web view. A plugin without
-`switching`, such as one built with the Go, JavaScript or Python SDK, keeps the kind it opened
+`switching`, such as one built for `previewer` before it existed, keeps the kind it opened
 with, and its `switch` fails the call. [Switching the kind of view](#switching-the-kind-of-view)
 
 #### Which languages can implement it?
