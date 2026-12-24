@@ -2017,6 +2017,10 @@ fn seven_header_size(file: &mut (impl Read + Seek)) -> io::Result<u64> {
     }
     let at = u64::from_le_bytes(start[12..20].try_into().unwrap());
     let len = u64::from_le_bytes(start[20..28].try_into().unwrap());
+    // No list of contents at all: an empty 7z, as 7-Zip leaves one whose last entry it deleted.
+    if len == 0 {
+        return Ok(0);
+    }
     file.seek(io::SeekFrom::Start(32u64.saturating_add(at)))?;
     // The streams of a packed header take a few dozen bytes.
     let mut head = vec![];
@@ -9720,6 +9724,40 @@ pub(crate) mod tests {
             let size = seven_header_size(&mut File::open(&p).unwrap()).unwrap();
             assert!(size > 0 && size < 1 << 20, "{name}: {size}");
             assert_eq!(seven(&p, pw).unwrap().archive().files.len(), 200, "{name}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn archive_7z_with_every_entry_deleted_opens_empty() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-7zempty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("only.txt");
+        std::fs::write(&src, "x").unwrap();
+        // 7-Zip's own, after `7z d` of its last entry: the start header alone, naming a list of
+        // contents zero bytes long (its checksum that of the 20 zero bytes after it).
+        let theirs = d.join("theirs.7z");
+        let mut bytes = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+        bytes.extend(0x0FD5_9B8Du32.to_le_bytes());
+        bytes.extend([0; 20]);
+        std::fs::write(&theirs, &bytes).unwrap();
+        assert_eq!(seven_header_size(&mut File::open(&theirs).unwrap()).unwrap(), 0);
+        // Ours, the last entry deleted in the app.
+        let ours = d.join("ours.7z");
+        create(&ours, &[src]).unwrap();
+        remove(&ours, &["only.txt".into()], None).unwrap();
+        for (i, p) in [theirs, ours].iter().enumerate() {
+            let (entries, more) = list(p, 10).unwrap();
+            assert!(entries.is_empty() && !more, "{}", p.display());
+            let shown: Vec<_> = listing(p, "").unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(shown, [".."], "{}: an empty folder", p.display());
+            // Files go back in as into any archive.
+            let back = d.join(format!("back{i}.txt"));
+            std::fs::write(&back, "y").unwrap();
+            add(p, &[("back.txt".into(), back)], None).unwrap();
+            let names: Vec<_> = list(p, 10).unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(names, ["back.txt"], "{}", p.display());
         }
         std::fs::remove_dir_all(d).unwrap();
     }

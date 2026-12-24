@@ -1,0 +1,1 @@
+| **An empty 7z opens.** A 7z with nothing in it, as 7-Zip leaves one after its last file was deleted, opens as an empty folder in both apps, and files can be added to it, where before it failed to open. | [Archives](files/archives.md#formats) |
