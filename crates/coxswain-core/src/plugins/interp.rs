@@ -2028,7 +2028,7 @@ mod tests {
     /// sample with that export renamed. A position off by one would call the wrong function.
     #[test]
     fn the_optional_exports_are_found_in_any_combination() {
-        let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh");
+        let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh (these tests need the plugins feature)");
         let sample = std::fs::read(path).unwrap();
         let (parallel, switching) = (PARALLEL.to_string(), SWITCHING.to_string());
         let no_parallel = |b: &[u8]| renamed(b, &parallel, &parallel.replace("parallel@", "parallez@"));
@@ -2048,6 +2048,18 @@ mod tests {
             assert_eq!((p.plan.parallel, p.plan.switched), want, "{what}");
             assert_eq!(p.plan.exports.len(), n + 2 * usize::from(want.0.is_some()) + usize::from(want.1.is_some()), "{what}");
             assert_eq!(p.parallel(), want.0.is_some(), "{what}");
+            // And the positions reach the calls: a missing export answers none, without a call.
+            let mut i = std::thread::scope(|t| {
+                std::thread::Builder::new().stack_size(CALL_THREAD_STACK).spawn_scoped(t, || p.instance(Files::default(), &Limits::default(), &[])).unwrap().join().unwrap()
+            })
+            .unwrap_or_else(|e| panic!("{what}: no instance: {e:?}"));
+            if want.0.is_none() {
+                assert!(i.split("sample", 4).is_none(), "{what}: split");
+                assert!(i.work("sample", 0, 1, 0).is_none(), "{what}: work");
+            }
+            if want.1.is_none() {
+                assert!(i.switch_view(false, Session(0), w::Kind::Blocks).is_none(), "{what}: switch_view");
+            }
         }
     }
 }
