@@ -307,6 +307,25 @@ jobs:
           print(" ".join(n for n in sys.argv[3:] if not any(re.search("/leak/" + re.escape(n) + "([ ./]|$)", l) for l in lines)))
           PY
           }
+          # Which of the reference movies after `$1` (a start) the probe saw still waiting every way
+          # it played them: WebKit took the movie's redirect and set the player back before the
+          # source GStreamer made for the new address (WebKit's own, whose request waits for the
+          # web process's main thread) sent a byte. Which of the two comes first on that thread is
+          # WebKit's and GStreamer's own race, decided in the first milliseconds, not by any wait
+          # of ours; a busy runner loses it for every way of one movie in a start at times
+          # (qt-http, #1738). A way whose request went out ends in an error, never still waiting.
+          raced() {
+            python3 - "$out/sealed-$1.json" "${@:2}" <<'PY' || true
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          probe = r["report"].get("probe") if isinstance(r["report"], dict) else None
+          tried = (probe if isinstance(probe, dict) else {}).get("media_tried") or {}
+          for n in sys.argv[2:]:
+              ways = list((tried.get(n.replace("-", "_")) or {}).values())
+              if ways and all(isinstance(w, dict) and w.get("how") == "waiting" for w in ways):
+                  print(n)
+          PY
+          }
           registry="$home/.cache/gstreamer-1.0"
           fail=0
           for p in $parts; do held "all-$p" "" "$p" || fail=1; done
@@ -349,6 +368,17 @@ jobs:
               [ -z "$gone" ] && break
               [ "$attempt" = 1 ] && echo "::warning::$name: not heard this time: $gone; once more"
             done
+            # A reference movie WebKit refused every way before GStreamer fetched it is no fault
+            # of the listener's (`raced`); any other silence is.
+            if [ "$p" = refs ] && [ -n "$gone" ]; then
+              read -ra left <<< "$gone"
+              lost=$(raced "$name" "${left[@]}" | tr '\n' ' ')
+              if [ -n "$lost" ]; then
+                echo "::warning::$name: with no limit, WebKit refused every way of ${lost% } before GStreamer fetched it: their race, not heard this time"
+                gone=$(for n in "${left[@]}"; do case " $lost" in *" $n "*) ;; *) printf '%s ' "$n" ;; esac; done)
+                gone=${gone% }
+              fi
+            fi
             read -ra maybe <<< "$(sometimes "$p")"
             if [ "${#maybe[@]}" -gt 0 ]; then
               late=$(missing "$name" heard "${maybe[@]}")
