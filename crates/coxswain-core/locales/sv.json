@@ -276,6 +276,7 @@
  "action.toggle_preview": "Förhandsvisning",
  "action.focus_preview": "Tangenter till förhandsvisningen",
  "preview.web_keys": "{key}: tangenterna till den här sidan och tillbaka · Esc: tillbaka till panelerna",
+ "preview.web_stole": "Sidan tog tangenterna om och om igen, så den stängdes.",
  "action.toggle_sidebar": "Sidofält",
  "action.toggle_view": "Detaljer/kolumner/miniatyrer",
  "action.transcribe": "Skriv ut tal",

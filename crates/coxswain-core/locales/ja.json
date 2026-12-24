@@ -275,6 +275,7 @@
  "action.toggle_preview": "プレビュー",
  "action.focus_preview": "キーをプレビューへ",
  "preview.web_keys": "{key}: キーをこのページへ、また戻す · Esc: パネルへ戻す",
+ "preview.web_stole": "このページがキー入力を何度も奪ったため、閉じました。",
  "action.toggle_sidebar": "サイドバー",
  "action.toggle_view": "詳細/列/縮小版",
  "action.transcribe": "音声を文字にする",

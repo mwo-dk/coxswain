@@ -277,6 +277,7 @@
  "action.toggle_preview": "Náhled",
  "action.focus_preview": "Klávesy do náhledu",
  "preview.web_keys": "{key}: klávesy do této stránky a zpět · Esc: zpět panelům",
+ "preview.web_stole": "Tato stránka si stále brala klávesy, proto byla zavřena.",
  "action.toggle_sidebar": "Postranní panel",
  "action.toggle_view": "Podrobnosti/sloupce/miniatury",
  "action.transcribe": "Přepsat řeč",

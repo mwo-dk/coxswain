@@ -3386,7 +3386,7 @@ fn main() {
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.on_navigation(local).on_download(|_, _| false);
             let window = sealed::no_network(builder).build()?;
             sealed::no_webrtc(&window);
-            sealed::esc_leaves(&window);
+            sealed::app_keys(&window);
             // The app's window gone: a page's scripts never outlive it (the app would stay up
             // with no window of its own, running a stranger's page).
             let app_handle = app.handle().clone();
