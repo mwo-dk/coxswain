@@ -278,6 +278,15 @@ impl Engine {
         }
     }
 
+    /// `switching::switched`: none from a sealed plugin that does not export it; a program is
+    /// asked `switched` (one that does not answer it fails the call).
+    fn switch_view(&mut self, input: bool, kind: w::Kind) -> Option<Answer<w::View>> {
+        match self {
+            Engine::Wasm(i, h) => i.switch_view(input, *h, kind),
+            Engine::Program(p) => Some(p.call(input, &Call::Switched { kind: &kind })),
+        }
+    }
+
     /// One call's fuel taken from the store; false, and nothing taken, when it holds less.
     fn spend_call(&mut self) -> bool {
         match self {
@@ -602,11 +611,11 @@ impl Live {
                 // A switch on a tick or a frame's message pays its floor again: flipping kinds on
                 // every tick empties the store as fast as any busy view.
                 if !user {
-                    self.instance.floor();
+                    self.engine.floor();
                 }
                 let v = self
-                    .instance
-                    .switch_view(user, self.handle, k)
+                    .engine
+                    .switch_view(user, k)
                     .ok_or_else(|| broken(vec!["a switch from a plugin that does not export `switching` (world `switcher`)".into()]))?
                     .map_err(stopped)?
                     .map_err(|m| Error::Failed(plain_error(&m)))?;

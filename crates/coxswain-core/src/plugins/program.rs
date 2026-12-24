@@ -363,6 +363,7 @@ pub(super) enum Call<'a> {
     Text { cursor: u64 },
     Proposed { offset: u64, length: u32 },
     Decided { saved: bool },
+    Switched { kind: &'a super::session::w::Kind },
 }
 
 /// One line from the program: its answer, or a request for a file before it.
@@ -1034,6 +1035,15 @@ mod tests {
 
     /// A Stop (the store's, for Find and Ask) ends a program's call within a tick, long before
     /// its deadline, as it does a sealed plugin's.
+    /// A switch reaches a program as `switching::switched`, by the function's name, its kind by
+    /// the contract's name: the line `docs/plugins/programs.md` shows.
+    #[test]
+    fn a_switch_asks_a_program_for_the_new_kinds_view() {
+        use super::super::session::w::Kind;
+        assert_eq!(serde_json::to_string(&Call::Switched { kind: &Kind::Web }).unwrap(), r#"{"call":"switched","kind":"Web"}"#);
+        assert_eq!(serde_json::to_string(&Call::Switched { kind: &Kind::Blocks }).unwrap(), r#"{"call":"switched","kind":"Blocks"}"#);
+    }
+
     #[test]
     fn a_stop_ends_a_programs_call_before_its_deadline() {
         let stop = std::sync::Arc::new(AtomicBool::new(false));

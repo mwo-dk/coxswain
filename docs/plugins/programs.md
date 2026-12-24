@@ -167,6 +167,7 @@ Every message is one line of JSON that ends with `\n`.
    | `text` | `cursor` | `[text, next cursor or null]` |
    | `proposed` | `offset`, `length` | the bytes, as an array of numbers |
    | `decided` | `saved` | a `next` |
+   | `switched` | `kind` | a `view`: asked right after the program answered a `next` of `Switch` ([switching](contract.md#switching-the-kind-of-view)) |
 
 2. **The program may ask for files before it answers,** as often as it needs to:
 
