@@ -3218,6 +3218,8 @@ fn main() {
     // A run started only to compile a plugin (#1201) does that and nothing else.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::start();
+    // A run started only to run an SQL query (#1563) does that and nothing else.
+    coxswain_core::sql::start();
     coxswain_core::sizes::deep_stacks();
     coxswain_core::tools::flatpak_tmp();
     // Started by an app, not by hand: hold the file name index for all of them. No window.

@@ -1575,6 +1575,23 @@ mod tests {
         let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
         let e = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap_err().to_string();
         assert_eq!(e, crate::t!("preview.parquet_damaged"));
+        // The same file through SQL: DuckDB, in its child, refuses it or reads it within its
+        // bounds, and the app goes on.
+        if crate::sql::BUILT {
+            let q = crate::sql::Query::start(&p, crate::sql::Format::Parquet, "SELECT count(*), sum(id) FROM data");
+            let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(60));
+            let got = loop {
+                if let Some(got) = q.done() {
+                    break got;
+                }
+                assert!(std::time::Instant::now() < until, "the query ends");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            match got {
+                Ok(a) => assert_eq!(a.columns.len(), 2),
+                Err(e) => assert!(!e.is_empty()),
+            }
+        }
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

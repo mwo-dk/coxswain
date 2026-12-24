@@ -43,27 +43,42 @@ it.
 The button is in the action menu (**Shift+F10**), the F9 command list and F1's *This preview*
 while the preview has the focus, with its key. Any SQL DuckDB knows can be used: `SELECT` with
 `WHERE`, `GROUP BY`, joins of `data` with itself, window functions, `DESCRIBE data`,
-`SUMMARIZE data`, `FROM data`. One query at a time: DuckDB's `query()` gets it as one string
-and runs it only when it is exactly one statement and a `SELECT`; a second statement, `COPY`,
-`SET`, `PRAGMA` or `CREATE` is refused before anything runs. A `;` at the end is left out.
-`PIVOT` needs its columns named with `IN`, as in `PIVOT data ON city IN ('Oslo', 'Rome') USING
-sum(score)`: without the list, DuckDB would first run a query of its own to find them, and
-`query()` refuses that.
+`SUMMARIZE data`, `FROM data`. One query at a time: DuckDB's own parser must find exactly one
+statement in it, and a `SELECT` once prepared, or nothing runs. A second statement says *One
+statement at a time*; `COPY`, `SET`, `CREATE` or `ATTACH` says *Only a query that reads can
+run*. A `;` at the end is left out. `PIVOT` needs its columns named with `IN`, as in
+`PIVOT data ON city IN ('Oslo', 'Rome') USING sum(score)`: without the list, DuckDB would first
+run a query of its own to find them, which is a second statement.
 
 ## What a query can reach
 
-This file and nothing else. DuckDB is opened by one function in `coxswain-core`
-(`sql::open`), which sets, before the query runs:
+This file and nothing else. Each query runs in a process of its own: the app starts itself
+again to run it (as it does to draw a plugin's picture), and that process opens DuckDB by one
+function in `coxswain-core` (`sql::open`), which sets, before the query runs:
 
 | Setting | So that |
 |---|---|
 | `allowed_paths` is this file, `enable_external_access` off | No other file, folder, glob or URL can be read, and `ATTACH` and `EXPORT DATABASE` are refused |
-| The query is handed to `query()` as one string | Only one `SELECT` runs: `COPY … TO` (which could otherwise write over this very file), `SET` and a second statement are refused, whatever `)`, `;` or quotes the query holds |
-| Each value is cut to 201 characters inside DuckDB | A huge value (`repeat('x', 1000000000)`) never leaves DuckDB whole |
+| DuckDB's parser must find one statement, a `SELECT` once prepared; then it is handed to `query()` as one string | Only one `SELECT` runs: `COPY … TO` (which could otherwise write over this very file), `SET` and a second statement are refused before anything runs, whatever `)`, `;` or quotes the query holds |
+| Each value is cut to 201 characters inside DuckDB | A long value is never handed over whole |
 | `autoinstall_known_extensions`, `autoload_known_extensions` and `allow_community_extensions` off | No extension is installed or loaded |
 | `temp_directory` empty | Nothing spills to disk |
-| `memory_limit` 512 MB, at most four threads | A heavy query ends with *Out of Memory Error* instead of taking the machine |
+| `memory_limit` 512 MB, at most four threads | A query whose data needs more ends with *Out of Memory Error* |
+| The process held to 2 GB of memory by the system (below) | What DuckDB does not count against its 512 MB (long values built whole, such as five `repeat('x', 400000000)` in one row) is held too: the query ends with *Out of Memory Error: Allocation failure*, or, when the process is stopped, the SQL tab says *The query ended without an answer*; the app goes on |
 | `lock_configuration` on | A query cannot change any of these back |
+
+Each system enforces the bound its own way:
+
+| System | What is held |
+|---|---|
+| FreeBSD, NetBSD | The address space, to 6 GB (`RLIMIT_AS`): their data size counts only the heap, and what DuckDB and the memory allocator only reserve counts in the address space, so the bound is higher than elsewhere |
+| OpenBSD | The data size, every private map, to 2 GB (`RLIMIT_DATA`), or to your class's `datasize-max` when that is lower |
+| Linux, Android | The private writable memory, to 2 GB (`RLIMIT_DATA`); what is only reserved does not count |
+| macOS | Nothing the system enforces: the app watches the process's memory footprint and stops it past 2 GB |
+| Windows | The process's committed memory, to 2 GB (a job's memory limit) |
+
+A system that refuses the limit runs no query: the SQL tab says *SQL cannot run here*. A crash
+of DuckDB, on a damaged or crafted file, ends that process only, and the SQL tab says so.
 
 The DuckDB built into Coxswain's release files and packages also has no HTTP client and no
 installer of extensions: they are left out of the program when it is built, so no query can
@@ -85,7 +100,7 @@ with both, and relies on the settings above alone.
 ## What it needs
 
 Nothing to install: DuckDB is in the release files and packages (the archives and installers
-on GitHub, the FreeBSD port and `pkg`, Homebrew, WinGet, Flatpak, Nix, Termux). It is a cargo feature, `sql`, off by default,
+on GitHub, the FreeBSD port and `pkg`, Flatpak, Nix, Termux, Homebrew, WinGet). It is a cargo feature, `sql`, off by default,
 because DuckDB adds about 45 MB to each program and half an hour to a build from scratch. So these
 build without it, and their Parquet or CSV preview has no **SQL…** button, with a notice once
 that SQL is not in that build:
@@ -120,14 +135,17 @@ cannot change them. The release files also have no HTTP client in their DuckDB. 
 
 #### How do I stop a slow query?
 
-Press **Esc**, or **Stop the query**, while it runs: it stops at once, or after the step DuckDB is in (reading the file's header, say), and the status
+Press **Esc**, or **Stop the query**, while it runs: its process is ended at once, and the status
 line says *Query stopped*. Closing the preview, or moving to another file, stops it too.
 
-#### Why did my query end with *Out of Memory Error*?
+#### Why did my query end with *Out of Memory Error*, or *without an answer*?
 
-It needed more than the 512 MB DuckDB may use here, and nothing spills to disk. Each value is
-cut to 201 characters in DuckDB before it is handed over, so a long text costs only its cut. Make it
-smaller: fewer columns, a `WHERE` first, a `LIMIT`, or an aggregate instead of every row.
+*Out of Memory Error* is DuckDB's: the query's data needed more than the 512 MB DuckDB may use
+here, and nothing spills to disk. *The query ended without an answer* is the system's: the
+query's process needed more than 2 GB in all (a single huge value, such as
+`repeat('x', 2000000000)`, is built whole before it is cut), or DuckDB failed on the file. Only
+that process ends; Coxswain goes on. Make the query smaller: fewer columns, a `WHERE` first, a
+`LIMIT`, or an aggregate instead of every row.
 
 #### Why does the answer show only 100,000 rows?
 
@@ -136,8 +154,9 @@ status line says when more came. Narrow the query to see others, or sort it with
 
 #### Does the SQL tab change the file?
 
-No. Only one `SELECT` runs (DuckDB's `query()` refuses anything else), so `COPY … TO`, `CREATE`
-and `INSERT` are refused, and DuckDB only reads the file.
+No. Only one `SELECT` runs (DuckDB's parser finds the statement, and anything else is refused
+before it runs), so `COPY … TO`, `CREATE` and `INSERT` are refused, and DuckDB only reads the
+file.
 
 #### Which files can I query?
 
@@ -146,8 +165,9 @@ finds itself. SQLite databases, dBase tables and workbooks show their tables as 
 SQL.
 
 A file whose name holds `*`, `?` or `[` cannot be queried: DuckDB would read the name as a
-pattern, so the SQL tab says so instead of answering. Rename the file, or query a copy. On
-Linux and the BSDs a name that is not valid UTF-8 is not found either.
+pattern, so the SQL tab says so instead of answering. Rename the file, or query a copy. In a
+folder's name those characters do no harm. On Linux and the BSDs a path that is not valid UTF-8 is refused the same way, as DuckDB
+would look for another name.
 
 #### Why is there no SQL button?
 

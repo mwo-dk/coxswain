@@ -172,6 +172,7 @@ coxswain --index-helper --stay >/dev/null 2>&1 &
 | File flags | Not shown or set: Properties has no *Flags* line, and **F9** → *File flags* says *File flags are for FreeBSD and macOS* |
 | ZFS | NetBSD's ZFS is not read; **Alt+Z** says the folder is not on ZFS |
 | The update notice | Names the install line ([Updating](#updating-and-uninstalling)) |
+| [SQL over Parquet and CSV](../previews/sql.md) | In the release archives (the install script's). pkgsrc and a build with the default features have no DuckDB: a Parquet or CSV preview shows its rows without the **SQL…** button, and a notice says so once. Each query runs in a process held to 6 GB of address space (`RLIMIT_AS`; reserved memory counts too) |
 
 ## Updating and uninstalling
 

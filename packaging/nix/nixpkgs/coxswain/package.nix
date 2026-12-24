@@ -24,7 +24,6 @@ rustPlatform.buildRustPackage (finalAttrs: {
   cargoHash = "sha256-jXCKlWYfgzquXhdfHqaDmGBm7TOf9P9vqcelpa1WnRI=";
 
   cargoBuildFlags = [ "-p" "coxswain" ];
-  buildFeatures = [ "sql" ];
   cargoTestFlags = [ "-p" "coxswain" "-p" "coxswain-core" ];
 
   nativeBuildInputs = [

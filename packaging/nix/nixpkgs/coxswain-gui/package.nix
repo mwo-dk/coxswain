@@ -31,7 +31,6 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   cargoHash = "sha256-jXCKlWYfgzquXhdfHqaDmGBm7TOf9P9vqcelpa1WnRI=";
   cargoBuildFlags = [ "-p" "coxswain-gui" ];
-  buildFeatures = [ "sql" ];
 
   npmRoot = "gui";
   # SheetJS is a tarball in gui/vendor (`file:` in the lock): npm adds it to the cache.

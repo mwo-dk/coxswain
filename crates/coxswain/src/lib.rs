@@ -7140,6 +7140,8 @@ pub fn main() {
     // A run started only to compile a plugin (#1201) does that and nothing else.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::start();
+    // A run started only to run an SQL query (#1563) does that and nothing else.
+    coxswain_core::sql::start();
     coxswain_core::sizes::deep_stacks();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--settings[=area|option] [LEFT] [RIGHT]`: start with Settings open, there.

@@ -38,8 +38,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          # Started by hand as CI itself, not within a Release run started by hand (a called
+          # workflow sees its caller's event and name).
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'CI' }}
         run: |
-          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nsql=false\nmac=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          # A run by hand (`gh workflow run ci.yml --ref <branch>`) builds the desktop app with SQL
+          # too, on every system, macOS among them, which pull requests do not run: SQL can be tried
+          # on a Mac before a release. A push to master leaves it to the Release run's installers.
+          if [ -z "$PR" ]; then
+            sql=false
+            if [ "$BY_HAND" = true ]; then sql=true; fi
+            printf 'code=true\nnative=true\nsql=%s\nmac=true\n' "$sql" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | if .status != "modified" and (.filename | test("^docs/.*\\.md$")) then "page:" + .filename else .filename end')
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvP '^(docs/(?!flags/|changelog\.md$)|design/|CLAUDE\.md$|AGENTS\.md$|LICENSE$|packaging/.*/SUBMIT\.md$)'; then
@@ -56,7 +67,7 @@ jobs:
           fi
           # SQL's own files (DuckDB, the vendored crate, the opener): the desktop app with SQL is
           # built on every system, as the installers are, only then.
-          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql\.rs$)'; then
+          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql(\.rs$|/)|crates/coxswain-core/src/process_limits\.rs$)'; then
             echo sql=true >> "$GITHUB_OUTPUT"
           else
             echo sql=false >> "$GITHUB_OUTPUT"
@@ -140,8 +151,8 @@ jobs:
       # preview's with it.
       - run: cargo test -p coxswain-core --features sql --locked --lib -- 'sql::' 'preview::tables'
       # The desktop app with SQL, as the installers have it, on each system: DuckDB's C++ must
-      # build and link with the app. Pull requests only, when SQL's own files change; a Release run
-      # builds the installers themselves.
+      # build and link with the app. Pull requests when SQL's own files change, and runs by hand; a
+      # Release run builds the installers themselves.
       - name: Desktop app with SQL
         if: needs.changes.outputs.sql == 'true'
         shell: bash

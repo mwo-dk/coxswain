@@ -332,8 +332,9 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::shadowed() {
         all.push(Notice::new("bin-shadowed", t!("notice.bin_shadowed", "path" => p.display()), None));
     }
-    // A Parquet or CSV file was previewed in a build without SQL (illumos, where DuckDB does not
-    // build): its preview has no SQL button. Once.
+    // A Parquet or CSV file was previewed in a build without SQL (`cargo install` without
+    // `--features sql`, the OpenBSD port, pkgsrc, illumos, where DuckDB does not build): its
+    // preview has no SQL button. Once.
     if crate::sql::MISSING.load(std::sync::atomic::Ordering::Relaxed) {
         all.push(Notice::new("sql-not-built", t!("notice.sql_not_built"), None));
     }
