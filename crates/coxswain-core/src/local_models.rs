@@ -521,7 +521,7 @@ fn fits(need: u64, m: &crate::setup::Machine) -> String {
     let gb = |n: u64| n << 30;
     let shared = m.shared && m.ram > 0;
     // The graphics in an Intel processor are not advised for models: only the memory counts.
-    match m.gpu.as_ref().filter(|_| m.gpu_for_models()) {
+    match m.gpu.as_ref().filter(|_| m.gpu_for_big_models()) {
         Some((_, name, Some(may))) if shared && need <= gb(*may) => t!("local_models.fits_shared", "gpu" => name, "gb" => may, "ram" => m.ram),
         Some((_, name, Some(may))) if shared && need <= gb(m.ram) => t!("local_models.fits_ram_not_shared", "ram" => m.ram, "gpu" => name, "gb" => may),
         Some((_, name, Some(vram))) if need <= gb(*vram) => t!("local_models.fits_gpu", "gpu" => name, "gb" => vram),

@@ -415,13 +415,31 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Whether the advice runs models on the GPU: every one but the graphics in an Intel
-    /// processor, which share the processor's memory and its speed, so Ollama's Vulkan there is
-    /// rarely quicker than the built-in models on the processor and is never preselected.
+    /// Whether the advice runs the chat and vector models on the GPU: any GPU found. The
+    /// graphics in an Intel processor too: Ollama's Vulkan there beat the built-in models on the
+    /// processor (measured on a Core Ultra, `igpu_chat`), once Ollama is told to use them.
     pub fn gpu_for_models(&self) -> bool {
-        self.gpu.is_some() && !(self.shared && matches!(self.gpu, Some((Vendor::Intel, ..))))
+        self.gpu.is_some()
+    }
+
+    /// Whether larger models (the code models, the fit of a downloaded file) count on the GPU:
+    /// every one but the graphics in an Intel processor, whose speed was measured only for the
+    /// chat model of `igpu_chat`.
+    pub fn gpu_for_big_models(&self) -> bool {
+        self.gpu_for_models() && !self.igpu()
+    }
+
+    /// Whether the GPU is the graphics in an Intel processor, which share the system's memory.
+    pub fn igpu(&self) -> bool {
+        self.shared && matches!(self.gpu, Some((Vendor::Intel, ..)))
     }
 }
+
+/// The largest chat model advised on the graphics in an Intel processor, in GB of memory for it:
+/// qwen3:8b wrote 10 tokens a second and read 340 there on a Core Ultra (Arc graphics, Mesa
+/// Vulkan, Ollama 0.40 with `OLLAMA_IGPU_ENABLE=1`), against 4 and 6 for the built-in 4B model on
+/// the same processor; a larger one is not measured.
+const IGPU_CHAT_GB: u64 = 15;
 
 /// The machine as it is; `found` lets Lemonade, which knows AMD's hardware best, say more.
 pub fn machine(found: &[Found]) -> Machine {
@@ -908,6 +926,12 @@ pub fn faster_with_ollama(m: &Machine, found: &[Found], os: &str) -> Option<Fast
     };
     // Every language ends `setup.faster_ollama` with `{how}`: without it, the text ends on its
     // own full stop, and the rest of the whole hint is the how.
+    // Ollama leaves the graphics in a processor unused unless told to use them.
+    let how = if m.igpu() {
+        format!("{how} {}", crate::t!("setup.igpu_enable"))
+    } else {
+        how
+    };
     let full = crate::t!("setup.faster_ollama", "gpu" => name, "backend" => backend, "how" => how.as_str());
     let text = crate::t!("setup.faster_ollama", "gpu" => name, "backend" => backend, "how" => "");
     let text = text.trim_end();
@@ -954,14 +978,12 @@ fn advise_server(m: &Machine, found: &[Found]) -> Advice {
         Some((Vendor::Nvidia | Vendor::Amd, name, vram)) if cfg!(target_os = "freebsd") => {
             vulkan(name, *vram)
         }
-        // The graphics in an Intel processor: the processor's own speed, so no server is advised.
-        Some((Vendor::Intel, name, _)) if m.shared => Advice {
-            server: None,
-            embed: String::new(),
-            chat: "qwen3:4b".into(),
-            why: crate::t!("setup.why_igpu", "gpu" => name, "ram" => ram),
-            ..Default::default()
-        },
+        // The graphics in an Intel processor: Ollama's Vulkan, with a chat model of no more than
+        // `IGPU_CHAT_GB`, and told to use them (`setup.why_igpu`).
+        Some((Vendor::Intel, name, vram)) if m.shared => ollama_on_card(
+            vram.map(|v| v.min(IGPU_CHAT_GB)),
+            |chat| crate::t!("setup.why_igpu", "gpu" => name, "chat" => chat),
+        ),
         Some((Vendor::Intel, name, vram)) => vulkan(name, *vram),
         Some((Vendor::Nvidia, name, vram)) => {
             let gb = vram.map(|v| v.to_string()).unwrap_or_else(|| "?".into());
@@ -1063,13 +1085,17 @@ pub fn speed_problem(f: &Found, m: &Machine, model: &str) -> Option<String> {
                 Some((Vendor::Intel, ..)) => "ollama-vulkan",
                 _ => "ollama-rocm",
             };
-            Some(
+            let text =
                 if cfg!(target_os = "linux") && std::path::Path::new("/etc/arch-release").exists() {
                     crate::t!("setup.cpu_ollama_arch", "model" => model, "gpu" => gpu, "package" => package)
                 } else {
                     crate::t!("setup.cpu_ollama", "model" => model, "gpu" => gpu, "url" => "https://docs.ollama.com/gpu")
-                },
-            )
+                };
+            Some(if m.igpu() {
+                format!("{text} {}", crate::t!("setup.igpu_enable"))
+            } else {
+                text
+            })
         }
         Kind::Lemonade => {
             let health = get(&quick, &format!("{}/health", f.url), None)?;
@@ -1812,7 +1838,7 @@ fn code_advice_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -
                 .map_or("Mac".into(), |g| g.1.clone()),
             true,
         )),
-        Some((_, name, Some(gb))) if look.machine.gpu_for_models() => {
+        Some((_, name, Some(gb))) if look.machine.gpu_for_big_models() => {
             Some((*gb as f64, name.clone(), look.machine.shared))
         }
         _ => None,
@@ -2492,37 +2518,40 @@ mod tests {
         assert_eq!(apple_gpu(""), "Apple silicon");
     }
 
-    /// The graphics in an Intel processor are counted, but never advised for models: no
-    /// server, no hint to install Ollama, no server taken as on the GPU, no model for code.
+    /// The graphics in an Intel processor get Ollama's Vulkan for the chat and vector models,
+    /// with a chat model of no more than `IGPU_CHAT_GB`, and the hint to turn the graphics on in
+    /// Ollama; never a server taken as on the GPU for code, and no big-model fit.
     #[test]
-    fn intel_graphics_are_never_advised_for_models() {
+    fn intel_graphics_are_advised_for_chat_only() {
         let m = Machine {
             gpu: Some((Vendor::Intel, "Intel(R) UHD Graphics 770".into(), Some(21))),
             npu: false,
             shared: true,
             ram: 32,
         };
-        assert!(!m.gpu_for_models());
+        assert!(m.gpu_for_models() && m.igpu() && !m.gpu_for_big_models());
         let a = advise(&m, &[]);
-        assert_eq!((a.server, a.embed.as_str()), (None, ""));
+        assert_eq!((a.server, a.embed.as_str(), a.chat.as_str()), (Some(Kind::Ollama), "bge-m3", "qwen3:8b"));
         assert!(a.why.contains("UHD Graphics 770"), "{}", a.why);
-        assert_eq!(faster_with_ollama(&m, &[], "linux"), None);
-        let look = Look {
-            found: vec![ollama()],
-            machine: m.clone(),
-            gpu: vec![Some(true)],
-        };
-        assert!(look.gpu_servers().is_empty());
-        let cfg = crate::config::SearchConfig::default();
-        assert_eq!(code_advice_at(&cfg, &look, false).recommended, None);
-        // An Intel card of its own still gets Ollama with Vulkan.
+        let f = faster_with_ollama(&m, &[], "linux").expect("a hint");
+        assert!(f.how.contains("OLLAMA_IGPU_ENABLE=1"), "{}", f.how);
+        // Not for a card: no such hint.
         let arc = Machine {
             gpu: Some((Vendor::Intel, INTEL_CARD.into(), Some(16))),
             shared: false,
-            ..m
+            ..m.clone()
         };
-        assert!(arc.gpu_for_models());
+        assert!(arc.gpu_for_big_models() && !arc.igpu());
         assert_eq!(advise(&arc, &[]).server, Some(Kind::Ollama));
+        let f = faster_with_ollama(&arc, &[], "linux").expect("a hint");
+        assert!(!f.how.contains("OLLAMA_IGPU_ENABLE"), "{}", f.how);
+        // Room for Ollama on a small machine: 8 GB of memory is 5 GB for the graphics, qwen3:4b.
+        let small = Machine { gpu: Some((Vendor::Intel, INTEL_IGPU.into(), Some(5))), ram: 8, ..m.clone() };
+        assert_eq!(advise(&small, &[]).chat, "qwen3:4b");
+        // The code advice does not count the graphics in a processor.
+        let look = Look { found: vec![ollama()], machine: m, gpu: vec![Some(true)] };
+        let cfg = crate::config::SearchConfig::default();
+        assert_eq!(code_advice_at(&cfg, &look, false).recommended, None);
     }
 
     /// A dedicated Radeon counts its VRAM; the Radeon in a Ryzen, with a small carve-out and
