@@ -31,9 +31,6 @@ pub(super) mod bindings {
 use bindings::{Previewer, PreviewerPre};
 use bindings::coxswain::preview::types as w;
 
-/// The optional `switching` interface's `switched` (`wit/preview.wit`): not in the world Coxswain
-/// binds, so a plugin without it loads, and is looked up by name.
-const SWITCHING: &str = "coxswain:preview/switching@0.2.0";
 type SwitchView = TypedFunc<(ResourceAny, w::Kind), (Result<w::View, String>,)>;
 
 /// `parallel`'s functions (`engine::PARALLEL`).
