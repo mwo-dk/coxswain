@@ -112,7 +112,7 @@ for [the setup guide's model choice](../search/setup.md#what-to-use-on-your-mach
 | *fits on Apple M3 Pro GPU, which may use 24 GB of the 36 GB of memory* | A GPU that shares the processor's memory (Apple silicon, the Radeon in a Ryzen, NVIDIA's Jetson and GB10): it fits in what that GPU may borrow |
 | *fits in memory (32 GB), not on the graphics card (…, 8 GB)* | Too big for the card, it runs on the processor, slower |
 | *fits in memory (36 GB), not in the 24 GB Apple M3 Pro GPU may use* | Too big for what a GPU that shares the memory may borrow: it runs on the processor, slower |
-| *fits in memory (32 GB)* | No GPU found, or only the graphics in an Intel processor, which run models no quicker than the processor |
+| *fits in memory (32 GB)* | No GPU found, or only the graphics in an Intel processor (their speed was measured for the chat model only, so a downloaded file is not judged against them) |
 | *more than this machine's memory (16 GB)* | It will not load, or only very slowly |
 | *the memory of this machine is not known* | The machine's memory could not be read |
 

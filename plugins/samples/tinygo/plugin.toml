@@ -1,5 +1,5 @@
-# The TinyGo sample's manifest: build.sh puts it beside tinygo-sample.wasm in
-# target/tinygo-sample/, a package `coxswain --plugin install` and `--plugin test` take.
+# The TinyGo sample's manifest: build.sh puts it beside tinygo-sample.wasm and
+# web/ in target/tinygo-sample/, a package `coxswain --plugin install` and `--plugin test` take.
 [plugin]
 id = "tinygo-sample"
 name = "TSV preview (TinyGo sample)"
@@ -8,6 +8,8 @@ version = "0.2.0"
 contract = "0.2"
 kind = "wasm"
 entry = "tinygo-sample.wasm"
+# A table, and a web view (web/) it switches to in the desktop app.
+kinds = ["web", "blocks"]
 
 [[reads]]
 id = "tsv"

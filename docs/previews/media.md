@@ -285,7 +285,10 @@ once the cursor has stayed on it a moment, so holding **Down** past a folder of 
 none of them. A file over 256 MB, counted as it is read, is not played: the pane says so, with
 an *Open in its app* button (**Enter** does the same). A video or song inside a document shown
 in a [sealed view](safety.md#sealed-web-views) does not play with such a WebKitGTK, as sealed
-views play media only from their own files.
+views play media only from their own files. With WebKitGTK 2.54 or newer the app's page plays
+nothing from memory at all, not even a file it read itself: GStreamer can hang the page's player
+on a movie in memory that points somewhere else, so only files from Coxswain's own addresses
+play there.
 
 | Where | WebKitGTK | Plays |
 |---|---|---|
