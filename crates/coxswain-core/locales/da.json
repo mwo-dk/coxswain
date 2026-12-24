@@ -2535,7 +2535,7 @@
  "feature.text.try4": "Gå til et fund, og tryk Enter for at gå til filen. Hvis gruppen siger, at ord i filer er slået fra, tilbyder den Slå til.",
  "feature.text_and_code.a1": "Når kommandolinjen indeholder tekst, tilhører Space den. Tryk Esc for at rydde linjen, eller brug {view}, som altid slår panelet til og fra.",
  "feature.text_and_code.a2": "En fil over 16 MB læses linje for linje, ikke efter sin syntaks, og vises derfor uden farver. Begge programmer viser hele filen, en skærm ad gangen; {edit} åbner den i din editor.",
- "feature.text_and_code.a3": "Omkring 200, også gamle: blandt dem COBOL, Fortran, Pascal, BASIC, assembler, VHDL og Verilog. Terminalprogrammet har ingen grammatik til nogle få (COBOL, PowerShell, Visual Basic, Prolog) og viser dem som almindelig tekst. Hvor to sprog deler en filendelse (.mod, .pro, .v), afgør filens tekst det.",
+ "feature.text_and_code.a3": "Omkring 200, også gamle: blandt dem COBOL, Fortran, Pascal, BASIC, assembler, VHDL og Verilog. Terminalprogrammet har ingen grammatik til nogle få (PowerShell, Visual Basic, Prolog) og viser dem som almindelig tekst. Hvor to sprog deler en filendelse (.mod, .pro, .v), afgør filens tekst det.",
  "feature.text_and_code.q1": "Space skriver et mellemrum på kommandolinjen i stedet for at åbne forhåndsvisningen.",
  "feature.text_and_code.q2": "Hvorfor vises en stor fil uden farver?",
  "feature.text_and_code.q3": "Hvilke sprog fremhæves?",

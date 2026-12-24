@@ -66,9 +66,12 @@ regex = "1"
 serde_json = "1"
 # Markdown in the terminal app's preview: made HTML, then styled lines (`preview::html`). Pure Rust.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-# No gzip: nothing is decoded on the way, so an object stored with `Content-Encoding: gzip` is
-# copied out of a cloud store as the bytes it is (`storage`).
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+# ureq 3.6's default TLS provider is aws-lc-rs (C, and bindgen on the BSDs); we keep ring and hand it over
+# in `meaning::read_tls`, so ureq's defaults are off and its parts named. No gzip: nothing is decoded
+# on the way, so an object stored with `Content-Encoding: gzip` is copied out of a cloud store as the
+# bytes it is (`storage`).
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 tar = "0.4.46"
 flate2 = "1.1.10"

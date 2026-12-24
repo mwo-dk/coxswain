@@ -2583,7 +2583,7 @@
  "feature.text.try4": "Pārejiet uz atradumu un nospiediet Enter, lai ietu uz failu. Ja grupa saka, ka vārdi failos ir izslēgti, tā piedāvā Ieslēgt.",
  "feature.text_and_code.a1": "Kad komandrindā ir teksts, Space pieder tai. Nospiediet Esc, lai notīrītu rindu, vai izmantojiet {view}, kas vienmēr pārslēdz rūti.",
  "feature.text_and_code.a2": "Fails, kas lielāks par 16 MB, tiek lasīts pa rindām, nevis pēc sintakses, tāpēc paliek bez krāsām. Abas lietotnes to parāda visu, pa vienam ekrānam; {edit} to atver jūsu redaktorā.",
- "feature.text_and_code.a3": "Aptuveni 200, arī vecas: starp tām COBOL, Fortran, Pascal, BASIC, asamblers, VHDL un Verilog. Dažām (COBOL, PowerShell, Visual Basic, Prolog) termināļa lietotnei nav gramatikas, un tā tās rāda vienkāršas. Ja divām valodām ir vienāds paplašinājums (.mod, .pro, .v), izšķir faila teksts.",
+ "feature.text_and_code.a3": "Aptuveni 200, arī vecas: starp tām COBOL, Fortran, Pascal, BASIC, asamblers, VHDL un Verilog. Dažām (PowerShell, Visual Basic, Prolog) termināļa lietotnei nav gramatikas, un tā tās rāda vienkāršas. Ja divām valodām ir vienāds paplašinājums (.mod, .pro, .v), izšķir faila teksts.",
  "feature.text_and_code.q1": "Space komandrindā ieraksta atstarpi, nevis atver priekšskatījumu.",
  "feature.text_and_code.q2": "Kāpēc liels fails tiek rādīts bez krāsām?",
  "feature.text_and_code.q3": "Kuras valodas tiek iekrāsotas?",

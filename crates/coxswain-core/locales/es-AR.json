@@ -2583,7 +2583,7 @@
  "feature.text.try4": "Andá a una coincidencia y apretá Enter para ir al archivo. Si el grupo dice que las palabras en archivos están desactivadas, ofrece Activar.",
  "feature.text_and_code.a1": "Cuando la línea de comandos tiene texto, Space es de ella. Apretá Esc para vaciar la línea, o usá {view}, que siempre muestra u oculta el panel.",
  "feature.text_and_code.a2": "Un archivo de más de 16 MB se lee por líneas, no por su sintaxis, así que queda sin colores. Las dos apps lo muestran entero, una pantalla por vez; {edit} lo abre en tu editor.",
- "feature.text_and_code.a3": "Unos 200, también viejos: entre ellos COBOL, Fortran, Pascal, BASIC, ensamblador, VHDL y Verilog. La app de terminal no tiene gramática para unos pocos (COBOL, PowerShell, Visual Basic, Prolog) y los muestra sin colores. Cuando dos lenguajes comparten una extensión (.mod, .pro, .v), decide el texto del archivo.",
+ "feature.text_and_code.a3": "Unos 200, también viejos: entre ellos COBOL, Fortran, Pascal, BASIC, ensamblador, VHDL y Verilog. La app de terminal no tiene gramática para unos pocos (PowerShell, Visual Basic, Prolog) y los muestra sin colores. Cuando dos lenguajes comparten una extensión (.mod, .pro, .v), decide el texto del archivo.",
  "feature.text_and_code.q1": "Space escribe un espacio en la línea de comandos en vez de abrir la vista previa.",
  "feature.text_and_code.q2": "¿Por qué un archivo grande se muestra sin colores?",
  "feature.text_and_code.q3": "¿Qué lenguajes se resaltan?",

@@ -1,0 +1,1 @@
+| **The terminal app colours COBOL.** The viewer has a grammar for COBOL now (`.cob`, `.cbl`, `.cpy`), as the desktop app had; updated syntax grammars (two-face 0.5.3) and other dependencies. | [Text and code](previews/text-and-code.md#which-languages-are-highlighted) |

@@ -151,7 +151,7 @@ desktop app (keywords the symlink colour, strings the git-added green, comments 
 colour, numbers the search-hit colour), from one table in `coxswain-core`
 (`view::TOKENS`). Its grammars are [syntect](https://github.com/trishume/syntect)'s and
 [two-face](https://codeberg.org/CosmicHarper/two-face)'s (bat's, about 200), picked by the same
-table as the desktop app's. It has none for COBOL, BASIC and Visual Basic, PowerShell, Prolog,
+table as the desktop app's. It has none for BASIC and Visual Basic, PowerShell, Prolog,
 Coq, Smalltalk, AutoHotkey and ARM or MIPS assembly, so those show plain there.
 
 It reads a file of any size: a 50 MB log opens at once, and only the lines on the screen are
@@ -222,8 +222,8 @@ Git has no earlier version of an untracked file to compare against. Once you `gi
 #### Which languages are highlighted?
 
 About 200, old ones too: COBOL, Fortran, Pascal, BASIC, assembly, VHDL and Verilog among them
-([Languages](#languages)). The terminal app's viewer has no grammar for a few (COBOL,
-PowerShell, Visual Basic, Prolog) and shows those plain. Where two languages share an ending
+([Languages](#languages)). The terminal app's viewer has no grammar for a few
+(PowerShell, Visual Basic, Prolog) and shows those plain. Where two languages share an ending
 (`.mod`, `.pro`, `.v`), the file's text decides.
 
 #### The language is guessed wrong.
