@@ -729,8 +729,10 @@ pub(super) fn run_child(
             }
             _ => {
                 let _ = child.kill();
-                let _ = child.wait();
-                break None;
+                // Stopped for its footprint, which a child that has just ended no longer has: one
+                // that ended by itself first keeps its own status.
+                let got = child.wait().ok();
+                break if too_large { crate::process_limits::ended_by_itself(got) } else { None };
             }
         }
     };

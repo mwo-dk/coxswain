@@ -1083,6 +1083,7 @@
  "sql.glob_name": "SQL no puede abrir un archivo cuyo nombre tiene *, ? o [: DuckDB leería el nombre como un patrón. Cámbiale el nombre al archivo o consultá una copia.",
  "sql.hint": "Presiona SQL… para ejecutar una consulta sobre este archivo. El archivo es la tabla {table}: SELECT * FROM {table} LIMIT 100. La respuesta aparece acá.",
  "sql.odd_name": "SQL no puede abrir un archivo cuya ruta no es UTF-8 válido: DuckDB buscaría otro nombre. Cámbiale el nombre o consultá una copia.",
+ "sql.restart": "Coxswain se actualizó mientras corría: vuelve a iniciarlo para correr SQL",
  "sql.tip": "Ejecuta SQL sobre este archivo con DuckDB integrado: el archivo es la tabla {table} y no se puede leer nada más",
  "storage.bad_bucket": "El bucket {name} no puede ser parte del nombre de un servidor: pon path_style = true para este almacén en config.toml",
  "storage.bad_keys": "{n} objetos de acá tienen nombres que ningún archivo puede tener en este sistema (el primero: {name}): no se copió nada; copia los demás de a uno",

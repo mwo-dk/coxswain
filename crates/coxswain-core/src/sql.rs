@@ -4,8 +4,9 @@
 //! The child is the app itself, started with [`ARG`] (as a plugin's SVG is drawn,
 //! `plugins::svg`): it holds its own memory to [`CHILD_MEMORY`] before it reads a byte, so a
 //! query that needs more, or a DuckDB that fails on a crafted file, ends that child and never the
-//! app. What each system enforces: the private memory on Linux, Android and OpenBSD
-//! (`RLIMIT_DATA`, every private writable map, not what is only reserved), the address space on
+//! app. What each system enforces: the private memory on Linux and Android (`RLIMIT_DATA`, every
+//! private writable map, not what is only reserved), the data size on OpenBSD (`RLIMIT_DATA`, the
+//! heap and anonymous maps), the address space on
 //! FreeBSD, NetBSD and DragonFly, whose data size counts only the heap (`RLIMIT_AS`, to
 //! [`CHILD_SPACE`], as what is reserved counts there too), a job's memory limit on Windows; macOS
 //! enforces neither, so the app watches the child's footprint there and stops it past
@@ -61,7 +62,6 @@ pub const MOST_CELLS: usize = 2_000_000;
 pub const MOST_BYTES: usize = 64 << 20;
 
 /// Characters shown of a value.
-#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 const CELL: usize = 200;
 
 /// The longest query the child reads.
@@ -245,6 +245,9 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
     if globbed(path) {
         return Err(crate::t!("sql.glob_name"));
     }
+    if sql.len() > MAX_SQL {
+        return Err(crate::t!("sql.too_long", "size" => format!("{} KiB", MAX_SQL >> 10)));
+    }
     let Some(mut c) = command() else {
         return Err(crate::t!("sql.not_built"));
     };
@@ -252,13 +255,14 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
     // CREATE_NO_WINDOW: the desktop app's child flashes no console.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-    let crashed = || crate::t!("sql.crashed", "memory" => format!("{} GB", CHILD_MEMORY >> 30));
+    let crashed = crashed;
     let (pid, stdin, stdout, stderr) = {
         let mut slot = stop.child.lock().unwrap_or_else(|e| e.into_inner());
         if stop.asked() {
             return Err(crate::t!("sql.stopped"));
         }
-        let mut child = c.spawn().map_err(|e| e.to_string())?;
+        // The program replaced while it ran (an update: its path then names a deleted file).
+        let mut child = c.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { crate::t!("sql.restart") } else { e.to_string() })?;
         let pipes = (child.id(), child.stdin.take(), child.stdout.take(), child.stderr.take());
         *slot = Some(child);
         pipes
@@ -294,8 +298,9 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
             Ok(None) if !past => {}
             _ => {
                 let _ = child.kill();
-                let _ = child.wait();
-                break None;
+                // One that ended by itself just before the kill (its footprint then unreadable)
+                // keeps its own status.
+                break crate::process_limits::ended_by_itself(child.wait().ok());
             }
         }
         drop(slot);
@@ -316,6 +321,15 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
         Some(NOT_SELECT) => Err(crate::t!("sql.only_select")),
         // Killed (by a stop, or past its memory), a signal, an abort, a panic.
         _ => Err(crashed()),
+    }
+}
+
+/// What a query that ended without an answer says: the bound its system holds it to.
+fn crashed() -> String {
+    if cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "dragonfly")) {
+        crate::t!("sql.crashed_space", "memory" => format!("{} GB", CHILD_SPACE >> 30))
+    } else {
+        crate::t!("sql.crashed", "memory" => format!("{} GB", CHILD_MEMORY >> 30))
     }
 }
 
@@ -355,8 +369,23 @@ fn parse(out: &[u8]) -> Option<Answer> {
         "whole" => false,
         _ => return None,
     };
-    let columns: Vec<String> = lines.next()?.split('\t').map(str::to_string).collect();
-    let rows = lines.map(|l| Some(l.split('\t').map(str::to_string).collect::<Vec<_>>()).filter(|r| r.len() == columns.len())).collect::<Option<Vec<_>>>()?;
+    // The child is not trusted: no more columns, rows or cells than it may send, each cell shown
+    // as `cell` shows it.
+    let columns: Vec<String> = lines.next()?.split('\t').map(cell).collect();
+    if columns.len() > MOST_CELLS {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for l in lines {
+        if rows.len() >= MOST_ROWS || (rows.len() + 1) * columns.len() > MOST_CELLS {
+            return None;
+        }
+        let row: Vec<String> = l.split('\t').map(cell).collect();
+        if row.len() != columns.len() {
+            return None;
+        }
+        rows.push(row);
+    }
     Some(Answer { columns, rows, cut })
 }
 
@@ -467,7 +496,7 @@ fn answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
     if !db.prepare_one(sql)?.is_select() {
         return Err(Refusal::NotSelect);
     }
-    let q = db.prepare_one(&statement(sql))?;
+    let q = db.prepare_one(&statement(sql)).map_err(unwrapped)?;
     if !q.is_select() {
         return Err(Refusal::NotSelect);
     }
@@ -483,8 +512,22 @@ fn answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
         bytes += row.iter().map(|c| c.len() + 24).sum::<usize>();
         answer.rows.push(row);
         true
-    })?;
+    })
+    .map_err(unwrapped)?;
     Ok(answer)
+}
+
+/// DuckDB's error without the lines that quote the statement around the user's query (`LINE 1:
+/// SELECT left(COLUMNS(…` and its caret), which the user never wrote.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn unwrapped(r: Refusal) -> Refusal {
+    match r {
+        Refusal::Duck(e) => Refusal::Duck(match e.find("\nLINE ") {
+            Some(at) if e[at..].contains("COLUMNS('(.*)')") => e[..at].trim_end().to_string(),
+            _ => e,
+        }),
+        other => other,
+    }
 }
 
 /// DuckDB on `path`, shut in, with the file as the view `data`: the only way Coxswain opens
@@ -611,7 +654,8 @@ mod duck {
                     let mut p: ffi::duckdb_prepared_statement = null_mut();
                     let ok = ffi::duckdb_prepare_extracted_statement(self.conn, ex, 0, &mut p) == ffi::DuckDBSuccess;
                     let prepared = Prepared { p, _db: std::marker::PhantomData };
-                    if ok { Ok(prepared) } else { Err(Refusal::Duck(text(ffi::duckdb_prepare_error(p)))) }
+                    let why = || Some(text(ffi::duckdb_prepare_error(p))).filter(|e| !e.is_empty()).unwrap_or_else(|| "DuckDB could not prepare the query".into());
+                    if ok { Ok(prepared) } else { Err(Refusal::Duck(why())) }
                 } else {
                     let e = if ex.is_null() { String::new() } else { text(ffi::duckdb_extract_statements_error(ex)) };
                     Err(if n == 0 && !e.is_empty() { Refusal::Duck(e) } else { Refusal::NotOne })

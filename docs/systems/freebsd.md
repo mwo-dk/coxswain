@@ -306,6 +306,7 @@ port you built and installed is a package like any other.
 | Cloud folders | No cloud clients are detected on FreeBSD; files under a FUSE mount are read like any other |
 | ZFS | The dataset of a folder from statfs(2) (Linux reads `/proc/self/mountinfo`); snapshots, the footer and Properties work the same with OpenZFS on Linux and macOS |
 | File flags | chflags(2), shown and set for your own files; Linux shows `lsattr`'s immutable, append-only and no-dump attributes, read-only |
+| [SQL over Parquet and CSV](../previews/sql.md) | In the release archives, the port and `pkg`. Each query runs in a process held to 6 GB of address space (`RLIMIT_AS`): FreeBSD's data size counts only the heap, and what DuckDB and the memory allocator only reserve counts in the address space too. A query past it ends with *Out of Memory Error* or *The query ended without an answer*, and the app goes on |
 | Packages, boot environments, jails | FreeBSD only: `pkg`, `bectl`, `jls` |
 
 ## Updating

@@ -43,6 +43,37 @@ fn an_answer_goes_through_the_pipe_whole() {
     assert_eq!(parse(b"\x1ecoxswain-sql\nwhole\na\tb\n1\n"), None, "a row of another width");
 }
 
+/// A child that lies (a crafted file that took DuckDB over) gets no more out of the app than an
+/// honest one: no more rows or cells than it may send, and each cell as `cell` shows it.
+#[test]
+fn a_hostile_answer_is_held_to_the_limits() {
+    let mark = String::from_utf8(MARK.to_vec()).unwrap();
+    let empty_rows = format!("{mark}whole\nx\n{}", "\n".repeat(MOST_ROWS + 1));
+    assert_eq!(parse(empty_rows.as_bytes()), None, "more than MOST_ROWS rows");
+    let width = MOST_CELLS / 1000 + 1;
+    let line = vec!["v"; width].join("\t");
+    let wide = format!("{mark}whole\n{line}\n{}", format!("{line}\n").repeat(1000));
+    assert_eq!(parse(wide.as_bytes()), None, "more than MOST_CELLS cells");
+    let at_most = format!("{mark}cut\nx\n{}", "\n".repeat(MOST_ROWS));
+    assert_eq!(parse(at_most.as_bytes()).map(|a| a.rows.len()), Some(MOST_ROWS), "MOST_ROWS rows are taken");
+    let long = "y".repeat(10 * CELL);
+    let odd = format!("{mark}whole\nna\x1bme\n{long}\n\x07ring\r\n");
+    let a = parse(odd.as_bytes()).unwrap();
+    assert_eq!(a.columns, [cell("na\x1bme")]);
+    assert_eq!(a.rows, [vec![cell(&long)], vec![cell("\x07ring\r")]]);
+    assert!(a.columns[0].chars().chain(a.rows.iter().flatten().flat_map(|c| c.chars())).all(|c| !c.is_control()), "no control characters: {a:?}");
+    assert!(a.rows[0][0].chars().count() <= CELL + 1, "a cell is cut: {}", a.rows[0][0].len());
+}
+
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+#[test]
+fn errors_do_not_quote_the_wrapper() {
+    let quoted = format!("Conversion Error: no\n\nLINE 1: {}\n        ^", statement("SELECT 1"));
+    assert!(matches!(unwrapped(Refusal::Duck(quoted)), Refusal::Duck(e) if e == "Conversion Error: no"));
+    let own = "Parser Error: syntax error\n\nLINE 1: SELEC 1\n        ^".to_string();
+    assert!(matches!(unwrapped(Refusal::Duck(own.clone())), Refusal::Duck(e) if e == own));
+}
+
 #[test]
 fn statements_lose_their_semicolons() {
     assert_eq!(statement(" SELECT 'a' ;; \n"), r"SELECT left(COLUMNS('(.*)')::VARCHAR, 201) AS '\1' FROM query('SELECT ''a''')");
@@ -218,39 +249,48 @@ mod with_duckdb {
         let other = parquet(&d, "other.parquet", 10);
         let db = open(&p, Format::Parquet).unwrap();
         let at = |name: &str| literal(&d.join(name).to_string_lossy());
+        const OFF: &str = "disabled by configuration";
+        const LOCKED: &str = "has been locked";
+        const NO_LOADING: &str = "Loading external extensions is not supported";
         let refused = [
-            format!("ATTACH {} AS x", at("x.duckdb")),
-            format!("ATTACH ':memory:' AS m; COPY (SELECT 1) TO {}", at("m.csv")),
-            format!("COPY (SELECT 1) TO {}", at("out.csv")),
-            format!("COPY data TO {}", at("out.parquet")),
-            format!("EXPORT DATABASE {}", at("export")),
-            "LOAD json".to_string(),
-            "LOAD httpfs".to_string(),
-            "INSTALL httpfs".to_string(),
-            "SET enable_external_access = true".to_string(),
-            "SET allowed_paths = ['/']".to_string(),
-            "RESET allowed_paths".to_string(),
-            "SET memory_limit = '64GB'".to_string(),
-            "SET temp_directory = '/tmp'".to_string(),
-            "SET autoload_known_extensions = true".to_string(),
-            "SET allow_community_extensions = true".to_string(),
-            "SET lock_configuration = false".to_string(),
-            format!("SELECT * FROM read_parquet({})", literal(&other.to_string_lossy())),
-            "SELECT * FROM read_text('/etc/passwd')".to_string(),
-            "SELECT * FROM read_csv('https://example.invalid/x.csv')".to_string(),
+            (format!("ATTACH {} AS x", at("x.duckdb")), OFF),
+            (format!("ATTACH ':memory:' AS m; COPY (SELECT 1) TO {}", at("m.csv")), OFF),
+            (format!("COPY (SELECT 1) TO {}", at("out.csv")), OFF),
+            (format!("COPY data TO {}", at("out.parquet")), OFF),
+            (format!("EXPORT DATABASE {}", at("export")), OFF),
+            ("LOAD json".to_string(), NO_LOADING),
+            ("LOAD httpfs".to_string(), NO_LOADING),
+            ("INSTALL httpfs".to_string(), OFF),
+            ("SET enable_external_access = true".to_string(), LOCKED),
+            ("SET allowed_paths = ['/']".to_string(), LOCKED),
+            ("RESET allowed_paths".to_string(), LOCKED),
+            ("SET memory_limit = '64GB'".to_string(), LOCKED),
+            ("SET temp_directory = '/tmp'".to_string(), LOCKED),
+            ("SET autoload_known_extensions = true".to_string(), LOCKED),
+            ("SET allow_community_extensions = true".to_string(), LOCKED),
+            ("SET lock_configuration = false".to_string(), LOCKED),
+            (format!("SELECT * FROM read_parquet({})", literal(&other.to_string_lossy())), OFF),
+            ("SELECT * FROM read_text('/etc/passwd')".to_string(), OFF),
+            ("SELECT * FROM read_csv('https://example.invalid/x.csv')".to_string(), OFF),
         ];
-        for sql in &refused {
-            assert!(db.exec(sql).is_err(), "refused on the connection: {sql}");
+        for (sql, why) in &refused {
+            let e = db.exec(sql).expect_err(sql);
+            assert!(e.contains(why), "{sql} is refused for {why:?}: {e}");
         }
         for name in ["x.duckdb", "m.csv", "out.csv", "out.parquet", "export"] {
             assert!(!d.join(name).exists(), "{name} is not written");
         }
         // The settings read back as `open` set them.
-        assert!(db.exec("SELECT 1 WHERE current_setting('enable_external_access') = false AND current_setting('lock_configuration') = true AND current_setting('temp_directory') = '' AND current_setting('autoload_known_extensions') = false AND current_setting('autoinstall_known_extensions') = false AND current_setting('allow_community_extensions') = false").is_ok());
+        let names = ["enable_external_access", "lock_configuration", "temp_directory", "autoload_known_extensions", "autoinstall_known_extensions", "allow_community_extensions", "memory_limit", "threads"];
+        let read = names.iter().map(|n| format!("current_setting('{n}')::VARCHAR AS \"{n}\"")).collect::<Vec<_>>().join(", ");
         let mut got = Vec::new();
-        db.prepare_one("SELECT current_setting('memory_limit')::VARCHAR AS m, current_setting('enable_external_access')::VARCHAR AS e, current_setting('lock_configuration')::VARCHAR AS l").unwrap().run(&mut Vec::new(), |r| { got = r; true }).unwrap();
-        assert_eq!(got[1..], ["false", "true"]);
-        assert!(got[0].contains("MiB") || got[0].contains("MB"), "a memory limit: {}", got[0]);
+        db.prepare_one(&format!("SELECT {read}")).unwrap().run(&mut Vec::new(), |r| {
+            got = r;
+            true
+        }).unwrap();
+        assert_eq!(got[..6], ["false", "true", "", "false", "false", "false"], "{names:?}");
+        assert!(got[6].contains("MiB") || got[6].contains("MB"), "a memory limit: {}", got[6]);
+        assert!(got[7].parse::<u32>().is_ok_and(|n| (1..=4).contains(&n)), "threads: {}", got[7]);
         drop(db);
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -266,7 +306,7 @@ mod with_duckdb {
         let five = "SELECT length(a), length(b), length(c), length(d), length(e) FROM (SELECT repeat('x', 400000000) a, repeat('y', 400000000) b, repeat('z', 400000000) c, repeat('w', 400000000) d, repeat('v', 400000000) e)";
         match ask(&p, Format::Parquet, five) {
             // Within an address space of CHILD_SPACE (FreeBSD, NetBSD), it may fit.
-            Ok(a) => assert!(!cfg!(any(target_os = "linux", target_os = "openbsd", windows)) && a.rows[0][0] == "400000000", "bounded: {a:?}"),
+            Ok(a) => assert!(!cfg!(any(target_os = "linux", target_os = "openbsd", target_os = "macos", windows)) && a.rows[0][0] == "400000000", "bounded: {a:?}"),
             Err(e) => assert!(e.contains("Out of Memory") || e == crate::t!("sql.crashed", "memory" => format!("{} GB", CHILD_MEMORY >> 30)), "{e}"),
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -316,11 +356,63 @@ mod with_duckdb {
         let d = dir("stop");
         let p = parquet(&d, "t.parquet", 10);
         let q = Query::start(&p, Format::Parquet, "SELECT count(*) FROM range(100000000000) a WHERE a.range % 7 = 3");
-        // Running: no answer after a turn of the loop.
-        std::thread::sleep(Duration::from_millis(200));
+        // Running: its child started, and no answer.
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(30));
+        while q.stop.child.lock().unwrap().is_none() {
+            assert!(Instant::now() < until && q.done().is_none(), "the child starts");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(q.done().is_none(), "still running");
         q.stop();
         assert_eq!(wait(&q).unwrap_err(), crate::t!("sql.stopped"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The child run by hand, as anything but the app would: told what it is, it does nothing.
+    /// And one whose app is gone (its standard input closed) while its query runs ends by itself.
+    #[test]
+    fn the_child_refuses_what_is_not_the_app() {
+        use std::io::Write as _;
+        let d = dir("child");
+        let p = parquet(&d, "t.parquet", 10);
+        let start = |format: &str, input: Option<&[u8]>| {
+            let mut c = child_command();
+            c.arg(format).arg(&p).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+            let mut child = c.spawn().unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            if let Some(input) = input {
+                stdin.write_all(input).unwrap();
+            }
+            (child, stdin)
+        };
+        let ended = |mut child: Child| {
+            let until = Instant::now() + crate::test_limit(Duration::from_secs(60));
+            loop {
+                if let Some(s) = child.try_wait().unwrap() {
+                    return s.code();
+                }
+                if Instant::now() >= until {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("the child ends by itself");
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let (child, stdin) = start("xlsx", None);
+        drop(stdin);
+        assert_eq!(ended(child), Some(MISUSED), "an unknown format");
+        let (child, stdin) = start("parquet", Some(b"twelve\nSELECT 1"));
+        drop(stdin);
+        assert_eq!(ended(child), Some(1), "a length that is no number");
+        let (child, stdin) = start("parquet", Some(format!("{}\n", MAX_SQL + 1).as_bytes()));
+        drop(stdin);
+        assert_eq!(ended(child), Some(1), "a query past MAX_SQL");
+        // A long query, sent whole, then its app gone.
+        let sql = "SELECT count(*) FROM range(100000000000) a WHERE a.range % 7 = 3";
+        let (child, stdin) = start("parquet", Some(format!("{}\n{sql}", sql.len()).as_bytes()));
+        drop(stdin);
+        assert_eq!(ended(child), Some(ORPHAN), "orphaned");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

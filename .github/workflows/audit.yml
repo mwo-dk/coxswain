@@ -30,11 +30,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # With the features the release builds with (as tools/bom/generate.sh), so a dependency
-      # that only a feature brings in (DuckDB's, for SQL) cannot hide an advisory.
+      # The action checks with --all-features by default, so a dependency that only a feature
+      # brings in (DuckDB's for SQL, wasmtime's for plugins) cannot hide an advisory.
       - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
-          arguments: --features coxswain/sql,coxswain-gui/sql
           command: check advisories licenses bans sources
       # The plugin SDK and its samples are a workspace of their own, packed with each release.
       - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3

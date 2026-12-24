@@ -68,9 +68,10 @@ jobs:
           else
             echo native=true >> "$GITHUB_OUTPUT"
           fi
-          # SQL's own files (DuckDB, the vendored crate, the opener): the desktop app with SQL is
-          # built on every system, as the installers are, only then.
-          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql(\.rs$|/)|crates/coxswain-core/src/process_limits\.rs$)'; then
+          # SQL's own files (the vendored DuckDB crate, the opener, the memory bound, the table
+          # preview, and what picks DuckDB's version: the lock file, coxswain-core's manifest): the
+          # desktop app with SQL is
+          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql(\.rs$|/)|crates/coxswain-core/src/(process_limits|preview/tables)\.rs$|crates/coxswain-core/Cargo\.toml$|Cargo\.lock$)'; then
             echo sql=true >> "$GITHUB_OUTPUT"
           else
             echo sql=false >> "$GITHUB_OUTPUT"
@@ -469,6 +470,23 @@ jobs:
           # would still start here, so `file` must say so.
           file "target/$target/debug/coxswain" | tee /dev/stderr | grep -q 'static'
           "target/$target/debug/coxswain" --version
+          # And SQL runs in it: one query through the child the app starts (`--sql-query`). Its
+          # standard input stays open while the query runs (closed, the child takes its app for
+          # gone and ends), so the query goes through a fifo held open until the child is done.
+          w=$(mktemp -d)
+          printf 'a,b\n1,x\n2,y\n' > "$w/t.csv"
+          mkfifo "$w/in"
+          "target/$target/debug/coxswain" --sql-query csv "$w/t.csv" < "$w/in" > "$w/out" 2> "$w/err" &
+          pid=$!
+          exec 3> "$w/in"
+          sql='SELECT sum(a) AS s FROM data'
+          printf '%s\n%s' "${#sql}" "$sql" >&3
+          code=0
+          wait "$pid" || code=$?
+          exec 3>&-
+          [ "$code" = 0 ] || { cat "$w/err"; echo "::error::the SQL child ended with $code"; exit 1; }
+          [ "$(tail -n 2 "$w/out")" = "$(printf 's\n3')" ] || { cat -A "$w/out"; echo "::error::the SQL child's answer is not s = 3"; exit 1; }
+          rm -r "$w"
 
       # ARM Linux and Windows on ARM: releases bundle the desktop app there too, so the bundlers
       # have to run before a release finds out. A debug build, to reuse what the tests compiled;

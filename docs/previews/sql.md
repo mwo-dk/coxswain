@@ -72,7 +72,7 @@ Each system enforces the bound its own way:
 | System | What is held |
 |---|---|
 | FreeBSD, NetBSD | The address space, to 6 GB (`RLIMIT_AS`): their data size counts only the heap, and what DuckDB and the memory allocator only reserve counts in the address space, so the bound is higher than elsewhere |
-| OpenBSD | The data size, every private map, to 2 GB (`RLIMIT_DATA`), or to your class's `datasize-max` when that is lower |
+| OpenBSD | The data size (the heap and anonymous maps), to 2 GB (`RLIMIT_DATA`), or to your class's `datasize-max` when that is lower |
 | Linux, Android | The private writable memory, to 2 GB (`RLIMIT_DATA`); what is only reserved does not count |
 | macOS | Nothing the system enforces: the app watches the process's memory footprint and stops it past 2 GB |
 | Windows | The process's committed memory, to 2 GB (a job's memory limit) |
@@ -141,9 +141,11 @@ line says *Query stopped*. Closing the preview, or moving to another file, stops
 #### Why did my query end with *Out of Memory Error*, or *without an answer*?
 
 *Out of Memory Error* is DuckDB's: the query's data needed more than the 512 MB DuckDB may use
-here, and nothing spills to disk. *The query ended without an answer* is the system's: the
-query's process needed more than 2 GB in all (a single huge value, such as
-`repeat('x', 2000000000)`, is built whole before it is cut), or DuckDB failed on the file. Only
+here, and nothing spills to disk. *Out of Memory Error: Allocation failure*, or *The query
+ended without an answer*, is the system's: the query's process needed more than it may have in
+all, 2 GB of memory (6 GB of address space on FreeBSD and NetBSD; [the table
+above](#what-a-query-can-reach)). Long values are built whole before they are cut, so five
+`repeat('x', 400000000)` in one row are too much. Or DuckDB failed on the file. Only
 that process ends; Coxswain goes on. Make the query smaller: fewer columns, a `WHERE` first, a
 `LIMIT`, or an aggregate instead of every row.
 

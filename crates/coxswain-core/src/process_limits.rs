@@ -16,8 +16,8 @@ pub(crate) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
 }
 
 /// This process's private memory held to `data` where the system counts it (`RLIMIT_DATA` on
-/// Linux, Android and OpenBSD, whose data size holds every private writable map, so what is only
-/// reserved does not count), else its address space to `space` (FreeBSD, NetBSD, DragonFly,
+/// Linux and Android, whose data size holds every private writable map, so what is only reserved
+/// does not count; and on OpenBSD, whose data size holds the heap and anonymous maps), else its address space to `space` (FreeBSD, NetBSD, DragonFly,
 /// illumos, where reserved memory counts too), a job's memory limit of `data` on Windows; macOS
 /// enforces neither, so a parent watches the footprint (`resident`) against `data`. No core
 /// file. False when a limit could not be set.
@@ -100,6 +100,13 @@ fn limit(data: u64, space: u64, private: bool, cpu: Option<Duration>) -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn past(footprint: Option<u64>, cap: u64) -> bool {
     footprint.is_none_or(|r| r > cap)
+}
+
+/// The status of a child that was killed, when it had ended by itself first (an exit code, not
+/// the kill's signal): it keeps that status. None when the kill ended it. On Windows a kill
+/// leaves an exit code too, so there it is never taken for an end by itself.
+pub(crate) fn ended_by_itself(status: Option<std::process::ExitStatus>) -> Option<std::process::ExitStatus> {
+    status.filter(|s| cfg!(unix) && s.code().is_some())
 }
 
 /// A process's physical footprint in bytes, compressed memory included (macOS).
