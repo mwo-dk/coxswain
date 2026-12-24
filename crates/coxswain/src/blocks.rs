@@ -1009,9 +1009,11 @@ impl Viewer {
         self.driver.idle(t);
     }
 
-    /// The view works by itself, or a call to its session is still out: the app polls it often.
+    /// The view works by itself, a call to its session is still out, or an N waits for its hits
+    /// or a change for its staging: the app polls it often. What they wait for can come in at the
+    /// drain that ends a poll, after it looked; the next poll takes it (#1719).
     pub fn busy(&self) -> bool {
-        self.view.busy || self.driver.waiting() || self.states.values().any(|s| s.decoding.is_some())
+        self.view.busy || self.driver.waiting() || self.hit_wanted.is_some() || self.staging || self.states.values().any(|s| s.decoding.is_some())
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
