@@ -361,7 +361,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
         media_missing: coxswain_core::tools::media_missing(),
-        media_in_memory: media_in_memory(),
+        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
         pack_formats: coxswain_core::archive::PACK_FORMATS,
         archive_endings: coxswain_core::archive::endings(),
         disk_endings: coxswain_core::disk_image::endings(),
@@ -1231,13 +1231,14 @@ async fn notices(ctx: tauri::State<'_, Ctx>) -> Res<Notices> {
     })
 }
 
-/// The most of a song or video read into memory, where the page plays a `blob:` for want of
-/// playing from the app's addresses (`media_limits::page_plays_blobs`); `None` elsewhere.
-fn media_in_memory() -> Option<u64> {
+/// Whether the app's page plays a `blob:` at all: on Linux and the BSDs with a WebKitGTK older
+/// than 2.54, or without the limit (`media_limits::page_plays_blobs`); never elsewhere, whose
+/// policy has no `blob:` for media.
+pub(crate) fn page_plays_blobs() -> bool {
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
-    return media_limits::page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY);
+    return media_limits::page_plays_blobs();
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    None
+    false
 }
 
 /// The page found that its web view plays no video or sound from the app's own addresses
@@ -3365,7 +3366,8 @@ fn main() {
     let picking = ctx.pick.is_some();
     sealed_check::start();
     let mut context = tauri::generate_context!();
-    // The app's page plays a `blob:` only where WebKitGTK needs one (`media_limits::page_plays_blobs`).
+    // The app's page plays a `blob:` only where WebKitGTK needs one
+    // (`media_limits::page_plays_blobs`).
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     if !media_limits::page_plays_blobs()
         && let Some(csp) = context.config_mut().app.security.csp.as_mut()

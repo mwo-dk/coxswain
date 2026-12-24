@@ -158,10 +158,10 @@ pub fn start() {
         ("main.m3u8", format!("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttp://127.0.0.1:{port}/leak/main-hls.ts\n#EXT-X-ENDLIST\n").into_bytes()),
         ("main.mpd", mpd.into_bytes()),
     ];
-    // Where the page plays a blob at all (`page_blobs`), it also plays each of these from a blob it
-    // makes of their bytes (`main_blobs`), as no file protocol checks them, untyped and typed as a
-    // playlist and as a QuickTime movie: only GStreamer's list of plugins holds then, so not
-    // without it.
+    // Where the page plays a blob at all (`page_plays_blobs`), it also plays each of these from
+    // a blob it makes of their bytes (`main_blobs`), as no file protocol checks them, untyped
+    // and typed as a playlist and as a QuickTime movie: only GStreamer's list of plugins holds
+    // then, so not without it.
     for (name, bytes) in &main {
         std::fs::write(movies.join(name), bytes).expect("a movie");
     }
@@ -190,7 +190,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "mediaWait": media_wait(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "pageBlobs": page_blobs(), "main_blobs": main.iter().filter(|_| page_blobs() && !without("plugins")).flat_map(|(name, bytes)| ["", "application/vnd.apple.mpegurl", "video/quicktime"].map(|kind| (name, kind, bytes))).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "mediaWait": media_wait(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "pageBlobs": crate::page_plays_blobs(), "tone": asset_url(&movies.join("tone.wav")), "main_blobs": main.iter().filter(|_| crate::page_plays_blobs() && !without("plugins")).flat_map(|(name, bytes)| ["", "application/vnd.apple.mpegurl", "video/quicktime"].map(|kind| (name, kind, bytes))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
     // A web process that hangs or dies (GStreamer playing these media has been seen to, with
     // limits and without) ends nothing by itself: the check writes what it has after nine
@@ -289,7 +289,7 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
         || probe.is_some_and(|p| {
             let tried = &p["media_tried"];
             MEDIA_PROBES.iter().filter(|name| group().is_none_or(|g| g == "probe" || group_of(name) == g)).all(|name| {
-                let ways: &[&str] = if name.starts_with("own_") { &["typed", "plain"] } else { &["typed", "plain", "untyped", "octet"] };
+                let ways: &[&str] = if name.starts_with("own_") { &["typed", "plain"] } else { &["typed", "plain", "untyped", "octet", "object"] };
                 ways.iter().all(|w| tried[name][w]["how"].is_string())
             }) && (!without("blob") || p["media_blocked"].as_array().is_some_and(|b| !b.iter().any(|u| u.as_str().is_some_and(|u| u.starts_with("blob")))))
         });
@@ -304,18 +304,21 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let docs_ok = c.plan["docs"].is_null() || report.get("docs").and_then(|v| v.as_str()) == Some("shown");
     let plays_ok = report.get("plays").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
     // Read into memory as a WebKitGTK older than 2.54 plays them (`Media.svelte`): the file
-    // protocol refused every movie that names an address, and where the page plays a blob
-    // (`page_blobs`), every file that must play played from memory too. Where it plays none, a
-    // file that must play, as a blob, was refused by the policy instead.
+    // protocol refused every movie that names an address, on every system, and where the page
+    // plays a blob (`page_plays_blobs`), every file that must play played from memory too. Where it
+    // plays none, the sound that must play, as a blob, was refused by the policy instead, by its
+    // address and as a video's object (or no object was taken).
     let main_count = c.plan["main_movies"].as_array().map_or(0, Vec::len);
-    let blobs = page_blobs();
-    let refused_ok = blobs || c.plan["plays"].as_array().is_none_or(Vec::is_empty) || report.get("blob_refused").and_then(|v| v.as_str()) == Some("refused");
-    let memory_ok = without("movies") || !blobs || report.get("main_from_memory").and_then(|m| m.as_object()).is_some_and(|m| m.len() == main_count && m.values().all(|v| v.as_str().is_some_and(|s| s.starts_with("refused"))));
+    let blobs = crate::page_plays_blobs();
+    let refused = &report["blob_refused"];
+    let refused_ok = blobs || (refused["src"] == "refused" && (refused["object"] == "refused" || refused["object"] == "not taken"));
+    let memory_ok = without("movies") || report.get("main_from_memory").and_then(|m| m.as_object()).is_some_and(|m| m.len() == main_count && m.values().all(|v| v.as_str().is_some_and(|s| s.starts_with("refused"))));
     let memory_plays_ok = !blobs || report.get("plays_from_memory").and_then(|p| p.as_object()).is_some_and(|p| p.len() == c.plan["plays"].as_array().map_or(0, Vec::len) && p.values().all(|v| v == "loadedmetadata"));
     // A WebKitGTK older than 2.54 (`COXSWAIN_SEALED_CHECK_FROM_MEMORY`) plays nothing from the
     // app's addresses: its files are judged on how they play from memory, and there must be some.
+    // Asked of a page that plays no blob, it fails: there is no memory to play from.
     let from_memory = std::env::var_os("COXSWAIN_SEALED_CHECK_FROM_MEMORY").is_some();
-    let plays_ok = if from_memory { memory_plays_ok && !c.plan["plays"].as_array().is_none_or(Vec::is_empty) } else { plays_ok };
+    let plays_ok = if from_memory { blobs && memory_plays_ok && !c.plan["plays"].as_array().is_none_or(Vec::is_empty) } else { plays_ok };
     // GStreamer's plugins that reach the network were left out wherever installed.
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     let kept = crate::media_limits::left_out();
@@ -421,16 +424,6 @@ fn wav() -> Vec<u8> {
 /// and never in a build without the `sealed-check` feature, whatever its environment says.
 pub fn without(limit: &str) -> bool {
     BUILT_IN && std::env::var_os("COXSWAIN_SEALED_CHECK").is_some() && std::env::var("COXSWAIN_SEALED_CHECK_WITHOUT").is_ok_and(|w| w.split(',').any(|l| l == limit))
-}
-
-/// Whether the app's page plays a `blob:` at all: on Linux and the BSDs with a WebKitGTK older
-/// than 2.54, or without the limit (`media_limits::page_plays_blobs`); never elsewhere, whose
-/// policy has no `blob:` for media.
-fn page_blobs() -> bool {
-    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
-    return crate::media_limits::page_plays_blobs();
-    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    false
 }
 
 /// A one-node ONNX model (`y = Relu(x)`), written field by field: what Netron opens.

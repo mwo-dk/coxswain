@@ -108,8 +108,11 @@ pub fn limit() {
 /// through the file protocol and its `movie_refs` check. WebKit plays every `blob:` with
 /// playbin3, whose uridecodebin3 follows a movie's redirect by itself, from the demuxer's
 /// thread, while WebKit takes the pipeline down on the same redirect: each waits for the other
-/// and the web process hangs, the app's page with it (#1702). The sealed views and pages with
-/// scripts play no `blob:` anywhere (`sealed::policy`).
+/// and the web process hangs, the app's page with it (#1702). Where this is false the page's
+/// policy refuses a `blob:` as media: a video's `src` makes no player, and a `srcObject` Blob
+/// makes one that is refused every byte. The sealed views and pages with scripts refuse a
+/// `blob:` as media everywhere (`sealed::policy`). Older WebKitGTK still plays the page's own
+/// blobs, of bytes `movie_refs` has checked.
 pub fn page_plays_blobs() -> bool {
     // Safety: plain getters of the WebKitGTK the app has loaded, which need no set-up.
     let version = unsafe { (webkit2gtk::ffi::webkit_get_major_version(), webkit2gtk::ffi::webkit_get_minor_version()) };
