@@ -185,6 +185,13 @@ pub fn plugin_text(part: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConf
     saved(registry::set_text(&config_path()?, &part, on)?, ctx)
 }
 
+/// Whether the program plugin `id` is trusted to run without a sandbox, with the user's rights
+/// (the app asked first when `on`).
+#[tauri::command(async)]
+pub fn plugin_trust(id: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
+    saved(registry::set_trust(&config_path()?, &id, on)?, ctx)
+}
+
 /// A part of a plugin (`id/read`) turned on or off.
 #[tauri::command(async)]
 pub fn plugin_part(part: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConfig> {

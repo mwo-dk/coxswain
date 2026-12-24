@@ -95,7 +95,7 @@ Before anything is written, Coxswain checks the package:
 | A plugin with `"web"` in its `kinds` has a `web/` folder within its caps | *This plugin gives a web view, but its package has no web/ folder*; *A plugin's web/ folder holds at most 48 files, 16 MiB in all, four folders deep* |
 | `plugin.toml` is at most 64 KiB, the entry at most 64 MiB | *is larger than …* |
 | The manifest passes its parser | the field and the rule, as `plugin.toml, plugin.version: must be three numbers, as 1.2.3` |
-| The plugin is a WebAssembly component | separate programs cannot be installed yet |
+| A separate program's entry ends in `.exe` on Windows | *on Windows a program's entry must be an .exe* |
 | It names this system in `systems` | *this plugin is made for linux, not for freebsd* |
 | The component compiles within 60 seconds (no function over 512 KiB of code, 4,096 variables or 32,000 blocks and branches), and imports nothing but the contract and the sealed WASI | *the plugin cannot be loaded: …*, naming the import or the limit |
 
@@ -274,9 +274,12 @@ once. See [Compiled once, and kept](security.md#compiled-once-and-kept).
 
 #### Can I install a separate program?
 
-Not yet. Programs come with their own sandbox and a trust warning
-([#1203](https://github.com/mwo-dk/coxswain/issues/1203),
-[#1204](https://github.com/mwo-dk/coxswain/issues/1204)); until then install refuses them.
+Yes, as any plugin, from a folder or a `.zip`. It then runs in the system's sandbox, where it
+cannot open your files, use the network or start other programs
+([The sandbox](programs.md#the-sandbox)). Where the system has no sandbox (OpenBSD, NetBSD, illumos), the install
+warns in red that it does not run until you trust it: tick **Trust it** in Settings → Plugins
+([Trusting a program](programs.md#trusting-a-program)). `coxswain --plugin test` runs a program
+from its folder untrusted, in the sandbox where there is one, and says which.
 
 #### Does `--plugin test` show every failed check?
 

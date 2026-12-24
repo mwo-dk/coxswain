@@ -165,7 +165,7 @@ macro_rules! contract {
     () => {};
     (record $name:ident { $($f:ident: $t:ty),* $(,)? } $($rest:tt)*) => {
         #[cfg(not(wasmtime))]
-        #[derive(Clone, Debug, PartialEq)]
+        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         pub struct $name { $(pub $f: $t),* }
         impl Abi for $name {
             fn ty() -> Ty {
@@ -188,7 +188,7 @@ macro_rules! contract {
     };
     (variant $name:ident { $($case:ident $(($t:ty))?),* $(,)? } $($rest:tt)*) => {
         #[cfg(not(wasmtime))]
-        #[derive(Clone, Debug, PartialEq)]
+        #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         pub enum $name { $($case $(($t))?),* }
         impl Abi for $name {
             fn ty() -> Ty {
@@ -222,7 +222,7 @@ macro_rules! contract {
     };
     (enum $name:ident { $($case:ident),* $(,)? } $($rest:tt)*) => {
         #[cfg(not(wasmtime))]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum $name { $($case),* }
         impl Abi for $name {
             fn ty() -> Ty {
@@ -385,6 +385,37 @@ contract! {
     variant Next { View(View), Same, Propose(Proposal), PickFile(String), Reply(String), Switch(Kind) }
 }
 
+/// Marks are flags, which take no derives: their serde form, in either engine, is the names of the
+/// marks set, as a list (`program`'s JSON).
+mod marks {
+    use super::Marks;
+
+    const NAMES: [(&str, Marks); 6] = [
+        ("Selected", Marks::SELECTED),
+        ("Target", Marks::TARGET),
+        ("Last", Marks::LAST),
+        ("Alert", Marks::ALERT),
+        ("Hit", Marks::HIT),
+        ("Pickable", Marks::PICKABLE),
+    ];
+
+    /// The names of the marks set, as a list.
+    impl serde::Serialize for Marks {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(NAMES.iter().filter(|(_, m)| self.contains(*m)).map(|(n, _)| n))
+        }
+    }
+
+    impl<'de> serde::Deserialize<'de> for Marks {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Marks, D::Error> {
+            let names: Vec<std::borrow::Cow<'de, str>> = serde::Deserialize::deserialize(d)?;
+            names.iter().try_fold(Marks::empty(), |all, n| {
+                NAMES.iter().find(|(name, _)| name == n).map(|(_, m)| all | *m).ok_or_else(|| serde::de::Error::custom(format!("no mark {n}")))
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn names_are_the_contracts() {
@@ -394,4 +425,43 @@ fn names_are_the_contracts() {
     assert_eq!(kebab("String"), "string");
     assert_eq!(kebab("SELECTED"), "selected");
     assert_eq!(kebab("column_labels"), "column-labels");
+}
+
+/// A separate program's JSON is these types' serde form (`program`): bindgen's where wasmtime
+/// runs, the ones written out here elsewhere. Both must give it alike, field by field and case
+/// by case, so a program speaks the same lines on every system.
+#[cfg(test)]
+#[test]
+fn the_json_a_program_reads_is_the_same_in_either_engine() {
+    let view = View {
+        title: "t".into(),
+        blocks: vec![Placed {
+            id: 1,
+            revision: 0,
+            block: Block::Grid(GridBlock {
+                on: GridOn::Cells,
+                keys: GridKeys::Step,
+                columns: 1,
+                rows: 1,
+                cells: vec![Cell { symbol: "x".into(), marks: Marks::SELECTED | Marks::HIT }],
+                column_labels: vec![],
+                row_labels: vec![],
+                arrows: vec![((0, 0), (0, 1))],
+            }),
+        }],
+        focus: Some((1, Target::Cell((0, 0)))),
+        busy: false,
+        ask: None,
+        status: String::new(),
+        state: vec![7],
+    };
+    let event = Event::Step((1, Step::Aside(-1)));
+    let want = Want::Children((None, Range { start: 0, end: 2 }));
+    let json = serde_json::to_string(&(&view, &event, &want, Count::AtLeast(3), Kind::Web)).unwrap();
+    assert_eq!(
+        json,
+        r#"[{"title":"t","blocks":[{"id":1,"revision":0,"block":{"Grid":{"on":"Cells","keys":"Step","columns":1,"rows":1,"cells":[{"symbol":"x","marks":["Selected","Hit"]}],"column_labels":[],"row_labels":[],"arrows":[[[0,0],[0,1]]]}}}],"focus":[1,{"Cell":[0,0]}],"busy":false,"ask":null,"status":"","state":[7]},{"Step":[1,{"Aside":-1}]},{"Children":[null,{"start":0,"end":2}]},{"AtLeast":3},"Web"]"#
+    );
+    let back: View = serde_json::from_str(&serde_json::to_string(&view).unwrap()).unwrap();
+    assert_eq!(serde_json::to_string(&back).unwrap(), serde_json::to_string(&view).unwrap());
 }

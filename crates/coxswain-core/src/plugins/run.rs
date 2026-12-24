@@ -217,7 +217,9 @@ pub fn text(path: &Path, c: &Claim) -> Text {
         return Text::Left { why };
     }
     let limits = helper_limits();
-    let plugin = match loaded(c) {
+    // A program the user does not trust is as one that cannot be loaded: its files wait.
+    let got = if c.manifest.kind == super::manifest::Kind::Program { super::program::Program::of(c).map(Err).map_err(Error::Plugin) } else { loaded(c).map(Ok) };
+    let plugin = match got {
         Ok(p) => p,
         // The plugin itself cannot run (it did not compile, its entry cannot be read): no file
         // of this scan goes through it, each is left for a later scan.
@@ -264,11 +266,18 @@ pub fn text(path: &Path, c: &Claim) -> Text {
 
 /// The text through `parallel` when the plugin cuts the file (#1202), else through a text
 /// session; either ended by `stop` at its next tick, from the instances' start on.
-fn read_text(plugin: &Plugin, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
-    if let Some((text, _)) = super::parallel::text(plugin, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
-        return Ok(text);
-    }
-    let mut live = super::Live::open_text_stopped(plugin, c, files, limits, std::slice::from_ref(stop))?;
+fn read_text(plugin: &Result<Arc<Plugin>, super::program::Program>, c: &Claim, files: crate::preview::Files, limits: &Limits, stop: &Arc<std::sync::atomic::AtomicBool>) -> Result<String, Error> {
+    let runs = match plugin {
+        Ok(p) => {
+            if let Some((text, _)) = super::parallel::text(p, &c.read, &files, limits, super::parallel::threads(), Some(stop))? {
+                return Ok(text);
+            }
+            super::session::Runs::Wasm(p)
+        }
+        // A program reads its file in one session: `parallel` is the sealed plugins' alone.
+        Err(q) => super::session::Runs::Program(q),
+    };
+    let mut live = super::Live::open_text_stopped(runs, c, files, limits, std::slice::from_ref(stop))?;
     live.all_text()
 }
 
