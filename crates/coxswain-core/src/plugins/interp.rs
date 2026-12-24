@@ -2000,4 +2000,54 @@ mod tests {
         let e = got.expect("refused");
         assert!(format!("{e:?}").contains("deep"), "{e:?}");
     }
+
+    /// `bytes` with every `from` written as `to`, of the same length: an export renamed so, and
+    /// everything naming it, is one this engine does not look for, as if the plugin had none.
+    fn renamed(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+        assert_eq!(from.len(), to.len());
+        let (from, to) = (from.as_bytes(), to.as_bytes());
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        let mut hits = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(from) {
+                out.extend_from_slice(to);
+                i += from.len();
+                hits += 1;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        assert!(hits > 0, "the sample names no {}", String::from_utf8_lossy(from));
+        out
+    }
+
+    /// Where the optional exports sit in the plan, with each, either or neither of them, and with
+    /// a `switching` that has no `switched`: the sample exports both, so each other case is the
+    /// sample with that export renamed. A position off by one would call the wrong function.
+    #[test]
+    fn the_optional_exports_are_found_in_any_combination() {
+        let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh");
+        let sample = std::fs::read(path).unwrap();
+        let (parallel, switching) = (PARALLEL.to_string(), SWITCHING.to_string());
+        let no_parallel = |b: &[u8]| renamed(b, &parallel, &parallel.replace("parallel@", "parallez@"));
+        let no_switching = |b: &[u8]| renamed(b, &switching, &switching.replace("switching@", "switchinz@"));
+        let n = EXPORTS.len();
+        for (what, wasm, want) in [
+            ("both", sample.clone(), (Some(n), Some(n + 2))),
+            ("parallel only", no_switching(&sample), (Some(n), None)),
+            ("switching only", no_parallel(&sample), (None, Some(n))),
+            ("neither", no_parallel(&no_switching(&sample)), (None, None)),
+            ("switching without switched", renamed(&sample, "switched", "switchex"), (Some(n), None)),
+        ] {
+            let p = std::thread::scope(|t| {
+                std::thread::Builder::new().stack_size(CALL_THREAD_STACK).spawn_scoped(t, || Plugin::load(&wasm, &screen::IN_PROCESS)).unwrap().join().unwrap()
+            });
+            let p = p.unwrap_or_else(|e| panic!("{what}: not loaded: {e:?}"));
+            assert_eq!((p.plan.parallel, p.plan.switched), want, "{what}");
+            assert_eq!(p.plan.exports.len(), n + 2 * usize::from(want.0.is_some()) + usize::from(want.1.is_some()), "{what}");
+            assert_eq!(p.parallel(), want.0.is_some(), "{what}");
+        }
+    }
 }
