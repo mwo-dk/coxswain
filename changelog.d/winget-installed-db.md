@@ -1,0 +1,1 @@
+| **The Windows desktop app installed with WinGet says `winget upgrade mwo-dk.Coxswain` when a new version is out, now tried on a real WinGet install.** Coxswain reads WinGet's record of what it installed without locking or writing it, and never waits while WinGet has it open. | [Updates](reference/updates.md#the-upgrade-command) |

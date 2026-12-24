@@ -299,24 +299,62 @@ fn is_desktop_exe(exe: &str) -> bool {
 /// would, so its folder does not tell; WinGet's tracking catalog does: `installed.db` in a folder
 /// per source under its local state (the Store's App Installer, or a WinGet without it), where
 /// it records each package it installs. `winget uninstall` leaves the row (WinGet 1.29), so a
-/// later hand install still gets the WinGet hint; see #771. Nothing is run.
+/// later hand install still gets the WinGet hint, which upgrades it too: WinGet matches it by its
+/// entry in Apps (see #771). Nothing is run, and nothing of WinGet's is written.
 fn winget_installed(id: &str) -> bool {
     let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
         return false;
     };
-    [
-        local.join(r"Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState"),
-        local.join(r"Microsoft\WinGet\State"),
-    ]
-    .iter()
-    .filter_map(|d| std::fs::read_dir(d).ok())
-    .flatten()
-    .flatten()
-    .any(|e| {
-        use rusqlite::{Connection, OpenFlags};
-        Connection::open_with_flags(e.path().join("installed.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .is_ok_and(|db| catalog_lists(&db, id))
-    })
+    winget_installed_in(
+        &[
+            local.join(r"Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState"),
+            local.join(r"Microsoft\WinGet\State"),
+        ],
+        id,
+    )
+}
+
+/// [`winget_installed`] over WinGet's state folders `states`: any `<source>/installed.db` in them
+/// that lists `id`. A folder or file that is missing, locked or not a catalog says no.
+fn winget_installed_in(states: &[PathBuf], id: &str) -> bool {
+    states
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .any(|e| open_untouched(&e.path().join("installed.db")).is_some_and(|db| catalog_lists(&db, id)))
+}
+
+/// Opens another program's SQLite file without touching it: immutable, so SQLite takes no lock,
+/// makes no journal, `-wal` or `-shm` file beside it, and never waits while WinGet has it open.
+/// It reads only the file itself, not a `-wal` or journal beside it: WinGet closes the file
+/// between runs, which puts everything in it, and a read in the middle of a WinGet run may miss
+/// that run's row or fail, which says no, as a missing file does.
+fn open_untouched(path: &Path) -> Option<rusqlite::Connection> {
+    use rusqlite::OpenFlags;
+    use std::fmt::Write;
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    // A URI names the file with forward slashes and `%`, `?`, `#` escaped; a drive letter
+    // (`C:/…`) gets a third slash, as `file:///C:/…`.
+    let p = path.to_string_lossy();
+    let p = if cfg!(windows) { p.replace('\\', "/") } else { p.into_owned() };
+    let mut uri = String::from(if p.starts_with('/') { "file://" } else { "file:///" });
+    for c in p.chars() {
+        match c {
+            '%' | '?' | '#' | ' ' => {
+                let _ = write!(uri, "%{:02X}", c as u32);
+            }
+            _ => uri.push(c),
+        }
+    }
+    uri.push_str("?mode=ro&immutable=1");
+    rusqlite::Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()
 }
 
 /// Does a WinGet catalog hold package `id`? Read by column, not by layout: every table with an
@@ -504,6 +542,77 @@ mod tests {
         db.execute_batch("CREATE TABLE packages(rowid INTEGER PRIMARY KEY, id TEXT, name TEXT); INSERT INTO packages(id, name) VALUES ('mwo-dk.Coxswain', 'Coxswain');").unwrap();
         assert!(catalog_lists(&db, "mwo-dk.Coxswain"));
         assert!(!catalog_lists(&rusqlite::Connection::open_in_memory().unwrap(), "mwo-dk.Coxswain"));
+    }
+
+    /// Every file in `dir`, with its bytes.
+    fn files_in(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut v: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| (e.path(), std::fs::read(e.path()).unwrap()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// WinGet's own catalog file, laid out as WinGet keeps it: a folder per source under its
+    /// state folder. Reading it writes nothing there and goes on while WinGet holds a lock on it.
+    #[test]
+    fn update_winget_record_is_read_from_its_file_untouched() {
+        let root = std::env::temp_dir().join(format!("coxswain-test-winget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // A space, `#` and `%` in the path, as a user name may have.
+        let state = root.join("Local State #1 %20");
+        let source = state.join("Microsoft.Winget.Source_8wekyb3d8bbwe");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(state.join("an empty source")).unwrap();
+        std::fs::write(state.join("a file, not a source"), "x").unwrap();
+        let db = source.join("installed.db");
+        {
+            let c = rusqlite::Connection::open(&db).unwrap();
+            c.execute_batch(
+                "CREATE TABLE ids(rowid INTEGER PRIMARY KEY, id TEXT NOT NULL);
+                 CREATE TABLE versions(rowid INTEGER PRIMARY KEY, version TEXT NOT NULL);
+                 CREATE TABLE manifest(rowid INTEGER PRIMARY KEY, id INT64, version INT64);
+                 INSERT INTO ids(id) VALUES ('mwo-dk.Coxswain');
+                 INSERT INTO versions(version) VALUES ('2.40.0');
+                 INSERT INTO manifest(id, version) VALUES (1, 1);",
+            )
+            .unwrap();
+        }
+        let before = files_in(&source);
+        let states = [root.join("not there"), state.clone()];
+        assert!(winget_installed_in(&states, "mwo-dk.Coxswain"));
+        assert!(!winget_installed_in(&states, "mwo-dk.Coxswain.Terminal"));
+
+        // WinGet in the middle of a write: a reader that honoured its lock would give up.
+        let winget = rusqlite::Connection::open(&db).unwrap();
+        winget.execute_batch("BEGIN EXCLUSIVE; INSERT INTO versions(version) VALUES ('3.0.0');").unwrap();
+        assert!(winget_installed_in(&states, "mwo-dk.Coxswain"), "read while WinGet holds its lock");
+        winget.execute_batch("ROLLBACK").unwrap();
+        drop(winget);
+        assert_eq!(files_in(&source), before, "no file of WinGet's written, none added");
+
+        // No catalog, or not a database: no.
+        assert!(!winget_installed_in(&[root.join("not there")], "mwo-dk.Coxswain"));
+        std::fs::write(&db, "not a database").unwrap();
+        assert!(!winget_installed_in(&states, "mwo-dk.Coxswain"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The real thing, on a Windows machine where WinGet has (or has not) installed the desktop
+    /// app: `.github/workflows/winget-record.yml` runs it around `winget install` and `winget
+    /// uninstall`, with `COXSWAIN_WINGET_EXPECT` set to `listed` or `absent`.
+    #[test]
+    #[ignore = "needs WinGet; run by winget-record.yml"]
+    fn update_winget_record_on_this_machine() {
+        let found = winget_installed("mwo-dk.Coxswain");
+        println!("WinGet's record lists mwo-dk.Coxswain: {found}");
+        match std::env::var("COXSWAIN_WINGET_EXPECT").as_deref() {
+            Ok("listed") => assert!(found),
+            Ok("absent") => assert!(!found),
+            _ => {}
+        }
     }
 
     #[test]
