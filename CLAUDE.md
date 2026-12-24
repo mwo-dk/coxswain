@@ -43,6 +43,14 @@ These rules hold for every contributor and every Claude session in this reposito
   nightly run that passed (and its head is not a release, which tested everything), every
   system's workflow runs on it, so a fault no pull request caught shows up the next morning. Fix
   a red nightly like a red master.
+- **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
+  when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
+  `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac
+  and Windows stay on GitHub's runners. Delete the variable
+  (`gh variable delete BIG_RUNNER`) and every new job runs on GitHub's runners again; a job
+  already waiting for our runner does not move: cancel its run and start it again (a Release
+  run in full). It takes one job at a time, at low priority and with a memory cap, so master's
+  Linux jobs may wait for it; its containers reach GitHub and the internet, not the local network.
 - **Pull requests run the virtual machines only for their own packaging**: a system's workflow
   (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) runs on a pull request only when that
   system's `packaging/` or the workflow itself changes (Nix also `flake.nix`, `flake.lock`). All
@@ -54,7 +62,8 @@ These rules hold for every contributor and every Claude session in this reposito
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
   for one): every push to `master`, the nightly run and every Release run test macOS in full and
-  catch what a pull request cannot. The ARM machines
+  catch what a pull request cannot; a change that needs macOS before it merges (the plugin
+  sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.

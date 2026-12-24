@@ -3,6 +3,9 @@ name: CI
 on:
   workflow_call: # from release.yml, for every push to master and every release
   pull_request:
+  # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
+  # machines included, for a change a pull request cannot test (pull requests run no macOS).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,6 +22,7 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Linux jobs run on our own runner when BIG_RUNNER is set, on master only (release.yml, above `jobs:`).
 jobs:
   # A pull request that only edits docs pages, design notes, CLAUDE.md, AGENTS.md, LICENSE or a packaging
   # SUBMIT.md needs no build: the five machines below are skipped and "CI result" passes at once
@@ -27,7 +31,7 @@ jobs:
   # renamed docs page (a test checks every page against features::FEATURES): those get a "page:"
   # prefix, which never skips.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04 # its outputs choose what a Release run tests: GitHub's runner (release.yml)
     outputs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
@@ -70,7 +74,7 @@ jobs:
       # A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,7 +115,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' && (runner.arch == 'X64' || runner.os == 'macOS') }}
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -185,9 +189,9 @@ jobs:
       # demuxers on: video and sound in a web view must still reach nothing, and the common
       # formats must still play. In a container with a current WebKitGTK and GStreamer: the
       # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
-      # movies would prove nothing.
+      # movies would prove nothing. On x64 only: Arch's image has no ARM build.
       - name: Sealed web view with GStreamer's plugins
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.arch == 'X64'
         shell: bash
         timeout-minutes: 75
         run: |
@@ -304,6 +308,26 @@ jobs:
           print(" ".join(n for n in sys.argv[3:] if not any(re.search("/leak/" + re.escape(n) + "([ ./]|$)", l) for l in lines)))
           PY
           }
+          # Which of the reference movies after `$1` (a start) the probe saw still waiting every way
+          # it played them: WebKit took the movie's redirect and set the player back before the
+          # source GStreamer made for the new address (WebKit's own, whose request waits for the
+          # web process's main thread) sent a byte. Which of the two comes first on that thread is
+          # WebKit's and GStreamer's own race, decided in the first milliseconds, not by any wait
+          # of ours. It is the same race for every reference movie; a busy runner has lost it for
+          # every way of one in a start (qt-http, #1738). In 57 starts under load, 1,710 ways, no
+          # way whose request went out was still waiting, and none not heard ended otherwise.
+          raced() {
+            python3 - "$out/sealed-$1.json" "${@:2}" <<'PY' || true
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          probe = r["report"].get("probe") if isinstance(r["report"], dict) else None
+          tried = (probe if isinstance(probe, dict) else {}).get("media_tried") or {}
+          for n in sys.argv[2:]:
+              ways = list((tried.get(n.replace("-", "_")) or {}).values())
+              if ways and all(isinstance(w, dict) and w.get("how") == "waiting" for w in ways):
+                  print(n)
+          PY
+          }
           registry="$home/.cache/gstreamer-1.0"
           fail=0
           for p in $parts; do held "all-$p" "" "$p" || fail=1; done
@@ -346,6 +370,17 @@ jobs:
               [ -z "$gone" ] && break
               [ "$attempt" = 1 ] && echo "::warning::$name: not heard this time: $gone; once more"
             done
+            # A reference movie WebKit refused every way before GStreamer fetched it is no fault
+            # of the listener's (`raced`); any other silence is.
+            if [ "$p" = refs ] && [ -n "$gone" ]; then
+              read -ra left <<< "$gone"
+              lost=$(raced "$name" "${left[@]}" | tr '\n' ' ')
+              if [ -n "$lost" ]; then
+                echo "::warning::$name: with no limit, WebKit refused every way of ${lost% } before GStreamer fetched it: their race, not heard this time"
+                gone=$(for n in "${left[@]}"; do case " $lost" in *" $n "*) ;; *) printf '%s ' "$n" ;; esac; done)
+                gone=${gone% }
+              fi
+            fi
             read -ra maybe <<< "$(sometimes "$p")"
             if [ "${#maybe[@]}" -gt 0 ]; then
               late=$(missing "$name" heard "${maybe[@]}")
@@ -469,7 +504,7 @@ jobs:
   # config.toml keys, flags) is checked by crates/coxswain-core/tests/docs.rs, in `test` above.
   docs:
     needs: changes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -516,7 +551,7 @@ jobs:
     name: Modules left out
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -533,7 +568,7 @@ jobs:
         with:
           shared-key: modules
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -573,7 +608,7 @@ jobs:
       # macOS never on a pull request (`changes`); master, nightly and Release runs test it.
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -654,7 +689,7 @@ jobs:
       # The JavaScript SDK (plugins/sdk-js) and its sample (plugins/samples/js), a componentize-js
       # component, on Linux only: npm's packages at the lock's versions. The SDK's copies of the
       # contract and the limits must be what `npm run bind` makes from the host's own.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Linux'
         with:
           node-version: 24
@@ -863,7 +898,7 @@ jobs:
     name: CI result
     needs: [changes, test, modules, plugins, docs]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04 # seconds: not worth a slot of our own runner
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}

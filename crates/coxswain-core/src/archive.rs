@@ -236,36 +236,91 @@ fn part_name(first: &str, n: u32) -> String {
 /// An archive inside another that is stored there as it is (a zip's entry not packed, a
 /// plain tar's file): read in place, as a range of the outer file, never copied. Its name in
 /// the cache (`marker`) is an empty file, so a path through it is a path as any other.
+/// The window is tied to the outer file as it was when its range was found (`which`): another
+/// archive renamed over that path since has other bytes there, so the window is then dropped.
 struct Window {
     marker: PathBuf,
     file: PathBuf,
     start: u64,
     len: u64,
+    which: Which,
 }
 
 static WINDOWS: std::sync::Mutex<Vec<Window>> = std::sync::Mutex::new(Vec::new());
 
+/// The markers of windows dropped because their outer file changed, the newest last: a path
+/// through one still says so, not only to the first to find it.
+static DROPPED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+const DROPPED_KEPT: usize = 64;
+
+/// `e`, met at `path`; said as the outer archive changed when `path` is a dropped window's marker.
+fn dropped_or(path: &Path, e: io::Error) -> io::Error {
+    if e.kind() == io::ErrorKind::NotFound && DROPPED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m == path) {
+        return outer_changed();
+    }
+    e
+}
+
+/// Which file an open file is, as it is now: device, inode (on Windows volume and file ID),
+/// size and modified time.
+type Which = (u64, u128, u64, (i64, u32));
+
+fn which(f: &File) -> io::Result<Which> {
+    let s = crate::pinned::stat_of(f)?;
+    Ok((s.id.dev, s.id.ino, s.size, s.modified))
+}
+
+/// A range of a file on the disk that an archive is read in place from, and which file that
+/// was when the range was found.
+type Place = (PathBuf, u64, u64, Which);
+
 /// The file and the range of it that `path` is, when it is an archive read in place.
-fn window_of(path: &Path) -> Option<(PathBuf, u64, u64)> {
+fn window_of(path: &Path) -> Option<Place> {
     WINDOWS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .find(|w| w.marker == path)
-        .map(|w| (w.file.clone(), w.start, w.len))
+        .map(|w| (w.file.clone(), w.start, w.len, w.which))
+}
+
+/// The outer file of a window is no longer the one its range was found in: every window into
+/// that one goes, with its marker (so a path through it is not there, rather than an empty
+/// file) and the list kept of it.
+fn drop_windows(file: &Path, was: Which) {
+    let mut gone = vec![];
+    WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| {
+        let stale = w.file == file && w.which == was;
+        if stale {
+            gone.push(w.marker.clone());
+        }
+        !stale
+    });
+    for m in &gone {
+        let _ = std::fs::remove_file(m);
+        uncache(m);
+    }
+    let mut dropped = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
+    dropped.extend(gone);
+    let over = dropped.len().saturating_sub(DROPPED_KEPT);
+    dropped.drain(..over);
+}
+
+fn outer_changed() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, crate::t!("archive.outer_changed"))
 }
 
 /// An archive's bytes: its file, or the range of another it is read in place from.
 enum Raw {
     File(File),
-    Part { f: File, start: u64, len: u64, at: u64 },
+    Part { f: File, file: PathBuf, start: u64, len: u64, at: u64 },
 }
 
 impl Read for Raw {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Raw::File(f) => f.read(buf),
-            Raw::Part { f, start, len, at } => {
+            Raw::Part { f, start, len, at, .. } => {
                 let want = buf.len().min(usize::try_from(len.saturating_sub(*at)).unwrap_or(usize::MAX));
                 if want == 0 {
                     return Ok(0);
@@ -297,10 +352,18 @@ impl Seek for Raw {
 }
 
 /// The bytes of the archive at `path`: its file, or the range it is read in place from.
+/// A window whose outer file is no longer the one it was found in is dropped, and refused.
 fn open_raw(path: &Path) -> io::Result<Raw> {
     Ok(match window_of(path) {
-        Some((file, start, len)) => Raw::Part { f: File::open(file)?, start, len, at: 0 },
-        None => Raw::File(File::open(path)?),
+        Some((file, start, len, was)) => {
+            let f = File::open(&file)?;
+            if which(&f)? != was {
+                drop_windows(&file, was);
+                return Err(outer_changed());
+            }
+            Raw::Part { f, file, start, len, at: 0 }
+        }
+        None => Raw::File(File::open(path).map_err(|e| dropped_or(path, e))?),
     })
 }
 
@@ -313,6 +376,15 @@ impl Raw {
             Raw::File(f) => Ok(f.metadata()?.len()),
             Raw::Part { len, .. } => Ok(*len),
         }
+    }
+
+    /// Where its bytes lie on the disk: `path`'s file (this one opened) or the outer file its
+    /// window is in; where they start there; and which file that is now.
+    fn whence(&self, path: &Path) -> io::Result<(PathBuf, u64, Which)> {
+        Ok(match self {
+            Raw::File(f) => (path.to_path_buf(), 0, which(f)?),
+            Raw::Part { f, file, start, .. } => (file.clone(), *start, which(f)?),
+        })
     }
 }
 
@@ -1666,8 +1738,48 @@ pub fn has_password(archive: &Path) -> bool {
 
 /// Forget the password given for `archive`.
 pub fn forget(archive: &Path) {
-    PASSWORDS.lock().unwrap().retain(|(a, _)| a != archive);
+    let mut all = PASSWORDS.lock().unwrap();
+    all.retain(|(a, _)| a != archive);
+    // Its 7z keys go too, unless another archive was opened with the same password.
+    SEVEN_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|(t, _)| all.iter().any(|(_, p)| p == t));
+    drop(all);
     uncache(archive);
+}
+
+/// The 7z passwords last used, each as one `sevenz_rust2::Password`, newest last. One keeps the
+/// keys made from it (2^19 rounds of SHA-256, 10 to 60 ms, more on a slow machine) for all its
+/// clones; a new one makes them again, so each file read out of a locked 7z would. In memory
+/// only, like `PASSWORDS`, and dropped with it (`forget`).
+static SEVEN_KEYS: std::sync::Mutex<Vec<(String, sevenz_rust2::Password)>> =
+    std::sync::Mutex::new(Vec::new());
+const SEVEN_KEYS_KEPT: usize = 16;
+/// Each password text a `sevenz_rust2::Password` was made for, so a test counts them.
+#[cfg(test)]
+static SEVEN_KEYS_MADE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The `sevenz_rust2::Password` for `password` (none: an empty one), made once while it is kept.
+fn seven_password(password: Option<&str>) -> sevenz_rust2::Password {
+    let Some(text) = password else {
+        return sevenz_rust2::Password::empty();
+    };
+    let mut kept = SEVEN_KEYS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(i) = kept.iter().position(|(t, _)| t == text) {
+        let one = kept.remove(i);
+        let pw = one.1.clone();
+        kept.push(one);
+        return pw;
+    }
+    #[cfg(test)]
+    SEVEN_KEYS_MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(text.to_string());
+    let pw = sevenz_rust2::Password::from(text);
+    if kept.len() >= SEVEN_KEYS_KEPT {
+        kept.remove(0);
+    }
+    kept.push((text.to_string(), pw.clone()));
+    pw
 }
 
 /// The password to use: the one that opened `archive` before (kept only once it did), else
@@ -1704,7 +1816,7 @@ type Stamp = (u64, Option<std::time::SystemTime>, u64);
 /// a tag or a chmod, listing again for nothing); add it if such copies matter.
 fn stamp(path: &Path) -> io::Result<Stamp> {
     use std::hash::{Hash, Hasher};
-    let m = std::fs::metadata(path)?;
+    let m = std::fs::metadata(path).map_err(|e| dropped_or(path, e))?;
     let (mut len, mut time) = (m.len(), m.modified().ok());
     let mut ids = std::hash::DefaultHasher::new();
     id_of(path, &m).hash(&mut ids);
@@ -1868,7 +1980,7 @@ fn part_missing(file: &mut Joined, path: &Path) -> io::Result<Option<String>> {
 
 /// A 7z, opened with `password` (none: an empty one).
 fn seven(path: &Path, password: Option<&str>) -> io::Result<sevenz_rust2::ArchiveReader<Joined>> {
-    let pw = password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from);
+    let pw = seven_password(password);
     let mut file = Joined::open(path)?;
     if let Some(why) = part_missing(&mut file, path)? {
         return Err(io::Error::new(io::ErrorKind::NotFound, why));
@@ -1905,6 +2017,15 @@ fn seven_header_size(file: &mut (impl Read + Seek)) -> io::Result<u64> {
     }
     let at = u64::from_le_bytes(start[12..20].try_into().unwrap());
     let len = u64::from_le_bytes(start[20..28].try_into().unwrap());
+    // No list of contents: an empty 7z only as 7-Zip writes one (when its last entry is
+    // deleted): at offset 0, with no checksum of its own, the start header's checksum that of
+    // those 20 zero bytes. Any other is refused. An all-zero start header (checksum 0 too) above
+    // all: the crate would then look for a list of contents near the file's end, unpacked
+    // whatever its size, which this check never sees.
+    if len == 0 {
+        let crc = u32::from_le_bytes(start[8..12].try_into().unwrap());
+        return if start[12..32] == [0; 20] && crc == 0x0FD5_9B8D { Ok(0) } else { Err(bad()) };
+    }
     file.seek(io::SeekFrom::Start(32u64.saturating_add(at)))?;
     // The streams of a packed header take a few dozen bytes.
     let mut head = vec![];
@@ -2573,10 +2694,10 @@ fn spill(archive: &Path, name: &str, id: Stamp) -> io::Result<Held> {
         crate::fs::private_dir(&dir)?;
         let marker_of = |n: &str| dir.join(n.rsplit('/').next().unwrap_or("archive"));
         let marker = marker_of(name);
-        for (n, (file, start, len)) in names.iter().zip(places) {
+        for (n, (file, start, len, which)) in names.iter().zip(places) {
             let m = marker_of(n);
             File::create_new(&m)?;
-            WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push(Window { marker: m, file, start, len });
+            WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push(Window { marker: m, file, start, len, which });
         }
         let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
@@ -2678,12 +2799,15 @@ fn keep_spilled(archive: &Path, id: Stamp, name: &str, copy: PathBuf, size: u64)
 /// Where the file `name` inside `archive` is stored as it is: the file its bytes are in, and
 /// their start and length there (through `archive`'s own range when it is read in place too).
 /// `None` when it is packed or locked, or `archive` is no zip or plain tar.
-fn in_place(archive: &Path, name: &str) -> io::Result<Option<(PathBuf, u64, u64)>> {
-    let range = match kind(archive) {
+fn in_place(archive: &Path, name: &str) -> io::Result<Option<Place>> {
+    Ok(match kind(archive) {
         Some(Kind::Zip) => {
-            let mut f = BufReader::new(open_raw(archive)?);
+            let raw = open_raw(archive)?;
+            // Which file it is, before it is read: a change meanwhile drops the window.
+            let (file, outer, was) = raw.whence(archive)?;
+            let mut f = BufReader::new(raw);
             match crate::zip_dir::find(&mut f, name, listed_twice(archive, &|n| n == name)?) {
-                Ok(Some(c)) => c.stored(&mut f)?,
+                Ok(Some(c)) => c.stored(&mut f)?.map(|(start, len)| (file, outer + start, len, was)),
                 _ => None,
             }
         }
@@ -2691,7 +2815,9 @@ fn in_place(archive: &Path, name: &str) -> io::Result<Option<(PathBuf, u64, u64)
             let mut found = None;
             // A name given twice: its later file, so all headers are read then.
             let twice = listed_twice(archive, &|n| n == name)?;
-            let r = PaxSized::new(BufReader::new(File::open(archive)?));
+            let f = File::open(archive)?;
+            let was = which(&f)?;
+            let r = PaxSized::new(BufReader::new(f));
             let spot = r.spot();
             tar_named(
                 tar::Archive::new(r).entries_with_seek()?,
@@ -2705,14 +2831,10 @@ fn in_place(archive: &Path, name: &str) -> io::Result<Option<(PathBuf, u64, u64)
                     Ok(true)
                 },
             )?;
-            found
+            found.map(|(start, len)| (archive.to_path_buf(), start, len, was))
         }
         _ => None,
-    };
-    Ok(range.map(|(start, len)| match window_of(archive) {
-        Some((file, outer, _)) => (file, outer + start, len),
-        None => (archive.to_path_buf(), start, len),
-    }))
+    })
 }
 
 /// Takes the copy `kept[i]` away, and every copy made out of it, as deep as they go.
@@ -2740,6 +2862,7 @@ pub fn clean_up() {
     let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
     kept.clear();
     WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    DROPPED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if let Some(d) = crate::helper::folder() {
         let me = crate::spill::run();
         let _ = std::fs::remove_dir_all(d.join("nested").join(me));
@@ -3470,7 +3593,7 @@ fn copied_for_search(archive: &Path, parts: &[String], size: u64, from: &mut dyn
             if made {
                 let len = places.iter().map(|p| p.2).sum();
                 WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).extend(
-                    markers.iter().zip(places).map(|(m, (file, start, len))| Window { marker: m.clone(), file, start, len }),
+                    markers.iter().zip(places).map(|(m, (file, start, len, which))| Window { marker: m.clone(), file, start, len, which }),
                 );
                 f(&copy, len);
                 WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| !markers.contains(&w.marker));
@@ -4897,7 +5020,7 @@ fn copy_entries(
         };
         // One file: only its own block is unpacked, not those before it (a 7z in many blocks).
         let a = r.archive();
-        let pw = password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from);
+        let pw = seven_password(password);
         // Files of a list: only their blocks are unpacked, each once, in order.
         if let Some(only) = how.only {
             let wanted: Vec<usize> = (0..a.files.len()).filter(|&i| !a.files[i].is_directory && only.contains(&a.files[i].name.replace('\\', "/"))).collect();
@@ -5161,7 +5284,8 @@ fn modified(path: &Path) -> u64 {
 }
 
 /// How a 7z is locked with `pw`: AES-256, its key made with 2^19 rounds as 7-Zip makes it (the
-/// crate's own 2^8 makes guessing the password two thousand times cheaper), then LZMA2.
+/// crate's default since 0.30, set here all the same: before, its 2^8 made guessing the password
+/// two thousand times cheaper), then LZMA2.
 pub(crate) fn seven_locking(pw: &str) -> Vec<sevenz_rust2::EncoderConfiguration> {
     let mut aes =
         sevenz_rust2::encoder_options::AesEncoderOptions::new(sevenz_rust2::Password::from(pw));
@@ -5232,20 +5356,39 @@ fn dated_after(tmp: &Path, archive: &Path) {
 /// file first, which then takes the old one's place, so a failure leaves the archive whole.
 /// A 7z with locked contents is read with `password` (or the one remembered), which is then
 /// kept for this run. A new archive (`create`) is locked with `password`, if any, and a new
-/// 7z's names too with `hide_names`.
+/// 7z's names too with `hide_names`. `names`, when given, checks the entries the archive has
+/// once no other program writes it, and refuses as its caller's own check did; a folder in
+/// `add` that is there by then is not written twice.
 fn rewrite(
     archive: &Path,
     keep: &dyn Fn(&str) -> Option<String>,
     add: &[(String, New)],
     password: Option<&str>,
     hide_names: bool,
+    names: Option<&dyn Fn(&Items) -> io::Result<()>>,
 ) -> io::Result<()> {
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
     if matches!(k, Kind::Disk | Kind::Mbox | Kind::Ro(_)) || in_parts(archive) || split_zip(archive) {
         return Err(crate::disk_image::read_only());
     }
+    #[cfg(test)]
+    if let Some(meanwhile) = BEFORE_WRITING.take() {
+        meanwhile();
+    }
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let _all = writing_lock()?;
+    // Checked again here, as the archive is now: two adds of one name could both pass their
+    // check before the lock, and the second then wrote the name twice (#1714).
+    let exists = archive.exists();
+    let add: Vec<&(String, New)> = match names {
+        Some(check) if exists => {
+            let now = items(archive)?;
+            check(&now)?;
+            let have: std::collections::HashSet<&str> = now.iter().map(|it| it.name).collect();
+            add.iter().filter(|(n, new)| !(matches!(new, New::Dir(_)) && have.contains(n.as_str()))).collect()
+        }
+        _ => add.iter().collect(),
+    };
     let name = archive.file_name().unwrap_or_default().to_string_lossy();
     // Passing names with the run's own name: apps that do not share the lock above (a Flatpak's
     // own cache folder, another user or machine on a shared folder) never write into each
@@ -5254,7 +5397,6 @@ fn rewrite(
     crate::spill::staging_in(archive.parent().unwrap_or(Path::new(".")));
     let tmp = archive.with_file_name(format!(".{name}.{me}.coxswain-tmp"));
     let plain = archive.with_file_name(format!(".{name}-tar.{me}.coxswain-tmp"));
-    let exists = archive.exists();
     let mut used = false;
     let written = (|| -> io::Result<()> {
         if k == Kind::Zip {
@@ -5319,8 +5461,8 @@ fn rewrite(
                         }
                         Some(new) if new == old => w.raw_copy_file(e).map_err(io::Error::other),
                         Some(new) => w
-                            .raw_copy_file_rename(e, if slash { format!("{new}/") } else { new })
-                            .map_err(io::Error::other),
+                            .raw_copy_file_rename(e, if slash { format!("{new}/") } else { new.clone() })
+                            .map_err(|e| zip_error(e, &new, archive)),
                         None => Ok(()),
                     }?;
                 }
@@ -5350,7 +5492,7 @@ fn rewrite(
                     // A zip's default is 1980.
                     New::Dir(t) => w
                         .add_directory(format!("{name}/"), opts.last_modified_time(zip_time(dir_secs(*t))))
-                        .map_err(io::Error::other)?,
+                        .map_err(|e| zip_error(e, name, archive))?,
                     New::File(path) => {
                         let opts = opts.last_modified_time(zip_time(modified(path)));
                         let opts = match &pw {
@@ -5362,7 +5504,7 @@ fn rewrite(
                             &std::fs::metadata(path)?.permissions(),
                         ));
                         w.start_file(name.as_str(), opts)
-                            .map_err(io::Error::other)?;
+                            .map_err(|e| zip_error(e, name, archive))?;
                         io::copy(&mut crate::stop::Reader(File::open(path)?), &mut w)?;
                     }
                 }
@@ -5535,6 +5677,26 @@ fn rewrite(
     done
 }
 
+/// The zip crate's refusal of a name the new zip has already, said as `add` says it.
+fn zip_error(e: zip::result::ZipError, name: &str, archive: &Path) -> io::Error {
+    match &e {
+        zip::result::ZipError::InvalidArchive(m) if m.starts_with("Duplicate filename") => {
+            already_in(name, archive)
+        }
+        _ => io::Error::other(e),
+    }
+}
+
+fn already_in(name: &str, archive: &Path) -> io::Error {
+    io::Error::new(io::ErrorKind::AlreadyExists, format!("{name} exists in {}", archive.display()))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's other change, made after a change's own check and before it takes the lock.
+    static BEFORE_WRITING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
 #[cfg(test)]
 /// Times `put_in_place` waited for another program to let go of an archive.
 static WAITED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -5578,6 +5740,7 @@ pub fn remove(archive: &Path, inner: &[String], password: Option<&str>) -> io::R
         &[],
         password,
         false,
+        None,
     )
 }
 
@@ -5630,29 +5793,17 @@ pub fn add(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -
         return Err(nested_read_only());
     }
     let new = entries_of(into)?;
-    let have: std::collections::HashSet<String> =
-        items(archive)?.iter().map(|it| it.name.to_string()).collect();
-    if let Some((name, _)) = new
-        .iter()
-        .find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{name} exists in {}", archive.display()),
-        ));
-    }
+    // Once now, for a quick answer, and again in `rewrite` once no other program writes it.
     // A folder the archive has already is not written twice.
-    let new: Vec<_> = new
-        .into_iter()
-        .filter(|(name, n)| !(matches!(n, New::Dir(_)) && have.contains(name)))
-        .collect();
-    rewrite(
-        archive,
-        &|name| Some(name.to_string()),
-        &new,
-        password,
-        false,
-    )
+    let check = |have: &Items| {
+        let have: std::collections::HashSet<&str> = have.iter().map(|it| it.name).collect();
+        match new.iter().find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name.as_str())) {
+            Some((name, _)) => Err(already_in(name, archive)),
+            None => Ok(()),
+        }
+    };
+    check(&*items(archive)?)?;
+    rewrite(archive, &|name| Some(name.to_string()), &new, password, false, Some(&check))
 }
 
 /// A new, empty folder inside the archive.
@@ -5660,18 +5811,20 @@ pub fn mkdir(archive: &Path, inner: &str, password: Option<&str>) -> io::Result<
     if nested(archive, inner, false) {
         return Err(nested_read_only());
     }
-    if items(archive)?.iter().any(|it| it.name == inner) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{inner} exists"),
-        ));
-    }
+    let check = |have: &Items| {
+        if have.iter().any(|it| it.name == inner) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{inner} exists")));
+        }
+        Ok(())
+    };
+    check(&*items(archive)?)?;
     rewrite(
         archive,
         &|name| Some(name.to_string()),
         &[(inner.to_string(), New::Dir(None))],
         password,
         false,
+        Some(&check),
     )
 }
 
@@ -5686,17 +5839,19 @@ pub fn rename_in(archive: &Path, from: &str, to: &str, password: Option<&str>) -
             crate::t!("err.move_into_itself"),
         ));
     }
-    let names: Vec<String> = items(archive)?.iter().map(|it| it.name.to_string()).collect();
-    if names
-        .iter()
-        .any(|n| n == to || n.starts_with(&format!("{to}/")))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{to} exists"),
-        ));
-    }
+    let inside = format!("{to}/");
     let prefix = format!("{from}/");
+    // `from` taken away or renamed meanwhile: refused, not a rename of nothing said as done.
+    let check = |have: &Items| {
+        if !have.iter().any(|it| it.name == from || it.name.starts_with(&prefix)) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("{from} is not in {}", archive.display())));
+        }
+        if have.iter().any(|it| it.name == to || it.name.starts_with(&inside)) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{to} exists")));
+        }
+        Ok(())
+    };
+    check(&*items(archive)?)?;
     rewrite(
         archive,
         &|name| {
@@ -5711,6 +5866,7 @@ pub fn rename_in(archive: &Path, from: &str, to: &str, password: Option<&str>) -
         &[],
         password,
         false,
+        Some(&check),
     )
 }
 
@@ -5869,6 +6025,7 @@ pub fn create_locked(
         &entries_of(&named(sources)?)?,
         password,
         hide_names,
+        None,
     )
 }
 
@@ -9235,6 +9392,196 @@ pub(crate) mod tests {
         });
     }
 
+    /// Another change comes in between a change's own check of the names and its lock (#1714):
+    /// the name is checked again under the lock, so it is never written twice, and the zip
+    /// crate's refusal is never what is said.
+    #[test]
+    fn a_name_taken_between_the_check_and_the_lock_is_refused() {
+        let d = crate::fs::Scratch::named("archive-name-race");
+        std::fs::write(d.join("x.txt"), "x").unwrap();
+        std::fs::write(d.join("one.txt"), "one").unwrap();
+        std::fs::write(d.join("two.txt"), "two").unwrap();
+        let meanwhile = |f: Box<dyn FnOnce()>| BEFORE_WRITING.set(Some(f));
+        for ending in ["zip", "tar", "tar.gz", "7z"] {
+            let a = d.join(format!("race.{ending}"));
+            create(&a, &[d.join("x.txt")]).unwrap();
+            // add: the other add takes the name first.
+            let (a2, two) = (a.clone(), d.join("two.txt"));
+            meanwhile(Box::new(move || add(&a2, &[("same.txt".into(), two)], None).unwrap()));
+            let err = add(&a, &[("same.txt".into(), d.join("one.txt"))], None).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{ending}: {err}");
+            assert_eq!(err.to_string(), format!("same.txt exists in {}", a.display()), "{ending}");
+            // mkdir and rename_in, the same.
+            let a2 = a.clone();
+            meanwhile(Box::new(move || mkdir(&a2, "new", None).unwrap()));
+            let err = mkdir(&a, "new", None).unwrap_err();
+            assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::AlreadyExists, "new exists".into()), "{ending}");
+            let a2 = a.clone();
+            meanwhile(Box::new(move || rename_in(&a2, "new", "moved", None).unwrap()));
+            let err = rename_in(&a, "x.txt", "moved", None).unwrap_err();
+            assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::AlreadyExists, "moved exists".into()), "{ending}");
+            // What was to be renamed went meanwhile: refused, nothing said as moved.
+            let a2 = a.clone();
+            meanwhile(Box::new(move || remove(&a2, &["moved".into()], None).unwrap()));
+            let err = rename_in(&a, "moved", "again", None).unwrap_err();
+            assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::NotFound, format!("moved is not in {}", a.display())), "{ending}");
+            mkdir(&a, "moved", None).unwrap();
+            // A folder that came meanwhile is not written twice, and the add goes in.
+            let a2 = a.clone();
+            meanwhile(Box::new(move || mkdir(&a2, "docs", None).unwrap()));
+            std::fs::create_dir_all(d.join("docs")).unwrap();
+            std::fs::write(d.join("docs/a.txt"), "a").unwrap();
+            add(&a, &[("docs".into(), d.join("docs"))], None).unwrap();
+            let all = items(&a).unwrap();
+            let mut names: Vec<&str> = all.iter().map(|it| it.name).collect();
+            names.sort_unstable();
+            assert_eq!(names, ["docs", "docs/a.txt", "moved", "same.txt", "x.txt"], "{ending}: each once");
+            let mut out = String::new();
+            let held = peek(&a.join("same.txt")).unwrap();
+            File::open(&held).unwrap().read_to_string(&mut out).unwrap();
+            assert_eq!(out, "two", "{ending}: the first add's file, not shadowed");
+        }
+    }
+
+    /// The zip crate's own refusal of a name the new zip has already is said as `add` says it.
+    #[test]
+    fn the_zip_crates_duplicate_name_is_said_as_already_there() {
+        let a = Path::new("a.zip");
+        let mut w = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        w.start_file("n.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        let e = w.start_file("n.txt", zip::write::SimpleFileOptions::default()).unwrap_err();
+        let err = zip_error(e, "n.txt", a);
+        assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::AlreadyExists, format!("n.txt exists in {}", a.display())));
+    }
+
+    /// Two processes move a file of the same name into one archive at once, round after
+    /// round (#1714): each name goes in once, the other move is refused, and a refused move
+    /// never deletes its file.
+    #[test]
+    fn two_moves_of_one_name_into_an_archive_at_once() {
+        const ROUNDS: usize = 12;
+        if let Ok(job) = std::env::var("COXSWAIN_TEST_SAME") {
+            let [archive, src, tag, out] = job.split('|').collect::<Vec<_>>()[..] else {
+                panic!("{job}")
+            };
+            let mut said = String::new();
+            for i in 0..ROUNDS {
+                let from = Path::new(src).join(format!("{tag}-{i}")).join(format!("n-{i}.txt"));
+                match crate::fs::rename_locked(&from, &Path::new(archive).join(format!("n-{i}.txt")), None) {
+                    Ok(_) => {
+                        assert!(!from.exists(), "moved: gone from the disk");
+                        said.push_str(&format!("{i} in\n"));
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                        assert!(from.exists(), "refused: still on the disk");
+                        said.push_str(&format!("{i} refused\n"));
+                    }
+                    Err(e) => panic!("round {i}: {e}"),
+                }
+            }
+            std::fs::write(out, said).unwrap();
+            return;
+        }
+        let d = crate::fs::Scratch::named("archive-same-name");
+        std::fs::write(d.join("x.txt"), "x").unwrap();
+        let program = crate::TestProgram::new();
+        for ending in ["zip", "tar", "7z"] {
+            let a = d.join(format!("shared.{ending}"));
+            create(&a, &[d.join("x.txt")]).unwrap();
+            let src = d.join(format!("src-{ending}"));
+            for tag in ["a", "b"] {
+                for i in 0..ROUNDS {
+                    let dir = src.join(format!("{tag}-{i}"));
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::write(dir.join(format!("n-{i}.txt")), format!("{tag} {i}")).unwrap();
+                }
+            }
+            let kids: Vec<_> = ["a", "b"]
+                .iter()
+                .map(|tag| {
+                    let out = d.join(format!("{ending}-{tag}.out"));
+                    let kid = std::process::Command::new(program.path())
+                        .args(["archive::tests::two_moves_of_one_name_into_an_archive_at_once", "--exact", "--test-threads=1"])
+                        .env("COXSWAIN_TEST_SAME", format!("{}|{}|{tag}|{}", a.display(), src.display(), out.display()))
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .unwrap();
+                    (kid, out)
+                })
+                .collect();
+            let mut said = vec![];
+            for (k, out) in kids {
+                let o = k.wait_with_output().unwrap();
+                assert!(
+                    o.status.success(),
+                    "{ending}: {}\n--- stdout:\n{}\n--- stderr:\n{}",
+                    o.status,
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                );
+                said.push(std::fs::read_to_string(out).unwrap());
+            }
+            for i in 0..ROUNDS {
+                let wins = said.iter().filter(|s| s.lines().any(|l| l == format!("{i} in"))).count();
+                let refused = said.iter().filter(|s| s.lines().any(|l| l == format!("{i} refused"))).count();
+                assert_eq!((wins, refused), (1, 1), "{ending}: round {i}: {said:?}");
+                let left = ["a", "b"].iter().filter(|t| src.join(format!("{t}-{i}/n-{i}.txt")).exists()).count();
+                assert_eq!(left, 1, "{ending}: round {i}: the refused move's file stays");
+            }
+            let all = listed(&a, &Work::default()).unwrap();
+            assert_eq!(all.len(), 1 + ROUNDS, "{ending}: {:?}", all.iter().map(|e| e.name).collect::<Vec<_>>());
+            assert!(all.twice().is_empty(), "{ending}: no name twice: {:?}", all.twice());
+        }
+    }
+
+    /// An archive read in place inside another, and another outer archive renamed over that
+    /// one's path (#1715): the window into the old one is dropped, never read from the new
+    /// one's bytes, and the inner archive opened again through the outer path is the new one.
+    #[test]
+    fn an_outer_archive_renamed_over_drops_its_windows() {
+        let _alone = nested_alone();
+        let d = crate::fs::Scratch::named("archive-window-renamed");
+        let inner_with = |text: &str| {
+            let mut z = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            z.start_file("note.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        let outer_with = |to: &Path, pad: usize, text: &str| {
+            let mut z = zip::ZipWriter::new(File::create(to).unwrap());
+            let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            z.start_file("pad.bin", stored).unwrap();
+            z.write_all(&vec![7u8; pad]).unwrap();
+            z.start_file("inner.zip", stored).unwrap();
+            z.write_all(&inner_with(text)).unwrap();
+            z.finish().unwrap();
+        };
+        let outer = d.join("outer.zip");
+        outer_with(&outer, 10, "old");
+        let held = spilled(&outer, "inner.zip").unwrap();
+        let marker = held.0[0].clone();
+        assert!(window_of(&marker).is_some(), "read in place");
+        assert_eq!(items(&marker).unwrap().iter().map(|it| it.name).collect::<Vec<_>>(), ["note.txt"]);
+        // Another program puts a changed outer archive at that path.
+        let next = d.join("next.zip");
+        outer_with(&next, 5000, "the new one");
+        std::fs::rename(&next, &outer).unwrap();
+        let err = open_raw(&marker).err().expect("the stale window is refused");
+        assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::NotFound, crate::t!("archive.outer_changed")));
+        assert!(window_of(&marker).is_none(), "dropped");
+        assert!(!marker.exists(), "its marker too");
+        // Every later look through it says so too, not only the first.
+        for _ in 0..2 {
+            let err = items(&marker).err().expect("no list kept of it");
+            assert_eq!(err.to_string(), crate::t!("archive.outer_changed"));
+            assert_eq!(open_raw(&marker).err().expect("refused").to_string(), crate::t!("archive.outer_changed"));
+        }
+        drop(held);
+        let note = outer.join("inner.zip").join("note.txt");
+        assert_eq!(std::fs::read(peek(&note).unwrap()).unwrap(), b"the new one");
+    }
+
     /// Three processes (the desktop app, the terminal app, another window) adding to one
     /// archive at once: each waits for the others, so every change is in it.
     #[test]
@@ -9382,6 +9729,72 @@ pub(crate) mod tests {
             let size = seven_header_size(&mut File::open(&p).unwrap()).unwrap();
             assert!(size > 0 && size < 1 << 20, "{name}: {size}");
             assert_eq!(seven(&p, pw).unwrap().archive().files.len(), 200, "{name}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn archive_7z_with_every_entry_deleted_opens_empty() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-7zempty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("only.txt");
+        std::fs::write(&src, "x").unwrap();
+        // 7-Zip's own, after `7z d` of its last entry: the start header alone, naming a list of
+        // contents zero bytes long (its checksum that of the 20 zero bytes after it).
+        let theirs = d.join("theirs.7z");
+        let mut bytes = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+        bytes.extend(0x0FD5_9B8Du32.to_le_bytes());
+        bytes.extend([0; 20]);
+        std::fs::write(&theirs, &bytes).unwrap();
+        assert_eq!(seven_header_size(&mut File::open(&theirs).unwrap()).unwrap(), 0);
+        // A list of length 0 any other way is refused, and nothing is written to it: a start
+        // header of zeros (which the crate would take to mean "look near the end", here a packed
+        // header that says it unpacks to 2 GB), one with a wrong checksum, one at another offset.
+        let bomb_head = [
+            0x17, 0x06, 0x00, 0x01, 0x09, 0x0A, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x03, 0x03,
+            0x01, 0x01, 0x0C, 0xF0, 0, 0, 0, 0x80, 0x00, 0x00,
+        ];
+        let start = |crc: Option<u32>, at: u64| {
+            let mut rest = at.to_le_bytes().to_vec();
+            rest.extend([0; 12]);
+            let mut b = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+            b.extend(crc.unwrap_or_else(|| crc32fast::hash(&rest)).to_le_bytes());
+            b.extend(rest);
+            b
+        };
+        for (name, mut b) in [
+            ("zeros.7z", start(Some(0), 0)),
+            ("wrong-crc.7z", start(Some(0x1234_5678), 0)),
+            ("offset.7z", start(None, 10)),
+        ] {
+            b.extend([0x5D; 10]);
+            b.extend(bomb_head);
+            let p = d.join(name);
+            std::fs::write(&p, &b).unwrap();
+            assert!(seven_header_size(&mut File::open(&p).unwrap()).is_err(), "{name}");
+            assert!(list(&p, 10).is_err() && peek(&p.join("a.txt")).is_err(), "{name}");
+            assert!(search_entries(&p, b.len() as u64).is_none(), "{name}");
+            let back = d.join("refused.txt");
+            std::fs::write(&back, "y").unwrap();
+            assert!(add(&p, &[("refused.txt".into(), back)], None).is_err(), "{name}");
+            assert_eq!(std::fs::read(&p).unwrap(), b, "{name}: untouched");
+        }
+        // Ours, the last entry deleted in the app.
+        let ours = d.join("ours.7z");
+        create(&ours, &[src]).unwrap();
+        remove(&ours, &["only.txt".into()], None).unwrap();
+        for (i, p) in [theirs, ours].iter().enumerate() {
+            let (entries, more) = list(p, 10).unwrap();
+            assert!(entries.is_empty() && !more, "{}", p.display());
+            let shown: Vec<_> = listing(p, "").unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(shown, [".."], "{}: an empty folder", p.display());
+            // Files go back in as into any archive.
+            let back = d.join(format!("back{i}.txt"));
+            std::fs::write(&back, "y").unwrap();
+            add(p, &[("back.txt".into(), back)], None).unwrap();
+            let names: Vec<_> = list(p, 10).unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(names, ["back.txt"], "{}", p.display());
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -9691,6 +10104,40 @@ pub(crate) mod tests {
         );
         forget(&zp);
         assert!(list_in(&zp, "").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A locked 7z's key is made once for its password, not again for each file read out of it
+    /// (2^19 rounds each), and forgotten with the password.
+    #[test]
+    fn a_locked_7z_makes_its_key_once() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-7z-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        let pw = format!("seven-keys-{}", std::process::id());
+        let zp = d.join("keys.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&zp).unwrap();
+        w.set_content_methods(seven_locking(&pw));
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(d.join(name), name).unwrap();
+            w.push_archive_entry(
+                sevenz_rust2::ArchiveEntry::from_path(d.join(name), name.into()),
+                Some(File::open(d.join(name)).unwrap()),
+            )
+            .unwrap();
+        }
+        w.finish().unwrap();
+        let made = || SEVEN_KEYS_MADE.lock().unwrap().iter().filter(|t| **t == pw).count();
+        remember(&zp, &pw);
+        list_in(&zp, "").unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            let out = crate::fs::copy(&zp.join(name), &d.join("out")).unwrap();
+            assert_eq!(std::fs::read_to_string(out).unwrap(), name);
+        }
+        assert_eq!(made(), 1, "one key for the list and three reads");
+        forget(&zp);
+        assert!(!SEVEN_KEYS.lock().unwrap().iter().any(|(t, _)| *t == pw), "forgotten with the password");
+        clean_up();
         std::fs::remove_dir_all(d).unwrap();
     }
 

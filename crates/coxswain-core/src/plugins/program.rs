@@ -1250,7 +1250,7 @@ mod tests {
             want.push("fsflags");
         }
         if cfg!(target_os = "macos") {
-            want.extend(["firmlink", "belowroot"]);
+            want.extend(["firmlink", "belowroot", "volumes", "library"]);
         }
         want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
         if cfg!(windows) {
