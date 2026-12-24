@@ -101,11 +101,12 @@ Not modelled, so not proven:
   below, its own order is the same as the link's (the place made only by `O_EXCL`, the item
   removed only after, the info file last), but the copy is one step nowhere in the model.
 - The cross-disk fall-back in `move_new` (`crate::fs::rename`: copy, then delete), FAT disks
-  without hard links, Windows (`trash::os_limited`, the shell) and macOS (Finder). The model is
+  without hard links, Windows (`os_bin`, the shell's Recycle Bin) and macOS (`os_bin`, Finder). The model is
   the freedesktop.org bin: FreeBSD, the other BSDs, illumos, Linux, Termux.
-- The `trash` crate's put differs from `xdg_trash::put_in` in one step: it makes a placeholder
-  at `files/<name>` first, so its rename never replaces. The model's put is `put_in`, whose
-  rename would in the model (the code's, `fs::rename_new`, does not where the system can tell); no trace found depends on that.
+- Another program's put (the desktop's own trash) may differ from `xdg_trash::put_in` in one
+  step: it makes a placeholder at `files/<name>` first, so its rename never replaces. The model's
+  put is `put_in`, whose rename would in the model (the code's, `fs::rename_new`, does not where
+  the system can tell); no trace found depends on that.
 - `fd::real` (a bin whose `files` or `info` is a link is refused, and a disk's bin that fails
   the spec's owner and mode checks, `fs::trusted_disk_bin`, since #1077) and `bin::inside`
   (nothing is made in `@bin`): checked at the start of each operation, not raced here. A
@@ -245,7 +246,7 @@ order of system calls in them, needs the model looked at (and the sync commit mo
 
 | Model action(s) | Code (at the sync commit) |
 |---|---|
-| `PutStart`, `PutCheck`, `PutClaim`, `PutWrite`, `PutMove`, `PutFail` | `xdg_trash::put_in` (`crates/coxswain-core/src/xdg_trash.rs`): the `name_candidates` loop, `symlink_metadata(files/n)`, `create_new`, `write_all`, `fs::bin_move` (a `rename`, else file by file), the `remove_file(&i)` on failure unless part stayed in the bin. Termux, illumos, and every bin on the BSDs and Linux (`xdg_trash::put_in_bin`, from `fs::trash_named`: `fs::put_bin`, else the home bin). Also the `trash` crate's `move_to_trash` (other programs), same order. |
+| `PutStart`, `PutCheck`, `PutClaim`, `PutWrite`, `PutMove`, `PutFail` | `xdg_trash::put_in` (`crates/coxswain-core/src/xdg_trash.rs`): the `name_candidates` loop, `symlink_metadata(files/n)`, `create_new`, `write_all`, `fs::bin_move` (a `rename`, else file by file), the `remove_file(&i)` on failure unless part stayed in the bin. Termux, illumos, and every bin on the BSDs and Linux (`xdg_trash::put_in_bin`, from `fs::trash_named`: `fs::put_bin`, else the home bin). Also other programs' puts, in the same order. |
 | `Free`, `Take`, `Done`, `lock` | `fd::hold` (`bin.rs` 370–415, `lock_all` 383–415): `flock` on `<bin>/.coxswain-lock` (`try_lock`; when busy, nothing is done) at the start of `restore_in`, `delete_in`, `empty_in`; `fd::wait` (waits, until Stop) for `undo::Record::undo` and `fs::trash_named`. Let go when they return (`fd::Held`: an unlock before the close, as a program another thread starts holds a copy of the handle until it runs, #797) or the program dies. |
 | `Listed`, `RestoreStart`, `DeleteStart`, `EmptyStart`, `iid`, `SameFile`, `SameInfo` | `fd::list_in` (`bin.rs` 592–608, `item` 611–636: an info file whose `parse` succeeds and whose item exists, names as bytes), `fd::find` (691–698) and `fd::ids` (704–706: `fd::id`, 435–447, of the file and its info file). |
 | `RCheck`, `RId` | `fd::restore_in` (727–780, the body in `restore_held` 737–780): `symlink_metadata(&to)`, `taken`, `free_in` (numbered as `name_candidates` does, as bytes); then `id(&item.path)` against the one found. |

@@ -151,6 +151,9 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     }
     #[cfg(windows)]
     let _ = name;
+    // Found by place and time instead: on the BSDs and Linux a put that named no info file, which
+    // a Flatpak's `gio trash` does (`fs::trash_named` gives no name there), so its history has an
+    // empty name; on Windows every put.
     let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
     // ponytail: two trashings of one path within a second are told apart by nothing; the newest
     // listed wins.

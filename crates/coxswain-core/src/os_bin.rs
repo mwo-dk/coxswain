@@ -76,21 +76,43 @@ pub fn put(path: &Path) -> io::Result<()> {
         .filter(|t| !t.contains('\0'))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash"))))?;
     let script = format!("tell application \"Finder\" to delete {{ POSIX file \"{}\" }}", applescript_quoted(text));
-    let out = crate::tools::command("osascript")
+    let out = crate::tools::command("/usr/bin/osascript")
         .args(["-e", &script])
         .stdin(std::process::Stdio::null())
         .output()?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()))
+        let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(io::Error::other(if said.is_empty() { format!("osascript: {}", out.status) } else { said }))
     }
+}
+
+/// The names the shell gives an item whose name is taken, in its order: `stem (2).ext`,
+/// `stem (3).ext` … (a folder's whole name as the stem), at most `SHELL_RENAMES` of them.
+const SHELL_RENAMES: usize = 32;
+fn shell_renames(name: &std::ffi::OsStr, folder: bool) -> impl Iterator<Item = std::ffi::OsString> + '_ {
+    let p = Path::new(name);
+    let (stem, ext) = match (p.file_stem(), p.extension()) {
+        (Some(s), e) if !folder => (s, e),
+        _ => (name, None),
+    };
+    (2..SHELL_RENAMES + 2).map(move |n| {
+        let mut s = stem.to_os_string();
+        s.push(format!(" ({n})"));
+        if let Some(e) = ext {
+            s.push(".");
+            s.push(e);
+        }
+        s
+    })
 }
 
 /// The name a restore went to instead of the one asked for: only on positive evidence, the
 /// item's ID (`ours`, before the move) found under another name in its folder. Where IDs change
 /// on a move (FAT, exFAT, some shares), or are not known, nothing is found and the restore
-/// stands as done.
+/// stands as done. A hard link of the item already in the folder under such a name would be
+/// taken for it: a false "renamed", never a lost file, so it is let be.
 fn renamed_to<T: PartialEq>(ours: Option<T>, at: impl FnOnce() -> Option<T>, others: impl IntoIterator<Item = (String, Option<T>)>) -> Option<String> {
     let ours = ours?;
     if at().as_ref() == Some(&ours) {
@@ -173,6 +195,8 @@ mod windows {
                 let sys = io::Error::from_raw_os_error(w.0 as i32);
                 io::Error::new(sys.kind(), format!("{} ({:#010x})", sys, code.0 as u32))
             }
+            // Another of the copy engine's (facility 0x27): no text of its own anywhere.
+            None if (code.0 as u32 >> 16) & 0x1fff == 0x27 => io::Error::other(format!("{} ({:#010x})", crate::t!("bin.shell_failed"), code.0 as u32)),
             None => io::Error::other(e),
         }
     }
@@ -189,10 +213,9 @@ mod windows {
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None).map_err(err)?;
             let source: ITransferSource = item.GetParent().and_then(|f| f.BindToHandler(None, &BHID_Transfer)).map_err(err)?;
             source.RecycleItem(&item, &bin, TSF_NORMAL.0 as u32).map(drop).map_err(|e| match e.code() {
-                COPYENGINE_E_RECYCLE_FORCE_NUKE
-                | COPYENGINE_E_RECYCLE_BIN_NOT_FOUND
-                | COPYENGINE_E_RECYCLE_SIZE_TOO_BIG
-                | COPYENGINE_E_RECYCLE_PATH_TOO_LONG => io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")),
+                COPYENGINE_E_RECYCLE_FORCE_NUKE | COPYENGINE_E_RECYCLE_BIN_NOT_FOUND => io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")),
+                COPYENGINE_E_RECYCLE_SIZE_TOO_BIG => io::Error::new(io::ErrorKind::Unsupported, crate::t!("bin.too_big")),
+                COPYENGINE_E_RECYCLE_PATH_TOO_LONG => io::Error::new(io::ErrorKind::Unsupported, crate::t!("bin.too_deep")),
                 _ => err(e),
             })
         }
@@ -258,13 +281,17 @@ mod windows {
             op.MoveItem(&item, &to, PCWSTR(name.as_ptr()), None).map_err(err)?;
             let key = |p: &Path| file_id(p).map(|i| (i.dev, i.ino));
             let ours = key(Path::new(&e.id));
-            perform(&op)?;
-            let at = e.parent.join(OsString::from_wide(&name[..name.len() - 1]));
-            let others = std::fs::read_dir(&e.parent)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|d| (d.file_name().to_string_lossy().into_owned(), key(&d.path())));
+            let folder = Path::new(&e.id).is_dir();
+            perform(&op, crate::t!("err.cancelled"))?;
+            let asked = OsString::from_wide(&name[..name.len() - 1]);
+            let at = e.parent.join(&asked);
+            // Only the names the shell would have given it, in its order, up to the first that is
+            // not there: a few looks, never the whole folder (on FAT and exFAT, where the ID
+            // changes on every move, this runs on each restore).
+            let others = shell_renames(&asked, folder)
+                .map(|n| e.parent.join(n))
+                .take_while(|p| std::fs::symlink_metadata(p).is_ok())
+                .map(|p| (p.file_name().unwrap_or_default().to_string_lossy().into_owned(), key(&p)));
             match renamed_to(ours, || key(&at), others) {
                 Some(moved) => Err(io::Error::other(format!("{} \u{2192} {moved}", crate::t!("undo.taken")))),
                 None => Ok(()),
@@ -288,16 +315,17 @@ mod windows {
                 let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(id.as_ptr()), None).map_err(err)?;
                 op.DeleteItem(&item, None).map_err(err)?;
             }
-            perform(&op)
+            perform(&op, crate::t!("bin.purge_partly"))
         }
     }
 
-    unsafe fn perform(op: &IFileOperation) -> io::Result<()> {
+    /// Run `op`; `aborted` is what is said when the shell stopped part of it.
+    unsafe fn perform(op: &IFileOperation, aborted: String) -> io::Result<()> {
         // SAFETY: the caller's operation.
         unsafe {
             op.PerformOperations().map_err(err)?;
             if op.GetAnyOperationsAborted().map_err(err)?.as_bool() {
-                return Err(io::Error::other(crate::t!("err.cancelled")));
+                return Err(io::Error::other(aborted));
             }
         }
         Ok(())
@@ -557,6 +585,15 @@ mod tests {
         let d = std::env::temp_dir();
         assert_eq!(place(&d.join("not-there")).unwrap(), d.canonicalize().unwrap().join("not-there"));
         assert_eq!(applescript_quoted(r#"a"b\c"#), r#"a\"b\\c"#);
+    }
+
+    #[test]
+    fn the_shells_new_names_are_looked_at_in_its_order() {
+        let n = |name: &str, folder| shell_renames(name.as_ref(), folder).take(2).map(|s| s.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(n("report.pdf", false), ["report (2).pdf", "report (3).pdf"]);
+        assert_eq!(n("notes", false), ["notes (2)", "notes (3)"]);
+        assert_eq!(n("photos.2026", true), ["photos.2026 (2)", "photos.2026 (3)"]);
+        assert_eq!(shell_renames("a.txt".as_ref(), false).count(), SHELL_RENAMES);
     }
 
     #[test]
