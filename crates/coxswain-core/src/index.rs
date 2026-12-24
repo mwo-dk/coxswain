@@ -1502,17 +1502,17 @@ fn watch_new(
 /// cannot be (out of descriptors, gone meanwhile) costs nothing of the budget; the first such
 /// failure is said in helper.log, as it means changes there wait for the hourly rebuild.
 fn watch_folders(w: &mut crate::DirWatcher, dirs: &[PathBuf]) -> usize {
-    use notify::{RecursiveMode, Watcher};
-    let mut batch = w.paths_mut();
-    let mut watched = 0;
-    for dir in dirs {
-        match batch.add(dir, RecursiveMode::NonRecursive) {
-            Ok(()) => watched += 1,
-            Err(e) => not_watched(&e),
+    use notify::{PathOp, Watcher};
+    let mut ops: Vec<_> = dirs.iter().map(PathOp::watch_non_recursive).collect();
+    let mut watched = dirs.len();
+    while !ops.is_empty() {
+        let Err(e) = w.update_paths(ops) else { break };
+        not_watched(&e.source);
+        if e.origin.is_none() {
+            break;
         }
-    }
-    if let Err(e) = batch.commit() {
-        not_watched(&e);
+        watched -= 1;
+        ops = e.remaining;
     }
     watched
 }
