@@ -658,7 +658,15 @@ pub struct Viewer {
     /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
     /// the session answers that it does nothing with it.
     toggle_wanted: Option<Toggle>,
+    /// The last key, when it was F2 or Ctrl+S, and when it came: the same again soon after is the
+    /// key held down, which most terminals send as new presses (`HELD`).
+    save_key: Option<(Key, Instant)>,
 }
+
+/// F2 or Ctrl+S again within this of the last, with no other key between, is the key held down:
+/// it never saves a proposed change. Longer than the longest wait before a key repeats (a second
+/// on Windows, at its slowest).
+const HELD: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// A tree node Enter opens or closes: block, revision, node, its parent, index and children, and
 /// the tree's roots.
@@ -733,6 +741,7 @@ impl Viewer {
             asking_where: None,
             hit_wanted: None,
             toggle_wanted: None,
+            save_key: None,
         };
         v.refresh();
         v
@@ -923,6 +932,7 @@ impl Viewer {
                 let name = if s.is_new() { format!("{} {}", s.name(), t!("propose.new_side")) } else { format!("{} ✎", s.name()) };
                 let cmp = crate::compare::Viewer::proposal(&s.old, &s.new, name, ask);
                 self.proposal = Some((s, Box::new(cmp)));
+                self.restamp();
             }
             Err(why) => {
                 self.said = Some(why);
@@ -1144,6 +1154,8 @@ impl Viewer {
 
     /// Presses a button by its id: asks for its line first when it has a prompt.
     pub fn press(&mut self, id: &str) {
+        // A button pressed (by its key, from a menu, by a click) is another act than a held key.
+        self.save_key = None;
         if self.modal() {
             return;
         }
@@ -1183,6 +1195,10 @@ impl Viewer {
     // ------------------------------------------------------------ keys
 
     pub fn key(&mut self, key: Key, action: Option<Action>) -> Outcome {
+        let saves = key.code == KeyCode::F(2) || key.ctrl && !key.alt && key.code == KeyCode::Char('s');
+        let at = now();
+        let held = self.save_key.is_some_and(|(k, t)| k == key && at.duration_since(t) < HELD);
+        self.save_key = saves.then_some((key, at));
         // The app keeps the keys until the save has ended (`App::hold`).
         if self.saving.is_some() {
             return Outcome::Stay;
@@ -1207,6 +1223,14 @@ impl Viewer {
                 crate::compare::Outcome::Stay => Outcome::Stay,
                 crate::compare::Outcome::Close => {
                     self.decide(false);
+                    Outcome::Stay
+                }
+                // F2 or Ctrl+S held down since before this change was shown: no Save, and the
+                // line says how to save.
+                crate::compare::Outcome::Save if held => {
+                    if let Some((_, cmp)) = &mut self.proposal {
+                        cmp.say(t!("propose.held"));
+                    }
                     Outcome::Stay
                 }
                 // From a file inside an archive: where, first.
@@ -1830,7 +1854,16 @@ impl Viewer {
 
     /// The save has ended: said, the session told, and its record for the app's Undo; none when
     /// nothing was saved.
+    /// A held save key's time taken from now: a stall (a save, a slow plugin) between its
+    /// repeats is no gap a new press would leave.
+    fn restamp(&mut self) {
+        if let Some((_, t)) = &mut self.save_key {
+            *t = now();
+        }
+    }
+
     pub fn saved(&mut self, r: Result<propose::Saved, String>) -> Option<coxswain_core::undo::Record> {
+        self.restamp();
         self.saving = None;
         let (said, record) = match r {
             Ok(done) => {

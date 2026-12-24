@@ -370,7 +370,7 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
     if new.kind == Kind::Program {
         warnings.push(if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
     }
-    if [&new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
+    if [&new.id, &new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
         warnings.push(t!("plugin.not_coxswain"));
     }
     let mut stay = cfg.clone();
