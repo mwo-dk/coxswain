@@ -2486,7 +2486,7 @@
  "feature.text.try4": "ヒットに移って Enter を押すと、そのファイルに移ります。グループに、ファイル内の言葉の検索がオフだと出ているときは、「オンにする」が示されます。",
  "feature.text_and_code.a1": "コマンドラインに文字があるとき、Space はそちらに入ります。Esc で行を消去するか、常にパネルを切り替える {view} を使ってください。",
  "feature.text_and_code.a2": "16 MB を超えるファイルは構文ではなく行ごとに読むため、色なしで表示されます。どちらのアプリも全体を 1 画面ずつ表示します。{edit} でエディターで開きます。",
- "feature.text_and_code.a3": "約 200 で、古い言語も含みます: COBOL、Fortran、Pascal、BASIC、アセンブリ、VHDL、Verilog など。ターミナルアプリには一部 (COBOL、PowerShell、Visual Basic、Prolog) の文法がなく、色なしで表示します。2 つの言語が拡張子を共有する場合 (.mod、.pro、.v) は、ファイルの中身で判断します。",
+ "feature.text_and_code.a3": "約 200 で、古い言語も含みます: COBOL、Fortran、Pascal、BASIC、アセンブリ、VHDL、Verilog など。ターミナルアプリには一部 (PowerShell、Visual Basic、Prolog) の文法がなく、色なしで表示します。2 つの言語が拡張子を共有する場合 (.mod、.pro、.v) は、ファイルの中身で判断します。",
  "feature.text_and_code.q1": "Space でプレビューが開かず、コマンドラインに空白が入ります。",
  "feature.text_and_code.q2": "大きなファイルが色なしで表示されるのはなぜですか？",
  "feature.text_and_code.q3": "どの言語が強調表示されますか？",

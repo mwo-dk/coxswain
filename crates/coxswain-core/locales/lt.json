@@ -2582,7 +2582,7 @@
  "feature.text.try4": "Pereikite prie radinio ir paspauskite Enter, kad eitumėte prie failo. Jei grupė sako, kad žodžiai failuose išjungti, siūlomas Įjungti.",
  "feature.text_and_code.a1": "Kai komandų eilutėje yra teksto, Space priklauso jai. Paspauskite Esc, kad išvalytumėte eilutę, arba naudokite {view}, kuris visada perjungia sritį.",
  "feature.text_and_code.a2": "Didesnis nei 16 MB failas skaitomas eilutėmis, o ne pagal sintaksę, todėl lieka be spalvų. Abi programos parodo jį visą, po ekraną; {edit} atveria jį jūsų redaktoriuje.",
- "feature.text_and_code.a3": "Maždaug 200, ir senos: tarp jų COBOL, Fortran, Pascal, BASIC, asembleris, VHDL ir Verilog. Kelioms (COBOL, PowerShell, Visual Basic, Prolog) terminalo programa neturi gramatikos ir rodo jas paprastas. Kai dvi kalbos turi tą patį plėtinį (.mod, .pro, .v), nusprendžia failo tekstas.",
+ "feature.text_and_code.a3": "Maždaug 200, ir senos: tarp jų COBOL, Fortran, Pascal, BASIC, asembleris, VHDL ir Verilog. Kelioms (PowerShell, Visual Basic, Prolog) terminalo programa neturi gramatikos ir rodo jas paprastas. Kai dvi kalbos turi tą patį plėtinį (.mod, .pro, .v), nusprendžia failo tekstas.",
  "feature.text_and_code.q1": "Space komandų eilutėje įveda tarpą, o ne atveria peržiūrą.",
  "feature.text_and_code.q2": "Kodėl didelis failas rodomas be spalvų?",
  "feature.text_and_code.q3": "Kurios kalbos paryškinamos?",

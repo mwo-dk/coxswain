@@ -1,6 +1,6 @@
 //! Files that hand the player another address to play: QuickTime and MP4 movies that name one,
-//! and streaming playlists (HLS, DASH, Smooth Streaming). The desktop app serves none of them to
-//! its web views, so no player opens an address a file names.
+//! streaming playlists (HLS, DASH, Smooth Streaming) and SDP descriptions. The desktop app
+//! serves none of them to its web views, so no player opens an address a file names.
 
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -121,6 +121,10 @@ fn playlist(f: &mut (impl Read + Seek), range: &std::ops::Range<u64>) -> io::Res
     let text = String::from_utf8_lossy(&head);
     let text = text.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
     if text.starts_with("#EXTM3U") {
+        return Ok(true);
+    }
+    // An SDP description, whose streams GStreamer opens at the addresses it names.
+    if text.strip_prefix("v=0").is_some_and(|rest| rest.starts_with(['\r', '\n'])) {
         return Ok(true);
     }
     // A multipart stream, whose parts GStreamer tells one by one. Its typefinder takes a file
@@ -365,6 +369,9 @@ mod tests {
         assert!(names("\u{feff}\r\n #EXTM3U\n".as_bytes().to_vec()));
         assert!(names(br#"<?xml version="1.0"?><!-- a --><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"/>"#.to_vec()));
         assert!(names(br#"<SmoothStreamingMedia MajorVersion="2"/>"#.to_vec()));
+        assert!(names(b"v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=x\r\n".to_vec()));
+        assert!(names(b"v=0\no=- 0 0 IN IP4 127.0.0.1\n".to_vec()));
+        assert!(!names(b"v=0.1 of the notes\n".to_vec()));
         // Within a part of a file.
         let both = [b"\0\0\0\x10junkjunkjunk".to_vec(), b"#EXTM3U\n".to_vec()].concat();
         assert!(names_another_within(&mut Cursor::new(&both), 16..both.len() as u64).unwrap());

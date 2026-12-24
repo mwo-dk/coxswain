@@ -2534,7 +2534,7 @@
  "feature.text.try4": "Joan emaitza batera eta sakatu Enter fitxategira joateko. Taldeak fitxategietako hitzak desaktibatuta daudela badio, Aktibatu eskaintzen du.",
  "feature.text_and_code.a1": "Komando-lerroak testua duenean, Space hari dagokio. Sakatu Esc lerroa garbitzeko, edo erabili {view}, beti panela erakutsi edo ezkutatzen baitu.",
  "feature.text_and_code.a2": "16 MB-tik gorako fitxategia lerroka irakurtzen da, ez bere sintaxiaren arabera, eta horregatik kolorerik gabe geratzen da. Bi aplikazioek oso-osorik erakusten dute, pantailaz pantaila; {edit} zure editorean irekitzen du.",
- "feature.text_and_code.a3": "200 bat, zaharrak ere bai: horien artean COBOL, Fortran, Pascal, BASIC, mihiztadura-lengoaia, VHDL eta Verilog. Terminal-aplikazioak ez du gramatikarik batzuentzat (COBOL, PowerShell, Visual Basic, Prolog) eta testu arrunt gisa erakusten ditu. Bi lengoaiak luzapen bera dutenean (.mod, .pro, .v), fitxategiaren testuak erabakitzen du.",
+ "feature.text_and_code.a3": "200 bat, zaharrak ere bai: horien artean COBOL, Fortran, Pascal, BASIC, mihiztadura-lengoaia, VHDL eta Verilog. Terminal-aplikazioak ez du gramatikarik batzuentzat (PowerShell, Visual Basic, Prolog) eta testu arrunt gisa erakusten ditu. Bi lengoaiak luzapen bera dutenean (.mod, .pro, .v), fitxategiaren testuak erabakitzen du.",
  "feature.text_and_code.q1": "Space teklak zuriune bat idazten du komando-lerroan aurrebista ireki beharrean.",
  "feature.text_and_code.q2": "Zergatik erakusten da fitxategi handi bat kolorerik gabe?",
  "feature.text_and_code.q3": "Zein lengoaia nabarmentzen dira?",
