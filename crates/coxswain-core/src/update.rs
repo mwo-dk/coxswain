@@ -327,11 +327,13 @@ fn winget_installed_in(states: &[PathBuf], id: &str) -> bool {
 
 /// Opens another program's SQLite file without touching it: immutable, so SQLite takes no lock,
 /// makes no journal, `-wal` or `-shm` file beside it, and never waits while WinGet has it open.
-/// WinGet closes it between runs, which leaves everything in the file itself.
+/// It reads only the file itself, not a `-wal` or journal beside it: WinGet closes the file
+/// between runs, which puts everything in it, and a read in the middle of a WinGet run may miss
+/// that run's row or fail, which says no, as a missing file does.
 fn open_untouched(path: &Path) -> Option<rusqlite::Connection> {
     use rusqlite::OpenFlags;
     use std::fmt::Write;
-    if !path.is_file() {
+    if !path.is_absolute() || !path.is_file() {
         return None;
     }
     // A URI names the file with forward slashes and `%`, `?`, `#` escaped; a drive letter
@@ -595,7 +597,7 @@ mod tests {
         assert!(!winget_installed_in(&[root.join("not there")], "mwo-dk.Coxswain"));
         std::fs::write(&db, "not a database").unwrap();
         assert!(!winget_installed_in(&states, "mwo-dk.Coxswain"));
-        std::fs::remove_dir_all(&root).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The real thing, on a Windows machine where WinGet has (or has not) installed the desktop

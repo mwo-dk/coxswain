@@ -3,7 +3,7 @@
 # (update::winget_installed). This installs the listed package with winget, checks that the record
 # is read, uninstalls it, and then checks that a copy installed by hand is one `winget upgrade
 # mwo-dk.Coxswain` upgrades, since WinGet keeps the record after `winget uninstall` and the hint
-# then still names it. Runs on a pull request that changes the update check or this file.
+# then still names it. Runs on a pull request that changes the update check or this file, and by hand.
 name: WinGet record
 
 on:
@@ -56,27 +56,38 @@ jobs:
           COXSWAIN_WINGET_EXPECT: listed
         run: cargo test -p coxswain-core --lib update::tests::update_winget_record_on_this_machine -- --ignored --exact --nocapture
 
-      - name: Uninstall it with WinGet
+      # WinGet 1.29 keeps the row after `winget uninstall` (#766): the hint for a copy installed
+      # by hand afterwards rests on that, so a WinGet that drops it shows here.
+      - name: Uninstall it with WinGet; the record stays
+        env:
+          COXSWAIN_WINGET_EXPECT: listed
         run: |
           winget uninstall --id mwo-dk.Coxswain --exact --silent --disable-interactivity
           cargo test -p coxswain-core --lib update::tests::update_winget_record_on_this_machine -- --ignored --exact --nocapture
 
-      # The record outlives `winget uninstall`, so a copy installed by hand afterwards still gets
-      # the WinGet hint: WinGet must find it (by its entry in Apps, ProductCode Coxswain) and
-      # upgrade it. An older release, so there is something to upgrade to.
+      # So a copy installed by hand afterwards still gets the WinGet hint: WinGet must find it (by
+      # its entry in Apps, ProductCode Coxswain) and upgrade it. An older release, so there is
+      # something to upgrade to.
       - name: A copy installed by hand is one winget upgrade upgrades
         env:
           GH_TOKEN: ${{ github.token }}
+          COXSWAIN_WINGET_EXPECT: listed
         run: |
-          old=$(winget show --id mwo-dk.Coxswain --exact --versions --disable-interactivity | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | sed -n 2p)
-          echo "installing $old by hand"
+          versions=$(winget show --id mwo-dk.Coxswain --exact --versions --disable-interactivity | tr -d '\r' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+ *$' | sed 's/ *$//' | sort -V)
+          new=$(printf '%s\n' "$versions" | tail -n 1)
+          old=$(printf '%s\n' "$versions" | tail -n 2 | head -n 1)
+          if [ -z "$old" ] || [ "$old" = "$new" ]; then
+            echo "::error title=WinGet::no two versions of mwo-dk.Coxswain listed: $versions"; exit 1
+          fi
+          echo "installing $old by hand; WinGet's newest is $new"
           gh release download "v$old" -R "$GITHUB_REPOSITORY" -p "Coxswain_${old}_x64-setup.exe" -D "$RUNNER_TEMP"
           "$RUNNER_TEMP/Coxswain_${old}_x64-setup.exe" //S
           winget list --id mwo-dk.Coxswain --exact --disable-interactivity
+          cargo test -p coxswain-core --lib update::tests::update_winget_record_on_this_machine -- --ignored --exact --nocapture
           winget upgrade --id mwo-dk.Coxswain --exact --silent --disable-interactivity \
             --accept-source-agreements --accept-package-agreements
-          after=$(winget list --id mwo-dk.Coxswain --exact --disable-interactivity | grep -i 'mwo-dk.Coxswain' || true)
+          after=$(winget list --id mwo-dk.Coxswain --exact --disable-interactivity | tr -d '\r' | grep -iF 'mwo-dk.Coxswain' || true)
           echo "after the upgrade: $after"
-          if printf '%s\n' "$after" | grep -qF " $old "; then
-            echo "::error title=WinGet::winget upgrade left the hand-installed $old as it was"; exit 1
+          if ! printf '%s\n' "$after" | grep -qF " $new"; then
+            echo "::error title=WinGet::winget upgrade did not bring the hand-installed $old to $new"; exit 1
           fi
