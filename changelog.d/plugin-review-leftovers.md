@@ -1,0 +1,1 @@
+| **A key held down no longer saves a change a preview proposes, in the terminal app too.** Most terminals send a held F2 or Ctrl+S as new presses: one within a second and a half of the last, with no other key between, now saves nothing; let go, then press again. | [Proposed changes](previews/proposed-edits.md) |

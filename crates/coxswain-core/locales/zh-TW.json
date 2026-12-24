@@ -5687,6 +5687,7 @@
  "propose.short": "預覽沒有提供它提議的變更",
  "propose.no_name": "新檔案沒有可用的名稱",
  "propose.changed": "預覽讀取後檔案已被變更：未儲存任何內容",
+ "propose.held": "放開按鍵，然後再按一次即可儲存",
  "propose.made": "已建立 {name}",
  "propose.saved": "已儲存 {name}",
  "propose.discarded": "已捨棄：沒有任何變更",
