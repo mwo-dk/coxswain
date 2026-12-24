@@ -3,6 +3,9 @@ name: CI
 on:
   workflow_call: # from release.yml, for every push to master and every release
   pull_request:
+  # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
+  # machines included, for a change a pull request cannot test (pull requests run no macOS).
+  workflow_dispatch:
 
 permissions:
   contents: read
