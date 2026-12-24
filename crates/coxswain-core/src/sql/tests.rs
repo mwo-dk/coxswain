@@ -308,7 +308,7 @@ mod with_duckdb {
         match ask(&p, Format::Parquet, five) {
             // Within an address space of CHILD_SPACE (FreeBSD, NetBSD), it may fit.
             Ok(a) => assert!(!cfg!(any(target_os = "linux", target_os = "openbsd", target_os = "macos", windows)) && a.rows[0][0] == "400000000", "bounded: {a:?}"),
-            Err(e) => assert!(e.contains("Out of Memory") || e == crate::t!("sql.crashed", "memory" => format!("{} GB", CHILD_MEMORY >> 30)), "{e}"),
+            Err(e) => assert!(e.contains("Out of Memory") || e == crashed(), "{e}"),
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
@@ -335,7 +335,7 @@ mod with_duckdb {
         let d = dir("crash");
         let p = parquet(&d, CRASH, 10);
         let e = ask(&p, Format::Parquet, "SELECT 1").unwrap_err();
-        assert_eq!(e, crate::t!("sql.crashed", "memory" => format!("{} GB", CHILD_MEMORY >> 30)));
+        assert_eq!(e, crashed());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
