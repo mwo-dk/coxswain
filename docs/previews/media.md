@@ -268,7 +268,7 @@ On Linux and the BSDs the desktop app does not let GStreamer load its plugins th
 the network, a device or another file by address (RTSP, HTTP, UDP, the camera and the like):
 the previews play only the file itself, and no file can switch the camera on. On ARM machines
 video is then decoded without the V4L2 hardware decoders that come with the camera's plugin. It also does not play a QuickTime or MP4 file that names another
-address to play instead of holding the video itself, nor a streaming playlist (HLS, DASH). A
+address to play instead of holding the video itself, nor a streaming playlist (HLS, DASH) or a stream description (SDP). A
 web page run with its own scripts may find that its sound decoding (`decodeAudioData`) does not
 work, as GStreamer's plugin for it reads by address too. Run the app with `GST_DEBUG=1` set and it
 prints which plugins it left out when it starts, and whether WebKit's own sandbox is on.
