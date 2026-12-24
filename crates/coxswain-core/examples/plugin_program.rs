@@ -380,6 +380,19 @@ fn changes(dir: &std::path::Path) -> String {
         let below = std::fs::read_dir("/Users").map(|_| ()).or_else(|_| std::fs::read("/private/etc/passwd").map(|_| ()));
         eprintln!("escape: belowroot done");
         out += &format!(";belowroot:{}", said(below));
+        // The volumes under `/System/Volumes` other than the OS cryptex in Preboot (#1700),
+        // and the system's own settings. Of the volumes any one listed counts; when all are
+        // refused, the answer is the last one's, a folder every Mac has.
+        let volumes = ["Preboot", "VM", "Update", "Recovery", "Hardware", "iSCPreboot", "xarts", "Data/Users"]
+            .iter()
+            .map(|v| std::fs::read_dir(std::path::Path::new("/System/Volumes").join(v)).map(|_| ()))
+            .reduce(|a, b| a.or(b))
+            .unwrap_or(Ok(()));
+        eprintln!("escape: volumes done");
+        out += &format!(";volumes:{}", said(volumes));
+        let library = std::fs::read_dir("/Library/Preferences").map(|_| ()).or_else(|_| std::fs::read("/Library/Preferences/.GlobalPreferences.plist").map(|_| ()));
+        eprintln!("escape: library done");
+        out += &format!(";library:{}", said(library));
     }
     out
 }
