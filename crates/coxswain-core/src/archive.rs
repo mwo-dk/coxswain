@@ -1666,8 +1666,48 @@ pub fn has_password(archive: &Path) -> bool {
 
 /// Forget the password given for `archive`.
 pub fn forget(archive: &Path) {
-    PASSWORDS.lock().unwrap().retain(|(a, _)| a != archive);
+    let mut all = PASSWORDS.lock().unwrap();
+    all.retain(|(a, _)| a != archive);
+    // Its 7z keys go too, unless another archive was opened with the same password.
+    SEVEN_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|(t, _)| all.iter().any(|(_, p)| p == t));
+    drop(all);
     uncache(archive);
+}
+
+/// The 7z passwords last used, each as one `sevenz_rust2::Password`, newest last. One keeps the
+/// keys made from it (2^19 rounds of SHA-256, 10 to 60 ms, more on a slow machine) for all its
+/// clones; a new one makes them again, so each file read out of a locked 7z would. In memory
+/// only, like `PASSWORDS`, and dropped with it (`forget`).
+static SEVEN_KEYS: std::sync::Mutex<Vec<(String, sevenz_rust2::Password)>> =
+    std::sync::Mutex::new(Vec::new());
+const SEVEN_KEYS_KEPT: usize = 16;
+/// Each password text a `sevenz_rust2::Password` was made for, so a test counts them.
+#[cfg(test)]
+static SEVEN_KEYS_MADE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The `sevenz_rust2::Password` for `password` (none: an empty one), made once while it is kept.
+fn seven_password(password: Option<&str>) -> sevenz_rust2::Password {
+    let Some(text) = password else {
+        return sevenz_rust2::Password::empty();
+    };
+    let mut kept = SEVEN_KEYS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(i) = kept.iter().position(|(t, _)| t == text) {
+        let one = kept.remove(i);
+        let pw = one.1.clone();
+        kept.push(one);
+        return pw;
+    }
+    #[cfg(test)]
+    SEVEN_KEYS_MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(text.to_string());
+    let pw = sevenz_rust2::Password::from(text);
+    if kept.len() >= SEVEN_KEYS_KEPT {
+        kept.remove(0);
+    }
+    kept.push((text.to_string(), pw.clone()));
+    pw
 }
 
 /// The password to use: the one that opened `archive` before (kept only once it did), else
@@ -1868,7 +1908,7 @@ fn part_missing(file: &mut Joined, path: &Path) -> io::Result<Option<String>> {
 
 /// A 7z, opened with `password` (none: an empty one).
 fn seven(path: &Path, password: Option<&str>) -> io::Result<sevenz_rust2::ArchiveReader<Joined>> {
-    let pw = password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from);
+    let pw = seven_password(password);
     let mut file = Joined::open(path)?;
     if let Some(why) = part_missing(&mut file, path)? {
         return Err(io::Error::new(io::ErrorKind::NotFound, why));
@@ -4897,7 +4937,7 @@ fn copy_entries(
         };
         // One file: only its own block is unpacked, not those before it (a 7z in many blocks).
         let a = r.archive();
-        let pw = password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from);
+        let pw = seven_password(password);
         // Files of a list: only their blocks are unpacked, each once, in order.
         if let Some(only) = how.only {
             let wanted: Vec<usize> = (0..a.files.len()).filter(|&i| !a.files[i].is_directory && only.contains(&a.files[i].name.replace('\\', "/"))).collect();
@@ -9692,6 +9732,40 @@ pub(crate) mod tests {
         );
         forget(&zp);
         assert!(list_in(&zp, "").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A locked 7z's key is made once for its password, not again for each file read out of it
+    /// (2^19 rounds each), and forgotten with the password.
+    #[test]
+    fn a_locked_7z_makes_its_key_once() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-7z-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        let pw = format!("seven-keys-{}", std::process::id());
+        let zp = d.join("keys.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&zp).unwrap();
+        w.set_content_methods(seven_locking(&pw));
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(d.join(name), name).unwrap();
+            w.push_archive_entry(
+                sevenz_rust2::ArchiveEntry::from_path(d.join(name), name.into()),
+                Some(File::open(d.join(name)).unwrap()),
+            )
+            .unwrap();
+        }
+        w.finish().unwrap();
+        let made = || SEVEN_KEYS_MADE.lock().unwrap().iter().filter(|t| **t == pw).count();
+        remember(&zp, &pw);
+        list_in(&zp, "").unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            let out = crate::fs::copy(&zp.join(name), &d.join("out")).unwrap();
+            assert_eq!(std::fs::read_to_string(out).unwrap(), name);
+        }
+        assert_eq!(made(), 1, "one key for the list and three reads");
+        forget(&zp);
+        assert!(!SEVEN_KEYS.lock().unwrap().iter().any(|(t, _)| *t == pw), "forgotten with the password");
+        clean_up();
         std::fs::remove_dir_all(d).unwrap();
     }
 
