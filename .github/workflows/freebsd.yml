@@ -87,8 +87,10 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
-            # SQL (DuckDB, off by default, on in the release): its tests.
-            cargo test -p coxswain-core --features sql --locked --lib sql::
+            # SQL (DuckDB, off by default, on in the release): its tests. Not incremental: rustc
+            # compiling the core's tests with DuckDB outgrew the VM's 12 GB on FreeBSD 15.1 and was
+            # killed, twice; incremental's saved state is the part it can go without.
+            CARGO_INCREMENTAL=0 cargo test -p coxswain-core --features sql --locked --lib sql::
             # ZFS from end to end on a pool in a file: snapshots as folders, the diff, a copy
             # restored, the refusals, file flags. The VM runs as root.
             kldload zfs 2>/dev/null || true
