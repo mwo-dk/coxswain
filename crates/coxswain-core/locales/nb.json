@@ -3200,6 +3200,7 @@
  "notice.language_new_tui": "{language} er en ny oversettelse. Hvis et ord virker feil eller klønete, forteller coxswain --languages hvordan du kan hjelpe til med å forbedre det.",
  "notice.macos_folders": "macOS kan spørre om Coxswain får åpne Skrivebord, Dokumenter, Nedlastinger eller et flyttbart volum eller nettverksvolum: søkehjelperen leser filene dine der for å finne dem etter navn og tekst. Tillat én gang, så husker macOS det. Coxswain leser aldri data fra andre apper (~/Library, Bilder, Mail, Meldinger) og trenger ikke full disktilgang.",
  "notice.meaning": "Nytt: søk etter mening finner filer som handler om ordene dine, på alle språk. Slå det på",
+ "notice.media_from_memory": "Systemets nettvisning (WebKitGTK eldre enn 2.54) kan ikke spille av video og lyd direkte fra filene, så forhåndsvisningen leser hver fil inn i minnet først, opptil {max}. En større fil får en knapp som åpner den i programmet sitt. WebKitGTK 2.54 eller nyere spiller dem av direkte.",
  "notice.meaning_cpu": "Søk etter mening kjører på CPU-en: {why}",
  "notice.meaning_error": "Søk etter mening kan ikke lese hva filene handler om: {why}",
  "notice.meaning_metal": "Søk etter mening bruker nå GPU-en i Macen din (Metal): omtrent {n}× raskere",
@@ -3318,6 +3319,8 @@
  "preview.media_missing": "Video og lyd trenger GStreamers «good»-tillegg for å spilles av her (gst-plugins-good; gstreamer1.0-plugins-good på Debian og Ubuntu). Installer dem, og åpne deretter Coxswain igjen.",
  "preview.media_missing_cmd": "Video og lyd trenger GStreamers «good»-tillegg for å spilles av her. Installer dem med: {cmd}. Åpne deretter Coxswain igjen.",
  "preview.media_open": "Åpne i tilhørende app",
+ "preview.media_too_big": "Systemets nettvisning spiller bare av video og lyd fra minnet, opptil {max}, og denne filen er større.",
+ "preview.media_not_here": "Lyd og video spilles her bare av fra en hel fil på disken, ikke fra blokken til et programtillegg.",
  "preview.more": {
   "one": "… {n} til",
   "other": "… {n} til"
@@ -4236,6 +4239,10 @@
  "undo.no_restore": "papirkurven her gir ingenting tilbake til apper: gjenopprett fra systemets papirkurv",
  "undo.no_restore_hint": "{key} kan ikke hente den tilbake her: gjenopprett den fra systemets papirkurv",
  "undo.no_trash": "kan ikke flyttes til papirkurven herfra, så den får være som den er",
+ "bin.too_big": "er for stor for papirkurven, så den får være som den er",
+ "bin.too_deep": "banen er for lang for papirkurven, så den får være som den er",
+ "bin.shell_failed": "Windows klarte ikke å fullføre",
+ "bin.purge_partly": "stoppet før slutten: noen kan allerede være slettet for godt",
  "undo.not_empty": "ikke lenger tom, så den får være som den er",
  "undo.not_in_trash": "ikke lenger i papirkurven",
  "undo.nothing": "Ingenting å angre",

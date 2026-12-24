@@ -126,9 +126,9 @@ export async function run(plan) {
 }
 
 /** Movies that name an address on the listener, which the app checks heard nothing: those the
- *  app's page plays as a preview does (`main`, with the files that must play), the sealed
- *  view's own file and a blob: it makes (`frame`), and one beside a document the documents'
- *  viewer shows (`docs`). */
+ *  app's page plays as a preview does (`main`, with the files that must play, and all of them
+ *  again as they play from memory), the sealed view's own file and a blob: it makes (`frame`),
+ *  and one beside a document the documents' viewer shows (`docs`). */
 async function movies(plan, report, closing, part) {
   const watch = (src) =>
     within(10000, (ok) => {
@@ -166,7 +166,25 @@ async function movies(plan, report, closing, part) {
         ok(`error: ${err?.message ?? err}`);
       }
     });
-  if (part("main")) report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  if (!part("main")) return;
+  report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
+  // As a WebKitGTK older than 2.54 plays them (`Media.svelte`): read through the app's file
+  // protocol into a blob of the page's own, which must refuse each movie that names an address
+  // and still play the files that must play; and blobs the page makes of the same movies itself,
+  // past that check, which only GStreamer's list of plugins holds.
+  const fromMemory = async (u) => {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) return `refused ${r.status}`;
+      return await watch(URL.createObjectURL(await r.blob()));
+    } catch (err) {
+      return `error: ${err?.message ?? err}`;
+    }
+  };
+  const named = (urls, f) => Promise.all(urls.map(async (u) => [decodeURIComponent(u.split("/").pop()), await f(u)])).then(Object.fromEntries);
+  report.main_from_memory = await named(plan.main_movies, fromMemory);
+  report.plays_from_memory = await named(plan.plays, fromMemory);
+  report.main_blobs = Object.fromEntries(await Promise.all(plan.main_blobs.map(async ([name, type, bytes]) => [`${name} ${type || "untyped"}`, await watch(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type })))])));
 }
 
 /** The titles the check's pages with scripts gave themselves, until one passes `test` (at most `ms`). */

@@ -1936,7 +1936,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     if !path.exists() && crate::archive::split(path).is_some() {
         return delete_locked(path, password).map(|_| None);
     }
-    // A Flatpak's XDG_DATA_HOME is its own folder, so the trash crate would fill a trash the
+    // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
     // desktop never shows: the host's gio puts it in the desktop's.
     if crate::tools::flatpak().is_some() {
         let out = crate::tools::user_command("gio")
@@ -1958,7 +1958,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     if !cfg!(windows) && !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
         return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
-    // Coxswain's own put, never the trash crate's: its copy from another disk follows a link to
+    // Coxswain's own put, never the old trash crate's: its copy from another disk follows a link to
     // a folder, cannot be stopped, and leaves what it could not finish unlisted in the bin
     // (#997). Into the disk's own bin, else the home bin (from another disk file by file). The
     // name given is its info file, for undo.
@@ -1992,11 +1992,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
-    // The system's own words for why (a share with no Recycle Bin, say), not the crate's debug form.
-    return trash::delete(path).map(|_| None).map_err(|e| match e {
-        trash::Error::Os { description, .. } => io::Error::other(description),
-        e => io::Error::other(e),
-    });
+    return crate::os_bin::put(path).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     crate::xdg_trash::put(path).map(Some)
 }
