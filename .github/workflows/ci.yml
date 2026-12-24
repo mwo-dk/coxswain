@@ -94,6 +94,12 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      # ARM Linux links with lld: a debug program with DuckDB has more code than an ARM64 call
+      # reaches (128 MB), and GNU ld then fails on the calls to the atomics helpers ("relocation
+      # truncated to fit: R_AARCH64_CALL26"); lld puts a jump within reach. Read only when
+      # building for ARM Linux, so the other machines are unchanged.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -Clink-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,7 +111,8 @@ jobs:
         timeout-minutes: 10
         with:
           # mercurial, subversion, cvs: the tests of their repositories (vcs, remote) run with them.
-          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb
+          # lld: the linker on ARM Linux (the job's env).
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb lld
 
       # Jujutsu, for Fetch and Pull against a jj repository (tests/vcs_remote.rs): not in apt.
       - name: Jujutsu

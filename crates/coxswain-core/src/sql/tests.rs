@@ -230,7 +230,8 @@ mod with_duckdb {
         // name the same characters are read as they are.
         let odd = std::fs::copy(&p, d.join("t [1].parquet")).map(|_| d.join("t [1].parquet")).unwrap();
         assert_eq!(ask(&odd, Format::Parquet, "SELECT 1").unwrap_err(), crate::t!("sql.glob_name"));
-        let folder = d.join("a[1] b*");
+        // Windows allows no `*` in a name.
+        let folder = d.join(if cfg!(windows) { "a[1] b{2}" } else { "a[1] b*" });
         std::fs::create_dir_all(&folder).unwrap();
         let inside = parquet(&folder, "t.parquet", 3);
         assert_eq!(ask(&inside, Format::Parquet, "SELECT count(*) FROM data").unwrap().rows, [["3"]]);
