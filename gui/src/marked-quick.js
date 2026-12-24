@@ -25,7 +25,8 @@ const after = (part, src, i) => {
 function readByLine({ paragraph, blockquote, lheading }) {
   // All three are cut before one is replaced: marked's own stay together.
   const [line, next] = parts(paragraph, /^\^\((\[\^\\n\]\+)\(\?:([^]+)\)\*\)$/);
-  const [mark, filled, lazy] = parts(blockquote, /^\^\(( \{0,3\}> \?)\(\?:(\(\?!\[ \\t\]\*\(\?:\\n\|\$\)\))\(\(\[\^\\n\]\+\(\?:([^]+)\)\*\)\)\|\[\^\\n\]\*\)\(\?:\\n\|\$\)\)\+$/);
+  // marked 18.4 reads the first line of a quote with one more refusal (` {4}`) than the lines after it.
+  const [mark, firstFilled, firstLazy, filled, lazy] = parts(blockquote, /^\^\(( \{0,3\}> \?)\(\?:(\(\?!\[ \\t\]\*\(\?:\\n\|\$\)\| \{4\}\))\(\(\[\^\\n\]\+\(\?:([^]+)\)\*\)\)\|\[\^\\n\]\*\)\(\?:\\n\|\$\)\)\(\?: \{0,3\}> \?\(\?:(\(\?!\[ \\t\]\*\(\?:\\n\|\$\)\))\(\(\[\^\\n\]\+\(\?:([^]+)\)\*\)\)\|\[\^\\n\]\*\)\(\?:\\n\|\$\)\)\*$/);
   const [begin, newline, underline] = parts(lheading, /^\^([^]+)\(\(\?:\.\|([^]+)\)\+\?\)([^]+)$/);
   const through = (next, src, end) => {
     for (let to; (to = after(next, src, end)) > 0; ) end = to;
@@ -42,8 +43,9 @@ function readByLine({ paragraph, blockquote, lheading }) {
   blockquote.exec = (src) => {
     let end = 0;
     for (let i; (i = after(mark, src, end)) > 0; ) {
+      const [start, tail] = end ? [filled, lazy] : [firstFilled, firstLazy];
       end = after(rest, src, i);
-      if (after(filled, src, i) >= 0) end = through(lazy, src, end);
+      if (after(start, src, i) >= 0) end = through(tail, src, end);
       if (src[end] === "\n") end++;
     }
     return end ? [src.slice(0, end)] : null;

@@ -2533,7 +2533,7 @@
  "feature.text.try4": "Siirry osumaan ja paina Enter mennäksesi tiedostoon. Jos ryhmä sanoo, että sanat tiedostoissa ovat pois päältä, se tarjoaa Ota käyttöön.",
  "feature.text_and_code.a1": "Kun komentorivillä on tekstiä, Space kuuluu sille. Paina Esc tyhjentääksesi rivin tai käytä näppäintä {view}, joka vaihtaa ruudun aina.",
  "feature.text_and_code.a2": "Yli 16 Mt:n tiedosto luetaan riveittäin, ei syntaksinsa mukaan, joten se jää värittömäksi. Kumpikin sovellus näyttää sen kokonaan, näyttö kerrallaan; {edit} avaa sen editorissasi.",
- "feature.text_and_code.a3": "Noin 200, myös vanhoja: niiden joukossa COBOL, Fortran, Pascal, BASIC, assembly, VHDL ja Verilog. Päätesovelluksella ei ole kielioppia muutamalle (COBOL, PowerShell, Visual Basic, Prolog), ja se näyttää ne pelkkinä. Kun kahdella kielellä on sama pääte (.mod, .pro, .v), tiedoston teksti ratkaisee.",
+ "feature.text_and_code.a3": "Noin 200, myös vanhoja: niiden joukossa COBOL, Fortran, Pascal, BASIC, assembly, VHDL ja Verilog. Päätesovelluksella ei ole kielioppia muutamalle (PowerShell, Visual Basic, Prolog), ja se näyttää ne pelkkinä. Kun kahdella kielellä on sama pääte (.mod, .pro, .v), tiedoston teksti ratkaisee.",
  "feature.text_and_code.q1": "Space kirjoittaa välilyönnin komentoriville eikä avaa esikatselua.",
  "feature.text_and_code.q2": "Miksi suuri tiedosto näytetään ilman värejä?",
  "feature.text_and_code.q3": "Mitkä kielet korostetaan?",

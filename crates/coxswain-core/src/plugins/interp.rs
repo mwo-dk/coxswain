@@ -201,9 +201,13 @@ struct Plan {
     tables: Vec<(u32, String)>,
     globals: Vec<(u32, String)>,
     comp: Vec<CompFunc>,
-    /// The component functions of `EXPORTS`, then `parallel`'s `split` and `work` when it
-    /// exports them.
+    /// The component functions of `EXPORTS`, then `parallel`'s `split` and `work` and
+    /// `switching`'s `switched`, each when it exports them.
     exports: Vec<u32>,
+    /// Where `split` (and `work` after it) is in `exports`, when exported.
+    parallel: Option<usize>,
+    /// Where `switched` is in `exports`, when exported.
+    switched: Option<usize>,
     res: Vec<Res>,
 }
 
@@ -286,7 +290,7 @@ impl<'a> Reader<'a> {
         Reader {
             engine,
             t,
-            plan: Plan { modules: vec![], insts: vec![], funcs: vec![], memories: vec![], tables: vec![], globals: vec![], comp: vec![], exports: vec![], res: vec![] },
+            plan: Plan { modules: vec![], insts: vec![], funcs: vec![], memories: vec![], tables: vec![], globals: vec![], comp: vec![], exports: vec![], parallel: None, switched: None, res: vec![] },
             comp_insts: vec![],
             components: vec![],
             types: 0,
@@ -475,6 +479,7 @@ impl<'a> Reader<'a> {
         let mut depth = 0usize;
         let mut preview = None;
         let mut parallel = None;
+        let mut switching = None;
         for payload in wasmparser::Parser::new(0).parse_all(wasm) {
             let payload = payload.map_err(|e| e.to_string())?;
             if depth > 0 {
@@ -649,6 +654,9 @@ impl<'a> Reader<'a> {
                                 if e.name.name == PARALLEL {
                                     parallel = Some(e.index);
                                 }
+                                if e.name.name == SWITCHING {
+                                    switching = Some(e.index);
+                                }
                                 self.comp_insts.push(i);
                             }
                             K::Func => {
@@ -706,11 +714,29 @@ impl<'a> Reader<'a> {
                 ("work", Sig { params: vec![Ty::String, Ty::U64, Ty::U64, Ty::U64], result: result(<(String, Option<u64>)>::ty()) }),
             ];
             if want.iter().all(|(name, _)| funcs.contains_key(*name)) {
+                self.plan.parallel = Some(self.plan.exports.len());
                 for (name, want) in want {
                     match &self.plan.comp[funcs[name] as usize] {
                         CompFunc::Lift(_, sig, _) if **sig == want => self.plan.exports.push(funcs[name]),
                         _ => return Err(format!("its {PARALLEL} {name} is not of its type")),
                     }
+                }
+            }
+        }
+        // `switching` (#1434) is optional too: without `switched` it is not there, as with
+        // wasmtime; with it, refused when not of its type (wasmtime then fails every start).
+        if let Some(inst) = switching {
+            let CompInst::Made(funcs) = &self.comp_insts[inst as usize] else {
+                return Err(format!("its {SWITCHING} is an import"));
+            };
+            if let Some(&f) = funcs.get("switched") {
+                let want = Sig { params: vec![Ty::Borrow(s), w::Kind::ty()], result: Some(Ty::Result(Some(Box::new(w::View::ty())), Some(Box::new(Ty::String)))) };
+                match &self.plan.comp[f as usize] {
+                    CompFunc::Lift(_, sig, _) if **sig == want => {
+                        self.plan.switched = Some(self.plan.exports.len());
+                        self.plan.exports.push(f);
+                    }
+                    _ => return Err(format!("its {SWITCHING} switched is not of its type")),
                 }
             }
         }
@@ -1456,6 +1482,9 @@ fn invoke(store: &mut Store<State>, l: &Lifted, args: &[Val]) -> Result<Val, was
 pub(super) struct Instance {
     store: Store<State>,
     exports: Vec<Lifted>,
+    /// `Plan::parallel` and `Plan::switched`: where those optional exports are in `exports`.
+    parallel: Option<usize>,
+    switched: Option<usize>,
     limits: Limits,
     tank: u64,
     pub(super) usage: Usage,
@@ -1469,7 +1498,7 @@ pub(super) struct Instance {
 impl Plugin {
     /// Whether it exports `parallel` (`wit/parallel.wit`): Find and Ask read it on threads.
     pub(super) fn parallel(&self) -> bool {
-        self.plan.exports.len() > EXPORTS.len()
+        self.plan.parallel.is_some()
     }
 
     #[cfg(test)]
@@ -1487,6 +1516,8 @@ impl Plugin {
         let mut i = Instance {
             store,
             exports: vec![],
+            parallel: self.plan.parallel,
+            switched: self.plan.switched,
             limits: limits.clone(),
             tank: limits.fuel.saturating_mul(TANK_CALLS),
             usage: Usage::default(),
@@ -1539,12 +1570,20 @@ impl Instance {
     }
     /// `parallel::split`: none when the plugin does not export it.
     pub(super) fn split(&mut self, kind: &str, parts: u32) -> Option<Answer<Vec<(u64, u64)>>> {
-        (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len(), vec![Val::String(kind.into()), Val::U32(parts)]))
+        let at = self.parallel?;
+        Some(self.export(false, at, vec![Val::String(kind.into()), Val::U32(parts)]))
     }
 
     /// `parallel::work` on the chunk `offset`, `length` from `cursor`.
     pub(super) fn work(&mut self, kind: &str, offset: u64, length: u64, cursor: u64) -> Option<Answer<(String, Option<u64>)>> {
-        (self.exports.len() > EXPORTS.len()).then(|| self.export(false, EXPORTS.len() + 1, vec![Val::String(kind.into()), Val::U64(offset), Val::U64(length), Val::U64(cursor)]))
+        let at = self.parallel? + 1;
+        Some(self.export(false, at, vec![Val::String(kind.into()), Val::U64(offset), Val::U64(length), Val::U64(cursor)]))
+    }
+
+    /// `switching::switched` for the session `h`: none when the plugin does not export it.
+    pub(super) fn switch_view(&mut self, input: bool, h: Session, kind: w::Kind) -> Option<Answer<w::View>> {
+        let at = self.switched?;
+        Some(self.export(input, at, vec![h.lower(), kind.lower()]))
     }
 
     pub(super) fn tank(&mut self, fuel: u64) {

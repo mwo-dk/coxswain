@@ -2581,7 +2581,7 @@
  "feature.text.try4": "Aneu a una coincidència i premeu Enter per anar al fitxer. Si el grup diu que les paraules dels fitxers són desactivades, ofereix Activa.",
  "feature.text_and_code.a1": "Quan la línia d'ordres té text, Space és per a ella. Premeu Esc per buidar la línia, o feu servir {view}, que sempre mostra o amaga el plafó.",
  "feature.text_and_code.a2": "Un fitxer de més de 16 MB es llegeix per línies, no per la seva sintaxi, i per això queda sense colors. Les dues aplicacions el mostren sencer, una pantalla cada vegada; {edit} l’obre al vostre editor.",
- "feature.text_and_code.a3": "Uns 200, també d'antics: entre ells COBOL, Fortran, Pascal, BASIC, assemblador, VHDL i Verilog. L'aplicació de terminal no té gramàtica per a uns quants (COBOL, PowerShell, Visual Basic, Prolog) i els mostra sense format. Quan dos llenguatges comparteixen una extensió (.mod, .pro, .v), decideix el text del fitxer.",
+ "feature.text_and_code.a3": "Uns 200, també d'antics: entre ells COBOL, Fortran, Pascal, BASIC, assemblador, VHDL i Verilog. L'aplicació de terminal no té gramàtica per a uns quants (PowerShell, Visual Basic, Prolog) i els mostra sense format. Quan dos llenguatges comparteixen una extensió (.mod, .pro, .v), decideix el text del fitxer.",
  "feature.text_and_code.q1": "Space escriu un espai a la línia d'ordres en lloc d'obrir la previsualització.",
  "feature.text_and_code.q2": "Per què es mostra un fitxer gran sense colors?",
  "feature.text_and_code.q3": "Quins llenguatges es ressalten?",
