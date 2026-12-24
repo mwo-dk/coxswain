@@ -272,7 +272,7 @@ impl Package {
     pub fn asked(&self, cfg: &PluginsConfig) -> Asked {
         match folder() {
             Some(root) => self.asked_in(&root, cfg),
-            None => asked(&self.manifest, None, cfg),
+            None => asked(&self.manifest, None, cfg, &registry::installed()),
         }
     }
 
@@ -285,7 +285,7 @@ impl Package {
             // What cannot be put back, the install says.
             let _ = mend(root, &self.manifest.id);
         }
-        asked(&self.manifest, installed_in(root, &self.manifest.id), cfg)
+        asked(&self.manifest, installed_in(root, &self.manifest.id), cfg, &registry::installed())
     }
 
     /// Deletes the code compiled for this package when no installed plugin has the same entry:
@@ -356,7 +356,7 @@ pub struct Asked {
     pub warnings: Vec<String>,
 }
 
-fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>, cfg: &PluginsConfig) -> Asked {
+fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>, cfg: &PluginsConfig, others: &[(Manifest, PathBuf)]) -> Asked {
     let old = installed.as_ref().map(|r| r.as_ref().ok().map(|(m, _)| m));
     let was = old.flatten().map(shown).unwrap_or_default();
     let fields = shown(new)
@@ -379,7 +379,7 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
         stay.types.retain(|_, p| !p.starts_with(&format!("{}/", new.id)));
         stay.text.retain(|p| !p.starts_with(&format!("{}/", new.id)));
     }
-    let mut takes = registry::takes(new, &stay);
+    let mut takes = registry::takes_in(others, new, &stay);
     takes.sort_by(|a, b| a.1.cmp(&b.1));
     for of in takes.chunk_by(|a, b| a.1 == b.1) {
         let types: Vec<&str> = of.iter().map(|t| t.0.as_str()).collect();
