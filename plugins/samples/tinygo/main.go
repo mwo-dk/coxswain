@@ -1,6 +1,8 @@
 // A Coxswain plugin in Go, built with TinyGo for wasip2: TinyGo's runtime imports WASI, which
 // Coxswain's host gives sealed. It previews "tsv" files (a first line of column names, then rows,
-// cells split by tabs) as a table whose rows Coxswain fetches as the user scrolls. Its other
+// cells split by tabs) as a table whose rows Coxswain fetches as the user scrolls, and its Web
+// view button switches to a web view of the file (web/, in the desktop app), whose Table button
+// switches back. Its other
 // reads exist for the host's tests: "probe" tries every way out WASI names and says what each
 // got, "print" writes far more than the host keeps to stdout and stderr, "sleep" sleeps for an
 // hour; "handles", "random", "exit" and "spin" go past the sealed WASI's limits (handles kept,
@@ -27,6 +29,8 @@ import (
 	udpcreatesocket "github.com/mwo-dk/coxswain/plugins/samples/tinygo/internal/wasi/sockets/udp-create-socket"
 
 	"github.com/mwo-dk/coxswain/plugins/sdk-go/coxswain"
+	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/types"
+	"go.bytecodealliance.org/cm"
 )
 
 const maxRows = 1000
@@ -42,11 +46,40 @@ type session struct {
 	columns []string
 	rows    [][]string
 	note    string
-	// switchTo is the kind of view the last event asked for, given once to Switch.
-	switchTo *coxswain.Kind
+	web     bool
+	// switchTo is the kind of view the last event asked for, given once to Switch; asked the kind
+	// Switch gave, until Coxswain takes it (by asking for its view) or the next event (it was
+	// refused).
+	switchTo, asked *coxswain.Kind
+	switched        int
+	// answer, for the host's tests: what the next switch answers instead of the new kind's view.
+	answer string
+}
+
+// webBlock is a web block of the page web/index.html, given file 0 whole when serve.
+func webBlock(serve bool) coxswain.Block {
+	var serves []cm.Tuple[types.File, coxswain.Range]
+	if serve {
+		serves = append(serves, cm.Tuple[types.File, coxswain.Range]{F0: 0, F1: coxswain.Range{Start: 0, End: ^uint64(0)}})
+	}
+	return types.BlockWeb(types.WebBlock{Entry: "index.html", Serves: cm.ToList(serves)})
 }
 
 func (s *session) View() coxswain.View {
+	answer := ""
+	if s.asked != nil {
+		// Coxswain took the switch and asks for the new kind's view.
+		s.web, s.asked, answer, s.answer = *s.asked == coxswain.KindWeb, nil, s.answer, ""
+		s.switched++
+		if answer == "no view" {
+			panic("no view") // no answer: Coxswain ends the session
+		}
+	}
+	if s.web {
+		b := coxswain.NewViewBuilder("TSV")
+		b.Block(4, 0, webBlock(true))
+		return b.Finish()
+	}
 	var block coxswain.Block
 	if s.columns != nil {
 		block = coxswain.Table(s.columns, coxswain.CountExact(uint64(len(s.rows))))
@@ -61,28 +94,50 @@ func (s *session) View() coxswain.View {
 	root := b.Block(1, 0, coxswain.Split(false))
 	b.Child(root, "", 2, 0, block)
 	b.Child(root, "", 3, 0, coxswain.Buttons(coxswain.NewButton("web", "Web view")))
+	if answer == "web in blocks" {
+		b.Child(root, "", 4, 0, webBlock(false)) // refused: web is a kind of view of its own
+	}
+	if s.switched > 0 {
+		b.Status(fmt.Sprintf("switched %d times", s.switched))
+	}
 	return b.Finish()
 }
 
-// Event: the Web view button asks to switch to the web view, which this plugin has not, so
-// Coxswain refuses it and keeps the table (a sample of Switcher, which a plugin with both kinds
-// answers).
+// Event: the Web view button switches to the web view, where the app offers it (the terminal app
+// refuses the switch, and the table stays); the page's message "blocks" switches back.
 func (s *session) Event(e coxswain.Event) (coxswain.Reply, error) {
-	if p := e.Press(); p != nil && p.F0 == "web" {
-		k := coxswain.KindWeb
-		s.switchTo = &k
+	s.asked = nil
+	var press, message string
+	if p := e.Press(); p != nil {
+		press = p.F0
+	}
+	if m := e.Message(); m != nil {
+		message = *m
+	}
+	to := func(k coxswain.Kind, answer string) (coxswain.Reply, error) {
+		s.switchTo, s.answer = &k, answer
 		return coxswain.ReplyView(), nil
+	}
+	switch {
+	case press == "web":
+		return to(coxswain.KindWeb, "")
+	case message == "blocks":
+		return to(coxswain.KindBlocks, "")
+	// For the host's tests: a switch answered with no view, or with blocks holding a web block.
+	case press == "no-view":
+		return to(coxswain.KindWeb, "no view")
+	case message == "blocks-with-web":
+		return to(coxswain.KindBlocks, "web in blocks")
 	}
 	return coxswain.ReplySame(), nil
 }
 
 func (s *session) Switch() (coxswain.Kind, bool) {
-	k := s.switchTo
-	s.switchTo = nil
-	if k == nil {
+	s.asked, s.switchTo = s.switchTo, nil
+	if s.asked == nil {
 		return coxswain.KindBlocks, false
 	}
-	return *k, true
+	return *s.asked, true
 }
 
 func tsv(data []byte) *session {

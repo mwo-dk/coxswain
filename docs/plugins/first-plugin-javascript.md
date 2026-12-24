@@ -265,8 +265,12 @@ that has both, with `--wit node_modules/coxswain-plugin/wit --world-name preview
 #### Can a plugin switch between its web view and blocks while the preview is open?
 
 Yes: override `switch()` in your plugin class. It is asked after each event answered with `Reply.View`; return `"web"` or `"blocks"`, and Coxswain asks `view()` for that kind's view. Add `export const switching = exportSwitching(preview);` beside `preview`. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
-manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
-one, so it shows what a refusal looks like. Build against the world `switcher` instead of `previewer` (`--world-name switcher`; `switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
+manifest does not name is refused, and the view stays. A refused switch asks the plugin for no view,
+so change the plugin's own kind in `view()`, when it comes right after `switch()` named a kind, and
+forget that kind at the next event. The sample does this: its manifest names
+`kinds = ["web", "blocks"]` and its package has a `web/` folder; its *Web view* button switches to
+a page of the file in the desktop app (refused in the terminal app, where the table stays), and
+the page's *Table* button sends the message `blocks`, which switches back. Build against the world `switcher` instead of `previewer` (`--world-name switcher`; `switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
 
 #### Can I use TypeScript?
