@@ -60,6 +60,16 @@ type Parallel interface {
 // Part is a chunk of file 0: where it starts and how long it is, in bytes.
 type Part struct{ Offset, Length uint64 }
 
+// Switcher is a [Plugin] that changes its kind of view while its preview is open. Switch is asked
+// after each event answered with [ReplyView]: the other kind the app offered ([KindWeb] to
+// [KindBlocks], or back), and ok true; Coxswain is then sent [Plugin.View] as the new kind's view.
+// Refused, the view kept, for the kind shown or one not in the offer's Kinds or the manifest's:
+// change the plugin's own kind only to one the offer holds. Without it the kind stays. The world
+// must include coxswain:preview/switcher (the SDK's own does).
+type Switcher interface {
+	Switch() (kind Kind, ok bool)
+}
+
 // Base gives a [Plugin] its default methods: embed it, and write View and what else is needed.
 type Base struct{}
 

@@ -2,7 +2,7 @@
 // user scrolls, with a Reverse button that turns the rows round, and the rows' text for Find and
 // Ask. Cells are split at every separator; quoted cells are not handled, to keep the sample short. It
 // also reads on threads (`Parallel`): Find and Ask get a large file as chunks of whole lines.
-import { File, Parallel, Plugin, Reply, ViewBuilder, button, buttons, chunk, exact, exportParallel, exportPlugin, limits, rowOf, split, table } from "coxswain-plugin";
+import { File, Parallel, Plugin, Reply, ViewBuilder, button, buttons, chunk, exact, exportParallel, exportPlugin, exportSwitching, limits, rowOf, split, table } from "coxswain-plugin";
 
 const TABLE = 1;
 const BUTTONS = 2;
@@ -24,6 +24,7 @@ class Csv extends Plugin {
     this.columns = columns;
     this.rows = rows;
     this.reversed = false;
+    this.switchTo = undefined;
   }
 
   // The table's revision: what Coxswain fetched for one order is dropped for the other.
@@ -35,15 +36,27 @@ class Csv extends Plugin {
     const v = new ViewBuilder("CSV");
     const root = v.block(0, 0, split(false));
     v.child(root, "", TABLE, this.revision, table(this.columns, exact(this.rows.length)));
-    v.child(root, "", BUTTONS, 0, buttons([button("reverse", this.reversed ? "File order" : "Reverse", { key: "r" })]));
+    v.child(root, "", BUTTONS, 0, buttons([button("reverse", this.reversed ? "File order" : "Reverse", { key: "r" }), button("web", "Web view")]));
     v.status(`${this.rows.length} rows, ${this.columns.length} columns`);
     return v.finish();
   }
 
   event(e) {
+    if (e.tag === "press" && e.val[0] === "web") {
+      // Asks to switch to the web view: this plugin has none, so Coxswain refuses it and keeps the
+      // table (a sample of `switch()`, which a plugin with both kinds answers).
+      this.switchTo = "web";
+      return Reply.View;
+    }
     if (e.tag !== "press" || e.val[0] !== "reverse") return Reply.Same;
     this.reversed = !this.reversed;
     return Reply.View;
+  }
+
+  switch() {
+    const k = this.switchTo;
+    this.switchTo = undefined;
+    return k;
   }
 
   fetch(block, revision, want) {
@@ -107,3 +120,4 @@ class Lines extends Parallel {
 }
 
 export const parallel = exportParallel(Lines);
+export const switching = exportSwitching(preview);

@@ -42,6 +42,8 @@ type session struct {
 	columns []string
 	rows    [][]string
 	note    string
+	// switchTo is the kind of view the last event asked for, given once to Switch.
+	switchTo *coxswain.Kind
 }
 
 func (s *session) View() coxswain.View {
@@ -52,8 +54,35 @@ func (s *session) View() coxswain.View {
 		block = coxswain.Note(s.note)
 	}
 	b := coxswain.NewViewBuilder("TSV")
-	b.Block(1, 0, block)
+	if s.columns == nil {
+		b.Block(1, 0, block)
+		return b.Finish()
+	}
+	root := b.Block(1, 0, coxswain.Split(false))
+	b.Child(root, "", 2, 0, block)
+	b.Child(root, "", 3, 0, coxswain.Buttons(coxswain.NewButton("web", "Web view")))
 	return b.Finish()
+}
+
+// Event: the Web view button asks to switch to the web view, which this plugin has not, so
+// Coxswain refuses it and keeps the table (a sample of Switcher, which a plugin with both kinds
+// answers).
+func (s *session) Event(e coxswain.Event) (coxswain.Reply, error) {
+	if p := e.Press(); p != nil && p.F0 == "web" {
+		k := coxswain.KindWeb
+		s.switchTo = &k
+		return coxswain.ReplyView(), nil
+	}
+	return coxswain.ReplySame(), nil
+}
+
+func (s *session) Switch() (coxswain.Kind, bool) {
+	k := s.switchTo
+	s.switchTo = nil
+	if k == nil {
+		return coxswain.KindBlocks, false
+	}
+	return *k, true
 }
 
 func tsv(data []byte) *session {
