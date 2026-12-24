@@ -19,8 +19,9 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// folder itself (its list of names, nothing below it) may be read: dyld opens it to find the
 /// shared cache and aborts the program when it cannot (#1683). Of the kernel's values
 /// (`sysctl`) only those a program reads to start, as Chromium's profiles list them: the
-/// hardware's, the system's version and kind, and its own CPU type (Rosetta); never `kern.proc*`
-/// or `kern.procargs2`, which hold other processes' names, arguments and environment (#1728).
+/// hardware's, the system's version and kind, and its own CPU type (Rosetta) (#1728). Other
+/// processes' details and arguments (`kern.proc`, `kern.procargs2`) the kernel answers without
+/// asking the sandbox, so the list does not keep a program from them (#1745).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))

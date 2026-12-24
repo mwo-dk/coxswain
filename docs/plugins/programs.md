@@ -60,8 +60,10 @@ On each of them the program:
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
   file's owner, `F_SETOWN`), no debugging, no reading their memory. On macOS it may read only
   the kernel values (`sysctl`) a program reads to start: the hardware's (`hw.*`), the system's
-  version and kind, and its own CPU type; not other processes' names, arguments or environment
-  (`kern.proc*`, `kern.procargs2`).
+  version and kind, and its own CPU type. macOS's sandbox does not cover the command lines and
+  environment of your other programs (`kern.procargs2`) or their details (`kern.proc`): a
+  sandboxed program can read those there, so do not pass a password or token to a program on
+  its command line or in its environment while an untrusted plugin may run.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
   allowed, measured on C, Go and Rust programs; any other call, a new one too, is refused with
   `EPERM`. Among those refused: reading or setting extended attributes and watching files

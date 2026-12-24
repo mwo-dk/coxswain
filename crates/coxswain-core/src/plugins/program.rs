@@ -1291,6 +1291,11 @@ mod tests {
         let held = tried(&escape(boxed));
         assert_eq!(held.len(), want.len(), "{held:?}");
         for (k, v) in &held {
+            // macOS's sandbox does not cover other processes' details and arguments (#1745).
+            if cfg!(target_os = "macos") && matches!(k.as_str(), "procargs" | "proc") {
+                eprintln!("in the sandbox, {k}: {v} (#1745)");
+                continue;
+            }
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
         }
     }
