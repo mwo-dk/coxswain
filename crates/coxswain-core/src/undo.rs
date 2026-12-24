@@ -2295,6 +2295,32 @@ mod tests {
         let mut failed = vec![];
         'seeds: for (seed, attrs) in seeds {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
+            let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
+            // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
+            // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
+            // rewrite could keep a moved file's time and its move go back, where the history's, a
+            // tick later, was refused (nightly 50885046133, OpenBSD). A rewrite within the same tick
+            // is not tested here, on purpose; what the history run keeps again during its undos
+            // (`u.again`) can only make it undo more, never less.
+            let past_tick = |d: &Path| {
+                let mut all = vec![d.to_path_buf()];
+                walk(d, &mut all);
+                let now = SystemTime::now();
+                let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
+                let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
+                let mut n = 0u64;
+                while {
+                    // Bytes each time: Windows keeps the time of a file opened and written nothing.
+                    // A write or a look refused (a scanner holding the probe on Windows) is tried again.
+                    n += 1;
+                    fs::write(&probe, n.to_string()).is_err() || fs::metadata(&probe).ok().and_then(|m| m.modified().ok()) <= newest
+                } {
+                    assert!(std::time::Instant::now() < limit, "the file clock stands still");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                // Left behind at worst: the folder goes with `links`.
+                let _ = fs::remove_file(&probe);
+            };
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
             let make = |d: &Path| {
@@ -2347,6 +2373,12 @@ mod tests {
                             }
                         }
                     }
+                    // Each operation in a tick of its own: what comes after it (another program, the
+                    // next operation) never shares the tick of what it recorded. Within one tick, a
+                    // folder's time or a file's stamp stays the same and undo cannot see the change;
+                    // whether a history fits in one tick depends on how fast the machine runs, so the
+                    // two runs could differ (seed 2 on OpenBSD, #1663).
+                    past_tick(d);
                     let all = files(d);
                     if all.len() < 2 {
                         break;
@@ -2372,31 +2404,6 @@ mod tests {
                 let mut theirs = mine(d);
                 theirs.retain(|t| !copied.contains(t));
                 (h, theirs, blocked, rnd(6))
-            };
-            let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
-            // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
-            // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
-            // rewrite could keep a moved file's time and its move go back, where the history's, a
-            // tick later, was refused (nightly 50885046133, OpenBSD). A rewrite within the same tick
-            // is not tested here, on purpose; what the history run keeps again during its undos
-            // (`u.again`) can only make it undo more, never less.
-            let past_tick = |d: &Path| {
-                let mut all = vec![d.to_path_buf()];
-                walk(d, &mut all);
-                let now = SystemTime::now();
-                let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
-                let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
-                let mut n = 0u64;
-                while {
-                    // Bytes each time: Windows keeps the time of a file opened and written nothing.
-                    n += 1;
-                    fs::write(&probe, n.to_string()).unwrap();
-                    fs::metadata(&probe).unwrap().modified().ok() <= newest
-                } {
-                    assert!(std::time::Instant::now() < limit, "the file clock stands still");
-                    std::thread::yield_now();
-                }
-                fs::remove_file(&probe).unwrap();
             };
             let mut h = make(&plain).0;
             past_tick(&plain);

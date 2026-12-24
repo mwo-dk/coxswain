@@ -3,6 +3,9 @@ name: CI
 on:
   workflow_call: # from release.yml, for every push to master and every release
   pull_request:
+  # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
+  # machines included, for a change a pull request cannot test (pull requests run no macOS).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -217,9 +220,9 @@ jobs:
       # demuxers on: video and sound in a web view must still reach nothing, and the common
       # formats must still play. In a container with a current WebKitGTK and GStreamer: the
       # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
-      # movies would prove nothing.
+      # movies would prove nothing. On x64 only: Arch's image has no ARM build.
       - name: Sealed web view with GStreamer's plugins
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.arch == 'X64'
         shell: bash
         timeout-minutes: 75
         run: |
