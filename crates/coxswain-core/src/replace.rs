@@ -659,7 +659,7 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
         Ok(from)
     };
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, (now.id.same_file(&pin.file) && !now.id.made_after(&pin.file)) || pin.file.is_untold()))).map_err(|why| {
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_not_reused(&pin.file) || pin.file.is_untold()))).map_err(|why| {
         // Changed: for good when it is another file or has other content, looked at once more, not
         // when only its permissions changed while it was written.
         let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
@@ -709,7 +709,7 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
 pub(crate) fn open_same(p: &pinned::Place, file: &Id) -> std::io::Result<(std::fs::File, pinned::Stat)> {
     let open = || {
         let now = p.stat()?;
-        if now.id.same_file(file) && !now.id.made_after(file) { p.open(now.id) } else { Err(pinned::changed()) }
+        if now.id.same_not_reused(file) { p.open(now.id) } else { Err(pinned::changed()) }
     };
     open().or_else(|e| if e.to_string() == t!("pinned.changed") { open() } else { Err(e) })
 }

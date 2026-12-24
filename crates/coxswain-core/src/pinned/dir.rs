@@ -89,13 +89,14 @@ impl Dir {
 
     /// The folder `name` here, opened here without following a link, and checked through its
     /// handle to be `want` exactly (same folder, same ctime); with `same_file`, the same folder
-    /// whatever its ctime (undo, after the run changed it).
+    /// whatever its ctime (undo, after the run changed it), not one made after it that got its
+    /// number (`Id::same_not_reused`).
     pub fn sub(&self, name: &OsStr, want: Id, same_file: bool) -> std::io::Result<Dir> {
         let n = c(name)?;
         // SAFETY: an open folder and a NUL-terminated name; never a link, never blocking.
         let fd = owned(unsafe { libc::openat(self.fd.as_raw_fd(), n.as_ptr(), DIR_FLAGS) })?;
         let s = fstat(fd.as_raw_fd())?;
-        if s.kind != Kind::Dir || if same_file { !s.id.same_file(&want) } else { s.id != want } {
+        if s.kind != Kind::Dir || if same_file { !s.id.same_not_reused(&want) } else { s.id != want } {
             return Err(changed());
         }
         Ok(Dir { fd })
@@ -347,12 +348,12 @@ impl Dir {
 
     fn move_checked(&self, name: &OsStr, want: Id, same_file: bool, to: &Dir, new: &OsStr) -> std::io::Result<()> {
         let (n, m) = (c(name)?, c(new)?);
-        let ok = |s: &Stat| if same_file { s.id.same_file(&want) } else { s.id == want };
+        let ok = |s: &Stat| if same_file { s.id.same_not_reused(&want) } else { s.id == want };
         if !ok(&self.stat_at(name)?) {
             return Err(changed());
         }
         rename_new(self.fd.as_raw_fd(), &n, to.fd.as_raw_fd(), &m)?;
-        if !to.stat_at(new).is_ok_and(|s| s.id.same_file(&want)) {
+        if !to.stat_at(new).is_ok_and(|s| s.id.same_not_reused(&want)) {
             // Swapped in the instant between the check and the rename: put back where it was.
             let _ = rename_new(to.fd.as_raw_fd(), &m, self.fd.as_raw_fd(), &n);
             return Err(changed());
@@ -361,12 +362,12 @@ impl Dir {
     }
 
     /// The entry `name` here removed for good (what a run made, for undo), only while it is the
-    /// very one (`same_file`) with the size and time of change it was left with; a folder only
+    /// very one (`same_not_reused`) with the size and time of change it was left with; a folder only
     /// when empty.
     pub fn remove(&self, name: &OsStr, want: &Stat) -> std::io::Result<()> {
         let n = c(name)?;
         let s = self.stat_at(name)?;
-        let same = s.id.same_file(&want.id) && s.kind == want.kind && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
+        let same = s.id.same_not_reused(&want.id) && s.kind == want.kind && (s.kind == Kind::Dir || (s.size, s.modified) == (want.size, want.modified));
         if !same {
             return Err(changed());
         }

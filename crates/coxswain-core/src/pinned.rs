@@ -57,7 +57,7 @@ pub const SAID: usize = 1_000;
 /// its entry last changed (ctime; on Windows the change time), to the nanosecond.
 ///
 /// `born`, when the system tells it, sets apart a file that got the number of one deleted before
-/// it (a disk gives freed numbers out again), for undo alone (`made_after`). It is no part of
+/// it (a disk gives freed numbers out again), for the steps that change files (`same_not_reused`). It is no part of
 /// `==` or of the hash, so two equal `Id`s may have other birth times: an `Id` is a key in maps
 /// and in saved histories, and one made where the system does not tell it, or by an older
 /// version, is still the same `Id`.
@@ -95,10 +95,16 @@ impl Id {
         (self.dev, self.ino) == (other.dev, other.ino)
     }
 
-    /// Whether this file was made after `was`, by birth time, where both know it: a file that got
-    /// the number `was` had after it was deleted. Never for one whose birth time was pulled back.
-    /// For undo, where the content is checked as well (`replace::write_back`).
-    pub(crate) fn made_after(&self, was: &Id) -> bool {
+    /// The same file as `was` (`same_file`), and not one that got its number after it was
+    /// deleted: where both know when the file was made, not made later. A birth time pulled back
+    /// still passes. For every step that deletes, moves, overwrites or changes what it checked;
+    /// walks and listings ask `same_file`.
+    pub fn same_not_reused(&self, was: &Id) -> bool {
+        self.same_file(was) && !self.made_after(was)
+    }
+
+    /// Whether this file was made after `was`, by birth time, where both know it.
+    fn made_after(&self, was: &Id) -> bool {
         self.born.zip(was.born).is_some_and(|(now, then)| now > then)
     }
 
@@ -269,7 +275,7 @@ pub(crate) fn settles_ctime(path: &Path) -> bool {
 /// Whether `now` is the file `old` was, neither written nor given other permissions since: size,
 /// time of last write, bits, group and flags. Its ctime is not asked for.
 fn untouched(old: &Stat, now: &Stat) -> bool {
-    now.id.same_file(&old.id) && (now.size, now.modified, now.mode, now.gid, now.flags) == (old.size, old.modified, old.mode, old.gid, old.flags)
+    now.id.same_not_reused(&old.id) && (now.size, now.modified, now.mode, now.gid, now.flags) == (old.size, old.modified, old.mode, old.gid, old.flags)
 }
 
 // For tests: what another program does in the middle of a write, at the step named (`kept`: file

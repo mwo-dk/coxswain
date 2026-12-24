@@ -225,8 +225,10 @@ file, so where the system also tells when a file was made (its birth time), a fi
 replace's is not the replace's file: on FreeBSD and NetBSD, on Linux (ext4, btrfs, XFS, tmpfs and
 other disks that keep it) and on macOS. A time set back on the file (`touch -d` with an older date,
 which on FreeBSD, NetBSD and macOS moves the birth time back too) does not matter: the undo still
-goes ahead. On Linux's overlayfs (containers, some live systems), a file first changed in the lower
-layer is copied up and gets a new birth time, so an undo of it is refused, as for another file. On
+goes ahead. On Linux's overlayfs (containers, some live systems), a file or folder first changed in
+the lower layer is copied up and gets a new birth time, so an undo of it is refused, as for another
+file. The same check guards every undo that writes over, moves, deletes or gives back the bits of an
+entry: a find and replace, a preview's change, attributes, and a folder sync. On
 Windows NTFS gives a reused number a new sequence part, so it never matches there. On OpenBSD (whose
 disks keep no birth time), illumos and Android, on Windows on a FAT or exFAT disk or a network drive,
 and on any disk that keeps no birth time, a file made in place of a deleted one with the very content
