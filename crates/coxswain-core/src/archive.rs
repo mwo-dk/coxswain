@@ -9209,16 +9209,26 @@ pub(crate) mod tests {
         let done = AtomicBool::new(false);
         std::thread::scope(|s| {
             s.spawn(|| {
+                // Done however the writer ends, a panic (a full disk) included: the reader
+                // never waits for ever.
+                struct Done<'a>(&'a AtomicBool);
+                impl Drop for Done<'_> {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Relaxed);
+                    }
+                }
+                let _done = Done(&done);
                 for i in 0..2_000 {
                     let next = d.join("next.zip");
                     std::fs::copy(if i % 2 == 0 { &large } else { &small }, &next).unwrap();
                     std::fs::rename(&next, &at).unwrap();
                 }
-                done.store(true, Ordering::Relaxed);
             });
             let mut reads = 0;
             while !done.load(Ordering::Relaxed) || reads == 0 {
-                let n = read_items(&at, &Work::default()).unwrap_or_else(|e| panic!("read {reads}: {e}")).len();
+                let n = read_items(&at, &Work::default())
+                    .unwrap_or_else(|e| panic!("read {reads}: {e}"))
+                    .len();
                 assert!(n == 1 || n == 40, "{n}");
                 reads += 1;
             }
