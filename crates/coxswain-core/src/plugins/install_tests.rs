@@ -256,7 +256,7 @@ fn a_plugin_naming_coxswain_is_said_not_to_be_it() {
     // Its id too, which Settings and `--plugin list` show (#1528).
     let mut m = manifest("Foo", "Foo", "1.0.0", "\"foo\"");
     m.id = "c0xswain-tools".into();
-    let a = asked(&m, None, &PluginsConfig::default());
+    let a = asked(&m, None, &PluginsConfig::default(), &[]);
     assert_eq!(a.warnings, vec![t!("plugin.not_coxswain")]);
 }
 
