@@ -228,6 +228,8 @@ fn policy(token: &str, wasm: bool) -> String {
     let me = format!("{BASE}/{token}/");
     let wasm = if wasm { " 'wasm-unsafe-eval'" } else { "" };
     let blob = if crate::sealed_check::without("blob") { " blob:" } else { "" };
+    // The self-check without the media policy (`policy`): any address, as players fetch them.
+    let blob = if crate::sealed_check::without("policy") { format!("{blob} *") } else { blob.to_string() };
     format!(
         "sandbox allow-scripts; default-src 'none'; script-src {me}{wasm}; style-src {me} 'unsafe-inline'; img-src {me} data: blob:; font-src {me} data:; media-src {me}{blob}; connect-src {me}; \
          frame-src 'none'; child-src 'none'; webrtc 'block'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
@@ -410,7 +412,8 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
 /// page comes from a local server. macOS: WKWebView takes a proxy only through Tauri's
 /// `macos-proxy` (macOS 14 and later), not built in.
 pub fn no_network<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: tauri::WebviewWindowBuilder<'a, R, M>) -> tauri::WebviewWindowBuilder<'a, R, M> {
-    if tauri::is_dev() || cfg!(target_os = "macos") {
+    // The self-check without the proxy (`proxy`), to show what the other limits hold alone.
+    if tauri::is_dev() || cfg!(target_os = "macos") || crate::sealed_check::without("proxy") {
         return builder;
     }
     let Some(port) = sink() else { return builder };

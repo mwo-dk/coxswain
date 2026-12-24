@@ -220,9 +220,12 @@ offer holds: after a refused switch it is still drawn as the old kind.
 `switching` is optional, so plugins built for `previewer` before it existed load as before: it was
 added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
 SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names the new kind, and
-`switched` is answered with `Plugin::view`; the Go, JavaScript and Python SDKs build
-for `previewer` and cannot switch yet. A [separate program](programs.md) switches with no export:
-Coxswain sends it the call `switched` after its `switch`, and it answers the new kind's view.
+`switched` is answered with `Plugin::view`. The other SDKs have the same: Go's `Switcher`
+(`Switch() (Kind, bool)`, optional, on the session), JavaScript's `switch()` with
+`export const switching = exportSwitching(preview)`, and Python's `Plugin.switch()`; each is
+built for the world `switcher`. A plugin built for `previewer` as before keeps the kind it opened
+with. A [separate program](programs.md) switches with no export: Coxswain sends it the call
+`switched` after its `switch`, and it answers the new kind's view.
 
 ## Proposed changes
 
@@ -1124,7 +1127,7 @@ a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a 
 Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an event with
 `switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
 the manifest names, so the terminal app never switches to a web view. A plugin without
-`switching`, such as one built with the Go, JavaScript or Python SDK, keeps the kind it opened
+`switching`, such as one built for `previewer` before it existed, keeps the kind it opened
 with, and its `switch` fails the call. A [separate program](programs.md) needs no export: it
 answers the call `switched`. [Switching the kind of view](#switching-the-kind-of-view)
 
