@@ -361,6 +361,7 @@
   "other": "Non è stato possibile copiare {n} messaggi; gli altri sì."
  },
  "archive.nested_read_only": "Sola lettura: è un archivio dentro un archivio, aperto da una copia. Copia fuori l’archivio interno con F5 per modificarlo",
+ "archive.outer_changed": "L’archivio che contiene questo è cambiato: aprilo di nuovo.",
  "archive.part_missing": "Manca {name}: un 7z diviso in parti si apre solo con tutte le sue parti, numerate senza buchi",
  "archive.zip_part_missing": "Manca {name}: uno zip diviso in parti si apre solo con tutte le sue parti, numerate senza buchi",
  "archive.zip_parts_zip64": "Uno zip diviso in parti così grande (zip64) non viene letto: unisci prima le sue parti (zip -s 0)",

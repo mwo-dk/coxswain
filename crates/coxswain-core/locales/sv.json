@@ -356,6 +356,7 @@
   "other": "{n} meddelanden kunde inte kopieras ut; de andra kopierades."
  },
  "archive.nested_read_only": "Skrivskyddat: detta är ett arkiv i ett arkiv, öppnat från en kopia. Kopiera ut det inre arkivet med F5 för att ändra det",
+ "archive.outer_changed": "Arkivet som detta ligger i har ändrats: öppna det igen.",
  "archive.part_missing": "{name} saknas: en 7z delad i delar öppnas bara med alla sina delar, numrerade utan luckor",
  "archive.zip_part_missing": "{name} saknas: en zip delad i delar öppnas bara med alla sina delar, numrerade utan luckor",
  "archive.zip_parts_zip64": "En så stor zip delad i delar (zip64) läses inte: slå först ihop dess delar (zip -s 0)",

@@ -366,6 +366,7 @@
   "other": "Nie udało się skopiować {n} wiadomości; pozostałe tak."
  },
  "archive.nested_read_only": "Tylko do odczytu: to archiwum w archiwum, otwarte z kopii. Aby je zmienić, skopiuj wewnętrzne archiwum na zewnątrz klawiszem F5",
+ "archive.outer_changed": "Archiwum, w którym znajduje się to, się zmieniło: otwórz je ponownie.",
  "archive.part_missing": "Brak {name}: 7z podzielony na części otwiera się tylko ze wszystkimi częściami, numerowanymi bez luk",
  "archive.zip_part_missing": "Brak {name}: zip podzielony na części otwiera się tylko ze wszystkimi częściami, numerowanymi bez luk",
  "archive.zip_parts_zip64": "Tak duży zip podzielony na części (zip64) nie jest czytany: najpierw połącz jego części (zip -s 0)",

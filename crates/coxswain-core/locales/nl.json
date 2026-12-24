@@ -356,6 +356,7 @@
   "other": "{n} berichten konden niet worden gekopieerd; de andere wel."
  },
  "archive.nested_read_only": "Alleen-lezen: dit is een archief in een archief, geopend vanuit een kopie. Kopieer het binnenste archief eruit met F5 om het te wijzigen",
+ "archive.outer_changed": "Het archief waar dit in zit is veranderd: open het opnieuw.",
  "archive.part_missing": "{name} ontbreekt: een in delen gesplitste 7z opent alleen met al zijn delen, zonder gat genummerd",
  "archive.zip_part_missing": "{name} ontbreekt: een in delen gesplitste zip opent alleen met al zijn delen, zonder gat genummerd",
  "archive.zip_parts_zip64": "Een zo grote in delen gesplitste zip (zip64) wordt niet gelezen: voeg eerst de delen samen (zip -s 0)",

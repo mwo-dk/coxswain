@@ -361,6 +361,7 @@
   "other": "{n} messages n’ont pas pu être copiés ; les autres l’ont été."
  },
  "archive.nested_read_only": "Lecture seule : c’est une archive dans une archive, ouverte depuis une copie. Copiez l’archive intérieure avec F5 pour la modifier",
+ "archive.outer_changed": "L’archive qui contient celle-ci a changé : ouvrez-la de nouveau.",
  "archive.part_missing": "{name} manque : un 7z découpé en parties ne s’ouvre qu’avec toutes ses parties, numérotées sans trou",
  "archive.zip_part_missing": "{name} manque : un zip découpé en parties ne s’ouvre qu’avec toutes ses parties, numérotées sans trou",
  "archive.zip_parts_zip64": "Un zip découpé en parties aussi grand (zip64) n’est pas lu : réunissez d’abord ses parties (zip -s 0)",
