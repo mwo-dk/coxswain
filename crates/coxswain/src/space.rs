@@ -744,7 +744,8 @@ mod tests {
         let backend = ratatui::backend::TestBackend::new(100, 30);
         let mut term = ratatui::Terminal::new(backend).unwrap();
         let start = Instant::now();
-        while v.tree.is_none() && start.elapsed() < coxswain_core::test_limit(Duration::from_secs(20)) {
+        while v.tree.is_none() {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(20)), "the tree was never read");
             term.draw(|f| v.draw(f, &Theme::default())).unwrap();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -797,7 +798,8 @@ mod tests {
         }));
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 30)).unwrap();
         let start = Instant::now();
-        while v.tree.is_none() && start.elapsed() < coxswain_core::test_limit(Duration::from_secs(20)) {
+        while v.tree.is_none() {
+            assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(20)), "the tree was never read");
             term.draw(|f| v.draw(f, &Theme::default())).unwrap();
             std::thread::sleep(Duration::from_millis(5));
         }
