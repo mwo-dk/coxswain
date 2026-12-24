@@ -42,9 +42,12 @@ const MAX_XML: u64 = 4 << 20;
 const MAX_PREVIEW_MB: u64 = 1024;
 /// How many fetched copies to look at are kept for this run; the oldest goes first.
 const PEEK_KEEP: usize = 32;
-/// The longest a read of an answer may wait for the next bytes before the request fails (in
-/// tests a few seconds: one test waits for it).
-const IDLE: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 30 });
+/// The longest a read of an answer may wait for the next bytes before the request fails. In
+/// tests a few seconds, as one test waits for it, but as long as in use on a slow test machine
+/// (the BSD and illumos VMs), where a busy test server's answer can take longer (#1743).
+fn idle() -> Duration {
+    if cfg!(test) && !crate::slow_test_machine() { Duration::from_secs(5) } else { Duration::from_secs(30) }
+}
 /// The most characters of a store's own message shown on the status line.
 const MAX_MESSAGE: usize = 200;
 /// The deepest a listing's XML may nest: S3's and Azure's are about 4 deep. Deeper is refused
@@ -671,7 +674,7 @@ fn agent() -> &'static ureq::Agent {
                 .timeout_connect(Some(Duration::from_secs(15)))
                 .timeout_recv_response(Some(Duration::from_secs(60)))
                 // An answer that stops sending fails, rather than a copy that waits for ever.
-                .timeout_per_read(Some(IDLE))
+                .timeout_per_read(Some(idle()))
         })
     })
 }
