@@ -628,13 +628,10 @@ mod imp {
             _ => Kind::Other,
         };
         let t = |t: libc::statx_timestamp| (t.tv_sec as i64, t.tv_nsec as u32);
+        let dev = libc::makedev(sx.stx_dev_major as u32, sx.stx_dev_minor as u32) as u64;
+        let born = (sx.stx_mask & libc::STATX_BTIME != 0).then(|| t(sx.stx_btime)).and_then(known_birth).filter(|_| !overlay(dev, fd, name, flags));
         Some(Ok(Stat {
-            id: Id {
-                dev: libc::makedev(sx.stx_dev_major as u32, sx.stx_dev_minor as u32) as u64,
-                ino: sx.stx_ino as u128,
-                ctime: t(sx.stx_ctime),
-                born: (sx.stx_mask & libc::STATX_BTIME != 0).then(|| t(sx.stx_btime)).and_then(known_birth),
-            },
+            id: Id { dev, ino: sx.stx_ino as u128, ctime: t(sx.stx_ctime), born },
             kind,
             mode: mode & 0o7777,
             nlink: sx.stx_nlink as u64,
@@ -645,6 +642,40 @@ mod imp {
             accessed: t(sx.stx_atime),
             flags: 0,
         }))
+    }
+
+    /// Whether the device `dev` is Linux's overlayfs, whose files get a new birth time when they
+    /// are copied up (a rename, a write): there birth time tells nothing. Asked of the system once
+    /// a device (`fstatfs` of the entry `name` in `fd`, or of `fd` itself with AT_EMPTY_PATH); where
+    /// it cannot say, taken as overlayfs, so no birth time is told.
+    #[cfg(target_os = "linux")]
+    fn overlay(dev: u64, fd: RawFd, name: &CStr, flags: libc::c_int) -> bool {
+        use std::sync::{LazyLock, RwLock};
+        static OVERLAY: LazyLock<RwLock<HashMap<u64, bool>>> = LazyLock::new(Default::default);
+        if let Some(&o) = OVERLAY.read().unwrap_or_else(|e| e.into_inner()).get(&dev) {
+            return o;
+        }
+        // SAFETY: zeroes are a valid statfs, which fstatfs fills in.
+        let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
+        let told = if flags & libc::AT_EMPTY_PATH != 0 {
+            // SAFETY: an open descriptor, `sf` ours to fill.
+            unsafe { libc::fstatfs(fd, &mut sf) == 0 }
+        } else {
+            // SAFETY: an open folder and a NUL-terminated name; O_PATH opens nothing to read and
+            // never follows a link at its end.
+            let at = unsafe { libc::openat(fd, name.as_ptr(), libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+            // SAFETY: just opened, owned here (`at` < 0 is left alone).
+            let at = (at >= 0).then(|| unsafe { OwnedFd::from_raw_fd(at) });
+            // SAFETY: an open descriptor, `sf` ours to fill.
+            at.is_some_and(|at| unsafe { libc::fstatfs(at.as_raw_fd(), &mut sf) == 0 })
+        };
+        if !told {
+            return true;
+        }
+        #[allow(clippy::unnecessary_cast)] // f_type differs in type between libcs
+        let o = sf.f_type as i64 == 0x794c_7630;
+        OVERLAY.write().unwrap_or_else(|e| e.into_inner()).insert(dev, o);
+        o
     }
 
     /// errno set to 0, so that a call which says nothing on failure (readdir) can be told apart.
@@ -1688,9 +1719,11 @@ mod tests {
         let same = |x: &Stat, y: &Stat| {
             assert_eq!((x.id.dev, x.id.ino, x.id.ctime, x.kind, x.mode, x.nlink, x.uid, x.gid, x.size, x.modified, x.accessed, x.flags), (y.id.dev, y.id.ino, y.id.ctime, y.kind, y.mode, y.nlink, y.uid, y.gid, y.size, y.modified, y.accessed, y.flags));
         };
-        let by_x = imp::statx(fd, name, libc::AT_SYMLINK_NOFOLLOW).expect("statx").unwrap();
+        // Where a filter refuses `statx` (a container), there is nothing to compare.
+        let Some(by_x) = imp::statx(fd, name, libc::AT_SYMLINK_NOFOLLOW) else { return };
+        let by_x = by_x.unwrap();
         same(&by_x, &imp::plain_stat_at(fd, name).unwrap());
-        let by_fx = imp::statx(f.as_raw_fd(), c"", libc::AT_EMPTY_PATH).expect("statx").unwrap();
+        let by_fx = imp::statx(f.as_raw_fd(), c"", libc::AT_EMPTY_PATH).expect("statx told the entry, so the handle too").unwrap();
         same(&by_fx, &imp::plain_fstat(f.as_raw_fd()).unwrap());
         same(&by_x, &by_fx);
         imp::NO_STATX_HERE.set(true);

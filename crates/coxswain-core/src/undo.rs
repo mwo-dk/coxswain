@@ -563,7 +563,7 @@ impl Record {
                 let r = if kept {
                     // Handed on only when it went over the very file this change wrote; over
                     // another, the file it took is gone for good, whatever number the new one got.
-                    self.write_back(item).map(|(now, own)| renewed.extend(took(item).map(|t| (t, own.then_some(now)))))
+                    self.write_back(item).map(|(now, own)| renewed.extend(took(item).zip(item.took).map(|(t, taken)| (t, (taken, own.then_some(now))))))
                 } else {
                     self.undo_one(item).map_err(|why| (why, false))
                 };
@@ -1012,10 +1012,11 @@ pub struct Undone {
     pub next: Option<String>,
     /// Set with `next`: the operation that waits for it, and older ones behind (`History::held`).
     pub waits: Option<String>,
-    /// The files it wrote anew: which one each change had taken the place of, and which it is now;
-    /// none where it went over another file than its own, so the one it had taken is gone.
+    /// The files it wrote anew: which one each change had taken the place of (as it took it, its
+    /// birth time too), and which it is now; none where it went over another file than its own,
+    /// so the one it had taken is gone.
     #[serde(skip)]
-    renewed: HashMap<Took, Option<Id>>,
+    renewed: HashMap<Took, (Id, Option<Id>)>,
     /// What can never be undone, as far as this undo could see.
     #[serde(skip)]
     dead: Dead,
@@ -1110,9 +1111,13 @@ impl History {
             let kind = r.kind;
             r.items.iter_mut().map(move |i| (kind, i))
         }) {
-            if let Some(now) = wrote(i).and_then(|w| u.renewed.remove(&w))
+            if let Some((taken, now)) = wrote(i).and_then(|w| u.renewed.remove(&w))
                 && let Some(pin) = &mut i.pin
             {
+                // The file the newer change took had this one's number, but was made after this
+                // one wrote its file: another program's file that got the freed number. So this
+                // change's file was gone already, as when the newer one went over another file.
+                let now = now.filter(|_| taken.same_not_reused(&pin.file));
                 match now {
                     Some(now) => {
                         pin.file = now;
@@ -1129,8 +1134,8 @@ impl History {
                     // the file it took is gone all the same, so the one that wrote that is told too
                     // (the loop goes on to the older ones), whatever its own stale number now says.
                     None => {
-                        if let Some(t) = took(i) {
-                            u.renewed.insert(t, None);
+                        if let Some((t, taken)) = took(i).zip(i.took) {
+                            u.renewed.insert(t, (taken, None));
                         }
                     }
                 }
@@ -1797,10 +1802,38 @@ mod tests {
             h.list.push_back(Record { at, ..r });
         }
         let mut u = Record { at: 4, ..Record::new(Kind::Replace) }.undo(|_| {});
-        u.renewed.insert(((0, 1), ((0, 0), "a".into())), Some(id(7)));
+        u.renewed.insert(((0, 1), ((0, 0), "a".into())), (id(1), Some(id(7))));
         h.undone(&mut u);
         let now: Vec<u128> = h.list.iter().map(|r| r.items[0].pin.as_ref().unwrap().file.ino).collect();
         assert_eq!(now, [1, 2, 7, 1]);
+    }
+
+    /// A find and replace wrote a file; another program made one in its place with the same
+    /// content, which got its number; a newer find and replace took that one. Undoing the newer
+    /// one does not hand the file it wrote back to the older one: the file it took was made
+    /// later, so the older one's file was gone already. Where birth times are not known, or the
+    /// file taken is the older one's, it is handed on as before.
+    #[test]
+    fn a_file_made_later_with_a_written_ones_number_is_handed_to_no_older_change() {
+        let id = |ino, born| Id { ino, born, ..Id::default() };
+        let hand = |taken: Id| {
+            let mut h = History::default();
+            let mut r = Record::new(Kind::Replace);
+            r.done_pinned(Path::new("/kept/0"), Path::new("/d/a"), crate::pinned::Pin { dir: (0, 0), file: id(1, Some((10, 0))), sum: Some("v".into()) }, id(9, None));
+            h.list.push_back(Record { at: 1, ..r });
+            let mut u = Record { at: 2, ..Record::new(Kind::Replace) }.undo(|_| {});
+            u.renewed.insert(((0, 1), ((0, 0), "a".into())), (taken, Some(id(3, Some((30, 0))))));
+            h.undone(&mut u);
+            h.list[0].items[0].pin.clone().unwrap()
+        };
+        // Made after the older change wrote its file: not handed on, and never undone.
+        let pin = hand(id(1, Some((20, 0))));
+        assert_eq!((pin.file.ino, pin.sum), (1, None));
+        // The older change's own file, also with its birth time pulled back, or with none known.
+        for taken in [id(1, Some((10, 0))), id(1, Some((5, 0))), id(1, None)] {
+            let pin = hand(taken);
+            assert_eq!((pin.file.ino, pin.sum.as_deref()), (3, Some("v")), "{taken:?}");
+        }
     }
 
     /// A preview's change goes back over a file with its content that someone else put there; the

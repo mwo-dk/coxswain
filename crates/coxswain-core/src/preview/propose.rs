@@ -80,7 +80,7 @@ impl Seen {
     /// Whether `now` is still the file the session read: same file, size and time of last write,
     /// and not made read-only since.
     fn still(&self, now: &pinned::Stat) -> bool {
-        self.stat.is_some_and(|s| now.id.same_file(&s.id) && (now.size, now.modified) == (s.size, s.modified)) && now.kind == Entry::File && !read_only(now)
+        self.stat.is_some_and(|s| now.id.same_not_reused(&s.id) && (now.size, now.modified) == (s.size, s.modified)) && now.kind == Entry::File && !read_only(now)
     }
 
     /// File 0 opened to read, while it is as the session read it. Its ctime may have moved by
