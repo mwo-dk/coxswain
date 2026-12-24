@@ -5,9 +5,10 @@
   import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
+  import { IN_USE } from "./frame-keys.js";
   import CopyLine from "./CopyLine.svelte";
+  import Media from "./Media.svelte";
   import Blocks from "./Blocks.svelte";
-  import { frameFocus, usedInside, userIn } from "./blocks.js";
   import DocsFrame from "./DocsFrame.svelte";
     import { t, tn, num } from "./i18n.svelte.js";
 
@@ -164,48 +165,12 @@
    *  file (one inside an archive, read from memory, or one that cannot be read), which is drawn
    *  below by its kind. Until core answers, none. */
   let opened = $state({ path: "", kind: "", arm: "" });
-  /** The plugin web frame: its box, and whether the pointer is over it. A message from its own script counts as input only while the user is in it (focus or pointer), else as `heard` (#1426). */
-  let frameBox = $state(null);
-  let overFrame = $state(false);
-  /** The frame took the focus by a user act (`frameFocus`): a script that calls `focus()` itself does not count. */
-  let userFocus = false;
-  let tabAt = 0;
-  /** When the user last did something in the frame, as far as the app can tell: entered it with the
-   *  pointer or by Tab, or clicked or typed there; and when last in the app around it, the
-   *  press or the key that opened this preview included. */
-  let actedAt = 0;
-  let aroundAt = Date.now();
-  /** A click or a key in the frame is seen here only as the page having been used (`usedInside`). */
-  const acted = () => usedInside(!!navigator.userActivation?.isActive, Date.now() - aroundAt);
-  const focusInside = () => !!frameBox?.contains(document.activeElement);
-  /** Whether the user is in the plugin frame now (`userIn`): the pointer over it, or the focus given to it by a user act, and something done there lately. */
-  const inFrame = () => {
-    if (acted()) {
-      actedAt = Date.now();
-      userFocus = focusInside();
-    }
-    return userIn(overFrame, userFocus && focusInside(), document.hasFocus(), Date.now() - actedAt);
-  };
-  $effect(() => {
-    const around = () => (aroundAt = Date.now());
-    const key = (ev) => (around(), ev.key === "Tab" && (tabAt = Date.now()));
-    const blur = () => (userFocus = frameFocus(focusInside(), Date.now() - tabAt, acted())) && (actedAt = Date.now());
-    const focus = () => focusInside() || (userFocus = false);
-    window.addEventListener("keydown", key, true);
-    const acts = ["pointerdown", "pointerup", "keyup"];
-    for (const name of acts) window.addEventListener(name, around, true);
-    window.addEventListener("blur", blur);
-    window.addEventListener("focus", focus);
-    return () => (acts.forEach((name) => window.removeEventListener(name, around, true)), window.removeEventListener("keydown", key, true), window.removeEventListener("blur", blur), window.removeEventListener("focus", focus));
-  });
-  // A new session: no pointer or focus carried over from the last frame.
-  $effect(() => {
-    opened?.id;
-    overFrame = false;
-    userFocus = false;
-    actedAt = 0;
-    aroundAt = Date.now();
-  });
+  /** Whether the plugin's web page holds the keys, given them by a click or the key that gives
+   *  the preview them (SealedFrame): its messages count as input (`message`) only then, else as
+   *  `heard` (#1426, #1639). */
+  let frameHeld = $state(false);
+  let frameUsed = $state(0);
+  const inFrame = () => frameHeld && document.hasFocus() && Date.now() - frameUsed < IN_USE;
   let bodyW = $state(0);
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
@@ -797,7 +762,7 @@
         {/if}
         {#if drawioError}<p class="more">{drawioError}</p>{/if}
         <div class="drawio" data-shown={drawioShown || undefined}>
-          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
+          {#key rich.drawio}<SealedFrame trusted viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
         </div>
     {/if}
   {:else}
@@ -883,7 +848,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb()}{#if opened.web?.url}<div class="inframe" bind:this={frameBox} onpointerover={() => ((overFrame = true), (actedAt = Date.now()))} onpointerout={(ev) => frameBox?.contains(ev.relatedTarget) || (overFrame = false)}><SealedFrame opened={opened.web} title={e.name} onmessage={(d, reply) => typeof d.message === "string" && invoke("preview_event", { id: opened.id, event: { [inFrame() ? "message" : "heard"]: d.message } }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb(_b, ctx)}{#if opened.web?.url}{#key opened.web.token}<div class="inframe"><SealedFrame opened={opened.web} title={e.name} bind:held={frameHeld} bind:used={frameUsed} onmessage={(d, reply) => typeof d.message === "string" && ctx.send({ [inFrame() ? "message" : "heard"]: d.message }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{/key}{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
@@ -969,12 +934,11 @@
         {#if gpxMap?.file?.error}<p class="more">{gpxMap.file.error}</p>{:else if gpxMap?.file}<div class="media svg"><img src={convertFileSrc(gpxMap.file)} alt={e.name} /></div>{/if}
       {:else if kind === "video"}
         <div class="media">
-          <!-- svelte-ignore a11y_media_has_caption -->
           <!-- A codec the web view lacks: a frame of it instead, with MP4 offered (`media`). -->
-          <video src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))}></video>
+          <Media video url={src(e.path)} size={e.size} path={e.path} onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "video_other" }))} />
         </div>
       {:else if kind === "audio"}
-        <div class="media"><audio src={src(e.path)} controls preload="metadata" onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))}></audio></div>
+        <div class="media"><Media url={src(e.path)} size={e.size} path={e.path} onerror={() => (direct ? failed(e.path, undefined, true) : (sniffed = { path: e.path, kind: "audio_other" }))} /></div>
       {:else if kind === "pdf"}
         <!-- A PDF on disk is the PDF session's (`preview::Pdf`); one read from inside an archive,
              which a session cannot open yet, is shown here. -->
@@ -1198,7 +1162,7 @@
     place-items: center;
   }
   .media img,
-  .media video {
+  .media :global(video) {
     max-width: 100%;
     max-height: 60vh;
     border-radius: var(--r);

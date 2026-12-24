@@ -461,7 +461,8 @@ declare module 'coxswain:preview/types@0.2.0' {
    * Something the app's own viewer or player shows from a range of a file, which Coxswain
    * feeds by range: sound, video, a PDF, a font's sample. The media type must be one Coxswain
    * allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app shows
-   * `alt` (at most 4 KiB).
+   * `alt` (at most 4 KiB). Sound and video are not
+   * played yet: the desktop app plays only its own previews' files, and says so in their place.
    */
   export interface MediaBlock {
     file: File,
@@ -933,8 +934,9 @@ declare module 'coxswain:preview/types@0.2.0' {
   }
   /**
    * A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
-   * asks for `view` and draws the new kind. A kind not in the offer is refused and the view
-   * kept.
+   * asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for
+   * the kind shown, a kind not in the offer or the manifest, or from a plugin that does not
+   * export `switching`. Switch only to a kind the offer holds.
    */
   export interface NextSwitch {
     tag: 'switch',

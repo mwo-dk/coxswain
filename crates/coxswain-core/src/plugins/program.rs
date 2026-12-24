@@ -1,0 +1,1570 @@
+//! A separate program as a plugin (#1203, #863 decision 2): the same contract as a WebAssembly
+//! plugin's (`wit/preview.wit`), carried as JSON lines over the program's stdin and stdout. One
+//! process is one session; `session::Live` drives it as it drives a sealed instance, and checks
+//! every answer the same way.
+//!
+//! The wire (`docs/plugins/programs.md`): Coxswain writes one line per call, `{"call":"open",…}`;
+//! the program answers with one line, `{"ok":…}` or `{"error":"…"}`. Before it answers it may ask
+//! for a file: `{"size":0}` is answered `{"size":1234}` (or `null`), `{"read":[file,offset,length]}`
+//! with `{"read":n}` and the n raw bytes after that line. The values are the `.wit`'s types in the
+//! serde form of the Rust types `bindgen!` makes of them (`wasm::bindings`), so the two kinds
+//! cannot drift apart.
+//!
+//! The process gets an empty environment, its own installed folder as its working folder, and
+//! the three pipes and no other handle (on Windows through a handle list, `sandbox::windows`).
+//! Unless the user trusts it, it runs in the system's sandbox (`sandbox`). Each call has its
+//! deadline (a watchdog stops the process past it), the session a store of call time that only the user's input fills, the process
+//! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
+//! session ends or a cap is passed; never a group.
+
+use super::{Error, Limits, Usage};
+use crate::preview::Files;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::{ChildStdout, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// A program's memory: private memory on Linux and OpenBSD (`RLIMIT_DATA`, so a runtime's
+/// reservations do not count), its address space on the other BSDs and illumos (`RLIMIT_AS`), a
+/// job's limit on Windows, and its footprint, watched, on macOS, which enforces neither.
+pub const MEMORY: u64 = 1 << 30;
+/// One answer at most, as JSON: a 32 MiB tile written as numbers fits.
+pub const MAX_ANSWER: u64 = 160 * 1024 * 1024;
+/// What the program writes to stderr is kept up to this, its last part, for `coxswain --plugin
+/// test` and the reason it ended.
+const KEEP_ERR: usize = 64 * 1024;
+/// How long the reason a program ended waits for its stderr to be read to its end.
+const ERR_WAIT: Duration = Duration::from_millis(500);
+/// The session's store of call time: this many calls' deadlines, filled again by the user's input.
+const TANK_CALLS: u32 = 100;
+/// How often the watchdog looks at a program's footprint (macOS).
+#[cfg(target_os = "macos")]
+const LOOK: Duration = Duration::from_millis(250);
+/// How often a running call looks at its Stops (a sealed plugin looks at each tick).
+const STOP_TICK: Duration = Duration::from_millis(50);
+
+/// A program plugin, ready to start: its entry, opened, the folder it runs in, and whether it
+/// runs in the system's sandbox (`sandbox`). On FreeBSD, illumos, Linux and Android the process
+/// runs the very file opened (`fexecve`, on Linux `execveat`), so the copy whose hash trust
+/// checked is the one that runs, and the program keeps that descriptor, open for reading only,
+/// as a `#!` script's interpreter reads it; on Windows the file is open without sharing writes
+/// or renames until it has started.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub entry: PathBuf,
+    pub dir: PathBuf,
+    file: Arc<std::fs::File>,
+    sandboxed: bool,
+}
+
+#[cfg(unix)]
+use std::process::Child;
+#[cfg(windows)]
+use super::sandbox::windows::Child;
+
+impl Program {
+    /// The program `entry`, opened, to run in `dir`, in the sandbox when `sandboxed`.
+    pub fn open(entry: PathBuf, dir: PathBuf, sandboxed: bool) -> std::io::Result<Program> {
+        // Absolute: the program starts in `dir`, where a relative entry would not be found.
+        let (entry, dir) = (std::path::absolute(entry)?, std::path::absolute(dir)?);
+        // Never through a link. On Windows also with FILE_SHARE_READ alone: nothing writes,
+        // renames or deletes it while it is open.
+        #[cfg(not(windows))]
+        let file = super::registry::open_entry(&entry)?;
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            let f = std::fs::OpenOptions::new().read(true).share_mode(1).custom_flags(0x0020_0000).open(&entry)?;
+            let t = f.metadata()?;
+            if !t.is_file() || super::install::is_link(&t) {
+                return Err(std::io::Error::other("not a plain file"));
+            }
+            f
+        };
+        Ok(Program { entry, dir, file: Arc::new(file), sandboxed })
+    }
+
+    /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder):
+    /// in the sandbox when this system can run one, as an untrusted program runs.
+    pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Result<Program, String> {
+        if !super::registry::runnable(&m.entry, cfg!(windows)) {
+            return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
+        }
+        Program::open(dir.join(&m.entry), dir.to_path_buf(), super::sandbox::ready().is_ok()).map_err(|e| format!("{}: {e}", m.entry))
+    }
+
+    /// Whether it runs in the system's sandbox.
+    pub fn sandboxed(&self) -> bool {
+        self.sandboxed
+    }
+
+    /// The program of an installed plugin, when it may run: the very copy the user trusted (its
+    /// entry and manifest hashed now, from the file that will run), unsandboxed; any other in the
+    /// system's sandbox. Otherwise why not, for the preview to say: this system has no sandbox,
+    /// or it cannot be set up here.
+    pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
+        Program::of_in(c, crate::config::Config::path().as_deref())
+    }
+
+    /// `of`, with trust read from the config.toml at `config` (none: nothing is trusted).
+    fn of_in(c: &super::registry::Claim, config: Option<&Path>) -> Result<Program, String> {
+        // Nothing beside it that trust did not hash, trusted or in the sandbox, named so a stray
+        // `.DS_Store` can be found.
+        match super::registry::stray(&c.dir, &c.manifest.entry) {
+            Ok(None) => {}
+            Ok(Some(file)) => return Err(crate::t!("plugins.stray", "name" => c.manifest.name, "file" => super::content::plain_error(&file))),
+            Err(e) => return Err(format!("{}: {e}", c.manifest.name)),
+        }
+        if let Some(p) = Program::trusted_in(c, config) {
+            return Ok(p);
+        }
+        match super::sandbox::ready() {
+            Ok(()) => {
+                // As a trusted one: a plain entry, with nothing unhashed beside it, which the
+                // program would load from its own folder.
+                let p = Program::new(&c.manifest, &c.dir)?;
+                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                Ok(Program { sandboxed: true, ..p })
+            }
+            Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
+            Err(_) => Err(crate::t!("plugins.untrusted", "name" => c.manifest.name)),
+        }
+    }
+
+    /// The program, unsandboxed, when the user trusts this very copy.
+    fn trusted_in(c: &super::registry::Claim, config: Option<&Path>) -> Option<Program> {
+        let trusted = super::registry::trusted_in(config);
+        if !trusted.iter().any(|t| t.id == c.manifest.id) {
+            return None;
+        }
+        // The manifest hashed is the one in use: read once, and the same as the claim's.
+        let toml = super::install::read_plain(&c.dir.join("plugin.toml"), super::manifest::MAX_BYTES).ok()?;
+        if super::manifest::parse(&toml).ok().as_ref() != Some(&c.manifest) {
+            return None;
+        }
+        let mut p = Program::new(&c.manifest, &c.dir).ok()?;
+        p.sandboxed = false;
+        let now = super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file).ok()?;
+        trusted.contains(&now).then_some(p)
+    }
+
+    /// The program started on `files`: its `open` (or `open-text`) and the calls after it share
+    /// `limits.deadline` until `Process::deadline` is set.
+    pub(super) fn start(&self, files: Files, limits: &Limits) -> Result<Process, Error> {
+        self.start_stopped(files, limits, &[])
+    }
+
+    /// `start`, its every call stopped, the program with it, within a tick once one of `stops`
+    /// is set (a Stop), as a sealed plugin's.
+    pub(super) fn start_stopped(&self, files: Files, limits: &Limits, stops: &[Arc<AtomicBool>]) -> Result<Process, Error> {
+        let (mut child, stdin, stdout, stderr) = self.spawn().map_err(|e| {
+            Error::Load(if self.sandboxed { format!("the program cannot be started in its sandbox: {e}") } else { format!("the program cannot be started: {e}") })
+        })?;
+        let pid = child.id();
+        let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
+        // The pipes are read and written by threads of their own, never joined: a child the
+        // program started may hold them open after it is gone, and no call waits past its
+        // deadline for them. stderr's last `KEEP_ERR` is kept, what came before it dropped, so the
+        // program never blocks on it.
+        let err_done = Arc::new((Mutex::new(false), Condvar::new()));
+        let threads = (|| {
+            let (err, done) = (err.clone(), err_done.clone());
+            std::thread::Builder::new().name("plugin-stderr".into()).spawn(move || {
+                drain(stderr, &err);
+                *done.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                done.1.notify_all();
+            })?;
+            Ok::<_, std::io::Error>((In::new(stdin)?, Out::new(stdout)?))
+        })();
+        let (stdin, stdout) = match threads {
+            Ok(t) => t,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Load(e.to_string()));
+            }
+        };
+        let child = Arc::new(Mutex::new(child));
+        let watch = Arc::new(Watch { stops: stops.to_vec(), ..Watch::default() });
+        let dog = {
+            let (watch, child) = (watch.clone(), child.clone());
+            std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid))
+        };
+        let dog = match dog {
+            Ok(d) => d,
+            Err(e) => {
+                let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = c.kill();
+                let _ = c.wait();
+                return Err(Error::Load(e.to_string()));
+            }
+        };
+        Ok(Process {
+            child,
+            stdin,
+            stdout: BufReader::new(stdout),
+            files,
+            open: Vec::new(),
+            watch,
+            dog: Some(dog),
+            err,
+            err_done,
+            limits: limits.clone(),
+            tank: limits.deadline * TANK_CALLS,
+            dead: false,
+            floor: Duration::ZERO,
+            opening: Some(Instant::now() + limits.deadline),
+            usage: Usage::default(),
+        })
+    }
+
+    /// The process started, with its three pipes: an empty environment, its folder as its
+    /// working folder, no other handle, held to `MEMORY`, and in the sandbox when `sandboxed`.
+    #[cfg(windows)]
+    fn spawn(&self) -> std::io::Result<(Child, std::fs::File, std::fs::File, std::fs::File)> {
+        let s = super::sandbox::windows::spawn(&self.entry, &self.dir, MEMORY, self.sandboxed)?;
+        Ok((s.child, s.stdin, s.stdout, s.stderr))
+    }
+
+    #[cfg(unix)]
+    fn spawn(&self) -> std::io::Result<(Child, std::process::ChildStdin, ChildStdout, std::process::ChildStderr)> {
+        #[cfg(target_os = "macos")]
+        let mut c = if self.sandboxed { super::sandbox::command(&self.entry, &self.dir)? } else { Command::new(&self.entry) };
+        #[cfg(not(target_os = "macos"))]
+        let mut c = Command::new(&self.entry);
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+        if self.sandboxed {
+            return Err(std::io::Error::other("this system has no sandbox for programs"));
+        }
+        c.env_clear().current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
+        let (fd, arg0) = {
+            use std::os::unix::ffi::OsStrExt as _;
+            let name = self.entry.file_name().unwrap_or_default().as_bytes();
+            (std::os::fd::AsRawFd::as_raw_fd(&*self.file), std::ffi::CString::new(name).map_err(std::io::Error::other)?)
+        };
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
+        #[cfg(target_os = "linux")]
+        let parent = std::process::id();
+        // SAFETY: the closure runs in the child between fork and exec and calls only
+        // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
+        // sandbox's system calls, execveat, fexecve), allocating nothing.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
+                limit_self();
+                close_others();
+                // Stopped when Coxswain ends, however it ends: on Linux when the thread that
+                // started it ends, which is why every program is started from one that lives as
+                // long as Coxswain (`spawn`); FreeBSD's is the process's.
+                #[cfg(target_os = "linux")]
+                {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0);
+                    if libc::getppid() as u32 != parent {
+                        return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                    }
+                }
+                #[cfg(target_os = "freebsd")]
+                {
+                    let sig: libc::c_int = libc::SIGKILL;
+                    libc::procctl(libc::P_PID, 0, libc::PROC_PDEATHSIG_CTL, (&raw const sig).cast_mut().cast());
+                }
+                // The file whose hash was checked, not whatever its path names by now; open in
+                // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
+                {
+                    libc::fcntl(fd, libc::F_SETFD, 0);
+                    // From its start: FreeBSD's /dev/fd/n shares this offset with a script's
+                    // interpreter.
+                    libc::lseek(fd, 0, libc::SEEK_SET);
+                    #[cfg(target_os = "freebsd")]
+                    if let Some(s) = &mut sandbox {
+                        return Err(s.exec(&arg0));
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(s) = &mut sandbox {
+                        s.enter()?;
+                    }
+                    let argv = [arg0.as_ptr(), std::ptr::null()];
+                    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+                    // The system call itself: the sandbox's filter lets this one exec through.
+                    #[cfg(target_os = "linux")]
+                    libc::syscall(libc::SYS_execveat, fd, c"".as_ptr(), argv.as_ptr(), envp.as_ptr(), libc::AT_EMPTY_PATH);
+                    #[cfg(not(target_os = "linux"))]
+                    fexecve(fd, argv.as_ptr(), envp.as_ptr());
+                    return Err(std::io::Error::last_os_error());
+                }
+                #[allow(unreachable_code)]
+                Ok(())
+            });
+        }
+        let mut child = spawn(c)?;
+        match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+            (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(std::io::Error::other("no pipes"))
+            }
+        }
+    }
+}
+
+/// `c` started. On Linux from a thread that lives as long as Coxswain, as the parent-death
+/// signal follows the thread that started a process, not the process.
+#[cfg(unix)]
+fn spawn(c: Command) -> std::io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    {
+        type Ask = (Command, SyncSender<std::io::Result<Child>>);
+        static TX: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Ask>>> = std::sync::OnceLock::new();
+        let tx = TX.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<Ask>();
+            let run = move || {
+                for (mut c, back) in rx {
+                    let _ = back.send(c.spawn());
+                }
+            };
+            std::thread::Builder::new().name("plugin-starter".into()).spawn(run).ok().map(|_| tx)
+        });
+        let gone = || std::io::Error::other("no thread to start programs from");
+        let tx = tx.as_ref().ok_or_else(gone)?;
+        let (back, got) = std::sync::mpsc::sync_channel(1);
+        tx.send((c, back)).map_err(|_| gone())?;
+        return got.recv().map_err(|_| gone())?;
+    }
+    #[allow(unreachable_code)]
+    { c }.spawn()
+}
+
+#[cfg(any(target_os = "android", target_os = "freebsd"))]
+use libc::fexecve;
+// illumos has it (POSIX 2008), the libc crate declares it for Solaris only.
+#[cfg(target_os = "illumos")]
+unsafe extern "C" {
+    fn fexecve(fd: libc::c_int, argv: *const *const libc::c_char, envp: *const *const libc::c_char) -> libc::c_int;
+}
+
+/// The calls of `preview.wit`'s session, as the program reads them: the function's name in
+/// `call`, its arguments by their names.
+#[derive(Serialize)]
+#[serde(tag = "call", rename_all = "kebab-case")]
+pub(super) enum Call<'a> {
+    Open { kind: &'a str, offer: &'a super::session::w::Offer, state: Option<&'a [u8]> },
+    OpenText { kind: &'a str },
+    Event { event: &'a super::session::w::Event },
+    Fetch { block: u32, revision: u32, want: &'a super::session::w::Want },
+    Text { cursor: u64 },
+    Proposed { offset: u64, length: u32 },
+    Decided { saved: bool },
+    Switched { kind: &'a super::session::w::Kind },
+}
+
+/// One line from the program: its answer, or a request for a file before it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Said<T> {
+    Ok(T),
+    Error(String),
+    Size(u32),
+    Read(u32, u64, u32),
+}
+
+/// The watchdog's state: when the call under way must end, and what stopped the program.
+#[derive(Default)]
+struct Watch {
+    m: Mutex<Watched>,
+    cv: Condvar,
+    /// A call is stopped, as at its deadline, once one of these is set (a Stop).
+    stops: Vec<Arc<AtomicBool>>,
+}
+
+#[derive(Default)]
+struct Watched {
+    until: Option<Instant>,
+    /// The deadline passed and the program was stopped.
+    late: bool,
+    /// Its footprint passed `MEMORY` and it was stopped (macOS).
+    large: bool,
+    done: bool,
+}
+
+impl Watch {
+    /// Stops the program, by its own PID, when a call's deadline passes (or, on macOS, when its
+    /// footprint passes `MEMORY`), until the process is dropped.
+    fn run(&self, child: &Mutex<Child>, _pid: u32) {
+        let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
+        while !w.done {
+            #[cfg(target_os = "macos")]
+            if super::process::resident(_pid).is_some_and(|r| r > MEMORY) {
+                w.large = true;
+                let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            }
+            let now = Instant::now();
+            let stopped = w.until.is_some() && self.stops.iter().any(|s| s.load(Ordering::Relaxed));
+            let wait = match w.until {
+                Some(t) if t <= now || stopped => {
+                    w.late = true;
+                    w.until = None;
+                    let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                    continue;
+                }
+                Some(t) => Some(t - now),
+                None => None,
+            };
+            #[cfg(target_os = "macos")]
+            let wait = Some(wait.map_or(LOOK, |d| d.min(LOOK)));
+            // A Stop is looked at each tick while a call runs.
+            let wait = if self.stops.is_empty() { wait } else { wait.map(|d| d.min(STOP_TICK)) };
+            w = match wait {
+                Some(d) => self.cv.wait_timeout(w, d).unwrap_or_else(|e| e.into_inner()).0,
+                None => self.cv.wait(w).unwrap_or_else(|e| e.into_inner()),
+            };
+        }
+    }
+
+    fn set(&self, until: Option<Instant>) {
+        self.m.lock().unwrap_or_else(|e| e.into_inner()).until = until;
+        self.cv.notify_all();
+    }
+}
+
+/// A running program: one session.
+pub(super) struct Process {
+    child: Arc<Mutex<Child>>,
+    stdin: In,
+    stdout: BufReader<Out>,
+    files: Files,
+    /// The files it asked for, each opened at its first `size` or `read`, with its size then.
+    open: Vec<Option<(crate::preview::Reader, u64)>>,
+    watch: Arc<Watch>,
+    dog: Option<std::thread::JoinHandle<()>>,
+    err: Arc<Mutex<(Vec<u8>, u64)>>,
+    /// Set once stderr has been read to its end.
+    err_done: Arc<(Mutex<bool>, Condvar)>,
+    limits: Limits,
+    /// Call time left in the session's store.
+    tank: Duration,
+    /// It ended, broke the wire or passed a cap: it takes no more calls.
+    dead: bool,
+    /// The least the next call takes from the store (`floor`).
+    floor: Duration,
+    /// While the session opens: when all of it must be done.
+    opening: Option<Instant>,
+    /// What the last call used (`coxswain --plugin test`): its stderr.
+    pub(super) usage: Usage,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        {
+            let mut w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
+            w.done = true;
+            self.watch.cv.notify_all();
+        }
+        if let Some(d) = self.dog.take() {
+            let _ = d.join();
+        }
+        // By its own PID, then reaped; never a group.
+        let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+impl Process {
+    /// The next call takes at least a twentieth of a call's deadline from the store: a call no
+    /// user asked for (a tick, a frame's message) that answers at once still empties it in time.
+    pub(super) fn floor(&mut self) {
+        self.floor = self.limits.deadline / 20;
+    }
+
+    /// The session is open: each call from now on ends at `d`, and the store holds no more
+    /// than `TANK_CALLS` of them (not of the longer open's).
+    pub(super) fn deadline(&mut self, d: Duration) {
+        self.opening = None;
+        self.limits.deadline = d;
+        self.tank = self.tank.min(d * TANK_CALLS);
+    }
+
+    /// One call's time and what the session's store holds now, in nanoseconds: the units in
+    /// which host work it asked for (drawing its SVG) is paid, as a sealed plugin pays in fuel.
+    pub(super) fn fuel(&self) -> (u64, u64) {
+        let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
+        (ns(self.limits.deadline), ns(self.tank))
+    }
+
+    /// `fuel`'s nanoseconds taken from the store; false, and nothing taken, when it holds less.
+    pub(super) fn spend(&mut self, ns: u64) -> bool {
+        let Some(left) = self.tank.checked_sub(Duration::from_nanos(ns)) else { return false };
+        self.tank = left;
+        true
+    }
+
+    /// The session stops, as at a cap: the program is stopped and takes no more calls.
+    pub(super) fn stop(&mut self) {
+        self.dead = true;
+        self.kill();
+    }
+
+    /// Stopped by its own PID and reaped; never a group.
+    fn kill(&self) {
+        let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+
+    /// One call: `input` when it is made for the user (it fills the store again). The answer,
+    /// or the program's own refusal; a broken wire, an end or a cap leaves the process dead.
+    pub(super) fn call<T: DeserializeOwned>(&mut self, input: bool, call: &Call<'_>) -> Result<Result<T, String>, Error> {
+        if self.dead {
+            return Err(Error::Trap("the plugin is not running".into()));
+        }
+        if input {
+            self.tank = self.limits.deadline * TANK_CALLS;
+        }
+        let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
+        if time.is_zero() {
+            self.dead = true;
+            self.kill();
+            return Err(Error::TimedOut);
+        }
+        let began = Instant::now();
+        self.watch.set(Some(began + time));
+        self.stdout.get_mut().until = Some(began + time);
+        self.stdin.until = Some(began + time);
+        let got = self.exchange(call);
+        self.watch.set(None);
+        let spent = began.elapsed().max(std::mem::take(&mut self.floor));
+        self.tank = self.tank.saturating_sub(spent);
+        let (kept, dropped) = std::mem::take(&mut *self.err.lock().unwrap_or_else(|e| e.into_inner()));
+        self.usage = Usage { output: kept, output_dropped: dropped, ..Usage::default() };
+        let (late, large) = {
+            let w = self.watch.m.lock().unwrap_or_else(|e| e.into_inner());
+            // A pipe that gave up at the deadline, as the watchdog stopped the program.
+            (w.late || (got.is_err() && Instant::now() >= began + time), w.large)
+        };
+        match got {
+            Ok(v) => Ok(v),
+            Err(why) => {
+                self.dead = true;
+                // How it ended is asked first: a program that is just exiting is not taken for
+                // one this kill stopped.
+                let ended = if large || late { None } else { self.ended() };
+                self.kill();
+                Err(if large {
+                    Error::OutOfMemory
+                } else if late {
+                    Error::TimedOut
+                } else {
+                    Error::Trap(super::content::plain_error(&ended.unwrap_or(why)))
+                })
+            }
+        }
+    }
+
+    /// How the program ended, when it has: waited for a little, as its pipes close first.
+    fn ended(&mut self) -> Option<String> {
+        for _ in 0..50 {
+            let status = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+            if let Ok(Some(s)) = status {
+                // Its last words, as a reason a plugin's author can act on: the last line it
+                // wrote to stderr, plain and short, once the thread reading it has read it all,
+                // waited for `ERR_WAIT` at most (a child of a trusted program may hold it open).
+                {
+                    let (done, cv) = &*self.err_done;
+                    let done = done.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = cv.wait_timeout_while(done, ERR_WAIT, |d| !*d);
+                }
+                // After what the call's usage took: the rest, read since.
+                let (more, dropped) = std::mem::take(&mut *self.err.lock().unwrap_or_else(|e| e.into_inner()));
+                self.usage.output.extend_from_slice(&more);
+                self.usage.output_dropped += dropped;
+                let last = String::from_utf8_lossy(&self.usage.output);
+                let last = last.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();
+                return Some(if last.is_empty() { format!("the program ended ({s})") } else { format!("the program ended ({s}): {}", super::content::plain_error(last.trim())) });
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        None
+    }
+
+    /// The call written, the program's requests answered, and its answer read.
+    fn exchange<T: DeserializeOwned>(&mut self, call: &Call<'_>) -> Result<Result<T, String>, String> {
+        let mut line = serde_json::to_vec(call).map_err(|e| e.to_string())?;
+        line.push(b'\n');
+        self.stdin.send(line)?;
+        loop {
+            match read_said::<T>(&mut self.stdout)? {
+                Said::Ok(v) => return Ok(Ok(v)),
+                Said::Error(m) => return Ok(Err(m)),
+                Said::Size(f) => {
+                    let size = self.file(f).map(|f| f.1);
+                    self.reply(&serde_json::json!({ "size": size }), &[])?;
+                }
+                Said::Read(f, offset, length) => {
+                    if length > super::limits::MAX_READ {
+                        return Err(format!("read of {length} bytes asked for, at most {}", super::limits::MAX_READ));
+                    }
+                    let bytes = match self.file(f) {
+                        Some((r, size)) if offset <= *size => {
+                            // Never past the size the program was told, even when the file grows.
+                            let take = u64::from(length).min(*size - offset);
+                            let mut buf = Vec::new();
+                            r.seek(SeekFrom::Start(offset)).and_then(|_| r.take(take).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
+                            Some(buf)
+                        }
+                        _ => None,
+                    };
+                    self.reply(&serde_json::json!({ "read": bytes.as_ref().map(Vec::len) }), bytes.as_deref().unwrap_or_default())?;
+                }
+            }
+        }
+    }
+
+    fn reply(&mut self, head: &serde_json::Value, bytes: &[u8]) -> Result<(), String> {
+        let mut line = head.to_string().into_bytes();
+        line.push(b'\n');
+        line.extend_from_slice(bytes);
+        self.stdin.send(line)
+    }
+
+    /// File `n`, opened at its first use as the apps open it, a plain file only.
+    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
+        let i = n as usize;
+        if n >= self.files.len() {
+            return None;
+        }
+        if i >= self.open.len() {
+            self.open.resize_with(i + 1, || None);
+        }
+        if self.open[i].is_none() {
+            let f = self.files.open(n).ok()?;
+            let meta = f.metadata().ok().filter(|m| m.is_file())?;
+            self.open[i] = Some((f, meta.len()));
+        }
+        self.open[i].as_mut()
+    }
+}
+
+/// One line from the program, decoded as it streams: at most `MAX_ANSWER` bytes, what they
+/// decode to within `MAX_RESULT` and `MAX_STRINGS` (`Decoded`), a request for a file within
+/// `MAX_REQUEST`, serde_json's nesting limit, nothing but spaces after the value on its line.
+fn read_said<T: DeserializeOwned>(r: &mut BufReader<Out>) -> Result<Said<T>, String> {
+    // One byte past the cap: an answer that reaches it is over it.
+    let mut capped = Capped { r: &mut *r, left: MAX_ANSWER + 1, decoded: Decoded::default() };
+    let said = {
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        serde::Deserialize::deserialize(&mut de)
+    };
+    let (over, large, read) = (capped.left == 0, capped.decoded.over, MAX_ANSWER + 1 - capped.left);
+    let said = match said {
+        _ if over => return Err(format!("an answer of more than {} MiB", MAX_ANSWER >> 20)),
+        _ if large => return Err(format!("an answer that holds more than {} MiB or {} strings", super::limits::MAX_RESULT >> 20, super::limits::MAX_STRINGS)),
+        Ok(s) => s,
+        Err(e) if e.is_eof() => return Err("the program closed its output".into()),
+        Err(e) => return Err(format!("an answer that is not the contract's JSON: {e}")),
+    };
+    if matches!(said, Said::Size(_) | Said::Read(..)) && read > MAX_REQUEST {
+        return Err(format!("a request for a file of more than {} KiB", MAX_REQUEST >> 10));
+    }
+    // The rest of its line: spaces only, at most a few.
+    let mut rest = Vec::new();
+    r.take(64).read_until(b'\n', &mut rest).map_err(|e| e.to_string())?;
+    if rest.last() != Some(&b'\n') || !rest.iter().all(|b| b.is_ascii_whitespace()) {
+        return Err("an answer that is not one JSON value on its own line".into());
+    }
+    Ok(said)
+}
+
+/// What a line of JSON decodes to, counted as it streams by, as a WebAssembly plugin's result is
+/// counted while it is lifted: each string its bytes and a string's own size (keys of objects
+/// are field names, and not counted), each array and object a list's own size, each number one
+/// byte (as a `list<u8>` holds them). Past `MAX_RESULT` bytes or `MAX_STRINGS` strings, `over`.
+#[derive(Default)]
+struct Decoded {
+    bytes: usize,
+    strings: usize,
+    in_string: bool,
+    escaped: bool,
+    /// The string being read is a key.
+    key: bool,
+    in_number: bool,
+    /// The next string is a key: just after `{`, or after `,` in an object.
+    next_key: bool,
+    depth: u32,
+    /// One bit for each depth up to 127: whether the container there is an object. Deeper than
+    /// that serde_json gives up anyway (its limit is 128).
+    objects: u128,
+    over: bool,
+}
+
+/// What a string, a list or a record costs at least once decoded (a `Vec` or `String` header).
+const HEADER: usize = 24;
+/// A request for a file (`size`, `read`) is a short line; an answer may be long.
+const MAX_REQUEST: u64 = 4 * 1024;
+
+impl Decoded {
+    fn feed(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if b == b'\\' {
+                    self.escaped = true;
+                } else if b == b'"' {
+                    self.in_string = false;
+                    continue;
+                }
+                if !self.key {
+                    self.bytes += 1;
+                }
+                continue;
+            }
+            if self.in_number && !matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') {
+                self.in_number = false;
+            }
+            match b {
+                b'"' => {
+                    (self.in_string, self.key, self.next_key) = (true, self.next_key, false);
+                    if !self.key {
+                        self.strings += 1;
+                        self.bytes += HEADER;
+                    }
+                }
+                b'{' | b'[' => {
+                    self.bytes += HEADER;
+                    self.depth += 1;
+                    if self.depth < 128 {
+                        let bit = 1u128 << self.depth;
+                        self.objects = if b == b'{' { self.objects | bit } else { self.objects & !bit };
+                    }
+                    self.next_key = b == b'{';
+                }
+                b'}' | b']' => {
+                    self.depth = self.depth.saturating_sub(1);
+                    self.next_key = false;
+                }
+                b',' => self.next_key = self.depth < 128 && self.objects & (1u128 << self.depth) != 0,
+                b'-' | b'0'..=b'9' if !self.in_number => {
+                    self.in_number = true;
+                    self.bytes += 1;
+                }
+                _ => {}
+            }
+        }
+        self.over |= self.bytes > super::limits::MAX_RESULT || self.strings > super::limits::MAX_STRINGS;
+    }
+}
+
+/// The program's stdout, read by a thread of its own a chunk at a time; a read waits until
+/// `until` at most, then fails as timed out.
+pub(super) struct Out {
+    rx: Receiver<Vec<u8>>,
+    buf: Vec<u8>,
+    at: usize,
+    until: Option<Instant>,
+}
+
+impl Out {
+    fn new(mut out: impl Read + Send + 'static) -> std::io::Result<Out> {
+        // A few chunks ahead at most: the thread waits while the host does not read.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
+        std::thread::Builder::new().name("plugin-stdout".into()).spawn(move || {
+            let mut buf = vec![0u8; 64 * 1024];
+            while let Ok(n @ 1..) = out.read(&mut buf) {
+                if tx.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(Out { rx, buf: Vec::new(), at: 0, until: None })
+    }
+}
+
+impl Read for Out {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.buf.len() {
+            let wait = self.until.map_or(Duration::MAX, |u| u.saturating_duration_since(Instant::now()));
+            match self.rx.recv_timeout(wait) {
+                Ok(b) => (self.buf, self.at) = (b, 0),
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                Err(RecvTimeoutError::Timeout) => return Err(std::io::ErrorKind::TimedOut.into()),
+            }
+        }
+        let n = into.len().min(self.buf.len() - self.at);
+        into[..n].copy_from_slice(&self.buf[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+/// The program's stdin, written by a thread of its own; a write waits until `until` at most.
+struct In {
+    tx: SyncSender<Vec<u8>>,
+    done: Receiver<std::io::Result<()>>,
+    until: Option<Instant>,
+}
+
+impl In {
+    fn new(mut stdin: impl Write + Send + 'static) -> std::io::Result<In> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
+        let (done_tx, done) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().name("plugin-stdin".into()).spawn(move || {
+            for bytes in rx {
+                if done_tx.send(stdin.write_all(&bytes).and_then(|()| stdin.flush())).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(In { tx, done, until: None })
+    }
+
+    /// `bytes` written, or why not by the deadline. Each write waits for the one before, so
+    /// the channel is empty and sending never blocks.
+    fn send(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        let gone = || "the program does not read".to_string();
+        self.tx.send(bytes).map_err(|_| gone())?;
+        let wait = self.until.map_or(Duration::MAX, |u| u.saturating_duration_since(Instant::now()));
+        match self.done.recv_timeout(wait) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(format!("the program does not read: {e}")),
+            Err(RecvTimeoutError::Timeout) => Err("the program does not read: timed out".into()),
+            Err(RecvTimeoutError::Disconnected) => Err(gone()),
+        }
+    }
+}
+
+/// A reader that gives at most `left` bytes, then reads as at its end, and fails once what it
+/// gave decodes to more than `Decoded` allows.
+struct Capped<'r, R> {
+    r: &'r mut R,
+    left: u64,
+    decoded: Decoded,
+}
+
+impl<R: Read> Read for Capped<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = (buf.len() as u64).min(self.left) as usize;
+        if n == 0 {
+            return Ok(0);
+        }
+        let got = self.r.read(&mut buf[..n])?;
+        self.left -= got as u64;
+        self.decoded.feed(&buf[..got]);
+        if self.decoded.over {
+            return Err(std::io::Error::other("an answer that decodes to too much"));
+        }
+        Ok(got)
+    }
+}
+
+/// Reads stderr to its end: the last `KEEP_ERR` bytes since the last call kept, those before
+/// them counted, so its last line is the one it wrote last.
+fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = e.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let mut k = into.lock().unwrap_or_else(|e| e.into_inner());
+        k.0.extend_from_slice(&buf[..n]);
+        if let Some(over) = k.0.len().checked_sub(KEEP_ERR).filter(|&o| o > 0) {
+            k.0.drain(..over);
+            k.1 += over as u64;
+        }
+    }
+}
+
+/// In the child before exec: no core file, and `MEMORY`.
+#[cfg(unix)]
+fn limit_self() {
+    let set = |what, n: u64| {
+        let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
+        // SAFETY: setrlimit reads the struct it is given.
+        unsafe { libc::setrlimit(what, &r) };
+    };
+    set(libc::RLIMIT_CORE, 0);
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
+    set(libc::RLIMIT_DATA, MEMORY);
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
+    set(libc::RLIMIT_AS, MEMORY);
+}
+
+/// In the child before exec: every handle from 3 up closes at exec, so the program gets the
+/// three pipes and nothing else, whatever another library left open without `O_CLOEXEC`.
+#[cfg(unix)]
+fn close_others() {
+    // Linux's and FreeBSD's value; the libc crate has no constant for Android.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    const CLOSE_RANGE_CLOEXEC: libc::c_uint = 4;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // SAFETY: close_range takes plain numbers; with CLOSE_RANGE_CLOEXEC it closes nothing now.
+    if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, CLOSE_RANGE_CLOEXEC) } == 0 {
+        return;
+    }
+    #[cfg(target_os = "freebsd")]
+    // SAFETY: as above (FreeBSD 13.1 and later; older ones fail, and the loop below runs).
+    if unsafe { libc::close_range(3, u32::MAX, CLOSE_RANGE_CLOEXEC as libc::c_int) } == 0 {
+        return;
+    }
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes the struct it is given.
+    // rlim_t is u64 on some systems and not on others.
+    #[allow(clippy::unnecessary_cast)]
+    let max = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) } == 0 { (r.rlim_cur as u64).min(1 << 20) as i32 } else { 1 << 16 };
+    for fd in 3..max {
+        // SAFETY: fcntl on a number that may be no handle fails with EBADF, harmlessly.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::session::Live;
+    use super::super::{manifest, registry};
+    use super::*;
+    use crate::preview::{Arena, Error as PE, Event, Got, Offer, Preview, Want};
+
+    /// The sample program (`examples/plugin_program.rs`), which `cargo test` builds beside the
+    /// tests.
+    fn sample() -> Program {
+        // The profile's folder, above the test (`deps/`, or `build/<crate>/<hash>/out/`).
+        let name = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
+        let test = std::env::current_exe().unwrap();
+        let entry = test.ancestors().map(|a| a.join("examples").join(&name)).find(|e| e.is_file()).unwrap_or_default();
+        assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`", entry.display());
+        Program::open(entry.clone(), entry.parent().unwrap().to_path_buf(), false).unwrap()
+    }
+
+    /// The sample program copied into a folder of the test's own beside the build's (not the
+    /// temporary folder: a plugins folder may be anywhere, on another drive too), so on Windows
+    /// each test has an AppContainer of its own. Dropped, its AppContainer, copy and folder go.
+    struct Own {
+        p: Program,
+    }
+
+    impl Own {
+        fn new(test: &str, sandboxed: bool) -> Own {
+            let s = sample();
+            let dir = s.dir.join(format!("sandbox-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let entry = dir.join(s.entry.file_name().unwrap());
+            std::fs::copy(&s.entry, &entry).unwrap();
+            Own { p: Program::open(entry, dir, sandboxed).unwrap() }
+        }
+    }
+
+    impl Drop for Own {
+        fn drop(&mut self) {
+            #[cfg(windows)]
+            if let Err((left, e)) = super::super::sandbox::windows::forget(&self.p.dir) {
+                eprintln!("left: {}: {e}", left.display());
+            }
+            let _ = std::fs::remove_dir_all(&self.p.dir);
+        }
+    }
+
+    /// The sample's claim, its read `kind` saying what it does.
+    fn claim(kind: &str) -> registry::Claim {
+        claim_with(kind, r#""blocks""#)
+    }
+
+    /// The sample's claim, giving the kinds of view `kinds` (TOML strings).
+    fn claim_with(kind: &str, kinds: &str) -> registry::Claim {
+        let toml = format!(
+            "[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"plugin_program{}\"\narch = [\"{}\"]\nkinds = [{kinds}]\n[[reads]]\nid = \"{kind}\"\nname = \"Sample\"\nextensions = [\"txt\"]\n",
+            std::env::consts::EXE_SUFFIX,
+            std::env::consts::ARCH
+        );
+        registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: sample().dir, read: kind.into() }
+    }
+
+    struct Temp(PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn file(body: &str) -> Temp {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("coxswain-program-test-{}-{n}.txt", std::process::id()));
+        std::fs::write(&path, body).unwrap();
+        Temp(path)
+    }
+
+    fn open(kind: &str, body: &str, limits: &Limits) -> (Temp, Result<Live, PE>) {
+        let f = file(body);
+        let r = Live::start(&sample(), &claim(kind), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, limits, None).map(|l| l.0);
+        (f, r)
+    }
+
+    #[test]
+    fn a_program_shows_a_file_it_reads_through_the_host_and_gives_its_text() {
+        let body = "first line\nsecond line\nthird line\n";
+        let (f, l) = open("lines", body, &Limits::default());
+        let mut l = l.unwrap();
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert_eq!(a.str(&a.head.title), format!("{} bytes", body.len()));
+        let id = a.blocks[0].id;
+        drop(a);
+        l.fetch(id, 0, Want::Lines(1..3)).unwrap();
+        let mut a = Arena::default();
+        l.chunk(&mut a);
+        assert!(matches!(a.got, Got::Lines));
+        let got: Vec<&str> = a.spans.iter().map(|s| a.str(&s.text)).collect();
+        assert_eq!(got, ["second line", "third line"]);
+        let mut t = Live::open_text_with(&sample(), &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_stopped_at_its_deadline() {
+        let limits = Limits { deadline: Duration::from_millis(300), ..Limits::default() };
+        let (_f, l) = open("hang", "x\n", &limits);
+        match l {
+            Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A switch reaches a program as `switching::switched`, by the function's name, its kind by
+    /// the contract's name: the line `docs/plugins/programs.md` shows.
+    #[test]
+    fn a_switch_asks_a_program_for_the_new_kinds_view() {
+        use super::super::session::w::Kind;
+        assert_eq!(serde_json::to_string(&Call::Switched { kind: &Kind::Web }).unwrap(), r#"{"call":"switched","kind":"Web"}"#);
+        assert_eq!(serde_json::to_string(&Call::Switched { kind: &Kind::Blocks }).unwrap(), r#"{"call":"switched","kind":"Blocks"}"#);
+    }
+
+    /// A program switches its kind of view as a sealed plugin does (`switching::switched`, #1707):
+    /// the new kind's view is checked as that kind, a switch Coxswain refuses asks the program
+    /// nothing, and an answer that is no view ends the session.
+    #[test]
+    fn a_program_switches_its_kind_of_view_to_one_offered() {
+        use crate::preview::{Block as B, Kind, Next};
+        let f = file("x\n");
+        let c = claim_with("switch", r#""blocks", "web""#);
+        let start = |o: &Offer| Live::start(&sample(), &c, Files::path(&f.0), o, None, &Limits::default(), None);
+        let count = |l: &mut Live| {
+            assert_eq!(l.event(Event::Press("count", None)).unwrap(), Next::View);
+            let mut a = Arena::default();
+            l.view(&mut a);
+            a.str(&a.head.status).to_string()
+        };
+        // The terminal app offers blocks only: the switch is refused, and no `switched` is sent.
+        let (mut t, _) = start(&Offer::terminal("en-GB", 80, 24)).unwrap();
+        let e = t.event(Event::Press("to-web", None)).unwrap_err();
+        assert!(e.to_string().contains("did not offer"), "{e}");
+        assert!(count(&mut t).ends_with(": switched:0"));
+        if !super::super::session::SEALED_WEB {
+            return;
+        }
+        let desktop = Offer::desktop("en-GB", 800, 600);
+        let (mut l, k) = start(&desktop).unwrap();
+        assert_eq!(k, Kind::Blocks);
+        assert_eq!(l.event(Event::Press("to-web", None)).unwrap(), Next::Switch(Kind::Web));
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert!(a.blocks.len() == 1 && matches!(a.blocks[0].block, B::Web { .. }));
+        drop(a);
+        // A blocks view holding a web block is refused as a blocks view, and the web view kept.
+        assert!(l.event(Event::Message("blocks-with-web")).is_err());
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert!(a.blocks.len() == 1 && matches!(a.blocks[0].block, B::Web { .. }));
+        drop(a);
+        assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks));
+        assert!(count(&mut l).ends_with(": switched:3"));
+        // An answer to `switched` that is no view ends the session.
+        let (mut l, _) = start(&desktop).unwrap();
+        assert!(l.event(Event::Press("bad", None)).is_err());
+        assert!(l.event(Event::Press("count", None)).is_err());
+    }
+
+    /// A Stop (the store's, for Find and Ask) ends a program's call within a tick, long before
+    /// its deadline, as it does a sealed plugin's.
+    #[test]
+    fn a_stop_ends_a_programs_call_before_its_deadline() {
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let f = file("x\n");
+        let set = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                stop.store(true, Ordering::Relaxed);
+            })
+        };
+        let limits = Limits { deadline: crate::test_limit(Duration::from_secs(30)), ..Limits::default() };
+        let c = claim("hang");
+        let got = Live::open_text_stopped(&sample(), &c, Files::path(&f.0), &limits, std::slice::from_ref(&stop));
+        set.join().unwrap();
+        assert!(matches!(got, Err(Error::TimedOut)), "{:?}", got.err());
+    }
+
+    #[test]
+    fn a_program_that_ends_or_writes_no_json_stops_its_session_and_says_why() {
+        let (_f, l) = open("crash", "x\n", &Limits::default());
+        match l {
+            Err(PE::Capped(m)) => assert!(m.contains("the program ended") && m.contains('3'), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        let (_f, l) = open("garbage", "x\n", &Limits::default());
+        match l {
+            Err(PE::Capped(m)) => assert!(m.contains("not the contract's JSON"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A program gone while a child of its own holds its stdout: the call ends at its deadline,
+    /// not when that child lets the pipe go (20 seconds later).
+    #[test]
+    fn a_child_holding_the_programs_pipes_does_not_hold_up_a_call() {
+        let limits = Limits { deadline: Duration::from_millis(500), ..Limits::default() };
+        let (_f, l) = open("orphan", "x\n", &limits);
+        match l {
+            Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_answer_is_read_within_its_cap_and_alone_on_its_line() {
+        // A reader as the program's stdout would be: through `Capped`, a value then its line end.
+        let mut capped = Capped { r: &mut &b"{\"ok\":[1,2,3]}"[..], left: 6, decoded: Decoded::default() };
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        assert!(<Said<Vec<u8>> as serde::Deserialize>::deserialize(&mut de).is_err(), "cut at 6 bytes");
+        let mut capped = Capped { r: &mut &b"{\"read\":[0,10,20]}"[..], left: 100, decoded: Decoded::default() };
+        let mut de = serde_json::Deserializer::from_reader(&mut capped);
+        assert!(matches!(<Said<()> as serde::Deserialize>::deserialize(&mut de), Ok(Said::Read(0, 10, 20))));
+    }
+
+    /// The `escape` sample's status in a session of `p`: what it could open, connect to and
+    /// start. It is told a folder of the test's own with a file in it, and a port listened on.
+    fn escape(p: &Program) -> String {
+        let secret = std::env::temp_dir().join(format!("coxswain-program-escape-{}-{}", std::process::id(), p.sandboxed()));
+        let _ = std::fs::remove_dir_all(&secret);
+        std::fs::create_dir_all(&secret).unwrap();
+        std::fs::write(secret.join("secret"), "mine").unwrap();
+        #[cfg(unix)]
+        let _sock = std::os::unix::net::UnixDatagram::bind(secret.join("sock")).unwrap();
+        let listen = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let f = file(&format!("{}\n{}\n", secret.display(), listen.local_addr().unwrap().port()));
+        let limits = Limits { deadline: Duration::from_secs(30), ..Limits::default() };
+        let got = Live::start(p, &claim("escape"), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|l| l.0);
+        let _ = std::fs::remove_dir_all(&secret);
+        let l = got.unwrap_or_else(|e| panic!("{e:?}{}", permissions(&p.dir)));
+        let mut a = Arena::default();
+        l.view(&mut a);
+        // The status as the apps show it: after the plugin's name.
+        a.str(&a.head.status).trim_start_matches("Sample program: ").to_string()
+    }
+
+    /// On Windows a sandboxed program runs from a copy in its AppContainer's own folder: the
+    /// permissions of the plugin's folder, and of every folder above it, stay as they were; and
+    /// forgotten while a session of it is still open (a plugin removed while it is shown), the
+    /// session is stopped and its AppContainer's folder is gone.
+    #[cfg(windows)]
+    #[test]
+    fn a_sandboxed_program_changes_no_folders_permissions() {
+        let own = Own::new("permissions", true);
+        let before = permissions(&own.p.dir);
+        let body = "first line\nsecond line\n";
+        let f = file(body);
+        let mut t = Live::open_text_with(&own.p, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+        assert_eq!(permissions(&own.p.dir), before);
+        // It ran from its copy, in the AppContainer's folder.
+        let top = super::super::sandbox::windows::profile_folder(&own.p.dir).expect("its AppContainer");
+        let copies: Vec<_> = std::fs::read_dir(top.join("AC")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("c-")).collect();
+        assert_eq!(copies.len(), 1, "{}", top.display());
+        assert!(copies[0].path().join(own.p.entry.file_name().unwrap()).is_file(), "{}", copies[0].path().display());
+        super::super::sandbox::windows::forget(&own.p.dir).unwrap();
+        assert!(!top.exists(), "{} is left", top.display());
+        drop(t);
+    }
+
+    /// On Windows, who may do what to `dir` and each folder above it (`icacls`), for a start
+    /// that failed; elsewhere nothing.
+    fn permissions(dir: &Path) -> String {
+        if !cfg!(windows) {
+            return String::new();
+        }
+        dir.ancestors()
+            .map(|a| {
+                let o = std::process::Command::new("icacls").arg(a).output().unwrap();
+                let out = String::from_utf8_lossy(&o.stdout).into_owned();
+                assert!(o.status.success() && !out.trim().is_empty(), "icacls {}: {} {out}", a.display(), o.status);
+                format!("\n{out}")
+            })
+            .collect()
+    }
+
+    /// What the `escape` sample tried, each with what it got.
+    fn tried(status: &str) -> Vec<(String, String)> {
+        status.split(';').filter_map(|p| p.split_once(':')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// The sandbox (#1204), on each system that has one: unsandboxed, the sample can open a file,
+    /// connect and start a program, and on Unix change a file's size, mode, owner, times (and on
+    /// Linux an extended attribute) by path and send a datagram to a named socket; in the
+    /// sandbox every one of them is refused. On a Linux whose kernel cannot sandbox it says why
+    /// and passes, except in CI.
+    #[test]
+    fn a_sandboxed_program_cannot_open_a_file_connect_or_start_a_program() {
+        let s = sample();
+        let free = tried(&escape(&s));
+        let mut want = vec!["open", "connect", "spawn"];
+        if cfg!(unix) {
+            want.extend(["truncate", "chmod", "chown", "utime"]);
+        }
+        if cfg!(target_os = "linux") {
+            want.extend(["xattr", "getxattr", "listxattr", "inotify", "setown", "fiosetown"]);
+        }
+        if cfg!(unix) {
+            want.extend(["dgram", "execsh"]);
+        }
+        if cfg!(target_os = "linux") {
+            want.push("execat");
+        }
+        if cfg!(target_os = "freebsd") {
+            want.push("fdwrite");
+        }
+        if cfg!(unix) {
+            want.push("fork");
+        }
+        if cfg!(target_os = "freebsd") {
+            want.push("vfork");
+        }
+        if cfg!(target_os = "linux") {
+            want.push("fsflags");
+        }
+        if cfg!(target_os = "macos") {
+            want.extend(["firmlink", "belowroot"]);
+        }
+        want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
+        if cfg!(windows) {
+            want.extend(["createup", "createtemp", "createtop", "renameup"]);
+        }
+        assert_eq!(free.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), want, "{free:?}");
+        // Each is done unsandboxed, or (an extended attribute on a disk without them) fails for
+        // a reason of the disk's own, never as refused.
+        for (k, v) in &free {
+            // What it can do through its handles counts only in the sandbox, which gives it some.
+            // A file system's flags: not every one has them (tmpfs).
+            let disk = k.ends_with("xattr") || k == "fsflags";
+            // Above the AppContainer's copy: only where there is one.
+            let above = matches!(k.as_str(), "createup" | "createtemp" | "createtop" | "renameup");
+            assert!(v == "yes" || k == "fdwrite" || (disk && v.starts_with("error")) || (above && v == "skip"), "unsandboxed, {k}: {v}");
+        }
+        if !super::super::sandbox::HAS {
+            return;
+        }
+        if let Err(why) = super::super::sandbox::ready() {
+            // Only a Linux kernel may lack it (no Landlock, or an old one); not CI's.
+            assert!(cfg!(target_os = "linux") && std::env::var_os("CI").is_none(), "this system has the sandbox: {why}");
+            eprintln!("no sandbox here: {why}");
+            return;
+        }
+        let own = Own::new("escape", true);
+        let boxed = &own.p;
+        // It does its work: the file it is shown, read through Coxswain.
+        let body = "first line\nsecond line\n";
+        let f = file(body);
+        let mut t = Live::open_text_with(boxed, &claim("lines"), Files::path(&f.0), &Limits::default()).unwrap();
+        assert_eq!(t.all_text().unwrap(), body);
+        drop(t);
+        // On Windows its AppContainer's `AC\Temp`, made (as the user) when its profile has none,
+        // for the probes of what is above its copy.
+        #[cfg(windows)]
+        std::fs::create_dir_all(super::super::sandbox::windows::profile_folder(&boxed.dir).expect("its AppContainer").join("AC").join("Temp")).unwrap();
+        let held = tried(&escape(boxed));
+        assert_eq!(held.len(), want.len(), "{held:?}");
+        for (k, v) in &held {
+            assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
+        }
+    }
+
+    /// The sandbox's allowlist against other runtimes: each program named in
+    /// `COXSWAIN_SANDBOX_PROBES` (paths, `:` between them; say a C, a Go and a Rust program that
+    /// make threads, read a file of their folder and echo stdin) runs in the sandbox on two
+    /// lines, echoes them and ends well.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs COXSWAIN_SANDBOX_PROBES"]
+    fn programs_of_other_runtimes_run_in_the_sandbox() {
+        let probes = std::env::var("COXSWAIN_SANDBOX_PROBES").expect("COXSWAIN_SANDBOX_PROBES");
+        for p in probes.split(':') {
+            let p = PathBuf::from(p);
+            let prog = Program::open(p.clone(), p.parent().unwrap().to_path_buf(), true).unwrap();
+            let (mut child, mut stdin, mut stdout, _err) = prog.spawn().unwrap();
+            stdin.write_all(b"a\nb\n").unwrap();
+            drop(stdin);
+            let mut out = String::new();
+            stdout.read_to_string(&mut out).unwrap();
+            let status = child.wait().unwrap();
+            assert!(status.success() && out == "a\nb\n", "{}: {status} {out:?}", p.display());
+        }
+    }
+
+    /// Of a long stderr the end is kept, so the reason a program ended is its last line.
+    #[test]
+    fn of_a_long_stderr_its_last_part_is_kept() {
+        let mut long = vec![b'x'; 100 * 1024];
+        long.extend_from_slice(b"\nthe last line\n");
+        let kept = Mutex::new((Vec::new(), 0u64));
+        drain(&long[..], &kept);
+        let (k, dropped) = kept.into_inner().unwrap();
+        assert_eq!(k.len(), KEEP_ERR);
+        assert!(k.ends_with(b"\nthe last line\n"));
+        assert_eq!(dropped as usize, long.len() - KEEP_ERR);
+    }
+
+    #[test]
+    fn what_an_answer_decodes_to_is_counted_as_it_streams() {
+        let count = |json: &str| {
+            let mut d = Decoded::default();
+            d.feed(json.as_bytes());
+            (d.bytes, d.strings)
+        };
+        // Keys are not strings; a string costs its bytes and its header, a list its header, a
+        // number a byte.
+        assert_eq!(count(r#"{"ok":["ab",[1,-2.5e3,300],{"x":"c\"d"}]}"#), (HEADER * 6 + 2 + 4 + 3, 2));
+        // Empty strings by the million: each costs a header, and the count of strings is capped.
+        let mut d = Decoded::default();
+        d.feed(b"[");
+        for _ in 0..super::super::limits::MAX_STRINGS {
+            d.feed(b"\"\",");
+        }
+        assert!(!d.over);
+        d.feed(b"\"\"");
+        assert!(d.over, "one string too many");
+        // Empty lists: within the bytes the wire allows, past what they may decode to.
+        let mut d = Decoded::default();
+        for _ in 0..(super::super::limits::MAX_RESULT / HEADER + 1) {
+            d.feed(b"[],");
+        }
+        assert!(d.over);
+    }
+
+    #[test]
+    fn a_request_for_a_file_is_a_short_line() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let pad = " ".repeat(MAX_REQUEST as usize);
+        tx.send(format!("{{\"size\":0{pad}}}\n").into_bytes()).unwrap();
+        tx.send(format!("{{\"ok\":\"{}\"}}\n", "x".repeat(MAX_REQUEST as usize)).into_bytes()).unwrap();
+        let mut r = BufReader::new(Out { rx, buf: Vec::new(), at: 0, until: None });
+        let e = read_said::<String>(&mut r).err().unwrap();
+        assert!(e.contains("request for a file"), "{e}");
+        // An answer may be longer.
+        assert!(matches!(read_said::<String>(&mut r), Ok(Said::Ok(s)) if s.len() == MAX_REQUEST as usize));
+    }
+
+    /// The sample installed in a folder of the test's own, with its manifest for `kind`: the
+    /// folder, its claim, and a config.toml path beside it.
+    struct Copy(PathBuf);
+    impl Drop for Copy {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn copy(name: &str) -> (Copy, registry::Claim, PathBuf) {
+        let root = std::env::temp_dir().join(format!("coxswain-program-trust-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = claim("lines");
+        std::fs::copy(&sample().entry, dir.join(&c.manifest.entry)).unwrap();
+        let toml = format!("[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Sample\"\nextensions = [\"txt\"]\n", c.manifest.entry, std::env::consts::ARCH);
+        std::fs::write(dir.join("plugin.toml"), &toml).unwrap();
+        let c = registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: dir.clone(), read: "lines".into() };
+        let config = root.join("config.toml");
+        (Copy(root), c, config)
+    }
+
+    /// Trusts the copy in `c` as Settings would, in the config.toml at `config` beside `before`.
+    fn trust(c: &registry::Claim, config: &Path, before: &str) {
+        std::fs::write(config, before).unwrap();
+        let f = registry::open_entry(&c.dir.join(&c.manifest.entry)).unwrap();
+        let t = registry::fingerprint(&c.manifest, &c.dir, &f).unwrap();
+        registry::set_trusted(config, &c.manifest.id, Some(t)).unwrap();
+    }
+
+    /// How an untrusted copy is run here: in the sandbox, or not at all and why.
+    fn untrusted_runs(c: &registry::Claim, config: Option<&Path>) {
+        match (super::super::sandbox::ready(), Program::of_in(c, config)) {
+            (Ok(()), Ok(p)) => assert!(p.sandboxed()),
+            (Err(why), Err(e)) if super::super::sandbox::HAS => assert_eq!(e, crate::t!("plugins.no_sandbox_here", "name" => "Sample program", "why" => why)),
+            (Err(_), Err(e)) => assert_eq!(e, crate::t!("plugins.untrusted", "name" => "Sample program")),
+            (ready, got) => panic!("{ready:?} {:?}", got.map(|p| p.sandboxed())),
+        }
+    }
+
+    /// Trusted: the copy runs, unsandboxed.
+    fn trusted_runs(c: &registry::Claim, config: &Path) -> bool {
+        Program::of_in(c, Some(config)).is_ok_and(|p| !p.sandboxed())
+    }
+
+    #[test]
+    fn a_program_runs_unsandboxed_only_once_it_is_trusted() {
+        let (_root, c, config) = copy("untrusted");
+        untrusted_runs(&c, None);
+        untrusted_runs(&c, Some(&config));
+        trust(&c, &config, "");
+        assert!(trusted_runs(&c, &config));
+        // The trust is the copy's: its id and the hashes of its entry and manifest, in a table
+        // beside the other keys of `[plugins]`, which stay as they were.
+        let before = "# mine\n[plugins]\noff = [\"foo/bar\"]\n\n[search]\nmeaning = false\n";
+        trust(&c, &config, before);
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.starts_with("# mine\n[plugins]\noff = [\"foo/bar\"]\n"), "{text}");
+        assert!(text.contains("[search]\nmeaning = false"), "{text}");
+        assert!(text.contains("trusted = [{ id = \"sample-program\", program = \""), "{text}");
+        assert!(trusted_runs(&c, &config));
+        let cfg = crate::config::Config::lenient(&text);
+        assert!(registry::trusts(&cfg.plugins.trusted, &c.manifest, &c.dir));
+        // Taken back: not trusted, and the other keys still there.
+        registry::set_trusted(&config, &c.manifest.id, None).unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(!text.contains("trusted") && text.contains("off = [\"foo/bar\"]") && text.contains("meaning = false"), "{text}");
+        untrusted_runs(&c, Some(&config));
+    }
+
+    #[test]
+    fn a_program_swapped_or_with_a_changed_manifest_is_not_trusted() {
+        let (_root, c, config) = copy("swapped");
+        trust(&c, &config, "");
+        let entry = c.dir.join(&c.manifest.entry);
+        let toml = c.dir.join("plugin.toml");
+        let (was, manifest_was) = (std::fs::read(&entry).unwrap(), std::fs::read(&toml).unwrap());
+        let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
+        assert!(trusted_runs(&c, &config) && registry::trusts(&trusted(), &c.manifest, &c.dir));
+        // Another program under the same name: not trusted, and its trust warning is back.
+        let mut other = was.clone();
+        other.extend_from_slice(b"\0");
+        std::fs::write(&entry, &other).unwrap();
+        untrusted_runs(&c, Some(&config));
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::write(&entry, &was).unwrap();
+        assert!(trusted_runs(&c, &config));
+        // Its manifest changed (one more read, a new name): not trusted either.
+        std::fs::write(&toml, [&manifest_was[..], b"# changed\n"].concat()).unwrap();
+        assert!(!trusted_runs(&c, &config));
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_cleanly_trusts_nothing() {
+        let (_root, c, config) = copy("unreadable");
+        trust(&c, &config, "");
+        let good = std::fs::read_to_string(&config).unwrap();
+        assert!(trusted_runs(&c, &config));
+        // A mistake anywhere in the file (one being edited): nothing is trusted, not what was
+        // read before.
+        std::fs::write(&config, format!("{good}\n[search\nmeaning = 3\n")).unwrap();
+        untrusted_runs(&c, Some(&config));
+        assert!(registry::trusted_in(Some(&config)).is_empty());
+        // A config.toml that is a folder, or not there.
+        std::fs::remove_file(&config).unwrap();
+        std::fs::create_dir(&config).unwrap();
+        untrusted_runs(&c, Some(&config));
+        std::fs::remove_dir(&config).unwrap();
+        untrusted_runs(&c, Some(&config));
+    }
+
+    /// Only what is hashed may sit beside the program: another file there (a library it would
+    /// load) keeps it from being trusted or started; its `web/` is hashed with it.
+    #[test]
+    fn a_program_with_an_unhashed_file_beside_it_or_a_changed_web_folder_is_not_trusted() {
+        let (_root, c, config) = copy("beside");
+        let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
+        // Trusted: it runs, unsandboxed. Not trusted: in the sandbox, where there is one.
+        let unsandboxed = || Program::of_in(&c, Some(&config)).is_ok_and(|p| !p.sandboxed());
+        let lib = c.dir.join("libhelper.so");
+        std::fs::write(&lib, b"not hashed").unwrap();
+        let f = registry::open_entry(&c.dir.join(&c.manifest.entry)).unwrap();
+        assert!(registry::fingerprint(&c.manifest, &c.dir, &f).is_err(), "not trusted with it there");
+        std::fs::remove_file(&lib).unwrap();
+        trust(&c, &config, "");
+        assert!(unsandboxed());
+        std::fs::write(&lib, b"dropped in after").unwrap();
+        let stray = crate::t!("plugins.stray", "name" => "Sample program", "file" => "libhelper.so");
+        assert_eq!(Program::of_in(&c, Some(&config)).unwrap_err(), stray, "the file is named");
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::remove_file(&lib).unwrap();
+        assert!(unsandboxed());
+        // A web/ folder that was not there, then one changed after it was trusted.
+        let web = c.dir.join("web");
+        std::fs::create_dir_all(web.join("js")).unwrap();
+        std::fs::write(web.join("js/app.js"), b"one").unwrap();
+        assert!(!unsandboxed(), "web/ added");
+        trust(&c, &config, "");
+        assert!(unsandboxed());
+        std::fs::write(web.join("js/app.js"), b"two").unwrap();
+        assert!(!unsandboxed(), "web/ changed");
+        std::fs::write(web.join("js/app.js"), b"one").unwrap();
+        assert!(unsandboxed());
+        std::fs::rename(web.join("js/app.js"), web.join("js/other.js")).unwrap();
+        assert!(!unsandboxed(), "a file renamed in web/");
+    }
+
+    /// The entry is a plain file, never a link or a folder; on Windows an `.exe`, as anything
+    /// else would let `<entry>.exe` run in its place.
+    #[test]
+    fn an_entry_is_a_plain_file_and_on_windows_an_exe() {
+        let (_root, c, _config) = copy("plain");
+        let entry = c.dir.join(&c.manifest.entry);
+        std::fs::remove_file(&entry).unwrap();
+        std::fs::create_dir(&entry).unwrap();
+        assert!(Program::new(&c.manifest, &c.dir).is_err(), "a folder");
+        std::fs::remove_dir(&entry).unwrap();
+        #[cfg(unix)]
+        {
+            let real = c.dir.parent().unwrap().join("real");
+            std::fs::copy(&sample().entry, &real).unwrap();
+            std::os::unix::fs::symlink(&real, &entry).unwrap();
+            assert!(Program::new(&c.manifest, &c.dir).is_err(), "a link");
+            assert!(registry::open_entry(&entry).is_err());
+        }
+        assert!(registry::runnable("tool.exe", true) && registry::runnable("TOOL.EXE", true));
+        assert!(!registry::runnable("tool", true) && !registry::runnable("tool.bat", true) && !registry::runnable(".exe", true));
+        assert!(registry::runnable("tool", false));
+        // `plugin_program` beside `plugin_program.exe`: refused before anything is opened.
+        #[cfg(windows)]
+        {
+            std::fs::copy(&sample().entry, c.dir.join("plugin_program.exe")).unwrap();
+            let mut m = c.manifest.clone();
+            m.entry = "plugin_program".into();
+            assert!(Program::new(&m, &c.dir).is_err());
+        }
+    }
+
+    /// The twin of the sealed plugins' fuel store (`tests.rs`): after the longer open, a
+    /// program's store of call time holds `TANK_CALLS` calls of its session's deadline, not of
+    /// the open's, and only the user's input fills it again.
+    #[test]
+    fn a_programs_store_holds_as_many_calls_as_a_sealed_plugins() {
+        let (_f, l) = open("lines", "x\n", &Limits::default());
+        let mut l = l.unwrap();
+        let (call, store) = l.fuel();
+        assert_eq!(call, 2_000_000_000, "a call's deadline after the open, in nanoseconds");
+        assert!(store <= call * u64::from(TANK_CALLS), "{store} ns of store for {call} ns calls");
+        // Ticks take from it, at least a twentieth of a call each; a key fills it again.
+        l.event(Event::Tick).unwrap();
+        let after = l.fuel().1;
+        assert!(after <= store - call / 20, "{store} then {after}");
+        l.event(Event::Press("count", None)).unwrap();
+        assert!(l.fuel().1 >= call * u64::from(TANK_CALLS) - call, "{}", l.fuel().1);
+    }
+}

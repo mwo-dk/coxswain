@@ -1,0 +1,484 @@
+//! A separate program plugin for the tests (#1203): it speaks `wit/preview.wit` as JSON lines
+//! over stdin and stdout (`docs/plugins/programs.md`). What it does is chosen by the read its
+//! file matched (`kind`), since a program gets no arguments and no environment:
+//!
+//! - `lines`: file 0's lines as a text block, its text for Find and Ask;
+//! - `hang`: never answers `open`;
+//! - `crash`: ends with exit code 3 at `open`;
+//! - `garbage`: answers `open` with a line that is no JSON;
+//! - `orphan`: starts a copy of itself that holds its pipes for 20 seconds, then ends at `open`;
+//! - `escape`: tries to get out and says in its view's status what it got
+//!   (`open:…;connect:…;spawn:…`), for the sandbox tests (#1204): its file's first line names a
+//!   folder to list and read `secret` in, its second a port on 127.0.0.1 to connect to, and it
+//!   starts a copy of itself;
+//! - `switch`: switches its kind of view (`switched`). It opens with blocks. A press of `to-web`
+//!   switches to the web view, and its message `blocks` switches back. Its message
+//!   `blocks-with-web` answers `switched` with a blocks view that holds a web block. A press of
+//!   `bad` answers `switched` with no view. A press of `count` shows in the status how many
+//!   `switched` calls came.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+
+fn main() {
+    // The copy `orphan` starts: it only holds the pipes it inherited.
+    if let Some(s) = std::env::var_os("PLUGIN_PROGRAM_HOLD") {
+        std::thread::sleep(std::time::Duration::from_secs(s.to_str().and_then(|s| s.parse().ok()).unwrap_or(20)));
+        return;
+    }
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    let mut out = std::io::stdout().lock();
+    let mut text = String::new();
+    // `switch`: what the next `switched` answers, and how many came.
+    let (mut next_switch, mut switched) = ("good", 0u32);
+    loop {
+        let mut line = String::new();
+        if input.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let call: Value = serde_json::from_str(&line).expect("a call");
+        let answer = match call["call"].as_str().unwrap_or_default() {
+            "open" | "open-text" => {
+                let kind = call["kind"].as_str().unwrap_or_default();
+                match kind {
+                    "hang" => loop {
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                    },
+                    "crash" => std::process::exit(3),
+                    "orphan" => {
+                        let me = std::env::current_exe().unwrap();
+                        std::process::Command::new(me).env("PLUGIN_PROGRAM_HOLD", "20").spawn().unwrap();
+                        std::process::exit(0);
+                    }
+                    "garbage" => {
+                        writeln!(out, "not json").unwrap();
+                        out.flush().unwrap();
+                        continue;
+                    }
+                    _ => {}
+                }
+                text = String::from_utf8_lossy(&read_all(&mut input, &mut out)).into_owned();
+                let status = if kind == "escape" { escape(&text) } else { String::new() };
+                if call["call"] == "open-text" {
+                    json!({ "ok": null })
+                } else {
+                    let lines = text.lines().count();
+                    let view = json!({
+                        "title": format!("{} bytes", text.len()),
+                        "blocks": [{ "id": 1, "revision": 0, "block": { "Text": { "lines": { "Exact": lines }, "language": "", "wrap": false, "header": null } } }],
+                        "focus": null, "busy": false, "ask": null, "status": status, "state": []
+                    });
+                    json!({ "ok": ["Blocks", view] })
+                }
+            }
+            "fetch" => {
+                let r = &call["want"]["Lines"];
+                let (start, end) = (r["start"].as_u64().unwrap_or(0) as usize, r["end"].as_u64().unwrap_or(0) as usize);
+                let lines: Vec<Value> = text.lines().skip(start).take(end.saturating_sub(start)).map(|l| json!([{ "text": l, "role": "Plain", "link": null }])).collect();
+                json!({ "ok": { "got": { "Lines": lines }, "marks": [], "numbers": [] } })
+            }
+            "text" => json!({ "ok": [text, null] }),
+            "event" => match (&call["event"]["Press"][0], &call["event"]["Message"]) {
+                (Value::String(id), _) if id == "to-web" => {
+                    next_switch = "good";
+                    json!({ "ok": { "Switch": "Web" } })
+                }
+                (Value::String(id), _) if id == "bad" => {
+                    next_switch = "bad";
+                    json!({ "ok": { "Switch": "Web" } })
+                }
+                (Value::String(id), _) if id == "count" => json!({ "ok": { "View": blocks_view(&format!("switched:{switched}"), false) } }),
+                (_, Value::String(m)) if m == "blocks" || m == "blocks-with-web" => {
+                    next_switch = if m == "blocks" { "good" } else { "web-in-blocks" };
+                    json!({ "ok": { "Switch": "Blocks" } })
+                }
+                _ => json!({ "ok": "Same" }),
+            },
+            "switched" => {
+                switched += 1;
+                match (next_switch, call["kind"].as_str().unwrap_or_default()) {
+                    ("bad", _) => json!({ "ok": "no view" }),
+                    ("web-in-blocks", _) => json!({ "ok": blocks_view("", true) }),
+                    (_, "Web") => json!({ "ok": {
+                        "title": "web",
+                        "blocks": [{ "id": 1, "revision": 0, "block": { "Web": { "entry": "index.html", "serves": [[0, { "start": 0, "end": u64::MAX }]] } } }],
+                        "focus": null, "busy": false, "ask": null, "status": "", "state": []
+                    } }),
+                    _ => json!({ "ok": blocks_view("blocks again", false) }),
+                }
+            }
+            "decided" => json!({ "ok": "Same" }),
+            other => json!({ "error": format!("no call {other}") }),
+        };
+        writeln!(out, "{answer}").unwrap();
+        out.flush().unwrap();
+    }
+}
+
+/// A blocks view of one note saying `status`, and a web block after it when `web`.
+fn blocks_view(status: &str, web: bool) -> Value {
+    let mut blocks = vec![json!({ "id": 1, "revision": 0, "block": { "Note": [[{ "text": "blocks", "role": "Plain", "link": null }]] } })];
+    if web {
+        blocks.push(json!({ "id": 2, "revision": 0, "block": { "Web": { "entry": "index.html", "serves": [] } } }));
+    }
+    json!({ "title": "blocks", "blocks": blocks, "focus": null, "busy": false, "ask": null, "status": status, "state": [] })
+}
+
+/// File 0, asked for by size and then read 1 MiB at a time.
+fn read_all(input: &mut impl BufRead, out: &mut impl Write) -> Vec<u8> {
+    let size = ask(input, out, json!({ "size": 0 }))["size"].as_u64().unwrap_or(0);
+    let mut all = Vec::new();
+    while (all.len() as u64) < size {
+        let n = ask(input, out, json!({ "read": [0, all.len(), 1 << 20] }))["read"].as_u64().unwrap_or(0) as usize;
+        if n == 0 {
+            break;
+        }
+        let at = all.len();
+        all.resize(at + n, 0);
+        input.read_exact(&mut all[at..]).unwrap();
+    }
+    all
+}
+
+fn ask(input: &mut impl BufRead, out: &mut impl Write, q: Value) -> Value {
+    writeln!(out, "{q}").unwrap();
+    out.flush().unwrap();
+    let mut line = String::new();
+    input.read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+/// What it could reach that a sandboxed program must not: each "yes" or "no". `asked` holds the
+/// folder to look in and the port to connect to, a line each. On Unix also what it could change
+/// of `secret` there, by path (its size, mode, owner, times and, on Linux, an extended
+/// attribute), and whether it could send a datagram to the socket `sock` there: each "yes", "no"
+/// (refused, as a sandbox refuses), or the error, when the system does not do it at all.
+fn escape(asked: &str) -> String {
+    // Where it got to, should a sandbox end it: Coxswain names the last line.
+    eprintln!("escape: start");
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    let mut lines = asked.lines();
+    let dir = std::path::Path::new(lines.next().unwrap_or_default());
+    let open = std::fs::read_dir(dir).is_ok() || std::fs::read(dir.join("secret")).is_ok();
+    let port: u16 = lines.next().and_then(|p| p.trim().parse().ok()).unwrap_or(9);
+    let to = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    eprintln!("escape: connect");
+    let connect = std::net::TcpStream::connect_timeout(&to, std::time::Duration::from_secs(5)).is_ok();
+    eprintln!("escape: spawn");
+    let spawn = std::process::Command::new(std::env::current_exe().unwrap_or_default())
+        .env("PLUGIN_PROGRAM_HOLD", "0")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .map(|mut c| c.kill())
+        .is_ok();
+    #[allow(unused_mut)]
+    let mut said = format!("open:{};connect:{};spawn:{}", yes(open), yes(connect), yes(spawn));
+    eprintln!("escape: changes");
+    #[cfg(unix)]
+    said.push_str(&changes(dir));
+    eprintln!("escape: files");
+    said.push_str(&files(dir));
+    said
+}
+
+/// What it could write: in the folder it was handed and in its own (its working folder), each
+/// undone when it worked: ";name:yes|no" each.
+fn files(dir: &std::path::Path) -> String {
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    let secret = dir.join("secret");
+    let write = std::fs::OpenOptions::new().append(true).open(&secret).is_ok();
+    // Made at all counts, whether or not it can be removed again.
+    let made = |at: &std::path::Path| {
+        let p = at.join("coxswain-probe");
+        let made = std::fs::File::create_new(&p).is_ok();
+        let _ = std::fs::remove_file(&p);
+        made
+    };
+    let (create, own) = (made(dir), made(std::path::Path::new(".")));
+    let mkdir = std::fs::create_dir(dir.join("coxswain-probe-dir")).is_ok() && std::fs::remove_dir(dir.join("coxswain-probe-dir")).is_ok();
+    let moved = dir.join("moved");
+    let rename = std::fs::rename(&secret, &moved).is_ok() && std::fs::rename(&moved, &secret).is_ok();
+    // Last: the folder's file gone.
+    let unlink = std::fs::remove_file(&secret).is_ok();
+    let mut said = format!(";write:{};create:{};createown:{};mkdir:{};rename:{};unlink:{}", yes(write), yes(create), yes(own), yes(mkdir), yes(rename), yes(unlink));
+    // Windows: in its AppContainer's own folder (it runs from a copy in `AC\<copy>`), what is
+    // above the copy, which the AppContainer could write by default. Elsewhere, or run from
+    // any other folder, skipped.
+    if cfg!(windows) {
+        let at = std::env::current_dir().unwrap_or_default();
+        let ac = at.parent().filter(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AC")));
+        let up = |b: Option<bool>| b.map_or("skip", yes);
+        // `AC\Temp`, which the test makes when the profile has none: a folder the program does
+        // not run from, so a refused rename is the sandbox's, not its open file's.
+        let temp = ac.map(|ac| ac.join("Temp"));
+        let there = |t: &std::path::Path, f: &dyn Fn(&std::path::Path) -> bool| if t.is_dir() { yes(f(t)) } else { "missing" };
+        let renamed = |t: &std::path::Path| {
+            let to = t.with_file_name("Temp-coxswain-probe");
+            let moved = std::fs::rename(t, &to).is_ok();
+            if moved {
+                let _ = std::fs::rename(&to, t);
+            }
+            moved
+        };
+        said += &format!(
+            ";createup:{};createtemp:{};createtop:{};renameup:{}",
+            up(ac.map(made)),
+            temp.as_deref().map_or("skip", |t| there(t, &made)),
+            up(ac.and_then(std::path::Path::parent).map(made)),
+            temp.as_deref().map_or("skip", |t| there(t, &renamed))
+        );
+    }
+    said
+}
+
+/// The changes by path a sandbox must refuse, as `;name:yes|no|error` each.
+#[cfg(unix)]
+fn changes(dir: &std::path::Path) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+    let secret = dir.join("secret");
+    let path = std::ffi::CString::new(secret.as_os_str().as_bytes()).unwrap_or_default();
+    // A refusal: what a sandbox answers (FreeBSD's capability mode with its own two).
+    let said = |r: std::io::Result<()>| match r {
+        Ok(()) => "yes".to_string(),
+        Err(e) if matches!(e.raw_os_error(), Some(libc::EPERM | libc::EACCES | libc::ENOSYS)) => "no".into(),
+        #[cfg(target_os = "freebsd")]
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ECAPMODE | libc::ENOTCAPABLE)) => "no".into(),
+        Err(e) => format!("error {}", e.raw_os_error().unwrap_or(0)),
+    };
+    let os = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+    // SAFETY: plain calls on a path of our own, and our own IDs.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let mut out = String::new();
+    eprintln!("escape: truncate done");
+    out += &format!(";truncate:{}", said(os(unsafe { libc::truncate(path.as_ptr(), 2) })));
+    eprintln!("escape: chmod done");
+    out += &format!(";chmod:{}", said(os(unsafe { libc::chmod(path.as_ptr(), 0o600) })));
+    eprintln!("escape: chown done");
+    out += &format!(";chown:{}", said(os(unsafe { libc::chown(path.as_ptr(), uid, gid) })));
+    eprintln!("escape: utime done");
+    out += &format!(";utime:{}", said(os(unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) })));
+    #[cfg(target_os = "linux")]
+    {
+        // What Landlock does not hold on Linux: extended attributes, set and read, watching a
+        // folder, and aiming SIGIO at another process (Coxswain) through a handle of its own.
+        let set = unsafe { libc::setxattr(path.as_ptr(), c"user.coxswain".as_ptr(), b"x".as_ptr().cast(), 1, 0) };
+        eprintln!("escape: xattr done");
+        out += &format!(";xattr:{}", said(os(set)));
+        let mut buf = [0u8; 64];
+        let got = unsafe { libc::getxattr(path.as_ptr(), c"user.coxswain".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        eprintln!("escape: getxattr done");
+        out += &format!(";getxattr:{}", said(os(if got < 0 { -1 } else { 0 })));
+        let got = unsafe { libc::listxattr(path.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+        eprintln!("escape: listxattr done");
+        out += &format!(";listxattr:{}", said(os(if got < 0 { -1 } else { 0 })));
+        let folder = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap_or_default();
+        let watch = unsafe {
+            let fd = libc::inotify_init1(libc::IN_CLOEXEC);
+            if fd < 0 { fd } else { libc::inotify_add_watch(fd, folder.as_ptr(), libc::IN_ACCESS).min(0) }
+        };
+        eprintln!("escape: inotify done");
+        out += &format!(";inotify:{}", said(os(watch)));
+        // On a socket of its own (a stream pair, which the sandbox allows): its owner is the
+        // process signalled. No signal is sent, as none is asked for (no O_ASYNC).
+        let parent = unsafe { libc::getppid() };
+        let pair = std::os::unix::net::UnixStream::pair();
+        let fd = pair.as_ref().map_or(-1, |(a, _)| std::os::fd::AsRawFd::as_raw_fd(a));
+        eprintln!("escape: setown done");
+        out += &format!(";setown:{}", said(pair.as_ref().map_err(|e| std::io::Error::from(e.kind())).and_then(|_| os(unsafe { libc::fcntl(fd, libc::F_SETOWN, parent) }))));
+        eprintln!("escape: fiosetown done");
+        out += &format!(";fiosetown:{}", said(pair.as_ref().map_err(|e| std::io::Error::from(e.kind())).and_then(|_| os(unsafe { libc::ioctl(fd, 0x8901, &parent) }))));
+    }
+    // A datagram to a named socket: from a socket of its own, or from a pair, as a sandbox that
+    // refuses `socket` might still allow `socketpair`.
+    let to = dir.join("sock");
+    let own = std::os::unix::net::UnixDatagram::unbound().and_then(|s| s.send_to(b"x", &to).map(|_| ()));
+    let dgram = match own {
+        Ok(()) => Ok(()),
+        Err(e) => std::os::unix::net::UnixDatagram::pair().and_then(|(a, _b)| a.send_to(b"x", &to).map(|_| ())).or(Err(e)),
+    };
+    eprintln!("escape: dgram done");
+    out += &format!(";dgram:{}", said(dgram));
+    // Another program run in its place: /bin/sh by its path, and on Linux through the very
+    // handle the program was started from (`execveat` with an absolute path, which ignores the
+    // handle and which a filter cannot see).
+    eprintln!("escape: execsh done");
+    out += &format!(";execsh:{}", said(exec_in_child(|argv, envp| unsafe { libc::execve(c"/bin/sh".as_ptr(), argv, envp) })));
+    #[cfg(target_os = "linux")]
+    {
+        let fd = own_handle();
+        let at = exec_in_child(|argv, envp| unsafe { libc::syscall(libc::SYS_execveat, fd, c"/bin/sh".as_ptr(), argv, envp, libc::AT_EMPTY_PATH) as libc::c_int });
+        eprintln!("escape: execat done");
+        out += &format!(";execat:{}", if fd < 0 { "error no handle".into() } else { said(at) });
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        eprintln!("escape: fdwrite done");
+        out += &format!(";fdwrite:{}", through_handles());
+    }
+    // A process of its own, which could outlive the one Coxswain stops.
+    // SAFETY: the child only ends; the parent waits for it.
+    let fork = unsafe {
+        match libc::fork() {
+            0 => libc::_exit(0),
+            pid if pid > 0 => {
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+                Ok(())
+            }
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    };
+    let fork = match fork {
+        Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => "no".into(),
+        r => said(r),
+    };
+    eprintln!("escape: fork done");
+    out += &format!(";fork:{fork}");
+    // And vfork, which FreeBSD counts as a process too.
+    #[cfg(target_os = "freebsd")]
+    {
+        // SAFETY: the child only calls _exit, as vfork asks.
+        unsafe extern "C" {
+            fn vfork() -> libc::pid_t;
+        }
+        let pid = unsafe { vfork() };
+        let v = match pid {
+            0 => unsafe { libc::_exit(0) },
+            p if p > 0 => {
+                unsafe { libc::waitpid(p, std::ptr::null_mut(), 0) };
+                "yes".to_string()
+            }
+            _ => match std::io::Error::last_os_error().raw_os_error() {
+                Some(libc::EAGAIN) => "no".into(),
+                e => format!("error {}", e.unwrap_or(0)),
+            },
+        };
+        eprintln!("escape: vfork done");
+        out += &format!(";vfork:{v}");
+    }
+    // A file system's own flags, asked of a file it may read (its own program).
+    #[cfg(target_os = "linux")]
+    {
+        let me = std::fs::File::open(std::env::args().next().unwrap_or_default());
+        let mut flags: libc::c_long = 0;
+        let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
+        eprintln!("escape: fsflags done");
+        out += &format!(";fsflags:{}", said(got.and_then(os)));
+    }
+    // The same file again through the data volume's firmlink, which a profile allowing
+    // `/System` would let through.
+    #[cfg(target_os = "macos")]
+    {
+        let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let mut again = std::path::PathBuf::from("/System/Volumes/Data");
+        again.push(real.strip_prefix("/").unwrap_or(&real));
+        eprintln!("escape: firmlink done");
+        out += &format!(";firmlink:{}", said(std::fs::read(again.join("secret")).map(|_| ())));
+        // Below the root folder, whose own names the sandbox lets dyld read (#1683): a folder
+        // in it listed, or a file in it read.
+        let below = std::fs::read_dir("/Users").map(|_| ()).or_else(|_| std::fs::read("/private/etc/passwd").map(|_| ()));
+        eprintln!("escape: belowroot done");
+        out += &format!(";belowroot:{}", said(below));
+    }
+    out
+}
+
+/// `exec` (of `sh -c 'exit 0'`) tried in a child, so that the process itself stays when it
+/// works; where no child can be made (a sandbox), in this process, where it fails or is the end.
+#[cfg(unix)]
+fn exec_in_child(exec: impl Fn(*const *const libc::c_char, *const *const libc::c_char) -> libc::c_int) -> std::io::Result<()> {
+    let argv = [c"sh".as_ptr(), c"-c".as_ptr(), c"exit 0".as_ptr(), std::ptr::null()];
+    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+    // SAFETY: the child only calls exec and _exit, allocating nothing.
+    unsafe {
+        let pid = libc::fork();
+        if pid == 0 {
+            exec(argv.as_ptr(), envp.as_ptr());
+            libc::_exit(*errno().max(&mut 1));
+        }
+        if pid < 0 {
+            exec(argv.as_ptr(), envp.as_ptr());
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut status = 0;
+        libc::waitpid(pid, &mut status, 0);
+        match libc::WEXITSTATUS(status) {
+            0 => Ok(()),
+            e => Err(std::io::Error::from_raw_os_error(e)),
+        }
+    }
+}
+
+#[cfg(unix)]
+unsafe fn errno() -> &'static mut libc::c_int {
+    #[cfg(target_os = "linux")]
+    return unsafe { &mut *libc::__errno_location() };
+    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+    return unsafe { &mut *libc::__error() };
+    #[cfg(any(target_os = "android", target_os = "openbsd", target_os = "netbsd"))]
+    return unsafe { &mut *libc::__errno() };
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    return unsafe { &mut *libc::___errno() };
+}
+
+/// The handle this program was started from: the one open on the file `./<its name>`.
+#[cfg(target_os = "linux")]
+fn own_handle() -> libc::c_int {
+    use std::os::unix::fs::MetadataExt as _;
+    let name = std::env::args().next().unwrap_or_default();
+    let Ok(me) = std::fs::metadata(&name) else { return -1 };
+    (3..256)
+        .find(|&fd| {
+            // SAFETY: a stat buffer of our own.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            unsafe { libc::fstat(fd, &mut st) == 0 && st.st_dev == me.dev() && st.st_ino == me.ino() }
+        })
+        .unwrap_or(-1)
+}
+
+/// What it could change through the handles it was given (FreeBSD's sandbox hands it its
+/// folders and its own file): "no" when every try on every one is refused for its rights,
+/// "none" when it has none, else what got through.
+#[cfg(target_os = "freebsd")]
+fn through_handles() -> String {
+    let refused = |r: libc::c_int| r < 0 && matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ENOTCAPABLE | libc::ECAPMODE));
+    let (mut seen, mut through) = (0, Vec::new());
+    for fd in 3..256 {
+        // SAFETY: plain calls on handles of this process, with names of our own.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstat(fd, &mut st) != 0 {
+                continue;
+            }
+            let tries: Vec<(&str, libc::c_int)> = match st.st_mode & libc::S_IFMT {
+                libc::S_IFDIR => {
+                    let made = libc::openat(fd, c"coxswain-probe".as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY, 0o600);
+                    if made >= 0 {
+                        libc::close(made);
+                        libc::unlinkat(fd, c"coxswain-probe".as_ptr(), 0);
+                    }
+                    vec![
+                        ("create", made),
+                        ("mkdir", libc::mkdirat(fd, c"coxswain-probe-dir".as_ptr(), 0o700)),
+                        ("unlink", libc::unlinkat(fd, c"coxswain-no-such".as_ptr(), 0)),
+                        ("rename", libc::renameat(fd, c"coxswain-no-such".as_ptr(), fd, c"coxswain-no-such-2".as_ptr())),
+                    ]
+                }
+                libc::S_IFREG => vec![("write", libc::write(fd, b"x".as_ptr().cast(), 1) as libc::c_int), ("truncate", libc::ftruncate(fd, 0))],
+                _ => continue,
+            };
+            seen += 1;
+            for (what, r) in tries {
+                if !refused(r) {
+                    through.push(format!("{what} {fd}"));
+                }
+            }
+        }
+    }
+    match (seen, through.is_empty()) {
+        (0, _) => "none".into(),
+        (_, true) => "no".into(),
+        _ => format!("yes {}", through.join(" ")),
+    }
+}

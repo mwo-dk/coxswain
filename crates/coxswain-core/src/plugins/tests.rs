@@ -24,6 +24,12 @@ fn sample() -> &'static Plugin {
     P.get_or_init(|| Plugin::load(&std::fs::read(sample_path()).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin"))
 }
 
+/// The sample as `install` loads a package.
+fn loaded() -> &'static install::Loaded {
+    static L: OnceLock<install::Loaded> = OnceLock::new();
+    L.get_or_init(|| install::Loaded::Wasm(Plugin::load(&std::fs::read(sample_path()).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin")))
+}
+
 /// The sample's claim on a file, as the registry would make it: its own manifest, its package
 /// folder beside the component (with its `web/`), the read `sample`; `edits` as given.
 fn claim(edits: bool) -> registry::Claim {
@@ -188,7 +194,7 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
     let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
     let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
     let (mut draws, mut refused) = (0, None);
-    'ticks: for rev in 1..=super::wasm::TANK_CALLS as u32 {
+    'ticks: for rev in 1..=super::engine::TANK_CALLS as u32 {
         l.event(Event::Tick).unwrap();
         for id in 2..22 {
             match l.fetch(id, rev, Want::Tile(0, 0, 0)) {
@@ -202,7 +208,7 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
     }
     let (rev, e) = refused.expect("the draws stopped");
     assert!(matches!(&e, PE::Failed(m) if m.contains("fuel")), "{e:?}");
-    assert!(draws < super::wasm::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::wasm::TANK_CALLS);
+    assert!(draws < super::engine::TANK_CALLS as usize, "{draws} draws from one store of {} calls", super::engine::TANK_CALLS);
     // A key fills the store: the picture refused is drawn now.
     l.event(Event::Press("count", None)).unwrap();
     let id = 2 + (draws % 20) as u32;
@@ -224,7 +230,7 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
         drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
     }
     assert_eq!(drawn, 300);
-    assert!(300 > super::wasm::TANK_CALLS as usize);
+    assert!(300 > super::engine::TANK_CALLS as usize);
 }
 
 /// #1289: an SVG whose draw is stopped at its deadline stops the session as a capped call does,
@@ -287,9 +293,16 @@ fn a_plugins_error_is_one_plain_line() {
     assert_eq!(m, "cannot\u{FFFD}read \u{FFFD}this");
 }
 
+/// `fuel` as much work on this engine as on wasmtime: on wasmi a call gets `SCALE` times its fuel
+/// (an interpreter's loop is charged that much more), so a test that must run out of fuel before
+/// its deadline, also in a slow virtual machine, asks for less.
+fn same_work(fuel: u64) -> u64 {
+    if super::engine::on_wasmi() { fuel / super::interp::SCALE } else { fuel }
+}
+
 #[test]
 fn a_loop_runs_out_of_fuel_and_stops_the_session() {
-    let limits = Limits { fuel: 50_000_000, ..Limits::default() };
+    let limits = Limits { fuel: same_work(50_000_000), deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     assert_eq!(capped(open_with("loop", &terminal(), &limits, false).1), Error::OutOfFuel.to_string());
 }
 
@@ -332,7 +345,7 @@ fn a_call_past_its_deadline_is_stopped() {
 /// input fills: counted, a session given input halfway takes about half as many ticks again.
 #[test]
 fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
-    let limits = Limits { fuel: 20_000_000, ..Limits::default() };
+    let limits = Limits { fuel: 20_000_000, deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     let ticks = |input_at: Option<usize>| {
         let (_f, r) = open_with("busy", &terminal(), &limits, false);
         let mut l = r.unwrap().0;
@@ -370,15 +383,15 @@ fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
 #[test]
 fn the_start_and_the_open_share_one_deadline() {
     let mut i = sample().instance(Files::default(), &Limits::default()).unwrap();
-    let end = i.opening.expect("the start's deadline, kept for the open");
-    i.call(true, |_, _| Ok(())).unwrap();
-    assert_eq!(i.opening, Some(end), "not moved by a call");
+    let end = i.opening().expect("the start's deadline, kept for the open");
+    i.noop(true).unwrap();
+    assert_eq!(*i.opening(), Some(end), "not moved by a call");
     i.deadline(Limits::default().deadline);
-    assert_eq!(i.opening, None, "open: each call its own");
-    i.call(true, |_, _| Ok(())).unwrap();
+    assert_eq!(*i.opening(), None, "open: each call its own");
+    i.noop(true).unwrap();
     // The start took all of it: nothing is left for the open.
-    i.opening = Some(std::time::Instant::now());
-    assert_eq!(i.call(true, |_, _| Ok(())).unwrap_err(), super::Error::TimedOut);
+    *i.opening() = Some(std::time::Instant::now());
+    assert_eq!(i.noop(true).unwrap_err(), super::Error::TimedOut);
 }
 
 /// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and
@@ -431,6 +444,41 @@ fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
     c.manifest.kinds = vec![Kind::Web];
     let r = Live::start(sample(), &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None);
     assert_eq!(failed(r), crate::preview::Label::DesktopOnly.text());
+}
+
+/// A switch of the kind of view (#1434): the plugin's `switching::switched` gives the new kind's
+/// view, checked as that kind; a kind the app did not offer is refused and the view kept.
+#[test]
+fn a_session_switches_its_kind_of_view_to_one_offered() {
+    // The terminal app offers blocks only: a switch to the web view is refused.
+    let (_f, mut t) = live("web");
+    let e = t.event(Event::Press("to-web", None)).unwrap_err();
+    assert!(e.to_string().contains("did not offer"), "{e}");
+    let mut a = Arena::default();
+    t.view(&mut a);
+    assert!(texts(&a).iter().any(|s| s.contains("a web view, in the desktop app")));
+    drop(a);
+    if !super::session::SEALED_WEB {
+        return;
+    }
+    let (_f, r) = open_with("web", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    let (mut l, k) = r.unwrap();
+    assert_eq!(k, Kind::Web);
+    assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(!a.blocks.iter().any(|b| matches!(b.block, B::Web { .. })));
+    assert!(texts(&a).iter().any(|s| s.contains("a web view, in the desktop app")));
+    drop(a);
+    // A reply is for a web view only: the session's kind is blocks now.
+    assert!(l.event(Event::Message("hello")).is_err());
+    assert_eq!(l.event(Event::Press("to-web", None)).unwrap(), Next::Switch(Kind::Web));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, B::Web { .. }) && a.blocks.len() == 1);
+    drop(a);
+    // A switch to the kind shown is no switch.
+    assert!(l.event(Event::Press("to-web", None)).is_err());
 }
 
 /// A proposal only from a plugin whose manifest says `edits = true`, and then under the host's
@@ -527,18 +575,39 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
 /// #1508: a page's text headers (1 MiB each) count, so paging through them ends at what is kept.
 #[test]
 fn a_pagers_pages_cannot_pass_what_is_kept() {
-    let (_f, mut l) = live("big-pages");
     // Each page: 24 headers of 1 MiB.
-    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
-    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused");
+    let (fetched, stop) = pages_kept("big-pages");
+    assert_eq!(fetched, 3, "the third page passes 64 MiB, the fourth is refused: {stop:?}");
+}
+
+/// The pages of `what` fetched before one is refused, and why it was. Its calls get time to
+/// spare, past `CALL_TIME`: the count is what is kept, and an interpreter in a slow machine
+/// (wasmi, #1198) takes seconds to make 24 MiB of text.
+fn pages_kept(what: &str) -> (u64, PE) {
+    let time = crate::test_limit(std::time::Duration::from_secs(60));
+    let limits = Limits { deadline: time, ..Limits::default() };
+    super::session::TEST_CALL_TIME.with(|t| t.set(Some(time)));
+    let (_f, r) = open_with(what, &terminal(), &limits, false);
+    super::session::TEST_CALL_TIME.with(|t| t.set(None));
+    let mut l = r.unwrap_or_else(|e| panic!("{what}: {e}")).0;
+    let mut n = 0;
+    loop {
+        match l.fetch(1, 0, Want::Page(n)) {
+            Ok(()) => n += 1,
+            Err(e) => {
+                assert!(!matches!(e, PE::Capped(ref m) if m.contains("took too long")), "{what}: a page timed out, not refused: {e:?}");
+                return (n, e);
+            }
+        }
+        assert!(n < 24, "{what}: every page fetched");
+    }
 }
 
 /// #1508: counted as it is kept. Control characters are replaced by ones three times as long.
 #[test]
 fn what_is_kept_is_counted_as_it_is_shown() {
-    let (_f, mut l) = live("control-pages");
-    let fetched = (0..24).take_while(|n| l.fetch(1, 0, Want::Page(*n)).is_ok()).count();
-    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused");
+    let (fetched, stop) = pages_kept("control-pages");
+    assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused: {stop:?}");
 }
 
 /// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
@@ -791,7 +860,7 @@ fn a_file_is_tried_as_coxswain_would_read_it() {
     let f = dir.join("a.any");
     std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
     let limits = Limits::default();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert_eq!(t.read.as_deref(), Some("sample"));
     assert_eq!(t.missing, vec!["a.idx".to_string()]);
     assert!(t.failed.is_empty(), "{:?}", t.failed);
@@ -801,11 +870,11 @@ fn a_file_is_tried_as_coxswain_would_read_it() {
     assert!(t.usage.memory > 0 && t.usage.memory <= limits.memory);
     // A file no read takes is not handed to the plugin.
     std::fs::write(&f, "NOT A SAMPLE").unwrap();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert!(t.read.is_none() && !t.failed.is_empty() && t.usage.fuel == 0);
     // What breaks the contract is named, for each app.
     std::fs::write(&f, "SAMPLE1 app-button\n").unwrap();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert!(t.failed.iter().filter(|m| m.contains("app:")).count() == 2, "{:?}", t.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -867,13 +936,42 @@ fn a_tinygo_component_previews_a_file() {
     let (mut l, _) = Live::start(t, &tinygo_claim(), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
     let mut a = Arena::default();
     l.view(&mut a);
-    assert_eq!(texts(&a), ["name", "size"]);
-    let (id, revision) = (a.blocks[0].id, a.blocks[0].revision);
+    assert!(texts(&a).starts_with(&["name".to_string(), "size".to_string()]), "{:?}", texts(&a));
+    let (id, revision) = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
     drop(a);
     l.fetch(id, revision, Want::Rows(0..10)).unwrap();
     let mut a = Arena::default();
     l.chunk(&mut a);
     assert_eq!(texts(&a), ["a", "1", "b", "2"]);
+}
+
+/// A sample component from another language's SDK, asked to switch to a web view the terminal app
+/// does not offer (#1624): its answer `switch(web)` reaches Coxswain, which refuses it and keeps
+/// the view.
+fn a_switch_is_asked_and_refused(p: &Plugin, dir: &str, ext: &str, kind: &str, body: &str) {
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/samples/{dir}/plugin.toml"))).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: kind.into() };
+    let f = file(&format!("a.{ext}"), body);
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let e = l.event(Event::Press("web", None)).unwrap_err();
+    assert!(e.to_string().contains("did not offer"), "{e}");
+    // Nothing else is switched: the next event answers as before, and the table is still drawn.
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(a.blocks.iter().any(|b| matches!(b.block, B::Table { .. })));
+}
+
+#[test]
+fn the_other_sdks_ask_for_a_switch() {
+    if let Some(p) = python() {
+        a_switch_is_asked_and_refused(p, "python", "csv", "csv", "name,size\na,1\n");
+    }
+    if let Some(p) = js() {
+        a_switch_is_asked_and_refused(p, "js", "csv", "csv", "name,size\na,1\n");
+    }
+    if let Some(p) = tinygo() {
+        a_switch_is_asked_and_refused(p, "tinygo", "tsv", "tsv", "name\tsize\na\t1\n");
+    }
 }
 
 /// plugins/samples/python, built by its build.sh with componentize-py, its path in
@@ -979,6 +1077,34 @@ fn a_javascript_component_gives_its_text_on_threads() {
     text_on_threads_from(p, "js", "csv", "csv", ",");
 }
 
+/// wasmi's `SCALE` covers an interpreter: the JavaScript sample's open of 400 rows takes no more
+/// of the contract's fuel in WebAssembly on wasmi than on wasmtime (wasmi charges it about 115
+/// times over, the scale is 128; reads and WASI, which cost the same on both, left out). A wasmi,
+/// StarlingMonkey or componentize-js that moves this needs a new `SCALE`.
+#[cfg(wasmtime)]
+#[test]
+fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
+    let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else {
+        assert!(!(cfg!(target_os = "linux") && std::env::var_os("CI").is_some()), "COXSWAIN_JS_PLUGIN: build plugins/samples/js/build.sh and set it to the path it prints");
+        return;
+    };
+    let wasm = std::fs::read(path).unwrap();
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: "csv".into() };
+    let body: String = std::iter::once("name,size\n".to_string()).chain((0..400).map(|i| format!("row {i},{i}\n"))).collect();
+    let f = file("a.csv", &body);
+    let limits = Limits { deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..run::helper_limits() };
+    let used = |wasmi: bool| {
+        let p = Plugin::load_as_child_in(wasmi, &wasm).unwrap();
+        let l = Live::open_text_with(&p, &c, Files::path(&f.0), &limits).unwrap();
+        let u = l.usage();
+        assert!(u.host > 0 && u.host < u.fuel, "{wasmi}: host {} of {}", u.host, u.fuel);
+        u.fuel - u.host
+    };
+    let (wasmi, wasmtime) = (used(true), used(false));
+    assert!(wasmi <= wasmtime, "wasmi {wasmi}, wasmtime {wasmtime}: past SCALE");
+}
+
 #[test]
 fn a_javascript_component_previews_a_file() {
     let Some(p) = js() else { return };
@@ -1048,10 +1174,10 @@ fn stdout_and_stderr_are_kept_up_to_a_bound() {
         return;
     };
     assert_eq!(text_of(p), "printed");
-    assert_eq!(usage.output.len(), wasi::OUTPUT_KEPT);
+    assert_eq!(usage.output.len(), super::engine::OUTPUT_KEPT);
     assert!(usage.output.starts_with(b"xxx"));
     // 4 MiB to each, all but what was kept dropped.
-    assert_eq!(usage.output_dropped, (8 << 20) - wasi::OUTPUT_KEPT as u64);
+    assert_eq!(usage.output_dropped, (8 << 20) - super::engine::OUTPUT_KEPT as u64);
 }
 
 #[test]
@@ -1079,10 +1205,7 @@ fn the_sealed_wasi_keeps_its_limits() {
     trap("random", "random bytes asked for");
     trap("exit", "the plugin exited");
     // WASI calls cost fuel: a loop of them ends as a loop in WebAssembly does.
-    let limits = Limits {
-        fuel: 50_000_000,
-        ..Limits::default()
-    };
+    let limits = Limits { fuel: same_work(50_000_000), deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     let Some((p, _)) = tinygo_with("spin", "", &limits) else { return };
     assert!(matches!(p, Err(PE::Capped(m)) if m == Error::OutOfFuel.to_string()));
 }
@@ -1371,7 +1494,7 @@ fn the_time_a_read_blocks_counts_against_the_deadline() {
     let mut i = sample().instance(Files::path(&f.0), &Limits::default()).unwrap();
     i.deadline(std::time::Duration::from_secs(1));
     i.slow_reads(std::time::Duration::from_millis(300));
-    let r = i.call(true, |store, p| p.coxswain_preview_preview().session().call_open_text(store, "sample"));
+    let r = i.open_text("sample");
     assert!(matches!(r, Err(Error::TimedOut)), "{r:?}");
     // Each read takes 0.3 s or more: the deadline passes during the fourth, so the fifth is the
     // last that may start. Counted ticks (one a read) let about ten through.

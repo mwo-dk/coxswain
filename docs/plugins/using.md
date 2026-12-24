@@ -38,12 +38,12 @@ takes the keys; the plugin answers each thing you do (a pick, a step, a button, 
 next view. Of a large table, text or tree only what is on screen is asked for.
 
 - **Desktop app:** when the cursor stops on the file, the preview pane says *Reading it with its
-  plugin…*, then shows the view. Click into the preview to give it the keys; the keys, the clicks,
+  plugin…*, then shows the view. Click into the preview, or press **Shift+F3**, to give it the keys; the keys, the clicks,
   the questions and F1's *This preview* are those of
   [Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app). A plugin that gives a
   web view (`kinds` with `web` in its manifest) shows its own page there instead: from its
   package's `web/` folder, in a sealed frame that reaches no network, no file but the ranges of the
-  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)).
+  file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)). **Esc** always gives the keys back from it. The function keys, the menu key and **Ctrl+Tab** stay the app's: it takes them before the page sees them. A page that keeps taking the keys by itself is closed.
 - **Terminal app:** **F3** on the file opens the plugin's session (the status line says *Reading
   with …* meanwhile) and shows its view full screen, with the keys of
   [Previews in blocks](../previews/blocks.md#keys); **Esc** goes back to the panels. While a
@@ -82,11 +82,13 @@ A plugin is compiled once, when it is installed, and its machine code kept in Co
 folder, so its first preview starts at once. When that code is gone (the cache emptied, Coxswain
 updated), the next file it shows, or the next file Find and Ask read through it, compiles it
 again: that file waits (up to 60 seconds with four cores or more) while other plugins go on. See
-[Compiled once, and kept](security.md#compiled-once-and-kept).
+[Compiled once, and kept](security.md#compiled-once-and-kept). On OpenBSD and NetBSD nothing is
+compiled: an interpreter runs the plugin
+([On OpenBSD and NetBSD](security.md#on-openbsd-and-netbsd-interpreted)).
 
 ![the desktop app (Nord) with the preview pane on table.smp, a sample file whose type is given to the sample plugin: a split of a field, a table of the columns mission, date and crew with two rows, and the buttons Reverse and Add a row](../screenshots/plugin-preview.png)
 
-![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder, in its sealed frame](../screenshots/plugin-preview-web.png)
+![the desktop app (Nord) with the preview pane on page.smp: the sample plugin's own web page from its web/ folder (SAMPLE1 web and an Ask the plugin button), in its sealed frame, with the line Shift+F3: the keys to this page and back · Esc: back to the panels under it](../screenshots/plugin-preview-web.png)
 
 ![the desktop app (Nord) with the preview pane on loop.smp, a file the sample plugin loops on: the preview pane shows only the plugin's message, the plugin ran out of fuel](../screenshots/plugin-preview-error.png)
 
@@ -154,7 +156,8 @@ Each installed plugin is shown with what its manifest (`plugin.toml`) says:
 | Name and version | As the plugin names itself. |
 | Id | Its folder's name under the plugins folder. |
 | Publisher | What the plugin says. **Not checked**: anyone can write any name there. |
-| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* would run with your rights and is marked in red with that warning (not installable yet). |
+| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* runs in the system's sandbox: *not trusted: runs in the sandbox* (where the system has none, in red: *not trusted: does not run*); once you trust it, *trusted: runs without a sandbox*, with your rights ([The sandbox](programs.md#the-sandbox)). |
+| Trust it | For a separate program only: the tick box **Trust it: run it without a sandbox** in the desktop app (ticking it asks first, with **Trust it** and **Cancel**), the row of that name in the terminal app (**Space** or **Enter**; trusting asks first, **Y** confirms, **Esc** does not). Taking the trust back does not ask. Installing it again drops the trust ([Separate programs](programs.md#trusting-a-program)). |
 | Views | What it shows: *Blocks Coxswain draws, in both apps*; *Its own web page in the desktop app, blocks in the terminal app*; or *Desktop app only* (a web page only, which the terminal app cannot show). |
 | Changes to files | *Never proposes any*, or *May propose changes to files*: it may propose a change, which you see in Compare and save or discard ([Proposed changes](../previews/proposed-edits.md)). |
 | Systems | The systems it is made for; a plugin for another system is listed with why it does not run here. |
@@ -215,7 +218,7 @@ here: untick it under its plugin to turn it off, or tick *also for text files* t
 | Move | **Up**, **Down**; **Left**, **Right** change the area | Click |
 | Turn a part on or off | **Space** or **Enter** on its `[x]` row | Its tick box |
 | A part also for text files | **Space** or **Enter** on its *also for text files* row, under the part | Its tick box under the part |
-| Remove | **Enter** or **Delete** on the plugin's row, then **Enter** (**Esc** keeps it) | **Remove**, then **Remove** again |
+| Remove | **Enter** or **Delete** on the plugin's row, then **Y** (**Esc** keeps it) | **Remove**, then **Remove** again |
 | Its whole manifest | The box at the bottom: the question, its name, id and publisher, the warnings, its kind, views, changes to files and permissions, then the rest; **v** shows the whole of it in the viewer when it is cut | Every line, always |
 | Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **F2** installs (**Enter** does not, so one press too many installs nothing unread), **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
 | A file type's choice | **Enter** takes the next choice | A list to choose from |
@@ -234,6 +237,8 @@ types = { foo = "foo-reader/foo", pdf = "coxswain" }
 off = ["foo-reader/bar"]
 # Parts that also take files that are text.
 text = ["foo-reader/log"]
+# Separate programs trusted to run without a sandbox: Settings writes these.
+trusted = [{ id = "my-tool", program = "9f86d0…", manifest = "2c26b4…", web = "e3b0c4…" }]
 ```
 
 | Key | What it does |
@@ -241,6 +246,7 @@ text = ["foo-reader/log"]
 | `types` | Per extension (lower case, no dot): `"id/read"` for a plugin's part, `"coxswain"` for Coxswain's own viewer. A type not named follows *Not chosen* above. |
 | `off` | Parts of plugins turned off, as `"id/read"`. |
 | `text` | Parts of plugins that also take files that are text, as `"id/read"`: a text format told by its first bytes. |
+| `trusted` | Separate programs trusted to run without a sandbox: each its id and the SHA-256 of its entry (`program`), of its `plugin.toml` (`manifest`) and of its `web/` folder (`web`), as Settings wrote them. A copy that no longer matches does not run; installing or removing one takes it off; a `config.toml` with a mistake trusts none ([Separate programs](programs.md#trusting-a-program)). |
 
 ## Questions
 

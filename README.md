@@ -74,8 +74,8 @@ and **Ctrl+Z** brings it all back (not on a Mac or in the Flatpak, where the bin
 
 ### Look into a file
 
-**Space** shows the preview pane in the desktop app; **F3** opens the preview full screen in the
-terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
+**Space** shows the preview pane in the desktop app, and **Shift+F3** gives it the keys (**Esc**
+hands them back); **F3** opens the preview full screen in the terminal app. A workbook, a CSV file, a database or a Parquet file is a table with every row: **S** sorts
 by a column and **/** filters. An archive or a container image is a tree of its entries, a document
 its text and pages. **Tab** moves between the parts of a preview, the arrows and **Enter** work in them, and
 **Shift+F10** lists its buttons. When a preview proposes a change, Compare shows it and nothing is
@@ -101,7 +101,8 @@ on a Go board, and play shogi (drops and promotions too), xiangqi and draughts b
 
 A plugin teaches Coxswain a file format it does not know: it shows the file in both apps and
 gives Find and Ask its text. It is sealed by default: it sees only the file it was handed, never a folder
-or the network. Write one in Rust, Python, JavaScript or Go. Plugins are a preview, in no release yet: a build with `--features plugins` has
+or the network. Write one in Rust, Python, JavaScript or Go, or as a
+[separate program](docs/plugins/programs.md) in any language, which runs in the system's sandbox. Plugins are a preview, in no release yet: a build with `--features plugins` has
 them, and the [plugin pages](docs/plugins/README.md) say what is built and how to write one.
 [Plugins in the apps](docs/plugins/using.md) · [A first plugin in Rust](docs/plugins/first-plugin-rust.md) ·
 [The security model](docs/plugins/security.md)
