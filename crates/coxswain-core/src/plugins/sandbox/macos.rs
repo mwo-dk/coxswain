@@ -21,10 +21,10 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// (`sysctl`) only those a program reads to start, as Chromium's profiles list them: the
 /// hardware's, the system's version and kind, the host's name (`uname` fails whole without it),
 /// and its own CPU type (Rosetta); and the lookup of a name's number (`sysctl.name2oid`, which
-/// the kernel counts as a write), which Go's `syscall.Sysctl` makes (#1728). The sandbox itself
-/// lets other processes' details and arguments (`kern.proc*`, `kern.procargs*`) through under
-/// `deny default`, so they are denied by name, as are other processes' details by
-/// `process-info*` (#1745).
+/// the kernel counts as a write), which Go's `syscall.Sysctl` makes (#1728). Other processes'
+/// details and arguments (`kern.proc`, `kern.procargs2`) are answered in the sandbox all the
+/// same: under `deny default`, and as CI measured, also when denied by name
+/// (`sysctl-name-prefix "kern.proc"`) or as `process-info*` of others (#1745).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))
@@ -60,8 +60,6 @@ const PROFILE: &str = r#"(version 1)
   (sysctl-name "sysctl.proc_native")
   (sysctl-name "sysctl.proc_translated"))
 (allow sysctl-read sysctl-write (sysctl-name "sysctl.name2oid"))
-(deny sysctl-read (sysctl-name-prefix "kern.proc"))
-(deny process-info* (target others))
 (allow process-info* (target self))
 (allow signal (target self))
 "#;

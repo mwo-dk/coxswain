@@ -58,12 +58,13 @@ On each of them the program:
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
-  file's owner, `F_SETOWN`), no debugging, no reading their memory. On macOS it may read only
-  the kernel values (`sysctl`) a program reads to start: the hardware's (`hw.*`), the system's
-  version and kind, and its own CPU type. macOS's sandbox does not cover the command lines and
-  environment of your other programs (`kern.procargs2`) or their details (`kern.proc`): a
-  sandboxed program can read those there, so do not pass a password or token to a program on
-  its command line or in its environment while an untrusted plugin may run.
+  file's owner, `F_SETOWN`), no debugging, no reading their memory. But on macOS a sandboxed
+  program can still read the command lines and environment of your other programs
+  (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
+  them. So on a Mac, do not give a program a password or token on its command line or in its
+  environment while an untrusted plugin may run. Of the other kernel values (`sysctl`) it reads
+  only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,
+  the host's name and its own CPU type.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
   allowed, measured on C, Go and Rust programs; any other call, a new one too, is refused with
   `EPERM`. Among those refused: reading or setting extended attributes and watching files

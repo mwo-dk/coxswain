@@ -1296,6 +1296,13 @@ mod tests {
                 assert_eq!(v, "yes", "in the sandbox, {k}: {held:?}");
                 continue;
             }
+            // Other processes' details and arguments, which macOS's sandbox does not keep from
+            // it (#1745): an answer either way, said, never an error.
+            if cfg!(target_os = "macos") && matches!(k.as_str(), "procargs" | "proc") {
+                assert!(v == "yes" || v == "no", "in the sandbox, {k}: {held:?}");
+                eprintln!("in the sandbox, {k}: {v} (#1745)");
+                continue;
+            }
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
         }
     }
