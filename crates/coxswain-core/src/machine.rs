@@ -678,6 +678,13 @@ thread_local! {
     pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Whether a `mounts_once` is under way on this thread (what is asked about the disks may be
+/// kept until it ends).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn in_mounts_once() -> bool {
+    ONCE.with_borrow(Option::is_some)
+}
+
 /// `f`, with the mount table read at most once in it however many items it puts in the bin
 /// (each put of one looked at it three times, #1161). A mount made or gone meanwhile is seen by
 /// the next operation; the put's own checks of each device still say no to a stale one.
@@ -686,6 +693,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     impl Drop for Reset {
         fn drop(&mut self) {
             ONCE.set(None);
+            #[cfg(windows)]
+            crate::os_bin::forget();
         }
     }
     if ONCE.with_borrow(Option::is_some) {
