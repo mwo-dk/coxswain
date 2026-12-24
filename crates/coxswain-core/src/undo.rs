@@ -561,8 +561,9 @@ impl Record {
             for (i, item) in self.items.iter().enumerate().rev() {
                 at(self.items.len() - 1 - i);
                 let r = if kept {
-                    // Handed on only when it went over the very file this change wrote.
-                    self.write_back(item).map(|(now, own)| renewed.extend(took(item).filter(|_| own).map(|t| (t, now))))
+                    // Handed on only when it went over the very file this change wrote; over
+                    // another, the file it took is gone for good, whatever number the new one got.
+                    self.write_back(item).map(|(now, own)| renewed.extend(took(item).map(|t| (t, own.then_some(now)))))
                 } else {
                     self.undo_one(item).map_err(|why| (why, false))
                 };
@@ -1011,9 +1012,10 @@ pub struct Undone {
     pub next: Option<String>,
     /// Set with `next`: the operation that waits for it, and older ones behind (`History::held`).
     pub waits: Option<String>,
-    /// The files it wrote anew: which one each change had taken the place of, and which it is now.
+    /// The files it wrote anew: which one each change had taken the place of, and which it is now;
+    /// none where it went over another file than its own, so the one it had taken is gone.
     #[serde(skip)]
-    renewed: HashMap<Took, Id>,
+    renewed: HashMap<Took, Option<Id>>,
     /// What can never be undone, as far as this undo could see.
     #[serde(skip)]
     dead: Dead,
@@ -1104,13 +1106,26 @@ impl History {
         }
         let at = u.dead.rec.at;
         let older = self.list.iter_mut().rev().filter(|r| r.at < at && matches!(r.kind, Kind::Replace | Kind::Edit));
-        for i in older.flat_map(|r| &mut r.items) {
+        for (kind, i) in older.flat_map(|r| {
+            let kind = r.kind;
+            r.items.iter_mut().map(move |i| (kind, i))
+        }) {
             if let Some(now) = wrote(i).and_then(|w| u.renewed.remove(&w))
                 && let Some(pin) = &mut i.pin
             {
-                pin.file = now;
-                // Written over just now: it is there.
-                i.there = true;
+                match now {
+                    Some(now) => {
+                        pin.file = now;
+                        // Written over just now: it is there.
+                        i.there = true;
+                    }
+                    // Its file was taken and is not there any more. A find and replace that knows
+                    // its file by number takes no file there now for its own, also not one given
+                    // that freed number again (#1732): it is never undone (`replace::write_back`
+                    // refuses a pin with no content). A preview's change goes by content anyway.
+                    None if kind == Kind::Replace && !pin.file.is_untold() => pin.sum = None,
+                    None => {}
+                }
             }
         }
         for r in &mut self.list {
@@ -1774,7 +1789,7 @@ mod tests {
             h.list.push_back(Record { at, ..r });
         }
         let mut u = Record { at: 4, ..Record::new(Kind::Replace) }.undo(|_| {});
-        u.renewed.insert(((0, 1), ((0, 0), "a".into())), id(7));
+        u.renewed.insert(((0, 1), ((0, 0), "a".into())), Some(id(7)));
         h.undone(&mut u);
         let now: Vec<u128> = h.list.iter().map(|r| r.items[0].pin.as_ref().unwrap().file.ino).collect();
         assert_eq!(now, [1, 2, 7, 1]);
@@ -1794,6 +1809,27 @@ mod tests {
         fs::rename(&a, d.join("away")).unwrap();
         fs::write(&a, "vxx").unwrap();
         assert_eq!([press(&mut h), press(&mut h)], [1, 0]);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "vx");
+    }
+
+    /// As above, where the disk gave the file the undo wrote the number of the one the older
+    /// replace wrote, freed when the newer change took its place (ext4 hands out its lowest free
+    /// number, so a full test run sometimes did, #1732): the older one still does not take it.
+    #[test]
+    fn a_change_undone_over_another_file_hands_it_to_no_older_one_of_that_number() {
+        let d = tmp("edit-over-number");
+        let a = d.join("a");
+        fs::write(&a, "v").unwrap();
+        let mut h = History::default();
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        h.list.back_mut().unwrap().kind = Kind::Edit;
+        fs::rename(&a, d.join("away")).unwrap();
+        fs::write(&a, "vxx").unwrap();
+        assert_eq!(press(&mut h), 1);
+        let pin = h.list[0].items[0].pin.as_mut().unwrap();
+        pin.file = crate::pinned::Place::reopen(&a, pin.dir).and_then(|p| p.stat()).unwrap().id;
+        assert_eq!(press(&mut h), 0);
         assert_eq!(fs::read_to_string(&a).unwrap(), "vx");
     }
 
