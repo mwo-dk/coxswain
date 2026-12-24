@@ -2017,6 +2017,15 @@ fn seven_header_size(file: &mut (impl Read + Seek)) -> io::Result<u64> {
     }
     let at = u64::from_le_bytes(start[12..20].try_into().unwrap());
     let len = u64::from_le_bytes(start[20..28].try_into().unwrap());
+    // No list of contents: an empty 7z only as 7-Zip writes one (when its last entry is
+    // deleted): at offset 0, with no checksum of its own, the start header's checksum that of
+    // those 20 zero bytes. Any other is refused. An all-zero start header (checksum 0 too) above
+    // all: the crate would then look for a list of contents near the file's end, unpacked
+    // whatever its size, which this check never sees.
+    if len == 0 {
+        let crc = u32::from_le_bytes(start[8..12].try_into().unwrap());
+        return if start[12..32] == [0; 20] && crc == 0x0FD5_9B8D { Ok(0) } else { Err(bad()) };
+    }
     file.seek(io::SeekFrom::Start(32u64.saturating_add(at)))?;
     // The streams of a packed header take a few dozen bytes.
     let mut head = vec![];
@@ -9720,6 +9729,72 @@ pub(crate) mod tests {
             let size = seven_header_size(&mut File::open(&p).unwrap()).unwrap();
             assert!(size > 0 && size < 1 << 20, "{name}: {size}");
             assert_eq!(seven(&p, pw).unwrap().archive().files.len(), 200, "{name}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn archive_7z_with_every_entry_deleted_opens_empty() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-7zempty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("only.txt");
+        std::fs::write(&src, "x").unwrap();
+        // 7-Zip's own, after `7z d` of its last entry: the start header alone, naming a list of
+        // contents zero bytes long (its checksum that of the 20 zero bytes after it).
+        let theirs = d.join("theirs.7z");
+        let mut bytes = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+        bytes.extend(0x0FD5_9B8Du32.to_le_bytes());
+        bytes.extend([0; 20]);
+        std::fs::write(&theirs, &bytes).unwrap();
+        assert_eq!(seven_header_size(&mut File::open(&theirs).unwrap()).unwrap(), 0);
+        // A list of length 0 any other way is refused, and nothing is written to it: a start
+        // header of zeros (which the crate would take to mean "look near the end", here a packed
+        // header that says it unpacks to 2 GB), one with a wrong checksum, one at another offset.
+        let bomb_head = [
+            0x17, 0x06, 0x00, 0x01, 0x09, 0x0A, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x03, 0x03,
+            0x01, 0x01, 0x0C, 0xF0, 0, 0, 0, 0x80, 0x00, 0x00,
+        ];
+        let start = |crc: Option<u32>, at: u64| {
+            let mut rest = at.to_le_bytes().to_vec();
+            rest.extend([0; 12]);
+            let mut b = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+            b.extend(crc.unwrap_or_else(|| crc32fast::hash(&rest)).to_le_bytes());
+            b.extend(rest);
+            b
+        };
+        for (name, mut b) in [
+            ("zeros.7z", start(Some(0), 0)),
+            ("wrong-crc.7z", start(Some(0x1234_5678), 0)),
+            ("offset.7z", start(None, 10)),
+        ] {
+            b.extend([0x5D; 10]);
+            b.extend(bomb_head);
+            let p = d.join(name);
+            std::fs::write(&p, &b).unwrap();
+            assert!(seven_header_size(&mut File::open(&p).unwrap()).is_err(), "{name}");
+            assert!(list(&p, 10).is_err() && peek(&p.join("a.txt")).is_err(), "{name}");
+            assert!(search_entries(&p, b.len() as u64).is_none(), "{name}");
+            let back = d.join("refused.txt");
+            std::fs::write(&back, "y").unwrap();
+            assert!(add(&p, &[("refused.txt".into(), back)], None).is_err(), "{name}");
+            assert_eq!(std::fs::read(&p).unwrap(), b, "{name}: untouched");
+        }
+        // Ours, the last entry deleted in the app.
+        let ours = d.join("ours.7z");
+        create(&ours, &[src]).unwrap();
+        remove(&ours, &["only.txt".into()], None).unwrap();
+        for (i, p) in [theirs, ours].iter().enumerate() {
+            let (entries, more) = list(p, 10).unwrap();
+            assert!(entries.is_empty() && !more, "{}", p.display());
+            let shown: Vec<_> = listing(p, "").unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(shown, [".."], "{}: an empty folder", p.display());
+            // Files go back in as into any archive.
+            let back = d.join(format!("back{i}.txt"));
+            std::fs::write(&back, "y").unwrap();
+            add(p, &[("back.txt".into(), back)], None).unwrap();
+            let names: Vec<_> = list(p, 10).unwrap().0.into_iter().map(|e| e.name).collect();
+            assert_eq!(names, ["back.txt"], "{}", p.display());
         }
         std::fs::remove_dir_all(d).unwrap();
     }
