@@ -358,6 +358,7 @@
   "other": "Ezin izan dira {n} mezu kanpora kopiatu; besteak bai."
  },
  "archive.nested_read_only": "Irakurtzeko soilik: artxibo baten barruko artxiboa da, kopia batetik irekia. Kopiatu barneko artxiboa kanpora F5 bidez aldatzeko",
+ "archive.outer_changed": "Hau daukan artxiboa aldatu da: ireki berriro",
  "archive.part_missing": "{name} falta da: zatitan banatutako 7z bat zati guztiekin bakarrik irekitzen da, hutsunerik gabe zenbakituta",
  "archive.zip_part_missing": "{name} falta da: zatitan banatutako zip bat zati guztiekin bakarrik irekitzen da, hutsunerik gabe zenbakituta",
  "archive.zip_parts_zip64": "Hain handia den zatitan banatutako zip bat (zip64) ez da irakurtzen: lotu lehenik bere zatiak (zip -s 0)",
@@ -5770,6 +5771,7 @@
  "propose.short": "Aurrebistak ez du proposatutako aldaketa eman",
  "propose.no_name": "Ez dago izen librerik fitxategi berrirako",
  "propose.changed": "Fitxategia aldatu egin da aurrebistak irakurri zuenetik: ez da ezer gorde",
+ "propose.held": "Askatu tekla eta sakatu berriro gordetzeko",
  "propose.made": "{name} sortu da",
  "propose.saved": "{name} gorde da",
  "propose.discarded": "Baztertuta: ez da ezer aldatu",

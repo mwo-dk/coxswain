@@ -363,6 +363,7 @@
   "other": "No s'han pogut copiar {n} missatges; els altres sí."
  },
  "archive.nested_read_only": "Només lectura: és un arxiu dins d'un arxiu, obert des d'una còpia. Copieu l'arxiu interior a fora amb F5 per canviar-lo",
+ "archive.outer_changed": "L'arxiu que conté aquest ha canviat: torneu-lo a obrir",
  "archive.part_missing": "Falta {name}: un 7z dividit en parts només s'obre amb totes les parts, numerades sense buits",
  "archive.zip_part_missing": "Falta {name}: un zip dividit en parts només s'obre amb totes les parts, numerades sense buits",
  "archive.zip_parts_zip64": "Un zip dividit en parts tan gran (zip64) no es llegeix: primer uniu-ne les parts (zip -s 0)",
@@ -5863,6 +5864,7 @@
  "propose.short": "La previsualització no ha donat el canvi que proposava",
  "propose.no_name": "No hi ha cap nom lliure per al fitxer nou",
  "propose.changed": "El fitxer ha canviat des que la previsualització el va llegir: no s’ha desat res",
+ "propose.held": "Deixeu anar la tecla i torneu-la a prémer per desar",
  "propose.made": "S’ha creat {name}",
  "propose.saved": "S’ha desat {name}",
  "propose.discarded": "Descartat: no ha canviat res",

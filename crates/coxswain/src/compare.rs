@@ -126,6 +126,11 @@ impl Viewer {
         v
     }
 
+    /// A line on the info line until the next key, over the question.
+    pub fn say(&mut self, line: String) {
+        self.said = Some(line);
+    }
+
     /// The question on the info line of a proposed change, asked anew (where to save it).
     pub fn set_ask(&mut self, ask: String) {
         self.ask = Some(ask);

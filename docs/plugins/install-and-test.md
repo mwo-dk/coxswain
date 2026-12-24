@@ -109,7 +109,7 @@ know first:
 
 | Line | When |
 |---|---|
-| *It names Coxswain, but it is not part of Coxswain.* | Its name, its publisher or a type it reads is called Coxswain, also in other letters that look the same |
+| *It names Coxswain, but it is not part of Coxswain.* | Its id, its name, its publisher or a type it reads is called Coxswain, also in other letters that look the same |
 | *Your choices for this plugin under File types are dropped with this install …* | You gave it types or ticked *also for text files*, and its name, its publisher or what it reads is not what you did that for ([Replacing a plugin](#replacing-a-plugin)) |
 | *It will show .foo files, which … shows now.* | Another plugin shows a type no one chose for, and this one comes before it by its id |
 

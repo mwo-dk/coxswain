@@ -363,6 +363,7 @@
   "other": "Nepavyko nukopijuoti {n} laiškų; kiti nukopijuoti."
  },
  "archive.nested_read_only": "Tik skaityti: tai archyvas archyve, atvertas iš kopijos. Norėdami jį keisti, nukopijuokite vidinį archyvą su F5",
+ "archive.outer_changed": "Archyvas, kuriame yra šis, pasikeitė: atidarykite jį iš naujo",
  "archive.part_missing": "Trūksta {name}: į dalis padalytas 7z atsidaro tik su visomis dalimis, sunumeruotomis be tarpų",
  "archive.zip_part_missing": "Trūksta {name}: į dalis padalytas zip atsidaro tik su visomis dalimis, sunumeruotomis be tarpų",
  "archive.zip_parts_zip64": "Toks didelis į dalis padalytas zip (zip64) neskaitomas: pirmiausia sujunkite jo dalis (zip -s 0)",
@@ -5863,6 +5864,7 @@
  "propose.short": "Peržiūra nepateikė pasiūlyto pakeitimo",
  "propose.no_name": "Naujam failui nėra laisvo pavadinimo",
  "propose.changed": "Failas pasikeitė nuo tada, kai peržiūra jį perskaitė: nieko neišsaugota",
+ "propose.held": "Atleiskite klavišą ir paspauskite jį dar kartą, kad įrašytumėte",
  "propose.made": "Sukurta {name}",
  "propose.saved": "Išsaugota {name}",
  "propose.discarded": "Atmesta: niekas nepakeista",

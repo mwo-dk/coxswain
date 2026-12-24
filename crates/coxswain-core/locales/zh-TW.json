@@ -324,6 +324,7 @@
   "other": "有 {n} 封郵件無法複製出來，其餘已複製。"
  },
  "archive.nested_read_only": "唯讀：這是壓縮檔裡的壓縮檔，從副本開啟。要修改請用 F5 把內層壓縮檔複製出來",
+ "archive.outer_changed": "包含此壓縮檔的壓縮檔已變更：請重新開啟",
  "archive.part_missing": "缺少 {name}：分割的 7z 需要所有分割檔齊全、編號連續才能開啟",
  "archive.zip_part_missing": "缺少 {name}：分割的 zip 需要所有分割檔齊全、編號連續才能開啟",
  "archive.zip_parts_zip64": "不讀取這麼大的分割 zip（zip64）：請先合併其分割檔（zip -s 0）",
@@ -5688,6 +5689,7 @@
  "propose.short": "預覽沒有提供它提議的變更",
  "propose.no_name": "新檔案沒有可用的名稱",
  "propose.changed": "預覽讀取後檔案已被變更：未儲存任何內容",
+ "propose.held": "放開按鍵，然後再按一次即可儲存",
  "propose.made": "已建立 {name}",
  "propose.saved": "已儲存 {name}",
  "propose.discarded": "已捨棄：沒有任何變更",

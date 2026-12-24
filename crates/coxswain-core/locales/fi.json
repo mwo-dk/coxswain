@@ -358,6 +358,7 @@
   "other": "{n} viestiä ei voitu kopioida ulos; muut kopioitiin."
  },
  "archive.nested_read_only": "Vain luku: tämä on arkisto arkiston sisällä, avattu kopiosta. Kopioi sisempi arkisto ulos F5:llä muuttaaksesi sitä",
+ "archive.outer_changed": "Paketti, jonka sisällä tämä on, on muuttunut: avaa se uudelleen",
  "archive.part_missing": "{name} puuttuu: osiin jaettu 7z aukeaa vain, kun kaikki sen osat ovat mukana aukottomasti numeroituina",
  "archive.zip_part_missing": "{name} puuttuu: osiin jaettu zip aukeaa vain, kun kaikki sen osat ovat mukana aukottomasti numeroituina",
  "archive.zip_parts_zip64": "Näin suurta osiin jaettua zipiä (zip64) ei lueta: yhdistä ensin sen osat (zip -s 0)",
@@ -5770,6 +5771,7 @@
  "propose.short": "Esikatselu ei antanut ehdottamaansa muutosta",
  "propose.no_name": "Uudelle tiedostolle ei ole vapaata nimeä",
  "propose.changed": "Tiedosto on muuttunut sen jälkeen, kun esikatselu luki sen: mitään ei tallennettu",
+ "propose.held": "Päästä näppäin irti ja paina sitä uudelleen tallentaaksesi",
  "propose.made": "Luotiin {name}",
  "propose.saved": "Tallennettiin {name}",
  "propose.discarded": "Hylätty: mitään ei muutettu",

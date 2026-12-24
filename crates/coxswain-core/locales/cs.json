@@ -363,6 +363,7 @@
   "other": "{n} zpráv se nepodařilo zkopírovat; ostatní ano."
  },
  "archive.nested_read_only": "Jen pro čtení: toto je archiv v archivu, otevřený z kopie. Chcete-li ho změnit, zkopírujte vnitřní archiv ven klávesou F5",
+ "archive.outer_changed": "Archiv, ve kterém je tento uložen, se změnil: otevřete jej znovu",
  "archive.part_missing": "Chybí {name}: 7z rozdělený na části se otevře jen se všemi částmi, číslovanými bez mezery",
  "archive.zip_part_missing": "Chybí {name}: zip rozdělený na části se otevře jen se všemi částmi, číslovanými bez mezery",
  "archive.zip_parts_zip64": "Tak velký zip rozdělený na části (zip64) se nečte: nejdřív jeho části spojte (zip -s 0)",
@@ -5866,6 +5867,7 @@
  "propose.short": "Náhled nedodal navrženou změnu",
  "propose.no_name": "Pro nový soubor není volný název",
  "propose.changed": "Soubor se změnil od chvíle, kdy jej náhled přečetl: nic neuloženo",
+ "propose.held": "Pusťte klávesu a stiskněte ji znovu, chcete-li uložit",
  "propose.made": "Vytvořeno {name}",
  "propose.saved": "Uloženo {name}",
  "propose.discarded": "Zahozeno: nic se nezměnilo",

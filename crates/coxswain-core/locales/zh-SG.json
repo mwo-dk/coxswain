@@ -324,6 +324,7 @@
   "other": "有 {n} 封邮件无法复制出来，其余已复制。"
  },
  "archive.nested_read_only": "只读：这是压缩包里的压缩包，从副本打开。要修改请用 F5 把内层压缩包复制出来",
+ "archive.outer_changed": "包含此压缩包的压缩包已更改：请重新打开",
  "archive.part_missing": "缺少 {name}：分卷的 7z 需要所有分卷齐全、编号连续才能打开",
  "archive.zip_part_missing": "缺少 {name}：分卷的 zip 需要所有分卷齐全、编号连续才能打开",
  "archive.zip_parts_zip64": "不读取这么大的分卷 zip（zip64）：请先合并其分卷（zip -s 0）",
@@ -5688,6 +5689,7 @@
  "propose.short": "预览没有提供它提议的更改",
  "propose.no_name": "新文件没有可用的名称",
  "propose.changed": "预览读取后文件已被更改：未保存任何内容",
+ "propose.held": "松开按键，然后再按一次以保存",
  "propose.made": "已创建 {name}",
  "propose.saved": "已保存 {name}",
  "propose.discarded": "已舍弃：没有任何更改",
