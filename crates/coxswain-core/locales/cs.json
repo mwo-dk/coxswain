@@ -5794,6 +5794,7 @@
  "preview.wrap_too_long": "Zalamují se jen texty do {count} řádků; ← → posouvají dlouhé řádky do strany",
  "preview.wrap_columns": "Řádky ve sloupcích se nezalamují; ← → je posouvají do strany",
  "preview.key.pager": "Zobrazit soubor ve vašem pageru",
+ "preview.pager_terminal_app": "Klávesa P ukazuje soubor ve vašem stránkovači jen v terminálové aplikaci: desktopová aplikace nemá terminál, kde by ho spustila",
  "preview.key.edit": "Upravit soubor",
  "preview.no_file_here": "Tento náhled nemá vlastní soubor k listování ani úpravám",
  "chess.prev_game": "Předchozí partie",

@@ -5700,6 +5700,7 @@
  "preview.wrap_too_long": "Vain enintään {count} rivin tekstit rivitetään; ← → vierittävät pitkiä rivejä sivuttain",
  "preview.wrap_columns": "Sarakkeisiin jaettuja rivejä ei rivitetä; ← → vierittävät niitä sivuttain",
  "preview.key.pager": "Näytä tiedosto sivuttimessasi",
+ "preview.pager_terminal_app": "P näyttää tiedoston sivuttimessasi vain pääteohjelmassa: työpöytäsovelluksella ei ole päätettä, jossa ajaa sitä",
  "preview.key.edit": "Muokkaa tiedostoa",
  "preview.no_file_here": "Tällä esikatselulla ei ole omaa tiedostoa selattavaksi tai muokattavaksi",
  "chess.prev_game": "Edellinen peli",

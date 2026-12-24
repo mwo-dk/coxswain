@@ -5791,6 +5791,7 @@
  "preview.wrap_too_long": "Solo se ajustan los textos de hasta {count} líneas; ← → desplazan las líneas largas de costado",
  "preview.wrap_columns": "Las líneas en columnas no se ajustan; ← → las desplazan de costado",
  "preview.key.pager": "Mostrar el archivo en tu paginador",
+ "preview.pager_terminal_app": "P muestra el archivo en tu paginador solo en la app de terminal: la app de escritorio no tiene una terminal donde ejecutarlo",
  "preview.key.edit": "Editar el archivo",
  "preview.no_file_here": "Esta vista previa no tiene un archivo propio para paginar o editar",
  "chess.prev_game": "Partida anterior",

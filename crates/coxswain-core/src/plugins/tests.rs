@@ -446,6 +446,41 @@ fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
     assert_eq!(failed(r), crate::preview::Label::DesktopOnly.text());
 }
 
+/// A switch of the kind of view (#1434): the plugin's `switching::switched` gives the new kind's
+/// view, checked as that kind; a kind the app did not offer is refused and the view kept.
+#[test]
+fn a_session_switches_its_kind_of_view_to_one_offered() {
+    // The terminal app offers blocks only: a switch to the web view is refused.
+    let (_f, mut t) = live("web");
+    let e = t.event(Event::Press("to-web", None)).unwrap_err();
+    assert!(e.to_string().contains("did not offer"), "{e}");
+    let mut a = Arena::default();
+    t.view(&mut a);
+    assert!(texts(&a).iter().any(|s| s.contains("a web view, in the desktop app")));
+    drop(a);
+    if !super::session::SEALED_WEB {
+        return;
+    }
+    let (_f, r) = open_with("web", &Offer::desktop("en-GB", 800, 600), &Limits::default(), false);
+    let (mut l, k) = r.unwrap();
+    assert_eq!(k, Kind::Web);
+    assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(!a.blocks.iter().any(|b| matches!(b.block, B::Web { .. })));
+    assert!(texts(&a).iter().any(|s| s.contains("a web view, in the desktop app")));
+    drop(a);
+    // A reply is for a web view only: the session's kind is blocks now.
+    assert!(l.event(Event::Message("hello")).is_err());
+    assert_eq!(l.event(Event::Press("to-web", None)).unwrap(), Next::Switch(Kind::Web));
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(matches!(a.blocks[0].block, B::Web { .. }) && a.blocks.len() == 1);
+    drop(a);
+    // A switch to the kind shown is no switch.
+    assert!(l.event(Event::Press("to-web", None)).is_err());
+}
+
 /// A proposal only from a plugin whose manifest says `edits = true`, and then under the host's
 /// rule: one at a time, nothing else reaches the session until it is decided, decided once.
 #[test]

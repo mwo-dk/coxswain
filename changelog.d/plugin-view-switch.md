@@ -1,0 +1,1 @@
+| **A plugin can switch its preview between its web view and blocks while it is open.** Plugins built with the Rust SDK name the new kind with `Plugin::switch`; others keep the kind they opened with, as before. Plugins are still off in every release build. | [Switching the kind of view](plugins/contract.md#switching-the-kind-of-view) | <!-- feature -->

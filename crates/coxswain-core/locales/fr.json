@@ -5791,6 +5791,7 @@
  "preview.wrap_too_long": "Seuls les textes d'au plus {count} lignes reviennent à la ligne ; ← → font défiler les longues lignes de côté",
  "preview.wrap_columns": "Les lignes en colonnes ne reviennent pas à la ligne ; ← → les font défiler de côté",
  "preview.key.pager": "Afficher le fichier dans votre pager",
+ "preview.pager_terminal_app": "P affiche le fichier dans votre pager dans l’application terminal seulement : l’application de bureau n’a pas de terminal où le lancer",
  "preview.key.edit": "Modifier le fichier",
  "preview.no_file_here": "Cet aperçu n’a pas de fichier à paginer ou à modifier",
  "chess.prev_game": "Partie précédente",
