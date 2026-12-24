@@ -4026,6 +4026,7 @@
  "setup.why_apple_builtin": "Apple silicon, {ram} GB memoria partekaturekin eta eredu-zerbitzaririk gabe: eredu integratuak bektoreak bere GPUan egiten ditu (Metal), ezer instalatu gabe, eta ezer ez da makinatik ateratzen. Galdetuk txat-eredu integratua ere erabil dezake GPUan, edo desaktibatuta gera daiteke.",
  "setup.why_cpu": "GPUrik ez da aurkitu ({ram} GB memoria): eredu integratuak bektoreak prozesadorean egiten ditu. Galdetuk txat-eredu integratuarekin funtzionatzen du, poliki, edo desaktibatuta egon daiteke.",
  "setup.why_igpu": "{gpu} prozesagailuaren memoria partekatzen du, eta Ollamaren Vulkanek ereduak bertan exekutatzen ditu prozesagailuko eredu integratuek baino azkarrago. bge-m3 ereduak bektoreak sortzen ditu eta {chat} ereduak erantzuten du.",
+ "setup.why_igpu_slow": "{gpu}-k prozesadorearen memoria partekatzen du eta eredu hauetarako gutxitan da prozesadorea baino azkarragoa: eredu integratuak bektoreak prozesadorean egiten ditu ({ram} GB memoria). Galdetuk txat-eredu integratuarekin funtzionatzen du, poliki, edo desaktibatuta egon daiteke.",
  "setup.why_nvidia": "{gpu}, {vram} GB-rekin: Ollamak ereduak CUDArekin exekutatzen ditu bertan. bge-m3k bektoreak egiten ditu eta {chat}k erantzuten du; biak bere memorian sartzen dira.",
  "setup.why_vulkan": "{gpu}: Ollamak ereduak Vulkanekin exekutatzen ditu bertan. bge-m3k bektoreak egiten ditu eta {chat}k erantzuten du.",
  "shogi.col_gote": "Gote",

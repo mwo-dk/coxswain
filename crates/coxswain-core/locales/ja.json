@@ -3956,6 +3956,7 @@
  "setup.why_apple_builtin": "Apple silicon ({ram} GB の共有メモリ、モデルサーバーなし): 内蔵モデルがその GPU (Metal) でベクトルを作ります。インストールするものはなく、何もこのマシンの外に出ません。質問も内蔵チャットモデルを GPU で使えます。オフのままでもかまいません。",
  "setup.why_cpu": "GPU が見つかりません (メモリ {ram} GB): 内蔵モデルが CPU でベクトルを作ります。質問は内蔵チャットモデルで動きますが遅く、オフのままでもかまいません。",
  "setup.why_igpu": "{gpu} はプロセッサーのメモリを共有しており、OllamaのVulkanはそこでモデルを、プロセッサー上の内蔵モデルより速く実行します。bge-m3 がベクトルを作り、{chat} が答えます。",
+ "setup.why_igpu_slow": "{gpu} は CPU とメモリを共有し、これらのモデルでは CPU より速いことはまれです: 内蔵モデルが CPU でベクトルを作ります (メモリ {ram} GB)。質問は内蔵チャットモデルで動きますが遅く、オフのままでもかまいません。",
  "setup.why_nvidia": "{gpu} ({vram} GB): Ollama が CUDA でモデルを実行します。bge-m3 がベクトルを作り、{chat} が答えます。どちらもそのメモリに収まります。",
  "setup.why_vulkan": "{gpu}: Ollama が Vulkan でモデルを実行します。bge-m3 がベクトルを作り、{chat} が答えます。",
  "shogi.col_gote": "後手",

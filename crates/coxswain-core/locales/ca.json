@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Apple silicon amb {ram} GB de memòria compartida i cap servidor de models: el model integrat fa els vectors a la seva GPU (Metal), sense instal·lar res, i res no surt de l'ordinador. Pregunta també pot fer servir el model de xat integrat a la GPU, o quedar desactivat.",
  "setup.why_cpu": "No s'ha trobat cap GPU ({ram} GB de memòria): el model integrat fa els vectors al processador. Pregunta funciona amb el model de xat integrat, lentament, o pot quedar desactivat.",
  "setup.why_igpu": "{gpu} comparteix la memòria del processador, i el Vulkan d'Ollama hi executa els models més de pressa que els models integrats al processador. bge-m3 crea els vectors i {chat} respon.",
+ "setup.why_igpu_slow": "{gpu} comparteix la memòria del processador i rarament és més ràpida que el processador per a aquests models: el model integrat fa els vectors al processador ({ram} GB de memòria). Pregunta funciona amb el model de xat integrat, lentament, o pot quedar desactivat.",
  "setup.why_nvidia": "{gpu} amb {vram} GB: Ollama executa els models amb CUDA. bge-m3 fa els vectors i {chat} respon; totes dues encaixen a la seva memòria.",
  "setup.why_vulkan": "{gpu}: Ollama hi executa els models amb Vulkan. bge-m3 fa els vectors i {chat} respon.",
  "shogi.col_gote": "Gote",

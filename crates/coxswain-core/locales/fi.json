@@ -4026,6 +4026,7 @@
  "setup.why_apple_builtin": "Apple silicon, {ram} GB jaettua muistia eikä mallipalvelinta: sisäänrakennettu malli tekee vektorit sen GPU:lla (Metal), mitään ei tarvitse asentaa eikä mikään lähde koneelta. Kysy voi käyttää myös sisäänrakennettua keskustelumallia GPU:lla, tai olla pois päältä.",
  "setup.why_cpu": "Näytönohjainta ei löytynyt ({ram} GB muistia): sisäänrakennettu malli tekee vektorit suorittimella. Kysy toimii sisäänrakennetulla keskustelumallilla, hitaasti, tai voi olla pois käytöstä.",
  "setup.why_igpu": "{gpu} jakaa suorittimen muistin, ja Ollaman Vulkan ajaa mallit sillä nopeammin kuin sisäänrakennetut mallit suorittimella. bge-m3 tekee vektorit ja {chat} vastaa.",
+ "setup.why_igpu_slow": "{gpu} jakaa suorittimen muistin eikä ole näille malleille yleensä suoritinta nopeampi: sisäänrakennettu malli tekee vektorit suorittimella ({ram} GB muistia). Kysy toimii sisäänrakennetulla keskustelumallilla, hitaasti, tai voi olla pois käytöstä.",
  "setup.why_nvidia": "{gpu}, {vram} GB: Ollama ajaa mallit sillä CUDA:lla. bge-m3 tekee vektorit ja {chat} vastaa; molemmat mahtuvat sen muistiin.",
  "setup.why_vulkan": "{gpu}: Ollama ajaa mallit sillä Vulkanilla. bge-m3 tekee vektorit ja {chat} vastaa.",
  "shogi.col_gote": "Gote",

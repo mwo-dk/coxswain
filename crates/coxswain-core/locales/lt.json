@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Apple lustas su {ram} GB bendros atminties ir be modelių serverio: įtaisytas modelis kuria vektorius jo GPU (Metal), nieko nereikia diegti ir niekas nepalieka kompiuterio. Klausti gali naudoti ir įtaisytą pokalbių modelį GPU, arba likti išjungtas.",
  "setup.why_cpu": "Vaizdo plokštė nerasta ({ram} GB atminties): įtaisytas modelis sukuria vektorius procesoriuje. Klausti veikia su įtaisytu pokalbių modeliu, lėtai, arba gali būti išjungta.",
  "setup.why_igpu": "{gpu} dalijasi procesoriaus atmintimi, o Ollama Vulkan paleidžia modelius joje greičiau nei įtaisytieji modeliai procesoriuje. bge-m3 kuria vektorius, o {chat} atsako.",
+ "setup.why_igpu_slow": "{gpu} dalijasi procesoriaus atmintimi ir šiems modeliams retai būna greitesnė už procesorių: įtaisytas modelis sukuria vektorius procesoriuje ({ram} GB atminties). Klausti veikia su įtaisytu pokalbių modeliu, lėtai, arba gali būti išjungta.",
  "setup.why_nvidia": "{gpu} su {vram} GB: Ollama vykdo modelius joje su CUDA. bge-m3 sukuria vektorius, o {chat} atsako; abu tilpsta jos atmintyje.",
  "setup.why_vulkan": "{gpu}: Ollama vykdo modelius joje su Vulkan. bge-m3 sukuria vektorius, o {chat} atsako.",
  "shogi.col_gote": "Gote",

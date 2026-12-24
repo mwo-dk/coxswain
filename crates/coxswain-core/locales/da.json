@@ -4026,6 +4026,7 @@
  "setup.why_apple_builtin": "Apple silicon med {ram} GB delt hukommelse og ingen modelserver: den indbyggede model laver vektorerne på dens GPU (Metal), uden noget at installere, og intet forlader maskinen. Spørg kan også bruge den indbyggede chatmodel på GPU'en eller forblive slået fra.",
  "setup.why_cpu": "Intet grafikkort fundet ({ram} GB hukommelse): den indbyggede model laver vektorerne på processoren. Spørg virker med den indbyggede chatmodel, langsomt, eller kan forblive fra.",
  "setup.why_igpu": "{gpu} deler processorens hukommelse, og Ollamas Vulkan kører modellerne på den hurtigere end de indbyggede modeller på processoren. bge-m3 laver vektorerne og {chat} svarer.",
+ "setup.why_igpu_slow": "{gpu} deler processorens hukommelse og er sjældent hurtigere end processoren til disse modeller: den indbyggede model laver vektorerne på processoren ({ram} GB hukommelse). Spørg virker med den indbyggede chatmodel, langsomt, eller kan forblive fra.",
  "setup.why_nvidia": "{gpu} med {vram} GB: Ollama kører modellerne på det med CUDA. bge-m3 laver vektorerne, og {chat} svarer; begge passer i dens hukommelse.",
  "setup.why_vulkan": "{gpu}: Ollama kører modellerne på det med Vulkan. bge-m3 laver vektorerne, og {chat} svarer.",
  "shogi.col_gote": "Gote",

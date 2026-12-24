@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Apple silicon con {ram} GB de memoria compartida y sin servidor de modelos: el modelo incluido genera los vectores en su GPU (Metal), sin instalar nada, y nada sale de la máquina. Preguntar también puede usar el modelo de chat incluido en la GPU, o quedar apagado.",
  "setup.why_cpu": "No se encontró GPU ({ram} GB de memoria): el modelo incluido genera los vectores en el procesador. Preguntar funciona con el modelo de chat incluido, despacio, o puede quedar desactivado.",
  "setup.why_igpu": "{gpu} comparte la memoria del procesador, y el Vulkan de Ollama ejecuta los modelos en ella más rápido que los modelos integrados en el procesador. bge-m3 crea los vectores y {chat} responde.",
+ "setup.why_igpu_slow": "{gpu} comparte la memoria del procesador y rara vez es más rápida que el procesador con estos modelos: el modelo incluido genera los vectores en el procesador ({ram} GB de memoria). Preguntar funciona con el modelo de chat incluido, despacio, o puede quedar desactivado.",
  "setup.why_nvidia": "{gpu} con {vram} GB: Ollama corre los modelos en ella con CUDA. bge-m3 genera los vectores y {chat} responde; las dos entran en su memoria.",
  "setup.why_vulkan": "{gpu}: Ollama corre los modelos en ella con Vulkan. bge-m3 genera los vectores y {chat} responde.",
  "shogi.col_gote": "Gote",

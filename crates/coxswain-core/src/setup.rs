@@ -415,11 +415,12 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Whether the advice runs the chat and vector models on the GPU: any GPU found. The
-    /// graphics in an Intel processor too: Ollama's Vulkan there beat the built-in models on the
-    /// processor (measured on a Core Ultra, `igpu_chat`), once Ollama is told to use them.
+    /// Whether the advice runs the chat and vector models on the GPU: any GPU found, the
+    /// graphics in an Intel processor only when they are of the Arc or Xe class with room for
+    /// the models (`igpu_chat`): Ollama's Vulkan beat the built-in models on the processor on
+    /// a Core Ultra, once told to use them. Older ones (HD, UHD) keep the built-in models.
     pub fn gpu_for_models(&self) -> bool {
-        self.gpu.is_some()
+        self.gpu.is_some() && (!self.igpu() || self.igpu_chat())
     }
 
     /// Whether larger models (the code models, the fit of a downloaded file) count on the GPU:
@@ -432,6 +433,16 @@ impl Machine {
     /// Whether the GPU is the graphics in an Intel processor, which share the system's memory.
     pub fn igpu(&self) -> bool {
         self.shared && matches!(self.gpu, Some((Vendor::Intel, ..)))
+    }
+
+    /// Whether the graphics in an Intel processor are of the Arc or Xe class (named so: by the
+    /// PCI device id on Linux and FreeBSD, `intel_igpu_name`, by DXGI's name on Windows) and have
+    /// the room `ENOUGH_VRAM_GB` asks, where it is known.
+    fn igpu_chat(&self) -> bool {
+        matches!(&self.gpu, Some((Vendor::Intel, name, gb))
+            if self.shared
+                && (name.contains("Arc") || name.contains("Xe"))
+                && gb.is_none_or(|g| g >= ENOUGH_VRAM_GB))
     }
 }
 
@@ -525,6 +536,31 @@ const INTEL_CARD: &str = "Intel Arc";
 
 /// The name shown for the graphics in an Intel processor where the system gives none.
 const INTEL_IGPU: &str = "Intel Graphics";
+
+/// The name shown for the graphics in an Intel processor of the Xe class or newer (`xe_class`).
+const INTEL_XE: &str = "Intel Xe Graphics";
+
+/// The graphics of the processors from Rocket Lake and Tiger Lake on (Xe-LP: Iris Xe, Alder and
+/// Raptor Lake's UHD 7xx; Xe-LPG: Meteor Lake's and Arrow Lake's Arc; Xe2: Lunar Lake; Xe3:
+/// Panther Lake), by the high byte of the PCI device id: 0x9a, 0x4c, 0x46, 0xa7, 0x7d, 0x64, 0xb0.
+/// Older generations (Haswell to Ice Lake) have a poor Vulkan driver and keep the built-in models.
+fn xe_class(device: &str) -> bool {
+    let id = device.trim().trim_start_matches("0x");
+    id.len() == 4
+        && id.get(..2).is_some_and(|h| {
+            ["9a", "4c", "46", "a7", "7d", "64", "b0"].iter().any(|x| x.eq_ignore_ascii_case(h))
+        })
+}
+
+/// The name for the graphics in an Intel processor of PCI device `device` (as the kernel or
+/// `pciconf` writes it, `0x7d55`), if known.
+fn intel_igpu_name(device: Option<&str>) -> &'static str {
+    if device.is_some_and(xe_class) {
+        INTEL_XE
+    } else {
+        INTEL_IGPU
+    }
+}
 
 /// The graphics in an Intel processor: they borrow the system's memory, `shared_gb` of it (Mesa's
 /// Vulkan driver offers three quarters, so two thirds stays on the safe side).
@@ -677,7 +713,11 @@ fn intel_on_linux(
     if igpu.contains(&false) {
         return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
     }
-    igpu.contains(&true).then(|| intel_igpu(INTEL_IGPU, ram))
+    let device = devices
+        .iter()
+        .find(|(d, _)| std::fs::canonicalize(d).is_ok_and(|p| p.to_string_lossy().ends_with(":00:02.0")))
+        .and_then(|(d, _)| std::fs::read_to_string(d.join("device")).ok());
+    igpu.contains(&true).then(|| intel_igpu(intel_igpu_name(device.as_deref()), ram))
 }
 
 /// An AMD graphics card, else the Radeon in a Ryzen (`RYZEN_RADEON`: it borrows the system's
@@ -701,7 +741,10 @@ fn card_in_pciconf(list: &str, ram: u64) -> Option<((Vendor, String, Option<u64>
     if intel_card {
         return Some(((Vendor::Intel, INTEL_CARD.into(), None), false));
     }
-    (!intel.is_empty()).then(|| intel_igpu(INTEL_IGPU, ram))
+    let device = intel.first().and_then(|l| {
+        l.split_whitespace().find_map(|w| w.strip_prefix("device=")).map(String::from)
+    });
+    (!intel.is_empty()).then(|| intel_igpu(intel_igpu_name(device.as_deref()), ram))
 }
 
 /// One graphics adapter as Windows' DXGI describes it: PCI vendor and device id, name, its own
@@ -924,14 +967,14 @@ pub fn faster_with_ollama(m: &Machine, found: &[Found], os: &str) -> Option<Fast
         Some(cmd) => crate::t!("setup.ollama_install", "cmd" => cmd),
         None => crate::t!("setup.ollama_download", "url" => "https://ollama.com/download/windows"),
     };
-    // Every language ends `setup.faster_ollama` with `{how}`: without it, the text ends on its
-    // own full stop, and the rest of the whole hint is the how.
     // Ollama leaves the graphics in a processor unused unless told to use them.
     let how = if m.igpu() {
         format!("{how} {}", crate::t!("setup.igpu_enable"))
     } else {
         how
     };
+    // Every language ends `setup.faster_ollama` with `{how}`: without it, the text ends on its
+    // own full stop, and the rest of the whole hint is the how.
     let full = crate::t!("setup.faster_ollama", "gpu" => name, "backend" => backend, "how" => how.as_str());
     let text = crate::t!("setup.faster_ollama", "gpu" => name, "backend" => backend, "how" => "");
     let text = text.trim_end();
@@ -978,12 +1021,21 @@ fn advise_server(m: &Machine, found: &[Found]) -> Advice {
         Some((Vendor::Nvidia | Vendor::Amd, name, vram)) if cfg!(target_os = "freebsd") => {
             vulkan(name, *vram)
         }
-        // The graphics in an Intel processor: Ollama's Vulkan, with a chat model of no more than
-        // `IGPU_CHAT_GB`, and told to use them (`setup.why_igpu`).
-        Some((Vendor::Intel, name, vram)) if m.shared => ollama_on_card(
+        // The graphics in an Intel processor of the Arc or Xe class with room: Ollama's Vulkan,
+        // with a chat model of no more than `IGPU_CHAT_GB`, and told to use them
+        // (`setup.why_igpu`).
+        Some((Vendor::Intel, name, vram)) if m.igpu() && m.gpu_for_models() => ollama_on_card(
             vram.map(|v| v.min(IGPU_CHAT_GB)),
             |chat| crate::t!("setup.why_igpu", "gpu" => name, "chat" => chat),
         ),
+        // Older ones, or too little memory for them: the processor's own speed, so no server.
+        Some((Vendor::Intel, name, _)) if m.shared => Advice {
+            server: None,
+            embed: String::new(),
+            chat: "qwen3:4b".into(),
+            why: crate::t!("setup.why_igpu_slow", "gpu" => name, "ram" => ram),
+            ..Default::default()
+        },
         Some((Vendor::Intel, name, vram)) => vulkan(name, *vram),
         Some((Vendor::Nvidia, name, vram)) => {
             let gb = vram.map(|v| v.to_string()).unwrap_or_else(|| "?".into());
@@ -1155,7 +1207,7 @@ impl Look {
     /// The servers whose models run on a graphics card, or can (a graphics card and nothing
     /// loaded to tell by), with whether that is known; the known ones first.
     pub fn gpu_servers(&self) -> Vec<(&Found, bool)> {
-        // A server on the graphics in an Intel processor is not counted: no quicker, as a rule.
+        // A server on older graphics in an Intel processor is not counted (`gpu_for_models`).
         let card = self.machine.gpu_for_models() || self.machine.npu;
         let mut v: Vec<(&Found, bool)> = self
             .found
@@ -2447,6 +2499,13 @@ mod tests {
             intel_on_linux(std::slice::from_ref(&igpu), 32),
             Some(((Vendor::Intel, INTEL_IGPU.into(), Some(21)), true))
         );
+        // A device id of the Xe class names it so.
+        std::fs::write(igpu.0.join("device"), "0x7d55\n").unwrap();
+        assert_eq!(
+            intel_on_linux(std::slice::from_ref(&igpu), 32),
+            Some(((Vendor::Intel, INTEL_XE.into(), Some(21)), true))
+        );
+        std::fs::remove_file(igpu.0.join("device")).unwrap();
         // Memory not known: none counted.
         assert_eq!(
             intel_on_linux(std::slice::from_ref(&igpu), 0),
@@ -2518,13 +2577,14 @@ mod tests {
         assert_eq!(apple_gpu(""), "Apple silicon");
     }
 
-    /// The graphics in an Intel processor get Ollama's Vulkan for the chat and vector models,
-    /// with a chat model of no more than `IGPU_CHAT_GB`, and the hint to turn the graphics on in
-    /// Ollama; never a server taken as on the GPU for code, and no big-model fit.
+    /// The graphics in an Intel processor of the Arc or Xe class get Ollama's Vulkan for the chat
+    /// and vector models, with a chat model of no more than `IGPU_CHAT_GB`, and the hint to turn
+    /// the graphics on in Ollama; older ones, or ones with little memory, keep the built-in
+    /// model; none count as a GPU for code or for the fit of a file.
     #[test]
-    fn intel_graphics_are_advised_for_chat_only() {
+    fn intel_graphics_are_advised_for_chat_only_when_they_suit() {
         let m = Machine {
-            gpu: Some((Vendor::Intel, "Intel(R) UHD Graphics 770".into(), Some(21))),
+            gpu: Some((Vendor::Intel, "Intel(R) Arc(TM) Graphics".into(), Some(21))),
             npu: false,
             shared: true,
             ram: 32,
@@ -2532,26 +2592,78 @@ mod tests {
         assert!(m.gpu_for_models() && m.igpu() && !m.gpu_for_big_models());
         let a = advise(&m, &[]);
         assert_eq!((a.server, a.embed.as_str(), a.chat.as_str()), (Some(Kind::Ollama), "bge-m3", "qwen3:8b"));
-        assert!(a.why.contains("UHD Graphics 770"), "{}", a.why);
+        assert!(a.why.contains("Arc(TM) Graphics"), "{}", a.why);
         let f = faster_with_ollama(&m, &[], "linux").expect("a hint");
         assert!(f.how.contains("OLLAMA_IGPU_ENABLE=1"), "{}", f.how);
-        // Not for a card: no such hint.
-        let arc = Machine {
-            gpu: Some((Vendor::Intel, INTEL_CARD.into(), Some(16))),
-            shared: false,
-            ..m.clone()
-        };
+        // An old one (UHD, or the constant name where the device id is not Xe class) keeps the
+        // built-in model, with no hint and no server counted on the GPU.
+        let old = Machine { gpu: Some((Vendor::Intel, INTEL_IGPU.into(), Some(21))), ..m.clone() };
+        assert!(!old.gpu_for_models());
+        let a = advise(&old, &[]);
+        assert_eq!((a.server, a.embed.as_str()), (None, ""));
+        assert_eq!(faster_with_ollama(&old, &[], "linux"), None);
+        let uhd = Machine { gpu: Some((Vendor::Intel, "Intel(R) UHD Graphics 770".into(), Some(21))), ..m.clone() };
+        assert_eq!(advise(&uhd, &[]).server, None);
+        // Too little memory for the models: the built-in model, too.
+        let small = Machine { gpu: Some((Vendor::Intel, INTEL_XE.into(), Some(3))), ram: 4, ..m.clone() };
+        assert_eq!(advise(&small, &[]).server, None);
+        assert_eq!(faster_with_ollama(&small, &[], "linux"), None);
+        // 8 GB of memory is 5 GB for the graphics: qwen3:4b. Memory not known: allowed.
+        let some = Machine { gpu: Some((Vendor::Intel, INTEL_XE.into(), Some(5))), ram: 8, ..m.clone() };
+        assert_eq!(advise(&some, &[]).chat, "qwen3:4b");
+        let unknown = Machine { gpu: Some((Vendor::Intel, INTEL_XE.into(), None)), ram: 0, ..m.clone() };
+        assert_eq!(advise(&unknown, &[]).server, Some(Kind::Ollama));
+        // An Intel card of its own: Vulkan, and no iGPU hint.
+        let arc = Machine { gpu: Some((Vendor::Intel, INTEL_CARD.into(), Some(16))), shared: false, ..m.clone() };
         assert!(arc.gpu_for_big_models() && !arc.igpu());
         assert_eq!(advise(&arc, &[]).server, Some(Kind::Ollama));
         let f = faster_with_ollama(&arc, &[], "linux").expect("a hint");
         assert!(!f.how.contains("OLLAMA_IGPU_ENABLE"), "{}", f.how);
-        // Room for Ollama on a small machine: 8 GB of memory is 5 GB for the graphics, qwen3:4b.
-        let small = Machine { gpu: Some((Vendor::Intel, INTEL_IGPU.into(), Some(5))), ram: 8, ..m.clone() };
-        assert_eq!(advise(&small, &[]).chat, "qwen3:4b");
         // The code advice does not count the graphics in a processor.
         let look = Look { found: vec![ollama()], machine: m, gpu: vec![Some(true)] };
         let cfg = crate::config::SearchConfig::default();
         assert_eq!(code_advice_at(&cfg, &look, false).recommended, None);
+    }
+
+    /// The generation of the graphics in an Intel processor is told by the PCI device id.
+    #[test]
+    fn intel_graphics_of_the_xe_class_are_told_by_device_id() {
+        for id in ["0x7d55", "0x9a49", "0x4680", "0xa780", "0x64a0", "0x4c8a", "0x7D55"] {
+            assert_eq!(intel_igpu_name(Some(id)), INTEL_XE, "{id}");
+        }
+        for id in ["0x5916", "0x0412", "0x3e92", "0x8a52", "0x1912", "", "xyz", "0x7dé5"] {
+            assert_eq!(intel_igpu_name(Some(id)), INTEL_IGPU, "{id}");
+        }
+        assert_eq!(intel_igpu_name(None), INTEL_IGPU);
+        let l = "vgapci0@pci0:0:2:0:\tclass=0x030000 rev=0x08 hdr=0x00 vendor=0x8086 device=0x7d55 subvendor=0x17aa subdevice=0x2245\n";
+        assert_eq!(card_in_pciconf(l, 48).map(|c| c.0.1), Some(INTEL_XE.to_string()));
+    }
+
+    /// The speed check on Ollama running the models on the processor, with the graphics in an
+    /// Intel processor: names the graphics and says how to switch them on.
+    #[test]
+    fn the_speed_check_tells_an_igpu_how_to_be_used() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let t = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut b = [0u8; 1024];
+            let _ = c.read(&mut b);
+            let body = r#"{"models":[{"name":"qwen3:8b","size_vram":0}]}"#;
+            write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let mut f = ollama();
+        f.url = url;
+        let m = Machine {
+            gpu: Some((Vendor::Intel, INTEL_XE.into(), Some(21))),
+            npu: false,
+            shared: true,
+            ram: 32,
+        };
+        let said = speed_problem(&f, &m, "qwen3:8b").expect("a problem");
+        assert!(said.contains("OLLAMA_IGPU_ENABLE=1") && said.contains("Intel Xe Graphics"), "{said}");
+        t.join().unwrap();
     }
 
     /// A dedicated Radeon counts its VRAM; the Radeon in a Ryzen, with a small carve-out and

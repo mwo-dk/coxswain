@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Apple mikroshēma ar {ram} GB kopīgas atmiņas un bez modeļu servera: iebūvētais modelis veido vektorus tās GPU (Metal), nekas nav jāinstalē, un nekas neatstāj datoru. Jautāt var izmantot arī iebūvēto tērzēšanas modeli uz GPU vai palikt izslēgts.",
  "setup.why_cpu": "Grafikas karte nav atrasta ({ram} GB atmiņas): iebūvētais modelis veido vektorus procesorā. Jautāt darbojas ar iebūvēto tērzēšanas modeli, lēni, vai var palikt izslēgts.",
  "setup.why_igpu": "{gpu} dala procesora atmiņu, un Ollama Vulkan palaiž modeļus tajā ātrāk nekā iebūvētie modeļi procesorā. bge-m3 veido vektorus, un {chat} atbild.",
+ "setup.why_igpu_slow": "{gpu} dala procesora atmiņu un šiem modeļiem reti ir ātrāka par procesoru: iebūvētais modelis veido vektorus procesorā ({ram} GB atmiņas). Jautāt darbojas ar iebūvēto tērzēšanas modeli, lēni, vai var palikt izslēgts.",
  "setup.why_nvidia": "{gpu} ar {vram} GB: Ollama ar CUDA palaiž modeļus tajā. bge-m3 veido vektorus, un {chat} atbild; abi ietilpst tās atmiņā.",
  "setup.why_vulkan": "{gpu}: Ollama ar Vulkan palaiž modeļus tajā. bge-m3 veido vektorus, un {chat} atbild.",
  "shogi.col_gote": "Gote",

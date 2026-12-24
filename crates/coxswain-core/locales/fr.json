@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Puce Apple avec {ram} Go de mémoire partagée et aucun serveur de modèles : le modèle intégré calcule les vecteurs sur son GPU (Metal), sans rien installer, et rien ne quitte la machine. Demander peut aussi utiliser le modèle de conversation intégré sur le GPU, ou rester désactivé.",
  "setup.why_cpu": "Aucune carte graphique trouvée ({ram} Go de mémoire) : le modèle intégré calcule les vecteurs sur le processeur. Demander fonctionne avec le modèle de conversation intégré, lentement, ou peut rester désactivé.",
  "setup.why_igpu": "{gpu} partage la mémoire du processeur, et le Vulkan d'Ollama y exécute les modèles plus vite que les modèles intégrés sur le processeur. bge-m3 crée les vecteurs et {chat} répond.",
+ "setup.why_igpu_slow": "{gpu} partage la mémoire du processeur et va rarement plus vite que lui pour ces modèles : le modèle intégré calcule les vecteurs sur le processeur ({ram} Go de mémoire). Demander fonctionne avec le modèle de conversation intégré, lentement, ou peut rester désactivé.",
  "setup.why_nvidia": "{gpu} avec {vram} Go : Ollama exécute les modèles sur elle avec CUDA. bge-m3 calcule les vecteurs et {chat} répond ; les deux tiennent dans sa mémoire.",
  "setup.why_vulkan": "{gpu} : Ollama exécute les modèles sur elle avec Vulkan. bge-m3 calcule les vecteurs et {chat} répond.",
  "shogi.col_gote": "Gote",

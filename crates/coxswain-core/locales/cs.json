@@ -4096,6 +4096,7 @@
  "setup.why_apple_builtin": "Apple silicon s {ram} GB sdílené paměti a bez serveru modelů: vestavěný model tvoří vektory na jeho GPU (Metal), nic se neinstaluje a nic neopustí počítač. Dotaz může použít i vestavěný chatovací model na GPU, nebo zůstat vypnutý.",
  "setup.why_cpu": "Nenalezena grafická karta ({ram} GB paměti): vestavěný model tvoří vektory na procesoru. Dotaz funguje s vestavěným chatovacím modelem, pomalu, nebo může zůstat vypnutý.",
  "setup.why_igpu": "{gpu} sdílí paměť procesoru a Vulkan v Ollamě na ní spouští modely rychleji než vestavěné modely na procesoru. bge-m3 vytváří vektory a {chat} odpovídá.",
+ "setup.why_igpu_slow": "{gpu} sdílí paměť procesoru a pro tyto modely bývá jen zřídka rychlejší než procesor: vestavěný model tvoří vektory na procesoru ({ram} GB paměti). Dotaz funguje s vestavěným chatovacím modelem, pomalu, nebo může zůstat vypnutý.",
  "setup.why_nvidia": "{gpu} s {vram} GB: Ollama na ní běží modely s CUDA. bge-m3 tvoří vektory a {chat} odpovídá; oba se vejdou do její paměti.",
  "setup.why_vulkan": "{gpu}: Ollama na ní běží modely s Vulkan. bge-m3 tvoří vektory a {chat} odpovídá.",
  "shogi.col_gote": "Gote",

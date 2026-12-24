@@ -3956,6 +3956,7 @@
  "setup.why_apple_builtin": "Apple 晶片，{ram} GB 共用記憶體，沒有模型伺服器：內建模型在其 GPU（Metal）上產生向量，不需安裝任何東西，也沒有資料離開這台電腦。提問也能在 GPU 上使用內建聊天模型，或保持關閉。",
  "setup.why_cpu": "找不到顯示卡（{ram} GB 記憶體）：內建模型在處理器上產生向量。提問可用內建聊天模型，但很慢，也可保持關閉。",
  "setup.why_igpu": "{gpu} 與處理器共用記憶體，Ollama 的 Vulkan 在其上執行模型，比處理器上的內建模型更快。bge-m3 產生向量，{chat} 負責回答。",
+ "setup.why_igpu_slow": "{gpu} 與處理器共用記憶體，執行這些模型時很少比處理器快：內建模型在處理器上產生向量（{ram} GB 記憶體）。提問可用內建聊天模型，但很慢，也可保持關閉。",
  "setup.why_nvidia": "{gpu}，{vram} GB：Ollama 透過 CUDA 在上面執行模型。bge-m3 產生向量，{chat} 負責回答；兩者都放得進它的記憶體。",
  "setup.why_vulkan": "{gpu}：Ollama 透過 Vulkan 在上面執行模型。bge-m3 產生向量，{chat} 負責回答。",
  "shogi.col_gote": "後手",
