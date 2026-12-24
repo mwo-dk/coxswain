@@ -205,7 +205,7 @@ windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundat
 # The graphics adapters and the memory each may use (`setup::machine`): DXGI, which windows-sys
 # does not have; and the shell's Recycle Bin (`os_bin`), a COM interface. Already in the tree
 # through sysinfo.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 
 # Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once, in a
 # child process on every core (`parallel-compilation`: rayon, already in the tree), kept per version. Not
