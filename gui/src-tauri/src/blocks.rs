@@ -599,8 +599,12 @@ impl<P: Preview> Open<P> {
         if let Ok(Next::PickFile(_)) = &r {
             self.picking = true;
         }
+        self.answered(r, now)
+    }
+
+    fn answered(&mut self, r: Result<Next, Error>, now: Instant) -> Res<Value> {
         Ok(match r {
-            // The host took the switch of kind: the view says its kind.
+            // The host took a switch of kind as a new view (`Host::answer`): the view says its kind.
             Ok(Next::View | Next::Switch(_)) => json!({ "next": "view", "view": self.view() }),
             Ok(Next::Same) => json!({ "next": "same" }),
             Ok(Next::Propose(pr)) => self.propose(&pr, now),
@@ -809,6 +813,45 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
     .await
 }
 
+impl Open<Session> {
+    /// An event, and a plugin's sealed web view opened anew or closed (as `web`) when the kind
+    /// of view changed: a switch, or a reopen that chose another kind, even one answered with
+    /// an error (#1434).
+    fn event_web(&mut self, ev: Ev, now: Instant) -> Res<Value> {
+        let before = self.host.view_kind();
+        let r = self.event(ev, now);
+        let after = self.host.view_kind();
+        let web = if after != before { self.switched_web(after) } else { None };
+        let mut r = r?;
+        if let Some(web) = web {
+            r["web"] = web;
+        }
+        Ok(r)
+    }
+
+    /// After a plugin's switch to `k`: the old sealed web view closed, and for `web` a new one
+    /// opened on the new view's page, as `preview_open` gives it (`{token, url}` or `{error}`).
+    /// None for a built-in, whose page opens its own (`preview_web`).
+    fn switched_web(&mut self, k: Kind) -> Option<Value> {
+        if self.host.session().is_none_or(Preview::built_in) {
+            return None;
+        }
+        if let Some(token) = self.web.take() {
+            crate::sealed::close(&token);
+        }
+        if k != Kind::Web {
+            return Some(Value::Null);
+        }
+        Some(match sealed(&mut self.host) {
+            Ok((token, url)) => {
+                self.web = Some(token.clone());
+                json!({ "token": token, "url": url })
+            }
+            Err(e) => json!({ "error": shown(&e) }),
+        })
+    }
+}
+
 /// The name of the plugin whose session `host` holds, as the page shows it; none for a built-in.
 fn plugin_name(host: &Host<Session>) -> Option<String> {
     match host.session() {
@@ -867,9 +910,10 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
     .await
 }
 
-/// F1's "This preview" keys: every preview's, then the text keys the desktop app has (#1571).
+/// F1's "This preview" keys: every preview's, then the text keys the desktop app has (#1571,
+/// #1576): all but P, the pager, which needs a terminal to run in.
 fn help() -> Vec<[String; 2]> {
-    let text = preview_keys::text_keys().into_iter().filter(|(k, _)| matches!(*k, "W" | "← →"));
+    let text = preview_keys::text_keys().into_iter().filter(|(k, _)| matches!(*k, "G" | "L" | "W" | "← →"));
     preview_keys::keys().into_iter().chain(text).map(|(k, w)| [k.to_string(), w]).collect()
 }
 
@@ -909,7 +953,11 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
 #[tauri::command]
 pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
     let o = get(id)?;
-    crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).event(event, Instant::now())).await
+    crate::blocking(move || {
+        let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
+        o.event_web(event, Instant::now())
+    })
+    .await
 }
 
 /// Part of a large block: `{ lines }`, `{ rows }`, `{ nodes }`, `{ tile }` (PNG, base64),
@@ -969,6 +1017,16 @@ pub async fn preview_close(id: u64) -> Res<()> {
 mod tests {
     use super::*;
     use coxswain_core::preview::{Button, Cell, Marks, Span};
+
+    /// F1 lists the text keys the desktop app has, G and L among them, and not P (#1576).
+    #[test]
+    fn f1_lists_the_text_keys_the_desktop_app_has() {
+        let keys: Vec<String> = help().into_iter().map(|[k, _]| k).collect();
+        for k in ["G", "L", "W"] {
+            assert!(keys.iter().any(|x| x == k), "{k}: {keys:?}");
+        }
+        assert!(!keys.iter().any(|x| x == "P"), "{keys:?}");
+    }
 
     /// A preview of every block, its state the timeline's step; a press of "cap" passes a cap.
     struct Demo {
@@ -1295,7 +1353,10 @@ mod tests {
             let dir = wasm.with_file_name("sample-plugin");
             let manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
             let c = Claim { manifest, dir, read: "sample".into() };
-            let f = std::env::temp_dir().join(format!("coxswain-gui-plugin-{what}-{}.sample", std::process::id()));
+            // A name of its own for each call: tests of the same sample run at once, and each removes its file.
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let f = std::env::temp_dir().join(format!("coxswain-gui-plugin-{what}-{}-{n}.sample", std::process::id()));
             std::fs::write(&f, format!("SAMPLE1 {what}\n")).unwrap();
             let files = Files::path(&f);
             let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
@@ -1330,6 +1391,69 @@ mod tests {
             let Some((mut host, f)) = sample("table", Offer::desktop("en-GB", 800, 600)) else { return };
             std::fs::remove_file(&f).unwrap();
             assert!(sealed(&mut host).is_err(), "a blocks view names no page");
+        }
+
+        /// #1434: a switch to blocks closes the sealed web view; one back to web opens a new one.
+        #[test]
+        fn a_plugins_switch_opens_or_closes_its_web_view() {
+            let Some((host, f)) = sample("web", Offer::desktop("en-GB", 800, 600)) else { return };
+            if host.view_kind() != Kind::Web {
+                return;
+            }
+            let mut o = Open::new(host);
+            let first = o.switched_web(Kind::Web).unwrap();
+            let token = first["token"].as_str().unwrap().to_string();
+            let now = Instant::now();
+            let r = o.event_web(Ev::Message("blocks".into()), now).unwrap();
+            assert_eq!((&r["web"], &r["view"]["kind"]), (&Value::Null, &json!("blocks")));
+            assert!(o.web.is_none());
+            let r = o.event_web(Ev::Press("to-web".into(), None), now).unwrap();
+            assert!(r["web"]["url"].as_str().is_some() && r["web"]["token"] != json!(token), "{r}");
+            let r = o.event_web(Ev::Message("hello".into()), now).unwrap();
+            assert!(r.get("web").is_none() && o.web.is_some(), "no switch, the web view kept: {r}");
+            std::fs::remove_file(&f).unwrap();
+        }
+
+        /// #1711: an SDK sample's page switches it back to its table. Each sample's page posts
+        /// `{ message: "blocks" }`, which the app's page sends on as the event `{ "message": … }`
+        /// (`Preview.svelte`); a switch to web opens a sealed web view from the package's web/
+        /// folder. The TinyGo sample (plugins/samples/tinygo/build.sh, its path in
+        /// COXSWAIN_TINYGO_PLUGIN; the CI job *Plugins* builds it on Linux) stands for the three:
+        /// the page and the app's way are the same for each.
+        #[test]
+        fn an_sdk_samples_page_switches_it_back_to_its_table() {
+            let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples");
+            for sdk in ["python", "js", "tinygo"] {
+                let page = std::fs::read_to_string(samples.join(sdk).join("web/main.js")).unwrap();
+                assert!(page.contains(r#"parent.postMessage({ message: "blocks" }, "*")"#), "{sdk}'s page");
+            }
+            let Some(wasm) = std::env::var_os("COXSWAIN_TINYGO_PLUGIN").map(PathBuf::from) else {
+                assert!(std::env::var_os("CI").is_none(), "COXSWAIN_TINYGO_PLUGIN: build the sample with plugins/samples/tinygo/build.sh");
+                return;
+            };
+            if !coxswain_core::preview::PLUGIN_WEB {
+                return;
+            }
+            let plugin = Plugin::load(&std::fs::read(&wasm).unwrap(), &Limits::default()).unwrap();
+            // The package: plugin.toml and web/ beside the .wasm.
+            let dir = wasm.parent().unwrap().to_path_buf();
+            let manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
+            let c = Claim { manifest, dir, read: "tsv".into() };
+            let f = std::env::temp_dir().join(format!("coxswain-gui-sdk-sample-{}.tsv", std::process::id()));
+            std::fs::write(&f, "name\tsize\na\t1\n").unwrap();
+            let files = Files::path(&f);
+            let offer = Offer::desktop("en-GB", 800, 600);
+            let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
+            let mut o = Open::new(Host::with(files, coxswain_core::plugins::KIND, offer, Session::Plugin(Box::new(live)), kind, Instant::now()));
+            let now = Instant::now();
+            let r = o.event_web(Ev::Press("web".into(), None), now).unwrap();
+            assert_eq!(r["view"]["kind"], "web", "{r}");
+            assert!(r["web"]["url"].as_str().is_some_and(|u| u.ends_with("/web/index.html")), "{r}");
+            let page: Ev = serde_json::from_value(json!({ "message": "blocks" })).unwrap();
+            let r = o.event_web(page, now).unwrap();
+            std::fs::remove_file(&f).unwrap();
+            assert_eq!((&r["view"]["kind"], &r["web"]), (&json!("blocks"), &Value::Null), "{r}");
+            assert!(o.web.is_none());
         }
     }
 }

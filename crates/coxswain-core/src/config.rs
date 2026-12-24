@@ -271,6 +271,8 @@ actions! {
     BinRestore = "bin_restore", "Restore from the bin", Files, [];
     BinDelete = "bin_delete", "Delete from the bin for good", Files, [];
     BinEmpty = "bin_empty", "Empty the bin", Files, [];
+    // Cloud object stores as folders, read-only (`storage`): Shift+F9, free in both apps.
+    CloudStorage = "cloud_storage", "Cloud storage", Files, ["Shift+F9"];
     // Archives, the most used first.
     Extract = "extract", "Extract archive", Archives, ["Ctrl+E"];
     Pack = "pack", "Pack into an archive", Archives, ["Alt+F5"];
@@ -345,6 +347,9 @@ actions! {
     // The built-in editor (`edit`), whatever F4 starts: mc's Shift+F4, free here.
     EditHere = "edit_here", "Edit here", Viewing, ["Shift+F4"];
     TogglePreview = "toggle_preview", "Preview", Viewing, ["Space"];
+    // The keys into the preview pane and back (#1511): a web page in it takes every key once
+    // clicked. Beside F3 (View), and free.
+    FocusPreview = "focus_preview", "Keys to the preview", Viewing, ["Shift+F3"];
     // Which program shows this kind of file (`preview_tools`): from the action menu, F9 and F1;
     // no key of its own.
     PreviewWith = "preview_with", "Preview with…", Viewing, [];
@@ -415,7 +420,7 @@ impl Action {
         use Action::*;
         matches!(
             self,
-            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
+            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | FocusPreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
                 | ClipCopy | ClipCut | Paste | Columns | Duplicates
         )
     }
@@ -565,7 +570,7 @@ impl Theme {
 
     pub fn nord() -> Self {
         Theme::from_palette(&Palette {
-            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#3b4252",
+            look: "modern", bg: "#2e3440", alt: "#272c36", raised: "#3b4252", fg: "#e5e9f0", sel_fg: "#e5e9f0", dim: "#7b88a1", border: "#4c566a",
             accent: "#88c0d0", sel_bg: "#434c5e", dir: "#88c0d0", red: "#bf616a", green: "#a3be8c", yellow: "#ebcb8b",
             blue: "#81a1c1", magenta: "#b48ead", orange: "#d08770",
         })
@@ -1900,6 +1905,8 @@ pub struct Config {
     pub gui: GuiConfig,
     pub git: GitConfig,
     pub archive: ArchiveConfig,
+    /// `[storage]`: cloud object stores browsed read-only (`storage`).
+    pub storage: StorageConfig,
     pub chess: ChessConfig,
     pub modules: ModulesConfig,
     pub plugins: PluginsConfig,
@@ -2006,6 +2013,22 @@ pub struct PluginsConfig {
     /// first bytes reads a text format (Coxswain shows text itself unless a part is named here
     /// or chosen in `types`).
     pub text: Vec<String>,
+    /// The separate programs the user trusts, each the very copy trusted: they run with the
+    /// user's rights, unsandboxed (#1203). A copy whose entry or manifest changed is not trusted;
+    /// installing a plugin again drops it from here.
+    pub trusted: Vec<Trusted>,
+}
+
+/// A separate program the user trusts (`[plugins] trusted`): its id, and the SHA-256 (hex) of
+/// its entry file, of its `plugin.toml` and of its `web/` folder as they were when the user
+/// trusted it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trusted {
+    pub id: String,
+    pub program: String,
+    pub manifest: String,
+    pub web: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -2015,6 +2038,53 @@ pub struct ArchiveConfig {
     /// folders, read-only, with an installed 7-Zip. Off: Enter on one does what it does with
     /// any file; the preview shows its facts either way.
     pub disk_images: bool,
+}
+
+/// `[storage]`: the cloud object stores the user named, browsed as folders, read-only
+/// (`storage`). None is named by default: nothing is asked of any server until one is.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StorageConfig {
+    /// The largest object a preview or F3 fetches, in megabytes; a larger one is copied out.
+    pub preview_mb: u64,
+    /// `[[storage.stores]]`: each store, by the name its folder has.
+    pub stores: Vec<StoreConfig>,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        StorageConfig { preview_mb: 16, stores: vec![] }
+    }
+}
+
+/// One cloud object store (`[[storage.stores]]`). Secrets are never written here: each comes
+/// from the environment variable a `*_env` key names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StoreConfig {
+    /// The name of its folder.
+    pub name: String,
+    /// `s3` (Amazon S3 and the stores that speak its API: MinIO, Cloudflare R2, Backblaze B2,
+    /// Wasabi, Hetzner, Scaleway, OVH) or `azure` (Azure Blob Storage, Azurite).
+    pub kind: String,
+    /// S3: the server, as `https://host[:port]`. Empty: Amazon S3 in `region`.
+    pub endpoint: String,
+    /// S3: the region requests are signed for. Empty: `us-east-1` (R2: `auto`).
+    pub region: String,
+    /// Only this bucket (container), for a key that may not list them all. Empty: all.
+    pub bucket: String,
+    /// S3: the access key ID, or the variable that holds it (`access_key_id_env`).
+    pub access_key_id: String,
+    pub access_key_id_env: String,
+    /// S3: the variable that holds the secret access key, and a session token's (optional).
+    pub secret_key_env: String,
+    pub session_token_env: String,
+    /// S3: the bucket in the path (`endpoint/bucket/key`) rather than in the host name. Unset:
+    /// in the path when `endpoint` is set, in the host name for Amazon S3.
+    pub path_style: Option<bool>,
+    /// Azure: the variable that holds the storage account's connection string (an account key
+    /// or a shared access signature in it; `UseDevelopmentStorage=true` for Azurite).
+    pub connection_string_env: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2063,6 +2133,7 @@ impl Default for Config {
             gui: GuiConfig::default(),
             git: GitConfig::default(),
             archive: ArchiveConfig::default(),
+            storage: StorageConfig::default(),
             modules: ModulesConfig::default(),
             plugins: PluginsConfig::default(),
             chess: ChessConfig::default(),
@@ -2551,6 +2622,11 @@ pub(crate) fn update_config<T>(
     static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // And one at a time across processes (two Coxswains, the terminal app and the desktop app):
+    // a lock on a file beside it, which the write's rename does not replace. Held until return.
+    // shortcut: no lock where none can be made (no folder yet, a read-only one, a file system
+    // without locks); there the write fails or no other process writes. Upgrade if one does.
+    let _all = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path(&path)).ok().filter(|f| f.lock().is_ok());
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -2564,6 +2640,13 @@ pub(crate) fn update_config<T>(
         crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(out)
+}
+
+/// The file whose lock `update_config` holds across processes: `config.toml.lock` beside it.
+fn lock_path(config: &std::path::Path) -> std::path::PathBuf {
+    let mut lock = config.as_os_str().to_owned();
+    lock.push(".lock");
+    lock.into()
 }
 
 /// The line (from 1) of `text` that `found` matches, commented out or not; when there is none,
@@ -2606,6 +2689,26 @@ mod tests {
         assert!(!c.right_click_menu(true) && !c.type_to_jump(true));
         (c.right_click, c.typing) = ("menu".into(), "find".into());
         assert!(c.right_click_menu(false) && c.type_to_jump(false));
+    }
+
+    /// Another process's change (here a lock taken through a handle of its own, as another
+    /// process takes it) is waited for, so neither write is lost.
+    #[test]
+    fn a_config_change_waits_for_another_process_writing_it() {
+        let dir = std::env::temp_dir().join(format!("coxswain-config-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "a = 1\n").unwrap();
+        let other = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path(&path)).unwrap();
+        other.lock().unwrap();
+        let p = path.clone();
+        let writer = std::thread::spawn(move || update_config(&p, |t| Ok((Some(format!("{t}b = 2\n")), ()))));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\n", "it waits while the other holds the lock");
+        drop(other);
+        writer.join().unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

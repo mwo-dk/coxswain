@@ -47,6 +47,8 @@ mod remote;
 mod page_scripts;
 mod sealed;
 mod sealed_check;
+#[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+mod media_limits;
 mod tabs;
 mod viruses;
 
@@ -239,6 +241,10 @@ struct UiConfig {
     version: &'static str,
     /// Why video and sound cannot play in the preview here, if they cannot.
     media_missing: Option<String>,
+    /// The most of a song or video read into memory where the web view plays none from the
+    /// app's own addresses (`notices::MEDIA_IN_MEMORY`, `Media.svelte`): on Linux and the BSDs
+    /// with a WebKitGTK older than 2.54; `None` elsewhere, where nothing is asked.
+    media_in_memory: Option<u64>,
     /// The formats Pack offers.
     pack_formats: &'static [coxswain_core::archive::PackFormat],
     /// Every archive ending, and those of archives that take a password (`archive::endings`).
@@ -355,6 +361,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
         media_missing: coxswain_core::tools::media_missing(),
+        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
         pack_formats: coxswain_core::archive::PACK_FORMATS,
         archive_endings: coxswain_core::archive::endings(),
         disk_endings: coxswain_core::disk_image::endings(),
@@ -672,6 +679,10 @@ struct Meta {
     package: Option<String>,
     /// The folder is the system's bin (`bin`).
     bin: bool,
+    /// The folder is in cloud storage (`storage`): read-only, previewed from fetched copies.
+    storage: bool,
+    /// In cloud storage, a folder listed only in part: what the status line says.
+    storage_cut: Option<String>,
     /// Files in it may belong to an installed package (`bsd::packages_here`).
     packages: bool,
     /// In a model store's folder: the model each entry is (`local_models::names`).
@@ -728,7 +739,7 @@ async fn read_listing(dir: PathBuf, show_hidden: bool, sort: SortKey, reverse: b
     let disk_image = archive.as_deref().is_some_and(coxswain_core::archive::read_only);
     let nested = archive.is_some() && coxswain_core::archive::nested_dir(&dir);
     let image = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
-    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
+    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), storage_cut: coxswain_core::storage::cut(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
 }
 
 /// The stop of the blame or function history being read: a new one stops the one before.
@@ -1218,6 +1229,23 @@ async fn notices(ctx: tauri::State<'_, Ctx>) -> Res<Notices> {
         unread: coxswain_core::notices::unread(&st).into_iter().map(|c| c.version).collect(),
         title: coxswain_core::t!("title.window", "version" => coxswain_core::update::VERSION),
     })
+}
+
+/// Whether the app's page plays a `blob:` at all: on Linux and the BSDs with a WebKitGTK older
+/// than 2.54, or without the limit (`media_limits::page_plays_blobs`); never elsewhere, whose
+/// policy has no `blob:` for media.
+pub(crate) fn page_plays_blobs() -> bool {
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    return media_limits::page_plays_blobs();
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    false
+}
+
+/// The page found that its web view plays no video or sound from the app's own addresses
+/// (`schemesPlay`): each is read into memory to play, and *What's new* says so once.
+#[tauri::command]
+fn media_from_memory() {
+    coxswain_core::notices::media_from_memory();
 }
 
 /// Every version's changes, newest first, for Settings → What's new.
@@ -2333,6 +2361,13 @@ pub(crate) fn here(path: &Path) -> Res<()> {
     if coxswain_core::cloud::unasked(path) { Err(format!("{}: {}", path.display(), coxswain_core::t!("cloud.online_only"))) } else { Ok(()) }
 }
 
+/// Where cloud storage is shown, and how many stores config.toml names; none when it names none.
+#[tauri::command]
+fn storage_place() -> Option<(PathBuf, usize)> {
+    let n = coxswain_core::storage::named();
+    coxswain_core::storage::path().filter(|_| n > 0).map(|p| (p, n))
+}
+
 /// The user pressed *Download and preview*: the previews may read (and download) this file.
 #[tauri::command]
 fn cloud_fetch(path: PathBuf) {
@@ -2445,7 +2480,8 @@ fn archive_has_password(path: PathBuf) -> bool {
 async fn archive_peek(path: PathBuf) -> Res<PathBuf> {
     crate::here(&path)?;
     // A file in a history: as it was at that commit.
-    let peek = if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
+    // An object in cloud storage: fetched, up to `[storage] preview_mb`.
+    let peek = if coxswain_core::storage::inside(&path) { coxswain_core::storage::peek } else if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
     tauri::async_runtime::spawn_blocking(move || peek(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
@@ -3204,6 +3240,9 @@ fn main() {
         Some("--help" | "-h") => return println!("{USAGE}"),
         _ => {}
     }
+    // What video and sound in the web views may reach, set before WebKit starts.
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    media_limits::limit();
     coxswain_core::fs::lock_down();
     // What a write of an archive cut short by a crash left beside it.
     std::thread::spawn(coxswain_core::spill::at_start);
@@ -3223,6 +3262,7 @@ fn main() {
     });
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
+    coxswain_core::storage::configure(&cfg.storage);
     coxswain_core::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::set(&cfg.plugins);
@@ -3326,6 +3366,14 @@ fn main() {
     let picking = ctx.pick.is_some();
     sealed_check::start();
     let mut context = tauri::generate_context!();
+    // The app's page plays a `blob:` only where WebKitGTK needs one
+    // (`media_limits::page_plays_blobs`).
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    if !media_limits::page_plays_blobs()
+        && let Some(csp) = context.config_mut().app.security.csp.as_mut()
+    {
+        *csp = tauri::utils::config::Csp::Policy(media_limits::without_blob_media(&csp.to_string()));
+    }
     // The built-in files, shared with the sealed views' protocol, which looks them up by exact path.
     let assets: Arc<dyn tauri::Assets<tauri::Wry>> = Arc::from(context.set_assets(Box::new(sealed::NoAssets)));
     context.set_assets(Box::new(sealed::Shared(assets.clone())));
@@ -3356,6 +3404,7 @@ fn main() {
             let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.on_navigation(local).on_download(|_, _| false);
             let window = sealed::no_network(builder).build()?;
             sealed::no_webrtc(&window);
+            sealed::app_keys(&window);
             // The app's window gone: a page's scripts never outlive it (the app would stay up
             // with no window of its own, running a stranger's page).
             let app_handle = app.handle().clone();
@@ -3371,8 +3420,8 @@ fn main() {
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache,
+            read_text, code_language, run_command, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, sealed::sealed_held, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,

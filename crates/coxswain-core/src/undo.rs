@@ -143,7 +143,6 @@ pub fn trash_restores() -> bool {
     )
 ))]
 fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
-    use trash::os_limited;
     let want = comparable(path);
     // Put by Coxswain's own put, which named its info file (#997): that very item.
     #[cfg(not(windows))]
@@ -152,34 +151,49 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     }
     #[cfg(windows)]
     let _ = name;
+    // Found by place and time instead: on the BSDs and Linux a put that named no info file, which
+    // a Flatpak's `gio trash` does (`fs::trash_named` gives no name there), so its history has an
+    // empty name; on Windows every put.
+    let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
     // ponytail: two trashings of one path within a second are told apart by nothing; the newest
     // listed wins.
-    let item = os_limited::list()
-        .map_err(io::Error::other)?
-        .into_iter()
-        .filter(|i| i.time_deleted >= since && comparable(&i.original_parent.join(&i.name)) == want)
-        .max_by_key(|i| i.time_deleted)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash")))?;
     #[cfg(not(windows))]
-    return restore_item(Path::new(&item.id), &want);
-    // The crate's own check follows links: a link to nothing at the place would be replaced.
+    return {
+        let want = &want;
+        // Each bin's info files, read only (the bin's own list measures every folder in it).
+        let (info, _) = crate::bin::fd::bins()
+            .into_iter()
+            .flat_map(|b| {
+                let infos = std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten();
+                infos.filter_map(move |e| {
+                    let info = e.path();
+                    if info.extension() != Some("trashinfo".as_ref()) {
+                        return None;
+                    }
+                    std::fs::symlink_metadata(b.dir.join("files").join(info.file_stem()?)).ok()?;
+                    let (origin, deleted) = crate::bin::fd::parse(&String::from_utf8_lossy(&std::fs::read(&info).ok()?), b.top.as_deref())?;
+                    (deleted >= since && comparable(&origin) == *want).then_some((info, deleted))
+                })
+            })
+            .max_by_key(|(_, deleted)| *deleted)
+            .ok_or_else(gone)?;
+        restore_item(&info, want)
+    };
     #[cfg(windows)]
-    if std::fs::symlink_metadata(&want).is_ok() {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("undo.taken")));
+    {
+        let item = crate::os_bin::list()?
+            .into_iter()
+            .filter(|i| i.deleted >= since && comparable(&i.parent.join(&i.name)) == want)
+            .max_by_key(|i| i.deleted)
+            .ok_or_else(gone)?;
+        // Never over anything at the place, a link to nothing included.
+        crate::os_bin::restore(&item, &item.name)
     }
-    #[cfg(windows)]
-    os_limited::restore_all([item]).map_err(|e| match e {
-        trash::Error::RestoreCollision { .. } => {
-            io::Error::new(io::ErrorKind::AlreadyExists, t!("undo.taken"))
-        }
-        e => io::Error::other(e),
-    })
 }
 
-/// The freedesktop.org bin's item whose info file is `info` (`<bin>/info/<name>.trashinfo`, the
-/// crate's id for it) put back as the bin's Restore does (`bin::fd`): never over a file, and
-/// across disks too. The crate's `restore_all` claims the place with an empty file and then
-/// cannot rename from another disk, leaving that empty file (#977). The undo holds the locks.
+/// The freedesktop.org bin's item whose info file is `info` (`<bin>/info/<name>.trashinfo`) put
+/// back as the bin's Restore does (`bin::fd`): never over a file, and across disks too, never
+/// leaving an empty file at the place (#977). The undo holds the locks.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
@@ -187,8 +201,8 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
         return Err(gone());
     };
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
-    // Put back where the bin's info file says, which must be where the crate said (an info file
-    // with a relative path in the home bin is read otherwise by each).
+    // Put back where the bin's info file says, which must be the place undo asks for (an info
+    // file with a relative path is read against its disk's top).
     let origin = fs::read(info).ok().and_then(|t| crate::bin::fd::parse(&String::from_utf8_lossy(&t), bin.top.as_deref()));
     if origin.is_none_or(|(o, _)| comparable(&o) != want) {
         return Err(gone());
@@ -217,7 +231,7 @@ fn restore(_path: &Path, _name: &Path, _since: i64) -> io::Result<()> {
     ))
 }
 
-/// A path as the trash records it: the folder resolved, as the trash crate does; on Windows
+/// A path as the trash records it: the folder resolved, as `os_bin` and the bins do; on Windows
 /// without `\\?\` and in one case.
 #[cfg(any(
     windows,
@@ -651,6 +665,12 @@ impl Record {
             Kind::Copy | Kind::Pack | Kind::Extract | Kind::New => {
                 self.unchanged(item)?;
                 if !cfs::trash_takes(std::slice::from_ref(&item.to)) {
+                    // The shell's code for why, on Windows: a probe that failed for another reason
+                    // than a missing bin can be told apart.
+                    #[cfg(windows)]
+                    if let Err(hr) = crate::os_bin::has_bin(&item.to) {
+                        return Err(format!("{}: {} ({:#010x})", item.to.display(), t!("undo.no_trash"), hr as u32));
+                    }
                     return Err(format!("{}: {}", item.to.display(), t!("undo.no_trash")));
                 }
                 cfs::trash(&item.to).map_err(|e| err(&item.to, e))
@@ -1587,6 +1607,24 @@ mod tests {
         assert!(fs::symlink_metadata(&info).is_err());
     }
 
+    /// Undo of a delete whose put named no info file (a Flatpak's `gio trash`): found in the
+    /// bins by its place and time, and put back; one deleted before the undo's time is not.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_trash_finds_an_unnamed_put_in_the_bins() {
+        let d = crate::fs::Scratch::named("undo-unnamed");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let f = d.join("found.txt");
+        fs::write(&f, "back").unwrap();
+        crate::xdg_trash::put_in_bin(&home, &f).unwrap();
+        assert!(fs::symlink_metadata(&f).is_err());
+        assert_eq!(restore(&f, Path::new(""), i64::MAX).unwrap_err().kind(), io::ErrorKind::NotFound);
+        restore(&f, Path::new(""), 0).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "back");
+    }
+
     /// Undo of a delete whose file went to the home bin from another disk: back across, with its
     /// bytes, and no empty file left at its place (#977); a place taken since is refused and
     /// kept.
@@ -2257,6 +2295,32 @@ mod tests {
         let mut failed = vec![];
         'seeds: for (seed, attrs) in seeds {
             let mine = |d: &Path| files(d).iter().filter_map(|f| fs::read_to_string(f).ok()).filter(|t| t.starts_with("mine")).map(|t| t.trim_end_matches('x').to_string()).collect::<Vec<_>>();
+            let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
+            // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
+            // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
+            // rewrite could keep a moved file's time and its move go back, where the history's, a
+            // tick later, was refused (nightly 50885046133, OpenBSD). A rewrite within the same tick
+            // is not tested here, on purpose; what the history run keeps again during its undos
+            // (`u.again`) can only make it undo more, never less.
+            let past_tick = |d: &Path| {
+                let mut all = vec![d.to_path_buf()];
+                walk(d, &mut all);
+                let now = SystemTime::now();
+                let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
+                let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
+                let mut n = 0u64;
+                while {
+                    // Bytes each time: Windows keeps the time of a file opened and written nothing.
+                    // A write or a look refused (a scanner holding the probe on Windows) is tried again.
+                    n += 1;
+                    fs::write(&probe, n.to_string()).is_err() || fs::metadata(&probe).ok().and_then(|m| m.modified().ok()) <= newest
+                } {
+                    assert!(std::time::Instant::now() < limit, "the file clock stands still");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                // Left behind at worst: the folder goes with `links`.
+                let _ = fs::remove_file(&probe);
+            };
             // The same history in a folder of its own; what someone else wrote that no copy took
             // (one undone is in the bin), the blocked files and the presses until they no longer are.
             let make = |d: &Path| {
@@ -2309,6 +2373,12 @@ mod tests {
                             }
                         }
                     }
+                    // Each operation in a tick of its own: what comes after it (another program, the
+                    // next operation) never shares the tick of what it recorded. Within one tick, a
+                    // folder's time or a file's stamp stays the same and undo cannot see the change;
+                    // whether a history fits in one tick depends on how fast the machine runs, so the
+                    // two runs could differ (seed 2 on OpenBSD, #1663).
+                    past_tick(d);
                     let all = files(d);
                     if all.len() < 2 {
                         break;
@@ -2334,31 +2404,6 @@ mod tests {
                 let mut theirs = mine(d);
                 theirs.retain(|t| !copied.contains(t));
                 (h, theirs, blocked, rnd(6))
-            };
-            let (plain, ours, links) = (tmp("random-plain"), tmp("random-all"), tmp("random-links"));
-            // Until the file clock has ticked past every time in `d`, so that no undo's rewrite
-            // shares a tick with what was recorded, in either run: on a coarse clock the plain run's
-            // rewrite could keep a moved file's time and its move go back, where the history's, a
-            // tick later, was refused (nightly 50885046133, OpenBSD). A rewrite within the same tick
-            // is not tested here, on purpose; what the history run keeps again during its undos
-            // (`u.again`) can only make it undo more, never less.
-            let past_tick = |d: &Path| {
-                let mut all = vec![d.to_path_buf()];
-                walk(d, &mut all);
-                let now = SystemTime::now();
-                let newest = all.iter().filter_map(|p| fs::symlink_metadata(p).ok()?.modified().ok()).filter(|t| *t <= now).max();
-                let (probe, limit) = (links.join("tick"), std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10)));
-                let mut n = 0u64;
-                while {
-                    // Bytes each time: Windows keeps the time of a file opened and written nothing.
-                    n += 1;
-                    fs::write(&probe, n.to_string()).unwrap();
-                    fs::metadata(&probe).unwrap().modified().ok() <= newest
-                } {
-                    assert!(std::time::Instant::now() < limit, "the file clock stands still");
-                    std::thread::yield_now();
-                }
-                fs::remove_file(&probe).unwrap();
             };
             let mut h = make(&plain).0;
             past_tick(&plain);

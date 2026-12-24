@@ -199,6 +199,9 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
             let Some(bytes) = inside(&path, &archive, !has("once"), false)? else {
                 return Ok(status(StatusCode::PAYLOAD_TOO_LARGE));
             };
+            if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::names_another(&mut std::io::Cursor::new(&bytes[..]))? {
+                return Ok(status(StatusCode::FORBIDDEN));
+            }
             let len = bytes.len() as u64;
             let mime = content_type(&bytes[..bytes.len().min(8192)], &path);
             let mut resp = answer().header(header::CONTENT_TYPE, &mime).header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::ACCEPT_RANGES, "bytes");
@@ -219,6 +222,12 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
         }
         let mut file = File::open(&path)?;
         let len = file.metadata()?.len();
+        // A movie that names another address to play is not played: the player would open it
+        // with its own means, which no page's policy covers.
+        if !crate::sealed_check::without("movies") && coxswain_core::movie_refs::file_names_another(&path, &mut file, 0..len)? {
+            return Ok(status(StatusCode::FORBIDDEN));
+        }
+        file.seek(SeekFrom::Start(0))?;
         let mut magic = Vec::with_capacity(len.min(8192) as usize);
         (&mut file).take(8192).read_to_end(&mut magic)?;
         let mime = content_type(&magic, &path);
@@ -271,6 +280,23 @@ mod tests {
             r = r.header("range", v);
         }
         r.body(Vec::new()).unwrap()
+    }
+
+    /// Linux and the BSDs (Tauri builds those with `tauri.linux.conf.json`) let the app's page
+    /// play a `blob:`, for a WebKitGTK that plays nothing from `asset:` (`Media.svelte`); that
+    /// policy is the one for every system with only that added, and no other system gets it.
+    /// With WebKitGTK 2.54 or newer the app takes it out again at start
+    /// (`media_limits::page_plays_blobs`).
+    #[test]
+    fn only_linux_and_the_bsds_play_media_from_a_blob() {
+        let csp = |file: &str| {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap()).unwrap();
+            v["app"]["security"]["csp"].as_str().unwrap().to_string()
+        };
+        let (all, linux) = (csp("tauri.conf.json"), csp("tauri.linux.conf.json"));
+        let media = "media-src 'self' asset: http://asset.localhost;";
+        assert!(all.contains(media) && !all.contains("media-src 'self' asset: http://asset.localhost blob:"));
+        assert_eq!(linux, all.replace(media, "media-src 'self' asset: http://asset.localhost blob:;"));
     }
 
     #[test]

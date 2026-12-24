@@ -299,6 +299,12 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
     if let Some(of) = crate::zfs::split(dir) {
         return Ok((crate::zfs::list(&of)?, None));
     }
+    // Cloud object stores (`storage`): their buckets and objects, asked of the store.
+    if crate::storage::inside(dir) {
+        let mut all = crate::storage::list(dir)?;
+        all.retain(|e| show_hidden || !e.hidden || e.is_parent());
+        return Ok((all, None));
+    }
     // The system's bin: its items where they are inside it.
     if crate::bin::is_bin(dir) {
         return Ok((crate::bin::entries(show_hidden)?, None));
@@ -360,6 +366,10 @@ pub struct Summary {
 
 /// `dir`'s `Summary`, from the same listing the panel has (an archive's, a history's too).
 pub fn summary(dir: &Path, show_hidden: bool) -> io::Result<Summary> {
+    // A folder in a cloud store is not listed for its preview: each would be a request.
+    if crate::storage::inside(dir) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("storage.no_summary")));
+    }
     let mut s = Summary::default();
     for e in list_with_archive(dir, show_hidden)?.0 {
         if e.is_parent() {
@@ -725,6 +735,9 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
     if crate::bin::inside(path) {
         return denied("bin.read_only");
     }
+    if crate::storage::inside(path) {
+        return denied("storage.read_only");
+    }
     if path.ancestors().any(|a| crate::bsd::split(a).is_some()) {
         return denied("pkg.read_only");
     }
@@ -770,6 +783,10 @@ fn copy_out_or_in(
     made: &mut Option<PathBuf>,
 ) -> io::Result<PathBuf> {
     writable(dst)?;
+    // Out of a cloud store: fetched, nothing there changes (a move is refused by `writable`).
+    if crate::storage::inside(src) {
+        return crate::storage::copy_out(src, dst).inspect(|to| *made = Some(to.clone()));
+    }
     if !src.exists()
         && let Some(at) = crate::history::split(src)
     {
@@ -1919,7 +1936,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     if !path.exists() && crate::archive::split(path).is_some() {
         return delete_locked(path, password).map(|_| None);
     }
-    // A Flatpak's XDG_DATA_HOME is its own folder, so the trash crate would fill a trash the
+    // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
     // desktop never shows: the host's gio puts it in the desktop's.
     if crate::tools::flatpak().is_some() {
         let out = crate::tools::user_command("gio")
@@ -1936,11 +1953,12 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
         };
     }
     // What cannot be moved from another disk (a pipe, a socket, a device): refused at once
-    // (#978).
-    if !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
+    // (#978). Not asked on Windows, for each of many items: the Recycle Bin's put refuses by
+    // itself what it cannot take, deleting nothing.
+    if !cfg!(windows) && !trash_takes(std::slice::from_ref(&path.to_path_buf())) {
         return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
-    // Coxswain's own put, never the trash crate's: its copy from another disk follows a link to
+    // Coxswain's own put, never the old trash crate's: its copy from another disk follows a link to
     // a folder, cannot be stopped, and leaves what it could not finish unlisted in the bin
     // (#997). Into the disk's own bin, else the home bin (from another disk file by file). The
     // name given is its info file, for undo.
@@ -1974,11 +1992,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
-    // The system's own words for why (a share with no Recycle Bin, say), not the crate's debug form.
-    return trash::delete(path).map(|_| None).map_err(|e| match e {
-        trash::Error::Os { description, .. } => io::Error::other(description),
-        e => io::Error::other(e),
-    });
+    return crate::os_bin::put(path).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     crate::xdg_trash::put(path).map(Some)
 }
@@ -1987,7 +2001,8 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
 /// nothing from another filesystem, such as the phone's storage or another ZFS dataset. A
 /// freedesktop.org bin that moves `path` into the home bin from another disk (`trash_renames`
 /// false) takes no pipe, socket or device, nor a folder that holds one: only files, folders and
-/// links can be moved across (#978, #997).
+/// links can be moved across (#978, #997). On Windows, a drive or share with no Recycle Bin (a
+/// network share, a USB stick) takes nothing (#1591).
 pub fn trash_takes(paths: &[PathBuf]) -> bool {
     paths.iter().all(|p| bin_takes(p, true))
 }
@@ -2009,7 +2024,12 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
             // make one).
             fs::symlink_metadata(path).is_ok_and(|m| m.is_file() || m.is_dir() || m.is_symlink()) || trash_renames(path)
         };
-    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios")))))]
+    #[cfg(windows)]
+    return {
+        let _ = deep;
+        crate::os_bin::has_bin(path).is_ok()
+    };
+    #[cfg(not(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios"))))))]
     {
         let _ = (path, deep);
         true
@@ -4313,6 +4333,26 @@ mod tests {
         assert_eq!((s.folders, s.files, s.bytes), (1, 1, 3));
         assert!(s.newest > 0);
         assert_eq!(summary(&d, true).unwrap().bytes, 8);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_recycle_bin_is_asked_whether_it_has_a_place() {
+        let d = std::env::temp_dir().join(format!("cx-recycle-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("a.txt"), b"a").unwrap();
+        assert!(trash_takes(&[d.join("a.txt")]));
+        // A drive that is not there has no bin: F8 asks before it deletes for good. (Every
+        // letter taken: nothing more to check here.)
+        let Some(gone) = (b'D'..=b'Z').rev().map(|c| PathBuf::from(format!("{}:\\", c as char))).find(|r| fs::metadata(r).is_err()) else {
+            return fs::remove_dir_all(&d).unwrap();
+        };
+        let file = gone.join("a.txt");
+        assert!(!trash_takes(std::slice::from_ref(&file)));
+        let plan = delete_plan(&[file], false, false);
+        assert!(plan.forever && plan.must_confirm);
+        assert_eq!(plan.question, "confirm.no_trash_here");
         let _ = fs::remove_dir_all(&d);
     }
 

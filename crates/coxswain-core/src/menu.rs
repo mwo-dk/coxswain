@@ -29,6 +29,8 @@ pub enum Place {
     Package,
     /// The system's bin (`bin`): restored, deleted for good, copied out.
     Bin,
+    /// A cloud object store (`storage`): read-only, objects are copied out.
+    Storage,
 }
 
 /// What the menu and the hints are about: the marked entries, or the one under the cursor
@@ -221,6 +223,7 @@ impl Action {
             BinRestore => s.place == Place::Bin && n > 0 && crate::bin::restores(),
             BinDelete => s.place == Place::Bin && n > 0,
             BinEmpty => s.place == Place::Bin,
+            CloudStorage => s.place == Place::Storage && n == 0,
             Tag => n > 0 && disk,
             Notes => disk,
             Chess => s.single() && s.chess == 1 && matches!(s.place, Place::Disk | Place::Archive),
@@ -289,6 +292,8 @@ const HINTS: &[(&str, &[(&str, Action)])] = &[
     ("image", &[("key", Action::Open)]),
     // In the bin: what puts a file back is not guessed.
     ("bin", &[("key", Action::ActionMenu)]),
+    // In cloud storage: nothing there changes, and a large object is copied out to be seen.
+    ("storage", &[("key", Action::Copy)]),
     ("local_model", &[("key", Action::Properties)]),
     ("menu", &[("key", Action::ActionMenu)]),
     ("space", &[("key", Action::SpaceView)]),
@@ -358,6 +363,7 @@ fn fits(id: &str, s: &Subject) -> bool {
     match id {
         "menu" => s.count() > 0,
         "bin" => s.place == Place::Bin,
+        "storage" => s.place == Place::Storage,
         "find" | "features" | "settings" => true,
         "quick" => disk && s.count() > 0,
         "panels" => disk && s.count() == 0,

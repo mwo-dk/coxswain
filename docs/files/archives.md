@@ -478,6 +478,10 @@ starts from the archive as the other left it, so neither change is lost. Another
 the same archive at the same moment is not held back by it, nor is a Flatpak's desktop app by a
 terminal app outside it (each has its own cache folder); each still writes a new file of its own.
 
+Two copies of a file of the same name into one archive at once (a move from each app): the names are
+checked again once the archive is Coxswain's to write, so one goes in and the other is refused with
+*… exists in …*. A refused move leaves its file where it was.
+
 #### Why does adding one small file to a big .tar.xz take so long?
 
 A compressed tar cannot be changed in place: Coxswain reads it all, writes it again and
@@ -574,6 +578,11 @@ Yes: **Enter** on it, as on any archive, up to eight inside each other, read-onl
 **F5** to change it. A zip or 7z stored in the outer zip or tar as it is, unpacked, is read in
 place, whatever its size; any other is copied once into the cache folder and opened from there
 ([Limits](#limits)).
+
+When another program puts a changed outer archive at its path while you are inside the inner one,
+the inner archive is never read from the new file's bytes. The pane, at its next refresh, already
+shows the new inner archive. Only a preview of a file in the old one that is still open says *The
+archive this one is inside changed: open it again*; open the file again from the pane.
 
 #### Why does a 7z inside a zip open at once, but another say it is too large?
 

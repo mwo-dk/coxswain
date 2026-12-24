@@ -35,7 +35,7 @@ from wit.imports.coxswain.preview_v0_2.types import *  # noqa: F401,F403 (the co
 from wit.imports.coxswain.preview_v0_2.types import (
     App, Ask, Block, Block_Buttons, Block_Fields, Block_Note, Block_Split, Block_Table, Block_Tabs, Block_Text,
     Block_Tree, Button, ButtonsBlock, Chunk, Count, Count_Exact, Event, Field, Got, Kind, Next, Next_PickFile,
-    Next_Propose, Next_Reply, Next_Same, Next_View, Offer, Placed, Proposal, Role, Span, SplitBlock, TableBlock,
+    Next_Propose, Next_Reply, Next_Same, Next_Switch, Next_View, Offer, Placed, Proposal, Role, Span, SplitBlock, TableBlock,
     TabsBlock, TextBlock, TreeBlock, View, Want,
 )
 
@@ -101,6 +101,15 @@ class Plugin:
         """The view now. Called after `open` and after each event answered with `Reply.VIEW`."""
         raise NotImplementedError("view")
 
+    def switch(self) -> Optional[Kind]:
+        """A kind of view to change to, asked after each event answered with `Reply.VIEW`: the other
+        one the app offered (`Kind.WEB` to `Kind.BLOCKS`, or back). Coxswain is then sent `view` as
+        the new kind's view. Refused, the view kept, for the kind shown or one not in the offer's
+        `kinds` or the manifest's: change the plugin's own kind only to one the offer holds. By
+        default none: the kind stays. Build against the world `switcher` (the default of
+        `bind.sh` and the sample)."""
+        return None
+
     def event(self, event: Event) -> Reply:
         """A user event: by default nothing changes."""
         return Reply.SAME
@@ -148,7 +157,10 @@ def export(plugin: type) -> type:
             self.p = p
 
         def _next(self, r: Reply) -> Next:
-            return Next_View(self.p.view()) if r.next is None else r.next
+            if r.next is not None:
+                return r.next
+            k = self.p.switch()
+            return Next_Switch(k) if k is not None else Next_View(self.p.view())
 
         @classmethod
         def open(cls, kind: str, offer: Offer, state: Optional[bytes]):
@@ -202,6 +214,20 @@ def export(plugin: type) -> type:
     @_exported.guest
     class Preview:
         session = Session
+
+    try:
+        from wit.exports.coxswain.preview_v0_2 import switching as _switching
+    except ImportError:
+        _switching = None  # built for `previewer`, as before: the kind stays
+    if _switching is not None:
+
+        @_switching.guest
+        class Switching:
+            def switched(self, session: Session, kind: Kind):
+                try:
+                    return session.p.view()
+                except Exception as e:
+                    raise _err(e)
 
     return plugin
 

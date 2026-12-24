@@ -70,6 +70,30 @@ pub fn time_left(status: &Status) -> String {
     )
 }
 
+/// The desktop app's web view plays no video or sound from the app's own addresses (WebKitGTK
+/// 2.52 and older), as its page found when it first showed a player: each is read into memory
+/// to play, up to `MEDIA_IN_MEMORY` (`gui/src/Media.svelte`).
+fn media_flag() -> &'static std::sync::atomic::AtomicBool {
+    #[cfg(not(test))]
+    {
+        static FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        &FLAG
+    }
+    // A test thread has a flag of its own: another test's notices stay as they are.
+    #[cfg(test)]
+    {
+        thread_local!(static FLAG: &'static std::sync::atomic::AtomicBool = Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false))));
+        FLAG.with(|f| *f)
+    }
+}
+/// The most of a song or video the desktop app reads into memory to play it there.
+pub const MEDIA_IN_MEMORY: u64 = 256 * 1024 * 1024;
+
+/// The desktop app's page found that its web view plays media only from memory: said once.
+pub fn media_from_memory() {
+    media_flag().store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The notice to show now, if any. `terminal`: the notice names the command instead of Settings.
 pub fn next(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> Option<Notice> {
     all(cfg, status, state, terminal).into_iter().next()
@@ -271,6 +295,22 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if crate::vcs::JJ_MISSING.load(std::sync::atomic::Ordering::Relaxed) {
         all.push(Notice::new("jj-missing", t!("notice.jj_missing"), None));
     }
+    // A cloud store named in config.toml that cannot be opened (its variable not set, say).
+    // One asked over plain http on another machine: its signatures can be read on the way.
+    for store in crate::storage::shown(&cfg.storage) {
+        if let Some(why) = store.problem {
+            all.push(Notice::new(format!("storage-{}", store.name), t!("notice.storage_problem", "name" => store.name, "why" => why), Some("privacy")));
+        }
+        if store.plain_http {
+            all.push(Notice::new(format!("storage-http-{}", store.name), t!("notice.storage_http", "name" => store.name, "host" => store.host), Some("privacy")));
+        }
+    }
+    // A real folder where the stores are shown hides them.
+    if !cfg.storage.stores.is_empty()
+        && let Some(p) = crate::storage::path().filter(|p| std::fs::symlink_metadata(p).is_ok())
+    {
+        all.push(Notice::new("storage-hidden", t!("notice.storage_hidden", "path" => p.display()), Some("privacy")));
+    }
     // The bin was looked at where Coxswain sees only part of it: a Flatpak's own, a Mac's
     // without a way back (or, without Full Disk Access, not at all).
     if crate::bin::LIMITED.load(std::sync::atomic::Ordering::Relaxed) {
@@ -284,7 +324,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.
-    #[cfg(feature = "plugins")]
+    #[cfg(wasmtime)]
     if let Some((p, why)) = crate::plugins::cache::UNUSABLE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("plugin-cache:{}", p.display()), t!("notice.plugin_cache", "path" => p.display(), "why" => why), None));
     }
@@ -370,6 +410,9 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if !terminal {
         if let Some(why) = crate::tools::media_missing() {
             all.push(Notice::new("media", why, None));
+        } else if media_flag().load(std::sync::atomic::Ordering::Relaxed) {
+            let max = crate::settings::human(MEDIA_IN_MEMORY);
+            all.push(Notice::new("media-from-memory", t!("notice.media_from_memory", "max" => max), None));
         }
         // Chinese, Japanese, Korean, Persian, Armenian or Georgian without a font for it: what to install.
         if crate::tools::script_font_missing() {
@@ -695,6 +738,20 @@ pub fn started(state: &mut AppState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_played_from_memory_is_said_once_in_the_desktop_app() {
+        let (cfg, status) = (Config::default(), Status::default());
+        let said = |st: &AppState, terminal| all(&cfg, &status, st, terminal).iter().any(|n| n.id == "media-from-memory");
+        let mut st = AppState::default();
+        assert!(!said(&st, false), "only once the page found it");
+        media_from_memory();
+        // Where GStreamer's plugins are missing, that notice says what to install instead.
+        assert_eq!(said(&st, false), crate::tools::media_missing().is_none());
+        assert!(!said(&st, true), "the terminal app plays nothing");
+        dismiss(&mut st, "media-from-memory");
+        assert!(!said(&st, false));
+    }
 
     #[test]
     fn a_silenced_tip_is_shown_again_alone() {

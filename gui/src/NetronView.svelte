@@ -43,7 +43,7 @@
   <p class="more">{t("netron.failed")} {error}</p>
 {/if}
 <div class="netron" class:hidden={!!error} data-shown={shown || undefined}>
-  {#if !opened?.error}<SealedFrame {opened} title={t("netron.title", { name })} {onmessage} {failed} bind:token />{/if}
+  {#if !opened?.error}<SealedFrame trusted {opened} title={t("netron.title", { name })} {onmessage} {failed} bind:token />{/if}
   {#if !shown && !error}<p class="more">{t("netron.reading")}</p>{/if}
 </div>
 <p class="credit">{t("netron.credit")}</p>

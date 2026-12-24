@@ -52,6 +52,20 @@ jobs:
           npm run build
           rm -rf node_modules
 
+      # The sample plugin for the plugin tests in the VM, built here, where Rust has the
+      # wasm32 target; only the component and its package go into the checkout the VM sees.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Sample plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/plugins-target" plugins/build.sh
+          mkdir -p vm-sample
+          cp -R "$RUNNER_TEMP/plugins-target/sample.wasm" "$RUNNER_TEMP/plugins-target/sample-plugin" vm-sample/
+
       # The compiled dependencies (target/), kept between runs: .github/actions/target-cache.
       # Cargo's downloads are not kept: a minute in the VM, against the room in the 10 GB.
       - id: target
@@ -69,6 +83,7 @@ jobs:
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "7.9"
+          mem: 12288 # the core's tests with plugins outgrow the default 6 GB (rustc-LLVM: out of memory, #1636)
           usesh: true
           custom-shell-name: vmsh
           prepare: |
@@ -77,12 +92,21 @@ jobs:
           run: |
             set -e
             export CARGO_HOME="$PWD/.cargo-vm" CARGO_PROFILE_DEV_DEBUG=line-tables-only COXSWAIN_SLOW_CI=1
+            # rustc's data size past the login class's, for the same tests (root may raise it; else
+            # up to the hard limit).
+            ulimit -d unlimited 2>/dev/null || ulimit -d "$(ulimit -H -d)"
             uname -a
             rustc -V
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             cargo build -p coxswain -p coxswain-gui --locked
+            # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
+            # and the sample separate program (examples/plugin_program.rs), then both apps built
+            # with them.
+            cargo build -p coxswain-core --features plugins --example plugin_program --locked
+            COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --features plugins --lib --locked plugins::
+            cargo check -p coxswain -p coxswain-gui --features coxswain/plugins,coxswain-gui/plugins --locked
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug

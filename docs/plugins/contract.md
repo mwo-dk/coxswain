@@ -43,9 +43,11 @@ contract](interactive.md).
 | `types` | both | The records and variants: `offer`, `view`, the blocks, `event`, `next`, `want`, `chunk`, `proposal`; types only |
 | `host` | Coxswain to the plugin | `size` and `read`: the files handed in, read-only, by number |
 | `preview` | the plugin to Coxswain | The resource `session`: `open`, `open-text`, `event`, `fetch`, `text`, `proposed`, `decided` |
+| `switching` | the plugin to Coxswain | Optional: `switched(session, kind)`, the first view of the kind a session [switched to](#switching-the-kind-of-view) |
 | world `previewer` | | Imports `host`, exports `preview`: what every plugin is |
 | `parallel` (in `parallel.wit`) | the plugin to Coxswain | `split` and `work`: Find and Ask's text on several threads, for a plugin that wants it |
 | world `threads` (in `parallel.wit`) | | Exports `parallel`, beside `previewer`'s |
+| world `switcher` | | `previewer` and `switching`: a plugin whose sessions can switch their kind of view (the Rust SDK builds for it) |
 
 A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
 (no folders, sockets, environment or real time): other languages' toolchains import it for their
@@ -126,10 +128,15 @@ what it fetched across views, so a step on a board does not fetch the list of ga
 | `grid` | Whole | A board, a calendar, a seating plan: at most 64 × 64 cells on cells or on points, edge labels, at most 64 arrows |
 | `buttons` | Whole | Buttons, each with an id, a label, a suggested key, whether it is enabled, and a prompt for a line of text |
 | `choice` | Whole | One of several options |
-| `media` | Read by Coxswain | Sound, video, a PDF or a font from a range of a file, played or shown by the desktop app; the terminal app shows the alt text |
+| `media` | Read by Coxswain | A PDF or a font from a range of a file, shown by the desktop app; sound and video are not played yet (the desktop app plays only its own previews' files, by path, and shows a line that says so instead); the terminal app shows the alt text |
 | `tabs` | Whole | Tab labels and their children |
 | `split` | Whole | Up to 8 children side by side or one above another, with their shares in percent |
 | `web` | | The sealed web view: an entry page in the package's `web/` folder and the file ranges it is served. Only in a view of kind `web`, alone, as the root |
+
+A picture keeps its proportions in both apps, except that the terminal app stretches a chart to
+fill its area: a bar at least eight times as tall as it is wide whose regions span its whole
+height, or a picture split into two or more regions that are columns of its whole height (a graph
+over time). A picture with one region over all of it is no chart.
 
 Text is made of spans, each in a named `role` (`plain`, `heading`, `dim`, `strong`, `emphasis`,
 `code`, `link`, `keyword`, `string`, `number`, `comment`, `added`, `removed`, `changed`, `match`,
@@ -187,6 +194,7 @@ filter keeps the file's line numbers. A span of a fetched line marked `pickable`
 | `propose(proposal)` | Shows the change and asks ([below](#proposed-changes)) |
 | `pick-file(prompt)` | Asks the user for another file (a second bill of materials to compare with); it comes as `picked` |
 | `reply(text)` | Sends a message to the sealed web view, at most 1 MiB; only in a view of kind `web` |
+| `switch(kind)` | Asks `switching::switched` for the first view of that kind and draws it ([below](#switching-the-kind-of-view)) |
 
 Buttons are pressed by a click, by their key, from the action menu (**Shift+F10**) or from F9's
 command list. A button's id may not start with `app:`, the prefix of the app's own actions. A key
@@ -195,6 +203,29 @@ fails: it saves a [proposed change](#proposed-changes), and the key that propose
 key that saves it. In the menus and before a link's
 question Coxswain puts the plugin's name first (*Sample reader: Reverse*), so nothing a plugin
 gives passes for Coxswain's own.
+
+### Switching the kind of view
+
+A session opens with the kind of view it chose from the offer, and may change it later: a slide
+deck shows its slides at once in the web view, then its pages as blocks once they are made. It
+answers an event (a tick, a press, a message from its frame) with `switch(kind)`, and Coxswain
+calls `switched(session, kind)` of the interface `switching` for the new kind's first view, checks
+it as a view of that kind, and draws it in place of the old one; what was fetched for blocks the
+new view does not keep goes, as after any new view. In the desktop app the sealed web view is opened
+anew for the new view's page, and closed when the view becomes blocks. A switch is refused, the call fails and the view stays, when the kind is the one shown, is
+not in the app's offer (the terminal app offers blocks only) or not in the manifest's `kinds`, and
+when the plugin does not export `switching`. So a plugin changes its own kind only to one the
+offer holds: after a refused switch it is still drawn as the old kind.
+
+`switching` is optional, so plugins built for `previewer` before it existed load as before: it was
+added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
+SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names the new kind, and
+`switched` is answered with `Plugin::view`. The other SDKs have the same: Go's `Switcher`
+(`Switch() (Kind, bool)`, optional, on the session), JavaScript's `switch()` with
+`export const switching = exportSwitching(preview)`, and Python's `Plugin.switch()`; each is
+built for the world `switcher`. A plugin built for `previewer` as before keeps the kind it opened
+with. A [separate program](programs.md) switches with no export: Coxswain sends it the call
+`switched` after its `switch`, and it answers the new kind's view.
 
 ## Proposed changes
 
@@ -360,7 +391,8 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - a `file` is one handed in, and a range does not end before it starts;
 - a picture's file is JPEG, PNG, WebP, GIF, AVIF or SVG; an SVG is drawn by Coxswain in a
   process of its own ([Security](security.md#an-svg-is-drawn-in-a-process-of-its-own));
-  a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*`;
+  a media block's type is `audio/*`, `video/*`, `application/pdf` or `font/*` (sound and video
+  are accepted but not played yet);
 - a tile starts with the PNG signature and header, and its header says at most 16,384 pixels a
   side and 64 megapixels;
 - a tree's node is not its own child, and no node id comes twice in one answer; a row or node has
@@ -384,6 +416,10 @@ as markup.
 The manifest's `contract` names the `major.minor` a plugin was built against. Before 1.0 it must
 be Coxswain's own, `0.2` now: any minor may change the contract. From 1.0 a plugin of the same
 major and a minor not newer than Coxswain's runs.
+
+Within 0.2, `switching` was added as an optional interface, with the world `switcher`: a plugin
+that exports nothing new loads as before, and one that exports it also loads in a Coxswain that
+does not know it yet, whose switch is then refused.
 
 0.2 replaces 0.1 whole. Contract 0.1 (`plugin.wit`, one `read-file` call returning a finished
 preview) is gone: a manifest that says `contract = "0.1"` is refused with *plugin.toml,
@@ -734,7 +770,8 @@ interface types {
   /// Something the app's own viewer or player shows from a range of a file, which Coxswain
   /// feeds by range: sound, video, a PDF, a font's sample. The media type must be one Coxswain
   /// allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app shows
-  /// `alt` (at most 4 KiB).
+  /// `alt` (at most 4 KiB). Sound and video are not
+  /// played yet: the desktop app plays only its own previews' files, and says so in their place.
   record media-block {
     file: file,
     range: range,
@@ -960,8 +997,9 @@ interface types {
     /// For the sealed web view: a message to its frame, at most 1 MiB.
     reply(string),
     /// A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
-    /// asks for `view` and draws the new kind. A kind not in the offer is refused and the view
-    /// kept.
+    /// asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for
+    /// the kind shown, a kind not in the offer or the manifest, or from a plugin that does not
+    /// export `switching`. Switch only to a kind the offer holds.
     switch(kind),
   }
 
@@ -1026,10 +1064,28 @@ interface preview {
   }
 }
 
+/// Optional: the view of the kind a session switched to (`next::switch`). Added in 0.2 without
+/// a new minor, so it is not in `previewer`: a plugin built for `previewer` loads as before, and
+/// its `switch` is refused. A plugin that switches builds for `switcher`.
+interface switching {
+  use types.{kind, view, error};
+  use preview.{session};
+
+  /// The first view of `kind`, asked for right after the session answered `switch(kind)`; it is
+  /// checked like any view, as one of that kind.
+  switched: func(session: borrow<session>, kind: kind) -> result<view, error>;
+}
+
 /// A plugin: sessions on files.
 world previewer {
   import host;
   export preview;
+}
+
+/// A plugin whose sessions can switch their kind of view (the Rust SDK builds for this).
+world switcher {
+  include previewer;
+  export switching;
 }
 ```
 
@@ -1068,6 +1124,15 @@ a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a 
 `fetch`, give Find and Ask their text with `text`, and set `contract = "0.2"` in the manifest.
 [A first plugin in Rust](first-plugin-rust.md) shows the whole of a small one.
 
+#### Can a plugin change from its web view to blocks while the preview is open?
+
+Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an event with
+`switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
+the manifest names, so the terminal app never switches to a web view. A plugin without
+`switching`, such as one built for `previewer` before it existed, keeps the kind it opened
+with, and its `switch` fails the call. A [separate program](programs.md) needs no export: it
+answers the call `switched`. [Switching the kind of view](#switching-the-kind-of-view)
+
 #### Which languages can implement it?
 
 Any that can make a WebAssembly component importing the contract and WASI 0.2 at most. Four have
@@ -1079,4 +1144,4 @@ large (about 18 and 13 MB) and are compiled once, at install, in a few seconds
 ([Compiled once, and kept](security.md#compiled-once-and-kept)).
 
 ---
-[← Previous: The manifest](manifest.md) · [Next: Interactive previews, one contract →](interactive.md)
+[← Previous: The manifest](manifest.md) · [Next: Separate programs →](programs.md)

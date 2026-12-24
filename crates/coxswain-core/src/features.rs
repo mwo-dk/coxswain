@@ -109,6 +109,7 @@ pub const FEATURES: &[Feature] = &[
     f("favourites", "organise/favourites.md", &[ToggleSidebar]),
     f("sidebar", "organise/sidebar.md", &[ToggleSidebar]),
     f("clouds", "organise/clouds.md", &[ToggleSidebar, GotoLeft, GotoRight]),
+    f("cloud_storage", "organise/cloud-storage.md", &[CloudStorage]),
     // commands
     f(
         "command_line",
@@ -237,7 +238,7 @@ pub const FEATURES: &[Feature] = &[
         "previews/safety.md",
         &[Open, Edit, TogglePreview],
     ),
-    f("blocks", "previews/blocks.md", &[View, ActionMenu, Menu, Help]),
+    f("blocks", "previews/blocks.md", &[View, FocusPreview, ActionMenu, Menu, Help]),
     f("proposed_edits", "previews/proposed-edits.md", &[View, Undo]),
     // files
     f("copy", "files/copy.md", &[Copy]),
@@ -532,6 +533,7 @@ mod tests {
         "plugins/interactive.md",
         "plugins/security.md",
         "plugins/install-and-test.md",
+        "plugins/programs.md",
     ];
 
     /// Every feature has a tour of three to five steps (#1240, #1248); a tour's steps are

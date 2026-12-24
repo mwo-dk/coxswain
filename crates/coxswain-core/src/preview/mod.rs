@@ -71,8 +71,9 @@ pub const MAX_CHUNK: usize = 1024 * 1024;
 /// Whether a plugin may show a sealed web view in the desktop app. Not on macOS (the owner,
 /// 14 Dec 2026) and not on Windows (16 Dec): their web views let a page's WebRTC (and on macOS its
 /// `preconnect`) out past any policy (`docs/previews/safety.md`, #1404). Coxswain's own viewers
-/// keep their sealed views everywhere; a plugin there shows its blocks.
-pub const PLUGIN_WEB: bool = !cfg!(any(target_os = "macos", windows));
+/// keep their sealed views everywhere; a plugin there shows its blocks. Only where the desktop
+/// app runs on WebKitGTK, which keeps the app's keys from a plugin's page (`sealed::app_keys`).
+pub const PLUGIN_WEB: bool = cfg!(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"));
 
 /// Whether the desktop app runs a web page's own scripts when asked (*Run this page's scripts*,
 /// #1565): where a plugin's page may run sealed ([`PLUGIN_WEB`]), for the same reason. The page

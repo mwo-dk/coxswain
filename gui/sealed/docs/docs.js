@@ -11,12 +11,9 @@
 //                             (an AsciiDoc document's diagrams, `preview::document`)
 //   { link: address }       the user clicked a web address: the page asks before opening it
 //   { shown } | { error }   drawn, or why not
-//   { key }                 one of the app's keys was pressed here (`appKey`): the page
-//                           presses it where the frame sits
 //
 // Every message carries `docs: true`. The kind of document is the address's fragment.
 
-import { appKey } from "../../src/frame-keys.js";
 import { clean, escape, renderMarkdown, renderMermaid, renderGraphviz, renderAsciidoc, renderDocx, renderNotebook, renderPptx, setTexts } from "../../src/docs-render.js";
 
 const main = document.getElementById("doc");
@@ -346,16 +343,4 @@ document.addEventListener("click", (e) => {
 });
 
 // The app's keys go to the app (#1570); scrolling and Tab stay here.
-window.addEventListener(
-  "keydown",
-  (e) => {
-    const key = appKey(e);
-    if (!key) return;
-    e.preventDefault();
-    e.stopPropagation();
-    post({ key });
-  },
-  true,
-);
-
 post({ ready: true });

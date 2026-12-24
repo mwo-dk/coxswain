@@ -21,7 +21,7 @@
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_TEXT};
 use super::session::{TEXT_CALLS, TEXT_TIME};
-use super::wasm::{Instance, TANK_CALLS};
+use super::engine::{Instance, TANK_CALLS};
 use super::{Error, Limits, Plugin};
 use crate::preview::Files;
 use std::sync::Arc;

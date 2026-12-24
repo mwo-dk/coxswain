@@ -152,6 +152,13 @@ To see them all again: *Settings → Behaviour → Show the hints again* in the 
 `coxswain --hints reset` (the terminal app's command line; it resets them for both apps). To
 turn them off: *Settings → Behaviour → Show hints*.
 
+### The hint after an undo
+
+One more hint comes with a message rather than by itself: when **Ctrl+Z** says that an older
+operation *waits until then*, the status line adds, the first three times, *To get past it: change,
+move or rename the file*. It counts and resets with the others and is off when hints are off. See
+[Undo](../files/undo.md#what-is-tried-again).
+
 ## Settings and config.toml
 
 | Setting (Settings → Behaviour) | `config.toml` | Default | Does |
