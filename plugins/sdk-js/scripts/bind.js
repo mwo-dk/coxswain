@@ -18,7 +18,7 @@ for (const f of ["preview.wit", "parallel.wit"]) copyFileSync(join(core, "wit", 
 
 // `jco` from node_modules/.bin, which `npm run` puts on PATH.
 rmSync(join(here, "types"), { recursive: true, force: true });
-execSync("jco guest-types wit -n previewer-threads --name preview -o types -q", { cwd: here, stdio: "inherit" });
+execSync("jco guest-types wit -n switcher-threads --name preview -o types -q", { cwd: here, stdio: "inherit" });
 
 // Each `pub const NAME: type = value;` with the `///` lines above it. A value is a number, or a
 // product of numbers and earlier constants.

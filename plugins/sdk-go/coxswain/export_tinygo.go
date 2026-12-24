@@ -8,6 +8,7 @@ import (
 	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/host"
 	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/parallel"
 	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/preview"
+	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/switching"
 	"github.com/mwo-dk/coxswain/plugins/sdk-go/gen/coxswain/preview/types"
 	"go.bytecodealliance.org/cm"
 )
@@ -71,6 +72,11 @@ func Export(open Opener) {
 		if err != nil {
 			return cm.Err[answered](failure(err))
 		}
+		if sw, ok := p.(Switcher); ok && r.kind == replyView {
+			if k, yes := sw.Switch(); yes {
+				return cm.OK[answered](types.NextSwitch(k))
+			}
+		}
 		return cm.OK[answered](r.next(p.View))
 	}
 
@@ -92,6 +98,14 @@ func Export(open Opener) {
 			return cm.Err[textOpened](failure(err))
 		}
 		return cm.OK[textOpened](keep(p))
+	}
+	switching.Exports.Switched = func(self cm.Rep, kind switching.Kind) cm.Result[switching.ViewShape, switching.View, switching.Error] {
+		type viewed = cm.Result[switching.ViewShape, switching.View, switching.Error]
+		p := sessions[self]
+		if p == nil {
+			return cm.Err[viewed](failure(errGone))
+		}
+		return cm.OK[viewed](p.View())
 	}
 	e.Destructor = func(self cm.Rep) { delete(sessions, self) }
 	e.Event = func(self cm.Rep, event preview.Event) answered {

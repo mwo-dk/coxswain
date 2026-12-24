@@ -13,7 +13,7 @@ rm -rf "$work" && mkdir -p "$work/wit" "$target/python-sample"
 cp ../../../crates/coxswain-core/wit/preview.wit ../../../crates/coxswain-core/wit/parallel.wit "$sdk/wit/world.wit" "$work/wit/"
 # componentize-py generates the contract's bindings itself, and bundles the app, the SDK and
 # the parts of Python's standard library they import.
-"$sdk/componentize-py.sh" -q -d "$work/wit" -w previewer-threads componentize -p . -p "$sdk" app \
+"$sdk/componentize-py.sh" -q -d "$work/wit" -w switcher-threads componentize -p . -p "$sdk" app \
   -o "$target/python-sample/python-sample.wasm" >&2
 cp plugin.toml "$target/python-sample/"
 # A path Rust can open on Windows too (Git Bash spells it /d/...).

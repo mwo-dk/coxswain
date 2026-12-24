@@ -930,13 +930,42 @@ fn a_tinygo_component_previews_a_file() {
     let (mut l, _) = Live::start(t, &tinygo_claim(), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
     let mut a = Arena::default();
     l.view(&mut a);
-    assert_eq!(texts(&a), ["name", "size"]);
-    let (id, revision) = (a.blocks[0].id, a.blocks[0].revision);
+    assert!(texts(&a).starts_with(&["name".to_string(), "size".to_string()]), "{:?}", texts(&a));
+    let (id, revision) = a.blocks.iter().find_map(|b| matches!(b.block, B::Table { .. }).then_some((b.id, b.revision))).expect("a table");
     drop(a);
     l.fetch(id, revision, Want::Rows(0..10)).unwrap();
     let mut a = Arena::default();
     l.chunk(&mut a);
     assert_eq!(texts(&a), ["a", "1", "b", "2"]);
+}
+
+/// A sample component from another language's SDK, asked to switch to a web view the terminal app
+/// does not offer (#1624): its answer `switch(web)` reaches Coxswain, which refuses it and keeps
+/// the view.
+fn a_switch_is_asked_and_refused(p: &Plugin, dir: &str, ext: &str, kind: &str, body: &str) {
+    let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/samples/{dir}/plugin.toml"))).unwrap();
+    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: kind.into() };
+    let f = file(&format!("a.{ext}"), body);
+    let (mut l, _) = Live::start(p, &c, Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap();
+    let e = l.event(Event::Press("web", None)).unwrap_err();
+    assert!(e.to_string().contains("did not offer"), "{e}");
+    // Nothing else is switched: the next event answers as before, and the table is still drawn.
+    let mut a = Arena::default();
+    l.view(&mut a);
+    assert!(a.blocks.iter().any(|b| matches!(b.block, B::Table { .. })));
+}
+
+#[test]
+fn the_other_sdks_ask_for_a_switch() {
+    if let Some(p) = python() {
+        a_switch_is_asked_and_refused(p, "python", "csv", "csv", "name,size\na,1\n");
+    }
+    if let Some(p) = js() {
+        a_switch_is_asked_and_refused(p, "js", "csv", "csv", "name,size\na,1\n");
+    }
+    if let Some(p) = tinygo() {
+        a_switch_is_asked_and_refused(p, "tinygo", "tsv", "tsv", "name\tsize\na\t1\n");
+    }
 }
 
 /// plugins/samples/python, built by its build.sh with componentize-py, its path in

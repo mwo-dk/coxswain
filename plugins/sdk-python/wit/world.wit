@@ -5,3 +5,9 @@ world previewer-threads {
   include previewer;
   include threads;
 }
+
+/// The same, whose sessions can also switch their kind of view (`switching`).
+world switcher-threads {
+  include switcher;
+  include threads;
+}

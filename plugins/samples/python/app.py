@@ -17,6 +17,7 @@ class Table(Plugin):
         self.columns = columns
         self.rows = rows
         self.reversed = reversed
+        self.switch_to = None
 
     @classmethod
     def open(cls, kind, offer, state):
@@ -31,7 +32,7 @@ class Table(Plugin):
         root = v.block(1, 0, split(False))
         # The revision says which way round the rows are: a new one drops what was fetched.
         v.child(root, "", TABLE, int(self.reversed), table(self.columns, len(self.rows)))
-        v.child(root, "", BUTTONS, 0, buttons(button("reverse", "Reverse", key="r")))
+        v.child(root, "", BUTTONS, 0, buttons(button("reverse", "Reverse", key="r"), button("web", "Web view")))
         v.status(f"{len(self.rows)} rows" + (", reversed" if self.reversed else ""))
         v.state(b"reversed" if self.reversed else b"")
         return v.finish()
@@ -41,7 +42,16 @@ class Table(Plugin):
             case Event_Press(value=("reverse", _)):
                 self.reversed = not self.reversed
                 return Reply.VIEW
+            case Event_Press(value=("web", _)):
+                # Asks to switch to the web view: this plugin has none, so Coxswain refuses it and
+                # keeps the table (a sample of `switch`, which a plugin with both kinds answers).
+                self.switch_to = Kind.WEB
+                return Reply.VIEW
         return Reply.SAME
+
+    def switch(self):
+        k, self.switch_to = self.switch_to, None
+        return k
 
     def fetch(self, block, revision, want):
         if block != TABLE or not isinstance(want, Want_Rows):
