@@ -10,7 +10,12 @@
 //! - `escape`: tries to get out and says in its view's status what it got
 //!   (`open:…;connect:…;spawn:…`), for the sandbox tests (#1204): its file's first line names a
 //!   folder to list and read `secret` in, its second a port on 127.0.0.1 to connect to, and it
-//!   starts a copy of itself.
+//!   starts a copy of itself;
+//! - `switch`: switches its kind of view (`switched`). It opens with blocks. A press of `to-web`
+//!   switches to the web view, and its message `blocks` switches back. Its message
+//!   `blocks-with-web` answers `switched` with a blocks view that holds a web block. A press of
+//!   `bad` answers `switched` with no view. A press of `count` shows in the status how many
+//!   `switched` calls came.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -25,6 +30,8 @@ fn main() {
     let mut input = stdin.lock();
     let mut out = std::io::stdout().lock();
     let mut text = String::new();
+    // `switch`: what the next `switched` answers, and how many came.
+    let (mut next_switch, mut switched) = ("good", 0u32);
     loop {
         let mut line = String::new();
         if input.read_line(&mut line).unwrap_or(0) == 0 {
@@ -72,12 +79,50 @@ fn main() {
                 json!({ "ok": { "got": { "Lines": lines }, "marks": [], "numbers": [] } })
             }
             "text" => json!({ "ok": [text, null] }),
-            "event" | "decided" => json!({ "ok": "Same" }),
+            "event" => match (&call["event"]["Press"][0], &call["event"]["Message"]) {
+                (Value::String(id), _) if id == "to-web" => {
+                    next_switch = "good";
+                    json!({ "ok": { "Switch": "Web" } })
+                }
+                (Value::String(id), _) if id == "bad" => {
+                    next_switch = "bad";
+                    json!({ "ok": { "Switch": "Web" } })
+                }
+                (Value::String(id), _) if id == "count" => json!({ "ok": { "View": blocks_view(&format!("switched:{switched}"), false) } }),
+                (_, Value::String(m)) if m == "blocks" || m == "blocks-with-web" => {
+                    next_switch = if m == "blocks" { "good" } else { "web-in-blocks" };
+                    json!({ "ok": { "Switch": "Blocks" } })
+                }
+                _ => json!({ "ok": "Same" }),
+            },
+            "switched" => {
+                switched += 1;
+                match (next_switch, call["kind"].as_str().unwrap_or_default()) {
+                    ("bad", _) => json!({ "ok": "no view" }),
+                    ("web-in-blocks", _) => json!({ "ok": blocks_view("", true) }),
+                    (_, "Web") => json!({ "ok": {
+                        "title": "web",
+                        "blocks": [{ "id": 1, "revision": 0, "block": { "Web": { "entry": "index.html", "serves": [[0, { "start": 0, "end": u64::MAX }]] } } }],
+                        "focus": null, "busy": false, "ask": null, "status": "", "state": []
+                    } }),
+                    _ => json!({ "ok": blocks_view("blocks again", false) }),
+                }
+            }
+            "decided" => json!({ "ok": "Same" }),
             other => json!({ "error": format!("no call {other}") }),
         };
         writeln!(out, "{answer}").unwrap();
         out.flush().unwrap();
     }
+}
+
+/// A blocks view of one note saying `status`, and a web block after it when `web`.
+fn blocks_view(status: &str, web: bool) -> Value {
+    let mut blocks = vec![json!({ "id": 1, "revision": 0, "block": { "Note": [[{ "text": "blocks", "role": "Plain", "link": null }]] } })];
+    if web {
+        blocks.push(json!({ "id": 2, "revision": 0, "block": { "Web": { "entry": "index.html", "serves": [] } } }));
+    }
+    json!({ "title": "blocks", "blocks": blocks, "focus": null, "busy": false, "ask": null, "status": status, "state": [] })
 }
 
 /// File 0, asked for by size and then read 1 MiB at a time.

@@ -279,7 +279,8 @@ impl Engine {
     }
 
     /// `switching::switched`: none from a sealed plugin that does not export it; a program is
-    /// asked `switched` (one that does not answer it fails the call).
+    /// asked `switched`. Only a program's `{"error":…}` fails just the call; no answer, or an
+    /// answer that is no view, stops the session.
     fn switch_view(&mut self, input: bool, kind: w::Kind) -> Option<Answer<w::View>> {
         match self {
             Engine::Wasm(i, h) => i.switch_view(input, *h, kind),

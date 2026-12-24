@@ -974,8 +974,13 @@ mod tests {
 
     /// The sample's claim, its read `kind` saying what it does.
     fn claim(kind: &str) -> registry::Claim {
+        claim_with(kind, r#""blocks""#)
+    }
+
+    /// The sample's claim, giving the kinds of view `kinds` (TOML strings).
+    fn claim_with(kind: &str, kinds: &str) -> registry::Claim {
         let toml = format!(
-            "[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"plugin_program{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"{kind}\"\nname = \"Sample\"\nextensions = [\"txt\"]\n",
+            "[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"plugin_program{}\"\narch = [\"{}\"]\nkinds = [{kinds}]\n[[reads]]\nid = \"{kind}\"\nname = \"Sample\"\nextensions = [\"txt\"]\n",
             std::env::consts::EXE_SUFFIX,
             std::env::consts::ARCH
         );
@@ -1033,8 +1038,6 @@ mod tests {
         }
     }
 
-    /// A Stop (the store's, for Find and Ask) ends a program's call within a tick, long before
-    /// its deadline, as it does a sealed plugin's.
     /// A switch reaches a program as `switching::switched`, by the function's name, its kind by
     /// the contract's name: the line `docs/plugins/programs.md` shows.
     #[test]
@@ -1044,6 +1047,53 @@ mod tests {
         assert_eq!(serde_json::to_string(&Call::Switched { kind: &Kind::Blocks }).unwrap(), r#"{"call":"switched","kind":"Blocks"}"#);
     }
 
+    /// A program switches its kind of view as a sealed plugin does (`switching::switched`, #1707):
+    /// the new kind's view is checked as that kind, a switch Coxswain refuses asks the program
+    /// nothing, and an answer that is no view ends the session.
+    #[test]
+    fn a_program_switches_its_kind_of_view_to_one_offered() {
+        use crate::preview::{Block as B, Kind, Next};
+        let f = file("x\n");
+        let c = claim_with("switch", r#""blocks", "web""#);
+        let start = |o: &Offer| Live::start(&sample(), &c, Files::path(&f.0), o, None, &Limits::default(), None);
+        let count = |l: &mut Live| {
+            assert_eq!(l.event(Event::Press("count", None)).unwrap(), Next::View);
+            let mut a = Arena::default();
+            l.view(&mut a);
+            a.str(&a.head.status).to_string()
+        };
+        // The terminal app offers blocks only: the switch is refused, and no `switched` is sent.
+        let (mut t, _) = start(&Offer::terminal("en-GB", 80, 24)).unwrap();
+        let e = t.event(Event::Press("to-web", None)).unwrap_err();
+        assert!(e.to_string().contains("did not offer"), "{e}");
+        assert!(count(&mut t).ends_with(": switched:0"));
+        if !super::super::session::SEALED_WEB {
+            return;
+        }
+        let desktop = Offer::desktop("en-GB", 800, 600);
+        let (mut l, k) = start(&desktop).unwrap();
+        assert_eq!(k, Kind::Blocks);
+        assert_eq!(l.event(Event::Press("to-web", None)).unwrap(), Next::Switch(Kind::Web));
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert!(a.blocks.len() == 1 && matches!(a.blocks[0].block, B::Web { .. }));
+        drop(a);
+        // A blocks view holding a web block is refused as a blocks view, and the web view kept.
+        assert!(l.event(Event::Message("blocks-with-web")).is_err());
+        let mut a = Arena::default();
+        l.view(&mut a);
+        assert!(a.blocks.len() == 1 && matches!(a.blocks[0].block, B::Web { .. }));
+        drop(a);
+        assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks));
+        assert!(count(&mut l).ends_with(": switched:3"));
+        // An answer to `switched` that is no view ends the session.
+        let (mut l, _) = start(&desktop).unwrap();
+        assert!(l.event(Event::Press("bad", None)).is_err());
+        assert!(l.event(Event::Press("count", None)).is_err());
+    }
+
+    /// A Stop (the store's, for Find and Ask) ends a program's call within a tick, long before
+    /// its deadline, as it does a sealed plugin's.
     #[test]
     fn a_stop_ends_a_programs_call_before_its_deadline() {
         let stop = std::sync::Arc::new(AtomicBool::new(false));
