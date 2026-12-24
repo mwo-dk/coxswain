@@ -2,12 +2,12 @@
 // Coxswain's host gives sealed. It previews "tsv" files (a first line of column names, then rows,
 // cells split by tabs) as a table whose rows Coxswain fetches as the user scrolls, and its Web
 // view button switches to a web view of the file (web/, in the desktop app), whose Table button
-// switches back. Its other
-// reads exist for the host's tests: "probe" tries every way out WASI names and says what each
-// got, "print" writes far more than the host keeps to stdout and stderr, "sleep" sleeps for an
-// hour; "handles", "random", "exit" and "spin" go past the sealed WASI's limits (handles kept,
-// random bytes asked for, exit, calls made). It also reads on threads (coxswain.Parallel): Find
-// and Ask get a large file as chunks of whole lines.
+// switches back. Its other reads exist for the host's tests: "probe" tries every way out WASI
+// names and says what each got, "print" writes far more than the host keeps to stdout and stderr,
+// "sleep" sleeps for an hour; "handles", "random", "exit" and "spin" go past the sealed WASI's
+// limits (handles kept, random bytes asked for, exit, calls made); "switch-tests" answers switches
+// wrongly on purpose (switch_tests.go). It also reads on threads (coxswain.Parallel): Find and Ask
+// get a large file as chunks of whole lines.
 package main
 
 import (
@@ -51,9 +51,6 @@ type session struct {
 	// Switch gave, until Coxswain takes it (by asking for its view) or the next event (it was
 	// refused).
 	switchTo, asked *coxswain.Kind
-	switched        int
-	// answer, for the host's tests: what the next switch answers instead of the new kind's view.
-	answer string
 }
 
 // webBlock is a web block of the page web/index.html, given file 0 whole when serve.
@@ -66,14 +63,9 @@ func webBlock(serve bool) coxswain.Block {
 }
 
 func (s *session) View() coxswain.View {
-	answer := ""
 	if s.asked != nil {
 		// Coxswain took the switch and asks for the new kind's view.
-		s.web, s.asked, answer, s.answer = *s.asked == coxswain.KindWeb, nil, s.answer, ""
-		s.switched++
-		if answer == "no view" {
-			panic("no view") // no answer: Coxswain ends the session
-		}
+		s.web, s.asked = *s.asked == coxswain.KindWeb, nil
 	}
 	if s.web {
 		b := coxswain.NewViewBuilder("TSV")
@@ -94,16 +86,10 @@ func (s *session) View() coxswain.View {
 	root := b.Block(1, 0, coxswain.Split(false))
 	b.Child(root, "", 2, 0, block)
 	b.Child(root, "", 3, 0, coxswain.Buttons(coxswain.NewButton("web", "Web view")))
-	if answer == "web in blocks" {
-		b.Child(root, "", 4, 0, webBlock(false)) // refused: web is a kind of view of its own
-	}
-	if s.switched > 0 {
-		b.Status(fmt.Sprintf("switched %d times", s.switched))
-	}
 	return b.Finish()
 }
 
-// Event: the Web view button switches to the web view, where the app offers it (the terminal app
+// Event: the Web view button switches to the web view, where the app offers it (elsewhere Coxswain
 // refuses the switch, and the table stays); the page's message "blocks" switches back.
 func (s *session) Event(e coxswain.Event) (coxswain.Reply, error) {
 	s.asked = nil
@@ -114,22 +100,17 @@ func (s *session) Event(e coxswain.Event) (coxswain.Reply, error) {
 	if m := e.Message(); m != nil {
 		message = *m
 	}
-	to := func(k coxswain.Kind, answer string) (coxswain.Reply, error) {
-		s.switchTo, s.answer = &k, answer
-		return coxswain.ReplyView(), nil
-	}
+	var k coxswain.Kind
 	switch {
 	case press == "web":
-		return to(coxswain.KindWeb, "")
+		k = coxswain.KindWeb
 	case message == "blocks":
-		return to(coxswain.KindBlocks, "")
-	// For the host's tests: a switch answered with no view, or with blocks holding a web block.
-	case press == "no-view":
-		return to(coxswain.KindWeb, "no view")
-	case message == "blocks-with-web":
-		return to(coxswain.KindBlocks, "web in blocks")
+		k = coxswain.KindBlocks
+	default:
+		return coxswain.ReplySame(), nil
 	}
-	return coxswain.ReplySame(), nil
+	s.switchTo = &k
+	return coxswain.ReplyView(), nil
 }
 
 func (s *session) Switch() (coxswain.Kind, bool) {
@@ -328,6 +309,10 @@ func init() {
 		s, why := read(kind)
 		if s == nil {
 			return nil, fmt.Errorf("%s", why)
+		}
+		if kind == "switch-tests" {
+			// Coxswain's own tests only (switch_tests.go): plugin.toml names no such read.
+			return &switchTests{session: s}, nil
 		}
 		return s, nil
 	})

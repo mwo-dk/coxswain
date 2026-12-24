@@ -948,14 +948,23 @@ fn a_tinygo_component_previews_a_file() {
 /// A sample component from another language's SDK switches between its table and its web view
 /// through Coxswain (#1711), in the cases of the program test
 /// (`program::tests::a_program_switches_its_kind_of_view_to_one_offered`): a switch to the other
-/// offered kind draws the sample's view of it; a refused switch asks the sample nothing (it counts
-/// the views asked for after a switch, in its table's status); a blocks view holding a web block is
-/// refused, the web view kept; and an answer to `switched` that is no view ends the session.
-fn switches_its_view(p: &Plugin, dir: &str, ext: &str, kind: &str, body: &str) {
+/// offered kind draws the sample's view of it, both ways; a refused switch asks the sample for no
+/// view; a blocks view holding a web block is refused, the web view kept; an answer to `switched`
+/// that is no view ends the session. The shipped sample (its read `read`) does the switch; the
+/// rest runs under the read `switch-tests`, which only Coxswain's tests use (each sample's
+/// `switch_tests` file): it counts the views asked for after a switch in the table's status, and
+/// answers wrongly on purpose. Everything after the terminal app's refusal needs the desktop app's
+/// web view for plugins, so runs only where `SEALED_WEB` is true (not macOS or Windows).
+fn switches_its_view(p: &Plugin, dir: &str, ext: &str, read: &str, body: &str) {
     let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/samples/{dir}/plugin.toml"))).unwrap();
-    let c = registry::Claim { manifest: manifest::parse(&toml).unwrap(), dir: std::env::temp_dir(), read: kind.into() };
+    let manifest = manifest::parse(&toml).unwrap();
     let f = file(&format!("a.{ext}"), body);
-    let start = |o: &Offer| Live::start(p, &c, Files::path(&f.0), o, None, &Limits::default(), None).unwrap();
+    let start = |read: &str, o: &Offer| {
+        let c = registry::Claim { manifest: manifest.clone(), dir: std::env::temp_dir(), read: read.into() };
+        let (l, k) = Live::start(p, &c, Files::path(&f.0), o, None, &Limits::default(), None).unwrap();
+        assert_eq!(k, Kind::Blocks, "{dir}: it opens at its table");
+        l
+    };
     let web = |l: &Live| {
         let mut a = Arena::default();
         l.view(&mut a);
@@ -967,31 +976,45 @@ fn switches_its_view(p: &Plugin, dir: &str, ext: &str, kind: &str, body: &str) {
         let table = a.blocks.iter().any(|b| matches!(b.block, B::Table { .. }));
         (table, a.str(&a.head.status).to_string())
     };
-    // The terminal app offers blocks only: the switch is refused, and the table stays.
-    let (mut t, k) = start(&terminal());
-    assert_eq!(k, Kind::Blocks);
-    let e = t.event(Event::Press("web", None)).unwrap_err();
-    assert!(e.to_string().contains("did not offer"), "{dir}: {e}");
-    assert!(table(&t).0, "{dir}");
+    // The terminal app offers blocks only: the switch is refused, the sample is asked for no
+    // view, and the table stays.
+    for read in [read, "switch-tests"] {
+        let mut t = start(read, &terminal());
+        let e = t.event(Event::Press("web", None)).unwrap_err();
+        assert!(e.to_string().contains("did not offer"), "{dir}: {e}");
+        assert!(table(&t).0, "{dir}");
+    }
+    let mut t = start("switch-tests", &terminal());
+    assert!(t.event(Event::Press("web", None)).is_err());
+    assert_eq!(t.event(Event::Press("count", None)).unwrap(), Next::View);
+    let (drawn, status) = table(&t);
+    assert!(drawn && status.contains("switched 0 times"), "{dir}: {status}");
     if !super::session::SEALED_WEB {
         return;
     }
     let desktop = Offer::desktop("en-GB", 800, 600);
-    let (mut l, k) = start(&desktop);
-    assert_eq!(k, Kind::Blocks);
+    // The shipped sample: its Web view button, then its page's Table button (the message
+    // `blocks`), then the button again.
+    let mut l = start(read, &desktop);
     assert_eq!(l.event(Event::Press("web", None)).unwrap(), Next::Switch(Kind::Web), "{dir}");
     assert!(web(&l), "{dir}");
+    assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks), "{dir}");
+    assert!(table(&l).0, "{dir}");
+    assert_eq!(l.event(Event::Press("web", None)).unwrap(), Next::Switch(Kind::Web), "{dir}");
+    assert!(web(&l), "{dir}");
+    let mut l = start("switch-tests", &desktop);
+    assert_eq!(l.event(Event::Press("web", None)).unwrap(), Next::Switch(Kind::Web), "{dir}");
     // A switch to the kind shown is refused before the sample is asked for a view.
     assert!(l.event(Event::Press("web", None)).is_err(), "{dir}");
     // A blocks view holding a web block is refused as a blocks view, and the web view kept.
     assert!(l.event(Event::Message("blocks-with-web")).is_err(), "{dir}");
     assert!(web(&l), "{dir}");
-    // The page's Table button: back to the table, the third view asked for after a switch.
+    // Back to the table: the third view asked for after a switch, not the fourth.
     assert_eq!(l.event(Event::Message("blocks")).unwrap(), Next::Switch(Kind::Blocks), "{dir}");
     let (drawn, status) = table(&l);
     assert!(drawn && status.contains("switched 3 times"), "{dir}: {status}");
-    // An answer to `switched` that is no view ends the session.
-    let (mut l, _) = start(&desktop);
+    // An answer to `switched` that is no view (Go: none at all) ends the session.
+    let mut l = start("switch-tests", &desktop);
     assert!(l.event(Event::Press("no-view", None)).is_err(), "{dir}");
     let e = l.event(Event::Press("web", None)).unwrap_err();
     assert!(e.to_string().contains("not running"), "{dir}: {e}");

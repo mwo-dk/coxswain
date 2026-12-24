@@ -10,6 +10,7 @@ import csv
 import io
 
 from coxswain_plugin import *
+from switch_tests import with_switch_tests
 
 TABLE, BUTTONS, WEB = 2, 3, 4
 
@@ -23,12 +24,12 @@ class Table(Plugin):
         # The kind the last event asked for, given once to `switch`; the kind `switch` gave, until
         # Coxswain takes it (by asking for its view) or the next event (it was refused).
         self.switch_to = self.asked = None
-        self.switched = 0
-        # For the host's tests: what the next switch answers instead of the new kind's view.
-        self.answer = None
 
     @classmethod
     def open(cls, kind, offer, state):
+        if kind == "switch-tests":
+            # Coxswain's own tests only (switch_tests.py): plugin.toml names no such read.
+            return with_switch_tests(cls).open("csv", offer, state)
         f = io.TextIOWrapper(io.BufferedReader(File.input()), encoding="utf-8", errors="replace", newline="")
         rows = list(csv.reader(f, delimiter="\t" if kind == "tsv" else ","))
         if not rows:
@@ -36,13 +37,9 @@ class Table(Plugin):
         return cls(rows[0], rows[1:], state == b"reversed")
 
     def view(self):
-        answer = None
         if self.asked is not None:
             # Coxswain took the switch and asks for the new kind's view.
-            self.web, self.asked, answer, self.answer = self.asked == Kind.WEB, None, self.answer, None
-            self.switched += 1
-            if answer == "no view":
-                return answer  # no view: Coxswain ends the session
+            self.web, self.asked = self.asked == Kind.WEB, None
         v = ViewBuilder("CSV")
         if self.web:
             # File 0, all of it, served to the page.
@@ -52,9 +49,7 @@ class Table(Plugin):
         # The revision says which way round the rows are: a new one drops what was fetched.
         v.child(root, "", TABLE, int(self.reversed), table(self.columns, len(self.rows)))
         v.child(root, "", BUTTONS, 0, buttons(button("reverse", "Reverse", key="r"), button("web", "Web view")))
-        if answer == "web in blocks":
-            v.child(root, "", WEB, 0, Block_Web(WebBlock("index.html", [])))  # refused: web is a kind of its own
-        v.status(f"{len(self.rows)} rows" + (", reversed" if self.reversed else "") + (f", switched {self.switched} times" if self.switched else ""))
+        v.status(f"{len(self.rows)} rows" + (", reversed" if self.reversed else ""))
         v.state(b"reversed" if self.reversed else b"")
         return v.finish()
 
@@ -65,20 +60,13 @@ class Table(Plugin):
                 self.reversed = not self.reversed
                 return Reply.VIEW
             case Event_Press(value=("web", _)):
-                # The web view, where the app offers it; the terminal app refuses the switch, and
+                # The web view, where the app offers it; elsewhere Coxswain refuses the switch, and
                 # the table stays.
                 self.switch_to = Kind.WEB
                 return Reply.VIEW
             case Event_Message(value="blocks"):
                 # The page's Table button.
                 self.switch_to = Kind.BLOCKS
-                return Reply.VIEW
-            # For the host's tests: a switch answered with no view, or with blocks holding a web block.
-            case Event_Press(value=("no-view", _)):
-                self.switch_to, self.answer = Kind.WEB, "no view"
-                return Reply.VIEW
-            case Event_Message(value="blocks-with-web"):
-                self.switch_to, self.answer = Kind.BLOCKS, "web in blocks"
                 return Reply.VIEW
         return Reply.SAME
 

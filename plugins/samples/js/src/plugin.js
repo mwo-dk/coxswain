@@ -1,26 +1,27 @@
 // A Coxswain plugin in JavaScript: CSV and TSV files as a table whose rows Coxswain fetches as the
 // user scrolls, with a Reverse button that turns the rows round, and the rows' text for Find and
 // Ask. Its Web view button switches to a web view of the file (`web/`, in the desktop app), whose
-// Table button switches back. Cells are split at every separator; quoted cells are not handled, to keep the sample short. It
-// also reads on threads (`Parallel`): Find and Ask get a large file as chunks of whole lines.
+// Table button switches back. Cells are split at every separator; quoted cells are not handled, to
+// keep the sample short. It also reads on threads (`Parallel`): Find and Ask get a large file as
+// chunks of whole lines.
 import { File, Parallel, Plugin, Reply, ViewBuilder, button, buttons, chunk, exact, exportParallel, exportPlugin, exportSwitching, limits, rowOf, split, table } from "coxswain-plugin";
+import { withSwitchTests } from "./switch-tests.js";
 
 const TABLE = 1;
 const BUTTONS = 2;
 const WEB = 3;
 
-/** A web block of the page `web/index.html`, served `serves`: file 0 whole, or nothing. */
-const webBlock = (serves) => ({ tag: "web", val: { entry: "index.html", serves: serves ? [[0, { start: 0n, end: 2n ** 64n - 1n }]] : [] } });
-
 class Csv extends Plugin {
   /** @param {string} kind the `[[reads]]` id: "csv" or "tsv" */
   static open(kind) {
+    // Coxswain's own tests only (switch-tests.js): plugin.toml names no such read.
+    if (kind === "switch-tests") return withSwitchTests(this).open("csv");
     const lines = File.input().text().split(/\r?\n/);
     while (lines.length && lines[lines.length - 1] === "") lines.pop();
     if (!lines.length) throw "an empty file";
     const sep = kind === "tsv" ? "\t" : ",";
     const [head, ...rest] = lines.map((l) => l.split(sep));
-    return new Csv(head, rest);
+    return new this(head, rest);
   }
 
   /** @param {string[]} columns @param {string[][]} rows */
@@ -34,9 +35,6 @@ class Csv extends Plugin {
     // Coxswain takes it (by asking for its view) or the next event (it was refused).
     this.switchTo = undefined;
     this.asked = undefined;
-    this.switched = 0;
-    // For the host's tests: what the next switch answers instead of the new kind's view.
-    this.answer = undefined;
   }
 
   // The table's revision: what Coxswain fetched for one order is dropped for the other.
@@ -45,27 +43,21 @@ class Csv extends Plugin {
   }
 
   view() {
-    let answer;
     if (this.asked !== undefined) {
       // Coxswain took the switch and asks for the new kind's view.
       this.web = this.asked === "web";
       this.asked = undefined;
-      answer = this.answer;
-      this.answer = undefined;
-      this.switched++;
-      if (answer === "no view") return answer; // no view: Coxswain ends the session
     }
     const v = new ViewBuilder("CSV");
     if (this.web) {
-      v.block(WEB, 0, webBlock(true));
+      // File 0, all of it, served to the page.
+      v.block(WEB, 0, { tag: "web", val: { entry: "index.html", serves: [[0, { start: 0n, end: 2n ** 64n - 1n }]] } });
       return v.finish();
     }
     const root = v.block(0, 0, split(false));
     v.child(root, "", TABLE, this.revision, table(this.columns, exact(this.rows.length)));
     v.child(root, "", BUTTONS, 0, buttons([button("reverse", this.reversed ? "File order" : "Reverse", { key: "r" }), button("web", "Web view")]));
-    // Refused: web is a kind of view of its own.
-    if (answer === "web in blocks") v.child(root, "", WEB, 0, webBlock(false));
-    v.status(`${this.rows.length} rows, ${this.columns.length} columns` + (this.switched ? `, switched ${this.switched} times` : ""));
+    v.status(`${this.rows.length} rows, ${this.columns.length} columns`);
     return v.finish();
   }
 
@@ -74,19 +66,12 @@ class Csv extends Plugin {
     const press = e.tag === "press" ? e.val[0] : undefined;
     const message = e.tag === "message" ? e.val : undefined;
     if (press === "web") {
-      // The web view, where the app offers it; the terminal app refuses the switch, and the table
-      // stays.
+      // The web view, where the app offers it; elsewhere Coxswain refuses the switch, and the
+      // table stays.
       this.switchTo = "web";
     } else if (message === "blocks") {
       // The page's Table button.
       this.switchTo = "blocks";
-    } else if (press === "no-view") {
-      // For the host's tests: a switch answered with no view, or with blocks holding a web block.
-      this.switchTo = "web";
-      this.answer = "no view";
-    } else if (message === "blocks-with-web") {
-      this.switchTo = "blocks";
-      this.answer = "web in blocks";
     } else if (press === "reverse") {
       this.reversed = !this.reversed;
     } else {

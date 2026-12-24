@@ -267,10 +267,15 @@ that has both, with `--wit node_modules/coxswain-plugin/wit --world-name preview
 Yes: override `switch()` in your plugin class. It is asked after each event answered with `Reply.View`; return `"web"` or `"blocks"`, and Coxswain asks `view()` for that kind's view. Add `export const switching = exportSwitching(preview);` beside `preview`. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
 manifest does not name is refused, and the view stays. A refused switch asks the plugin for no view,
 so change the plugin's own kind in `view()`, when it comes right after `switch()` named a kind, and
-forget that kind at the next event. The sample does this: its manifest names
-`kinds = ["web", "blocks"]` and its package has a `web/` folder; its *Web view* button switches to
-a page of the file in the desktop app (refused in the terminal app, where the table stays), and
-the page's *Table* button sends the message `blocks`, which switches back. Build against the world `switcher` instead of `previewer` (`--world-name switcher`; `switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
+forget that kind at the next event. Coxswain checks that view only after the plugin gave it, and
+does not tell the plugin when it refuses one (a blocks view that holds a web block, say): the
+plugin then takes itself to have switched while Coxswain keeps the old view, so give the new kind
+a view Coxswain takes. The sample does all this: its manifest names `kinds = ["web", "blocks"]`
+and its package has a `web/` folder. Where the desktop app gives plugins a web view (FreeBSD, the
+other BSDs and Linux), its *Web view* button switches to a page of the file, and the page's
+*Table* button sends the message `blocks`, which switches back. In the terminal app, and in the
+desktop app on macOS and Windows, the switch is refused and the table stays. Its `src/switch-tests.js` is
+for Coxswain's own tests only: leave it out of yours. Build against the world `switcher` instead of `previewer` (`--world-name switcher`; `switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
 
 #### Can I use TypeScript?
