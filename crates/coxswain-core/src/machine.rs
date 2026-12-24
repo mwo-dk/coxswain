@@ -294,17 +294,8 @@ fn is_network(fstype: &str) -> bool {
     target_os = "solaris"
 ))]
 fn sizes_now(m: &mut Mounted) {
-    use std::os::unix::ffi::OsStrExt;
-    if let Ok(c) = std::ffi::CString::new(m.mount.as_os_str().as_bytes()) {
-        // SAFETY: statvfs fills the zeroed struct it is given.
-        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0 {
-            #[allow(clippy::unnecessary_cast)] // the types differ between systems
-            let block = st.f_frsize as u64;
-            #[allow(clippy::unnecessary_cast)]
-            let (blocks, avail) = (st.f_blocks as u64, st.f_bavail as u64);
-            (m.total, m.free) = (blocks.saturating_mul(block), avail.saturating_mul(block));
-        }
+    if let Some(sizes) = space_at(&m.mount) {
+        (m.total, m.free) = sizes;
     }
 }
 
@@ -360,6 +351,101 @@ pub struct Drive {
 /// The mounted drives, named, the system's own mounts left out.
 pub fn drives() -> Vec<Drive> {
     named(mounted_drives(), cfg!(windows))
+}
+
+/// The mounted file system `path` is on, as the kernel says: tmpfs and network mounts too, and
+/// the one on top where one is mounted over another. Unnamed. With it, on Linux, the file
+/// system's own options (`rw,ssd,discard=async`). Only `path` itself is asked, no other mount,
+/// but a dead network mount holding it can hang: call it off the UI's thread, with a limit.
+#[cfg(target_os = "linux")]
+pub fn drive_holding(path: &Path) -> Option<(Drive, String)> {
+    let m = mount_holding(&read_mountinfo(), path, mount_id(path))?;
+    let (total, free) = space_at(path).unwrap_or_default();
+    Some((Drive { label: String::new(), device: m.source, mount: m.point, total, free, removable: false, fstype: m.fstype }, m.options))
+}
+
+/// statfs(2) on `path` names the file system holding it, its type and what is mounted.
+#[cfg(any(target_os = "freebsd", target_os = "openbsd", target_os = "macos"))]
+pub fn drive_holding(path: &Path) -> Option<(Drive, String)> {
+    use std::ffi::{CStr, CString};
+    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: `c` is a NUL-terminated path; statfs fills the zeroed struct it is given, and the
+    // kernel ends each name with a NUL inside its array.
+    let st = unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        if libc::statfs(c.as_ptr(), &mut st) != 0 {
+            return None;
+        }
+        st
+    };
+    let text = |a: &[libc::c_char]| unsafe { CStr::from_ptr(a.as_ptr()) }.to_string_lossy().into_owned();
+    let (total, free) = space_at(path).unwrap_or_default();
+    let d = Drive { label: String::new(), device: text(&st.f_mntfromname), mount: PathBuf::from(text(&st.f_mntonname)), total, free, removable: false, fstype: text(&st.f_fstypename) };
+    Some((d, String::new()))
+}
+
+/// The last of the longest mount points holding `path` (one mounted over another comes later),
+/// its size and free space from statvfs(2) on `path` itself: NetBSD and illumos.
+#[cfg(any(target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+pub fn drive_holding(path: &Path) -> Option<(Drive, String)> {
+    let m = mounted().into_iter().filter(|m| path.starts_with(&m.mount)).max_by_key(|m| m.mount.as_os_str().len())?;
+    let (total, free) = space_at(path).unwrap_or_default();
+    Some((Drive { label: String::new(), device: m.device, mount: m.mount, total, free, removable: false, fstype: m.fstype }, String::new()))
+}
+
+/// The longest mount point holding `path` (Windows: its drive).
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "macos",
+    target_os = "netbsd",
+    target_os = "illumos",
+    target_os = "solaris"
+)))]
+pub fn drive_holding(path: &Path) -> Option<(Drive, String)> {
+    mounted_drives().into_iter().filter(|d| path.starts_with(&d.mount)).max_by_key(|d| d.mount.as_os_str().len()).map(|d| (d, String::new()))
+}
+
+/// The size and free space of the file system holding `path`, from statvfs(2), as `df` counts.
+#[cfg(unix)]
+fn space_at(path: &Path) -> Option<(u64, u64)> {
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: statvfs fills the zeroed struct it is given.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)] // the types differ between systems
+    let (block, blocks, avail) = (st.f_frsize as u64, st.f_blocks as u64, st.f_bavail as u64);
+    Some((blocks.saturating_mul(block), avail.saturating_mul(block)))
+}
+
+/// The mount `path` is on in `mountinfo`: the one with the id statx(2) gave, or without one
+/// (Linux before 5.8) the last of the longest mount points holding it, tmpfs and network
+/// mounts too (one mounted over another comes after it).
+#[cfg(target_os = "linux")]
+fn mount_holding(mountinfo_text: &[u8], path: &Path, id: Option<u64>) -> Option<Mount> {
+    match id {
+        Some(id) => mountinfo(mountinfo_text).find(|m| m.id == id),
+        None => holding(mountinfo(mountinfo_text).collect(), path),
+    }
+}
+
+/// The id of the mount holding `path`, by statx(2) with STATX_MNT_ID (Linux 5.8): the syscall
+/// itself, as musl's libc may lack the call. `None` on an older kernel.
+#[cfg(target_os = "linux")]
+fn mount_id(path: &Path) -> Option<u64> {
+    const STATX_MNT_ID: libc::c_uint = 0x1000;
+    // Not to fetch a network file's attributes anew: only the mount is wanted.
+    const AT_STATX_DONT_SYNC: libc::c_int = 0x4000;
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // struct statx is 256 bytes: stx_mask (u32) at 0, stx_mnt_id (u64) at 144.
+    let mut buf = [0u8; 256];
+    // SAFETY: the kernel writes at most 256 bytes into `buf`; `c` is NUL-terminated.
+    let r = unsafe { libc::syscall(libc::SYS_statx, libc::AT_FDCWD, c.as_ptr(), AT_STATX_DONT_SYNC, STATX_MNT_ID, buf.as_mut_ptr()) };
+    let mask = u32::from_ne_bytes(buf[0..4].try_into().ok()?);
+    (r == 0 && mask & STATX_MNT_ID != 0).then(|| u64::from_ne_bytes(buf[144..152].try_into().unwrap_or_default()))
 }
 
 /// `drives`, or none when it takes longer than `wait`: a dead network mount can hang the look
@@ -503,11 +589,17 @@ fn under(point: &Path, top: &Path, inside: &Path) -> Option<PathBuf> {
 
 /// A line of Linux's `/proc/self/mountinfo`.
 pub(crate) struct Mount {
+    /// Its id, the first field (statx's `stx_mnt_id`).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // read on Linux only
+    pub id: u64,
     /// The part of the file system mounted: a btrfs subvolume, or a bind mount's folder.
     pub root: PathBuf,
     pub point: PathBuf,
     pub fstype: String,
     pub source: String,
+    /// The file system's own options (after the ` - `): `rw,ssd,discard=async,…`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // read on Linux only
+    pub options: String,
 }
 
 /// `/proc/self/mountinfo` as it is, in bytes: a mount point or source need not be UTF-8, and
@@ -558,15 +650,18 @@ pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
     let text_of = |s: &[u8]| String::from_utf8_lossy(&unescape_mountinfo(s)).into_owned();
     text.split(|&b| b == b'\n').filter_map(move |l| {
         let at = l.windows(3).position(|w| w == b" - ")?;
+        let id = std::str::from_utf8(words(l).next()?).ok()?.parse().ok()?;
         let mut f = words(&l[..at]).skip(3);
         let (root, point) = (f.next()?, f.next()?);
         let mut r = words(&l[at + 3..]);
         let (fstype, source) = (r.next()?, r.next()?);
         Some(Mount {
+            id,
             root: mountinfo_path(unescape_mountinfo(root)),
             point: mountinfo_path(unescape_mountinfo(point)),
             fstype: text_of(fstype),
             source: text_of(source),
+            options: r.next().map(text_of).unwrap_or_default(),
         })
     })
 }
@@ -583,6 +678,13 @@ thread_local! {
     pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Whether a `mounts_once` is under way on this thread (what is asked about the disks may be
+/// kept until it ends).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn in_mounts_once() -> bool {
+    ONCE.with_borrow(Option::is_some)
+}
+
 /// `f`, with the mount table read at most once in it however many items it puts in the bin
 /// (each put of one looked at it three times, #1161). A mount made or gone meanwhile is seen by
 /// the next operation; the put's own checks of each device still say no to a stale one.
@@ -591,6 +693,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     impl Drop for Reset {
         fn drop(&mut self) {
             ONCE.set(None);
+            #[cfg(windows)]
+            crate::os_bin::forget();
         }
     }
     if ONCE.with_borrow(Option::is_some) {
@@ -602,7 +706,7 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
+/// looked for (`bin::fd::bins`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
@@ -618,7 +722,7 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
 }
 
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
-/// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
+/// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn read_mount_points() -> Vec<PathBuf> {
@@ -669,9 +773,9 @@ fn read_mount_points() -> Vec<PathBuf> {
             }
             // SAFETY: the call filled `got` entries, fewer than the room it was given.
             unsafe { all.set_len(got) };
-            return all
+            break all
                 .iter()
-                // As the bins' list (the trash crate) leaves out one with no device named.
+                // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
                 // SAFETY: the name ends with a NUL inside its array.
                 .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))
@@ -920,6 +1024,32 @@ mod tests {
             let (got, inside) = volume(&here).unwrap();
             assert_eq!((got.as_str(), locate(&id, &inside)), (id.as_str(), Some(here.clone())));
         }
+    }
+
+    /// The mount holding a path: the line of statx's id, or without one the one on top (a tmpfs
+    /// over a disk's /home, as in a sandbox), tmpfs and network mounts kept in.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_mount_holding_a_path_is_the_kernels_or_the_one_on_top() {
+        let text = "21 1 259:2 / / rw - btrfs /dev/nvme0n1p2 rw,ssd\n\
+                    30 21 259:2 /@home /home rw - btrfs /dev/nvme0n1p2 rw,ssd\n\
+                    40 30 0:50 / /home rw - tmpfs tmpfs rw,size=32g\n\
+                    41 40 0:51 / /home/demo rw - tmpfs tmpfs rw\n\
+                    50 21 0:60 / /mnt/nas rw - nfs4 nas:/export rw\n";
+        let at = |p: &str, id| mount_holding(text.as_bytes(), Path::new(p), id).map(|m| (m.fstype, m.point, m.options));
+        let m = |t: &str, p: &str, o: &str| Some((t.to_string(), PathBuf::from(p), o.to_string()));
+        assert_eq!(at("/home/u", None), m("tmpfs", "/home", "rw,size=32g"), "the tmpfs on top, not the disk under it");
+        assert_eq!(at("/home/demo/x", None), m("tmpfs", "/home/demo", "rw"));
+        assert_eq!(at("/mnt/nas/a", None), m("nfs4", "/mnt/nas", "rw"));
+        assert_eq!(at("/etc", None), m("btrfs", "/", "rw,ssd"));
+        assert_eq!(at("/home/u", Some(30)), m("btrfs", "/home", "rw,ssd"), "the kernel's answer wins");
+        assert_eq!(at("/x", Some(99)), None);
+        // This machine: the kernel's id names a line of its own mountinfo.
+        let here = std::env::temp_dir();
+        if let Some(id) = mount_id(&here) {
+            assert!(mount_holding(&read_mountinfo(), &here, Some(id)).is_some());
+        }
+        assert!(drive_holding(&here).is_some_and(|(d, _)| d.total > 0));
     }
 
     #[test]

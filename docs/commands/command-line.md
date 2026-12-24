@@ -14,7 +14,7 @@ changes it in either app). **Enter** runs the line with the shell in the active 
 ![The desktop app: at the bottom of the window, left of Settings, the command line reads /home/demo/projects/rocket ❯ followed by the grey placeholder Ctrl+K: command line](../screenshots/gui-details.png)
 *The desktop app's command line, above the F-key bar.*
 
-![The desktop app in ~/projects/rocket after typing git log --oneline and Enter: the preview pane, headed by a terminal icon, "git log --oneline" and "Command output" with a × at the right, lists the eight commits in a monospace font](../screenshots/commands-output.png)
+![The desktop app in ~/projects/rocket after typing git log --oneline and Enter: the preview pane, headed by a terminal icon, "git log --oneline" and "Command output" with a × at the right, lists the ten commits, numbered, in a monospace font](../screenshots/commands-output.png)
 
 ## Contents
 

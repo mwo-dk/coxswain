@@ -15,7 +15,7 @@ can be dragged out too. A drop asks whether to copy or move, or goes by the key 
 - [In the terminal app](#in-the-terminal-app)
 - [Questions](#questions)
 
-![The desktop app with ~/Downloads on the left and ~/Documents on the right: two marked files dragged onto the folder Chess, its row outlined with a dashed line, and a small picture under the pointer saying 2 items](../screenshots/files-drop-folder.png)
+![The desktop app with ~/Downloads on the left and ~/Documents on the right: two marked files dragged onto the folder Chess, its row outlined with a dashed line](../screenshots/files-drop-folder.png)
 
 ## How to use it
 

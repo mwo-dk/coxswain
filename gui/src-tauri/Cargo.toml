@@ -17,7 +17,7 @@ dirs = "7"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 clipboard-rs = { version = "0.3.5", default-features = false, features = ["wayland"] }
-notify = "8"
+notify = "9"
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 kamadak-exif = { version = "0.6.1", optional = true }
 lofty = { version = "0.25.4", optional = true }
@@ -31,6 +31,9 @@ getrandom = "0.4"
 # `npx tauri dev -- --no-default-features --features modules`.
 default = ["custom-protocol", "modules"]
 custom-protocol = ["tauri/custom-protocol"]
+# The sealed view's self-check (sealed_check.rs): CI's builds only. Without it no variable runs
+# the check's probe or lifts a limit on what a sealed view may reach.
+sealed-check = []
 # Every module, a feature each (coxswain-core's, of the same names, and the libraries the
 # desktop app's own viewers of a module use).
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
@@ -72,6 +75,10 @@ gtk = "0.19.0"
 # WebRTC and DNS prefetching off, whatever WebKitGTK's defaults become. wry's own targets.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 webkit2gtk = { version = "3.0.0", features = ["v2_38"] }
+# GStreamer's registry, read through the symbols WebKitGTK loads (`media_limits`).
+libc = "0.2"
+memchr = "2"
+memmap2 = "0.9"
 
 # mimalloc on OpenBSD, whose malloc holds threads back (#1090: four threads read a PGN 4.2 times
 # faster); the terminal app's static musl build takes it too. Other systems keep their own.

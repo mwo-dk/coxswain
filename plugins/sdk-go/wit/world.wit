@@ -1,8 +1,9 @@
 // The SDK's world: Coxswain's contract and nothing else (no WASI). The bindings in gen/ are made
-// from it by `go generate` (generate.go); the contract itself is deps/coxswain/preview.wit, a
-// copy CI checks against Coxswain's own.
+// from it by `go generate` (generate.go); the contract itself is deps/coxswain/ (preview.wit and parallel.wit), copies
+// CI checks against Coxswain's own.
 package coxswain:sdk-go;
 
 world sdk {
-  include coxswain:preview/previewer@0.2.0;
+  include coxswain:preview/switcher@0.2.0;
+  include coxswain:preview/threads@0.2.0;
 }

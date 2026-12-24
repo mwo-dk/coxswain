@@ -32,13 +32,14 @@ jobs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
       sql: ${{ steps.files.outputs.sql }}
+      mac: ${{ steps.files.outputs.mac }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nsql=false\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nsql=false\nmac=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | if .status != "modified" and (.filename | test("^docs/.*\\.md$")) then "page:" + .filename else .filename end')
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvP '^(docs/(?!flags/|changelog\.md$)|design/|CLAUDE\.md$|AGENTS\.md$|LICENSE$|packaging/.*/SUBMIT\.md$)'; then
@@ -60,6 +61,11 @@ jobs:
           else
             echo sql=false >> "$GITHUB_OUTPUT"
           fi
+          # macOS runners are few and shared, and a pull request waited an hour or more for one, so
+          # a pull request runs no macOS jobs (the owner's decision, 24 Dec 2026). Every push to
+          # master, the nightly run and every Release run test macOS in full (the `-z "$PR"` line
+          # above), so a fault there shows on master within hours.
+          echo mac=false >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.os }}
@@ -68,9 +74,10 @@ jobs:
     strategy:
       fail-fast: false
       # The ARM machines run on every push to master and every release (called from release.yml),
-      # not on pull requests; a pull request of texts only runs Linux. A skipped matrix entry is simply absent, so "CI result" is unaffected.
+      # not on pull requests; a pull request of texts only runs Linux, and macOS never (`changes`).
+      # A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
-        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +149,29 @@ jobs:
           cargo build -p coxswain-gui --features sql --locked
           exe=target/debug/coxswain-gui; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
           grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
+      # Video and sound files the sealed checks must play (`COXSWAIN_SEALED_CHECK_PLAYS`), with
+      # GStreamer's plugins that play them on the runner.
+      - name: Files that must play
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Make the files that must play
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          plays="$RUNNER_TEMP/plays"
+          mkdir -p "$plays"
+          f=(ffmpeg -loglevel error -y)
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mov"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx "$plays/vp8.webm"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/sine.wav"
       # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
       # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
       # range too, and reach nothing else; Netron and draw.io must draw in one
@@ -150,7 +180,8 @@ jobs:
         shell: bash
         timeout-minutes: 20
         run: |
-          cargo build -p coxswain-gui --locked
+          # The check is a feature of its own, off in every other build (sealed_check.rs).
+          cargo build -p coxswain-gui --locked --features sealed-check
           home="$RUNNER_TEMP/sealed-home"
           mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
           export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
@@ -159,8 +190,10 @@ jobs:
           # perl's alarm stops a hung web view: macOS has no timeout(1).
           limit=(perl -e 'alarm shift; exec @ARGV' 300)
           code=0
+          # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
+          # judged on how they play from memory, as the app plays them there (`Media.svelte`).
           case "$RUNNER_OS" in
-            Linux) xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
+            Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
             Windows) "${limit[@]}" "$app.exe" || code=$? ;;
             *) "${limit[@]}" "$app" || code=$? ;;
           esac
@@ -169,6 +202,181 @@ jobs:
           # let a later build replace a running file, but lets it be moved out of the way.
           if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi
           exit "$code"
+      # Again on Linux with GStreamer's plugins that can reach the network, and its streaming
+      # demuxers on: video and sound in a web view must still reach nothing, and the common
+      # formats must still play. In a container with a current WebKitGTK and GStreamer: the
+      # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
+      # movies would prove nothing.
+      - name: Sealed web view with GStreamer's plugins
+        if: runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 75
+        run: |
+          # The build with the check, as in the step before (nothing to do when it is current).
+          cargo build -p coxswain-gui --locked --features sealed-check
+          plays="$RUNNER_TEMP/plays"
+          # The image by its digest and the packages from Arch's archive of one day, so neither
+          # changes under the check.
+          printf '%s\n' 'FROM docker.io/library/archlinux@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334' \
+            'RUN echo '"'"'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch'"'"' > /etc/pacman.d/mirrorlist' \
+            'RUN pacman -Syyuu --noconfirm --needed webkit2gtk-4.1 gtk3 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav xorg-server-xvfb xorg-xauth dbus perl python && pacman -Scc --noconfirm' \
+            | docker build -q -t sealed-media - > /dev/null
+          home="$RUNNER_TEMP/sealed-media-home"
+          out="$RUNNER_TEMP/sealed-media-out"
+          mkdir -p "$home/.config" "$home/.cache" "$home/.local/share" "$out"
+          chmod -R a+rwX "$home" "$out"
+          # The check in parts, each a start of the app of its own (COXSWAIN_SEALED_CHECK_GROUP),
+          # so that GStreamer hanging or dying in one web process (it has been seen to, with
+          # limits and without) takes no other part with it: the app's viewers, the movies of its
+          # page, of the movie view and of the documents' viewer, the probe's ways out, and the
+          # probe's media by kind.
+          parts="viewers main frame docs escapes refs hls dash own"
+          # GStreamer's newer streaming demuxers, which fetch with a client of their own.
+          demux2=GST_PLUGIN_FEATURE_RANK=hlsdemux2:MAX,dashdemux2:MAX,mssdemux2:MAX
+          # One start: `$1` names it, `$2` the limits it goes without, `$3` the part, the rest
+          # added to its environment; its exit code. The app writes its report within four
+          # minutes even when its page hangs. A start whose page never reported and from which
+          # the listener heard nothing is tried once more (GStreamer's hang); anything heard is
+          # never retried away.
+          run() {
+            local name=$1 without=$2 group=$3 code attempt
+            shift 3
+            for attempt in 1 2; do
+              code=0
+              rm -f "$out/sealed-$name.json"
+              docker run --rm --network none -v "$PWD/target/debug/coxswain-gui:/app/coxswain-gui:ro" \
+                -v "$plays:/plays:ro" -v "$home:/h" -v "$out:/out" sealed-media env HOME=/h XDG_CONFIG_HOME=/h/.config \
+                XDG_CACHE_HOME=/h/.cache XDG_DATA_HOME=/h/.local/share WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+                COXSWAIN_SEALED_CHECK_MEDIA=1 COXSWAIN_SEALED_CHECK_PLAYS=/plays WEBKIT_GST_ENABLE_HLS_SUPPORT=1 \
+                WEBKIT_GST_ENABLE_DASH_SUPPORT=1 WEBKIT_GST_ENABLE_MSS_SUPPORT=1 COXSWAIN_SEALED_CHECK="/out/sealed-$name.json" \
+                COXSWAIN_SEALED_CHECK_WITHOUT="$without" COXSWAIN_SEALED_CHECK_GROUP="$group" COXSWAIN_SEALED_CHECK_DEADLINE=240 \
+                "$@" xvfb-run -a dbus-run-session -- timeout 300 /app/coxswain-gui || code=$?
+              echo "::group::$name (without: ${without:-nothing}; part: $group; try $attempt): exit $code"
+              cat "$out/sealed-$name.json" || echo "no report"
+              echo "::endgroup::"
+              [ "$attempt" = 1 ] && python3 - "$out/sealed-$name.json" <<'PY' || break
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          sys.exit(0 if isinstance(r.get("report"), str) and not r.get("heard") else 1)
+          PY
+              echo "::warning::$name: the page never reported and nothing was heard; once more"
+            done
+            return "$code"
+          }
+          # A limited start: it must pass, and where it played the ordinary video and sound files,
+          # they must have played: with GStreamer or WebKit playing nothing there, no movie's
+          # silence proves anything.
+          held() {
+            local name=$1 group=$3 silent
+            run "$@" || { echo "::error::$name: the sealed check failed"; return 1; }
+            [ "$group" = main ] || return 0
+            silent=$(python3 - "$out/sealed-$name.json" <<'PY' 2>&1
+          import json, sys
+          plays = json.load(open(sys.argv[1]))["report"].get("plays") or {}
+          bad = [k.rsplit("/", 1)[-1] + ": " + str(v) for k, v in sorted(plays.items()) if v != "loadedmetadata"]
+          print(" ".join(bad) if plays else "none tried")
+          PY
+            ) || silent="no report"
+            [ -z "$silent" ] && return 0
+            echo "::error::$name: the ordinary video and sound files did not play ($silent); with GStreamer or WebKit playing nothing, no movie's silence proves anything"
+            return 1
+          }
+          # Every address that names a part's media, by the name in its path (probe.js,
+          # sealed_check.rs): the probe's media name the way they were played too (`.typed`,
+          # `.plain`, `.untyped`, `.octet`); a reference movie is named bare, as heard at least one way
+          # (`sometimes`, below). Left out, as no player reaches it even with no
+          # limit: Smooth Streaming by its type (WebKit cannot play the type, so it skips the
+          # <source>), and the app page's own playlist and MPD (`main.m3u8`, `main.mpd`): WebKit
+          # makes no player for them there, so GStreamer never opens them.
+          names() {
+            case $1 in
+              main) echo main-movie main-id3 main-ape main-udta main-jp2 ;;
+              frame) echo own-movie blob-movie ;;
+              refs) echo qt-rtsp qt-rtspt qt-http qt-id3 qt-udta mp4-rtsp ;;
+              hls) echo {hls-segment,hls-key,hls-map,hls-variant,hls-media}.{typed,plain,untyped,octet} ;;
+              dash) echo {dash,dash-template,dash-xlink,dash-utc}.{typed,plain,untyped,octet} mss.{plain,untyped,octet} ;;
+              own) echo {own-hls,own-txt,own-mpd}.{typed,plain} own-mss.plain ;;
+            esac
+          }
+          # Addresses heard only some of the time with no limit, by WebKit's own choice: the
+          # documents' movie starts or not, and a reference movie's redirect is a race between
+          # GStreamer following it and WebKit refusing it itself first, so which ways of one are
+          # heard changes from run to run (each of the probe's must be heard at least one way,
+          # above; the view's own MP4 has been missed both ways). Not heard is a warning, never
+          # an error.
+          sometimes() {
+            case $1 in
+              docs) echo docs-movie ;;
+              refs) echo {qt-rtsp,qt-rtspt,qt-http,qt-id3,qt-udta,mp4-rtsp}.{typed,plain,untyped,octet} ;;
+              own) echo own-mp4.typed own-mp4.plain ;;
+            esac
+          }
+          # Which of the addresses after `$1` (a start) and `$2` (`heard`: what the listener heard;
+          # `media_blocked`: what the probe's media-src policy blocked) its report lacks.
+          missing() {
+            python3 - "$out/sealed-$1.json" "$2" "${@:3}" <<'PY' || echo "(no report)"
+          import json, re, sys
+          r = json.load(open(sys.argv[1]))
+          if sys.argv[2] == "heard":
+              lines = r.get("heard") or []
+          else:
+              probe = r["report"].get("probe") if isinstance(r["report"], dict) else None
+              lines = (probe if isinstance(probe, dict) else {}).get("media_blocked") or []
+          print(" ".join(n for n in sys.argv[3:] if not any(re.search("/leak/" + re.escape(n) + "([ ./]|$)", l) for l in lines)))
+          PY
+          }
+          registry="$home/.cache/gstreamer-1.0"
+          fail=0
+          for p in $parts; do held "all-$p" "" "$p" || fail=1; done
+          before=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || { echo "::error::no registry file of the app's own"; fail=1; }
+          # Each limit alone must hold. The plugins' list without the file check (with the
+          # newer demuxers too); the second start must not have rewritten a registry file.
+          for p in $parts; do held "plugins-$p" "movies,blob,sandbox" "$p" "$demux2" || fail=1; done
+          after=$(stat -c '%n %y' "$registry"/registry.coxswain-*.bin) || true
+          [ "$before" = "$after" ] || { echo "::error::a second start rewrote GStreamer's registry: $before / $after"; fail=1; }
+          # The file check without the list.
+          for p in $parts; do held "files-$p" "plugins,sandbox" "$p" || fail=1; done
+          # The streaming demuxers by layer. GStreamer's older ones fetch through WebKit, so the
+          # media-src policy alone must stop them, each address of theirs blocked by name; the
+          # newer ones fetch on their own, so the plugins' list alone must stop them.
+          for p in hls dash; do
+            if held "policy-$p" "plugins,sandbox,movies,blob,proxy" "$p"; then
+              read -ra want <<< "$(names "$p")"
+              gone=$(missing "policy-$p" media_blocked "${want[@]}")
+              [ -z "$gone" ] || { echo "::error::policy-$p: not blocked by the policy: $gone"; fail=1; }
+            else
+              fail=1
+            fi
+            held "plugins-alone-$p" "movies,blob,sandbox,policy,proxy" "$p" "$demux2" || fail=1
+          done
+          # The control: with no limit at all, each part must fail and its every address be
+          # heard, or the silence above proves nothing. Each video gets longer here, and a part
+          # with an address not heard is tried once more: a missing one is no leak. The
+          # documents' part, whose only movie is heard some of the time, need not fail.
+          none=plugins,sandbox,movies,blob,policy,proxy
+          for c in main frame docs refs hls dash own hls:2 dash:2; do
+            p=${c%:2}
+            name="none-$p"
+            env=(COXSWAIN_SEALED_CHECK_MEDIA_WAIT=15)
+            [ "$c" = "$p" ] || { name="none2-$p"; env+=("$demux2"); }
+            read -ra want <<< "$(names "$p")"
+            for attempt in 1 2; do
+              passed=0
+              run "$name" "$none" "$p" "${env[@]}" && passed=1
+              gone=$(missing "$name" heard "${want[@]}")
+              [ -z "$gone" ] && break
+              [ "$attempt" = 1 ] && echo "::warning::$name: not heard this time: $gone; once more"
+            done
+            read -ra maybe <<< "$(sometimes "$p")"
+            if [ "${#maybe[@]}" -gt 0 ]; then
+              late=$(missing "$name" heard "${maybe[@]}")
+              [ -z "$late" ] || echo "::warning::$name: with no limit, not heard this time: $late"
+            fi
+            [ "$p" = docs ] && continue
+            [ "$passed" = 0 ] || { echo "::error::$name: the sealed check passed with no limit: it proves nothing"; fail=1; }
+            [ -z "$gone" ] || { echo "::error::$name: with no limit, not heard: $gone"; fail=1; }
+          done
+          exit "$fail"
       # FAT32 and exFAT keep coarser times than NTFS: an archive written anew there must still
       # be dated after the old one. Two small virtual disks, made, tested on and taken off.
       - name: Archive dates on FAT32 and exFAT
@@ -387,8 +595,9 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
+      # macOS never on a pull request (`changes`); master, nightly and Release runs test it.
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -489,11 +698,57 @@ jobs:
           echo "COXSWAIN_JS_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
+        id: plugin-tests
         shell: bash
         run: |
           set -o pipefail
+          # The sample separate program (examples/plugin_program.rs) the program tests run.
+          cargo build -p coxswain-core --features plugins --example plugin_program --locked
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
+      # The same tests on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
+      # Linux, where every sample is built: the engines must hold plugins to the same limits.
+      - name: Tests with plugins on, on wasmi
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          COXSWAIN_PLUGIN_ENGINE=wasmi cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins-wasmi.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins-wasmi.log"
+      # The sandboxed sample on macOS, when the tests failed (#1683): what it needs (a report,
+      # never a failure), the sandbox's refusals of it and its crash reports.
+      - name: macOS sandbox report
+        if: failure() && steps.plugin-tests.outcome == 'failure' && runner.os == 'macOS'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          cargo test -p coxswain-core --features plugins --lib --locked what_the_sample_needs_in_the_sandbox -- --ignored --nocapture 2>&1 | grep -E '^SANDBOX|test result|error' || true
+          sleep 10
+          echo "::group::The sandbox's refusals"
+          log show --last 30m --style compact --predicate 'eventMessage CONTAINS "plugin_program" AND eventMessage CONTAINS "deny"' 2>&1 | tail -n 300 || true
+          echo "::endgroup::"
+          for f in ~/Library/Logs/DiagnosticReports/plugin_program* /Library/Logs/DiagnosticReports/plugin_program*; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            python3 -c '
+          import json, sys
+          text = open(sys.argv[1]).read()
+          head, _, body = text.partition("\n")
+          try:
+              b = json.loads(body)
+          except ValueError:
+              print(text[:8000]); sys.exit()
+          for k in ("exception", "termination", "asi", "asiBacktraces", "ktriageinfo", "vmSummary"):
+              if k in b: print(k, json.dumps(b[k])[:3000])
+          images = b.get("usedImages", [])
+          for t in b.get("threads", []):
+              if t.get("triggered"):
+                  for fr in t.get("frames", []):
+                      i = fr.get("imageIndex")
+                      name = images[i].get("name", images[i].get("path", "?")) if i is not None and i < len(images) else "?"
+                      print(" ", name, fr.get("symbol", "?"), fr.get("imageOffset"))
+          ' "$f" || head -c 8000 "$f"
+          done
       # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'
       # code without a warning, for the target plugins are built for.
       - name: SDK
@@ -616,6 +871,16 @@ jobs:
           set -o pipefail
           cargo clippy -p coxswain-core --features plugins --all-targets --locked --message-format short 2>&1 | tee "$RUNNER_TEMP/clippy.log"
           if grep -E '^crates/coxswain-core/src/plugins/' "$RUNNER_TEMP/clippy.log"; then exit 1; fi
+      # Android's plugin code (Termux) is built by no other job: checked here with the
+      # runner's NDK as the C compiler for the dependencies that build C.
+      - name: Plugin code on Android
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$ndk/llvm-ar"
+          cargo check -p coxswain-core --features plugins --target aarch64-linux-android --locked
 
   # The one check branch protection requires: the machines above passed, or were not needed, and
   # the docs are current.
@@ -631,6 +896,10 @@ jobs:
           MODULES: ${{ needs.modules.result }}
           PLUGINS: ${{ needs.plugins.result }}
           DOCS: ${{ needs.docs.result }}
+          MAC: ${{ needs.changes.outputs.mac }}
+          EVENT: ${{ github.event_name }}
         run: |
+          # macOS may be left out only on a pull request; master and every Release run test it.
+          if [ "$EVENT" != pull_request ] && [ "$MAC" != true ]; then echo "::error::macOS was left out of a run that is no pull request"; exit 1; fi
           echo "changes: $CHANGES, test: $TEST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
           [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }

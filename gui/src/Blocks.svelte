@@ -186,6 +186,8 @@
     }
     if (gone) return r;
     if (r.asleep) asleep = true;
+    // A plugin that switched its kind of view: its sealed web view opened anew, or closed (#1434).
+    if ("web" in r) opened.web = r.web;
     if (r.next === "view") show(r.view);
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
@@ -364,15 +366,26 @@
     };
   });
 
-  /** The view's buttons for Shift+F10, F9 and F1, while the preview has the focus. */
-  function offer() {
+  /** The view's buttons for Shift+F10, F9 and F1, while the preview has the focus; with a text
+   *  focused, its own keys too (G, L, W from F1's list, core's `preview_keys::text_keys`), so
+   *  none is reached only by its key (#1576). */
+  function offer(e) {
+    const text = (e?.target ?? document.activeElement)?.closest?.(".blk.text");
     ui.preview = {
       help: opened.help,
+      keys: text ? (opened.help ?? []).filter(([k]) => ["G", "L", "W"].includes(k)).map(([key, label]) => ({ key, label, run: () => ownKey(text, key.toLowerCase()) })) : [],
       buttons: buttonsOf(view)
         .filter((b) => b.enabled)
         // A plugin's name before its labels, so none passes for one of Coxswain's own commands.
         .map((b) => ({ label: opened.plugin ? t("preview.by", { name: opened.plugin, label: b.label }) : b.label, key: keyShown(b.key ?? ""), run: () => press(b) })),
     };
+  }
+  /** A text's own key run from a menu: given to that text, as if pressed there. */
+  function ownKey(text, key) {
+    tick().then(() => {
+      text.focus();
+      text.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
   }
   function leave(e) {
     if (!root?.contains(e.relatedTarget)) ui.preview = null;

@@ -7,7 +7,7 @@ this page to find a file, or to remove everything. To see what takes room and ge
 [Disk use](disk-use.md): Settings → *Privacy and updates* → *Disk use*, **F9** → *Disk use*, or
 `coxswain --disk`.
 
-![Settings at Finding files with Details → Background reading open: Start with my session, Read now, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (284 KB)](../screenshots/search-helper-session.png)
+![Settings at Finding files with Details → Background reading open: Start with my session, Read now, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (520 KB)](../screenshots/search-helper-session.png)
 *Settings → Finding files → Details → Background reading shows where the search store is and how large it is; Meaning shows the model's folder the same way, and Privacy and updates → Where things are kept lists every path.*
 
 ## Contents

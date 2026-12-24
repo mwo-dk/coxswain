@@ -346,6 +346,8 @@ export async function load(t, dir = t.dir, focus) {
     t.snapshot = r.snapshot;
     t.package = r.package;
     t.bin = r.bin;
+    t.storage = r.storage;
+    if (r.storage_cut) ui.status = r.storage_cut;
     t.packages = r.packages;
     // In a model store's folder: the model each entry is, shown beside its name.
     t.models = r.models ?? null;
@@ -1088,12 +1090,12 @@ async function runViruses(paths) {
       return;
     }
     // Marked in the panes: each file found there, and each folder with one in it.
-    const holds = (e) => e.name !== ".." && report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
+    const holds = (e) => report.found.some((f) => f.path === e.path || f.path.startsWith(e.path + "/") || f.path.startsWith(e.path + "\\"));
     for (const v of visibleTabs()) {
-      const hit = v.items.filter(holds);
+      const hit = (await pick(v, "all")).filter(holds);
       if (!hit.length) continue;
-      v.marked.clear();
-      for (const e of hit) v.marked.add(e.path);
+      await mark(v, "none");
+      await mark(v, { paths: hit.map((e) => e.path) });
     }
     ui.modal = { kind: "viruses", feature: "virus_scan", report, notes, quarantine, choices: report.found.map(() => "nothing"), cursor: 0 };
   } catch (err) {
@@ -1154,7 +1156,7 @@ export async function openAttrs() {
 /** Space on `dir` (default: the folder under the cursor, else the tab's): where the space goes,
  *  full window. Only folders on a disk. */
 export function openSpace(tb = tab(), dir) {
-  if (tb.archive || tb.history || tb.snapshot || tb.package) return void (ui.status = t("space.not_here"));
+  if (tb.archive || tb.history || tb.snapshot || tb.package || tb.storage) return void (ui.status = t("space.not_here"));
   const e = item(tb);
   const folder = dir ?? (e?.is_dir && e.name !== ".." && !tb.marks.count ? e.path : tb.dir);
   ui.modal = { kind: "space", feature: "space", root: folder };
@@ -1231,8 +1233,9 @@ const tabId = (t) => tabIds.get(t) ?? (tabIds.set(t, String(++tabCount)), tabIds
 export async function measureFolders(t, paths) {
   const dir = t.dir;
   // In an archive the listing has the sizes; in a history there are none to measure. A list of
-  // snapshots has theirs, and a package's files are files.
-  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package) return;
+  // snapshots has theirs, and a package's files are files. In cloud storage each folder would
+  // be requests to the store, and the folder above it (home) is not shown there.
+  if (t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package || t.storage) return;
   // A reload while the automatic run is going (the watcher does that) must not start a second one.
   if (!paths && measuring.get(t) === dir) return;
   if (!paths) measuring.set(t, dir);
@@ -1275,6 +1278,14 @@ export function resortSoon(t) {
     if (t.sort !== "size" || t.archive || t.history || (t.snapshot && !t.snapshot.snapshot) || t.package || !Object.keys(t.sizes).length) return;
     sortTab(t);
   }, 250);
+}
+
+/** Whether `dir` is in cloud storage (`<home>/@storage`, `storage::path`). */
+function inStorage(dir) {
+  for (let d = dir; d; d = parent(d)) {
+    if (basename(d) === "@storage" && parent(d) === ui.cfg.home) return true;
+  }
+  return false;
 }
 
 /** A tab not read yet (restored with the session, or changed while in the background) is read
@@ -1357,7 +1368,8 @@ export async function init() {
   if (ui.cfg.pick) ui.pickName = ui.cfg.pick.save ?? "";
   ui.panes = (keep ? s.panes : [{ tabs: [{ dir: fromArgs[0] }] }, { tabs: [{ dir: fromArgs[1] }] }]).map((p, i) => ({
     active: Math.min(p.active ?? 0, p.tabs.length - 1),
-    tabs: p.tabs.map((x) => Object.assign(newTab(x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
+    // A tab left in cloud storage starts at home: no store is asked before the user opens it.
+    tabs: p.tabs.map((x) => Object.assign(newTab(inStorage(x.dir) ? ui.cfg.home : x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
   }));
   ui.activePane = s.activePane ?? 0;
   const t0 = tab(0);
@@ -1409,6 +1421,14 @@ export async function refreshBin() {
   if (changed) for (const v of visibleTabs()) if (v.bin) load(v);
 }
 
+/** Cloud storage (the stores named in config.toml) in the active tab; with none named, the
+ *  status bar says how to name one. */
+export async function openStorage(tb = tab()) {
+  const place = await invoke("storage_place").catch(() => null);
+  if (!place) return void (ui.status = t("storage.none"));
+  return cd(tb, place[0]);
+}
+
 /** The bin in the active tab; on a Mac without Full Disk Access, in Finder. */
 export function openBin(tb = tab()) {
   if (ui.bin && !ui.bin.open) return invoke("bin_finder").then(() => (ui.status = t("bin.in_finder")), (err) => (ui.status = String(err)));
@@ -1458,6 +1478,8 @@ export async function openItem(tb, i = tb.cursor, really = false) {
   const e = tb.items.at(i);
   if (!e) return;
   if (e.is_dir) return cd(tb, e.path);
+  // An object in cloud storage: the preview shows it; to open it, copy it out.
+  if (tb.storage) return void (ui.status = t("storage.open_hint"));
   const inside = !!tb.archive;
   let on;
   try {
@@ -1625,7 +1647,7 @@ export function subject(tb = tab()) {
   // Marked: what they are, as the backend counted them (`Subject::of`).
   const list = tb.marks.count ? [] : cur ? [cur] : [];
   const h = tb.history;
-  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : "disk";
+  const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : tb.storage ? "storage" : "disk";
   const files = list.filter((x) => !x.is_dir);
   return {
     files: files.length,

@@ -105,6 +105,7 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **Alt+T** | Colour tag | `tag` | Tag the marked files ([Colour tags](../organise/tags.md)) | – |
 | **Alt+M** | Permissions and dates | `attrs` | Permission bits and dates of the marked files, planned first ([Permissions and dates](../files/permissions-and-dates.md)) | The same |
 | **Alt+Z** | ZFS snapshots | `snapshots` | The snapshots of the folder's ZFS dataset, as folders ([ZFS snapshots](../files/zfs-snapshots.md)) | The same |
+| **Shift+F9** | Cloud storage | `cloud_storage` | The S3 and Azure Blob stores named in `config.toml`, as read-only folders ([Cloud storage](../organise/cloud-storage.md)) | The same |
 | **Ctrl+F2** | Compare folders | `compare_folders` | The two panes' folders compared, every entry marked; again: its menu ([Compare folders](../files/compare-folders.md)) | The same |
 | **Shift+F2** | Compare files | `compare_files` | The two files side by side in a window: text, documents, pictures, bytes ([Compare files](../files/compare-files.md)) | The same, full screen; one under the other below 120 columns |
 | – | File flags | `flags` | Properties, where the flags are ticked ([File flags](../files/properties.md#zfs-packages-and-file-flags)) | A line to edit your file's user flags |
@@ -166,6 +167,7 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **F4** | Edit | `edit` | The file in your editor, else its default application | The file in your editor, else the built-in one |
 | **Shift+F4** | Edit here | `edit_here` | The file in the [built-in editor](../commands/editor.md), in a window | The same, full screen |
 | **Space** | Preview | `toggle_preview` | The preview pane on or off ([The preview pane](../previews/README.md)) | – |
+| **Shift+F3** | Keys to the preview | `focus_preview` | The keys to the preview pane (its first part, or the web page in it, which shows the pane if it was off), and back to the panels when it has them ([Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app)) | – |
 | – | Preview with… | `preview_with` | The choices for the kind of the file under the cursor: Installed program, Container or Off, from the action menu and F9 ([Preview with…](../previews/tools.md#preview-with)) | The same; it sets what the terminal app runs and the desktop app's previews |
 | **Ctrl+K** | Command line | `command_line` | Puts the cursor on the command line where typing letters jumps to names; **Esc** or **Enter** leaves it ([The command line](../commands/command-line.md)) | The same |
 | **Ctrl+Enter**, **Ctrl+J** | Path to command line | `copy_path` | The name under the cursor to the command line | The same |

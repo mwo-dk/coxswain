@@ -5,7 +5,10 @@
 // rows there are, and Coxswain fetches what is on screen.
 //
 // A plugin extends `Plugin`, and its main module exports `preview = exportPlugin(MyPlugin)`;
-// `jco componentize` makes the component from it against wit/preview.wit.
+// `jco componentize` makes the component from it against wit/preview.wit. A plugin that also
+// reads on threads extends `Parallel` and exports `parallel = exportParallel(...)` too, and one whose
+// sessions switch their kind of view (`switch()`) exports `switching = exportSwitching(preview)`;
+// both build against the world `switcher-threads` (or `previewer-threads`, `switcher`) of wit/world.wit.
 /// <reference path="../types/preview.d.ts" />
 import { read, size } from "coxswain:preview/host@0.2.0";
 import * as limits from "./limits.js";
@@ -120,6 +123,18 @@ export class Plugin {
   }
 
   /**
+   * A kind of view to change to, asked after each event answered with `Reply.View`: the other one
+   * the app offered (`"web"` to `"blocks"`, or back). Coxswain is then sent `view()` as the new
+   * kind's view. Refused, the view kept, for the kind shown or one not in the offer's `kinds` or
+   * the manifest's: change the plugin's own kind only to one the offer holds. By default none: the
+   * kind stays. Needs the component built for the world `switcher` and `exportSwitching`.
+   * @returns {Kind | undefined}
+   */
+  switch() {
+    return undefined;
+  }
+
+  /**
    * Bytes of the last proposal from `offset`, at most `length`.
    * @param {bigint} offset
    * @param {number} length
@@ -161,7 +176,11 @@ function guard(f) {
  */
 export function exportPlugin(P) {
   /** @param {Plugin} p @param {Reply} r @returns {Next} */
-  const next = (p, r) => (r.tag === "view" ? { tag: "view", val: p.view() } : r);
+  const next = (p, r) => {
+    if (r.tag !== "view") return r;
+    const kind = p.switch();
+    return kind ? { tag: "switch", val: kind } : { tag: "view", val: p.view() };
+  };
 
   class Session {
     /** @type {Plugin} */
@@ -176,6 +195,10 @@ export function exportPlugin(P) {
         const p = P.open(kind, offer, state);
         return [new Session(p), p.kind(offer), p.view()];
       });
+    }
+    /** The session's view, for `switching.switched`. @param {Session} s @returns {View} */
+    static viewOf(s) {
+      return guard(() => s.#p.view());
     }
     /** @param {string} kind */
     static openText(kind) {
@@ -208,6 +231,77 @@ export function exportPlugin(P) {
     }
   }
   return { Session };
+}
+
+/**
+ * What a plugin also implements to have Find and Ask read a large file on several threads
+ * (`parallel.wit`): Coxswain calls the static `split` once, then `work` on each chunk, a few at
+ * a time, each in a sealed instance of its own (its own memory: nothing kept in a module variable
+ * is seen by the others), and joins the chunks' texts in their order. Without it, or when `split`
+ * gives fewer than two chunks, the text comes from `Plugin.openText` and `text`. Build the
+ * component against the world `previewer-threads` (`wit/world.wit`) and export
+ * `export const parallel = exportParallel(MyParallel);`.
+ */
+export class Parallel {
+  /**
+   * File 0 (`File.input()`) cut into at most `parts` chunks, each `[offset, length]` in bytes: at
+   * least a byte each, in order, not overlapping, within the file.
+   * @param {string} kind
+   * @param {number} parts
+   * @returns {Array<[number | bigint, number | bigint]>}
+   */
+  static split(kind, parts) {
+    throw "the plugin has no static split";
+  }
+
+  /**
+   * The text of the chunk at `offset`, `length` bytes long, from `cursor` (0n at the chunk's
+   * start), at most 1 MiB a call: the text and the next cursor, undefined at the chunk's end.
+   * @param {string} kind
+   * @param {bigint} offset
+   * @param {bigint} length
+   * @param {bigint} cursor
+   * @returns {[string, bigint | number | undefined]}
+   */
+  static work(kind, offset, length, cursor) {
+    throw "the plugin has no static work";
+  }
+}
+
+/**
+ * The `parallel` interface's export over a class: `export const parallel = exportParallel(MyParallel);`.
+ * @param {typeof Parallel} P
+ */
+export function exportParallel(P) {
+  return {
+    /** @param {string} kind @param {number} parts @returns {Array<[bigint, bigint]>} */
+    split(kind, parts) {
+      return guard(() => P.split(kind, parts).slice(0, parts).map(([o, l]) => [BigInt(o), BigInt(l)]));
+    },
+    /** @param {string} kind @param {bigint} offset @param {bigint} length @param {bigint} cursor @returns {[string, bigint | undefined]} */
+    work(kind, offset, length, cursor) {
+      return guard(() => {
+        const [t, n] = P.work(kind, offset, length, cursor);
+        // Never cut, as for `Plugin.text`.
+        if (new TextEncoder().encode(t).length > limits.MAX_CHUNK) throw new Error(`text of more than ${limits.MAX_CHUNK} bytes in one call: give it by cursor`);
+        return [t, n === undefined || n === null ? undefined : BigInt(n)];
+      });
+    },
+  };
+}
+
+/**
+ * The `switching` interface's export, for a plugin whose `switch()` names a kind: `export const
+ * switching = exportSwitching(preview);` beside `preview`, built against the world `switcher`.
+ * @param {{Session: {viewOf(s: unknown): View}}} preview what `exportPlugin` made
+ */
+export function exportSwitching(preview) {
+  return {
+    /** @param {unknown} session @param {Kind} kind @returns {View} */
+    switched(session, kind) {
+      return preview.Session.viewOf(session);
+    },
+  };
 }
 
 /**

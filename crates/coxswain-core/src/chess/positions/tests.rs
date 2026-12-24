@@ -737,7 +737,7 @@ fn merged_in(d: &Dir, runs: &[Run], ranges: usize) -> (Vec<u8>, u64) {
 #[test]
 fn a_merge_in_ranges_reads_each_entry_twice() {
     let d = Dir::new();
-    let ((small, _), (big, entries)) = (made_runs(&d, 20_000, 3), made_runs(&d, 160_000, 4));
+    let ((small, small_entries), (big, entries)) = (made_runs(&d, 20_000, 3), made_runs(&d, 160_000, 4));
     let (whole, read) = merged_in(&d, &big, 1);
     assert_eq!(read, 2 * entries, "merged whole: each entry twice");
     let (bytes, read) = merged_in(&d, &big, 8);
@@ -756,7 +756,11 @@ fn a_merge_in_ranges_reads_each_entry_twice() {
     let one = w.finish().unwrap().0;
     assert_eq!(merged_in(&d, &twice, 64).0, one, "duplicates");
     assert!(read <= 2 * (entries + 2 * 8 * 4 * BLOCK as u64), "{read} entries read of {entries}");
-    crate::assert_costs_at_most(10, || drop(merged_in(&d, &small, 8)), || drop(merged_in(&d, &big, 8)));
+    // Counted, no clock: the entries read per entry made stay the same at 8 times the entries.
+    let (_, small_read) = merged_in(&d, &small, 8);
+    assert!(small_read <= 2 * (small_entries + 2 * 8 * 4 * BLOCK as u64), "{small_read} entries read of {small_entries}");
+    assert!(small_read >= 2 * small_entries && read >= 2 * entries, "each entry read at least twice");
+    assert!(read * small_entries <= 2 * small_read * entries, "{read} of {entries} against {small_read} of {small_entries}");
 }
 
 /// Folders a Remove moved aside and a quit left before they were deleted go at start; only our

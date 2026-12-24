@@ -42,6 +42,34 @@ type Kinder interface {
 	Kind(Offer) Kind
 }
 
+// Parallel is what a plugin also implements to have Find and Ask read a large file on several
+// threads: Coxswain calls Split once, then Work on each chunk, a few at a time, each in a sealed
+// instance of its own (its own memory: nothing kept in a package variable is seen by the others),
+// and joins the chunks' texts in their order. Give it to [ExportParallel]. Without it, or when
+// Split gives fewer than two chunks, the text comes from [Plugin.Text].
+type Parallel interface {
+	// Split is file 0 ([Input]) cut into at most parts chunks: at least a byte each, in order,
+	// not overlapping, within the file.
+	Split(kind string, parts uint32) ([]Part, error)
+
+	// Work is the text of the chunk at offset, length bytes long, from cursor (0 at the chunk's
+	// start), at most 1 MiB a call: the text and the next cursor, nil at the chunk's end.
+	Work(kind string, offset, length, cursor uint64) (string, *uint64, error)
+}
+
+// Part is a chunk of file 0: where it starts and how long it is, in bytes.
+type Part struct{ Offset, Length uint64 }
+
+// Switcher is a [Plugin] that changes its kind of view while its preview is open. Switch is asked
+// after each event answered with [ReplyView]: the other kind the app offered ([KindWeb] to
+// [KindBlocks], or back), and ok true; Coxswain is then sent [Plugin.View] as the new kind's view.
+// Refused, the view kept, for the kind shown or one not in the offer's Kinds or the manifest's:
+// change the plugin's own kind only to one the offer holds. Without it the kind stays. The world
+// must include coxswain:preview/switcher (the SDK's own does).
+type Switcher interface {
+	Switch() (kind Kind, ok bool)
+}
+
 // Base gives a [Plugin] its default methods: embed it, and write View and what else is needed.
 type Base struct{}
 

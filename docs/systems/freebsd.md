@@ -243,7 +243,7 @@ Everything here only reads, except your own file flags, and needs no root.
 
 ### Boot environments and jails
 
-<!-- screenshot: freebsd-sidebar-be.png: the desktop app (Cyber) on FreeBSD with a ZFS root: the sidebar's Boot environments section (default running now and on reboot, 14.1-backup not mounted, greyed) and Jails (web jail 1, web.example.org) -->
+<!-- screenshot: freebsd-sidebar-be.png: the desktop app (Nord) on FreeBSD with a ZFS root: the sidebar's Boot environments section (default running now and on reboot, 14.1-backup not mounted, greyed) and Jails (web jail 1, web.example.org) -->
 
 With a ZFS root, the desktop app's sidebar has a section *Boot environments*: each one by
 name, with *running now*, *active on reboot*, *running now and on reboot* or *not mounted*

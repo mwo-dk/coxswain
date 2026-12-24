@@ -9,6 +9,6 @@ target="${CARGO_TARGET_DIR:-$PWD/../target}"
 out="$target/sdk-python-bindings"
 # The contract beside the output, not in it: the bindings' own package is called `wit` too.
 rm -rf "$out" "$out-wit" && mkdir -p "$out-wit"
-cp ../../crates/coxswain-core/wit/preview.wit "$out-wit/"
-./componentize-py.sh -q -d "$out-wit" -w previewer bindings "$out" >&2
+cp ../../crates/coxswain-core/wit/preview.wit ../../crates/coxswain-core/wit/parallel.wit wit/world.wit "$out-wit/"
+./componentize-py.sh -q -d "$out-wit" -w switcher-threads bindings "$out" >&2
 if command -v cygpath >/dev/null; then cygpath -m "$out"; else echo "$out"; fi

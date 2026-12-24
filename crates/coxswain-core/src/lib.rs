@@ -61,6 +61,7 @@ pub mod go;
 pub mod graph;
 pub mod guide;
 pub mod handoff;
+pub mod health;
 pub mod helper;
 pub mod history;
 pub mod i18n;
@@ -86,6 +87,7 @@ pub mod menu;
 pub mod migrate;
 pub mod mosaic;
 pub mod models;
+pub mod movie_refs;
 pub mod music;
 #[cfg(feature = "neural_networks")]
 pub mod neural;
@@ -126,6 +128,7 @@ pub mod sql;
 pub mod spill;
 pub mod state;
 mod stop;
+pub mod storage;
 pub mod store;
 pub mod structured;
 pub mod terminals;
@@ -145,6 +148,7 @@ pub mod viruses;
 pub mod work;
 #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
 mod xdg_trash;
+mod os_bin;
 #[cfg(feature = "games")]
 pub mod xiangqi;
 pub mod zfs;

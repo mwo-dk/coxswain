@@ -278,6 +278,14 @@ impl Folders {
     /// Start comparing folder `left` with `right`.
     pub fn open(left: &Path, right: &Path, mode: Mode) -> Folders {
         let f = Folders { roots: [left.to_path_buf(), right.to_path_buf()], mode, found: Arc::default(), stop: Arc::default(), seen: Arc::default() };
+        // Cloud storage is not walked: each folder and each object read would be a request.
+        if crate::storage::inside(left) || crate::storage::inside(right) {
+            let mut found = f.found();
+            found.error = Some(crate::t!("storage.no_compare"));
+            found.done = true;
+            drop(found);
+            return f;
+        }
         let (l, r, found, stop, seen) = (left.to_path_buf(), right.to_path_buf(), f.found.clone(), f.stop.clone(), f.seen.clone());
         std::thread::spawn(move || {
             Walk { mode, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);

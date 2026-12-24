@@ -339,7 +339,8 @@ interface types {
   /// Something the app's own viewer or player shows from a range of a file, which Coxswain
   /// feeds by range: sound, video, a PDF, a font's sample. The media type must be one Coxswain
   /// allows (audio/*, video/*, application/pdf, font/*). Desktop app; the terminal app shows
-  /// `alt` (at most 4 KiB).
+  /// `alt` (at most 4 KiB). Sound and video are not
+  /// played yet: the desktop app plays only its own previews' files, and says so in their place.
   record media-block {
     file: file,
     range: range,
@@ -565,8 +566,9 @@ interface types {
     /// For the sealed web view: a message to its frame, at most 1 MiB.
     reply(string),
     /// A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
-    /// asks for `view` and draws the new kind. A kind not in the offer is refused and the view
-    /// kept.
+    /// asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for
+    /// the kind shown, a kind not in the offer or the manifest, or from a plugin that does not
+    /// export `switching`. Switch only to a kind the offer holds.
     switch(kind),
   }
 
@@ -631,8 +633,26 @@ interface preview {
   }
 }
 
+/// Optional: the view of the kind a session switched to (`next::switch`). Added in 0.2 without
+/// a new minor, so it is not in `previewer`: a plugin built for `previewer` loads as before, and
+/// its `switch` is refused. A plugin that switches builds for `switcher`.
+interface switching {
+  use types.{kind, view, error};
+  use preview.{session};
+
+  /// The first view of `kind`, asked for right after the session answered `switch(kind)`; it is
+  /// checked like any view, as one of that kind.
+  switched: func(session: borrow<session>, kind: kind) -> result<view, error>;
+}
+
 /// A plugin: sessions on files.
 world previewer {
   import host;
   export preview;
+}
+
+/// A plugin whose sessions can switch their kind of view (the Rust SDK builds for this).
+world switcher {
+  include previewer;
+  export switching;
 }

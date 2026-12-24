@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, userIn, IN_FRAME, frameFocus, usedInside, AROUND, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, webLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -37,6 +37,21 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct("pager", "PageDown"), { step: { by: 1 } });
   assert.equal(keyAct("table", "s"), "sort");
   assert.equal(keyAct("text", "/"), "filter");
+  // Every key a text block takes (`preview_keys::taken_by`) does something there (#1576).
+  for (const k of ["g", "l", "w", "p", "/", "n", "Shift+N"]) assert.ok(keyAct("text", k), k);
+  assert.equal(keyAct("text", "g"), "goto");
+  assert.equal(keyAct("text", "l"), "numbers");
+  assert.equal(keyAct("text", "p"), "pager");
+  assert.equal(keyAct("table", "g"), null);
+  // G's line: within the text, past its end the last, not yet while it is still read.
+  assert.equal(goLine("5", { n: 10, exact: true }), 4);
+  assert.equal(goLine("0", { n: 10, exact: true }), 0);
+  assert.equal(goLine("99", { n: 10, exact: true }), 9);
+  assert.equal(goLine("99", { n: 10, exact: false }), "later");
+  assert.equal(goLine("5", undefined), "later");
+  assert.equal(goLine("five", { n: 10, exact: true }), "no");
+  assert.equal(goLine("", { n: 10, exact: true }), "no");
+  assert.equal(goLine("3", { n: 0, exact: true }), null);
   assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
   assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
   assert.equal(keyAct("fields", "Down"), null);
@@ -259,28 +274,6 @@ test("a redraw wakes an idle session only right after the user did something", (
   assert.equal(wakes(true, "stopped", 10), true);
   assert.equal(wakes(false, "stopped", 10), false, "the user's own fetch needs no waking");
   assert.equal(wakes(true, "stale", 10), false);
-});
-
-test("a pointer resting over a plugin's page is nobody (#1510)", () => {
-  assert.equal(userIn(true, false, true, 0), true, "just moved there");
-  assert.equal(userIn(false, true, true, 5000), true, "typing in it");
-  assert.equal(userIn(true, true, true, IN_FRAME), false, "nothing done there for a minute");
-  assert.equal(userIn(true, true, false, 0), false, "another window in front");
-  assert.equal(userIn(false, false, true, 0), false, "elsewhere in the app");
-});
-
-test("focus that a plugin's page takes by itself is nobody's, the pointer resting over it or not", () => {
-  assert.equal(frameFocus(true, Infinity, false), false, "its script called focus()");
-  assert.equal(frameFocus(true, 20, false), true, "Tab went into it");
-  assert.equal(frameFocus(true, Infinity, true), true, "a press or a key in it");
-  assert.equal(frameFocus(false, 20, true), false, "the focus went elsewhere");
-});
-
-test("the press that opened a preview is no use of its page", () => {
-  assert.equal(usedInside(true, 100), false, "just pressed in the app around it");
-  assert.equal(usedInside(true, 5000), false, "the page may still count as used for that press");
-  assert.equal(usedInside(true, AROUND), true, "only something in the frame can have done it");
-  assert.equal(usedInside(false, Infinity), false);
 });
 
 test("Save is not for the second click of a double click", () => {

@@ -206,6 +206,10 @@ Under the preview, some files get a short list:
 - A video or song the player cannot play: ffmpeg's frame or waveform, with the line that says
   so; HEIC, GIMP and RAW photos on the checkerboard. Under every video, song and picture, the
   **Convert video or audio** or **Convert or edit pictures** button.
+- With WebKitGTK older than 2.54 (FreeBSD's; on Linux Ubuntu's and Debian's own, and the AppImage): *Reading…* for a
+  moment before the player shows, while the file is read into memory; a file over 256 MB shows a
+  line that says so, with an *Open in its app* button. See
+  [Why does a video say Reading… first, or that it is too large to play here?](#why-does-a-video-say-reading-first-or-that-it-is-too-large-to-play-here)
 - The facts as a two-column list under the preview.
 - An archive that cannot be read shows why, in place of the tree.
 
@@ -259,6 +263,39 @@ The webview lacks the codec. With ffmpeg (installed or its image) the preview sh
 it instead, and *Convert video or audio* → *To MP4* makes a copy that plays here. On Linux, the
 GStreamer plugins (for example `gst-plugins-good`, `gst-plugins-bad`, `gst-libav`) add codecs.
 **Enter** plays it in your media player.
+
+On Linux and the BSDs the desktop app does not let GStreamer load its plugins that read from
+the network, a device or another file by address (RTSP, HTTP, UDP, the camera and the like):
+the previews play only the file itself, and no file can switch the camera on. On ARM machines
+video is then decoded without the V4L2 hardware decoders that come with the camera's plugin. It also does not play a QuickTime or MP4 file that names another
+address to play instead of holding the video itself, nor a streaming playlist (HLS, DASH) or a stream description (SDP). A
+web page run with its own scripts may find that its sound decoding (`decodeAudioData`) does not
+work, as GStreamer's plugin for it reads by address too. Run the app with `GST_DEBUG=1` set and it
+prints which plugins it left out when it starts, and whether WebKit's own sandbox is on.
+
+#### Why does a video say Reading… first, or that it is too large to play here?
+
+Your system's WebKitGTK is older than 2.54. Its player plays no video or sound from the
+addresses Coxswain serves files on, because it takes only web addresses. The desktop app finds
+this the first time it shows a player, on FreeBSD, the other BSDs and Linux, and says so once
+under *Settings → What's new*. From then on the preview reads each video or song into memory
+through those same addresses, with the same checks, and plays it from there. The pane shows
+*Reading…* until the player appears, and nothing leaves the machine. The file is read only
+once the cursor has stayed on it a moment, so holding **Down** past a folder of videos reads
+none of them. A file over 256 MB, counted as it is read, is not played: the pane says so, with
+an *Open in its app* button (**Enter** does the same). A video or song inside a document shown
+in a [sealed view](safety.md#sealed-web-views) does not play with such a WebKitGTK, as sealed
+views play media only from their own files.
+
+| Where | WebKitGTK | Plays |
+|---|---|---|
+| FreeBSD (`webkit2-gtk_41`) | 2.46 | from memory |
+| NetBSD (pkgsrc `webkit-gtk41`), OpenBSD-current (`webkitgtk41`; an OpenBSD release's packages may be older) | 2.54 | directly |
+| Linux: the `.deb` on Ubuntu 22.04, 24.04, 25.10 and 26.04, Debian 12 and 13, Raspberry Pi OS and ChromeOS's Linux | 2.50 to 2.52 | from memory |
+| Linux: the AppImage, everywhere (it brings Ubuntu 22.04's) | 2.50 | from memory |
+| Linux: the Flatpak (GNOME 51 runtime), Nix, and the `.rpm` or the package on a system with 2.54 or newer (Fedora, Arch) | 2.54 or newer | directly |
+
+illumos has no desktop app; macOS and Windows play directly.
 
 #### Why does an AVI show a still picture instead of playing?
 

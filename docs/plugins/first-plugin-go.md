@@ -56,7 +56,7 @@ go mod tidy
 ```
 
 Copy `build.sh`, `plugin.toml` and `wit/world.wit` from `plugins/samples/tinygo/` into the
-folder. In `build.sh`, change the line that copies `preview.wit` to the path in your clone, and
+folder. In `build.sh`, change the line that copies `preview.wit` and `parallel.wit` to the path in your clone, and
 every `tinygo-sample` to `csv-reader` (`sed -i 's/tinygo-sample/csv-reader/g' build.sh` does
 all of them); `world.wit` stays as it is. `build.sh` copies the
 contract and TinyGo's own WASI into `wit/deps/`, makes the Go bindings for the WASI your code may
@@ -207,6 +207,7 @@ It shows the manifest and asks `Install this plugin? [y/N]`. `coxswain --plugin 
 | `GotRows`, `GotLines`, `GotNodes`, `GotTile`, `GotPage`, `GotHits`, `MakeChunk` | A fetch's answer |
 | `MaxTitle`, `MaxList`, `MaxSpan`, ... | Every limit, made from the file Coxswain's host reads |
 | `View`, `Block`, `Event`, `Want`, ... | The contract's types under the SDK's name; the rest are in `gen/coxswain/preview/types` |
+| `Parallel`, `Part`, `ExportParallel` | Find and Ask's text of a large file on several threads: `Split` cuts file 0 into chunks, `Work` gives a chunk's text ([Text on several threads](contract.md#text-on-several-threads)) |
 
 The bindings in the SDK's `gen/` are made from `preview.wit` by `go generate` and checked in, so
 `go get` needs no tools; CI regenerates them and fails on a difference.
@@ -225,6 +226,23 @@ may not build.
 TinyGo's `--wit-package` reads the world from a folder with every package it uses beside it:
 Coxswain's contract and the WASI 0.2.0 that its runtime is built against. They are copies, made
 fresh each build, and ignored by git.
+
+#### Can Find and Ask read my large file on several threads?
+
+Yes: implement `coxswain.Parallel` (`Split` returns the chunks, byte ranges of `coxswain.Input()`
+in order and not overlapping; `Work` gives one chunk's text, read with `ReadAt`) and call
+`coxswain.ExportParallel(yours)` in `init`, beside `coxswain.Export`. Each chunk may run in another
+instance, so `Work` cannot see what `Split` or the opener kept in a variable. Coxswain joins the
+chunks' texts in order. A plugin that calls `ExportParallel` needs `coxswain:preview/threads@0.2.0` in its world and
+`parallel.wit` copied beside `preview.wit` by `build.sh`: copy both from
+`plugins/samples/tinygo/`, which cuts a TSV file after line ends. A plugin built as before, with a world of `previewer` alone, needs no change and exports no
+`parallel`; its text comes from `Text`.
+#### Can a plugin switch between its web view and blocks while the preview is open?
+
+Yes: give the session a `Switch() (coxswain.Kind, bool)` method (the interface `coxswain.Switcher`). It is asked after each event answered with `coxswain.ReplyView()`; answer the new kind and `true`, and Coxswain asks `View` for that kind's view. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
+manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
+one, so it shows what a refusal looks like. The SDK's world is `switcher`; a plugin whose own `world.wit` includes `previewer` alone builds as before and keeps its kind: copy `wit/world.wit` from `plugins/samples/tinygo/` to switch. See [Switching the kind of
+view](contract.md#switching-the-kind-of-view).
 
 #### Can my plugin print, or read the clock?
 

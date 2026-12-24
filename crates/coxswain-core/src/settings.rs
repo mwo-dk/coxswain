@@ -531,6 +531,7 @@ pub fn save_to(
         crate::i18n::set_language(crate::i18n::resolve(&cfg.language));
     }
     crate::disk_image::set_open(cfg.archive.disk_images);
+    crate::storage::configure(&cfg.storage);
     crate::modules::set_off(&cfg.modules.off);
     #[cfg(feature = "plugins")]
     crate::plugins::registry::set(&cfg.plugins);
@@ -1321,6 +1322,10 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
             &t!("settings.out.cloud_where"),
             false,
         ));
+    }
+    // Each cloud store named: listed and read when its folder is opened.
+    for store in crate::storage::shown(&cfg.storage) {
+        v.push(Out { what: t!("settings.out.storage", "name" => store.name), to: store.host, local: store.local });
     }
     if s.whisper && s.text {
         v.push(model("settings.out.whisper"));
