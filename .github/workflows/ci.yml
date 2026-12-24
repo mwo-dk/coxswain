@@ -606,6 +606,15 @@ jobs:
           set -o pipefail
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
+      # The same tests on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
+      # Linux, where every sample is built: the engines must hold plugins to the same limits.
+      - name: Tests with plugins on, on wasmi
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          COXSWAIN_PLUGIN_ENGINE=wasmi cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins-wasmi.log"
+          grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins-wasmi.log"
       # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'
       # code without a warning, for the target plugins are built for.
       - name: SDK

@@ -45,7 +45,7 @@ bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
 # Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
-plugins = ["dep:wasmtime", "dep:wasmparser", "dep:resvg"]
+plugins = ["dep:wasmtime", "dep:wasmparser", "dep:wasmi", "dep:resvg"]
 
 # Checks the BOM reader against real CycloneDX files: the bom module's.
 [[example]]
@@ -61,14 +61,17 @@ toml_edit = "0.25.15"
 dirs = "7"
 rayon = "1"
 memchr = "2"
-notify = "8"
+notify = "9"
 regex = "1"
 serde_json = "1"
 # Markdown in the terminal app's preview: made HTML, then styled lines (`preview::html`). Pure Rust.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-# No gzip: nothing is decoded on the way, so an object stored with `Content-Encoding: gzip` is
-# copied out of a cloud store as the bytes it is (`storage`).
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+# ureq 3.6's default TLS provider is aws-lc-rs (C, and bindgen on the BSDs); we keep ring and hand it over
+# in `meaning::read_tls`, so ureq's defaults are off and its parts named. No gzip: nothing is decoded
+# on the way, so an object stored with `Content-Encoding: gzip` is copied out of a cloud store as the
+# bytes it is (`storage`).
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 tar = "0.4.46"
 flate2 = "1.1.10"
@@ -152,6 +155,22 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 # A property list (binary or XML) for the preview, as XML.
 plist = { version = "1.10.1", optional = true }
 
+# A plugin's functions and string encoding looked at before an engine sees it (wasmtime's own):
+# each function validated as it is counted, so its operand stack is known. The wasmi engine reads
+# the component's sections and types with it too.
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
+# Plugins' interpreter on OpenBSD and NetBSD (`plugins::interp`, #1198), pure Rust; built everywhere
+# with the feature so the plugin tests run on it on every system too (COXSWAIN_PLUGIN_ENGINE=wasmi).
+# auto-dispatch: a loop where the build cannot make tail calls (debug builds), not a native stack
+# that grows with each instruction run.
+# `plugins::interp::SCALE` is measured on wasmi 2.0 with the JavaScript sample's StarlingMonkey
+# (componentize-js, plugins/package-lock.json); an upgrade of any of the three can move its
+# 115-of-128, and the_javascript_sample_takes_no_more_fuel_on_wasmi says whether it still holds.
+wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
+# A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
+# the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
+resvg = { version = "0.50", optional = true, default-features = false }
+
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]
 # Builds the cabinets the tests read (MSZIP).
@@ -190,17 +209,11 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_
 
 # Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once, in a
 # child process on every core (`parallel-compilation`: rayon, already in the tree), kept per version. Not
-# on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi will serve them (#1198).
+# on OpenBSD and NetBSD, where it does not build or run (#863's spike); wasmi serves them (#1198).
 # Signals-based traps stay on (wasmtime's default, a runtime setting): turning them off needs its
 # Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
 wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
-# A plugin's functions and string encoding looked at before Cranelift sees it (wasmtime's own):
-# each function validated as it is counted, so its operand stack is known.
-wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
-# A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
-# the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
-resvg = { version = "0.50", optional = true, default-features = false }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal

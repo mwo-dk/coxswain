@@ -30,9 +30,9 @@ cargo build --release -p coxswain --features plugins
 The program is `target/release/coxswain`. Without the feature, `coxswain --plugin …` says
 *this coxswain is built without plugins: build it with --features plugins* and does nothing.
 
-On OpenBSD and NetBSD the WebAssembly engine is not built yet
-([#1198](https://github.com/mwo-dk/coxswain/issues/1198)): install and test refuse every plugin
-there with *plugins cannot run on this system yet*.
+On OpenBSD and NetBSD, where wasmtime does not run, plugins run in wasmi, an interpreter: the
+same commands, the same plugins and limits, nothing compiled at install, and slower
+([On OpenBSD and NetBSD: interpreted](security.md#on-openbsd-and-netbsd-interpreted)).
 
 ## The commands
 

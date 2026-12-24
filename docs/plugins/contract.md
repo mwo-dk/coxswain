@@ -43,9 +43,11 @@ contract](interactive.md).
 | `types` | both | The records and variants: `offer`, `view`, the blocks, `event`, `next`, `want`, `chunk`, `proposal`; types only |
 | `host` | Coxswain to the plugin | `size` and `read`: the files handed in, read-only, by number |
 | `preview` | the plugin to Coxswain | The resource `session`: `open`, `open-text`, `event`, `fetch`, `text`, `proposed`, `decided` |
+| `switching` | the plugin to Coxswain | Optional: `switched(session, kind)`, the first view of the kind a session [switched to](#switching-the-kind-of-view) |
 | world `previewer` | | Imports `host`, exports `preview`: what every plugin is |
 | `parallel` (in `parallel.wit`) | the plugin to Coxswain | `split` and `work`: Find and Ask's text on several threads, for a plugin that wants it |
 | world `threads` (in `parallel.wit`) | | Exports `parallel`, beside `previewer`'s |
+| world `switcher` | | `previewer` and `switching`: a plugin whose sessions can switch their kind of view (the Rust SDK builds for it) |
 
 A component may also import WASI 0.2, which Coxswain gives [sealed](security.md#the-sealed-wasi)
 (no folders, sockets, environment or real time): other languages' toolchains import it for their
@@ -192,6 +194,7 @@ filter keeps the file's line numbers. A span of a fetched line marked `pickable`
 | `propose(proposal)` | Shows the change and asks ([below](#proposed-changes)) |
 | `pick-file(prompt)` | Asks the user for another file (a second bill of materials to compare with); it comes as `picked` |
 | `reply(text)` | Sends a message to the sealed web view, at most 1 MiB; only in a view of kind `web` |
+| `switch(kind)` | Asks `switching::switched` for the first view of that kind and draws it ([below](#switching-the-kind-of-view)) |
 
 Buttons are pressed by a click, by their key, from the action menu (**Shift+F10**) or from F9's
 command list. A button's id may not start with `app:`, the prefix of the app's own actions. A key
@@ -200,6 +203,25 @@ fails: it saves a [proposed change](#proposed-changes), and the key that propose
 key that saves it. In the menus and before a link's
 question Coxswain puts the plugin's name first (*Sample reader: Reverse*), so nothing a plugin
 gives passes for Coxswain's own.
+
+### Switching the kind of view
+
+A session opens with the kind of view it chose from the offer, and may change it later: a slide
+deck shows its slides at once in the web view, then its pages as blocks once they are made. It
+answers an event (a tick, a press, a message from its frame) with `switch(kind)`, and Coxswain
+calls `switched(session, kind)` of the interface `switching` for the new kind's first view, checks
+it as a view of that kind, and draws it in place of the old one; what was fetched for blocks the
+new view does not keep goes, as after any new view. In the desktop app the sealed web view is opened
+anew for the new view's page, and closed when the view becomes blocks. A switch is refused, the call fails and the view stays, when the kind is the one shown, is
+not in the app's offer (the terminal app offers blocks only) or not in the manifest's `kinds`, and
+when the plugin does not export `switching`. So a plugin changes its own kind only to one the
+offer holds: after a refused switch it is still drawn as the old kind.
+
+`switching` is optional, so plugins built for `previewer` before it existed load as before: it was
+added to 0.2 without a new minor. A plugin that switches builds for the world `switcher`. The Rust
+SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names the new kind, and
+`switched` is answered with `Plugin::view`; the Go, JavaScript and Python SDKs build
+for `previewer` and cannot switch yet.
 
 ## Proposed changes
 
@@ -390,6 +412,10 @@ as markup.
 The manifest's `contract` names the `major.minor` a plugin was built against. Before 1.0 it must
 be Coxswain's own, `0.2` now: any minor may change the contract. From 1.0 a plugin of the same
 major and a minor not newer than Coxswain's runs.
+
+Within 0.2, `switching` was added as an optional interface, with the world `switcher`: a plugin
+that exports nothing new loads as before, and one that exports it also loads in a Coxswain that
+does not know it yet, whose switch is then refused.
 
 0.2 replaces 0.1 whole. Contract 0.1 (`plugin.wit`, one `read-file` call returning a finished
 preview) is gone: a manifest that says `contract = "0.1"` is refused with *plugin.toml,
@@ -967,8 +993,9 @@ interface types {
     /// For the sealed web view: a message to its frame, at most 1 MiB.
     reply(string),
     /// A new view of the other kind the app offered (`web` to blocks, or back); Coxswain then
-    /// asks for `view` and draws the new kind. A kind not in the offer is refused and the view
-    /// kept.
+    /// asks for it with `switching::switched` and draws the new kind. Refused, the view kept, for
+    /// the kind shown, a kind not in the offer or the manifest, or from a plugin that does not
+    /// export `switching`. Switch only to a kind the offer holds.
     switch(kind),
   }
 
@@ -1033,10 +1060,28 @@ interface preview {
   }
 }
 
+/// Optional: the view of the kind a session switched to (`next::switch`). Added in 0.2 without
+/// a new minor, so it is not in `previewer`: a plugin built for `previewer` loads as before, and
+/// its `switch` is refused. A plugin that switches builds for `switcher`.
+interface switching {
+  use types.{kind, view, error};
+  use preview.{session};
+
+  /// The first view of `kind`, asked for right after the session answered `switch(kind)`; it is
+  /// checked like any view, as one of that kind.
+  switched: func(session: borrow<session>, kind: kind) -> result<view, error>;
+}
+
 /// A plugin: sessions on files.
 world previewer {
   import host;
   export preview;
+}
+
+/// A plugin whose sessions can switch their kind of view (the Rust SDK builds for this).
+world switcher {
+  include previewer;
+  export switching;
 }
 ```
 
@@ -1074,6 +1119,14 @@ Everything that returns a preview. `read-file` is gone: implement a session inst
 a view; the SDK's `Plugin` trait), send large tables and texts as blocks with a count and answer
 `fetch`, give Find and Ask their text with `text`, and set `contract = "0.2"` in the manifest.
 [A first plugin in Rust](first-plugin-rust.md) shows the whole of a small one.
+
+#### Can a plugin change from its web view to blocks while the preview is open?
+
+Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an event with
+`switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
+the manifest names, so the terminal app never switches to a web view. A plugin without
+`switching`, such as one built with the Go, JavaScript or Python SDK, keeps the kind it opened
+with, and its `switch` fails the call. [Switching the kind of view](#switching-the-kind-of-view)
 
 #### Which languages can implement it?
 

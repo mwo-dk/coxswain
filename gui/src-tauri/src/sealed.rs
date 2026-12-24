@@ -279,13 +279,17 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
     };
     // What the request names, looked up under the lock; read after it.
     enum Wants {
+        Keys,
         Web(Root, String),
         File(PathBuf, Range<u64>),
     }
     let wants = {
         let views = lock();
         let Some(view) = views.get(token) else { return status(StatusCode::NOT_FOUND) };
-        if let Some(p) = rest.strip_prefix("web/") {
+        // A page run with its own scripts is served alone: no keys' script either.
+        if rest == "keys.js" && !view.page {
+            Wants::Keys
+        } else if let Some(p) = rest.strip_prefix("web/") {
             let Some(p) = relative(p) else { return status(StatusCode::FORBIDDEN) };
             Wants::Web(view.root.clone(), p.to_string())
         } else if let Some(n) = rest.strip_prefix("file/") {
@@ -297,6 +301,10 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
         }
     };
     match wants {
+        Wants::Keys => {
+            let body = if req.method() == Method::HEAD { Vec::new() } else { KEYS_JS.as_bytes().to_vec() };
+            answer().header(header::CONTENT_TYPE, "text/javascript").body(body).expect("the keys' answer")
+        }
         Wants::Web(root, p) => {
             let body = match root {
                 Root::Bundled(dir) => bundled(&format!("{dir}/{p}")),
@@ -316,7 +324,8 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
                 return status(StatusCode::FORBIDDEN);
             }
             let mime = if page { "text/html".to_string() } else { tauri::utils::mime_type::MimeType::parse_with_fallback(&body, &p, tauri::utils::mime_type::MimeType::OctetStream) };
-            let body = if req.method() == Method::HEAD { Vec::new() } else { body };
+            // A page run with its own scripts is a window of its own: no keys to hand to the app's page.
+            let body = if req.method() == Method::HEAD { Vec::new() } else if !page && mime == "text/html" { with_keys(body, token) } else { body };
             answer().header(header::CONTENT_TYPE, mime).body(body).expect("a page's answer")
         }
         Wants::File(path, range) => {
@@ -331,6 +340,23 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
             }
         }
     }
+}
+
+/// The script that hands the app's keys out of a view's page (gui/sealed/keys.js).
+const KEYS_JS: &str = include_str!("../../sealed/keys.js");
+
+/// A page with the keys' script (`KEYS_JS`) put first, before any script of its own: after its
+/// doctype (the page keeps its standards mode), else at its start, after a UTF-8 byte order mark.
+fn with_keys(page: Vec<u8>, token: &str) -> Vec<u8> {
+    let tag = format!("<script src=\"/{token}/keys.js\"></script>");
+    let bom = if page.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let lead = bom + page[bom..].iter().take_while(|b| b.is_ascii_whitespace()).count();
+    let doctype = page.len() >= lead + 9 && page[lead..lead + 9].eq_ignore_ascii_case(b"<!doctype");
+    let at = match page[lead..].iter().position(|&b| b == b'>') {
+        Some(end) if doctype => lead + end + 1,
+        _ => bom,
+    };
+    [&page[..at], tag.as_bytes(), &page[at..]].concat()
 }
 
 /// A range of a file, as a file of its own: whole, or the part a range header asks for.
@@ -414,6 +440,42 @@ pub fn no_webrtc(window: &tauri::WebviewWindow) {
             s.set_enable_dns_prefetching(false);
         }
     });
+    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    let _ = window;
+}
+
+/// A plugin's page holds the keys (`sealed_held`): Esc then goes to the app's page, never to the
+/// page (`esc_leaves`).
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The app's page says whether a plugin's page has the keys now (SealedFrame.svelte).
+#[tauri::command]
+pub fn sealed_held(held: bool) {
+    HELD.store(held, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Esc always leaves a plugin's page (#1511). The page's script could keep the key from
+/// keys.js (by a document of its own making, which runs no keys.js), so the key is taken here,
+/// before WebKit hands it to any page: while a plugin's page has the keys, Esc tells the app's
+/// page (`sealed-leave`), which takes the keys back. Only WebKitGTK runs plugins' pages
+/// (`PLUGIN_VIEWS`).
+pub fn esc_leaves(window: &tauri::WebviewWindow) {
+    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    {
+        let to = window.clone();
+        let _ = window.with_webview(move |w| {
+            use gtk::prelude::WidgetExt;
+            w.inner().connect_key_press_event(move |_, ev| {
+                let plain = !ev.state().intersects(gtk::gdk::ModifierType::MODIFIER_MASK - gtk::gdk::ModifierType::LOCK_MASK - gtk::gdk::ModifierType::MOD2_MASK);
+                if ev.keyval() == gtk::gdk::keys::constants::Escape && plain && HELD.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    use tauri::Emitter;
+                    let _ = to.emit("sealed-leave", ());
+                    return gtk::glib::Propagation::Stop;
+                }
+                gtk::glib::Propagation::Proceed
+            });
+        });
+    }
     #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     let _ = window;
 }
@@ -567,7 +629,7 @@ mod tests {
         assert_eq!(url, format!("{BASE}/{token}/web/index.html"));
         let base = format!("sealed://localhost/{token}");
         let r = ask(&url.replace(BASE, "sealed://localhost"), None);
-        assert_eq!((r.status(), r.body().as_slice()), (StatusCode::OK, &b"<!doctype html>"[..]));
+        assert_eq!((r.status(), String::from_utf8(r.body().clone()).unwrap()), (StatusCode::OK, format!("<!doctype html><script src=\"/{token}/keys.js\"></script>")));
         assert_eq!(r.headers()[header::CONTENT_TYPE], "text/html");
         let csp = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         assert!(csp.starts_with("sandbox allow-scripts; default-src 'none'"), "{csp}");
@@ -643,6 +705,39 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// Every page of a view runs the keys' script before its own (#1511), in the mode it asked
+    /// for; the script itself is served from the view's own addresses, and nothing else is changed.
+    #[test]
+    fn a_page_gets_the_keys_script_first() {
+        let tag = "<script src=\"/t/keys.js\"></script>";
+        let put = |page: &str| String::from_utf8(with_keys(page.as_bytes().to_vec(), "t")).unwrap();
+        assert_eq!(put("<!DOCTYPE html>\n<script>x</script>"), format!("<!DOCTYPE html>{tag}\n<script>x</script>"));
+        assert_eq!(put("  \n<!doctype html><p>"), format!("  \n<!doctype html>{tag}<p>"));
+        assert_eq!(put("<script>x</script>"), format!("{tag}<script>x</script>"));
+        assert_eq!(put("\u{feff}<!doctype html><p>"), format!("\u{feff}<!doctype html>{tag}<p>"));
+        assert_eq!(put(""), tag);
+        assert_eq!(put("<!doctype"), format!("{tag}<!doctype"), "no end to the doctype: first of all");
+
+        // Served from a folder's view, which only a plugin gets, and not on every system.
+        if !PLUGIN_VIEWS {
+            return;
+        }
+        let d = dir("keys");
+        std::fs::write(d.join("index.html"), b"<!doctype html><script src=a.js></script>").unwrap();
+        std::fs::write(d.join("a.js"), b"<!doctype").unwrap();
+        let (token, url) = open(Root::Folder(d.clone()), "index.html", &Files::default(), vec![], None).unwrap();
+        let body = |u: &str| String::from_utf8(ask(u, None).into_body()).unwrap();
+        assert_eq!(body(&url), format!("<!doctype html><script src=\"/{token}/keys.js\"></script><script src=a.js></script>"));
+        assert_eq!(body(&url.replace("index.html", "a.js")), "<!doctype", "a script is left as it is");
+        let keys = ask(&format!("{BASE}/{token}/keys.js"), None);
+        assert_eq!((keys.status(), keys.headers()[header::CONTENT_TYPE].to_str().unwrap()), (StatusCode::OK, "text/javascript"));
+        assert_eq!(keys.body().as_slice(), KEYS_JS.as_bytes());
+        assert!(keys.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("sandbox"));
+        close(&token);
+        assert_eq!(ask(&format!("{BASE}/{token}/keys.js"), None).status(), StatusCode::NOT_FOUND, "only for an open view");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A page run with its own scripts is served alone, at its one path, under the policy that
     /// runs its inline scripts and loads nothing, its own session included; only where page
     /// scripts may run at all.
@@ -669,7 +764,7 @@ mod tests {
             assert!(csp.contains(part), "{part}: {csp}");
         }
         assert!(!csp.contains(&token) && !csp.contains("sealed") && !csp.contains("wasm"), "nothing from its own session either: {csp}");
-        for path in ["web/style.css", "web/report.html", "file/0", "web/../web/page.html"] {
+        for path in ["web/style.css", "web/report.html", "file/0", "web/../web/page.html", "keys.js"] {
             assert_ne!(ask(&format!("{base}/{path}"), None).status(), StatusCode::OK, "{path}");
         }
         assert_eq!(respond(&get(&format!("{base}/web/{PAGE}"), None), |_| None, |_| true).status(), StatusCode::NOT_FOUND, "only in the cloud");
@@ -733,7 +828,7 @@ mod tests {
             assert!(beside(&token, "keys/id").is_err(), "a link inside the folder to a hidden one");
             assert_eq!(ask(&format!("{base}/web/link"), None).status(), StatusCode::NOT_FOUND);
         }
-        assert_eq!(ask(&format!("{base}/web/index.html"), None).body().as_slice(), b"<p>hi");
+        assert_eq!(ask(&format!("{base}/web/index.html"), None).body().as_slice(), format!("<script src=\"/{token}/keys.js\"></script><p>hi").as_bytes());
         for _ in 1..MAX_BESIDE {
             beside(&token, "sub/w.bin").unwrap();
         }
