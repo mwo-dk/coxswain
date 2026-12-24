@@ -6,6 +6,7 @@
  "archive.locked_again": "Esa contraseña no lo abrió. Prueba de nuevo:",
  "archive.nested_read_only": "Solo lectura: es un archivo comprimido dentro de otro, abierto desde una copia. Copia el archivo interior afuera con F5 para cambiarlo",
  "archive.nested_too_deep": "Los archivos comprimidos dentro de otros se abren hasta {depth} niveles: copia este afuera con F5 para abrirlo",
+ "archive.outer_changed": "El archivo que contiene a este cambió: ábrelo de nuevo",
  "archive.pack_no_password": "los archivos tar no tienen contraseña: para una, empaqueta en .zip o .7z",
  "archive.preview_unlock": "Ingresa la contraseña",
  "archive.too_large": "{name} es demasiado grande para verlo acá: cópialo fuera del archivo para abrirlo",

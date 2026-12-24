@@ -1,15 +1,18 @@
 """A Coxswain plugin in Python, built with componentize-py: it previews CSV and TSV files (a first
 line of column names, then rows) as a table whose rows Coxswain fetches as the user scrolls. A
-Reverse button turns the rows round, under a new revision, so Coxswain fetches them again. It also
-implements `Parallel`: Find and Ask read a large file on several threads, a chunk of whole lines each
-(a quoted cell with a line break in it is split in two: kept short for the sample)."""
+Reverse button turns the rows round, under a new revision, so Coxswain fetches them again. Its Web
+view button switches to a web view of the file (`web/`, in the desktop app), whose Table button
+switches back. It also implements `Parallel`: Find and Ask read a large file on several threads, a
+chunk of whole lines each (a quoted cell with a line break in it is split in two: kept short for
+the sample)."""
 
 import csv
 import io
 
 from coxswain_plugin import *
+from switch_tests import with_switch_tests
 
-TABLE, BUTTONS = 2, 3
+TABLE, BUTTONS, WEB = 2, 3, 4
 
 
 class Table(Plugin):
@@ -17,10 +20,16 @@ class Table(Plugin):
         self.columns = columns
         self.rows = rows
         self.reversed = reversed
-        self.switch_to = None
+        self.web = False
+        # The kind the last event asked for, given once to `switch`; the kind `switch` gave, until
+        # Coxswain takes it (by asking for its view) or the next event (it was refused).
+        self.switch_to = self.asked = None
 
     @classmethod
     def open(cls, kind, offer, state):
+        if kind == "switch-tests":
+            # Coxswain's own tests only (switch_tests.py): plugin.toml names no such read.
+            return with_switch_tests(cls).open("csv", offer, state)
         f = io.TextIOWrapper(io.BufferedReader(File.input()), encoding="utf-8", errors="replace", newline="")
         rows = list(csv.reader(f, delimiter="\t" if kind == "tsv" else ","))
         if not rows:
@@ -28,7 +37,14 @@ class Table(Plugin):
         return cls(rows[0], rows[1:], state == b"reversed")
 
     def view(self):
+        if self.asked is not None:
+            # Coxswain took the switch and asks for the new kind's view.
+            self.web, self.asked = self.asked == Kind.WEB, None
         v = ViewBuilder("CSV")
+        if self.web:
+            # File 0, all of it, served to the page.
+            v.block(WEB, 0, Block_Web(WebBlock("index.html", [(0, Range(0, 2**64 - 1))])))
+            return v.finish()
         root = v.block(1, 0, split(False))
         # The revision says which way round the rows are: a new one drops what was fetched.
         v.child(root, "", TABLE, int(self.reversed), table(self.columns, len(self.rows)))
@@ -38,20 +54,25 @@ class Table(Plugin):
         return v.finish()
 
     def event(self, event):
+        self.asked = None
         match event:
             case Event_Press(value=("reverse", _)):
                 self.reversed = not self.reversed
                 return Reply.VIEW
             case Event_Press(value=("web", _)):
-                # Asks to switch to the web view: this plugin has none, so Coxswain refuses it and
-                # keeps the table (a sample of `switch`, which a plugin with both kinds answers).
+                # The web view, where the app offers it; elsewhere Coxswain refuses the switch, and
+                # the table stays.
                 self.switch_to = Kind.WEB
+                return Reply.VIEW
+            case Event_Message(value="blocks"):
+                # The page's Table button.
+                self.switch_to = Kind.BLOCKS
                 return Reply.VIEW
         return Reply.SAME
 
     def switch(self):
-        k, self.switch_to = self.switch_to, None
-        return k
+        self.asked, self.switch_to = self.switch_to, None
+        return self.asked
 
     def fetch(self, block, revision, want):
         if block != TABLE or not isinstance(want, Want_Rows):

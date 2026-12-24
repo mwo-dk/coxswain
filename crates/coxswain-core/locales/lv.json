@@ -361,6 +361,7 @@
   "other": "{n} ziņojumus neizdevās izkopēt; pārējie izkopēti."
  },
  "archive.nested_read_only": "Tikai lasāms: šis ir arhīvs arhīvā, atvērts no kopijas. Lai to mainītu, iekšējo arhīvu izkopējiet ar F5",
+ "archive.outer_changed": "Arhīvs, kurā atrodas šis, ir mainījies: atveriet to vēlreiz",
  "archive.part_missing": "Trūkst {name}: daļās sadalīts 7z atveras tikai ar visām daļām, numurētām bez iztrūkumiem",
  "archive.zip_part_missing": "Trūkst {name}: daļās sadalīts zip atveras tikai ar visām daļām, numurētām bez iztrūkumiem",
  "archive.zip_parts_zip64": "Tik liels daļās sadalīts zip (zip64) netiek lasīts: vispirms apvienojiet tā daļas (zip -s 0)",

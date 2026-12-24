@@ -356,6 +356,7 @@
   "other": "{n} meldingar kunne ikkje kopierast ut; dei andre vart det."
  },
  "archive.nested_read_only": "Skriveverna: dette er eit arkiv i eit arkiv, opna frå ein kopi. Kopier det indre arkivet ut med F5 for å endre det",
+ "archive.outer_changed": "Arkivet dette ligg i, er endra: opne det på nytt",
  "archive.part_missing": "{name} manglar: ei 7z delt i delar blir opna berre med alle delane, nummererte utan hol",
  "archive.zip_part_missing": "{name} manglar: ei zip delt i delar blir opna berre med alle delane, nummererte utan hol",
  "archive.zip_parts_zip64": "Ei så stor zip delt i delar (zip64) blir ikkje lesen: slå først saman delane (zip -s 0)",

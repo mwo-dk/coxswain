@@ -134,7 +134,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/master' && (runner.arch == 'X64' || runner.os == 'macOS') }}
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -590,7 +590,7 @@ jobs:
         with:
           shared-key: modules
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -711,7 +711,7 @@ jobs:
       # The JavaScript SDK (plugins/sdk-js) and its sample (plugins/samples/js), a componentize-js
       # component, on Linux only: npm's packages at the lock's versions. The SDK's copies of the
       # contract and the limits must be what `npm run bind` makes from the host's own.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Linux'
         with:
           node-version: 24

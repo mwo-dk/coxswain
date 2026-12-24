@@ -240,8 +240,17 @@ chunks' texts in order. A plugin that calls `ExportParallel` needs `coxswain:pre
 #### Can a plugin switch between its web view and blocks while the preview is open?
 
 Yes: give the session a `Switch() (coxswain.Kind, bool)` method (the interface `coxswain.Switcher`). It is asked after each event answered with `coxswain.ReplyView()`; answer the new kind and `true`, and Coxswain asks `View` for that kind's view. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
-manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
-one, so it shows what a refusal looks like. The SDK's world is `switcher`; a plugin whose own `world.wit` includes `previewer` alone builds as before and keeps its kind: copy `wit/world.wit` from `plugins/samples/tinygo/` to switch. See [Switching the kind of
+manifest does not name is refused, and the view stays. A refused switch asks the plugin for no view,
+so change the plugin's own kind in `View`, when it comes right after `Switch` named a kind, and
+forget that kind at the next event. Coxswain checks that view only after the plugin gave it, and
+does not tell the plugin when it refuses one (a blocks view that holds a web block, say): the
+plugin then takes itself to have switched while Coxswain keeps the old view, so give the new kind
+a view Coxswain takes. The sample does all this: its manifest names `kinds = ["web", "blocks"]`
+and its package has a `web/` folder. Where the desktop app gives plugins a web view (FreeBSD, the
+other BSDs and Linux), its *Web view* button switches to a page of the file, and the page's
+*Table* button sends the message `blocks`, which switches back. In the terminal app, and in the
+desktop app on macOS and Windows, the switch is refused and the table stays. Its `switch_tests.go` is
+for Coxswain's own tests only: leave it out of yours. The SDK's world is `switcher`; a plugin whose own `world.wit` includes `previewer` alone builds as before and keeps its kind: copy `wit/world.wit` from `plugins/samples/tinygo/` to switch. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
 
 #### Can my plugin print, or read the clock?

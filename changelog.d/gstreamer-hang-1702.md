@@ -1,0 +1,1 @@
+| **A movie that points elsewhere cannot hang the desktop app.** With WebKitGTK 2.54 or newer, the app's page plays no video or song from memory at all, only files from its own addresses, so GStreamer never meets such a movie there. | [Video and sound](previews/media.md#why-does-a-video-say-reading-first-or-that-it-is-too-large-to-play-here) |

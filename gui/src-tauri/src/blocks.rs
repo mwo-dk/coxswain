@@ -1413,5 +1413,47 @@ mod tests {
             assert!(r.get("web").is_none() && o.web.is_some(), "no switch, the web view kept: {r}");
             std::fs::remove_file(&f).unwrap();
         }
+
+        /// #1711: an SDK sample's page switches it back to its table. Each sample's page posts
+        /// `{ message: "blocks" }`, which the app's page sends on as the event `{ "message": … }`
+        /// (`Preview.svelte`); a switch to web opens a sealed web view from the package's web/
+        /// folder. The TinyGo sample (plugins/samples/tinygo/build.sh, its path in
+        /// COXSWAIN_TINYGO_PLUGIN; the CI job *Plugins* builds it on Linux) stands for the three:
+        /// the page and the app's way are the same for each.
+        #[test]
+        fn an_sdk_samples_page_switches_it_back_to_its_table() {
+            let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples");
+            for sdk in ["python", "js", "tinygo"] {
+                let page = std::fs::read_to_string(samples.join(sdk).join("web/main.js")).unwrap();
+                assert!(page.contains(r#"parent.postMessage({ message: "blocks" }, "*")"#), "{sdk}'s page");
+            }
+            let Some(wasm) = std::env::var_os("COXSWAIN_TINYGO_PLUGIN").map(PathBuf::from) else {
+                assert!(std::env::var_os("CI").is_none(), "COXSWAIN_TINYGO_PLUGIN: build the sample with plugins/samples/tinygo/build.sh");
+                return;
+            };
+            if !coxswain_core::preview::PLUGIN_WEB {
+                return;
+            }
+            let plugin = Plugin::load(&std::fs::read(&wasm).unwrap(), &Limits::default()).unwrap();
+            // The package: plugin.toml and web/ beside the .wasm.
+            let dir = wasm.parent().unwrap().to_path_buf();
+            let manifest = manifest::parse(&std::fs::read(dir.join("plugin.toml")).unwrap()).unwrap();
+            let c = Claim { manifest, dir, read: "tsv".into() };
+            let f = std::env::temp_dir().join(format!("coxswain-gui-sdk-sample-{}.tsv", std::process::id()));
+            std::fs::write(&f, "name\tsize\na\t1\n").unwrap();
+            let files = Files::path(&f);
+            let offer = Offer::desktop("en-GB", 800, 600);
+            let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
+            let mut o = Open::new(Host::with(files, coxswain_core::plugins::KIND, offer, Session::Plugin(Box::new(live)), kind, Instant::now()));
+            let now = Instant::now();
+            let r = o.event_web(Ev::Press("web".into(), None), now).unwrap();
+            assert_eq!(r["view"]["kind"], "web", "{r}");
+            assert!(r["web"]["url"].as_str().is_some_and(|u| u.ends_with("/web/index.html")), "{r}");
+            let page: Ev = serde_json::from_value(json!({ "message": "blocks" })).unwrap();
+            let r = o.event_web(page, now).unwrap();
+            std::fs::remove_file(&f).unwrap();
+            assert_eq!((&r["view"]["kind"], &r["web"]), (&json!("blocks"), &Value::Null), "{r}");
+            assert!(o.web.is_none());
+        }
     }
 }

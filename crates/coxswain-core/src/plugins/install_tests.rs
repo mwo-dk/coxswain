@@ -209,7 +209,7 @@ fn a_hostile_file_name_is_shown_plain() {
 #[test]
 fn a_replacement_shows_what_it_changes() {
     let old = manifest("Foo", "Me", "1.0.0", "\"foo\"");
-    let ask = |new: &Manifest| asked(new, Some(Ok((old.clone(), PathBuf::new()))), &chosen());
+    let ask = |new: &Manifest| asked(new, Some(Ok((old.clone(), PathBuf::new()))), &chosen(), &[]);
     let was = |a: &Asked| a.fields.iter().filter_map(|f| Some((f.0, f.3.clone()?))).collect::<Vec<_>>();
     let a = ask(&manifest("Foo", "Me", "1.1.0", "\"foo\""));
     assert_eq!((a.old.as_deref(), was(&a), a.warnings.len()), (Some("1.0.0"), vec![("version", "1.0.0".to_string())], 0), "an update as it should be");
@@ -218,8 +218,8 @@ fn a_replacement_shows_what_it_changes() {
     assert_eq!(was(&a), [("publisher", "Me".to_string()), ("version", "1.0.0".into()), ("reads", reads)]);
     assert_eq!(a.warnings, [t!("plugin.choices_go")]);
     // Nothing chosen: nothing to say. An installed one that cannot be read: the choices go.
-    assert!(asked(&manifest("Bar", "Me", "1.0.0", "\"foo\""), Some(Ok((old.clone(), PathBuf::new()))), &PluginsConfig::default()).warnings.is_empty());
-    let a = asked(&old, Some(Err("broken".into())), &chosen());
+    assert!(asked(&manifest("Bar", "Me", "1.0.0", "\"foo\""), Some(Ok((old.clone(), PathBuf::new()))), &PluginsConfig::default(), &[]).warnings.is_empty());
+    let a = asked(&old, Some(Err("broken".into())), &chosen(), &[]);
     assert_eq!((a.old.as_deref(), a.warnings), (Some("?"), vec![t!("plugin.choices_go")]));
 }
 
@@ -251,7 +251,7 @@ fn a_plugin_naming_coxswain_is_said_not_to_be_it() {
         assert!(names_coxswain(name), "{name}");
     }
     assert!(!names_coxswain("Cox files") && !names_coxswain("Swain"));
-    let a = asked(&manifest("Foo", "Coxswain", "1.0.0", "\"foo\""), None, &PluginsConfig::default());
+    let a = asked(&manifest("Foo", "Coxswain", "1.0.0", "\"foo\""), None, &PluginsConfig::default(), &[]);
     assert_eq!((a.old, a.warnings), (None, vec![t!("plugin.not_coxswain")]));
 }
 

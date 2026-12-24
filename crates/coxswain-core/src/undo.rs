@@ -1670,7 +1670,16 @@ mod tests {
         let home = crate::dirs::data_dir().unwrap().join("Trash");
         fs::create_dir_all(home.join("info")).unwrap();
         fs::create_dir_all(home.join("files")).unwrap();
-        let _other = crate::bin::fd::hold(&crate::bin::fd::bins()).unwrap();
+        // Another test in this process may hold the same bin for a moment (#1731): wait for it.
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        let _other = loop {
+            match crate::bin::fd::hold(&crate::bin::fd::bins()) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && std::time::Instant::now() < limit => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                held => break held.unwrap(),
+            }
+        };
         let stop = Arc::new(AtomicBool::new(true));
         let u = Record::new(Kind::Trash).undo_until(&stop, |_| {});
         assert_eq!((u.done, u.refused.len()), (0, 1), "{:?}", u.refused);
