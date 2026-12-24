@@ -4,7 +4,7 @@
 //! before it is moved or removed. A folder below is opened only in the folder above, without
 //! following a link at its end, and checked to be the very folder the plan saw.
 
-use super::imp::{clear_errno, from_stat, refuse_kind};
+use super::imp::{clear_errno, fstat, refuse_kind, stat_at};
 use super::{Id, Kind, Stat, changed, other};
 use crate::t;
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -29,16 +29,6 @@ fn c(name: &OsStr) -> std::io::Result<CString> {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
     CString::new(name.as_bytes()).map_err(std::io::Error::other)
-}
-
-fn fstat(fd: RawFd) -> std::io::Result<Stat> {
-    // SAFETY: zeroes are a valid stat, which fstat fills in for an open descriptor.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: as above.
-    if unsafe { libc::fstat(fd, &mut st) } != 0 {
-        return Err(last());
-    }
-    Ok(from_stat(&st))
 }
 
 fn owned(fd: RawFd) -> std::io::Result<OwnedFd> {
@@ -94,14 +84,7 @@ impl Dir {
 
     /// The entry `name` here, as it is now, never through a link.
     pub fn stat_at(&self, name: &OsStr) -> std::io::Result<Stat> {
-        let n = c(name)?;
-        // SAFETY: zeroes are a valid stat, which fstatat fills in.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.
-        if unsafe { libc::fstatat(self.fd.as_raw_fd(), n.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
-            return Err(last());
-        }
-        Ok(from_stat(&st))
+        stat_at(self.fd.as_raw_fd(), &c(name)?)
     }
 
     /// The folder `name` here, opened here without following a link, and checked through its

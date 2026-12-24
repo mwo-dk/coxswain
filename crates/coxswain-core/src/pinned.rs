@@ -55,23 +55,48 @@ pub const SAID: usize = 1_000;
 
 /// Which entry, as it was: device and inode (on Windows volume serial and 128-bit file ID), and when
 /// its entry last changed (ctime; on Windows the change time), to the nanosecond.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// `born`, when the system tells it, sets apart a file that got the number of one deleted before
+/// it (a disk gives freed numbers out again). It is no part of `==` or of the hash: an `Id` is a
+/// key in maps and in saved histories, and one made where the system does not tell it, or by an
+/// older version, is still the same `Id`. Only `same_file` asks for it, and only when both know it.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Id {
     pub dev: u64,
     pub ino: u128,
     pub ctime: (i64, u32),
+    /// When the file was made (birth time), to the nanosecond: Linux (`statx`, where the file
+    /// system keeps it), the BSDs and macOS. Never on Windows, whose creation time programs copy
+    /// from file to file and the file system hands on to a name made again (tunnelling).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub born: Option<(i64, u32)>,
+}
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Id) -> bool {
+        (self.dev, self.ino, self.ctime) == (other.dev, other.ino, other.ctime)
+    }
+}
+
+impl Eq for Id {}
+
+impl std::hash::Hash for Id {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        (self.dev, self.ino, self.ctime).hash(h);
+    }
 }
 
 impl Id {
-    /// The same file, whatever happened to it since.
+    /// The same file, whatever happened to it since: the same device and number, and where both
+    /// know when the file was made, the same birth time.
     pub fn same_file(&self, other: &Id) -> bool {
-        (self.dev, self.ino) == (other.dev, other.ino)
+        (self.dev, self.ino) == (other.dev, other.ino) && self.born.zip(other.born).is_none_or(|(a, b)| a == b)
     }
 
     /// A file written anew that the system would not tell about afterwards: no number and no
     /// time, so undo knows it by its content alone (`replace::write_back`).
     pub(crate) fn untold(dev: u64) -> Id {
-        Id { dev, ino: 0, ctime: (-1, 0) }
+        Id { dev, ino: 0, ctime: (-1, 0), born: None }
     }
 
     pub(crate) fn is_untold(&self) -> bool {
@@ -431,7 +456,7 @@ mod imp {
     }
 
     #[allow(clippy::unnecessary_cast)] // the stat fields differ in type between systems
-    pub(super) fn from_stat(st: &libc::stat) -> Stat {
+    fn from_stat(st: &libc::stat) -> Stat {
         #[cfg(target_os = "netbsd")]
         let (mn, an, cn) = (st.st_mtimensec, st.st_atimensec, st.st_ctimensec);
         #[cfg(not(target_os = "netbsd"))]
@@ -443,7 +468,7 @@ mod imp {
             _ => Kind::Other,
         };
         Stat {
-            id: Id { dev: st.st_dev as u64, ino: st.st_ino as u128, ctime: (st.st_ctime as i64, cn as u32) },
+            id: Id { dev: st.st_dev as u64, ino: st.st_ino as u128, ctime: (st.st_ctime as i64, cn as u32), born: born(st) },
             kind,
             mode: st.st_mode as u32 & 0o7777,
             nlink: st.st_nlink as u64,
@@ -457,6 +482,120 @@ mod imp {
             #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly")))]
             flags: 0,
         }
+    }
+
+    /// When the file was made, where `stat` tells it: FreeBSD, NetBSD and macOS; 0 or -1 seconds
+    /// where the file system keeps none. On Linux `statx` tells it (`stat_at`). OpenBSD's FFS
+    /// leaves it 0 (7.9), and illumos and Android have none.
+    #[allow(clippy::unnecessary_cast)] // the stat fields differ in type between systems
+    fn born(st: &libc::stat) -> Option<(i64, u32)> {
+        #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+        let b = (st.st_birthtime as i64, st.st_birthtime_nsec as u32);
+        #[cfg(target_os = "netbsd")]
+        let b = (st.st_birthtime as i64, st.st_birthtimensec as u32);
+        #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "macos"))]
+        return known_birth(b);
+        #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "macos")))]
+        {
+            let _ = st;
+            None
+        }
+    }
+
+    /// A birth time, or none where it says the file system keeps none (0 or -1 seconds).
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "macos"))]
+    fn known_birth(b: (i64, u32)) -> Option<(i64, u32)> {
+        (b.0 != 0 && b.0 != -1).then_some(b)
+    }
+
+    /// The entry `name` in the open folder `fd`, never through a link. On Linux by `statx`, which
+    /// also tells when the file was made where the file system keeps it; by `fstatat` where the
+    /// kernel has no `statx` or a filter refuses it.
+    pub(super) fn stat_at(fd: RawFd, name: &CStr) -> std::io::Result<Stat> {
+        #[cfg(target_os = "linux")]
+        if let Some(s) = statx(fd, name, libc::AT_SYMLINK_NOFOLLOW) {
+            return s;
+        }
+        // SAFETY: zeroes are a valid stat, which fstatat fills in.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.
+        if unsafe { libc::fstatat(fd, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            return Err(last());
+        }
+        Ok(from_stat(&st))
+    }
+
+    /// What the open `fd` is; on Linux by `statx`, as `stat_at`.
+    pub(super) fn fstat(fd: RawFd) -> std::io::Result<Stat> {
+        #[cfg(target_os = "linux")]
+        if let Some(s) = statx(fd, c"", libc::AT_EMPTY_PATH) {
+            return s;
+        }
+        // SAFETY: zeroes are a valid stat, which fstat fills in for an open descriptor.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: as above.
+        if unsafe { libc::fstat(fd, &mut st) } != 0 {
+            return Err(last());
+        }
+        Ok(from_stat(&st))
+    }
+
+    /// `statx` said ENOSYS or EPERM once (an old kernel, a container's filter): not asked again.
+    #[cfg(target_os = "linux")]
+    static NO_STATX: AtomicBool = AtomicBool::new(false);
+
+    /// The entry by `statx`, by the system call itself (a static musl build may lack the libc
+    /// function); `None` where `statx` is not there or did not tell all `fstatat` would, so the
+    /// caller asks `fstatat`.
+    #[cfg(target_os = "linux")]
+    #[allow(clippy::unnecessary_cast)] // the statx fields differ in type between libcs
+    fn statx(fd: RawFd, name: &CStr, flags: libc::c_int) -> Option<std::io::Result<Stat>> {
+        if NO_STATX.load(Ordering::Relaxed) {
+            return None;
+        }
+        // SAFETY: zeroes are a valid statx, which the call fills in.
+        let mut sx: libc::statx = unsafe { std::mem::zeroed() };
+        let want = libc::STATX_BASIC_STATS | libc::STATX_BTIME;
+        // SAFETY: an open descriptor, a NUL-terminated name, `sx` ours to fill.
+        let r = unsafe { libc::syscall(libc::SYS_statx, fd, name.as_ptr(), flags | libc::AT_STATX_SYNC_AS_STAT, want, &mut sx as *mut libc::statx) };
+        if r != 0 {
+            let e = last();
+            if matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+                NO_STATX.store(true, Ordering::Relaxed);
+                return None;
+            }
+            return Some(Err(e));
+        }
+        // Everything but the blocks, or `fstatat` tells.
+        let basic = libc::STATX_BASIC_STATS & !libc::STATX_BLOCKS;
+        if sx.stx_mask & basic != basic {
+            return None;
+        }
+        let mode = sx.stx_mode as u32;
+        let kind = match mode & libc::S_IFMT as u32 {
+            m if m == libc::S_IFREG as u32 => Kind::File,
+            m if m == libc::S_IFDIR as u32 => Kind::Dir,
+            m if m == libc::S_IFLNK as u32 => Kind::Link,
+            _ => Kind::Other,
+        };
+        let t = |t: libc::statx_timestamp| (t.tv_sec as i64, t.tv_nsec as u32);
+        Some(Ok(Stat {
+            id: Id {
+                dev: libc::makedev(sx.stx_dev_major as u32, sx.stx_dev_minor as u32) as u64,
+                ino: sx.stx_ino as u128,
+                ctime: t(sx.stx_ctime),
+                born: (sx.stx_mask & libc::STATX_BTIME != 0).then(|| t(sx.stx_btime)).and_then(known_birth),
+            },
+            kind,
+            mode: mode & 0o7777,
+            nlink: sx.stx_nlink as u64,
+            uid: sx.stx_uid as u32,
+            gid: sx.stx_gid as u32,
+            size: sx.stx_size as u64,
+            modified: t(sx.stx_mtime),
+            accessed: t(sx.stx_atime),
+            flags: 0,
+        }))
     }
 
     /// errno set to 0, so that a call which says nothing on failure (readdir) can be told apart.
@@ -484,15 +623,6 @@ mod imp {
         fstat(f.as_raw_fd())
     }
 
-    fn fstat(fd: RawFd) -> std::io::Result<Stat> {
-        // SAFETY: zeroes are a valid stat, which fstat fills in for an open descriptor.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: as above.
-        if unsafe { libc::fstat(fd, &mut st) } != 0 {
-            return Err(last());
-        }
-        Ok(from_stat(&st))
-    }
 
     /// The folder at `path`, opened as itself: its real path (a link on the way resolved once,
     /// here), opened as a folder without following a link at its end.
@@ -596,13 +726,7 @@ mod imp {
 
         /// The entry as it is now, never through a link.
         pub fn stat(&self) -> std::io::Result<Stat> {
-            // SAFETY: zeroes are a valid stat, which fstatat fills in.
-            let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            // SAFETY: an open folder, a NUL-terminated name, `st` ours to fill.
-            if unsafe { libc::fstatat(self.dir.fd.as_raw_fd(), self.name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
-                return Err(last());
-            }
-            Ok(from_stat(&st))
+            stat_at(self.dir.fd.as_raw_fd(), &self.name)
         }
 
         /// The entry opened read-only in its folder, checked through the handle to be `want`
@@ -977,7 +1101,7 @@ mod imp {
         Ok(Stat {
             // The change time, and (as NTFS may bring that up to date only later) the last write
             // and the size folded in: a file written meanwhile is not taken for the same.
-            id: Id { dev: u64::from(i.dwVolumeSerialNumber), ino, ctime: (b.ChangeTime, (b.LastWriteTime as u64 ^ m.len().wrapping_mul(0x9e37_79b9)) as u32) },
+            id: Id { dev: u64::from(i.dwVolumeSerialNumber), ino, ctime: (b.ChangeTime, (b.LastWriteTime as u64 ^ m.len().wrapping_mul(0x9e37_79b9)) as u32), born: None },
             kind,
             mode: m.file_attributes() & 3,
             nlink: i.nNumberOfLinks as u64,
@@ -1470,6 +1594,57 @@ mod tests {
 
     fn files(n: &Node) -> bool {
         n.stat.kind == Kind::File
+    }
+
+    /// Birth time sets apart a file that got a deleted one's number only where both sides know
+    /// it, and is no part of `==` or the hash: a key made without it is the same key.
+    #[test]
+    fn a_birth_time_sets_files_apart_only_where_both_know_it() {
+        use std::hash::BuildHasher;
+        let id = |born| Id { dev: 1, ino: 2, ctime: (3, 4), born };
+        let (old, reused) = (id(Some((10, 0))), id(Some((20, 0))));
+        assert!(old.same_file(&old) && !old.same_file(&reused) && !reused.same_file(&old));
+        assert!(id(None).same_file(&reused) && reused.same_file(&id(None)) && id(None).same_file(&id(None)));
+        assert!(!old.same_file(&Id { ino: 3, ..old }));
+        let h = std::collections::hash_map::RandomState::new();
+        assert!(old == reused && old == id(None) && h.hash_one(old) == h.hash_one(id(None)));
+    }
+
+    /// A history saved before birth time was kept still loads, and one saved where it is unknown
+    /// has no field for it.
+    #[test]
+    fn an_id_saved_without_birth_time_still_loads() {
+        let pin: Pin = serde_json::from_str(r#"{"dir":[1,2],"file":{"dev":1,"ino":5,"ctime":[3,4]},"sum":"s"}"#).unwrap();
+        assert_eq!(pin.file.born, None);
+        assert!(pin.file.same_file(&Id { dev: 1, ino: 5, ctime: (9, 9), born: Some((7, 8)) }));
+        assert!(!serde_json::to_string(&pin).unwrap().contains("born"));
+        let id = Id { born: Some((7, 8)), ..pin.file };
+        assert_eq!(serde_json::from_str::<Id>(&serde_json::to_string(&id).unwrap()).unwrap().born, Some((7, 8)));
+    }
+
+    /// An entry as described here is the one the standard library describes, its birth time
+    /// too where both tell it (Linux by `statx`, the BSDs and macOS by `stat`).
+    #[cfg(unix)]
+    #[test]
+    fn an_entry_is_described_as_the_system_describes_it() {
+        use std::os::unix::fs::MetadataExt;
+        let d = crate::fs::Scratch::named("pinned-born");
+        let a = d.join("a");
+        std::fs::write(&a, "abc").unwrap();
+        for path in [&a, &d.to_path_buf()] {
+            let m = std::fs::symlink_metadata(path).unwrap();
+            let s = place(path).unwrap().stat().unwrap();
+            let f = stat_of(&std::fs::File::open(path).unwrap()).unwrap();
+            for s in [s, f] {
+                assert_eq!((s.id.dev, s.id.ino, s.id.ctime), (m.dev(), u128::from(m.ino()), (m.ctime(), m.ctime_nsec() as u32)));
+                assert_eq!((s.mode, s.nlink, s.uid, s.gid, s.size), (m.mode() & 0o7777, m.nlink(), m.uid(), m.gid(), m.size()));
+                assert_eq!((s.modified, s.accessed.0), ((m.mtime(), m.mtime_nsec() as u32), m.atime()));
+                if let (Some(b), Ok(c)) = (s.id.born, m.created()) {
+                    let c = c.duration_since(std::time::UNIX_EPOCH).unwrap();
+                    assert_eq!(b, (c.as_secs() as i64, c.subsec_nanos()));
+                }
+            }
+        }
     }
 
     #[test]

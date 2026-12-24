@@ -1144,6 +1144,43 @@ pub(crate) mod tests {
         assert!(same_content(&p, &was, &hash(b"x")).is_err());
     }
 
+    /// Undo of a replace whose file was deleted, and a new one with the very content written got
+    /// its number (a disk gives freed numbers out again): where the system tells when each was
+    /// made, not taken for the replace's file. The same file still is, and where either side does
+    /// not know its birth time (a history from an older version, a system that keeps none), it
+    /// is known as before, by device, number and content.
+    #[cfg(unix)]
+    #[test]
+    fn undo_takes_no_file_that_got_a_deleted_ones_number() {
+        let d = crate::fs::Scratch::named("replace-born");
+        let a = d.join("a");
+        std::fs::write(&a, "new").unwrap();
+        let p = pinned::place(&a).unwrap();
+        let now = p.stat().unwrap().id;
+        let kept = d.join("kept");
+        std::fs::write(&kept, "x").unwrap();
+        let kept = std::fs::File::open(&kept).unwrap();
+        let pin = |file: Id| Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) };
+        let undo = |file| {
+            let r = write_back(&a, &kept, pin(file), false).map(|_| ());
+            let undone = std::fs::read(&a).unwrap() == b"x";
+            std::fs::write(&a, "new").unwrap();
+            (r, undone)
+        };
+        if let Some((s, n)) = now.born {
+            // The number, the device and the content are the replace's; the birth time is not.
+            let other = Id { born: Some((s - 1, n)), ..now };
+            let (r, undone) = undo(other);
+            assert!(r.is_err_and(|r| !r.passes) && !undone, "taken for the replace's file");
+        }
+        // Each undo writes the file anew: the pin is of the file as it is now.
+        let now = || p.stat().unwrap().id;
+        let (r, undone) = undo(now());
+        assert!(r.is_ok() && undone, "the same file");
+        let (r, undone) = undo(Id { born: None, ..now() });
+        assert!(r.is_ok() && undone, "a history from before birth time was kept");
+    }
+
     /// A write planned just before the ctime moved by itself is still made, and undone from the
     /// start of the kept copy, wherever that was read to; a file written since, its size and
     /// times put back (where its ctime counts), or made read-only is not.
