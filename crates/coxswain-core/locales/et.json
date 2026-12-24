@@ -2533,7 +2533,7 @@
  "feature.text.try4": "Liigu tabamusele ja vajuta Enter, et minna failile. Kui rühm ütleb, et sõnad failides on välja lülitatud, pakub see nuppu Lülita sisse.",
  "feature.text_and_code.a1": "Kui käsureal on tekst, kuulub Space sellele. Vajuta Esc, et rida tühjendada, või kasuta {view}, mis lülitab paani alati.",
  "feature.text_and_code.a2": "Üle 16 MB faili loetakse ridade kaupa, mitte süntaksi järgi, seega jääb see värvideta. Mõlemad rakendused näitavad seda tervikuna, ekraani kaupa; {edit} avab selle sinu redaktoris.",
- "feature.text_and_code.a3": "Umbes 200, ka vanu: nende seas COBOL, Fortran, Pascal, BASIC, assembler, VHDL ja Verilog. Mõne jaoks (COBOL, PowerShell, Visual Basic, Prolog) pole terminalirakendusel grammatikat ja see näitab neid lihtsana. Kui kahel keelel on sama laiend (.mod, .pro, .v), otsustab faili tekst.",
+ "feature.text_and_code.a3": "Umbes 200, ka vanu: nende seas COBOL, Fortran, Pascal, BASIC, assembler, VHDL ja Verilog. Mõne jaoks (PowerShell, Visual Basic, Prolog) pole terminalirakendusel grammatikat ja see näitab neid lihtsana. Kui kahel keelel on sama laiend (.mod, .pro, .v), otsustab faili tekst.",
  "feature.text_and_code.q1": "Space tipib käsureale tühiku, selle asemel et eelvaadet avada.",
  "feature.text_and_code.q2": "Miks näidatakse suurt faili värvideta?",
  "feature.text_and_code.q3": "Milliseid keeli esile tõstetakse?",

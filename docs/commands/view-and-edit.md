@@ -97,7 +97,7 @@ What it reads:
   file's last bytes).
 - **Languages.** The grammar comes from the table the desktop app uses
   ([Languages](../previews/text-and-code.md#languages)), from the grammars of syntect and
-  two-face (about 200). COBOL, BASIC and Visual Basic, PowerShell, Prolog, Coq,
+  two-face (about 200). BASIC and Visual Basic, PowerShell, Prolog, Coq,
   Smalltalk, AutoHotkey and ARM or MIPS assembly have none there and show plain.
 
 Control characters in a file (a log's colour codes) show as `·`, so nothing in a file can

@@ -2503,7 +2503,7 @@
  "feature.text.try4": "Move to a hit and press Enter to go to the file. If the group says words in files are off, it offers Turn on.",
  "feature.text_and_code.a1": "When the command line has text, Space belongs to it. Press Esc to clear the line, or use {view}, which always toggles the pane.",
  "feature.text_and_code.a2": "A file over 16 MB is read for its lines, not its syntax, so it stays plain. Both apps show all of it, a screen at a time; press {edit} to open it in your editor.",
- "feature.text_and_code.a3": "About 200, old ones too: COBOL, Fortran, Pascal, BASIC, assembly, VHDL and Verilog among them. The terminal app has no grammar for a few (COBOL, PowerShell, Visual Basic, Prolog) and shows those plain. Where two languages share an ending (.mod, .pro, .v), the file's text decides.",
+ "feature.text_and_code.a3": "About 200, old ones too: COBOL, Fortran, Pascal, BASIC, assembly, VHDL and Verilog among them. The terminal app has no grammar for a few (PowerShell, Visual Basic, Prolog) and shows those plain. Where two languages share an ending (.mod, .pro, .v), the file's text decides.",
  "feature.text_and_code.q1": "Space types a space in the command line instead of opening the preview.",
  "feature.text_and_code.q2": "Why is a large file shown without colours?",
  "feature.text_and_code.q3": "Which languages are highlighted?",
