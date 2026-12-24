@@ -29,6 +29,12 @@ pub(super) mod bindings {
 }
 
 use bindings::{Previewer, PreviewerPre};
+use bindings::coxswain::preview::types as w;
+
+/// The optional `switching` interface's `switched` (`wit/preview.wit`): not in the world Coxswain
+/// binds, so a plugin without it loads, and is looked up by name.
+const SWITCHING: &str = "coxswain:preview/switching@0.2.0";
+type SwitchView = TypedFunc<(ResourceAny, w::Kind), (Result<w::View, String>,)>;
 
 /// `parallel`'s functions (`engine::PARALLEL`).
 type Split = TypedFunc<(String, u32), (Result<Vec<(u64, u64)>, String>,)>;
@@ -43,6 +49,8 @@ pub struct Plugin {
     pre: PreviewerPre<State>,
     /// `parallel`'s `split` and `work`, when the component exports them.
     parallel: Option<(ComponentExportIndex, ComponentExportIndex)>,
+    /// `switching::switched`, when the component exports it.
+    switching: Option<ComponentExportIndex>,
 }
 
 pub(super) struct State {
@@ -400,7 +408,8 @@ impl Plugin {
             .and_then(PreviewerPre::new)
             .map_err(|e| load_error(format!("{e:#}")))?;
         let parallel = component.get_export_index(None, PARALLEL).and_then(|i| Some((component.get_export_index(Some(&i), "split")?, component.get_export_index(Some(&i), "work")?)));
-        Ok(Plugin { engine, pre, parallel })
+        let switching = component.get_export_index(None, SWITCHING).and_then(|i| component.get_export_index(Some(&i), "switched"));
+        Ok(Plugin { engine, pre, parallel, switching })
     }
 
     /// `load` under the caps of the child that compiles at install (a componentize-js or
@@ -433,6 +442,7 @@ pub(super) struct Instance {
     store: Store<State>,
     previewer: Option<Previewer>,
     parallel: Option<(Split, Work)>,
+    switch_view: Option<SwitchView>,
     limits: Limits,
     /// Fuel left in the session's store.
     tank: u64,
@@ -466,6 +476,7 @@ impl Plugin {
             store,
             previewer: None,
             parallel: None,
+            switch_view: None,
             limits: limits.clone(),
             tank: limits.fuel.saturating_mul(TANK_CALLS),
             usage: Usage::default(),
@@ -473,16 +484,18 @@ impl Plugin {
             floor: 0,
             opening: Some(Instant::now() + limits.deadline),
         };
-        let (pre, parallel) = (self.pre.clone(), self.parallel);
-        let (p, par) = i.run(true, true, move |store, _| {
+        let (pre, parallel, switching) = (self.pre.clone(), self.parallel, self.switching);
+        let (p, par, v) = i.run(true, true, move |store, _| {
             let inst = pre.instance_pre().instantiate(&mut *store)?;
             let p = Previewer::new(&mut *store, &inst)?;
-            // Exports of those names with other types are refused like a missing contract part.
+            // Exports of those names with other types fail here, so the plugin does not start.
             let par = parallel.map(|(s, w)| Ok::<_, wasmtime::Error>((inst.get_typed_func(&mut *store, s)?, inst.get_typed_func(&mut *store, w)?))).transpose()?;
-            Ok((p, par))
+            let v = switching.map(|f| inst.get_typed_func(&mut *store, f)).transpose()?;
+            Ok((p, par, v))
         })?;
         i.previewer = Some(p);
         i.parallel = par;
+        i.switch_view = v;
         Ok(i)
     }
 }
@@ -561,6 +574,12 @@ impl Instance {
         let r = self.run(input, false, |store, _| f(store, &p));
         self.previewer = Some(p);
         r
+    }
+
+    /// `switching::switched` for the session `h`: none when the plugin does not export it.
+    pub(super) fn switch_view(&mut self, input: bool, h: Handle, kind: w::Kind) -> Option<Result<Result<w::View, String>, Error>> {
+        let f = self.switch_view?;
+        Some(self.run(input, false, move |store, _| f.call(store, (h, kind)).map(|(r,)| r)))
     }
 
     fn run<T: Send>(
