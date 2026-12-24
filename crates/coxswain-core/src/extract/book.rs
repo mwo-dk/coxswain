@@ -68,7 +68,7 @@ pub(super) fn read_into(path: &Path, out: &mut Text) -> Option<()> {
     // All of it is read for `TIME` at most, the sink's time not counted; one read no further
     // than that is `late`, and not read to its end.
     if out.whole() {
-        out.until = Some(super::now() + TIME);
+        out.until = Some(super::now() + super::reading_time(TIME));
     }
     if path
         .extension()
