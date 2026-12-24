@@ -233,7 +233,8 @@ fn tick(waiting: Option<u32>, open: bool) -> (Option<u32>, Tick) {
 
 #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
 mod gtk_page {
-    //! Plugins get no web view on macOS and Windows (`PLUGIN_VIEWS`): nothing to show.
+    //! Plugins get a web view on FreeBSD, the other BSDs and Linux alone (`PLUGIN_VIEWS`): nothing
+    //! to show elsewhere.
     use super::Place;
     pub struct Main;
     pub fn show(_: &tauri::AppHandle, _: u64, _: String, _: String, _: Place) -> Result<(), String> {
@@ -284,8 +285,9 @@ mod gtk_page {
         /// user last gave it the keys.
         steals: RefCell<Vec<Instant>>,
         given: Cell<u32>,
-        /// Keys held down now, by GTK's value: a press of one is a repeat until its release.
-        down: RefCell<std::collections::BTreeSet<u32>>,
+        /// Keys held down now in the view, by their key code: a press of one is a repeat until its
+        /// release. Cleared when the view loses the focus, which then hears no release.
+        down: RefCell<std::collections::BTreeSet<u16>>,
     }
 
     thread_local! {
@@ -462,8 +464,8 @@ mod gtk_page {
         });
     }
 
-    /// The self-check's keys (`check_keys`): a press and a release of "a" sent to the view as GTK
-    /// would, through the same gates.
+    /// The self-check's keys (`check_keys`): a press and a release of "a", then of F1, sent to the
+    /// view as GTK would, through the same gates.
     pub fn keys(page: u64, held: bool) {
         use gtk::glib::translate::{FromGlibPtrFull, ToGlibPtr};
         PAGE.with(|p| {
@@ -620,10 +622,13 @@ mod gtk_page {
                 });
                 // Nor a key let go: a page without the keys learns nothing of the user's typing.
                 let s = state.clone();
+                // Nor the release of one of the app's keys, whose press it never saw.
                 view.connect_key_release_event(move |_, ev| {
-                    use gtk::glib::translate::IntoGlib;
-                    s.down.borrow_mut().remove(&ev.keyval().into_glib());
-                    if s.held.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop }
+                    use gtk::gdk::ModifierType as M;
+                    let was_down = s.down.borrow_mut().remove(&ev.hardware_keycode());
+                    let st = ev.state();
+                    let apps = ev.keyval().name().is_some_and(|n| crate::sealed::app_key(&n, st.contains(M::CONTROL_MASK), st.contains(M::SHIFT_MASK), st.contains(M::MOD1_MASK), st.intersects(M::SUPER_MASK | M::META_MASK), false).is_some());
+                    if s.held.get() && was_down && !apps { glib::Propagation::Proceed } else { glib::Propagation::Stop }
                 });
                 let s = state.clone();
                 view.connect_enter_notify_event(move |_, _| {
@@ -641,8 +646,8 @@ mod gtk_page {
                 let (s, m, a) = (state.clone(), main.clone(), app.clone());
                 view.connect_key_press_event(move |_, ev| {
                     use gtk::gdk::ModifierType as M;
-                    use gtk::glib::translate::IntoGlib;
-                    let repeat = !s.down.borrow_mut().insert(ev.keyval().into_glib());
+                    // By the key, not its keyval: a release may carry another (Shift let go first).
+                    let repeat = !s.down.borrow_mut().insert(ev.hardware_keycode());
                     if !s.held.get() {
                         return glib::Propagation::Stop;
                     }
@@ -662,6 +667,10 @@ mod gtk_page {
                     }
                     glib::Propagation::Proceed
                 });
+                // Tab from the app's page never moves into it: only the user gives it the keys (a
+                // traversal that lands here would count as a steal).
+                let s = state.clone();
+                view.connect_focus(move |_, _| if s.allowed.get() { glib::Propagation::Proceed } else { glib::Propagation::Stop });
                 // A focus it took by itself goes straight back.
                 let (s, m, a) = (state.clone(), main.clone(), app.clone());
                 view.connect_focus_in_event(move |_, _| {
@@ -687,6 +696,7 @@ mod gtk_page {
                 });
                 let (s, a) = (state.clone(), app.clone());
                 view.connect_focus_out_event(move |v, _| {
+                    s.down.borrow_mut().clear();
                     if s.held.replace(false) {
                         emit(&a, Said::Held { page, held: false });
                     }
@@ -818,8 +828,8 @@ mod gtk_page {
 mod tests {
     use super::*;
 
-    /// The view shows its own session's pages alone: not another session's, nor its files, nor
-    /// the app's page, a `data:` document or the web.
+    /// A page that takes the focus by itself is closed after a few steals close together, or
+    /// after a few since the user gave it the keys, however slow.
     #[test]
     fn a_page_that_keeps_taking_the_keys_is_closed() {
         use std::time::{Duration, Instant};
@@ -838,6 +848,8 @@ mod tests {
         assert!(stealing(&mut times, &mut given, t0 + STEAL_SPAN * STEALS_SINCE_GIVEN), "the slow loop");
     }
 
+    /// The view shows its own session's pages alone: not another session's, nor its files, nor
+    /// the app's page, a `data:` document or the web.
     #[test]
     fn only_its_own_sessions_pages() {
         let t = "0a1b2c";

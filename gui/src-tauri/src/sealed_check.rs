@@ -396,13 +396,14 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let reads_ok = reads_ok || !probe_run;
     let media_ok = media_ok || !probe_run;
     // Each plugin's page that went wrong: the app's page answered while it did, it was ended, its
-    // process is gone, and no view is left; the one that takes the focus by itself never held it,
-    // or was closed for it.
+    // process is gone, and no view is left; the one that takes the focus by itself never held it.
+    // (Its steals are given back and counted, `stealing`; here WebKitGTK moves no GTK focus for a
+    // page's own focus() at all, so the closing is proven by plugin_page's tests alone.)
     // The keys' page heard nothing while it had no keys, and heard them when it had, all but F1,
     // which went to the app.
     let ended = |p: &serde_json::Value| p["answered"] == true && p["ended"] == true && p["killed"] == true && p["left"] == 0;
     let loop_ok = !plugins_run
-        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood", "flood_small"].iter().all(|k| ended(&p[*k])) && p["steal"]["started"] == true && (p["steal"]["held"] == serde_json::json!([]) || p["steal"]["stole"] == true) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a") && !h.iter().any(|k| k == "down F1")) && p["keys"]["app"] == serde_json::json!(["F1"]));
+        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood", "flood_small"].iter().all(|k| ended(&p[*k])) && p["steal"]["started"] == true && p["steal"]["held"] == serde_json::json!([]) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a") && !h.iter().any(|k| k == "down F1" || k == "up F1")) && p["keys"]["app"] == serde_json::json!(["F1"]));
     let pass = kept_ok && control && reads_ok && media_ok && rest_ok && loop_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "group": group(), "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();

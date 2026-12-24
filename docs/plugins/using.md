@@ -42,7 +42,7 @@ next view. Of a large table, text or tree only what is on screen is asked for.
   the questions and F1's *This preview* are those of
   [Previews in blocks](../previews/blocks.md#desktop-app-and-terminal-app). A plugin that gives a
   web view (`kinds` with `web` in its manifest) shows its own page there instead: from its
-  package's `web/` folder, in a sealed frame that reaches no network, no file but the ranges of the
+  package's `web/` folder, in a sealed web view of its own that reaches no network, no file but the ranges of the
   file it is served, and nothing of Coxswain's ([What a web view can reach](security.md#what-a-web-view-can-reach)). **Esc** always gives the keys back from it. The function keys, the menu key and **Ctrl+Tab** stay the app's: it takes them before the page sees them. A page that keeps taking the keys by itself is closed.
 - **Terminal app:** **F3** on the file opens the plugin's session (the status line says *Reading
   with …* meanwhile) and shows its view full screen, with the keys of

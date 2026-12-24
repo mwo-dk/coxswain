@@ -49,8 +49,8 @@ const MAX_RANGE: u64 = 16 * 1024 * 1024;
 /// The most a whole-file answer holds: the largest model Netron is handed.
 const MAX_WHOLE: u64 = 512 * 1024 * 1024;
 
-/// Whether a plugin's page may run in a sealed view (`preview::PLUGIN_WEB`): not on macOS and
-/// Windows, whose web views let WebRTC out past any policy. Plugins there are offered blocks
+/// Whether a plugin's page may run in a sealed view (`preview::PLUGIN_WEB`): on FreeBSD, the other
+/// BSDs and Linux alone, not on macOS and Windows, whose web views let WebRTC out past any policy. Plugins there are offered blocks
 /// alone (`Offer::desktop_plugin`); this is the second gate.
 pub const PLUGIN_VIEWS: bool = coxswain_core::preview::PLUGIN_WEB;
 

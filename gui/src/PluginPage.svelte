@@ -108,16 +108,19 @@
         // keys give them back; the others are pressed here, where the page sits.
         const init = fromFrame(p.key);
         if (!init) return;
-        if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") leave();
-        else box?.dispatchEvent(new KeyboardEvent("keydown", init));
+        if (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview") return leave();
+        box?.dispatchEvent(new KeyboardEvent("keydown", init));
+        // The key put the focus in a field of the app's (a path to type, with no dialog to hide the
+        // page): the keys go there too, now and once the key's work is done.
+        const moved = () => page && document.activeElement && document.activeElement !== document.body && !box?.contains(document.activeElement) && invoke("plugin_page_focus", { page, take: false });
+        moved();
+        tick().then(moved);
       } else if (p.kind === "message" && p.data && typeof p.data === "object") {
         // Esc and the key that gives the preview the keys give them back; a plugin's page gets
         // none of the app's other keys.
-        if (p.data.sealedKey) {
-          const init = fromFrame(p.data.sealedKey);
-          if (held && init && (init.key === "Escape" || ui.cfg?.keymap[keyString(init)] === "focus_preview")) leave();
-          return;
-        }
+        // The app's keys come from Rust (`key`), before the page sees them: one the page posts
+        // itself (keys.js, or made up) is nothing.
+        if (p.data.sealedKey) return;
         const at = page;
         onmessage?.(p.data, p.user === true, (message) => at === page && invoke("plugin_page_reply", { page: at, message }));
       }
