@@ -186,6 +186,8 @@
     }
     if (gone) return r;
     if (r.asleep) asleep = true;
+    // A plugin that switched its kind of view: its sealed web view opened anew, or closed (#1434).
+    if ("web" in r) opened.web = r.web;
     if (r.next === "view") show(r.view);
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
