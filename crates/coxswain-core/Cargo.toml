@@ -191,12 +191,6 @@ libc = "0.2"
 # builds it already.
 xattr = "1.6"
 
-# Android (Termux) has no desktop trash, and on illumos the trash crate cannot find the mount
-# points: xdg_trash.rs is Coxswain's own.
-[target.'cfg(not(any(target_os = "android", target_os = "illumos", target_os = "solaris")))'.dependencies]
-# 5.4.1 is the first that never deletes for good what the Recycle Bin cannot take.
-trash = "5.4.2"
-
 # Folders watched with kqueue on the BSDs (`kq`); notify depends on it there already.
 [target.'cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 kqueue = "1.2.1"
@@ -209,8 +203,9 @@ sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Wdk_Foundation", "Win32_Foundation", "Wdk_Storage_FileSystem", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The graphics adapters and the memory each may use (`setup::machine`): DXGI, which windows-sys
-# does not have. Already in the tree through sysinfo and trash.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
+# does not have; and the shell's Recycle Bin (`os_bin`), a COM interface. Already in the tree
+# through sysinfo.
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 
 # Plugins' WebAssembly engine (`plugins`, off by default): Cranelift compiles each plugin once, in a
 # child process on every core (`parallel-compilation`: rayon, already in the tree), kept per version. Not

@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} is a new translation. If a word reads wrong or clumsy, coxswain --languages says how to help improve it.",
  "notice.macos_folders": "macOS may ask whether Coxswain can open Desktop, Documents, Downloads, or a removable or network volume: the search helper reads your files there to find them by name and text. Allow once and macOS remembers it. Coxswain never reads other apps' data (~/Library, Photos, Mail, Messages) and needs no Full Disk Access.",
  "notice.meaning": "New: search by meaning finds files about your words, in any language. Turn it on",
+ "notice.media_from_memory": "This system's web view (WebKitGTK older than 2.54) cannot play video and sound straight from the files, so the preview reads each into memory first, up to {max}. A larger file gets a button that opens it in its own app. WebKitGTK 2.54 or newer plays them directly.",
  "notice.meaning_cpu": "Search by meaning runs on the CPU: {why}",
  "notice.meaning_error": "Search by meaning cannot read what files are about: {why}",
  "notice.meaning_metal": "Search by meaning now uses your Mac's GPU (Metal): about {n}× faster",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video and sound need GStreamer's good plugins to play here (gst-plugins-good; gstreamer1.0-plugins-good on Debian and Ubuntu). Install them, then open Coxswain again.",
  "preview.media_missing_cmd": "Video and sound need GStreamer's good plugins to play here. Install them with: {cmd}. Then open Coxswain again.",
  "preview.media_open": "Open in its app",
+ "preview.media_too_big": "This system's web view plays video and sound only from memory, up to {max}, and this file is larger.",
+ "preview.media_not_here": "Sound and video play here only from a whole file on disk, not from a plugin's block.",
  "preview.more": {
   "one": "… {n} more",
   "other": "… {n} more"
@@ -4245,6 +4248,10 @@
  "undo.no_restore": "the bin here gives nothing back to apps: restore it from the system's bin",
  "undo.no_restore_hint": "{key} cannot bring it back here: restore it from the system's bin",
  "undo.no_trash": "cannot go to the bin from here, so it is left as it is",
+ "bin.too_big": "too large for the bin, so it is left as it is",
+ "bin.too_deep": "its path is too long for the bin, so it is left as it is",
+ "bin.shell_failed": "Windows could not finish it",
+ "bin.purge_partly": "stopped before the end: some of them may already be deleted for good",
  "undo.not_empty": "no longer empty, so it is left as it is",
  "undo.not_in_trash": "no longer in the bin",
  "undo.nothing": "Nothing to undo",

@@ -156,6 +156,29 @@ jobs:
           npm run build
 
       - run: cargo test --workspace --locked
+      # Video and sound files the sealed checks must play (`COXSWAIN_SEALED_CHECK_PLAYS`), with
+      # GStreamer's plugins that play them on the runner.
+      - name: Files that must play
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: ffmpeg gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Make the files that must play
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          plays="$RUNNER_TEMP/plays"
+          mkdir -p "$plays"
+          f=(ffmpeg -loglevel error -y)
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mov"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
+          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx "$plays/vp8.webm"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
+          "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
+          "${f[@]}" -f lavfi -i sine=d=1 "$plays/sine.wav"
       # The sealed web view (Netron, draw.io; later plugins) on this system's own engine
       # (WebKitGTK, WKWebView, WebView2): a probe in one must read what its session serves, by
       # range too, and reach nothing else; Netron and draw.io must draw in one
@@ -174,8 +197,10 @@ jobs:
           # perl's alarm stops a hung web view: macOS has no timeout(1).
           limit=(perl -e 'alarm shift; exec @ARGV' 300)
           code=0
+          # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
+          # judged on how they play from memory, as the app plays them there (`Media.svelte`).
           case "$RUNNER_OS" in
-            Linux) xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
+            Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
             Windows) "${limit[@]}" "$app.exe" || code=$? ;;
             *) "${limit[@]}" "$app" || code=$? ;;
           esac
@@ -189,12 +214,6 @@ jobs:
       # formats must still play. In a container with a current WebKitGTK and GStreamer: the
       # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
       # movies would prove nothing.
-      - name: ffmpeg
-        if: runner.os == 'Linux'
-        uses: ./.github/actions/apt-install
-        timeout-minutes: 10
-        with:
-          packages: ffmpeg
       - name: Sealed web view with GStreamer's plugins
         if: runner.os == 'Linux'
         shell: bash
@@ -203,16 +222,6 @@ jobs:
           # The build with the check, as in the step before (nothing to do when it is current).
           cargo build -p coxswain-gui --locked --features sealed-check
           plays="$RUNNER_TEMP/plays"
-          mkdir -p "$plays"
-          f=(ffmpeg -loglevel error -y)
-          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mp4"
-          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libx264 -pix_fmt yuv420p "$plays/h264.mov"
-          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx-vp9 "$plays/vp9.webm"
-          "${f[@]}" -f lavfi -i testsrc=d=1:s=160x120:r=10 -c:v libvpx "$plays/vp8.webm"
-          "${f[@]}" -f lavfi -i sine=d=1 -c:a libvorbis "$plays/vorbis.ogg"
-          "${f[@]}" -f lavfi -i sine=d=1 -c:a libmp3lame "$plays/tone.mp3"
-          "${f[@]}" -f lavfi -i sine=d=1 "$plays/tone.flac"
-          "${f[@]}" -f lavfi -i sine=d=1 "$plays/sine.wav"
           # The image by its digest and the packages from Arch's archive of one day, so neither
           # changes under the check.
           printf '%s\n' 'FROM docker.io/library/archlinux@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334' \

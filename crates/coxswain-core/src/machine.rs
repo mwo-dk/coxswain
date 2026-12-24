@@ -706,7 +706,7 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
+/// looked for (`bin::fd::bins`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
@@ -722,7 +722,7 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
 }
 
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
-/// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
+/// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn read_mount_points() -> Vec<PathBuf> {
@@ -775,7 +775,7 @@ fn read_mount_points() -> Vec<PathBuf> {
             unsafe { all.set_len(got) };
             break all
                 .iter()
-                // As the bins' list (the trash crate) leaves out one with no device named.
+                // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
                 // SAFETY: the name ends with a NUL inside its array.
                 .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))

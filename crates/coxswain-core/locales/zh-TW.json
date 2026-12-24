@@ -3148,6 +3148,7 @@
  "notice.language_new_tui": "{language} 是新的翻譯。若有字詞讀來不對或彆扭，coxswain --languages 會說明如何協助改進。",
  "notice.macos_folders": "macOS 可能會詢問 Coxswain 能否開啟「桌面」、「文件」、「下載」或卸除式、網路卷宗：搜尋輔助程式會讀取那裡的檔案，以便依名稱和文字搜尋。允許一次後 macOS 會記住。Coxswain 從不讀取其他 App 的資料（~/Library、照片、郵件、訊息），也不需要「完整磁碟取用權」。",
  "notice.meaning": "新功能：語意搜尋可用任何語言找出與你的字詞相關的檔案。開啟它",
+ "notice.media_from_memory": "此系統的網頁檢視（早於 2.54 的 WebKitGTK）無法直接從檔案播放影片和聲音，因此預覽會先將每個檔案讀入記憶體，最多 {max}。更大的檔案會顯示一個在其應用程式中開啟的按鈕。WebKitGTK 2.54 或更新版本可直接播放。",
  "notice.meaning_cpu": "語意搜尋在 CPU 上執行：{why}",
  "notice.meaning_error": "語意搜尋無法讀取檔案的內容主旨：{why}",
  "notice.meaning_metal": "語意搜尋現在使用你 Mac 的 GPU（Metal）：快約 {n} 倍",
@@ -3260,6 +3261,8 @@
  "preview.media_missing": "要在這裡播放影片和音訊，需要 GStreamer 的 good 外掛（gst-plugins-good；Debian 和 Ubuntu 上為 gstreamer1.0-plugins-good）。安裝後請重新開啟 Coxswain。",
  "preview.media_missing_cmd": "要在這裡播放影片和音訊，需要 GStreamer 的 good 外掛。請用以下指令安裝：{cmd}。然後重新開啟 Coxswain。",
  "preview.media_open": "用對應的應用程式開啟",
+ "preview.media_too_big": "此系統的網頁檢視只能從記憶體播放影片和聲音，最多 {max}，而此檔案更大。",
+ "preview.media_not_here": "聲音和影片在此只能從磁碟上的完整檔案播放，無法從外掛程式的區塊播放。",
  "preview.more": {
   "other": "… 還有 {n} 個"
  },
@@ -4167,6 +4170,10 @@
  "undo.no_restore": "這裡的垃圾桶無法把東西還給應用程式：請從系統的垃圾桶還原",
  "undo.no_restore_hint": "{key} 無法在這裡還原：請從系統的垃圾桶還原",
  "undo.no_trash": "無法從這裡移到垃圾桶，因此維持原狀",
+ "bin.too_big": "太大，無法放入垃圾桶，因此維持原狀",
+ "bin.too_deep": "路徑太長，無法放入垃圾桶，因此維持原狀",
+ "bin.shell_failed": "Windows 無法完成此操作",
+ "bin.purge_partly": "在完成前停止：其中一些可能已被永久刪除",
  "undo.not_empty": "已不是空的，因此維持原狀",
  "undo.not_in_trash": "已不在垃圾桶中",
  "undo.nothing": "沒有可復原的動作",
