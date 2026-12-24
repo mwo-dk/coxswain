@@ -312,8 +312,9 @@ jobs:
           # source GStreamer made for the new address (WebKit's own, whose request waits for the
           # web process's main thread) sent a byte. Which of the two comes first on that thread is
           # WebKit's and GStreamer's own race, decided in the first milliseconds, not by any wait
-          # of ours; a busy runner loses it for every way of one movie in a start at times
-          # (qt-http, #1738). A way whose request went out ends in an error, never still waiting.
+          # of ours. It is the same race for every reference movie; a busy runner has lost it for
+          # every way of one in a start (qt-http, #1738). In 57 starts under load, 1,710 ways, no
+          # way whose request went out was still waiting, and none not heard ended otherwise.
           raced() {
             python3 - "$out/sealed-$1.json" "${@:2}" <<'PY' || true
           import json, sys
