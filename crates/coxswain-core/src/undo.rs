@@ -651,6 +651,12 @@ impl Record {
             Kind::Copy | Kind::Pack | Kind::Extract | Kind::New => {
                 self.unchanged(item)?;
                 if !cfs::trash_takes(std::slice::from_ref(&item.to)) {
+                    // The shell's code for why, on Windows: a probe that failed for another reason
+                    // than a missing bin can be told apart.
+                    #[cfg(windows)]
+                    if let Err(hr) = crate::os_bin::has_bin(&item.to) {
+                        return Err(format!("{}: {} ({:#010x})", item.to.display(), t!("undo.no_trash"), hr as u32));
+                    }
                     return Err(format!("{}: {}", item.to.display(), t!("undo.no_trash")));
                 }
                 cfs::trash(&item.to).map_err(|e| err(&item.to, e))
