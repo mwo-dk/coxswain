@@ -1,0 +1,82 @@
+# The desktop app's update hint on a real WinGet install: the setup.exe installs where a download
+# would, so only WinGet's own record (installed.db) tells that WinGet installed it
+# (update::winget_installed). This installs the listed package with winget, checks that the record
+# is read, uninstalls it, and then checks that a copy installed by hand is one `winget upgrade
+# mwo-dk.Coxswain` upgrades, since WinGet keeps the record after `winget uninstall` and the hint
+# then still names it. Runs on a pull request that changes the update check or this file.
+name: WinGet record
+
+on:
+  pull_request:
+    paths:
+      - crates/coxswain-core/src/update.rs
+      - .github/workflows/winget-record.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-record-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  record:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+
+      - name: Build the test
+        run: cargo test -p coxswain-core --lib --no-run
+
+      - name: Install the desktop app with WinGet
+        run: |
+          winget --version
+          winget install --id mwo-dk.Coxswain --exact --silent --disable-interactivity \
+            --accept-source-agreements --accept-package-agreements
+          winget list --id mwo-dk.Coxswain --exact --disable-interactivity
+
+      - name: Its record lists the package
+        env:
+          COXSWAIN_WINGET_EXPECT: listed
+        run: cargo test -p coxswain-core --lib update::tests::update_winget_record_on_this_machine -- --ignored --exact --nocapture
+
+      - name: Uninstall it with WinGet
+        run: |
+          winget uninstall --id mwo-dk.Coxswain --exact --silent --disable-interactivity
+          cargo test -p coxswain-core --lib update::tests::update_winget_record_on_this_machine -- --ignored --exact --nocapture
+
+      # The record outlives `winget uninstall`, so a copy installed by hand afterwards still gets
+      # the WinGet hint: WinGet must find it (by its entry in Apps, ProductCode Coxswain) and
+      # upgrade it. An older release, so there is something to upgrade to.
+      - name: A copy installed by hand is one winget upgrade upgrades
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(winget show --id mwo-dk.Coxswain --exact --versions --disable-interactivity | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | sed -n 2p)
+          echo "installing $old by hand"
+          gh release download "v$old" -R "$GITHUB_REPOSITORY" -p "Coxswain_${old}_x64-setup.exe" -D "$RUNNER_TEMP"
+          "$RUNNER_TEMP/Coxswain_${old}_x64-setup.exe" //S
+          winget list --id mwo-dk.Coxswain --exact --disable-interactivity
+          winget upgrade --id mwo-dk.Coxswain --exact --silent --disable-interactivity \
+            --accept-source-agreements --accept-package-agreements
+          after=$(winget list --id mwo-dk.Coxswain --exact --disable-interactivity | grep -i 'mwo-dk.Coxswain' || true)
+          echo "after the upgrade: $after"
+          if printf '%s\n' "$after" | grep -qF " $old "; then
+            echo "::error title=WinGet::winget upgrade left the hand-installed $old as it was"; exit 1
+          fi
