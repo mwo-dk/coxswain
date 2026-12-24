@@ -105,13 +105,13 @@ newer WASI, anything else) is still refused at install. The tests run a TinyGo p
 | Limit | Default | When it is passed |
 |---|---|---|
 | Fuel, a call | 5,000,000,000 (about one per instruction with wasmtime, sized for interpreters [on OpenBSD and NetBSD](#on-openbsd-and-netbsd-interpreted); reads cost by their size) | *the plugin ran out of fuel* |
-| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are in the page: Coxswain's window in front, the pointer over the page or the focus in it (given by you, not by its own script), and you moved into it, clicked or typed there within the last minute (a message its own script sends otherwise counts as a tick); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
+| Fuel, a session | A store of 100 calls' worth. Each user event and each open fills it up again; its web page's messages at most once a minute, and only while you are using the page: Coxswain's window in front, the page holding the keys (given by a click on it or **Shift+F3** (*Keys to the preview*), never taken by its own script), and a key pressed or a click in it within the last minute (a message its own script sends otherwise counts as a tick; a pointer resting over the page does not count); ticks (sent four times a second while a view is busy), fetches and a proposal's bytes do not, and a tick or a message takes at least a twentieth of a call's fuel, so a plugin busy for ever empties it | *the plugin ran out of fuel* |
 | Memory, a session | 256 MiB, all the instance's memories together, for as long as the preview is open | *the plugin ran out of memory* |
 | Wall time | 10 seconds to open, its start and its `open` together; 2 seconds for every call after, as the terminal app waits for each call while it draws; a proposal's bytes within 30 seconds in all. A tick may take the 2 seconds too, so a busy plugin can keep one core at work until its session's fuel is gone. When the thread that times the calls cannot be started, no call is made | *the plugin took too long* |
 | Sessions | 4 previews of one plugin at once; Find and Ask's text sessions counted apart | *A plugin shows at most 4 previews at once: close one first* |
-| Idle | 5 minutes with no key, click, scroll or message from its web page while you are in it (ticks do not count, nor a pointer left resting over the page) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
+| Idle | 5 minutes with no key, click, scroll or message from its web page while it holds the keys and you are using it (ticks do not count, nor a pointer resting over the page) | The session is dropped quietly, and the next input opens a new one at the last view's `state` |
 | Answer | 64 MiB of strings and bytes, 1,000,000 strings, and each field's own limit; a tile no larger than its pixels can need | *the plugin broke the contract* |
-| Kept | 64 MiB of one large block's revision (its lines, rows, nodes, tiles and pages, each counted once however often it is fetched again), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
+| Kept | 64 MiB of one large block's revision (its lines, rows, nodes, tiles and pages, each counted once however often it is fetched again; a tile by its bytes, as what it becomes on screen is held by the tile limits above and by the few tiles the apps keep at once, those near the view), 192 MiB of all a view's blocks, which the apps keep until the revision changes | The fetch fails |
 | Stack | 512 KiB of wasm stack, on a thread of its own | A trap, never a crash of Coxswain |
 | Size of the `.wasm` | 64 MiB, checked before compiling; no function over 512 KiB of code, 4,096 variables, 32,000 blocks and branches, 2,000,000 variables times blocks, or 4,000 blocks taking values ([why](#compiled-once-and-kept)) | Refused at install, or at load |
 | Compiling | 60 seconds with four cores or more (longer with fewer), 4 GiB, in a process of its own | That process is stopped; *compiling took longer than 60 s* |
@@ -287,7 +287,7 @@ Coxswain's is compiled again.
   *compiling took longer than 60 s* (install it again to try once more). A plugin that does not
   compile is not tried again until Coxswain next starts. One that failed for a reason that may
   pass (out of time, the compiling process could not start, was stopped from outside or ended
-  without saying why, Coxswain
+  without saying why the first time in a run, Coxswain
   updated while it ran, the cache folder could not be written) is tried again by a preview, or
   by Find and Ask, 10 minutes after it failed, twice at most in one run; until then its files
   are not read for Find and Ask but left for a later scan. Two previews of a plugin not compiled
@@ -365,7 +365,8 @@ Coxswain's is compiled again.
 - **Bounded.** One kept plugin is at most 256 MiB, the folder 1 GB, temporary files counted: past
   it the ones used longest ago go. Code another version of Coxswain compiled goes once it has not
   been used for a day. Removing a plugin deletes its compiled code too (unless another installed
-  plugin has the same `.wasm`), even when it is being
+  plugin has the same `.wasm`), also from a folder that fails the check above (only plain files
+  named after its code, never through a link), even when it is being
   compiled at that moment (the compile drops what it wrote; on a Windows file system that keeps a
   deleted lock file listed until it is closed, such as FAT or a network share, that code stays
   until the cap or **Clear** takes it), and so does an install you decline, in
@@ -422,6 +423,11 @@ WASI 0.2 gives. CI runs every plugin test on both engines.
 - **A web view runs in the desktop app's web engine**, held by the frame's sandbox and policy,
   not in a process of its own; a fault in the engine itself is not covered by them.
 - **No signed packages** and no catalogue: the publisher is what the plugin says.
+- **Scrolling alone in a plugin's web page** is not seen by Coxswain: the page is another
+  document, whose wheel events never reach the app. Someone who only scrolls in it for more than a
+  minute stops counting as using it, so its messages count as ticks until they click or type in it
+  again; its session may then stop as idle after 5 minutes, and opens again at its state
+  with the next input.
 
 ## Questions
 

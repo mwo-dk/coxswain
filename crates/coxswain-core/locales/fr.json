@@ -5862,6 +5862,7 @@
  "propose.short": "L’aperçu n’a pas fourni la modification proposée",
  "propose.no_name": "Aucun nom libre pour le nouveau fichier",
  "propose.changed": "Le fichier a changé depuis que l’aperçu l’a lu : rien n’est enregistré",
+ "propose.held": "Relâchez la touche, puis appuyez de nouveau pour enregistrer",
  "propose.made": "{name} créé",
  "propose.saved": "{name} enregistré",
  "propose.discarded": "Abandonné : rien n’a changé",

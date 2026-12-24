@@ -163,6 +163,15 @@ mod sys {
     }
 
     pub fn open_dir(path: &Path) -> io::Result<OwnedFd> {
+        let fd = open_dir_any(path)?;
+        if !alone(&stat(fd.as_raw_fd())?) {
+            return Err(not_alone(&path.display().to_string()));
+        }
+        Ok(fd)
+    }
+
+    /// The folder at `path`, never through a link, whoever owns it.
+    pub fn open_dir_any(path: &Path) -> io::Result<OwnedFd> {
         let p = CString::new(path.as_os_str().as_bytes())
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         // SAFETY: a NUL-terminated path; the descriptor is owned below.
@@ -176,11 +185,7 @@ mod sys {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: a descriptor just opened and owned by nobody else.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        if !alone(&stat(fd.as_raw_fd())?) {
-            return Err(not_alone(&path.display().to_string()));
-        }
-        Ok(fd)
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
     fn at(dir: &OwnedFd, name: &str, flags: i32, mode: libc::mode_t) -> io::Result<File> {
@@ -508,10 +513,29 @@ fn trim(dir: &Dir, cap: u64, keep: &str) {
 /// Deletes every compiled copy of the plugin whose `.wasm` is `wasm`, and their locks (its
 /// removal, or an install declined).
 pub fn forget(wasm: &[u8]) {
-    let Some(dir) = folder().and_then(|f| Dir::open(&f, false).ok()) else {
+    if let Some(f) = folder() {
+        forget_in(&f, wasm);
+    }
+}
+
+fn forget_in(folder: &Path, wasm: &[u8]) {
+    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
+    let Ok(dir) = Dir::open(folder, false) else {
+        // A folder others may write (#1335) still loses what this plugin left there before: only
+        // plain files by its own names, removed through the folder opened without following a
+        // link, the folder itself not one either (#1528). Elsewhere (Windows: a link or a folder
+        // that cannot be opened) nothing is touched.
+        #[cfg(unix)]
+        if let Ok(fd) = sys::open_dir_any(folder) {
+            for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) && e.file_type().is_ok_and(|t| t.is_file()) {
+                    let _ = sys::remove(&fd, &name);
+                }
+            }
+        }
         return;
     };
-    let prefix = format!("{}-", hex(&Sha256::digest(wasm)));
     for (name, ..) in dir.entries() {
         if name.starts_with(&prefix) {
             dir.remove(&name);
@@ -758,7 +782,8 @@ pub(super) fn run_child(
         Some(s) => {
             // The child says why it gives up. One that ended with an exit code and no word did not
             // (Task Manager ends a program with code 1, the child's own): may pass (#1338).
-            let mute = said.trim().is_empty() && s.code().is_some();
+            // Twice in a run is no passing fault: it is not tried a third time (#1528).
+            let mute = said.trim().is_empty() && s.code().is_some() && first_mute(key);
             let said = super::content::plain_error(
                 said.lines()
                     .next()
@@ -778,6 +803,18 @@ pub(super) fn run_child(
     }
 }
 
+/// Keys whose compile child ended without a word in this run.
+static MUTE: Mutex<Vec<[u8; 32]>> = Mutex::new(Vec::new());
+
+/// Whether this is the first time in this run that `key`'s compile ended without a word.
+fn first_mute(key: &Key) -> bool {
+    let mut m = MUTE.lock().unwrap_or_else(|e| e.into_inner());
+    let first = !m.contains(&key.full);
+    if first {
+        m.push(key.full);
+    }
+    first
+}
 
 #[cfg(test)]
 mod tests;

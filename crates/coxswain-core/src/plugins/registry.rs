@@ -185,11 +185,7 @@ pub(super) fn chose(cfg: &PluginsConfig, id: &str) -> bool {
 
 /// The types of file `new` would show that another plugin shows now, each with that plugin's
 /// name, `cfg` the choices that stay: it comes first by its id (`claim`).
-pub(super) fn takes(new: &Manifest, cfg: &PluginsConfig) -> Vec<(String, String)> {
-    takes_in(&installed(), new, cfg)
-}
-
-fn takes_in(installed: &[(Manifest, PathBuf)], new: &Manifest, cfg: &PluginsConfig) -> Vec<(String, String)> {
+pub(super) fn takes_in(installed: &[(Manifest, PathBuf)], new: &Manifest, cfg: &PluginsConfig) -> Vec<(String, String)> {
     let mut after: Vec<_> = installed.iter().filter(|(m, _)| m.id != new.id).cloned().collect();
     after.push((new.clone(), PathBuf::new()));
     after.sort_by(|a, b| a.0.id.cmp(&b.0.id));
