@@ -3248,6 +3248,7 @@
  "notice.language_new_tui": "{language} – naujas vertimas. Jei žodis skamba klaidingai ar nerangiai, coxswain --languages pasako, kaip padėti jį pagerinti.",
  "notice.macos_folders": "macOS gali paklausti, ar Coxswain gali atidaryti Darbalaukį, Dokumentus, Atsisiuntimus arba keičiamąjį ar tinklo tomą: paieškos pagalbininkas ten skaito jūsų failus, kad rastų juos pagal pavadinimą ir tekstą. Leiskite vieną kartą, ir macOS tai įsimins. Coxswain niekada neskaito kitų programų duomenų (~/Library, Photos, Mail, Messages) ir jam nereikia visos disko prieigos.",
  "notice.meaning": "Nauja: paieška pagal prasmę randa failus apie jūsų žodžius bet kuria kalba. Įjunkite",
+ "notice.media_from_memory": "Šios sistemos žiniatinklio rodinys (WebKitGTK senesnis nei 2.54) negali leisti vaizdo ir garso tiesiai iš failų, todėl peržiūra pirmiausia įkelia kiekvieną failą į atmintį, iki {max}. Didesnis failas gauna mygtuką, kuris atveria jį jo programoje. WebKitGTK 2.54 ar naujesnis juos leidžia tiesiogiai.",
  "notice.meaning_cpu": "Paieška pagal prasmę veikia procesoriuje: {why}",
  "notice.meaning_error": "Paieška pagal prasmę negali perskaityti, apie ką yra failai: {why}",
  "notice.meaning_metal": "Paieška pagal prasmę dabar naudoja jūsų „Mac“ GPU (Metal): maždaug {n}× greičiau",
@@ -3372,6 +3373,8 @@
  "preview.media_missing": "Vaizdo ir garso įrašams čia groti reikia geriausių GStreamer papildinių (gst-plugins-good; Debian ir Ubuntu – gstreamer1.0-plugins-good). Įdiekite juos ir vėl atverkite Coxswain.",
  "preview.media_missing_cmd": "Vaizdo ir garso įrašams čia groti reikia GStreamer good papildinių. Įdiekite juos komanda: {cmd}. Tada vėl atverkite Coxswain.",
  "preview.media_open": "Atverti jo programoje",
+ "preview.media_too_big": "Šios sistemos žiniatinklio rodinys leidžia vaizdą ir garsą tik iš atminties, iki {max}, o šis failas didesnis.",
+ "preview.media_not_here": "Garsas ir vaizdas čia leidžiami tik iš viso failo diske, ne iš papildinio bloko.",
  "preview.more": {
   "few": "… ir dar {n}",
   "one": "… ir dar {n}",

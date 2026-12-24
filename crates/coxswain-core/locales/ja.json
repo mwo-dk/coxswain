@@ -3148,6 +3148,7 @@
  "notice.language_new_tui": "{language}は新しい翻訳です。おかしな言葉やぎこちない表現があれば、coxswain --languages で改善への協力方法を表示します。",
  "notice.macos_folders": "macOS が、Coxswain にデスクトップ、書類、ダウンロード、リムーバブルボリュームやネットワークボリュームを開くことを許可するか尋ねることがあります。検索ヘルパーがそこにあるファイルを読み、名前とテキストで見つけられるようにするためです。一度許可すれば macOS が覚えます。Coxswain が他のアプリのデータ (~/Library、写真、メール、メッセージ) を読むことはなく、フルディスクアクセスも必要ありません。",
  "notice.meaning": "新機能: 意味で検索は、語句の内容に関するファイルをどの言語でも見つけます。オンにする",
+ "notice.media_from_memory": "このシステムの Web ビュー (2.54 より古い WebKitGTK) はファイルから直接動画と音声を再生できないため、プレビューは各ファイルを {max} までまずメモリに読み込みます。それより大きいファイルには、そのアプリで開くボタンが表示されます。WebKitGTK 2.54 以降は直接再生します。",
  "notice.meaning_cpu": "意味検索は CPU で動作しています: {why}",
  "notice.meaning_error": "意味で検索がファイルの内容を読めません: {why}",
  "notice.meaning_metal": "意味検索で Mac の GPU（Metal）を使うようになりました: 約 {n} 倍高速",
@@ -3260,6 +3261,8 @@
  "preview.media_missing": "ここで動画と音声を再生するには GStreamer の good プラグイン (gst-plugins-good、Debian と Ubuntu では gstreamer1.0-plugins-good) が必要です。インストールしてから Coxswain を開き直してください。",
  "preview.media_missing_cmd": "ここで動画と音声を再生するには GStreamer の good プラグインが必要です。次のコマンドでインストールしてください: {cmd}。その後 Coxswain を開き直してください。",
  "preview.media_open": "そのアプリで開く",
+ "preview.media_too_big": "このシステムの Web ビューはメモリからのみ動画と音声を再生します ({max} まで)。このファイルはそれより大きいです。",
+ "preview.media_not_here": "音声と動画は、ディスク上のファイル全体からのみ再生できます。プラグインのブロックからは再生できません。",
  "preview.more": {
   "other": "… 他 {n} 件"
  },

@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} ist eine neue Übersetzung. Klingt ein Wort falsch oder holprig, sagt coxswain --languages, wie du helfen kannst, sie zu verbessern.",
  "notice.macos_folders": "macOS fragt vielleicht, ob Coxswain Schreibtisch, Dokumente, Downloads oder ein Wechsel- oder Netzwerkvolume öffnen darf: Der Suchhelfer liest dort Ihre Dateien, um sie nach Name und Text zu finden. Einmal erlauben, und macOS merkt es sich. Coxswain liest nie die Daten anderer Apps (~/Library, Fotos, Mail, Nachrichten) und braucht keinen Festplattenvollzugriff.",
  "notice.meaning": "Neu: Die Suche nach Bedeutung findet Dateien über Ihre Wörter, in jeder Sprache. Einschalten",
+ "notice.media_from_memory": "Die Webansicht dieses Systems (WebKitGTK älter als 2.54) kann Video und Ton nicht direkt aus den Dateien abspielen, daher liest die Vorschau jede Datei zuerst in den Arbeitsspeicher, bis zu {max}. Eine größere Datei bekommt eine Schaltfläche, die sie in ihrem Programm öffnet. WebKitGTK 2.54 oder neuer spielt sie direkt ab.",
  "notice.meaning_cpu": "Die Suche nach Bedeutung läuft auf der CPU: {why}",
  "notice.meaning_error": "Die Suche nach Bedeutung kann nicht lesen, worum es in den Dateien geht: {why}",
  "notice.meaning_metal": "Die Suche nach Bedeutung nutzt jetzt die GPU deines Macs (Metal): etwa {n}× schneller",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video und Ton brauchen die guten Plugins von GStreamer, um hier zu spielen (gst-plugins-good; gstreamer1.0-plugins-good unter Debian und Ubuntu). Installieren Sie sie und öffnen Sie Coxswain erneut.",
  "preview.media_missing_cmd": "Video und Ton brauchen die Good-Plugins von GStreamer, um hier abgespielt zu werden. Installieren Sie sie mit: {cmd}. Öffnen Sie Coxswain danach erneut.",
  "preview.media_open": "In ihrem Programm öffnen",
+ "preview.media_too_big": "Die Webansicht dieses Systems spielt Video und Ton nur aus dem Arbeitsspeicher ab, bis zu {max}, und diese Datei ist größer.",
+ "preview.media_not_here": "Ton und Video spielen hier nur aus einer ganzen Datei auf der Festplatte, nicht aus dem Block eines Plugins.",
  "preview.more": {
   "one": "… {n} weiterer",
   "other": "… {n} weitere"

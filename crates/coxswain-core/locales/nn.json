@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} er ei ny omsetjing. Dersom eit ord verkar feil eller klønete, fortel coxswain --languages korleis du kan hjelpe til med å betre det.",
  "notice.macos_folders": "macOS kan spørje om Coxswain får opne Skrivebord, Dokumenter, Nedlastinger eller eit flyttbart volum eller nettverksvolum: søkjehjelparen les filene dine der for å finne dei etter namn og tekst. Tillat éin gong, så hugsar macOS det. Coxswain les aldri data frå andre appar (~/Library, Bilder, Mail, Meldinger) og treng ikkje full disktilgang.",
  "notice.meaning": "Nytt: søk etter meining finn filer som handlar om orda dine, på alle språk. Slå det på",
+ "notice.media_from_memory": "Nettvisinga i systemet (WebKitGTK eldre enn 2.54) kan ikkje spele av video og lyd direkte frå filene, så førehandsvisinga les kvar fil inn i minnet først, opptil {max}. Ei større fil får ein knapp som opnar henne i programmet sitt. WebKitGTK 2.54 eller nyare spelar dei av direkte.",
  "notice.meaning_cpu": "Søk etter meining køyrer på CPU-en: {why}",
  "notice.meaning_error": "Søk etter meining kan ikkje lese kva filene handlar om: {why}",
  "notice.meaning_metal": "Søk etter meining brukar no GPU-en i Macen din (Metal): om lag {n}× raskare",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video og lyd treng «good»-tillegga til GStreamer for å bli spelte av her (gst-plugins-good; gstreamer1.0-plugins-good på Debian og Ubuntu). Installer dei, og opne deretter Coxswain igjen.",
  "preview.media_missing_cmd": "Video og lyd treng «good»-tillegga til GStreamer for å bli spelte av her. Installer dei med: {cmd}. Opne deretter Coxswain igjen.",
  "preview.media_open": "Opne i tilhøyrande app",
+ "preview.media_too_big": "Nettvisinga i systemet spelar berre av video og lyd frå minnet, opptil {max}, og denne fila er større.",
+ "preview.media_not_here": "Lyd og video blir her berre spela av frå ei heil fil på disken, ikkje frå blokka til eit programtillegg.",
  "preview.more": {
   "one": "… {n} til",
   "other": "… {n} til"

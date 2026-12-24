@@ -3248,6 +3248,7 @@
  "notice.language_new_tui": "{language} es una traducción nueva. Si una palabra suena mal o torpe, coxswain --languages te dice cómo ayudar a mejorarla.",
  "notice.macos_folders": "macOS puede preguntar si Coxswain puede abrir Escritorio, Documentos, Descargas, o un volumen extraíble o de red: el asistente de búsqueda lee ahí tus archivos para encontrarlos por nombre y texto. Permitilo una vez y macOS lo recuerda. Coxswain nunca lee datos de otras apps (~/Library, Fotos, Mail, Mensajes) y no necesita acceso total al disco.",
  "notice.meaning": "Nuevo: la búsqueda por significado encuentra archivos sobre tus palabras, en cualquier idioma. Activala",
+ "notice.media_from_memory": "La vista web de este sistema (WebKitGTK anterior a 2.54) no puede reproducir video y sonido directamente de los archivos, así que la vista previa lee cada archivo en la memoria primero, hasta {max}. Un archivo más grande tiene un botón que lo abre en su aplicación. WebKitGTK 2.54 o posterior los reproduce directamente.",
  "notice.meaning_cpu": "La búsqueda por significado corre en la CPU: {why}",
  "notice.meaning_error": "La búsqueda por significado no puede leer de qué tratan los archivos: {why}",
  "notice.meaning_metal": "La búsqueda por significado ahora usa la GPU de tu Mac (Metal): unas {n}× más rápida",
@@ -3372,6 +3373,8 @@
  "preview.media_missing": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá (gst-plugins-good; gstreamer1.0-plugins-good en Debian y Ubuntu). Instalalos y volvé a abrir Coxswain.",
  "preview.media_missing_cmd": "El video y el sonido necesitan los plugins good de GStreamer para reproducirse acá. Instalalos con: {cmd}. Después volvé a abrir Coxswain.",
  "preview.media_open": "Abrir en su app",
+ "preview.media_too_big": "La vista web de este sistema reproduce video y sonido solo desde la memoria, hasta {max}, y este archivo es más grande.",
+ "preview.media_not_here": "El sonido y el video se reproducen acá solo desde un archivo entero en el disco, no desde el bloque de un complemento.",
  "preview.more": {
   "many": "… {n} más",
   "one": "… {n} más",

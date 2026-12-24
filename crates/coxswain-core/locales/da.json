@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} er en ny oversættelse. Læser et ord forkert eller klodset, fortæller coxswain --languages, hvordan du hjælper med at forbedre den.",
  "notice.macos_folders": "macOS kan spørge, om Coxswain må åbne Skrivebord, Dokumenter, Overførsler eller et flytbart drev eller netværksdrev: søgehjælperen læser dine filer der for at finde dem efter navn og tekst. Tillad én gang, så husker macOS det. Coxswain læser aldrig andre apps' data (~/Library, Fotos, Mail, Beskeder) og behøver ikke fuld diskadgang.",
  "notice.meaning": "Nyt: søgning efter betydning finder filer om dine ord, på alle sprog. Slå den til",
+ "notice.media_from_memory": "Systemets webvisning (WebKitGTK ældre end 2.54) kan ikke afspille video og lyd direkte fra filerne, så forhåndsvisningen læser hver fil ind i hukommelsen først, op til {max}. En større fil får en knap, der åbner den i dens program. WebKitGTK 2.54 eller nyere afspiller dem direkte.",
  "notice.meaning_cpu": "Søgning efter betydning kører på CPU'en: {why}",
  "notice.meaning_error": "Søgning efter betydning kan ikke læse, hvad filerne handler om: {why}",
  "notice.meaning_metal": "Søgning efter betydning bruger nu din Macs GPU (Metal): omkring {n}× hurtigere",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video og lyd kræver GStreamers gode plugins for at spille her (gst-plugins-good; gstreamer1.0-plugins-good på Debian og Ubuntu). Installér dem, og åbn Coxswain igen.",
  "preview.media_missing_cmd": "Video og lyd kræver GStreamers gode plugins for at spille her. Installér dem med: {cmd}. Åbn derefter Coxswain igen.",
  "preview.media_open": "Åbn i dens program",
+ "preview.media_too_big": "Systemets webvisning afspiller kun video og lyd fra hukommelsen, op til {max}, og denne fil er større.",
+ "preview.media_not_here": "Lyd og video afspilles her kun fra en hel fil på disken, ikke fra et plugins blok.",
  "preview.more": {
   "one": "… {n} mere",
   "other": "… {n} mere"

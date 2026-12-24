@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} on uus tõlge. Kui mõni sõna kõlab valesti või kohmakalt, ütleb coxswain --languages, kuidas aidata seda parandada.",
  "notice.macos_folders": "macOS võib küsida, kas Coxswain tohib avada Töölaua, Dokumendid, Allalaadimised või eemaldatava ketta või võrguketta: otsinguabiline loeb seal sinu faile, et neid nime ja teksti järgi leida. Luba üks kord ja macOS jätab selle meelde. Coxswain ei loe kunagi teiste rakenduste andmeid (~/Library, Photos, Mail, Messages) ega vaja täielikku kettale juurdepääsu.",
  "notice.meaning": "Uus: otsing tähenduse järgi leiab failid sinu sõnade kohta, mis tahes keeles. Lülita sisse",
+ "notice.media_from_memory": "Selle süsteemi veebivaade (WebKitGTK vanem kui 2.54) ei saa videot ja heli otse failidest esitada, seega loeb eelvaade iga faili esmalt mällu, kuni {max}. Suurem fail saab nupu, mis avab selle oma rakenduses. WebKitGTK 2.54 või uuem esitab neid otse.",
  "notice.meaning_cpu": "Tähenduse järgi otsing töötab protsessoril: {why}",
  "notice.meaning_error": "Tähenduse järgi otsing ei suuda lugeda, millest failid räägivad: {why}",
  "notice.meaning_metal": "Tähenduse järgi otsing kasutab nüüd sinu Maci GPU-d (Metal): umbes {n}× kiirem",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video ja heli vajavad siin mängimiseks GStreameri häid pluginaid (gst-plugins-good; Debianis ja Ubuntus gstreamer1.0-plugins-good). Paigalda need ja ava Coxswain uuesti.",
  "preview.media_missing_cmd": "Video ja heli esitamiseks on siin vaja GStreameri good-pistikprogramme. Paigaldage need käsuga: {cmd}. Seejärel avage Coxswain uuesti.",
  "preview.media_open": "Ava tema rakenduses",
+ "preview.media_too_big": "Selle süsteemi veebivaade esitab videot ja heli ainult mälust, kuni {max}, ja see fail on suurem.",
+ "preview.media_not_here": "Heli ja videot esitatakse siin ainult terviklikust failist kettal, mitte pistikprogrammi plokist.",
  "preview.more": {
   "one": "… veel {n}",
   "other": "… veel {n}"

@@ -3198,6 +3198,7 @@
  "notice.language_new_tui": "{language} is een nieuwe vertaling. Klinkt een woord verkeerd of onhandig, dan vertelt coxswain --languages hoe je kunt helpen haar te verbeteren.",
  "notice.macos_folders": "macOS kan vragen of Coxswain Bureaublad, Documenten, Downloads of een verwisselbaar of netwerkvolume mag openen: de zoekhulp leest daar je bestanden om ze op naam en tekst te vinden. Sta het één keer toe en macOS onthoudt het. Coxswain leest nooit gegevens van andere apps (~/Library, Foto's, Mail, Berichten) en heeft geen volledige schijftoegang nodig.",
  "notice.meaning": "Nieuw: zoeken op betekenis vindt bestanden over je woorden, in elke taal. Zet het aan",
+ "notice.media_from_memory": "De webweergave van dit systeem (WebKitGTK ouder dan 2.54) kan video en geluid niet rechtstreeks uit de bestanden afspelen, dus leest het voorbeeld elk bestand eerst in het geheugen, tot {max}. Een groter bestand krijgt een knop die het in zijn eigen programma opent. WebKitGTK 2.54 of nieuwer speelt ze rechtstreeks af.",
  "notice.meaning_cpu": "Zoeken op betekenis draait op de CPU: {why}",
  "notice.meaning_error": "Zoeken op betekenis kan niet lezen waar bestanden over gaan: {why}",
  "notice.meaning_metal": "Zoeken op betekenis gebruikt nu de GPU van je Mac (Metal): ongeveer {n}× sneller",
@@ -3316,6 +3317,8 @@
  "preview.media_missing": "Video en geluid hebben de goede plugins van GStreamer nodig om hier te spelen (gst-plugins-good; gstreamer1.0-plugins-good op Debian en Ubuntu). Installeer ze en open Coxswain opnieuw.",
  "preview.media_missing_cmd": "Video en geluid hebben de good-plug-ins van GStreamer nodig om hier af te spelen. Installeer ze met: {cmd}. Open Coxswain daarna opnieuw.",
  "preview.media_open": "Openen in zijn programma",
+ "preview.media_too_big": "De webweergave van dit systeem speelt video en geluid alleen uit het geheugen af, tot {max}, en dit bestand is groter.",
+ "preview.media_not_here": "Geluid en video spelen hier alleen af uit een heel bestand op schijf, niet uit het blok van een plug-in.",
  "preview.more": {
   "one": "… nog {n}",
   "other": "… nog {n}"
