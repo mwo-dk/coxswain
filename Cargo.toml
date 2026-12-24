@@ -44,6 +44,14 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 3
+# wasmi, which interprets plugins on OpenBSD and NetBSD: unoptimised it runs them so slowly that
+# the plugin tests' calls pass their deadlines before their fuel.
+[profile.dev.package.wasmi]
+opt-level = 3
+[profile.dev.package.wasmi_core]
+opt-level = 3
+[profile.dev.package.wasmi_ir]
+opt-level = 3
 
 [patch.crates-io]
 # candle-core 0.11.0 needs zip 8, which has three advisories (RUSTSEC-2026-0367, -0368, -0369) and

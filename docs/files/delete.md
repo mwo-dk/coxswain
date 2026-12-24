@@ -25,11 +25,12 @@ question off.
 |---|---|---|
 | **F8**, **Delete** | Moves to the trash: Coxswain's own on illumos, the desktop's trash on Linux, Coxswain's own in Termux, the Trash on macOS, the Recycle Bin on Windows | *Move "report.pdf" to the bin?* |
 | **F8** on illumos, on another ZFS dataset than your home folder's | Deletes for good: Coxswain's own trash takes only files it can rename into `~/.local/share/Trash` | *No bin on this disk: delete "photo.jpg" for good?* |
+| **F8** on Windows, on a drive or share with no Recycle Bin (a network share, a USB stick) | Deletes for good: Windows has no bin there | *No bin on this disk: delete "photo.jpg" for good?* |
 | **F8** in Termux, on the phone's storage | Deletes for good: its trash takes only Termux's own files | *No bin on the phone's storage: delete "photo.jpg" for good?* |
 | **Shift+F8**, **Shift+Delete** | Deletes for good | *Permanently delete "report.pdf"? This cannot be undone.* |
 | either, inside an archive | Takes it out of the archive (there is no trash there) | *Take "a.txt" out of tools.zip? The archive is written anew without it; there is no trash inside an archive.* |
 
-Both apps decide the same way. Where the trash cannot take the files (the two rows above), **F8**
+Both apps decide the same way. Where the trash cannot take the files (the three rows above), **F8**
 deletes them for good and always asks first, even with *Ask before deleting* off; the button
 then reads *Delete*, and the status line says *Deleted …* afterwards.
 
@@ -88,6 +89,11 @@ confirm and cancel, as before.
 
 Not every file system has a trash the system can use. The error names the file. Use
 **Shift+F8** to delete it for good, after checking.
+
+On Windows, Coxswain asks the system whether the folder has a Recycle Bin before it asks you.
+A network share and a USB stick have none, so **F8** there asks *No bin on this disk: delete …
+for good?*: **Yes** deletes for good, **No** leaves it. A folder redirected to a share (your
+Documents on a server, say) has a bin and goes there as usual.
 
 On FreeBSD, the other BSDs and Linux, a disk's bin sits at the folder the disk is mounted at,
 where the bin's panel finds it. A disk whose top folder you cannot write (a second disk mounted

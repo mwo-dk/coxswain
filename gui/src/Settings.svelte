@@ -111,6 +111,8 @@
   let pluginError = $state("");
   let pluginSaid = $state("");
   let pluginRemoving = $state("");
+  /** A program plugin's id waiting for the yes that trusts it (#1203). */
+  let pluginTrusting = $state("");
   let pluginBusy = $state(false);
   const loadPlugins = () => {
     // The file under the cursor is offered first: a plugin's folder or its plugin.toml.
@@ -1333,7 +1335,20 @@
                     {/each}
                   </span>
                   <span>{t("plugins.folder_label")}</span><span class="mono">{p.dir}</span>
+                  {#if p.program}
+                    <!-- Trusting asks first; taking the trust back does not. -->
+                    <span></span>
+                    <span><label class="part" title="[plugins] trusted"><input type="checkbox" checked={p.trusted} onchange={(e) => { if (e.currentTarget.checked) { e.currentTarget.checked = false; pluginTrusting = p.id; } else pluginSet("plugin_trust", { id: p.id, on: false }); }} /> {t("plugins.trust")}</label>
+                      <small class:err={!p.trusted && !p.sandboxed}>{p.trusted ? t("plugins.trusted_short") : p.sandboxed ? t("plugins.sandboxed_short") : t("plugins.untrusted_short")}</small></span>
+                  {/if}
                 </div>
+                {#if pluginTrusting === p.id}
+                  <div class="buttons">
+                    <span class="hint err">{t("plugins.trust_confirm", { name: p.name })}</span>
+                    <button onclick={() => { pluginTrusting = ""; pluginSet("plugin_trust", { id: p.id, on: true }); }}>{t("plugins.trust_go")}</button>
+                    <button onclick={() => (pluginTrusting = "")}>{t("common.cancel")}</button>
+                  </div>
+                {/if}
                 <div class="buttons">
                   {#if pluginRemoving === p.id}
                     <span class="hint err">{t("plugins.remove_confirm", { name: p.name, path: p.folder })}</span>

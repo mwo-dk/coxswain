@@ -326,10 +326,6 @@ fn chosen(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, ext: &str) -> 
 /// its start, as `viewers` tells binary files), unless the user chose that plugin for its
 /// type. Cheap when no installed plugin reads its extension: nothing of the file is read then.
 pub fn claim(path: &Path) -> Option<Claim> {
-    // No engine to run one here (OpenBSD and NetBSD, #1198): no plugin takes a file.
-    if cfg!(any(target_os = "openbsd", target_os = "netbsd")) {
-        return None;
-    }
     let name = path.file_name()?.to_string_lossy().into_owned();
     // A file only in the cloud is not read to be told apart: it would download.
     if crate::cloud::unasked(path) {
@@ -386,6 +382,11 @@ pub struct Listed {
     pub fields: Vec<install::Field>,
     /// A separate program: unsealed, with the trust warning.
     pub program: bool,
+    /// A program the user trusts (`[plugins] trusted`): it runs unsandboxed.
+    pub trusted: bool,
+    /// A program not trusted that runs in the system's sandbox (`sandbox`); one neither trusted
+    /// nor sandboxed does not run.
+    pub sandboxed: bool,
     /// Its reads: `id/read`, the name with its extensions, whether it is on, and whether it
     /// also takes files that are text (`[plugins] text`).
     pub parts: Vec<(String, String, bool, bool)>,
@@ -409,6 +410,7 @@ fn read_label(r: &manifest::Read) -> String {
 /// Every installed plugin, by id, and why each one that cannot be read cannot.
 pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
     let (mut out, mut errors) = (vec![], vec![]);
+    let trusted = trusted_in(crate::config::Config::path().as_deref());
     for p in install::list() {
         match p {
             Ok((m, dir)) => out.push(Listed {
@@ -417,6 +419,9 @@ pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
                 version: m.version.clone(),
                 fields: install::shown(&m),
                 program: m.kind == Kind::Program,
+                // As a program is started: config.toml read again, strictly (`trusted_in`).
+                trusted: trusts(&trusted, &m, &dir),
+                sandboxed: m.kind == Kind::Program && !trusts(&trusted, &m, &dir) && sandbox_ready(),
                 parts: m
                     .reads
                     .iter()
@@ -521,11 +526,22 @@ pub fn set_choice(path: &Path, ext: &str, value: &str) -> Result<crate::config::
     })
 }
 
-/// `[plugins]` without the plugin `id`, after it is removed: the types given to its parts and
-/// its parts in `off` and `text`, so none of them comes back for another plugin installed
+/// `[plugins]` without the plugin `id`, after it is removed: the types given to its parts, its
+/// parts in `off` and `text` and its trust, so none of them comes back for another plugin installed
 /// later under that id. Returns the config as saved.
 pub fn forget(path: &Path, id: &str) -> Result<crate::config::Config, String> {
-    drop_choices(path, id, true).map(|(cfg, _)| cfg)
+    let cfg = drop_choices(path, id, true)?.0;
+    if cfg.plugins.trusted.iter().any(|t| t.id == id) { set_trusted(path, id, None) } else { Ok(cfg) }
+}
+
+/// The plugin `id` no longer trusted, when it was: trust is for the copy the user trusted, so an
+/// install drops it. Whether anything changed.
+pub(super) fn untrust(path: &Path, id: &str) -> Result<bool, String> {
+    let had = std::fs::read_to_string(path).is_ok_and(|t| crate::config::Config::lenient(&t).plugins.trusted.iter().any(|t| t.id == id));
+    if had {
+        set(&set_trusted(path, id, None)?.plugins);
+    }
+    Ok(had)
 }
 
 /// What gives the plugin `id` files: the types given to its parts and its parts in `text`; with
@@ -551,6 +567,249 @@ pub(super) fn drop_choices(path: &Path, id: &str, off: bool) -> Result<(crate::c
         let cfg = crate::config::Config::parse_saved(text, &new)?;
         let dropped = new != text;
         Ok((dropped.then_some(new), (cfg, dropped)))
+    })
+}
+
+/// The SHA-256 of all `r` reads, in hex.
+pub(super) fn sha256(mut r: impl std::io::Read) -> std::io::Result<String> {
+    use sha2::Digest as _;
+    let (mut h, mut buf) = (sha2::Sha256::new(), vec![0u8; 64 * 1024]);
+    loop {
+        match r.read(&mut buf)? {
+            0 => break,
+            n => h.update(&buf[..n]),
+        }
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The program plugin installed in `dir` as trust names it: its id and the SHA-256 of its entry
+/// (read from `entry`, an opened file), of its `plugin.toml` and of its `web/` folder.
+pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    only_its_files(dir, &m.entry)?;
+    let manifest = install::read_plain(&dir.join("plugin.toml"), manifest::MAX_BYTES).map_err(std::io::Error::other)?;
+    fingerprint_of(m, dir, &manifest, entry)
+}
+
+/// `fingerprint`, of the manifest's bytes as read. The folder must hold nothing but those (a
+/// library beside the program would load unhashed). The entry is hashed from its start.
+pub(super) fn fingerprint_of(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    only_its_files(dir, &m.entry)?;
+    Ok(crate::config::Trusted { id: m.id.clone(), program: kept_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
+}
+
+/// Whether `entry` may be a program's entry: on Windows only an `.exe`, as starting it by its
+/// path would otherwise try `<entry>.exe` first, a file trust never hashed.
+pub(super) fn runnable(entry: &str, windows: bool) -> bool {
+    !windows || entry.len() > 4 && entry.get(entry.len() - 4..).is_some_and(|e| e.eq_ignore_ascii_case(".exe"))
+}
+
+/// A program's entry opened as a plain file, never through a link.
+pub(super) fn open_entry(path: &Path) -> std::io::Result<std::fs::File> {
+    let f = install::open_file(path, true)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a plain file"));
+    }
+    Ok(f)
+}
+
+/// The version folder of a program holds `plugin.toml`, its entry and `web/`, nothing else.
+fn only_its_files(dir: &Path, entry: &str) -> std::io::Result<()> {
+    match stray(dir, entry)? {
+        None => Ok(()),
+        Some(name) => Err(std::io::Error::other(format!("{name} beside the program"))),
+    }
+}
+
+/// The first file or folder in a program's version folder that is none of `plugin.toml`, its
+/// entry and `web/`, by name: trust never hashed it.
+pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> {
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let (name, kind) = (e.file_name(), e.file_type()?);
+        let ok = (name == "plugin.toml" || name == entry) && kind.is_file() || name == "web" && kind.is_dir();
+        if !ok {
+            return Ok(Some(name.to_string_lossy().into_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// The SHA-256 of `web/`: each file's path in it (sorted, `/` between its parts), length and
+/// bytes; of nothing when there is no `web/`. A link in it is refused.
+fn web_hash(web: &Path) -> std::io::Result<String> {
+    use sha2::Digest as _;
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+            match e.file_type()? {
+                t if t.is_dir() => walk(&e.path(), &rel, out)?,
+                t if t.is_file() => out.push((rel, e.path())),
+                _ => return Err(std::io::Error::other(format!("web/{rel} is not a plain file"))),
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    match std::fs::symlink_metadata(web) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(m) if m.is_dir() => walk(web, "", &mut files)?,
+        _ => return Err(std::io::Error::other("web/ is not a folder")),
+    }
+    files.sort();
+    let mut h = sha2::Sha256::new();
+    for (rel, path) in files {
+        let f = open_entry(&path)?;
+        let len = f.metadata()?.len();
+        h.update(rel.as_bytes());
+        h.update([0]);
+        h.update(len.to_le_bytes());
+        h.update(kept_hash(&f)?.as_bytes());
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The SHA-256 of an opened file, read from its start and left there (a program runs from that
+/// same open file, and a `#!` script's interpreter may read it through /dev/fd). Kept for the
+/// file as it is (device, inode, size, its times) on a file system whose change time no program
+/// can set, so Find and Ask do not hash a large program again for every file they hand it
+/// (on FreeBSD, Linux, Android and macOS; elsewhere it is hashed every time).
+fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
+    use std::io::Seek as _;
+    let hash = |mut f: &std::fs::File| {
+        f.seek(std::io::SeekFrom::Start(0))?;
+        let h = sha256(f)?;
+        f.seek(std::io::SeekFrom::Start(0))?;
+        Ok::<_, std::io::Error>(h)
+    };
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+    if ctime_holds(file) {
+        use std::os::unix::fs::MetadataExt as _;
+        type Key = (u64, u64, u64, i64, i64, i64, i64);
+        static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
+        let m = file.metadata()?;
+        let key = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+        // git's racy rule: a file changed within the clock's grain of now could change again
+        // with the same change time, so it is neither kept nor taken from what was kept.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        if m.ctime() >= now - RACY_SECS {
+            return hash(file);
+        }
+        if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
+            let mut f = file;
+            f.seek(std::io::SeekFrom::Start(0))?;
+            return Ok(h.clone());
+        }
+        let h = hash(file)?;
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() >= 64 {
+            kept.remove(0);
+        }
+        kept.push((key, h.clone()));
+        return Ok(h);
+    }
+    hash(file)
+}
+
+/// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+const RACY_SECS: i64 = 2;
+
+/// Whether `file`'s change time is the kernel's own: on a local file system of these, yes; on
+/// FAT, exFAT, FUSE or a network share it may be what a driver or server says, so it is hashed
+/// again every time.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+fn ctime_holds(file: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: fstatfs fills the struct it is given, for the file's own descriptor.
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut st) } != 0 {
+        return false;
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        // ext2-4, XFS, Btrfs, tmpfs, F2FS, ZFS, bcachefs.
+        const LOCAL: [u32; 7] = [0xEF53, 0x5846_5342, 0x9123_683E, 0x0102_1994, 0xF2F5_2010, 0x2FC1_2FC1, 0xCA45_1A4E];
+        LOCAL.contains(&(st.f_type as u32))
+    }
+    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+    {
+        // SAFETY: the name ends with a NUL inside its array.
+        let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
+        matches!(name.to_bytes(), b"ufs" | b"zfs" | b"tmpfs" | b"apfs" | b"hfs")
+    }
+}
+
+/// Whether `trusted` names the program plugin `m` as it is installed in `dir` now: a copy whose
+/// entry or manifest changed since is not trusted, and its trust warning shows again.
+pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
+    m.kind == Kind::Program
+        && trusted.iter().any(|t| t.id == m.id)
+        && open_entry(&dir.join(&m.entry)).and_then(|f| fingerprint(m, dir, &f)).is_ok_and(|now| trusted.contains(&now))
+}
+
+/// Whether an untrusted program runs in the sandbox on this system (`sandbox::ready`).
+pub fn sandbox_ready() -> bool {
+    super::sandbox::ready().is_ok()
+}
+
+/// `[plugins] trusted` as config.toml at `path` has it, or nothing when it is missing, cannot be
+/// read or has any mistake: trust fails closed, never on what was read before.
+pub fn trusted_in(path: Option<&Path>) -> Vec<crate::config::Trusted> {
+    let text = path.and_then(|p| std::fs::read_to_string(p).ok());
+    match text.map(|t| crate::config::Config::lenient(&t)) {
+        Some(c) if c.refused.is_empty() => c.plugins.trusted,
+        _ => vec![],
+    }
+}
+
+/// `[plugins] trusted`: whether the program plugin `id`, as it is installed now, runs
+/// unsandboxed, with the user's rights. Returns the config as saved.
+pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::Config, String> {
+    if !manifest::is_id(id) {
+        return Err(crate::t!("err.unknown_setting", "name" => "plugins.trusted"));
+    }
+    let copy = if trusted {
+        let (m, dir) = install::installed(id).and_then(Result::ok).filter(|(m, _)| m.kind == Kind::Program).ok_or_else(|| crate::t!("err.unknown_setting", "name" => "plugins.trusted"))?;
+        if !runnable(&m.entry, cfg!(windows)) {
+            return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
+        }
+        if let Some(file) = stray(&dir, &m.entry).map_err(|e| e.to_string())? {
+            return Err(crate::t!("plugins.stray", "name" => m.name, "file" => super::content::plain_error(&file)));
+        }
+        let f = open_entry(&dir.join(&m.entry)).map_err(|e| e.to_string())?;
+        Some(fingerprint(&m, &dir, &f).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    set_trusted(path, id, copy)
+}
+
+/// `[plugins] trusted` with `id` dropped and, when given, `copy` in its place: one inline table
+/// a copy (`{ id, program, manifest, web }`), every other key of the file as it was.
+pub(super) fn set_trusted(path: &Path, id: &str, copy: Option<crate::config::Trusted>) -> Result<crate::config::Config, String> {
+    crate::config::update_config(path, |text| {
+        let mut list = crate::config::Config::parse_saved(text, text)?.plugins.trusted;
+        list.retain(|t| t.id != id);
+        list.extend(copy);
+        let at = ["plugins", "trusted"];
+        let new = if list.is_empty() {
+            crate::config::Config::unset(text, &at)?
+        } else {
+            let table = |t: &crate::config::Trusted| {
+                let mut i = toml_edit::InlineTable::new();
+                i.insert("id", t.id.as_str().into());
+                i.insert("program", t.program.as_str().into());
+                i.insert("manifest", t.manifest.as_str().into());
+                i.insert("web", t.web.as_str().into());
+                toml_edit::Value::InlineTable(i)
+            };
+            crate::config::Config::edit(text, &at, toml_edit::Value::Array(list.iter().map(table).collect()))?
+        };
+        let cfg = crate::config::Config::parse_saved(text, &new)?;
+        Ok((Some(new), cfg))
     })
 }
 

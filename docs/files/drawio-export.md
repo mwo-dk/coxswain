@@ -9,7 +9,7 @@ as they do in draw.io. It also draws the
 diagrams' thumbnails in the desktop app's grid view. It is off until you turn it on, as its
 image is large; the preview needs none of it. Both apps.
 
-![The desktop app with launch-pad.drawio under the cursor: the preview shows Export as PNG, SVG and PDF, then the tabs Pad and Countdown over the diagram; the menu Export draw.io diagram offers PNG, SVG and PDF](../screenshots/drawio-export.png)
+![The desktop app with launch-pad.drawio under the cursor: the preview shows Export as PNG, SVG and PDF, then the tabs Pad and Countdown over the diagram (fuel tank, valve, engine), and under it the line Shift+F3: the keys to this page and back · Esc: back to the panels](../screenshots/drawio-export.png)
 
 ## Contents
 
@@ -45,6 +45,7 @@ image is large; the preview needs none of it. Both apps.
 | **Shift+F10**, **F9** | *Export draw.io diagram* in the action menu (on a diagram, or with one marked) and in the command list | The same |
 | **1**, **2**, **3** | PNG, SVG or PDF, in the menu of formats | The same |
 | **Space** / **F3** | The preview: the diagram's pages as tabs, and the **PNG**, **SVG**, **PDF** buttons | **F3** shows the diagram's XML |
+| **Shift+F3**, **Esc** | **Shift+F3** gives the diagram the keys (as a click in it does); **Esc** or **Shift+F3** gives them back to the panels; an **Esc** that closes a draw.io dialog only closes it | – |
 
 Nothing is ever written over: when `flow.png` is there already, the next is `flow 2.png`. A
 page's name goes into its file's name with `/`, `\`, `:` and the other characters a file name

@@ -5,11 +5,12 @@
   import { tick, untrack, onDestroy } from "svelte";
   import Rows from "./Rows.svelte";
   import Block from "./Block.svelte";
+  import Media from "./Media.svelte";
   import { t } from "./i18n.svelte.js";
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
@@ -102,9 +103,32 @@
     }
   }
 
+  /** L: a text's line numbers off, as the terminal app's L turns them (#1576). */
+  let numbersOff = $state(false);
+  /** G: the line to go to, being typed; null while not asked. */
+  let goingTo = $state(null);
+  /** Enter on the line typed after G: the cursor goes to that line, kept within the text (a
+   *  text the session wraps, with no cursor, scrolls to it). A line past those read so far, while
+   *  the text is still read, is not found yet; text that is no number is not found. */
+  function goKey(ev) {
+    if (ev.key !== "Enter" && ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const typed = goingTo.trim();
+    goingTo = null;
+    el.focus();
+    if (ev.key !== "Enter") return;
+    const i = goLine(typed, b.count);
+    if (i === "no") return ctx.say(t("viewer.not_found", { text: typed }));
+    if (i === "later") return ctx.say(t("viewer.still_reading"));
+    if (i === null) return;
+    moved = true;
+    if (wrapped && !ownWrap) tick().then(() => wrapEl?.children[i]?.scrollIntoView({ block: "start" }));
+    else cursor = i;
+  }
   /** The numbers' width: the widest number the block has shown, so the header and every line
    *  start at the same place. */
-  const noW = $derived((version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
+  const noW = $derived(numbersOff ? "0ch" : (version, `${Math.max(4, String(Math.max(b?.count?.n ?? 0, st?.widest ?? 0)).length)}ch`));
   /** A table's column widths in characters (`widen`): by their names until rows come. */
   const colW = $derived(b?.type === "table" ? (version, widen(st?.widths, b.columns, [])) : null);
   /** A table column's flex: its width, the last one taking what is left of the pane. */
@@ -317,6 +341,9 @@
     } else if (src.file) {
       if (s.asked.has("file")) return;
       s.asked.set("file", 1);
+      // A song or video plays only from a whole file on disk, which the app's file protocol serves
+      // and checks (`movie_refs`), never from bytes a session sends: it is not read.
+      if (/^(audio|video)\//.test(src.mime)) return;
       ctx.fetch(b.id, b.revision, { bytes: src.file }, true).then((r) => {
         if (!r || s.dropped) return;
         s.url = URL.createObjectURL(new Blob([unbase64(r.bytes)], { type: src.mime }));
@@ -471,6 +498,10 @@
     }
     if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
     if (act === "wrap") toggleWrap();
+    else if (act === "numbers") numbersOff = !numbersOff;
+    else if (act === "goto") (goingTo = ""), tick().then(() => el.querySelector(".goto")?.focus());
+    // The pager runs in a terminal: the desktop app has none to run it in.
+    else if (act === "pager") ctx.say(t("preview.pager_terminal_app"));
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
     else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
@@ -641,7 +672,8 @@
 
 {#if b}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-  <div class="blk {b.type}" data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+  <div class="blk {b.type}" class:nonums={numbersOff} data-index={index} data-type={b.type} data-links={(wrapped && !ownWrap) || !takesKeys || undefined} tabindex={takesKeys ? 0 : undefined} bind:this={el} bind:clientWidth={width} bind:clientHeight={height} onkeydown={keydown}>
+    {#if goingTo !== null}<input class="filter goto" inputmode="numeric" placeholder={t("viewer.go_to_line")} aria-label={t("viewer.go_to_line")} bind:value={goingTo} onkeydown={goKey} onblur={() => (goingTo = null)} spellcheck="false" />{/if}
     {#if b.type === "note"}
       {#each b.lines as line, i (i)}<p>{@render spans(line)}</p>{/each}
     {:else if b.type === "fields"}
@@ -848,15 +880,19 @@
       </label>
     {:else if b.type === "media"}
       {@const url = (version, st.url)}
-      {#if !url}<p class="more">{b.alt || t("preview.reading")}</p>
+      <!-- A song or video: only a whole file on disk, by its path, through the app's file protocol
+           (`Media.svelte`), never what is in the store. Without GStreamer's plugins a player
+           would take the whole page down: said instead, with the file's own app a click away
+           (`media_missing`). A codec the player lacks: the session is told, and shows the frame
+           or waveform instead. -->
+      {#if /^(audio|video)\//.test(b.mime)}
+        {#if ui.cfg?.media_missing}
+          <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
+        {:else if !b.path}<p class="more">{t("preview.media_not_here")}</p>
+        {:else}<Media video={b.mime.startsWith("video/")} url={convertFileSrc(b.path)} size={b.end - b.start} path={b.path} poster={b.poster ? convertFileSrc(b.poster) : undefined} label={b.alt} onerror={() => ctx.send({ unplayable: b.id })} />
+        {/if}
+      {:else if !url}<p class="more">{b.alt || t("preview.reading")}</p>
       {:else if b.mime.startsWith("image/")}<img src={url} alt={b.alt} />
-      <!-- Without GStreamer's plugins a player would take the whole page down: said instead, with
-           the file's own app a click away (`media_missing`). -->
-      {:else if /^(audio|video)\//.test(b.mime) && ui.cfg?.media_missing}
-        <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
-      <!-- A codec the player lacks: the session is told, and shows the frame or waveform instead. -->
-      {:else if b.mime.startsWith("audio/")}<audio src={url} controls aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></audio>
-      {:else if b.mime.startsWith("video/")}<!-- svelte-ignore a11y_media_has_caption --><video src={url} controls preload="metadata" poster={b.poster ? convertFileSrc(b.poster) : undefined} aria-label={b.alt} onerror={() => ctx.send({ unplayable: b.id })}></video>
       {:else if b.mime.startsWith("font/") && family}
         <div class="font" style:font-family="'{family}'">
           <p style:font-size="2.6em">{t("preview.font_sample1")}</p>
@@ -927,6 +963,7 @@
   .cell, .label { flex: 1 1 0; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .fold { all: unset; display: inline-block; width: 1.2em; cursor: pointer; }
   .filter { margin-bottom: 0.3em; }
+  .nonums :global(.no) { display: none; }
   .more { color: var(--hidden-fg); font-style: italic; }
   .pic { position: relative; max-width: 100%; }
   .tile { position: absolute; }
@@ -1026,7 +1063,7 @@
   /* A part keeps to its share: what it draws never covers the next part (#1358). */
   .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .picture { flex: 1; min-height: 0; overflow: hidden; align-items: center; }
-  img, video, iframe { max-width: 100%; }
+  img, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
   iframe.pdf { width: 100%; min-height: 60vh; }
   .font p { margin: 0.3em 0; overflow-wrap: anywhere; }

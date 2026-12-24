@@ -53,6 +53,8 @@ export function keyAct(type, key, steps = false) {
     // Text and bytes: ← → scroll long lines sideways, W wraps them, as in the terminal app (#1571).
     if ((type === "text" || type === "bytes") && (key === "Right" || key === "Left")) return { side: key === "Right" ? 1 : -1 };
     if (type === "text" && key === "w") return "wrap";
+    // G goes to a line, L turns the line numbers on and off, P is the terminal app's pager (#1576).
+    if (type === "text" && (key === "g" || key === "l" || key === "p")) return { g: "goto", l: "numbers", p: "pager" }[key];
     if ((type === "table" || type === "tree") && key === "s") return "sort";
     if ((type === "table" || type === "text") && key === "/") return "filter";
     if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
@@ -67,6 +69,17 @@ export function keyAct(type, key, steps = false) {
   }
   if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
   return null;
+}
+
+/** G's line typed, for a text of `count` lines (`{ n, exact }`): the row to go to (past the last
+ *  line, the last), "later" for one past the lines read so far while the count is not done, "no"
+ *  for text that is no number, null for an empty text. */
+export function goLine(typed, count) {
+  if (!/^\d+$/.test(typed)) return "no";
+  const line = Math.max(1, Number(typed));
+  const n = count?.n ?? 0;
+  if (line > n && !count?.exact) return "later";
+  return n > 0 ? Math.min(n, line) - 1 : null;
 }
 
 /** The most characters a table's column is given, as in the terminal app (`draw_table`). */
@@ -465,27 +478,6 @@ export const GESTURE = 1000;
  *  the preview (`since`, ms), so a view that redraws by itself (a busy plugin's) never undoes
  *  the idle stop, nor saves a gesture up for later. */
 export const wakes = (redraw, err, since) => redraw && String(err) === "stopped" && since < GESTURE;
-
-/** How long the user counts as in a plugin's web page after they last did something there. */
-export const IN_FRAME = 60_000;
-
-/** Whether the user is in a plugin's web page, so that a message of its script counts as theirs:
- *  the window has the focus, the pointer is over the page or the focus is in it, and they entered
- *  it, clicked or typed there (`since`, ms) within `IN_FRAME`. A pointer left resting over it, or
- *  another window in front, is nobody. */
-export const userIn = (over, focused, window, since) => window && (over || focused) && since < IN_FRAME;
-
-/** Whether the focus that came into a plugin's web page (`inside`) was brought by the user: by Tab
- *  (`sinceTab`, ms) or a press or a key in the page (`acted`). Its own script can take it at any
- *  time, also while the pointer rests over it. */
-export const frameFocus = (inside, sinceTab, acted) => inside && (sinceTab < 1000 || acted);
-
-/** Longer than a page counts as used after a press or a key (some five seconds, ms). */
-export const AROUND = 7000;
-
-/** Whether the user did something in a plugin's web page: the app's page counts as used
- *  (`active`), and not for what they did in the app around it, `sinceAround` ms ago. */
-export const usedInside = (active, sinceAround) => active && sinceAround >= AROUND;
 
 /** Whether a click on Save is meant for it (`detail`, the event's count of clicks): not the second
  *  click of a double click on the button that proposed the change. A press begun before Save was
