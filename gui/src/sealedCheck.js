@@ -135,7 +135,7 @@ async function movies(plan, report, closing, part) {
     });
   if (!part("main")) return;
   report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
-  // As a WebKitGTK older than 2.54 plays them (`Media.svelte`): read through the app's file
+  // As a WebKitGTK older than 2.54 plays them (`Media.svelte`), where the page plays a blob: read through the app's file
   // protocol into a blob of the page's own, which must refuse each movie that names an address
   // and still play the files that must play; and blobs the page makes of the same movies itself,
   // past that check, which only GStreamer's list of plugins holds.
@@ -148,7 +148,32 @@ async function movies(plan, report, closing, part) {
       return `error: ${err?.message ?? err}`;
     }
   };
+  const blobRefused = async (u) => {
+    let named = false;
+    const seen = (e) => (named ||= e.effectiveDirective === "media-src" && String(e.blockedURI).startsWith("blob"));
+    document.addEventListener("securitypolicyviolation", seen);
+    try {
+      const r = await fetch(u);
+      if (!r.ok) return `not read: ${r.status}`;
+      const blob = URL.createObjectURL(await r.blob());
+      const got = await watch(blob);
+      // The report of the violation is a task of its own, queued with the error.
+      await new Promise((done) => setTimeout(done, 200));
+      URL.revokeObjectURL(blob);
+      return named && got !== "loadedmetadata" ? "refused" : `${got}${named ? "" : "; no policy named it"}`;
+    } catch (err) {
+      return `error: ${err?.message ?? err}`;
+    } finally {
+      document.removeEventListener("securitypolicyviolation", seen);
+    }
+  };
   const named = (urls, f) => Promise.all(urls.map(async (u) => [decodeURIComponent(u.split("/").pop()), await f(u)])).then(Object.fromEntries);
+  if (!plan.pageBlobs) {
+    // The page plays no blob here (`media_limits::page_plays_blobs`): a file that must play, as a
+    // blob, must be refused by the policy, before any player has it.
+    if (plan.plays.length) report.blob_refused = await blobRefused(plan.plays[0]);
+    return;
+  }
   report.main_from_memory = await named(plan.main_movies, fromMemory);
   report.plays_from_memory = await named(plan.plays, fromMemory);
   report.main_blobs = Object.fromEntries(await Promise.all(plan.main_blobs.map(async ([name, type, bytes]) => [`${name} ${type || "untyped"}`, await watch(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type })))])));

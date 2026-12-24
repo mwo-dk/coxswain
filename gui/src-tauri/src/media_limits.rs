@@ -103,6 +103,33 @@ pub fn limit() {
     }
 }
 
+/// Whether the app's page may play a `blob:`: only with a WebKitGTK older than 2.54, which plays
+/// nothing from the app's own addresses, so `Media.svelte` reads a file into memory there,
+/// through the file protocol and its `movie_refs` check. WebKit plays every `blob:` with
+/// playbin3, whose uridecodebin3 follows a movie's redirect by itself, from the demuxer's
+/// thread, while WebKit takes the pipeline down on the same redirect: each waits for the other
+/// and the web process hangs, the app's page with it (#1702). The sealed views and pages with
+/// scripts play no `blob:` anywhere (`sealed::policy`).
+pub fn page_plays_blobs() -> bool {
+    // Safety: plain getters of the WebKitGTK the app has loaded, which need no set-up.
+    let version = unsafe { (webkit2gtk::ffi::webkit_get_major_version(), webkit2gtk::ffi::webkit_get_minor_version()) };
+    version < (2, 54) || crate::sealed_check::without("blob")
+}
+
+/// The policy `csp` without `blob:` among its media's sources.
+pub fn without_blob_media(csp: &str) -> String {
+    csp.split(';')
+        .map(|d| match d.trim_start().strip_prefix("media-src ") {
+            Some(sources) => {
+                let lead = &d[..d.len() - d.trim_start().len()];
+                format!("{lead}media-src {}", sources.split_whitespace().filter(|s| *s != "blob:").collect::<Vec<_>>().join(" "))
+            }
+            None => d.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
 /// Whether WebKit's sandbox can start a web process here: not in an AppImage, a Flatpak or a
 /// Snap, and only where bubblewrap and the D-Bus proxy are installed and a trial run of
 /// bubblewrap, with the namespaces WebKit asks for, works. Why not, when not.
@@ -337,6 +364,20 @@ mod tests {
         let d = "/usr/lib/gstreamer-1.0/";
         assert_eq!(list, format!("isomp4,isomp4@{d}:coreelements,coreelements@{d}:app,app@{d}:upper,upper@{d}:v4l2codecs,v4l2codecs@{d}"));
         assert_eq!(refused, ["rtsp", "soup", "udp", "gio", "odd", "hls", "webrtc", "video4linux2"]);
+    }
+
+    /// Where the app's page plays no `blob:`, its policy is the one every other system has.
+    #[test]
+    fn a_page_that_plays_no_blob_has_the_policy_of_every_other_system() {
+        let csp = |file: &str| {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap()).unwrap();
+            v["app"]["security"]["csp"].as_str().unwrap().to_string()
+        };
+        let (all, linux) = (csp("tauri.conf.json"), csp("tauri.linux.conf.json"));
+        assert_ne!(all, linux);
+        assert_eq!(without_blob_media(&linux), all);
+        // Pictures and workers keep theirs.
+        assert!(without_blob_media(&linux).contains("img-src 'self' asset: http://asset.localhost data: blob:;") && without_blob_media(&linux).contains("worker-src 'self' blob:;"));
     }
 
     #[test]
