@@ -61,8 +61,10 @@ On each of them the program:
   file's owner, `F_SETOWN`), no debugging, no reading their memory. But on macOS a sandboxed
   program can still read the command lines and environment of your other programs
   (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
-  them. So on a Mac, do not give a program a password or token on its command line or in its
-  environment while an untrusted plugin may run. Of the other kernel values (`sysctl`) it reads
+  them. That includes Coxswain's own environment, so a key Coxswain reads from a variable
+  (`meaning_key_env`, `ask_key_env`, a store's `secret_key_env` or `session_token_env`) can be
+  read too. So on a Mac, while an untrusted plugin may run, do not give any program a password
+  or token on its command line or in its environment. Of the other kernel values (`sysctl`) it reads
   only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,
   the host's name and its own CPU type.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
