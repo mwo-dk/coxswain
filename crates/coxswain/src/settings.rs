@@ -102,6 +102,10 @@ pub enum Row {
     /// Plugins: whether a part (`id/read`) also takes files that are text (Space turns it).
     #[cfg(feature = "plugins")]
     PluginText(String, bool),
+    /// Plugins: whether a program plugin (its id) is trusted to run unsandboxed (Space turns it;
+    /// trusting asks first).
+    #[cfg(feature = "plugins")]
+    PluginTrust(String, bool),
     /// Plugins: *Install from file*.
     #[cfg(feature = "plugins")]
     PluginInstall,
@@ -149,6 +153,8 @@ impl Row {
             Row::PluginPart(part, ..) => format!("part:{part}"),
             #[cfg(feature = "plugins")]
             Row::PluginText(part, _) => format!("text:{part}"),
+            #[cfg(feature = "plugins")]
+            Row::PluginTrust(id, _) => format!("trust:{id}"),
             #[cfg(feature = "plugins")]
             Row::PluginInstall => "plugin_install".into(),
             #[cfg(feature = "plugins")]
@@ -203,6 +209,9 @@ pub enum Mode {
     /// Plugins: an installed one (its id) to be removed, waiting for a yes.
     #[cfg(feature = "plugins")]
     PluginRemove(String),
+    /// Plugins: a program (its id) to be trusted, waiting for a yes.
+    #[cfg(feature = "plugins")]
+    PluginTrust(String),
     /// Plugins: the package typed being read and loaded on a thread.
     #[cfg(feature = "plugins")]
     PluginReading(mpsc::Receiver<crate::settings_plugins::Read>),
@@ -1052,7 +1061,7 @@ impl App {
                     return self.plugin_whole(s, text);
                 }
                 #[cfg(feature = "plugins")]
-                (KeyCode::Enter, _) | (_, Some(' ')) if rows.get(s.cursor).is_some_and(|r| matches!(r, Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::FileType(_) | Row::PluginInstall)) => {
+                (KeyCode::Enter, _) | (_, Some(' ')) if rows.get(s.cursor).is_some_and(|r| matches!(r, Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::PluginTrust(..) | Row::FileType(_) | Row::PluginInstall)) => {
                     let row = &rows[s.cursor];
                     self.plugin_enter(&mut s, row);
                 }
@@ -1323,7 +1332,7 @@ impl App {
                 return self.plugin_whole(s, text);
             }
             #[cfg(feature = "plugins")]
-            m @ (Mode::PluginPath(_) | Mode::PluginReading(_) | Mode::PluginShown(..) | Mode::PluginRemove(_)) => s = self.plugin_mode_key(s, m, key, ch),
+            m @ (Mode::PluginPath(_) | Mode::PluginReading(_) | Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_)) => s = self.plugin_mode_key(s, m, key, ch),
         }
         self.dialog = Some(Dialog::Settings(s));
     }
@@ -1798,7 +1807,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             }
         }
         #[cfg(feature = "plugins")]
-        Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginReading(_) => text.push(Span::styled(crate::settings_plugins::explain_mode(s).unwrap_or_default(), red)),
+        Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_) | Mode::PluginReading(_) => text.push(Span::styled(crate::settings_plugins::explain_mode(s).unwrap_or_default(), red)),
         #[cfg(feature = "plugins")]
         Mode::PluginPath(_) => text.push(Span::raw(crate::settings_plugins::explain_mode(s).unwrap_or_default())),
         _ => match rows.get(s.cursor) {
@@ -1888,7 +1897,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             }
             Some(Row::EngineOpt(o)) => text.push(Span::raw(option_about(&o.option))),
             #[cfg(feature = "plugins")]
-            Some(r @ (Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::PluginInstall | Row::FileType(_))) => text.push(Span::raw(crate::settings_plugins::explain(r).unwrap_or_default())),
+            Some(r @ (Row::Plugin(_) | Row::PluginPart(..) | Row::PluginText(..) | Row::PluginTrust(..) | Row::PluginInstall | Row::FileType(_))) => text.push(Span::raw(crate::settings_plugins::explain(r).unwrap_or_default())),
             Some(Row::PreviewTool(r)) => {
                 let installed: Vec<String> = r.programs.iter().filter(|p| p.path.is_some()).map(|p| p.version.as_ref().map_or_else(|| p.name.to_string(), |v| format!("{} {v}", p.name))).collect();
                 let mut parts = vec![if installed.is_empty() { t!("ptools.installed_none") } else { t!("ptools.installed", "programs" => installed.join(", ")) }];
@@ -2148,11 +2157,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 }
                 #[cfg(feature = "plugins")]
                 Row::Plugin(p) => {
-                    let kind = if p.program { t!("plugins.program_short") } else { t!("plugins.sealed_short") };
+                    let kind = match (p.program, p.trusted, p.sandboxed) {
+                        (true, true, _) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.trusted_short")),
+                        (true, false, true) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.sandboxed_short")),
+                        (true, false, false) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.untrusted_short")),
+                        _ => t!("plugins.sealed_short"),
+                    };
                     lines.extend(pair(&format!(" {} {}", p.name, p.version), &format!("{kind} · {}", p.id), if p.not_here.is_some() { st.add_modifier(Modifier::DIM) } else { st }));
                 }
                 #[cfg(feature = "plugins")]
                 Row::PluginPart(_, label, on) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {label}", if *on { "x" } else { " " }), w), st))),
+                #[cfg(feature = "plugins")]
+                Row::PluginTrust(_, on) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {}", if *on { "x" } else { " " }, t!("plugins.trust")), w), st))),
                 #[cfg(feature = "plugins")]
                 Row::PluginText(_, on) => lines.push(Line::from(Span::styled(fit(&format!("       [{}] {}", if *on { "x" } else { " " }, t!("plugins.text_too")), w), st))),
                 #[cfg(feature = "plugins")]
@@ -2407,6 +2423,29 @@ mod tests {
 
     fn key(app: &mut App, code: KeyCode) {
         app.dialog_key(Key::new(code, false, false, false));
+    }
+
+    /// Trusting a program is asked, and only `y` answers: Enter, which asked, does not, nor does
+    /// a key held down (the event loop drops repeats while `confirming`).
+    #[cfg(feature = "plugins")]
+    #[test]
+    fn plugin_trust_is_answered_by_y_alone() {
+        let d = crate::test_dir("plugins-trust-key");
+        let mut app = app(&d);
+        let mut s = Settings::open(&app, "plugins");
+        s.path = Some(d.join("config.toml"));
+        s.mode = Mode::PluginTrust("nobody/none".into());
+        app.dialog = Some(Dialog::Settings(Box::new(s)));
+        assert!(crate::settings_plugins::confirming(settings(&app)));
+        assert!(crate::settings_plugins::explain_mode(settings(&app)).is_none_or(|t| !t.contains("Enter:")));
+        key(&mut app, KeyCode::Enter);
+        assert!(matches!(settings(&app).mode, Mode::PluginTrust(_)), "Enter does not answer");
+        key(&mut app, KeyCode::Char('x'));
+        assert!(matches!(settings(&app).mode, Mode::PluginTrust(_)));
+        key(&mut app, KeyCode::Char('y'));
+        assert!(!crate::settings_plugins::confirming(settings(&app)), "y answers");
+        assert!(settings(&app).said.as_ref().is_some_and(|(_, bad)| *bad), "no such plugin: said {:?}", settings(&app).said);
+        assert!(!std::fs::read_to_string(d.join("config.toml")).unwrap_or_default().contains("nobody/none"));
     }
 
     fn typed(app: &mut App, text: &str) {
@@ -2996,7 +3035,7 @@ mod tests {
     /// Settings → Plugins in the terminal app, with the sample plugin (plugins/build.sh, its
     /// path in COXSWAIN_SAMPLE_PLUGIN; the CI job *Plugins* sets it, else this test says so and
     /// passes): the typed path is read on a thread and shown; Esc and Enter install nothing, F2 does;
-    /// Delete then Esc keeps it, Enter on its row asks and Enter removes it; a type's choice
+    /// Delete then Esc keeps it, Enter on its row asks, a second Enter does not answer and `y` removes it; a type's choice
     /// takes the next one each time.
     #[cfg(feature = "plugins")]
     #[test]
@@ -3093,6 +3132,8 @@ mod tests {
         key(&mut app, KeyCode::Enter);
         assert!(matches!(settings(&app).mode, Mode::PluginRemove(_)), "Enter asks too");
         key(&mut app, KeyCode::Enter);
+        assert!(installed() && matches!(settings(&app).mode, Mode::PluginRemove(_)), "a second Enter is no answer");
+        key(&mut app, KeyCode::Char('y'));
         assert!(!installed(), "{:?}", settings(&app).said);
         assert!(app.cfg.plugins.types.is_empty(), "its choices went with it: {:?}", app.cfg.plugins);
         // The search helper starts again once Settings is left, by the guide as by Esc.

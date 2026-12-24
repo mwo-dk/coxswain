@@ -1,0 +1,306 @@
+[← README](../../README.md) · [Docs index](../README.md) · [Plugins](README.md)
+
+# Separate programs
+
+> **A preview for plugin authors.** No release of Coxswain carries plugins yet: see
+> [Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins).
+
+A plugin can be a separate program instead of a WebAssembly component (`kind = "program"` in
+[the manifest](manifest.md#the-plugin-table)). This is for languages that do not build
+components well, such as Java or Julia, and for programs that exist already. It speaks
+[the same contract](contract.md), carried as JSON lines over its standard input and output.
+Coxswain checks every answer the same way.
+
+A program is not sealed as a WebAssembly plugin is, so Coxswain runs it in **the system's
+sandbox**: there it reads its own folder, the system's libraries and the files Coxswain hands it,
+and nothing else. It cannot open your files, use the network or start other programs. If it
+needs more, you can **trust** it in Settings → Plugins; it then runs without a sandbox, with your
+rights. On OpenBSD, NetBSD and illumos there is no sandbox for programs, so there a program runs
+only once you trust it.
+
+## Contents
+
+- [The sandbox](#the-sandbox)
+- [Trusting a program](#trusting-a-program)
+- [How a program is started](#how-a-program-is-started)
+- [The wire](#the-wire)
+- [The values](#the-values)
+- [Limits](#limits)
+- [When a program fails](#when-a-program-fails)
+- [Questions](#questions)
+
+## The sandbox
+
+A program you have not trusted runs in the sandbox of the system Coxswain runs on. It is the
+same for both apps and for `coxswain --plugin test`.
+
+| System | The sandbox | What the program may read |
+|---|---|---|
+| FreeBSD | Capsicum's capability mode. Coxswain starts the runtime linker (`/libexec/ld-elf.so.1 -f`) on the program's open file, with its folders as handles (`LD_LIBRARY_PATH_FDS`), each held to looking up and reading (`cap_rights_limit`), so nothing can be created, written, renamed or removed through them | Its own folder, `/lib`, `/usr/lib` and `/usr/local/lib`, for its libraries only; no path at all |
+| OpenBSD, NetBSD, illumos | **None.** A program runs only once you trust it, and then with your rights | Everything you can |
+| Linux | Landlock for the disk, and a seccomp filter that allows only the system calls a program needs | Its own folder, `/usr`, `/lib`, `/lib64`, `/lib32`, `/bin`, `/sbin`, `/nix/store`, `/etc/ld.so.cache`, `/etc/localtime`; `/dev/null`, `/dev/zero` and `/dev/urandom`; the details of any file (whether it is there, its size and times) and where a link points (`readlink`, a handle opened with `O_PATH`), but not its contents |
+| macOS | The system's sandbox, with a profile that denies everything else, applied by `/usr/bin/sandbox-exec` | Its own folder, `/usr/lib`, `/usr/share`, `/System`, `/Library/Apple`; the details of any file, but not its contents; the names in `/` (dyld needs them), nothing below |
+| Windows | An AppContainer of its own, with no capabilities, in a job that allows one process. It runs from a copy of the plugin's `plugin.toml`, entry and `web\` in the AppContainer's own folder (`%LOCALAPPDATA%\Packages\coxswain.plugin.<hash>`), every file and folder of which Coxswain holds to reading and running for it, `AC\Temp` too; no permission of your folders is changed. A new copy is made beside the old one when the plugin's files change, and the old one goes once no program runs from it; all of it goes with the plugin, and after `coxswain --plugin test`. What Windows keeps for each AppContainer outside that folder stays writable for it: its own part of the registry and its own named objects (events, pipes), which no other program reads | Its own copy, and what Windows lets every AppContainer read, such as `C:\Windows` |
+
+On each of them the program:
+
+- **cannot open your files.** It reads the file it shows through Coxswain, by number, as before
+  ([The wire](#the-wire)). Nothing in the sandbox can write to the disk, nor change a file's
+  size, mode, owner, times or extended attributes by its path (on Windows but its own part of
+  the registry, above).
+- **cannot use the network.** On Linux it can make no socket but a connected Unix stream pair of
+  its own (`socketpair`), and send to no address; on FreeBSD, macOS and Windows it cannot connect or
+  bind one.
+- **cannot start another program.** It may make threads, but no process (FreeBSD, Linux, macOS,
+  Windows; on FreeBSD its limit of processes is 0), and no program can be run from it (FreeBSD, Linux, macOS).
+  On FreeBSD, where root may start processes past any limit, a Coxswain running as root does
+  not sandbox programs: they run only once trusted. On Linux Landlock lets it run only its own
+  file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
+  `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
+- **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
+  file's owner, `F_SETOWN`), no debugging, no reading their memory.
+- **on Linux, makes only the system calls a program needs.** The filter is a list of what is
+  allowed, measured on C, Go and Rust programs; any other call, a new one too, is refused with
+  `EPERM`. Among those refused: reading or setting extended attributes and watching files
+  (`inotify`, `fanotify`), which Landlock does not cover.
+
+**It fails closed.** When the sandbox cannot be set up (a Linux kernel without Landlock, or
+older than 6.2, whose Landlock cannot refuse truncating a file; a FreeBSD kernel without Capsicum, a system call refused, a missing `sandbox-exec`), the program
+does not run. The preview says *… cannot run in this system's sandbox (why): it runs only once you
+trust it in Settings → Plugins*, and Settings shows it as *not trusted: does not run*.
+
+**What it means for a program:** it must be a native program that needs nothing but its own
+folder, the system's libraries and its stdin and stdout. On FreeBSD and Linux it must be a binary
+(ELF): a `#!` script does not run in the sandbox (on Linux, because the script names its own
+interpreter, which the sandbox would then have to let run), only once trusted. A program that needs more, such as a Java program
+reading its runtime from elsewhere, or one that writes temporary files, runs only once trusted.
+
+## Trusting a program
+
+| Where | What you do | What you see |
+|---|---|---|
+| Install | Install the program from a folder or a `.zip`, as any plugin. | The install shows its kind, *a separate program: it runs in this system's sandbox …*, and *It runs in the sandbox: it cannot open your files, use the network or start other programs …*. Where there is no sandbox: in red, *This system has no sandbox for programs: it does not run until you trust it …*. |
+| Desktop app, Settings → Plugins | Tick **Trust it: run it without a sandbox** under the plugin. | A red line asks first. **Trust it** confirms, **Cancel** keeps it untrusted. Untick the box to take the trust back; that does not ask. |
+| Terminal app, Settings → Plugins | Go to the **Trust it** row under the plugin and press **Space** or **Enter**. | The line at the bottom asks first. **Y** confirms, **Esc** keeps it untrusted; **Enter**, or a key held down, does not answer. On a trusted program, Space or Enter takes the trust back at once. |
+| `config.toml` | Written by Settings: `[plugins] trusted = [{ id = "<id>", program = "<SHA-256>", manifest = "<SHA-256>", web = "<SHA-256>" }]` | The plugin's row reads *trusted: runs without a sandbox*. Untrusted, it reads *not trusted: runs in the sandbox*, or in red *not trusted: does not run* where there is no sandbox. |
+
+- **Trust is for the files you trusted.** Settings keeps the SHA-256 of the program's entry
+  file, of its `plugin.toml` and of its `web/` folder (each file's path, length and bytes)
+  beside its id. Each time it is started, Coxswain hashes them again; when any changed (another
+  file put in its place, a manifest edited, a page in `web/` changed), it is not trusted: it
+  runs in the sandbox again, or not at all where there is none, and its row says so.
+- **The folder holds nothing else.** A program's version folder may hold only `plugin.toml`, its
+  entry and `web/`. Anything else beside them (a library the program would load, another
+  program) is not hashed, so Coxswain refuses to trust the program, or to start it, in the
+  sandbox or not, while it is there; the preview names the file it found, so a stray
+  `.DS_Store` or `Thumbs.db` can be removed. The entry must be a plain file, not a link (on
+  Windows no reparse point of any kind); on Windows it must end in `.exe`.
+- **What the program itself loads from elsewhere is not pinned.** Libraries of the system, or
+  files a trusted program reads outside its folder, are not hashed. An untrusted program runs in
+  [the sandbox](#the-sandbox), which reads only its folder and the system's libraries.
+- **The file checked is the file that runs.** On FreeBSD, illumos, Linux and Android Coxswain
+  hashes the entry from the file it has opened and runs that same open file (`fexecve`, on Linux
+  `execveat`), so another file put in its place between the check and the start is not the one
+  that runs. There a `#!` script needs `/dev/fd` (on FreeBSD, `fdescfs` mounted). On Windows the
+  file stays open, with no other program allowed to write, rename or delete it, until the
+  program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
+  path: a program that can write to the plugin's folder can swap the file in that moment.
+- **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
+  mistake anywhere, no program runs unsandboxed until it is mended.
+- **Two Coxswains writing trust at once** (the terminal app and the desktop app) take turns:
+  every change to `config.toml` holds a lock on `config.toml.lock` beside it, so neither change is
+  lost.
+- **Installing the plugin again,** a new version or the same one, drops the trust. Removing it
+  drops the trust as well.
+- **Until you trust it,** it runs in the sandbox. Where it cannot, a preview of one of its files
+  says that it runs only once you trust it, and names Settings → Plugins; Find and Ask leave its
+  files for a later scan.
+- **`coxswain --plugin test <package> <files>`** runs a program without being trusted, because
+  you asked for that run, in the sandbox where the system has one, as an untrusted program runs.
+  It prints a line that says which.
+
+## How a program is started
+
+- **The entry:** the manifest's `entry`, a plain file in the package. On Windows it must end in
+  `.exe`: a `.bat` or a `.cmd` would run through `cmd.exe`, so those are refused at install.
+  Installing makes the entry readable and runnable for you alone (Linux, the BSDs, illumos and
+  macOS).
+- **Never through a shell, and with no arguments.**
+- **An empty environment:** no variables at all. On Windows it gets only `SystemRoot`, which
+  DLLs need to load, and in the sandbox `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP` and
+  `USERPROFILE`, each naming its AppContainer's own folder, which Windows needs to start it
+  there; in FreeBSD's sandbox the runtime linker gets `LD_LIBRARY_PATH_FDS`.
+- **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
+- **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
+  other handle closes when the program starts, but for one on FreeBSD, illumos, Linux and
+  Android: its own entry file, open for reading only, as the program is started from it
+  (`fexecve`) and a `#!` script's interpreter reads it. On Windows Coxswain starts it with a
+  list of the handles it inherits, the three pipes alone, and suspended: it runs only once its
+  job holds it.
+- **One process is one session:** one open preview, or one file read for Find and Ask. The
+  process is stopped when the preview closes, after five minutes with no input, when it
+  passes a cap, and when Find and Ask stop reading (a Stop). A program reads each file in one
+  process: [text on several threads](contract.md#text-on-several-threads) is for sealed
+  plugins only.
+- **Stopping:** Coxswain stops it by its own process ID, never a group. On Windows a job object
+  also ends anything it started. Elsewhere, a trusted program that starts others must stop them
+  itself when its stdin closes; a sandboxed one starts none.
+- **If Coxswain ends first,** the program's stdin closes. A program should end when it reads
+  the end of its input. On FreeBSD and Linux it is stopped then too (a parent-death signal), and
+  on Windows by its job.
+- **A program that leaves a child of its own** holding its stdout or stdin open never holds a
+  call up: each read and write waits until the call's deadline at most.
+
+## The wire
+
+Every message is one line of JSON that ends with `\n`.
+
+1. **Coxswain sends a call.** `call` names the contract's function. The other fields are its
+   arguments, named as in [`preview.wit`](contract.md):
+
+   | `call` | Its fields | The answer's `ok` |
+   |---|---|---|
+   | `open` | `kind`, `offer`, `state` | `[kind, view]` |
+   | `open-text` | `kind` | `null` |
+   | `event` | `event` | a `next` |
+   | `fetch` | `block`, `revision`, `want` | a `chunk` |
+   | `text` | `cursor` | `[text, next cursor or null]` |
+   | `proposed` | `offset`, `length` | the bytes, as an array of numbers |
+   | `decided` | `saved` | a `next` |
+   | `switched` | `kind` | a `view`: asked right after the program answered a `next` of `Switch`, not when the switch is refused ([switching](contract.md#switching-the-kind-of-view)) |
+
+2. **The program may ask for files before it answers,** as often as it needs to:
+
+   | The program sends | Coxswain answers |
+   |---|---|
+   | `{"size":0}` | `{"size":1234}`, or `{"size":null}` when there is no such file |
+   | `{"read":[0,4096,65536]}`: file, offset, length (at most 1 MiB) | `{"read":n}`, then the file's n raw bytes after that line; `{"read":null}` when there is no such file or the offset is past its end |
+
+   File 0 is the file shown. Files 1 and up are its companions, as for a WebAssembly plugin. The
+   program never learns a path.
+
+3. **The program answers the call:** `{"ok":…}`, or `{"error":"a short message"}`. The message is
+   shown to the user, cut to 1 KiB. For `fetch`, the error `stale` means the block's revision
+   has changed.
+
+An exchange for a file of 11 bytes:
+
+```text
+→ {"call":"open","kind":"foo","offer":{"app":"Terminal","kinds":["Blocks"],"language":"en-GB","width":80,"height":24},"state":null}
+← {"size":0}
+→ {"size":11}
+← {"read":[0,0,1048576]}
+→ {"read":11}
+→ hello
+  world
+← {"ok":["Blocks",{"title":"11 bytes","blocks":[{"id":1,"revision":0,"block":{"Text":{"lines":{"Exact":2},"language":"","wrap":false,"header":null}}}],"focus":null,"busy":false,"ask":null,"status":"","state":[]}]}
+→ {"call":"fetch","block":1,"revision":0,"want":{"Lines":{"start":0,"end":2}}}
+← {"ok":{"got":{"Lines":[[{"text":"hello","role":"Plain","link":null}],[{"text":"world","role":"Plain","link":null}]]},"marks":[],"numbers":[]}}
+```
+
+`→` is from Coxswain, `←` from the program. The eleven bytes `hello\nworld` follow
+`{"read":11}` as they are, not as JSON.
+
+## The values
+
+The values are the types of [`preview.wit`](contract.md), in the JSON form of the Rust types
+Coxswain makes from that file. Coxswain does not copy them by hand, so they cannot drift from
+the contract.
+
+| In the `.wit` | In JSON | Example |
+|---|---|---|
+| A record | An object; each field's name with `-` written `_` | `table-block` → `{"columns":[…],"rows":{"Exact":10},"sorted":null,"query":null}` |
+| A variant case with a value | `{"Case": value}`, the case's name in UpperCamelCase | `{"AtLeast":500}`, `{"PickFile":"Choose the index"}` |
+| A variant case without one, an enum value | `"Case"` | `"Same"`, `"Blocks"`, `"Plain"` |
+| A tuple | An array | `[3, true]` |
+| An option | The value, or `null` | |
+| A list | An array; `list<u8>` is an array of numbers | `"state":[1,2,3]` |
+| `marks` (flags) | An array of the names set | `["Selected","Hit"]` |
+| A string | A JSON string, UTF-8 | |
+
+Unknown fields are ignored. A missing field, a wrong type or an unknown case breaks the wire
+(see [When a program fails](#when-a-program-fails)).
+
+## Limits
+
+| Limit | Value | When it is passed |
+|---|---|---|
+| `open` with the reads it makes | 10 seconds | The program is stopped: *the plugin took too long* |
+| Every call after that | 2 seconds (`fetch`, `event`, `text` …); 2 seconds for each file of Find and Ask | The same |
+| The session's call time | 100 calls' worth. Your keys, clicks and scrolls fill it again; ticks and the web view's own messages do not, and each takes at least a twentieth of a call. | The same |
+| One answer | 160 MiB of JSON, and 128 levels of nesting | *the plugin stopped*: the session ends |
+| What one answer holds | 64 MiB and 1,000,000 strings once decoded, as for a WebAssembly plugin: each string counts its bytes and 24 more, each array or object 24, each number one byte | The same |
+| A request for a file | 4 KiB, its line | The same |
+| A read | 1 MiB | The session ends |
+| Memory | 1 GiB: private memory on Linux and OpenBSD, the address space on FreeBSD, NetBSD and illumos, a job's limit on Windows; on macOS Coxswain watches its footprint | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On macOS Coxswain stops it: *the plugin ran out of memory* |
+| Core files | None | |
+| stderr | The first 64 KiB of each call are kept for `--plugin test`; the rest is read and dropped | The program goes on |
+| Preview sessions | 4 of one plugin at once | The fifth preview says to close one |
+
+Every answer is then checked against the contract's own limits, as a WebAssembly plugin's is:
+rows, columns, sizes, ids, revisions ([The contract](contract.md)).
+
+## When a program fails
+
+| What happens | What you see | What Coxswain does |
+|---|---|---|
+| It ends, or closes its output | *the plugin stopped: the program ended (exit status: 3)* | The session ends; the preview offers to open it again |
+| It writes a line that is not the contract's JSON, or more than one value on a line | *the plugin stopped: an answer that is not the contract's JSON: …* | It is stopped, as the wire cannot be trusted after that |
+| It takes longer than its call may | *the plugin took too long* | It is stopped |
+| It answers with an error | Its message | The call fails; the session goes on |
+| It answers with values that break the contract | *the plugin broke the contract: …* | The call fails; the session goes on |
+
+## Questions
+
+#### Does a program need my trust?
+
+Not on FreeBSD, Linux, macOS and Windows: there it runs in the system's sandbox
+([The sandbox](#the-sandbox)), which keeps it from your files, the network and other programs.
+Trust it only when it needs more; it then runs without a sandbox, with your rights. On OpenBSD,
+NetBSD and illumos there is no sandbox, so a program runs only once you trust it.
+
+#### Why does my program fail in the sandbox but work when I test it by hand?
+
+In the sandbox it can read only its own folder and the system's libraries, write nothing, make
+no network connection and start no program. A program that reads a runtime from elsewhere,
+writes a temporary file or starts a helper fails there: the preview shows how it ended
+(*the plugin stopped: the program ended (…)*), and `coxswain --plugin test <its folder> <a file>`
+prints what it wrote to stderr. Make it work with its folder alone, or trust it.
+
+#### Why does a program say it cannot run in this system's sandbox?
+
+The sandbox could not be set up, so the program does not run: on Linux, a kernel without
+Landlock (or with it turned off) or older than 6.2, or a seccomp filter refused; on FreeBSD, a kernel without
+Capsicum; on macOS, no `/usr/bin/sandbox-exec`. The message names the cause. Coxswain never falls
+back to running it unsandboxed; trusting it in Settings → Plugins does that, if you choose.
+
+#### Why does a program I trusted stop working after an update?
+
+Trust is for the copy you trusted, by the hashes of its entry and its manifest. Installing the
+plugin again, or a new version, drops it, and a changed file no longer matches, so new code
+never runs on the old trust. Tick **Trust it** again in Settings → Plugins.
+
+#### Why did all my programs stop running at once?
+
+`config.toml` has a mistake, or cannot be read. Trust is then taken as empty rather than as it
+was read before. Settings names the line with the mistake; mend it and the programs run again.
+
+#### Can a program see the file's path?
+
+No. It asks for file 0 by number and gets its bytes. It runs in its own folder with no
+environment, so nothing in its input names a path. In the sandbox it could not open the path
+anyway; a trusted program can still look around your disk by itself.
+
+#### How do I see what my program writes to stderr?
+
+Run `coxswain --plugin test <its folder> <a file>`. It prints the first 64 KiB of what the
+program wrote to stderr in each call, each line marked `|`. Its stdout is the wire, so it must
+hold nothing but the contract's lines.
+
+#### Can I test a program from its .zip?
+
+Not before it is installed: a program runs from a folder. Test its unpacked folder, or install
+it and test it by its id.
+
+---
+[← Previous: The contract, preview.wit](contract.md) · [Next: Interactive previews, one contract →](interactive.md)

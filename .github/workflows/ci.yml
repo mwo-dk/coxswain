@@ -701,9 +701,12 @@ jobs:
           echo "COXSWAIN_JS_PLUGIN=$wasm" >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
       - name: Tests with plugins on
+        id: plugin-tests
         shell: bash
         run: |
           set -o pipefail
+          # The sample separate program (examples/plugin_program.rs) the program tests run.
+          cargo build -p coxswain-core --features plugins --example plugin_program --locked
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
       # The same tests on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
@@ -715,6 +718,40 @@ jobs:
           set -o pipefail
           COXSWAIN_PLUGIN_ENGINE=wasmi cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins-wasmi.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins-wasmi.log"
+      # The sandboxed sample on macOS, when the tests failed (#1683): what it needs (a report,
+      # never a failure), the sandbox's refusals of it and its crash reports.
+      - name: macOS sandbox report
+        if: failure() && steps.plugin-tests.outcome == 'failure' && runner.os == 'macOS'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          cargo test -p coxswain-core --features plugins --lib --locked what_the_sample_needs_in_the_sandbox -- --ignored --nocapture 2>&1 | grep -E '^SANDBOX|test result|error' || true
+          sleep 10
+          echo "::group::The sandbox's refusals"
+          log show --last 30m --style compact --predicate 'eventMessage CONTAINS "plugin_program" AND eventMessage CONTAINS "deny"' 2>&1 | tail -n 300 || true
+          echo "::endgroup::"
+          for f in ~/Library/Logs/DiagnosticReports/plugin_program* /Library/Logs/DiagnosticReports/plugin_program*; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            python3 -c '
+          import json, sys
+          text = open(sys.argv[1]).read()
+          head, _, body = text.partition("\n")
+          try:
+              b = json.loads(body)
+          except ValueError:
+              print(text[:8000]); sys.exit()
+          for k in ("exception", "termination", "asi", "asiBacktraces", "ktriageinfo", "vmSummary"):
+              if k in b: print(k, json.dumps(b[k])[:3000])
+          images = b.get("usedImages", [])
+          for t in b.get("threads", []):
+              if t.get("triggered"):
+                  for fr in t.get("frames", []):
+                      i = fr.get("imageIndex")
+                      name = images[i].get("name", images[i].get("path", "?")) if i is not None and i < len(images) else "?"
+                      print(" ", name, fr.get("symbol", "?"), fr.get("imageOffset"))
+          ' "$f" || head -c 8000 "$f"
+          done
       # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'
       # code without a warning, for the target plugins are built for.
       - name: SDK
@@ -837,6 +874,16 @@ jobs:
           set -o pipefail
           cargo clippy -p coxswain-core --features plugins --all-targets --locked --message-format short 2>&1 | tee "$RUNNER_TEMP/clippy.log"
           if grep -E '^crates/coxswain-core/src/plugins/' "$RUNNER_TEMP/clippy.log"; then exit 1; fi
+      # Android's plugin code (Termux) is built by no other job: checked here with the
+      # runner's NDK as the C compiler for the dependencies that build C.
+      - name: Plugin code on Android
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$ndk/llvm-ar"
+          cargo check -p coxswain-core --features plugins --target aarch64-linux-android --locked
 
   # The one check branch protection requires: the machines above passed, or were not needed, and
   # the docs are current.

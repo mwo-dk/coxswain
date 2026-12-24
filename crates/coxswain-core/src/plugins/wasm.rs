@@ -25,7 +25,10 @@ use wasmtime::component::{Component, ComponentExportIndex, Linker, ResourceAny, 
 use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap, UpdateDeadline};
 
 pub(super) mod bindings {
-    wasmtime::component::bindgen!({ world: "previewer", path: "wit" });
+    // The serde derives carry the same types over a separate program's pipes (`program`): its
+    // JSON is these types' serde form, so it cannot drift from the `.wit`.
+    // Marks are flags, which take no derives: their serde form is in `types`.
+    wasmtime::component::bindgen!({ world: "previewer", path: "wit", additional_derives: [serde::Serialize, serde::Deserialize] });
 }
 
 use bindings::{Previewer, PreviewerPre};

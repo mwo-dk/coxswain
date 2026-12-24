@@ -14,8 +14,9 @@ use super::check::{self, Ctx};
 use super::content::plain_error;
 use super::limits::{MAX_CHUNK, MAX_MESSAGE, MAX_NAME, MAX_TEXT};
 use super::registry::Claim;
-use super::engine::{Handle, Instance};
-use super::types as w;
+use super::engine::{Answer, Handle, Instance};
+use super::program::{Call, Process, Program};
+pub(super) use super::types as w;
 use super::{Error as PluginError, Limits, Usage};
 use crate::preview::{
     Arena, Block, Button, Cell, Change, Count, Error, Event, Files, Got, GridOn, Head, Kind, Marks, Next, Node, Offer,
@@ -107,8 +108,7 @@ pub struct Live {
     edits: bool,
     /// The package's `web/` folder, for a session whose view is `web`.
     web: std::path::PathBuf,
-    instance: Instance,
-    handle: Handle,
+    engine: Engine,
     /// One call's deadline, which the text walk's time is counted in.
     deadline: std::time::Duration,
     files: Files,
@@ -232,6 +232,111 @@ pub const FREE_DRAWS: std::time::Duration = std::time::Duration::from_secs(6);
 /// A proposal's bytes are staged within this many calls' deadlines in all.
 pub const STAGE_TIME: u32 = 15;
 
+/// What runs a session: a sealed instance and its session's handle, or a separate program, which
+/// is the session itself (#1203). Not boxed, as `Instance`: a session holds one, never moved in a
+/// loop.
+#[allow(clippy::large_enum_variant)]
+enum Engine {
+    Wasm(Instance, Handle),
+    Program(Process),
+}
+
+impl Engine {
+    fn usage(&self) -> &Usage {
+        match self {
+            Engine::Wasm(i, _) => i.usage(),
+            Engine::Program(p) => &p.usage,
+        }
+    }
+
+    fn floor(&mut self) {
+        match self {
+            Engine::Wasm(i, _) => i.floor(),
+            Engine::Program(p) => p.floor(),
+        }
+    }
+
+    fn deadline(&mut self, d: std::time::Duration) {
+        match self {
+            Engine::Wasm(i, _) => i.deadline(d),
+            Engine::Program(p) => p.deadline(d),
+        }
+    }
+
+    /// One call's fuel and what the store holds (a program's in nanoseconds of call time).
+    fn fuel(&self) -> (u64, u64) {
+        match self {
+            Engine::Wasm(i, _) => i.fuel(),
+            Engine::Program(p) => p.fuel(),
+        }
+    }
+
+    fn spend(&mut self, fuel: u64) -> bool {
+        match self {
+            Engine::Wasm(i, _) => i.spend(fuel),
+            Engine::Program(p) => p.spend(fuel),
+        }
+    }
+
+    /// `switching::switched`: none from a sealed plugin that does not export it; a program is
+    /// asked `switched`. Only a program's `{"error":…}` fails just the call; no answer, or an
+    /// answer that is no view, stops the session.
+    fn switch_view(&mut self, input: bool, kind: w::Kind) -> Option<Answer<w::View>> {
+        match self {
+            Engine::Wasm(i, h) => i.switch_view(input, *h, kind),
+            Engine::Program(p) => Some(p.call(input, &Call::Switched { kind: &kind })),
+        }
+    }
+
+    /// One call's fuel taken from the store; false, and nothing taken, when it holds less.
+    fn spend_call(&mut self) -> bool {
+        match self {
+            Engine::Wasm(i, _) => i.spend_call(),
+            Engine::Program(p) => {
+                let call = p.fuel().0;
+                p.spend(call)
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        match self {
+            Engine::Wasm(i, _) => i.stop(),
+            Engine::Program(p) => p.stop(),
+        }
+    }
+
+    /// One call: `wasm` for a sealed instance, `call` as a program reads it.
+    fn call<T: serde::de::DeserializeOwned>(&mut self, input: bool, call: Call<'_>, wasm: impl FnOnce(&mut Instance, Handle) -> Answer<T>) -> Answer<T> {
+        match self {
+            Engine::Wasm(i, h) => {
+                let h = *h;
+                wasm(i, h)
+            }
+            Engine::Program(p) => p.call(input, &call),
+        }
+    }
+}
+
+/// What a session is started with: a compiled plugin, or a program.
+#[derive(Clone, Copy)]
+pub enum Runs<'p> {
+    Wasm(&'p super::Plugin),
+    Program(&'p Program),
+}
+
+impl<'p> From<&'p super::Plugin> for Runs<'p> {
+    fn from(p: &'p super::Plugin) -> Runs<'p> {
+        Runs::Wasm(p)
+    }
+}
+
+impl<'p> From<&'p Program> for Runs<'p> {
+    fn from(p: &'p Program) -> Runs<'p> {
+        Runs::Program(p)
+    }
+}
+
 impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Live").field("plugin", &self.name).field("kind", &self.kind).finish()
@@ -317,24 +422,28 @@ impl Live {
     /// One call's fuel, and what the session's store holds now.
     #[cfg(test)]
     pub(super) fn fuel(&self) -> (u64, u64) {
-        self.instance.fuel()
+        self.engine.fuel()
     }
 
     /// What the last call used, against its limits (`coxswain --plugin test`).
     pub fn usage(&self) -> &Usage {
-        self.instance.usage()
+        self.engine.usage()
     }
 
     /// Opens a session of the plugin `c` names on `files`, for `offer`'s app, at `state` when
     /// reopened, under `limits`.
     pub fn open_claimed(c: &Claim, files: Files, offer: &Offer, state: Option<&[u8]>, limits: &Limits) -> Result<(Live, Kind), Error> {
         let slot = Slot::take(&c.manifest.id)?;
+        if c.manifest.kind == super::manifest::Kind::Program {
+            let p = Program::of(c).map_err(Error::Failed)?;
+            return Live::start(&p, c, files, offer, state, limits, Some(slot));
+        }
         let plugin = super::run::loaded(c).map_err(|e| Error::Failed(format!("{}: {e}", c.manifest.name)))?;
-        Live::start(&plugin, c, files, offer, state, limits, Some(slot))
+        Live::start(&*plugin, c, files, offer, state, limits, Some(slot))
     }
 
     /// `open_claimed`, with the plugin given (a package not installed, for `--plugin test`).
-    pub fn start(plugin: &super::Plugin, c: &Claim, files: Files, o: &Offer, state: Option<&[u8]>, limits: &Limits, slot: Option<Slot>) -> Result<(Live, Kind), Error> {
+    pub fn start<'p>(plugin: impl Into<Runs<'p>>, c: &Claim, files: Files, o: &Offer, state: Option<&[u8]>, limits: &Limits, slot: Option<Slot>) -> Result<(Live, Kind), Error> {
         let m = &c.manifest;
         // On macOS the web view's network is not sealed yet (`gui/src-tauri/src/sealed.rs`,
         // `no_network`): a plugin is offered blocks only there.
@@ -344,11 +453,22 @@ impl Live {
         let Some(_) = o.choose(&m.kinds) else {
             return Err(Error::Failed(no_view(o, SEALED_WEB)));
         };
-        let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
         let (read, wo) = (c.read.clone(), offer(o));
-        let state = state.map(<[u8]>::to_vec);
-        let got = instance.open(&read, &wo, state.as_deref()).map_err(stopped)?;
-        let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
+        let (mut engine, k, view) = match plugin.into() {
+            Runs::Wasm(plugin) => {
+                let mut instance = plugin.instance(files.clone(), limits).map_err(stopped)?;
+                let state = state.map(<[u8]>::to_vec);
+                let got = instance.open(&read, &wo, state.as_deref()).map_err(stopped)?;
+                let (handle, k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
+                (Engine::Wasm(instance, handle), k, view)
+            }
+            Runs::Program(p) => {
+                let mut process = p.start(files.clone(), limits).map_err(stopped)?;
+                let got: Result<(w::Kind, w::View), String> = process.call(true, &Call::Open { kind: &read, offer: &wo, state }).map_err(stopped)?;
+                let (k, view) = got.map_err(|m| Error::Failed(plain_error(&m)))?;
+                (Engine::Program(process), k, view)
+            }
+        };
         let kind = view_kind(k);
         if !o.kinds.contains(&kind) || !m.kinds.contains(&kind) {
             return Err(broken(vec![format!("a view of kind {kind:?}, which the app did not offer or the manifest does not name")]));
@@ -357,14 +477,13 @@ impl Live {
         check::view(&view, &ctx, false).map_err(broken)?;
         let mut view = view;
         shown_view(&mut view, &m.name);
-        instance.deadline(limits.deadline.min(call_time()));
+        engine.deadline(limits.deadline.min(call_time()));
         let live = Live {
             name: m.name.clone(),
             kinds: m.kinds.clone(),
             edits: m.edits,
             web: c.dir.join("web"),
-            instance,
-            handle,
+            engine,
             deadline: limits.deadline,
             files,
             kind,
@@ -385,26 +504,36 @@ impl Live {
     }
 
     /// A text session for Find and Ask: the plugin's `open-text`, under `limits`.
-    pub fn open_text_with(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits) -> Result<Live, PluginError> {
+    pub fn open_text_with<'p>(plugin: impl Into<Runs<'p>>, c: &Claim, files: Files, limits: &Limits) -> Result<Live, PluginError> {
         Live::open_text_stopped(plugin, c, files, limits, &[])
     }
 
     /// `open_text_with`, its every call, the start and `open-text` too, ended at its next tick
     /// once one of `stops` is set (a Stop).
-    pub fn open_text_stopped(plugin: &super::Plugin, c: &Claim, files: Files, limits: &Limits, stops: &[std::sync::Arc<std::sync::atomic::AtomicBool>]) -> Result<Live, PluginError> {
-        let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
+    pub fn open_text_stopped<'p>(plugin: impl Into<Runs<'p>>, c: &Claim, files: Files, limits: &Limits, stops: &[std::sync::Arc<std::sync::atomic::AtomicBool>]) -> Result<Live, PluginError> {
         let read = c.read.clone();
-        let handle = instance
-            .open_text(&read)?
-            .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
-        instance.deadline(limits.deadline);
+        let mut engine = match plugin.into() {
+            Runs::Wasm(plugin) => {
+                let mut instance = plugin.instance_stopped(files.clone(), limits, stops)?;
+                let handle = instance
+                    .open_text(&read)?
+                    .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
+                Engine::Wasm(instance, handle)
+            }
+            Runs::Program(p) => {
+                let mut process = p.start_stopped(files.clone(), limits, stops)?;
+                let got: Result<(), String> = process.call(true, &Call::OpenText { kind: &read })?;
+                got.map_err(|m| PluginError::Plugin(plain_error(&m)))?;
+                Engine::Program(process)
+            }
+        };
+        engine.deadline(limits.deadline);
         Ok(Live {
             name: c.manifest.name.clone(),
             kinds: c.manifest.kinds.clone(),
             edits: false,
             web: c.dir.join("web"),
-            instance,
-            handle,
+            engine,
             deadline: limits.deadline,
             files,
             kind: Kind::Blocks,
@@ -436,11 +565,11 @@ impl Live {
             if calls == TEXT_CALLS || began.elapsed() > self.deadline * TEXT_TIME {
                 return Err(PluginError::Contract(vec![format!("text for Find and Ask not done after {calls} calls")]));
             }
-            let (h, first) = (self.handle, calls == 0);
+            let first = calls == 0;
             calls += 1;
             let (t, next) = self
-                .instance
-                .text(first, h, at)?
+                .engine
+                .call(first, Call::Text { cursor: at }, move |i, h| i.text(first, h, at))?
                 .map_err(|m| PluginError::Plugin(plain_error(&m)))?;
             if t.len() > MAX_CHUNK {
                 return Err(PluginError::Contract(vec![format!("text of more than {MAX_CHUNK} bytes in one call")]));
@@ -483,11 +612,11 @@ impl Live {
                 // A switch on a tick or a frame's message pays its floor again: flipping kinds on
                 // every tick empties the store as fast as any busy view.
                 if !user {
-                    self.instance.floor();
+                    self.engine.floor();
                 }
                 let v = self
-                    .instance
-                    .switch_view(user, self.handle, k)
+                    .engine
+                    .switch_view(user, k)
                     .ok_or_else(|| broken(vec!["a switch from a plugin that does not export `switching` (world `switcher`)".into()]))?
                     .map_err(stopped)?
                     .map_err(|m| Error::Failed(plain_error(&m)))?;
@@ -994,8 +1123,12 @@ impl Preview for Live {
 
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         let c = claimed(&files, kind)?;
+        if c.manifest.kind == super::manifest::Kind::Program {
+            let p = Program::of(&c).map_err(Error::Failed)?;
+            return Live::open_text_with(&p, &c, files, &super::run::helper_limits()).map_err(stopped);
+        }
         let plugin = super::run::loaded(&c).map_err(stopped)?;
-        Live::open_text_with(&plugin, &c, files, &super::run::helper_limits()).map_err(stopped)
+        Live::open_text_with(&*plugin, &c, files, &super::run::helper_limits()).map_err(stopped)
     }
 
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
@@ -1010,7 +1143,7 @@ impl Preview for Live {
         // of a call's fuel, so a busy view that answers cheaply still empties the store.
         let user = matches!(event, Event::Pick(..) | Event::Press(..) | Event::Choose(..) | Event::Answer(_) | Event::Step(..) | Event::Sort(..) | Event::Query(..) | Event::Follow(_) | Event::Picked(_));
         if matches!(event, Event::Tick | Event::Message(_) | Event::Heard(_)) {
-            self.instance.floor();
+            self.engine.floor();
         }
         // A web view's user acts only through its frame's messages (`Message`, while the pointer or focus is in it): those fill the store, at
         // most once a minute, so its own script cannot keep it running for nothing.
@@ -1018,15 +1151,15 @@ impl Preview for Live {
         if fill && matches!(event, Event::Message(_)) {
             self.message_fill = Some(std::time::Instant::now());
         }
-        let (input, e, h) = (fill, event_to(event), self.handle);
+        let (input, e) = (fill, event_to(event));
         if let w::Event::Message(m) | w::Event::Follow(m) = &e
             && m.len() > MAX_MESSAGE
         {
             return Err(Error::Failed(format!("a message longer than {MAX_MESSAGE} bytes")));
         }
         let n = self
-            .instance
-            .event(input, h, &e)
+            .engine
+            .call(input, Call::Event { event: &e }, |i, h| i.event(input, h, &e))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.next(n, user)
@@ -1063,9 +1196,9 @@ impl Preview for Live {
             // within `FREE_DRAWS` of wall time; past it each draw pays fuel for its time. A draw
             // stopped at its deadline or memory cap stops the session, as a capped call does.
             if !self.drawn.contains_key(&(block, revision)) {
-                let (call, _) = self.instance.fuel();
+                let (call, _) = self.engine.fuel();
                 let free = self.user_view && !self.free_draws.is_zero();
-                let paid = free || if self.user_view { self.instance.fuel().1 >= call / 20 } else { self.instance.spend_call() };
+                let paid = free || if self.user_view { self.engine.fuel().1 >= call / 20 } else { self.engine.spend_call() };
                 if !paid {
                     return Err(Error::Failed("the plugin's SVG is not drawn: its session has no fuel left until the next key or click".into()));
                 }
@@ -1077,13 +1210,13 @@ impl Preview for Live {
                     self.free_draws = self.free_draws.saturating_sub(took);
                     if !past.is_zero() {
                         let fuel = (call as u128 * past.as_nanos() / CALL_TIME.as_nanos()).clamp(u128::from(call / 20), u128::from(call)) as u64;
-                        let left = self.instance.fuel().1;
-                        self.instance.spend(fuel.min(left));
+                        let left = self.engine.fuel().1;
+                        self.engine.spend(fuel.min(left));
                     }
                 }
                 match got {
                     Err(super::svg::Fail::Capped(m)) => {
-                        self.instance.stop();
+                        self.engine.stop();
                         return Err(Error::Capped(m));
                     }
                     got => {
@@ -1097,13 +1230,13 @@ impl Preview for Live {
             self.chunk = Some(c);
             return Ok(());
         }
-        let (wt, h) = (want_to(&want), self.handle);
+        let wt = want_to(&want);
         let asked = wt;
         // A fetch does not fill the fuel store: a redraw fetches too (`Host::refetch`), and a
         // busy view redrawn on every tick would otherwise never empty it. The user's events do.
         let c = self
-            .instance
-            .fetch(h, block, revision, wt)
+            .engine
+            .call(false, Call::Fetch { block, revision, want: &wt }, |i, h| i.fetch(h, block, revision, wt))
             .map_err(stopped)?
             .map_err(|m| if m == "stale" { Error::Stale } else { Error::Failed(plain_error(&m)) })?;
         check::chunk(&c, &asked, of.as_ref(), &Ctx { files: self.files.len(), web: false }).map_err(broken)?;
@@ -1172,10 +1305,9 @@ impl Preview for Live {
     }
 
     fn text(&mut self, cursor: u64, out: &mut String) -> Result<Option<u64>, Error> {
-        let h = self.handle;
         let (t, next) = self
-            .instance
-            .text(false, h, cursor)
+            .engine
+            .call(false, Call::Text { cursor }, move |i, h| i.text(false, h, cursor))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if t.len() > MAX_CHUNK {
@@ -1196,11 +1328,10 @@ impl Preview for Live {
         if began.elapsed() > CALL_TIME * STAGE_TIME {
             return Err(Error::Capped(format!("{}: the proposed change took longer than {} s to hand over", self.name, (CALL_TIME * STAGE_TIME).as_secs())));
         }
-        let h = self.handle;
         // The proposal's bytes share one fuel store: staging fills nothing.
         let b = self
-            .instance
-            .proposed(h, offset, MAX_CHUNK as u32)
+            .engine
+            .call(false, Call::Proposed { offset, length: MAX_CHUNK as u32 }, move |i, h| i.proposed(h, offset, MAX_CHUNK as u32))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         if b.len() > MAX_CHUNK {
@@ -1211,10 +1342,9 @@ impl Preview for Live {
     }
 
     fn decided(&mut self, saved: bool) -> Result<Next, Error> {
-        let h = self.handle;
         let n = self
-            .instance
-            .decided(h, saved)
+            .engine
+            .call(true, Call::Decided { saved }, move |i, h| i.decided(h, saved))
             .map_err(stopped)?
             .map_err(|m| Error::Failed(plain_error(&m)))?;
         self.staging = None;
@@ -1237,7 +1367,7 @@ impl Live {
 /// `coxswain --plugin test` on one file: a session for each app the plugin gives a view to, its
 /// first view described in a few plain lines and the first part of each large block fetched,
 /// then a text session for Find and Ask. Every call that fails is named in `tried.failed`.
-pub fn try_session(plugin: &super::Plugin, c: &Claim, files: impl Fn() -> Files, limits: &Limits, tried: &mut super::install::Tried) {
+pub fn try_session(plugin: Runs<'_>, c: &Claim, files: impl Fn() -> Files, limits: &Limits, tried: &mut super::install::Tried) {
     let most = |u: &Usage, t: &mut super::install::Tried| {
         t.usage.fuel = t.usage.fuel.max(u.fuel);
         t.usage.memory = t.usage.memory.max(u.memory);
