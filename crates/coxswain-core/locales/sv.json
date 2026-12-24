@@ -5769,6 +5769,7 @@
  "propose.short": "Förhandsvisningen gav inte den ändring den föreslog",
  "propose.no_name": "Inget ledigt namn för den nya filen",
  "propose.changed": "Filen har ändrats sedan förhandsvisningen läste den: inget sparat",
+ "propose.held": "Släpp tangenten och tryck på den igen för att spara",
  "propose.made": "Skapade {name}",
  "propose.saved": "Sparade {name}",
  "propose.discarded": "Kasserat: inget ändrat",

@@ -5687,6 +5687,7 @@
  "propose.short": "预览没有提供它提议的更改",
  "propose.no_name": "新文件没有可用的名称",
  "propose.changed": "预览读取后文件已被更改：未保存任何内容",
+ "propose.held": "松开按键，然后再按一次以保存",
  "propose.made": "已创建 {name}",
  "propose.saved": "已保存 {name}",
  "propose.discarded": "已舍弃：没有任何更改",

@@ -5769,6 +5769,7 @@
  "propose.short": "Esikatselu ei antanut ehdottamaansa muutosta",
  "propose.no_name": "Uudelle tiedostolle ei ole vapaata nimeä",
  "propose.changed": "Tiedosto on muuttunut sen jälkeen, kun esikatselu luki sen: mitään ei tallennettu",
+ "propose.held": "Päästä näppäin irti ja paina sitä uudelleen tallentaaksesi",
  "propose.made": "Luotiin {name}",
  "propose.saved": "Tallennettiin {name}",
  "propose.discarded": "Hylätty: mitään ei muutettu",

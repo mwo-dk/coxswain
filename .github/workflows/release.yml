@@ -75,6 +75,18 @@ concurrency:
     && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
+# Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
+# the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
+# Release runs, the nightly run, the rehearsal): CI's Linux test jobs, the FreeBSD, NetBSD,
+# OpenBSD and illumos VMs, Preview speed, the nightly's real files. The runner itself refuses any
+# other ref or event. Pull requests stay on GitHub's runners, and so does every job whose outputs
+# feed the draft, a release file or publishing (`version`, `stage`, `draft` and after), every job
+# with a channel's token, and the jobs of seconds. Termux, Flatpak and Nix need Docker or systemd
+# and stay too. Delete the variable (gh variable delete BIG_RUNNER) and every new job runs on
+# GitHub's runners again; a job already waiting for our runner does not move: cancel its run and
+# start it again (a Release run in full). A BIG_RUNNER that is not JSON fails every run. The
+# runner takes one job at a time, at low CPU and disk priority and with a memory cap, in a fresh
+# rootless container that reaches GitHub and the internet but not the local network.
 jobs:
   # Cheap, and first: whether this version still needs a release, and what this run tests.
   # Releases only from this repository's master.
@@ -206,7 +218,7 @@ jobs:
   unreleased:
     needs: version
     if: needs.version.outputs.check == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04 # seconds: not worth a slot of our own runner
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -395,6 +407,20 @@ jobs:
             while read -r f; do echo "::error title=No release::$f did not pass: $TAG is not released."; done <<<"$failed"
             exit 1
           fi
+      # Only this run's own commit, on this repository's master: the tests that passed may have run
+      # on our own runner, which must not choose what is released.
+      - name: This run's commit, on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          [ "$REPO" = mwo-dk/coxswain ] && [ "$REF" = refs/heads/master ] && [ "$SHA" = "$GITHUB_SHA" ] ||
+            { echo "::error::not this run's commit on master: $REPO $REF $SHA (run: $GITHUB_SHA)"; exit 1; }
+          status=$(gh api "repos/$REPO/compare/$SHA...master" -q .status)
+          [ "$status" = identical ] || [ "$status" = ahead ] ||
+            { echo "::error::$SHA is not on master ($status)"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

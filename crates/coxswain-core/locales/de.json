@@ -5769,6 +5769,7 @@
  "propose.short": "Die Vorschau lieferte nicht die vorgeschlagene Änderung",
  "propose.no_name": "Kein freier Name für die neue Datei",
  "propose.changed": "Die Datei wurde geändert, seit die Vorschau sie gelesen hat: nichts gespeichert",
+ "propose.held": "Taste loslassen und erneut drücken, um zu speichern",
  "propose.made": "{name} angelegt",
  "propose.saved": "{name} gespeichert",
  "propose.discarded": "Verworfen: nichts geändert",
