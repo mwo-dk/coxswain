@@ -61,6 +61,7 @@ pub const MOST_CELLS: usize = 2_000_000;
 pub const MOST_BYTES: usize = 64 << 20;
 
 /// Characters shown of a value.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 const CELL: usize = 200;
 
 /// The longest query the child reads.
@@ -196,6 +197,7 @@ impl Drop for Query {
 
 /// A value as a cell shows it: on one line, cut to `CELL` characters. No tab or newline is left
 /// in it, which the child's answer relies on.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn cell(s: &str) -> String {
     let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
     if out.chars().count() > CELL {
@@ -205,6 +207,7 @@ fn cell(s: &str) -> String {
 }
 
 /// A text as an SQL string literal.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
@@ -214,6 +217,7 @@ fn literal(s: &str) -> String {
 /// No `)` or `;` in it can get out of the literal. Each value comes back as text cut to `CELL +
 /// 1` characters inside DuckDB, so a long one is never handed over whole; `'\1'` keeps each
 /// column's name. Semicolons and blanks at the end are left out.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 fn statement(sql: &str) -> String {
     let sql = sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace());
     format!(r"SELECT left(COLUMNS('(.*)')::VARCHAR, {}) AS '\1' FROM query({})", CELL + 1, literal(sql))
@@ -409,6 +413,13 @@ fn child(format: Option<OsString>, path: Option<OsString>) -> i32 {
     // The app that started this keeps stdin open while it waits: closed, it is gone.
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut input, &mut std::io::sink());
+        // At once, without C++'s exit handlers, which would tear DuckDB down under its threads.
+        #[cfg(unix)]
+        // SAFETY: _exit ends the process and touches nothing of it.
+        unsafe {
+            libc::_exit(ORPHAN)
+        };
+        #[cfg(not(unix))]
         std::process::exit(ORPHAN);
     });
     match answer(&path, format, &sql) {
@@ -426,6 +437,7 @@ fn child(format: Option<OsString>, path: Option<OsString>) -> i32 {
 }
 
 /// Why a query gave no answer, in the child.
+#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
 #[derive(Debug)]
 enum Refusal {
     /// DuckDB's own error, in its words.

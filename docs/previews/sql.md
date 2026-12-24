@@ -8,7 +8,7 @@ built into Coxswain, runs it over the file. The file is the table `data`, so
 tab of its own, **SQL**, beside the file's own table, and can be sorted like it. Both apps have
 it.
 
-<!-- screenshot: gui-previews-sql.png: a Parquet file's preview with the SQL tab open, a GROUP BY answer of a few rows, the SQL… button above the tabs -->
+![The desktop app's preview pane on flights.parquet: the SQL… button above the tabs flights · 300, Schema and SQL · 3, the SQL tab open with a GROUP BY answer of three rows (pad, flights, fuel, top_km), and the status line The query gave 3 rows: they are in the SQL tab](../screenshots/gui-previews-sql.png)
 
 ## Contents
 

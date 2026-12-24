@@ -2,7 +2,6 @@
 //! DuckDB itself, the child's memory bound, a crash, a stop.
 
 use super::*;
-use std::time::Instant;
 
 /// Not a test on its own: the child the tests below start, this test binary run on this test
 /// alone, told by `COXSWAIN_TEST_SQL_CHILD` what to be. The format and the file are its last two
@@ -28,27 +27,6 @@ pub(super) fn child_command() -> Command {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "sql::tests::child_entry", "--test-threads=1", "--nocapture"]).env("COXSWAIN_TEST_SQL_CHILD", "query");
     c
-}
-
-fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("coxswain-sql-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
-fn wait(q: &Query) -> Result<Answer, String> {
-    let until = Instant::now() + crate::test_limit(Duration::from_secs(60));
-    loop {
-        if let Some(got) = q.done() {
-            return got;
-        }
-        assert!(Instant::now() < until, "the query ends");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
-fn ask(path: &Path, format: Format, sql: &str) -> Result<Answer, String> {
-    wait(&Query::start(path, format, sql))
 }
 
 #[test]
@@ -77,6 +55,28 @@ fn statements_lose_their_semicolons() {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 mod with_duckdb {
     use super::*;
+    use std::time::Instant;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-sql-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn wait(q: &Query) -> Result<Answer, String> {
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(60));
+        loop {
+            if let Some(got) = q.done() {
+                return got;
+            }
+            assert!(Instant::now() < until, "the query ends");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn ask(path: &Path, format: Format, sql: &str) -> Result<Answer, String> {
+        wait(&Query::start(path, format, sql))
+    }
 
     /// A Parquet file of `rows` rows (id, name, score), written by a DuckDB of the test's own.
     fn parquet(dir: &Path, name: &str, rows: u64) -> PathBuf {
