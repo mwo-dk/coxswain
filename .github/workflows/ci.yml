@@ -185,9 +185,9 @@ jobs:
       # demuxers on: video and sound in a web view must still reach nothing, and the common
       # formats must still play. In a container with a current WebKitGTK and GStreamer: the
       # runner's WebKitGTK (2.52) plays no media from the app's own schemes at all, so there the
-      # movies would prove nothing.
+      # movies would prove nothing. On x64 only: Arch's image has no ARM build.
       - name: Sealed web view with GStreamer's plugins
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.arch == 'X64'
         shell: bash
         timeout-minutes: 75
         run: |
