@@ -147,10 +147,11 @@ fn stealing(times: &mut Vec<std::time::Instant>, given: &mut u32, now: std::time
     times.len() >= STEALS || *given >= STEALS_SINCE_GIVEN
 }
 
-/// Whether the user is in the page (#1426): the app's window active, the pointer over the page or
-/// the page holding the keys, and something done there in the last minute.
-fn user_in(window_active: bool, over: bool, held: bool, since_act: Option<std::time::Duration>) -> bool {
-    window_active && (over || held) && since_act.is_some_and(|d| d < IN_PAGE)
+/// Whether the user is using the page (#1426, #1639): the app's window active, the page holding
+/// the keys (given by the user: its own script never takes them), and a key pressed or a click in
+/// it, or the keys given, in the last minute. A pointer resting over it does not count.
+fn user_in(window_active: bool, held: bool, since_act: Option<std::time::Duration>) -> bool {
+    window_active && held && since_act.is_some_and(|d| d < IN_PAGE)
 }
 
 /// How long after the user last did something in the page its messages count as theirs.
@@ -270,7 +271,6 @@ mod gtk_page {
         /// The next focus the page takes is the user's: a click on it, or `focus_preview`. Kept
         /// while the app's window is away, so the page gets the keys back when it returns.
         allowed: Cell<bool>,
-        over: Cell<bool>,
         acted: Cell<Option<Instant>>,
         /// Ticks the page's process has not answered the watchdog's question for.
         waiting: Cell<Option<u32>>,
@@ -630,17 +630,6 @@ mod gtk_page {
                     let apps = ev.keyval().name().is_some_and(|n| crate::sealed::app_key(&n, st.contains(M::CONTROL_MASK), st.contains(M::SHIFT_MASK), st.contains(M::MOD1_MASK), st.intersects(M::SUPER_MASK | M::META_MASK), false).is_some());
                     if s.held.get() && was_down && !apps { glib::Propagation::Proceed } else { glib::Propagation::Stop }
                 });
-                let s = state.clone();
-                view.connect_enter_notify_event(move |_, _| {
-                    s.over.set(true);
-                    s.acted.set(Some(Instant::now()));
-                    glib::Propagation::Proceed
-                });
-                let s = state.clone();
-                view.connect_leave_notify_event(move |_, _| {
-                    s.over.set(false);
-                    glib::Propagation::Proceed
-                });
                 // Esc always leaves it, and the app's other keys (`sealed::app_key`: the function
                 // keys, the menu key, Ctrl+Tab) are the app's: all taken before the page sees them.
                 let (s, m, a) = (state.clone(), main.clone(), app.clone());
@@ -751,7 +740,7 @@ mod gtk_page {
                             let Some(text) = value.map(|v| v.to_str()) else { return };
                             let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else { return };
                             let Some(v) = v.upgrade() else { return };
-                            let user = user_in(window_active(&v), s.over.get(), s.held.get(), s.acted.get().map(|t| t.elapsed()));
+                            let user = user_in(window_active(&v), s.held.get(), s.acted.get().map(|t| t.elapsed()));
                             emit(&a, Said::Message { page, data, user });
                         }
                     }
@@ -874,17 +863,16 @@ mod tests {
         assert!(!of_session(&format!("{base}/../web/index.html"), ".."), "a token is hex");
     }
 
-    /// A message is the user's only while they are in the page: the window active, the pointer
-    /// over it or the keys in it, and something done there within the minute.
+    /// A message is the user's only while they are using the page: the window active, the keys in
+    /// it, and something done there within the minute.
     #[test]
     fn a_message_is_the_users_only_while_they_are_in_the_page() {
         let now = Some(std::time::Duration::ZERO);
-        assert!(user_in(true, true, false, now));
-        assert!(user_in(true, false, true, now));
-        assert!(!user_in(false, true, true, now), "another window");
-        assert!(!user_in(true, false, false, now), "neither over it nor in it");
-        assert!(!user_in(true, true, true, None), "nothing done there");
-        assert!(!user_in(true, true, true, Some(IN_PAGE)), "too long ago");
+        assert!(user_in(true, true, now));
+        assert!(!user_in(false, true, now), "another window");
+        assert!(!user_in(true, false, now), "the page does not hold the keys (a pointer over it is not enough)");
+        assert!(!user_in(true, true, None), "nothing done there");
+        assert!(!user_in(true, true, Some(IN_PAGE)), "too long ago");
     }
 
     /// Every message counts, a dropped one too; more than a second's worth, or one too long, ends
