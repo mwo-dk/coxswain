@@ -580,8 +580,9 @@ place, whatever its size; any other is copied once into the cache folder and ope
 ([Limits](#limits)).
 
 When another program puts a changed outer archive at its path while you are inside the inner one,
-the inner archive is not read from the new file's bytes: the pane says *The archive this one is
-inside changed: open it again*. Go back out and press **Enter** on it again.
+the inner archive is never read from the new file's bytes. The pane, at its next refresh, already
+shows the new inner archive. Only a preview of a file in the old one that is still open says *The
+archive this one is inside changed: open it again*; open the file again from the pane.
 
 #### Why does a 7z inside a zip open at once, but another say it is too large?
 

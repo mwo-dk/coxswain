@@ -248,6 +248,19 @@ struct Window {
 
 static WINDOWS: std::sync::Mutex<Vec<Window>> = std::sync::Mutex::new(Vec::new());
 
+/// The markers of windows dropped because their outer file changed, the newest last: a path
+/// through one still says so, not only to the first to find it.
+static DROPPED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+const DROPPED_KEPT: usize = 64;
+
+/// `e`, met at `path`; said as the outer archive changed when `path` is a dropped window's marker.
+fn dropped_or(path: &Path, e: io::Error) -> io::Error {
+    if e.kind() == io::ErrorKind::NotFound && DROPPED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m == path) {
+        return outer_changed();
+    }
+    e
+}
+
 /// Which file an open file is, as it is now: device, inode (on Windows volume and file ID),
 /// size and modified time.
 type Which = (u64, u128, u64, (i64, u32));
@@ -283,10 +296,14 @@ fn drop_windows(file: &Path, was: Which) {
         }
         !stale
     });
-    for m in gone {
-        let _ = std::fs::remove_file(&m);
-        uncache(&m);
+    for m in &gone {
+        let _ = std::fs::remove_file(m);
+        uncache(m);
     }
+    let mut dropped = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
+    dropped.extend(gone);
+    let over = dropped.len().saturating_sub(DROPPED_KEPT);
+    dropped.drain(..over);
 }
 
 fn outer_changed() -> io::Error {
@@ -346,7 +363,7 @@ fn open_raw(path: &Path) -> io::Result<Raw> {
             }
             Raw::Part { f, file, start, len, at: 0 }
         }
-        None => Raw::File(File::open(path)?),
+        None => Raw::File(File::open(path).map_err(|e| dropped_or(path, e))?),
     })
 }
 
@@ -1759,7 +1776,7 @@ type Stamp = (u64, Option<std::time::SystemTime>, u64);
 /// a tag or a chmod, listing again for nothing); add it if such copies matter.
 fn stamp(path: &Path) -> io::Result<Stamp> {
     use std::hash::{Hash, Hasher};
-    let m = std::fs::metadata(path)?;
+    let m = std::fs::metadata(path).map_err(|e| dropped_or(path, e))?;
     let (mut len, mut time) = (m.len(), m.modified().ok());
     let mut ids = std::hash::DefaultHasher::new();
     id_of(path, &m).hash(&mut ids);
@@ -2796,6 +2813,7 @@ pub fn clean_up() {
     let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
     kept.clear();
     WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    DROPPED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if let Some(d) = crate::helper::folder() {
         let me = crate::spill::run();
         let _ = std::fs::remove_dir_all(d.join("nested").join(me));
@@ -5311,8 +5329,9 @@ fn rewrite(
     let _all = writing_lock()?;
     // Checked again here, as the archive is now: two adds of one name could both pass their
     // check before the lock, and the second then wrote the name twice (#1714).
+    let exists = archive.exists();
     let add: Vec<&(String, New)> = match names {
-        Some(check) if archive.exists() => {
+        Some(check) if exists => {
             let now = items(archive)?;
             check(&now)?;
             let have: std::collections::HashSet<&str> = now.iter().map(|it| it.name).collect();
@@ -5328,7 +5347,6 @@ fn rewrite(
     crate::spill::staging_in(archive.parent().unwrap_or(Path::new(".")));
     let tmp = archive.with_file_name(format!(".{name}.{me}.coxswain-tmp"));
     let plain = archive.with_file_name(format!(".{name}-tar.{me}.coxswain-tmp"));
-    let exists = archive.exists();
     let mut used = false;
     let written = (|| -> io::Result<()> {
         if k == Kind::Zip {
@@ -5772,14 +5790,18 @@ pub fn rename_in(archive: &Path, from: &str, to: &str, password: Option<&str>) -
         ));
     }
     let inside = format!("{to}/");
+    let prefix = format!("{from}/");
+    // `from` taken away or renamed meanwhile: refused, not a rename of nothing said as done.
     let check = |have: &Items| {
+        if !have.iter().any(|it| it.name == from || it.name.starts_with(&prefix)) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("{from} is not in {}", archive.display())));
+        }
         if have.iter().any(|it| it.name == to || it.name.starts_with(&inside)) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{to} exists")));
         }
         Ok(())
     };
     check(&*items(archive)?)?;
-    let prefix = format!("{from}/");
     rewrite(
         archive,
         &|name| {
@@ -9348,6 +9370,12 @@ pub(crate) mod tests {
             meanwhile(Box::new(move || rename_in(&a2, "new", "moved", None).unwrap()));
             let err = rename_in(&a, "x.txt", "moved", None).unwrap_err();
             assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::AlreadyExists, "moved exists".into()), "{ending}");
+            // What was to be renamed went meanwhile: refused, nothing said as moved.
+            let a2 = a.clone();
+            meanwhile(Box::new(move || remove(&a2, &["moved".into()], None).unwrap()));
+            let err = rename_in(&a, "moved", "again", None).unwrap_err();
+            assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::NotFound, format!("moved is not in {}", a.display())), "{ending}");
+            mkdir(&a, "moved", None).unwrap();
             // A folder that came meanwhile is not written twice, and the add goes in.
             let a2 = a.clone();
             meanwhile(Box::new(move || mkdir(&a2, "docs", None).unwrap()));
@@ -9493,7 +9521,12 @@ pub(crate) mod tests {
         assert_eq!((err.kind(), err.to_string()), (io::ErrorKind::NotFound, crate::t!("archive.outer_changed")));
         assert!(window_of(&marker).is_none(), "dropped");
         assert!(!marker.exists(), "its marker too");
-        assert!(items(&marker).is_err(), "no list kept of it");
+        // Every later look through it says so too, not only the first.
+        for _ in 0..2 {
+            let err = items(&marker).err().expect("no list kept of it");
+            assert_eq!(err.to_string(), crate::t!("archive.outer_changed"));
+            assert_eq!(open_raw(&marker).err().expect("refused").to_string(), crate::t!("archive.outer_changed"));
+        }
         drop(held);
         let note = outer.join("inner.zip").join("note.txt");
         assert_eq!(std::fs::read(peek(&note).unwrap()).unwrap(), b"the new one");

@@ -356,7 +356,7 @@
   "other": "{n} sõnumit ei saanud välja kopeerida; teised said."
  },
  "archive.nested_read_only": "Kirjutuskaitstud: see on arhiiv arhiivi sees, avatud koopiast. Selle muutmiseks kopeerige sisemine arhiiv F5-ga välja",
- "archive.outer_changed": "Arhiiv, milles see asub, on muutunud: ava see uuesti.",
+ "archive.outer_changed": "Arhiiv, milles see asub, on muutunud: ava see uuesti",
  "archive.part_missing": "{name} puudub: osadeks jagatud 7z avaneb ainult kõigi osadega, mis on nummerdatud vahedeta",
  "archive.zip_part_missing": "{name} puudub: osadeks jagatud zip avaneb ainult kõigi osadega, mis on nummerdatud vahedeta",
  "archive.zip_parts_zip64": "Nii suurt osadeks jagatud zip-faili (zip64) ei loeta: ühenda enne selle osad (zip -s 0)",
