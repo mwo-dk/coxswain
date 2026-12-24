@@ -10,14 +10,14 @@ use std::process::Command;
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// The profile: `ENTRY` and `DIR` are given as parameters, so no path is written into it. Of
-/// `/System` only what starting a program reads, as Apple's own profiles and WebKit's allow it:
+/// `/System` only what starting a program reads, as WebKit's and Chromium's profiles allow it:
 /// `/System/Library` (dyld, the frameworks, the shared cache before macOS 13) and the OS cryptex,
 /// which holds the shared cache from macOS 13 on, by each of its three paths. No other volume
 /// under `/System/Volumes` (Preboot's own folders, VM, Update, Recovery, Hardware, any later one)
-/// is allowed (#1700), and the data volume (every user file again, by its firmlink) is denied
-/// after the rest besides, as a later rule wins. The root folder itself (its list of names,
-/// nothing below it) may be read: dyld opens it to find the shared cache and aborts the program
-/// when it cannot (#1683).
+/// is allowed (#1700). The data volume is denied after the rest besides, as a later rule wins: a
+/// guard for its parts that no firmlink names, should a later allow come to cover them. The root
+/// folder itself (its list of names, nothing below it) may be read: dyld opens it to find the
+/// shared cache and aborts the program when it cannot (#1683).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))
