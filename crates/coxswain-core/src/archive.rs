@@ -5161,7 +5161,8 @@ fn modified(path: &Path) -> u64 {
 }
 
 /// How a 7z is locked with `pw`: AES-256, its key made with 2^19 rounds as 7-Zip makes it (the
-/// crate's own 2^8 makes guessing the password two thousand times cheaper), then LZMA2.
+/// crate's default since 0.30, set here all the same: before, its 2^8 made guessing the password
+/// two thousand times cheaper), then LZMA2.
 pub(crate) fn seven_locking(pw: &str) -> Vec<sevenz_rust2::EncoderConfiguration> {
     let mut aes =
         sevenz_rust2::encoder_options::AesEncoderOptions::new(sevenz_rust2::Password::from(pw));
