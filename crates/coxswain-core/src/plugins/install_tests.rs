@@ -80,16 +80,6 @@ fn a_package_is_checked_before_anything_is_written() {
     fs::write(p.join("foo.wasm"), b"x").unwrap();
     fs::write(p.join("plugin.toml"), toml("1.0").as_bytes()).unwrap();
     assert!(Package::read(&p).err().unwrap().contains("plugin.version"));
-    // A separate program, not installable yet.
-    fs::write(
-        p.join("plugin.toml"),
-        toml("1.0.0")
-            .replace("kind = \"wasm\"", "kind = \"program\"")
-            .replace("foo.wasm", "foo")
-            .replace("[[reads]]", "arch = [\"x86_64\"]\n\n[[reads]]"),
-    )
-    .unwrap();
-    assert!(Package::read(&p).is_err());
     // A folder without a manifest.
     assert!(Package::read(&src).is_err());
     let _ = fs::remove_dir_all(&src);
@@ -194,7 +184,7 @@ fn manifest(name: &str, publisher: &str, version: &str, extensions: &str) -> Man
 }
 
 fn chosen() -> PluginsConfig {
-    PluginsConfig { types: [("foo".to_string(), "foo/foo".to_string())].into(), text: vec!["foo/foo".into()], off: vec!["foo/old".into()] }
+    PluginsConfig { types: [("foo".to_string(), "foo/foo".to_string())].into(), text: vec!["foo/foo".into()], off: vec!["foo/old".into()], ..Default::default() }
 }
 
 /// #1512: a file's name in a package reaches a message, and so the terminal, plain: no escape
@@ -955,4 +945,41 @@ fn a_descriptor_must_say_what_the_directory_says() {
     e.crc ^= 1;
     e.local.0 = e.crc;
     headers(read(e));
+}
+
+/// A separate program (#1203): read and loaded without being run, installed runnable by its
+/// owner alone; on Windows only an `.exe`.
+#[test]
+fn a_program_installs_runnable_and_an_exe_on_windows() {
+    let src = root();
+    let p = src.join("prog");
+    fs::create_dir_all(&p).unwrap();
+    let manifest = |entry: &str| {
+        toml("1.0.0").replace("kind = \"wasm\"", "kind = \"program\"").replace("foo.wasm", entry).replace("[[reads]]", &format!("arch = [\"{}\"]\n\n[[reads]]", std::env::consts::ARCH))
+    };
+    fs::write(p.join("foo.exe"), b"MZ").unwrap();
+    fs::write(p.join("foo"), b"#!/bin/sh\n").unwrap();
+    fs::write(p.join("plugin.toml"), manifest("foo")).unwrap();
+    let pkg = Package::read(&p).unwrap();
+    match pkg.load() {
+        Err(e) if cfg!(windows) => assert!(e.contains("foo"), "{e}"),
+        Ok(Loaded::Program) if !cfg!(windows) => {}
+        _ => panic!("loads as a program, refused on Windows without .exe"),
+    }
+    fs::write(p.join("plugin.toml"), manifest("foo.exe")).unwrap();
+    let pkg = Package::read(&p).unwrap();
+    assert!(matches!(pkg.load(), Ok(Loaded::Program)));
+    let warning = if crate::plugins::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") };
+    assert!(pkg.asked(&PluginsConfig::default()).warnings.contains(&warning));
+    let dest = root();
+    let at = install_in(&dest, &pkg, false).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(at.join("foo.exe")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(at.join("plugin.toml")).unwrap().permissions().mode() & 0o100, 0, "only the entry runs");
+    }
+    let _ = at;
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&dest);
 }

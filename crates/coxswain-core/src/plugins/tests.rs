@@ -24,6 +24,12 @@ fn sample() -> &'static Plugin {
     P.get_or_init(|| Plugin::load(&std::fs::read(sample_path()).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin"))
 }
 
+/// The sample as `install` loads a package.
+fn loaded() -> &'static install::Loaded {
+    static L: OnceLock<install::Loaded> = OnceLock::new();
+    L.get_or_init(|| install::Loaded::Wasm(Plugin::load(&std::fs::read(sample_path()).expect("read the sample plugin"), &Limits::default()).expect("load the sample plugin")))
+}
+
 /// The sample's claim on a file, as the registry would make it: its own manifest, its package
 /// folder beside the component (with its `web/`), the read `sample`; `edits` as given.
 fn claim(edits: bool) -> registry::Claim {
@@ -854,7 +860,7 @@ fn a_file_is_tried_as_coxswain_would_read_it() {
     let f = dir.join("a.any");
     std::fs::write(&f, "SAMPLE1 table\na\tb\n1\t2\n").unwrap();
     let limits = Limits::default();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert_eq!(t.read.as_deref(), Some("sample"));
     assert_eq!(t.missing, vec!["a.idx".to_string()]);
     assert!(t.failed.is_empty(), "{:?}", t.failed);
@@ -864,11 +870,11 @@ fn a_file_is_tried_as_coxswain_would_read_it() {
     assert!(t.usage.memory > 0 && t.usage.memory <= limits.memory);
     // A file no read takes is not handed to the plugin.
     std::fs::write(&f, "NOT A SAMPLE").unwrap();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert!(t.read.is_none() && !t.failed.is_empty() && t.usage.fuel == 0);
     // What breaks the contract is named, for each app.
     std::fs::write(&f, "SAMPLE1 app-button\n").unwrap();
-    let t = install::try_file(&c.manifest, &c.dir, sample(), &f, &limits);
+    let t = install::try_file(&c.manifest, &c.dir, loaded(), &f, &limits);
     assert!(t.failed.iter().filter(|m| m.contains("app:")).count() == 2, "{:?}", t.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }

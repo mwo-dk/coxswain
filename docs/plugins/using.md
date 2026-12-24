@@ -156,7 +156,8 @@ Each installed plugin is shown with what its manifest (`plugin.toml`) says:
 | Name and version | As the plugin names itself. |
 | Id | Its folder's name under the plugins folder. |
 | Publisher | What the plugin says. **Not checked**: anyone can write any name there. |
-| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* would run with your rights and is marked in red with that warning (not installable yet). |
+| Kind | *WebAssembly, sealed*: it reads only the files it is handed. A *separate program* runs in the system's sandbox: *not trusted: runs in the sandbox* (where the system has none, in red: *not trusted: does not run*); once you trust it, *trusted: runs without a sandbox*, with your rights ([The sandbox](programs.md#the-sandbox)). |
+| Trust it | For a separate program only: the tick box **Trust it: run it without a sandbox** in the desktop app (ticking it asks first, with **Trust it** and **Cancel**), the row of that name in the terminal app (**Space** or **Enter**; trusting asks first, **Y** confirms, **Esc** does not). Taking the trust back does not ask. Installing it again drops the trust ([Separate programs](programs.md#trusting-a-program)). |
 | Views | What it shows: *Blocks Coxswain draws, in both apps*; *Its own web page in the desktop app, blocks in the terminal app*; or *Desktop app only* (a web page only, which the terminal app cannot show). |
 | Changes to files | *Never proposes any*, or *May propose changes to files*: it may propose a change, which you see in Compare and save or discard ([Proposed changes](../previews/proposed-edits.md)). |
 | Systems | The systems it is made for; a plugin for another system is listed with why it does not run here. |
@@ -217,7 +218,7 @@ here: untick it under its plugin to turn it off, or tick *also for text files* t
 | Move | **Up**, **Down**; **Left**, **Right** change the area | Click |
 | Turn a part on or off | **Space** or **Enter** on its `[x]` row | Its tick box |
 | A part also for text files | **Space** or **Enter** on its *also for text files* row, under the part | Its tick box under the part |
-| Remove | **Enter** or **Delete** on the plugin's row, then **Enter** (**Esc** keeps it) | **Remove**, then **Remove** again |
+| Remove | **Enter** or **Delete** on the plugin's row, then **Y** (**Esc** keeps it) | **Remove**, then **Remove** again |
 | Its whole manifest | The box at the bottom: the question, its name, id and publisher, the warnings, its kind, views, changes to files and permissions, then the rest; **v** shows the whole of it in the viewer when it is cut | Every line, always |
 | Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **F2** installs (**Enter** does not, so one press too many installs nothing unread), **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
 | A file type's choice | **Enter** takes the next choice | A list to choose from |
@@ -236,6 +237,8 @@ types = { foo = "foo-reader/foo", pdf = "coxswain" }
 off = ["foo-reader/bar"]
 # Parts that also take files that are text.
 text = ["foo-reader/log"]
+# Separate programs trusted to run without a sandbox: Settings writes these.
+trusted = [{ id = "my-tool", program = "9f86d0…", manifest = "2c26b4…", web = "e3b0c4…" }]
 ```
 
 | Key | What it does |
@@ -243,6 +246,7 @@ text = ["foo-reader/log"]
 | `types` | Per extension (lower case, no dot): `"id/read"` for a plugin's part, `"coxswain"` for Coxswain's own viewer. A type not named follows *Not chosen* above. |
 | `off` | Parts of plugins turned off, as `"id/read"`. |
 | `text` | Parts of plugins that also take files that are text, as `"id/read"`: a text format told by its first bytes. |
+| `trusted` | Separate programs trusted to run without a sandbox: each its id and the SHA-256 of its entry (`program`), of its `plugin.toml` (`manifest`) and of its `web/` folder (`web`), as Settings wrote them. A copy that no longer matches does not run; installing or removing one takes it off; a `config.toml` with a mistake trusts none ([Separate programs](programs.md#trusting-a-program)). |
 
 ## Questions
 

@@ -224,7 +224,8 @@ SDK does: a session's `Plugin::switch`, asked after each `Reply::View`, names th
 (`Switch() (Kind, bool)`, optional, on the session), JavaScript's `switch()` with
 `export const switching = exportSwitching(preview)`, and Python's `Plugin.switch()`; each is
 built for the world `switcher`. A plugin built for `previewer` as before keeps the kind it opened
-with.
+with. A [separate program](programs.md) switches with no export: Coxswain sends it the call
+`switched` after its `switch`, and it answers the new kind's view.
 
 ## Proposed changes
 
@@ -1129,7 +1130,8 @@ Yes, if it exports `switching` (the Rust SDK's `Plugin::switch`): it answers an 
 `switch(kind)` and gives the new kind's view from `switched`. Only to a kind the app offered and
 the manifest names, so the terminal app never switches to a web view. A plugin without
 `switching`, such as one built for `previewer` before it existed, keeps the kind it opened
-with, and its `switch` fails the call. [Switching the kind of view](#switching-the-kind-of-view)
+with, and its `switch` fails the call. A [separate program](programs.md) needs no export: it
+answers the call `switched`. [Switching the kind of view](#switching-the-kind-of-view)
 
 #### Which languages can implement it?
 
@@ -1142,4 +1144,4 @@ large (about 18 and 13 MB) and are compiled once, at install, in a few seconds
 ([Compiled once, and kept](security.md#compiled-once-and-kept)).
 
 ---
-[← Previous: The manifest](manifest.md) · [Next: Interactive previews, one contract →](interactive.md)
+[← Previous: The manifest](manifest.md) · [Next: Separate programs →](programs.md)
