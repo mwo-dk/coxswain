@@ -27,7 +27,7 @@
     "mammoth": "^1.13.0",
     "marked": "^18.4.2",
     "marked-katex-extension": "^5.1.13",
-    "mermaid": "^12.3.0"
+    "mermaid": "^13.0.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7",
