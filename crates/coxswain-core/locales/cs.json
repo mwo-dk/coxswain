@@ -2581,7 +2581,7 @@
  "feature.text.try4": "Přejděte na nález a stiskněte Enter, abyste přešli na soubor. Pokud skupina říká, že slova v souborech jsou vypnutá, nabídne Zapnout.",
  "feature.text_and_code.a1": "Když je v příkazovém řádku text, Space patří jemu. Stiskněte Esc a řádek se vymaže, nebo použijte {view}, které panel přepíná vždy.",
  "feature.text_and_code.a2": "Soubor nad 16 MB se čte po řádcích, ne podle syntaxe, a proto zůstává bez barev. Obě aplikace ho ukážou celý, po obrazovkách; {edit} ho otevře ve vašem editoru.",
- "feature.text_and_code.a3": "Asi 200, i staré: mezi nimi COBOL, Fortran, Pascal, BASIC, assembler, VHDL a Verilog. Pro několik (COBOL, PowerShell, Visual Basic, Prolog) nemá terminálová aplikace gramatiku a ukáže je prosté. Kde dva jazyky sdílejí příponu (.mod, .pro, .v), rozhodne text souboru.",
+ "feature.text_and_code.a3": "Asi 200, i staré: mezi nimi COBOL, Fortran, Pascal, BASIC, assembler, VHDL a Verilog. Pro několik (PowerShell, Visual Basic, Prolog) nemá terminálová aplikace gramatiku a ukáže je prosté. Kde dva jazyky sdílejí příponu (.mod, .pro, .v), rozhodne text souboru.",
  "feature.text_and_code.q1": "Space napíše mezeru do příkazového řádku, místo aby otevřel náhled.",
  "feature.text_and_code.q2": "Proč se velký soubor ukazuje bez barev?",
  "feature.text_and_code.q3": "Které jazyky se zvýrazňují?",

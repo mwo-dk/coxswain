@@ -2533,7 +2533,7 @@
  "feature.text.try4": "Gå til eit treff og trykk Enter for å gå til fila. Viss gruppa seier at ord i filer er slått av, tilbyr ho Slå på.",
  "feature.text_and_code.a1": "Når det står tekst på kommandolinja, høyrer Space til ho. Trykk Esc for å tømme linja, eller bruk {view}, som alltid slår panelet av og på.",
  "feature.text_and_code.a2": "Ei fil over 16 MB blir lesen linje for linje, ikkje etter syntaksen, og blir difor vist utan fargar. Begge appane viser heile fila, éin skjerm om gongen; {edit} opnar ho i redigeringsprogrammet ditt.",
- "feature.text_and_code.a3": "Om lag 200, gamle òg: mellom anna COBOL, Fortran, Pascal, BASIC, assembly, VHDL og Verilog. Terminalappen manglar grammatikk for nokre få (COBOL, PowerShell, Visual Basic, Prolog) og viser dei utan fargar. Der to språk deler filtype (.mod, .pro, .v), avgjer teksten i fila.",
+ "feature.text_and_code.a3": "Om lag 200, gamle òg: mellom anna COBOL, Fortran, Pascal, BASIC, assembly, VHDL og Verilog. Terminalappen manglar grammatikk for nokre få (PowerShell, Visual Basic, Prolog) og viser dei utan fargar. Der to språk deler filtype (.mod, .pro, .v), avgjer teksten i fila.",
  "feature.text_and_code.q1": "Space skriv eit mellomrom på kommandolinja i staden for å opne førehandsvisinga.",
  "feature.text_and_code.q2": "Kvifor blir ei stor fil vist utan fargar?",
  "feature.text_and_code.q3": "Kva for språk blir utheva?",

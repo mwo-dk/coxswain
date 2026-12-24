@@ -2456,7 +2456,7 @@
  "feature.text.try4": "移到一個結果並按 Enter 前往該檔案。若該群組顯示檔案內的文字搜尋已關閉，它會提供「開啟」。",
  "feature.text_and_code.a1": "命令列有文字時，Space 歸命令列使用。按 Esc 清除該行，或使用 {view}，它一律會切換窗格。",
  "feature.text_and_code.a2": "超過 16 MB 的檔案按行讀取，而不按語法，所以不著色。兩個應用程式都會一屏一屏地顯示全部內容；按 {edit} 在編輯器中開啟。",
- "feature.text_and_code.a3": "大約 200 種，舊的語言也有：包括 COBOL、Fortran、Pascal、BASIC、組合語言、VHDL 和 Verilog。終端機版缺少少數幾種的語法（COBOL、PowerShell、Visual Basic、Prolog），會以純文字顯示。兩種語言共用同一副檔名時（.mod、.pro、.v），由檔案的內容決定。",
+ "feature.text_and_code.a3": "大約 200 種，舊的語言也有：包括 COBOL、Fortran、Pascal、BASIC、組合語言、VHDL 和 Verilog。終端機版缺少少數幾種的語法（PowerShell、Visual Basic、Prolog），會以純文字顯示。兩種語言共用同一副檔名時（.mod、.pro、.v），由檔案的內容決定。",
  "feature.text_and_code.q1": "Space 在命令列輸入空格，而不是開啟預覽。",
  "feature.text_and_code.q2": "為什麼大檔案顯示時沒有顏色？",
  "feature.text_and_code.q3": "哪些語言有語法標示？",
