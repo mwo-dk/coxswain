@@ -6,8 +6,9 @@
 //
 // A plugin extends `Plugin`, and its main module exports `preview = exportPlugin(MyPlugin)`;
 // `jco componentize` makes the component from it against wit/preview.wit. A plugin that also
-// reads on threads extends `Parallel` and exports `parallel = exportParallel(...)` too, against
-// the world `previewer-threads` of wit/world.wit.
+// reads on threads extends `Parallel` and exports `parallel = exportParallel(...)` too, and one whose
+// sessions switch their kind of view (`switch()`) exports `switching = exportSwitching(preview)`;
+// both build against the world `switcher-threads` (or `previewer-threads`, `switcher`) of wit/world.wit.
 /// <reference path="../types/preview.d.ts" />
 import { read, size } from "coxswain:preview/host@0.2.0";
 import * as limits from "./limits.js";
@@ -122,6 +123,18 @@ export class Plugin {
   }
 
   /**
+   * A kind of view to change to, asked after each event answered with `Reply.View`: the other one
+   * the app offered (`"web"` to `"blocks"`, or back). Coxswain is then sent `view()` as the new
+   * kind's view. Refused, the view kept, for the kind shown or one not in the offer's `kinds` or
+   * the manifest's: change the plugin's own kind only to one the offer holds. By default none: the
+   * kind stays. Needs the component built for the world `switcher` and `exportSwitching`.
+   * @returns {Kind | undefined}
+   */
+  switch() {
+    return undefined;
+  }
+
+  /**
    * Bytes of the last proposal from `offset`, at most `length`.
    * @param {bigint} offset
    * @param {number} length
@@ -163,7 +176,11 @@ function guard(f) {
  */
 export function exportPlugin(P) {
   /** @param {Plugin} p @param {Reply} r @returns {Next} */
-  const next = (p, r) => (r.tag === "view" ? { tag: "view", val: p.view() } : r);
+  const next = (p, r) => {
+    if (r.tag !== "view") return r;
+    const kind = p.switch();
+    return kind ? { tag: "switch", val: kind } : { tag: "view", val: p.view() };
+  };
 
   class Session {
     /** @type {Plugin} */
@@ -178,6 +195,10 @@ export function exportPlugin(P) {
         const p = P.open(kind, offer, state);
         return [new Session(p), p.kind(offer), p.view()];
       });
+    }
+    /** The session's view, for `switching.switched`. @param {Session} s @returns {View} */
+    static viewOf(s) {
+      return guard(() => s.#p.view());
     }
     /** @param {string} kind */
     static openText(kind) {
@@ -265,6 +286,20 @@ export function exportParallel(P) {
         if (new TextEncoder().encode(t).length > limits.MAX_CHUNK) throw new Error(`text of more than ${limits.MAX_CHUNK} bytes in one call: give it by cursor`);
         return [t, n === undefined || n === null ? undefined : BigInt(n)];
       });
+    },
+  };
+}
+
+/**
+ * The `switching` interface's export, for a plugin whose `switch()` names a kind: `export const
+ * switching = exportSwitching(preview);` beside `preview`, built against the world `switcher`.
+ * @param {{Session: {viewOf(s: unknown): View}}} preview what `exportPlugin` made
+ */
+export function exportSwitching(preview) {
+  return {
+    /** @param {unknown} session @param {Kind} kind @returns {View} */
+    switched(session, kind) {
+      return preview.Session.viewOf(session);
     },
   };
 }

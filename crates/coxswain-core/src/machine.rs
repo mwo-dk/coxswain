@@ -678,6 +678,13 @@ thread_local! {
     pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Whether a `mounts_once` is under way on this thread (what is asked about the disks may be
+/// kept until it ends).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn in_mounts_once() -> bool {
+    ONCE.with_borrow(Option::is_some)
+}
+
 /// `f`, with the mount table read at most once in it however many items it puts in the bin
 /// (each put of one looked at it three times, #1161). A mount made or gone meanwhile is seen by
 /// the next operation; the put's own checks of each device still say no to a stale one.
@@ -686,6 +693,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     impl Drop for Reset {
         fn drop(&mut self) {
             ONCE.set(None);
+            #[cfg(windows)]
+            crate::os_bin::forget();
         }
     }
     if ONCE.with_borrow(Option::is_some) {
@@ -697,7 +706,7 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (the trash crate's `trash_folders`), read once in `mounts_once`.
+/// looked for (`bin::fd::bins`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
@@ -713,7 +722,7 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
 }
 
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
-/// (getmntinfo's is shared with the trash crate's listing), without asking any file system (a
+/// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn read_mount_points() -> Vec<PathBuf> {
@@ -766,7 +775,7 @@ fn read_mount_points() -> Vec<PathBuf> {
             unsafe { all.set_len(got) };
             break all
                 .iter()
-                // As the bins' list (the trash crate) leaves out one with no device named.
+                // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
                 // SAFETY: the name ends with a NUL inside its array.
                 .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))

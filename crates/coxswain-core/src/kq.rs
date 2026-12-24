@@ -3,7 +3,7 @@
 //! new folder every file below it, so a copy into a watched folder could use up the process's
 //! open files (OpenBSD allows 512); it also hands the kernel every watch again on each one
 //! added. Here a folder fires when an entry in it is added, removed or renamed; a watch reaches
-//! the kernel at once, and many added through `paths_mut` reach it together.
+//! the kernel at once, and many added through `update_paths` reach it together.
 
 use kqueue::{EventData, EventFilter, FilterFlag, Ident, Vnode};
 use notify::{EventHandler, RecursiveMode, WatcherKind};
@@ -92,24 +92,27 @@ impl notify::Watcher for KqueueWatcher {
         s.kq.watch().map_err(notify::Error::io)
     }
 
-    /// Many folders, handed to the kernel in one call at `commit` (each `watch` hands it all).
-    fn paths_mut<'me>(&'me mut self) -> Box<dyn notify::PathsMut + 'me> {
-        struct Batch<'a>(std::sync::MutexGuard<'a, Shared>);
-        impl notify::PathsMut for Batch<'_> {
-            fn add(&mut self, path: &Path, _mode: RecursiveMode) -> notify::Result<()> {
-                add(&mut self.0, path)
-            }
-            fn remove(&mut self, path: &Path) -> notify::Result<()> {
-                self.0
+    /// Many folders, handed to the kernel in one call at the end (each `watch` hands it all).
+    fn update_paths(&mut self, ops: Vec<notify::PathOp>) -> Result<(), notify::UpdatePathsError> {
+        use notify::{PathOp, UpdatePathsError};
+        let mut s = lock(&self.shared);
+        let mut rest = ops.into_iter();
+        while let Some(op) = rest.next() {
+            let done = match &op {
+                PathOp::Watch(path, _) => add(&mut s, path),
+                PathOp::Unwatch(path) => s
                     .kq
                     .remove_filename(path, EventFilter::EVFILT_VNODE)
-                    .map_err(|_| notify::Error::watch_not_found())
-            }
-            fn commit(mut self: Box<Self>) -> notify::Result<()> {
-                self.0.kq.watch().map_err(notify::Error::io)
+                    .map_err(|_| notify::Error::watch_not_found()),
+                _ => Err(notify::Error::generic("a path operation kqueue does not know")),
+            };
+            if let Err(e) = done {
+                let _ = s.kq.watch(); // what was added before it still reaches the kernel
+                return Err(UpdatePathsError::new(e, Some(op), rest.collect()));
             }
         }
-        Box::new(Batch(lock(&self.shared)))
+        s.kq.watch()
+            .map_err(|e| UpdatePathsError::new(notify::Error::io(e), None, vec![]))
     }
 
     fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
@@ -168,12 +171,11 @@ mod tests {
             rx.recv_timeout(Duration::from_millis(1200)).is_err(),
             "unwatched: quiet"
         );
-        let mut b = w.paths_mut();
-        b.add(&dir.join("tree0"), RecursiveMode::NonRecursive)
-            .unwrap();
-        b.add(&dir.join("tree1"), RecursiveMode::NonRecursive)
-            .unwrap();
-        b.commit().unwrap();
+        w.update_paths(vec![
+            notify::PathOp::watch_non_recursive(dir.join("tree0")),
+            notify::PathOp::watch_non_recursive(dir.join("tree1")),
+        ])
+        .unwrap();
         std::fs::write(dir.join("tree1/new"), "x").unwrap();
         let e = rx
             .recv_timeout(crate::test_limit(Duration::from_secs(5)))

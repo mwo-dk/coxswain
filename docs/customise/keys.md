@@ -99,6 +99,7 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `quit` | **F10** | `next_tab` ¹ | **Ctrl+Tab** |
 | `up` | **Up** | `prev_tab` ¹ | **Ctrl+Shift+Tab** |
 | `down` | **Down** | `toggle_preview` ¹ | **Space** |
+| `focus_preview` ¹ | **Shift+F3** | | |
 | `page_up` | **PageUp**, **Left** | `toggle_view` ¹ | **Alt+V** |
 | `page_down` | **PageDown**, **Right** | `toggle_sidebar` ¹ | **Ctrl+B** |
 | `home` | **Home** | `edit_path` ¹ | **Ctrl+L** |

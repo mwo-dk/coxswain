@@ -1638,6 +1638,11 @@ impl App {
         if matches!(self.dialog, Some(Dialog::Keys { .. })) {
             return self.key_seen(ev);
         }
+        // A key held down does not answer a question it opened.
+        #[cfg(feature = "plugins")]
+        if ev.kind == KeyEventKind::Repeat && matches!(&self.dialog, Some(Dialog::Settings(s)) if settings_plugins::confirming(s)) {
+            return;
+        }
         if let Some(key) = to_key(ev) {
             self.key_typed(key);
         }
@@ -4725,7 +4730,9 @@ impl App {
             self.undo.undone(&mut u);
             self.after_op(t!("undo.done", "what" => &u.label), t!("undo.partly", "what" => &u.label), u.refused);
             if let Some(next) = u.next {
-                let waits = u.waits.map(|w| format!(" · {}", t!("undo.waits", "what" => w))).unwrap_or_default();
+                // How to get past a wait is said the first few times (#1601).
+                let past = if u.waits.is_some() && coxswain_core::menu::once("undo_waits", &self.cfg) { format!(" · {}", t!("undo.waits_hint")) } else { String::new() };
+                let waits = u.waits.map(|w| format!(" · {}{past}", t!("undo.waits", "what" => w))).unwrap_or_default();
                 self.status = Some(format!("{} · {}{waits}", t!("undo.menu", "what" => next), t!("undo.hint", "key" => self.key_label(Action::Undo))));
             }
             // The cursor goes on what came back, where its folder is shown.
@@ -6715,6 +6722,10 @@ fn plugin(rest: &[String]) {
             }
             let plugin = pkg.load().unwrap_or_else(|e| fail(e, 1));
             println!("{} {}: {}", pkg.manifest.id, pkg.manifest.version, t!("plugin.test_here"));
+            let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
+            if program {
+                println!("! {}", if coxswain_core::plugins::registry::sandbox_ready() { t!("plugin.test_sandboxed") } else { t!("plugin.test_program") });
+            }
             let limits = coxswain_core::plugins::Limits::default();
             let mut failed = 0;
             for f in files {
@@ -6738,7 +6749,8 @@ fn plugin(rest: &[String]) {
                         println!("  - {}", coxswain_core::plugins::content::plain_error(b));
                     }
                 }
-                if tried.read.is_some() {
+                // A program has no fuel, and its memory is the system's to hold (`program::MEMORY`).
+                if tried.read.is_some() && !program {
                     println!("  {}", t!("plugin.test_usage", "fuel" => count(tried.usage.fuel as usize), "fuel_limit" => count(limits.fuel as usize), "memory" => human(tried.usage.memory as u64), "memory_limit" => human(limits.memory as u64)));
                 }
                 // What the plugin wrote to stdout and stderr (WASI), the part the host kept: its

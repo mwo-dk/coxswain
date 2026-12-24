@@ -70,10 +70,10 @@ with `--features plugins`.
 | **S** | In a table or tree: sort by the next column; again the other way |
 | **/** | In a table that filters, or a text: filter, type, then **Enter** |
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
-| **G** | In text: go to a line (its number is typed on the line above the key line) |
-| **L** | In text: line numbers on or off |
+| **G** | In text: go to a line. Type its number, then **Enter**: on the line above the key line in the terminal app, in a box above the lines in the desktop app; **Esc** drops it. A number past the last line goes to the last; one past the lines read so far, while the file is still read, says *Not found yet: the file is still being read*, and text that is no number says *Not found* on the status line. In the desktop app a text the preview wraps itself (a game's moves) scrolls to the line |
+| **L** | In text: line numbers on or off. In the terminal app for every text of the preview, in the desktop app for the text with the focus |
 | **W** | In text: wrap long lines on or off. The terminal app wraps a text of any length. The desktop app wraps a text of up to 2,000 lines, not a log shown in columns; otherwise the status line says why, and **←** **→** read the long lines. A followed log that grows past 2,000 lines unwraps and says so |
-| **P** | In text: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over |
+| **P** | In text, terminal app only: the file in your pager (`$PAGER`, else `less`), as the built-in viewer hands it over. The desktop app has no terminal to run a pager in: there **P** says so on the status line |
 | **F4** | The file in your editor (the Edit key; **Shift+F4** the built-in editor); the preview is there again when it ends |
 | **Esc** | Back, when one of the preview's buttons has **Esc** (a game's *Games*); else close (on a question: answer none) |
 | **F1** | *This preview*: these keys and the preview's buttons |
@@ -81,7 +81,7 @@ with `--features plugins`.
 | **F9** | The preview's buttons, then every command |
 
 **G**, **L**, **W**, **P** and **F4** are the built-in viewer's keys: a text that moves to the
-blocks keeps them. **P** and **F4** need the preview's file to be one on disk; otherwise the
+blocks keeps them, in both apps but **P**, which is the terminal app's. **P** and **F4** need the preview's file to be one on disk; otherwise the
 status line says the preview has none.
 
 **Tab**, **Shift+Tab**, **Enter**, **Backspace**, the arrows, **Home**, **End**, **Esc** and
@@ -105,6 +105,8 @@ reached only by a key:
 
 - **Shift+F10** lists them, each with its key, under the title *This preview*.
 - **F9** lists them first, then every command.
+- While a text has the focus, both menus also list its own keys after the buttons: **G**, **L**
+  and **W** in both apps, and **P** in the terminal app when the preview's file is on disk.
 - **F1** opens *This preview*: the keys above under *Keys*, the buttons under *Buttons*, and
   *About previews in blocks*, which opens this feature in F1 → Features. **Enter** on a line
   runs it in the preview.
@@ -156,14 +158,29 @@ protocol or sixel where the terminal shows pictures ([Which terminals show
 pictures](game-pieces.md#pictures-where-the-terminal-shows-them)), and in half blocks elsewhere, so they
 are coarse there; sound, video, PDF pages and font samples play or show
 in the desktop app only, and a web view (Netron, draw.io) is desktop only too. The keys, the
-texts and F1's entry are the same.
+texts and F1's entry are the same, but for **P** (the pager), which needs a terminal: the
+desktop app's F1 does not list it.
 
 In the desktop app the preview stays in the preview pane:
 
-- **Click** into the preview to give it the keys; the part with the focus has a thin outline in
-  the accent colour. **Esc** (when no question is open) gives the keys back to the panels and
-  leaves the pane open, or first goes back where a button has **Esc** (a game to its table);
-  the function keys work as everywhere.
+- **Click** into the preview, or press **Shift+F3** (*Keys to the preview*, in **F9** too), to
+  give it the keys; the part with the focus has a thin outline in the accent colour. **Esc**
+  (when no question is open) gives the keys back to the panels and leaves the pane open, or first
+  goes back where a button has **Esc** (a game to its table); **Shift+F3** gives them back too.
+  The function keys work as everywhere.
+- A web page in the preview (a plugin's own page, Netron, draw.io, a rendered document) takes
+  every key once it has them. The line under it says so: *Shift+F3: the keys to this page and
+  back · Esc: back to the panels*. **Esc** gives them back. In Netron, draw.io and a document it
+  first goes to the page: when it closes something there (Netron's find bar, a draw.io dialog),
+  the keys stay, and the next **Esc** gives them back. In a plugin's page **Esc** always gives
+  them back: on FreeBSD, the other BSDs and Linux the app takes it before the page sees it, so
+  no page can keep it. A plugin's page
+  takes no keys and no clicks until you give it the keys: its first click, or **Shift+F3**, does
+  that, and after **Esc** it waits for the next one, so its own script cannot take the keys back.
+  A plugin's page that keeps taking the keys by itself (three times within five seconds, or five times since you last gave it the keys) is
+  closed, and the preview says *This page kept taking the keys, so it was closed.* The function
+  keys, the menu key and **Ctrl+Tab** are the app's in every web page: the app takes them before a
+  plugin's page sees them, so **F1**, **F9** and **Shift+F10** work from inside it.
 - **Click** a square, a point, a step or a marked part of a picture to pick it; a click on a row
   or a node puts the cursor there and a double click picks it; a column's heading sorts by it.
 - A question opens as a small menu at the thing picked; click an option, or press **Esc** for
@@ -200,6 +217,15 @@ In the desktop app the preview stays in the preview pane:
 marked (its frame in the accent colour, or the item under its cursor). The arrows, **PgUp**,
 **PgDn**, **Home** and **End** move inside it, and **Enter** picks a row, a square or a step.
 
+#### How do I get the keys into a web page in the preview, and out again?
+
+Press **Shift+F3** (*Keys to the preview*), or click in the page: from then on it has every key.
+**Esc** gives them back to the panels, and so does **Shift+F3** again; the line under the page
+says both. In Netron, draw.io and a document, an **Esc** that closes something in the page (a
+find bar, a dialog) only closes it; press **Esc** again to give the keys back. Rebind it as `focus_preview` in `[keys]`; inside a page it gives the keys back only
+when it is a function key (with any modifier), as **Shift+F3** is, and **Esc** always does. The terminal app has no preview pane: its
+previews take the keys when they open.
+
 #### Where are a preview's buttons?
 
 In the preview itself, and in **Shift+F10** and **F9** while it is open; a plugin's buttons
@@ -217,6 +243,13 @@ arrows and press **Enter**.
 The part with the focus uses that key itself: **S** sorts a table, **N** finds the next match,
 **PgDn** goes a screen down in a list. Press **Tab** to a part that does not use it (a board,
 the buttons) and press the key again, or press the button from **Shift+F10**, **F9** or **F1**.
+
+#### Why does P not open my pager in the desktop app?
+
+A pager (`less`, `$PAGER`) runs in a terminal, and the desktop app has none to run it in: **P**
+there says so on the status line, and F1's *This preview* leaves it out. **G** (go to a line)
+and **L** (line numbers) work in both apps, and are listed with **W** in **Shift+F10** and
+**F9** under *This preview* while a text has the focus.
 
 #### Why did a key not go to a slow preview?
 

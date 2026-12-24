@@ -115,7 +115,7 @@ fn plain(path: &Path) -> String {
 }
 
 /// A plain file (no link, no folder) of at most `max` bytes.
-fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+pub(super) fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     let shown = plain(path);
     let cannot = |e: std::io::Error| t!("plugin.cannot_read", "path" => shown, "error" => e);
     let meta = fs::symlink_metadata(path).map_err(cannot)?;
@@ -164,10 +164,23 @@ pub(crate) fn open_file(path: &Path, no_link: bool) -> std::io::Result<fs::File>
     #[cfg(not(any(unix, windows)))]
     let _ = no_link;
     let f = o.open(path)?;
-    if no_link && f.metadata()?.file_type().is_symlink() {
+    if no_link && is_link(&f.metadata()?) {
         return Err(std::io::Error::other("a link"));
     }
     Ok(f)
+}
+
+/// Whether `m` is a link: on Windows any reparse point (a symbolic link, a junction, an app
+/// execution alias or another kind), not only those Rust names links.
+pub(crate) fn is_link(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if std::os::windows::fs::MetadataExt::file_attributes(m) & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    m.file_type().is_symlink()
 }
 
 /// Why a plugin does not run here, or none (#863 decision 16).
@@ -236,15 +249,23 @@ impl Package {
         package_dir(path).to_path_buf()
     }
 
-    /// Checks what installing and running need: this system, and the entry loading in the host.
-    pub fn load(&self) -> Result<Plugin, String> {
+    /// Checks what installing and running need: this system, and the entry loading in the host
+    /// (a program's is not run until a preview, or a test, asks for it).
+    pub fn load(&self) -> Result<Loaded, String> {
         if let Some(why) = not_here(&self.manifest) {
             return Err(why);
+        }
+        if self.manifest.kind == Kind::Program {
+            // A `.bat` or `.cmd` would run through cmd.exe, with its quoting (#1203).
+            if !super::registry::runnable(&self.manifest.entry, cfg!(windows)) {
+                return Err(t!("plugin.program_exe", "entry" => shown_entry(&self.manifest.entry)));
+            }
+            return Ok(Loaded::Program);
         }
         // Compiled now, once, and kept (#1201): first use waits for nothing.
         let plugin = Plugin::load_cached(&self.entry, &Limits::default()).map_err(|e| e.to_string())?;
         self.compiled.store(true, Ordering::Relaxed);
-        Ok(plugin)
+        Ok(Loaded::Wasm(plugin))
     }
 
     /// What is shown before the yes, `cfg` the choices in use.
@@ -285,6 +306,10 @@ impl Package {
             .and_then(Result::ok)
             .and_then(|(m, dir)| entry(&m, &dir).ok());
         let done = install_in(&root, self, replace, |old| {
+            // Trust is for the copy trusted: a program installed again is trusted again by hand.
+            if let Some(config) = config {
+                registry::untrust(config, &self.manifest.id)?;
+            }
             if old.is_some_and(|o| registry::same(o, &self.manifest)) {
                 return Ok(());
             }
@@ -313,6 +338,13 @@ impl Package {
     }
 }
 
+/// A package that passed `Package::load`: a WebAssembly plugin compiled, or a program, which
+/// runs from its folder.
+pub enum Loaded {
+    Wasm(Plugin),
+    Program,
+}
+
 /// What installing a package would do, shown before the yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
@@ -335,6 +367,9 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
         })
         .collect();
     let mut warnings = Vec::new();
+    if new.kind == Kind::Program {
+        warnings.push(if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
+    }
     if [&new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
         warnings.push(t!("plugin.not_coxswain"));
     }
@@ -379,17 +414,14 @@ fn names_coxswain(s: &str) -> bool {
 fn forget_unless_installed(wasm: &[u8]) {
     let installed = list().into_iter().flatten().any(|(m, dir)| entry(&m, &dir).is_ok_and(|e| e == wasm));
     if !installed {
+        #[cfg(wasmtime)]
         super::cache::forget(wasm);
     }
 }
 
-/// The manifest in `toml`, refused when it is a program's (#1203).
+/// The manifest in `toml`.
 fn parsed(toml: &[u8]) -> Result<Manifest, String> {
-    let manifest = manifest::parse(toml).map_err(|r| r.to_string())?;
-    if manifest.kind == Kind::Program {
-        return Err(t!("plugin.program_later"));
-    }
-    Ok(manifest)
+    manifest::parse(toml).map_err(|r| r.to_string())
 }
 
 /// A name inside a package `.zip` that could be a path in any folder on any system: printable
@@ -628,7 +660,11 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
         (
             "kind",
             t!("plugin.field_kind"),
-            if m.kind == Kind::Program { t!("plugin.kind_program") } else { t!("plugin.kind_wasm") },
+            match m.kind {
+                Kind::Program if super::registry::sandbox_ready() => t!("plugin.kind_program_sandboxed"),
+                Kind::Program => t!("plugin.kind_program"),
+                _ => t!("plugin.kind_wasm"),
+            },
         ),
         (
             "views",
@@ -701,10 +737,26 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 /// A folder of ours (not a link): removed; anything else there is left alone.
 fn remove_own(dir: &Path) -> Result<(), String> {
     match fs::symlink_metadata(dir) {
-        Ok(m) if m.is_dir() => fs::remove_dir_all(dir).map_err(io(dir)),
+        Ok(m) if m.is_dir() => {
+            forget_programs(dir)?;
+            fs::remove_dir_all(dir).map_err(io(dir))
+        }
         Ok(_) => Err(t!("plugin.not_folder", "path" => plain(dir))),
         Err(_) => Ok(()),
     }
+}
+
+/// On Windows the AppContainers of the programs in `dir` and in its version folders, with their
+/// copies in the AppContainers' own folders, removed first, their sessions in this Coxswain
+/// stopped; or what is left, named. Elsewhere nothing.
+fn forget_programs(dir: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    for d in std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())) {
+        super::sandbox::windows::forget(&d).map_err(|(left, e)| io(&left)(e))?;
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+    Ok(())
 }
 
 /// The lock both apps take around an install and a remove. Its name is no plugin's id.
@@ -785,8 +837,15 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
             if let Some(d) = f.parent() {
                 fs::create_dir_all(d).map_err(io(d))?;
             }
-            // On the disk before the old copy is deleted.
-            fs::File::create(&f)
+            // On the disk before the old copy is deleted. A program's entry runs: the user's to
+            // read and run, nobody else's.
+            let mut o = fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            if m.kind == Kind::Program && name == m.entry {
+                std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o700);
+            }
+            o.open(&f)
                 .and_then(|mut file| {
                     std::io::Write::write_all(&mut file, bytes)?;
                     file.sync_all()
@@ -801,6 +860,12 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
         return Err(e);
     }
     if installed.is_some() {
+        // The AppContainers are named by their folders' paths: those of `dest`'s version folders
+        // go now, as they would not be found once moved aside.
+        if let Err(e) = forget_programs(&dest) {
+            let _ = remove_own(&new);
+            return Err(e);
+        }
         if let Err(e) = fs::rename(&dest, &old) {
             let _ = remove_own(&new);
             return Err(io(&dest)(e));
@@ -981,9 +1046,23 @@ pub fn entry(m: &Manifest, dir: &Path) -> Result<Vec<u8>, String> {
 /// the manifest's reads that takes it (by extension and magic), its companions after it; a
 /// session for each app the plugin gives a view to, its first view and the first part of each
 /// large block fetched, then its text for Find and Ask.
-#[cfg(not(any(target_os = "openbsd", target_os = "netbsd")))]
-pub fn try_file(m: &Manifest, dir: &Path, plugin: &Plugin, file: &Path, limits: &Limits) -> Tried {
+pub fn try_file(m: &Manifest, dir: &Path, plugin: &Loaded, file: &Path, limits: &Limits) -> Tried {
     let mut tried = Tried { read: None, missing: Vec::new(), shown: Vec::new(), failed: Vec::new(), usage: Usage::default() };
+    // A program runs from a folder: a `.zip` is unpacked only when it is installed.
+    let program = match plugin {
+        Loaded::Program if !dir.is_dir() => Err(t!("plugin.program_zip")),
+        Loaded::Program => super::program::Program::new(m, dir).map(Some),
+        Loaded::Wasm(_) => Ok(None),
+    };
+    let runs = match (plugin, &program) {
+        (_, Err(e)) => {
+            tried.failed.push(e.clone());
+            return tried;
+        }
+        (_, Ok(Some(p))) => super::session::Runs::Program(p),
+        (Loaded::Wasm(p), _) => super::session::Runs::Wasm(p),
+        (Loaded::Program, Ok(None)) => unreachable!("a program is opened above"),
+    };
     let f = match open_shown(file) {
         Ok(f) => f,
         Err(e) => {
@@ -1012,7 +1091,12 @@ pub fn try_file(m: &Manifest, dir: &Path, plugin: &Plugin, file: &Path, limits: 
         files
     };
     let claim = super::registry::Claim { manifest: m.clone(), dir: dir.to_path_buf(), read: read.id.clone() };
-    super::session::try_session(plugin, &claim, files, limits, &mut tried);
+    super::session::try_session(runs, &claim, files, limits, &mut tried);
+    // Its AppContainer and copy go with the test (Windows), unless another Coxswain runs it.
+    #[cfg(windows)]
+    if matches!(plugin, Loaded::Program) {
+        let _ = super::sandbox::windows::forget(dir);
+    }
     tried
 }
 

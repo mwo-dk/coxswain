@@ -52,12 +52,9 @@ These rules hold for every contributor and every Claude session in this reposito
   `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
-  locales). Its macOS jobs run on Intel Macs (a pull request tests macOS on Intel; master and Release runs test it on Apple Silicon) and only when it touches macOS code: a file with `mac`,
-  `macos` or `darwin` as a word of its path, or with a macOS `target_os` or `target_vendor` cfg
-  (in the file or in its diff),
-  `gui/src-tauri/`, `packaging/taps/`, `tools/selftest/macos.sh`, `Cargo.lock`, `ci.yml` or
-  `.github/actions/` (`ci.yml`'s `changes` job); every push to `master` and every Release run test
-  macOS in full and catch the rest (`cfg(unix)` code that acts differently there). The ARM machines
+  locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
+  for one): every push to `master`, the nightly run and every Release run test macOS in full and
+  catch what a pull request cannot. The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -78,7 +75,7 @@ These rules hold for every contributor and every Claude session in this reposito
   starts the release.
 - **Releases are weekly, on Sunday, by themselves.** Saturday 06:17 UTC, when `changelog.d/` has
   rows, the Release run rehearses tomorrow's release: it makes the release pull request's changes
-  on a branch `rehearsal/vX.Y.Z`, tests every system, builds every file into a draft, checks it
+  on a branch `rehearsal/vX.Y.Z-<run id>-<attempt>` (one per run), tests every system, builds every file into a draft, checks it
   against `packaging/release-assets.sh`, runs the crates job's steps for the three crates (coxswain-core, coxswain, coxswain-plugin) short of
   publishing (`cargo package`, which builds them, then a second pack without building whose
   hashes must match), `brew audit` on the formula and cask and the `freebsd-port` job (the port
@@ -120,7 +117,7 @@ These rules hold for every contributor and every Claude session in this reposito
   The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
   `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
-  pass (on Linux, macOS and Windows; macOS on a pull request only for macOS code, above), squash merge only. Work on a branch, open the PR with
+  pass (on Linux and Windows; macOS on `master`, above), squash merge only. Work on a branch, open the PR with
   `gh pr create`, then `gh pr merge --auto --squash` so it merges itself once CI is green.
   The squash commit title is what lands on `master`, so make the PR title a good commit title.
 - **Every pull request is reviewed before it merges.** A reviewer agent that did not write it
