@@ -33,6 +33,9 @@ pub(super) const CALL_THREAD_STACK: usize = 8 * 1024 * 1024;
 /// The optional `parallel` interface (`wit/parallel.wit`, #1202): not in the world Coxswain
 /// binds, so a plugin without it loads, and looked up by name.
 pub(super) const PARALLEL: &str = "coxswain:preview/parallel@0.2.0";
+/// The optional `switching` interface's `switched` (`wit/preview.wit`): not in the world Coxswain
+/// binds, so a plugin without it loads, and is looked up by name.
+pub(super) const SWITCHING: &str = "coxswain:preview/switching@0.2.0";
 /// A `parallel` call's answer: none when not exported, else the call's outcome and the plugin's.
 pub(super) type Parallel<T> = Option<Result<Result<T, String>, Error>>;
 
@@ -234,6 +237,16 @@ impl Instance {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.work(kind, offset, length, cursor),
             Instance::Wasmi(i) => i.work(kind, offset, length, cursor),
+        }
+    }
+    /// `switching::switched` for the session `h`: none when the plugin does not export it.
+    pub(super) fn switch_view(&mut self, input: bool, h: Handle, kind: w::Kind) -> Option<Answer<w::View>> {
+        match (self, h) {
+            #[cfg(wasmtime)]
+            (Instance::Wasmtime(i), Handle::Wasmtime(h)) => i.switch_view(input, h, kind),
+            (Instance::Wasmi(i), Handle::Wasmi(h)) => i.switch_view(input, h, kind),
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("a handle of the other engine"),
         }
     }
     /// The fuel left in the store, to share one store among several instances.

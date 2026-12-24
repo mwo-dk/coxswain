@@ -2456,7 +2456,7 @@
  "feature.text.try4": "移到一个命中项并按 Enter 转到该文件。如果该组说文件内容的词功能已关闭，它会提供“开启”。",
  "feature.text_and_code.a1": "命令行有文字时，Space 归命令行使用。按 Esc 清除该行，或使用 {view}，它总是会切换窗格。",
  "feature.text_and_code.a2": "超过 16 MB 的文件按行读取，而不按语法，所以不着色。两个应用都会一屏一屏地显示全部内容；按 {edit} 在编辑器中打开。",
- "feature.text_and_code.a3": "大约 200 种，旧的语言也有：包括 COBOL、Fortran、Pascal、BASIC、汇编、VHDL 和 Verilog。终端版缺少少数几种的语法（COBOL、PowerShell、Visual Basic、Prolog），会以纯文本显示。两种语言共用同一扩展名时（.mod、.pro、.v），由文件的内容决定。",
+ "feature.text_and_code.a3": "大约 200 种，旧的语言也有：包括 COBOL、Fortran、Pascal、BASIC、汇编、VHDL 和 Verilog。终端版缺少少数几种的语法（PowerShell、Visual Basic、Prolog），会以纯文本显示。两种语言共用同一扩展名时（.mod、.pro、.v），由文件的内容决定。",
  "feature.text_and_code.q1": "Space 在命令行输入空格，而不是打开预览。",
  "feature.text_and_code.q2": "为什么大文件显示时没有颜色？",
  "feature.text_and_code.q3": "哪些语言有语法高亮？",
