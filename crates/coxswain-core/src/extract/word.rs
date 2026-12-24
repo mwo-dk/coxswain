@@ -144,7 +144,7 @@ pub(super) fn read_into(path: &Path, max: u64, out: &mut super::Text) -> Option<
     let mut room = if whole { WHOLE_XML } else { MAX_XML };
     // The styles first, to know which of them hide their text.
     // Read for `TIME` at most, the sink's time not counted (`Text::late`).
-    out.until = Some(super::now() + TIME);
+    out.until = Some(super::now() + super::reading_time(TIME));
     let mut styles = Styles::default();
     for (name, format) in [("word/styles.xml", &WORD), ("styles.xml", &OPEN)] {
         // What a broken part defined is forgotten, as if it had not been read.

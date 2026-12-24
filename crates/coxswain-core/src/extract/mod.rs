@@ -643,6 +643,13 @@ pub(crate) fn now() -> std::time::Instant {
     std::time::Instant::now()
 }
 
+/// The time a whole document is read for, from `now()`: `normal`, but in a unit test as long as
+/// `test_limit` allows, so a slow or busy test machine reads as far as a quick one. There a limit
+/// only guards against a hang; the tests that prove a limit set `Text::until` themselves.
+pub(crate) fn reading_time(normal: std::time::Duration) -> std::time::Duration {
+    if cfg!(test) { crate::test_limit(normal) } else { normal }
+}
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static CLOCK: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
