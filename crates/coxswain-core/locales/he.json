@@ -5862,6 +5862,7 @@
  "propose.short": "התצוגה המקדימה לא סיפקה את השינוי שהציעה",
  "propose.no_name": "אין שם פנוי לקובץ החדש",
  "propose.changed": "הקובץ השתנה מאז שהתצוגה המקדימה קראה אותו: לא נשמר דבר",
+ "propose.held": "שחררו את המקש ולחצו עליו שוב כדי לשמור",
  "propose.made": "נוצר {name}",
  "propose.saved": "נשמר {name}",
  "propose.discarded": "נדחה: דבר לא השתנה",

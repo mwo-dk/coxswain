@@ -88,10 +88,11 @@ The Windows desktop installer lands where a download would, so its folder does n
 it. WinGet keeps a record of each package it installs (`installed.db` under its own folder in
 `%LOCALAPPDATA%`); when that lists `mwo-dk.Coxswain`, the desktop app names `winget upgrade
 mwo-dk.Coxswain`. WinGet keeps that record after `winget uninstall`, so if you uninstalled it
-with WinGet and then ran the installer yourself, the hint still names `winget upgrade`. Coxswain
-reads that file once when it starts; it does not run `winget`. Its WinGet package,
-`mwo-dk.Coxswain`, is waiting for WinGet's review; until it is listed, only
-`mwo-dk.Coxswain.Terminal` is on WinGet. There is no Arch (AUR) package yet.
+with WinGet and then ran the installer yourself, the hint still names `winget upgrade`, and that
+command upgrades the copy you installed: WinGet finds it by its entry in *Apps*. Coxswain reads
+that file once when it starts, only reading: it takes no lock on it, writes nothing beside it,
+and does not wait when WinGet has it open. A missing or unreadable file means no WinGet hint. It
+does not run `winget`. There is no Arch (AUR) package yet.
 
 ## Where it asks
 

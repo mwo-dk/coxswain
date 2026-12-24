@@ -5769,6 +5769,7 @@
  "propose.short": "Eelvaade ei andnud pakutud muudatust",
  "propose.no_name": "Uuele failile pole vaba nime",
  "propose.changed": "Fail on muutunud pärast seda, kui eelvaade selle luges: midagi ei salvestatud",
+ "propose.held": "Laske klahv lahti ja vajutage seda salvestamiseks uuesti",
  "propose.made": "Loodi {name}",
  "propose.saved": "Salvestati {name}",
  "propose.discarded": "Loobutud: midagi ei muutunud",

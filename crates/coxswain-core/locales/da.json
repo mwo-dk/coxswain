@@ -5769,6 +5769,7 @@
  "propose.short": "Forhåndsvisningen gav ikke den ændring den foreslog",
  "propose.no_name": "Intet frit navn til den nye fil",
  "propose.changed": "Filen er ændret siden forhåndsvisningen læste den: intet gemt",
+ "propose.held": "Slip tasten, og tryk på den igen for at gemme",
  "propose.made": "Lavede {name}",
  "propose.saved": "Gemte {name}",
  "propose.discarded": "Kasseret: intet ændret",

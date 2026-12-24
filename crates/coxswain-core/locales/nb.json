@@ -5769,6 +5769,7 @@
  "propose.short": "Forhåndsvisningen ga ikke endringen den foreslo",
  "propose.no_name": "Ikke noe ledig navn for den nye filen",
  "propose.changed": "Filen er endret siden forhåndsvisningen leste den: ingenting lagret",
+ "propose.held": "Slipp tasten, og trykk på den igjen for å lagre",
  "propose.made": "Laget {name}",
  "propose.saved": "Lagret {name}",
  "propose.discarded": "Forkastet: ingenting endret",
