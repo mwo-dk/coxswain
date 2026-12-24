@@ -183,7 +183,8 @@ window.addEventListener("message", async (e) => {
   // names, or follow the redirect a QuickTime reference movie holds, by themselves. media-src
   // allows the view's own files, which refuse to serve such media, and blob: only when the check
   // runs without that limit (`COXSWAIN_SEALED_CHECK_WITHOUT=blob`). Each blob is played by its
-  // type, without one, as an untyped blob and as application/octet-stream; each own file by its
+  // type, without one, as an untyped blob, as application/octet-stream and as the video's
+  // `srcObject` (a Blob, which skips the element's check of media-src); each own file by its
   // type and without one. What became of each video is reported (its outcome, error code,
   // network and ready states, and whether its type can play), as is the number of media the
   // policy blocked (a blob, or an address a player was sent on to): with blob: allowed, no blob
@@ -276,12 +277,20 @@ window.addEventListener("message", async (e) => {
         const seen = { how, error: v.error?.code ?? null, network: v.networkState, ready: v.readyState, can_play: type ? v.canPlayType(type) : undefined };
         v.pause();
         v.removeAttribute("src");
+        v.srcObject = null;
         v.replaceChildren();
         v.load();
         v.remove();
         done(seen);
       };
-      if (type) v.append(Object.assign(document.createElement("source"), { src, type }));
+      if (src instanceof Blob) {
+        // As the video's object, which no element check sees: only the fetch of it is refused.
+        try {
+          v.srcObject = src;
+        } catch {
+          return end("not taken");
+        }
+      } else if (type) v.append(Object.assign(document.createElement("source"), { src, type }));
       else v.src = src;
       v.addEventListener("loadedmetadata", () => end("metadata"), { once: true });
       v.addEventListener("error", () => end("error"), { once: true });
@@ -306,7 +315,7 @@ window.addEventListener("message", async (e) => {
           return [way, () => watch(blob(made, body), source)];
         }),
       ),
-    ]),
+    ]).map(([name, w]) => [name, { ...w, object: () => watch(new Blob([mediaOf("object")[name][1]])) }]),
     ...Object.entries(own).map(([name, [type, ending]]) => [name, { typed: () => watch(`own.typed.${ending}`, type), plain: () => watch(`own.plain.${ending}`) }]),
   ].filter(([name]) => !group || group === "probe" || groupOf(name) === group);
   at("media");

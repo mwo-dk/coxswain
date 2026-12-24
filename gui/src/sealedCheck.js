@@ -136,7 +136,13 @@ async function movies(plan, report, closing, part) {
       v.style.cssText = "position:fixed;right:0;bottom:0;width:8px;height:8px";
       v.onloadedmetadata = () => ok("loadedmetadata");
       v.onerror = () => ok(`error ${v.error?.code}`);
-      v.src = src;
+      if (!(src instanceof Blob)) v.src = src;
+      else
+        try {
+          v.srcObject = src;
+        } catch {
+          return ok("not taken");
+        }
       document.body.append(v);
     });
   if (part("main")) report.main_movies = Object.fromEntries(await Promise.all(plan.main_movies.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
@@ -169,9 +175,10 @@ async function movies(plan, report, closing, part) {
   if (!part("main")) return;
   report.plays = Object.fromEntries(await Promise.all(plan.plays.map(async (u) => [decodeURIComponent(u.split("/").pop()), await watch(u)])));
   // As a WebKitGTK older than 2.54 plays them (`Media.svelte`): read through the app's file
-  // protocol into a blob of the page's own, which must refuse each movie that names an address
-  // and still play the files that must play; and blobs the page makes of the same movies itself,
-  // past that check, which only GStreamer's list of plugins holds.
+  // protocol, which must refuse each movie that names an address (on every system); where the
+  // page plays a blob, into a blob of the page's own, which must still play the files that must
+  // play; and blobs the page makes of the same movies itself, past that check, which only
+  // GStreamer's list of plugins holds.
   const fromMemory = async (u) => {
     try {
       const r = await fetch(u);
@@ -181,8 +188,47 @@ async function movies(plan, report, closing, part) {
       return `error: ${err?.message ?? err}`;
     }
   };
+  // A file that must play, as a blob the page made: by its address (`src`), which the element
+  // checks against media-src, and as the video's object (`srcObject`), which only the fetch of
+  // it is checked for. Each must be refused by the policy, named in a violation, and never play;
+  // a web view that takes no Blob as an object ("not taken") makes no player of it.
+  const blobRefused = async (u) => {
+    const r = await fetch(u).catch(() => null);
+    if (!r?.ok) return { src: `not read: ${r?.status}`, object: `not read: ${r?.status}` };
+    const bytes = await r.blob();
+    const one = async (how) => {
+      let named = false;
+      const seen = (e) => (named ||= String(e.blockedURI).startsWith("blob"));
+      document.addEventListener("securitypolicyviolation", seen);
+      try {
+        let got;
+        if (how === "src") {
+          const blob = URL.createObjectURL(bytes);
+          got = await watch(blob);
+          URL.revokeObjectURL(blob);
+        } else {
+          got = await watch(bytes);
+        }
+        if (got === "not taken") return got;
+        // The report of the violation is a task of its own, queued with the error.
+        await new Promise((done) => setTimeout(done, 200));
+        return named && got !== "loadedmetadata" ? "refused" : `${got}${named ? "" : "; no policy named it"}`;
+      } catch (err) {
+        return `error: ${err?.message ?? err}`;
+      } finally {
+        document.removeEventListener("securitypolicyviolation", seen);
+      }
+    };
+    return { src: await one("src"), object: await one("object") };
+  };
   const named = (urls, f) => Promise.all(urls.map(async (u) => [decodeURIComponent(u.split("/").pop()), await f(u)])).then(Object.fromEntries);
   report.main_from_memory = await named(plan.main_movies, fromMemory);
+  if (!plan.pageBlobs) {
+    // The page plays no blob here (`media_limits::page_plays_blobs`): the sound that must play,
+    // as a blob, must be refused by the policy.
+    report.blob_refused = await blobRefused(plan.tone);
+    return;
+  }
   report.plays_from_memory = await named(plan.plays, fromMemory);
   report.main_blobs = Object.fromEntries(await Promise.all(plan.main_blobs.map(async ([name, type, bytes]) => [`${name} ${type || "untyped"}`, await watch(URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type })))])));
 }

@@ -9,8 +9,9 @@
   import { invoke, convertFileSrc, size as sizeText, schemesPlay } from "./lib.js";
   import { ui } from "./app.svelte.js";
 
-  /** The most read into memory (`notices::MEDIA_IN_MEMORY`); null where the web view is no
-   *  WebKitGTK, which plays from the app's addresses. */
+  /** The most read into memory (`notices::MEDIA_IN_MEMORY`); null where the web view plays from
+   *  the app's addresses: no WebKitGTK, or one of 2.54 or later, whose page plays no blob at all
+   *  (`media_limits::page_plays_blobs`). */
   const most = $derived(ui.cfg?.media_in_memory ?? null);
   /** Where it is read into memory, only once it has stayed this long: holding Down past videos
    *  reads none. */

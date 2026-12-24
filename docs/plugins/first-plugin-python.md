@@ -233,8 +233,17 @@ Coxswain joins the chunks' texts in order. `plugins/samples/python/` cuts a file
 #### Can a plugin switch between its web view and blocks while the preview is open?
 
 Yes: override `Plugin.switch()`. It is asked after each event answered with `Reply.VIEW`; return `Kind.WEB` or `Kind.BLOCKS`, and Coxswain asks `view` for that kind's view. `export` registers the `switching` export by itself. A switch to a kind the app did not offer (the terminal app offers blocks only) or the
-manifest does not name is refused, and the view stays; the sample's *Web view* button asks for
-one, so it shows what a refusal looks like. Build with `-w switcher` instead of `-w previewer` (`-w switcher-threads` with `Parallel` too; the world is in the SDK's `wit/world.wit`); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
+manifest does not name is refused, and the view stays. A refused switch asks the plugin for no view,
+so change the plugin's own kind in `view`, when it comes right after `switch()` named a kind, and
+forget that kind at the next event. Coxswain checks that view only after the plugin gave it, and
+does not tell the plugin when it refuses one (a blocks view that holds a web block, say): the
+plugin then takes itself to have switched while Coxswain keeps the old view, so give the new kind
+a view Coxswain takes. The sample does all this: its manifest names `kinds = ["web", "blocks"]`
+and its package has a `web/` folder. Where the desktop app gives plugins a web view (FreeBSD, the
+other BSDs and Linux), its *Web view* button switches to a page of the file, and the page's
+*Table* button sends the message `blocks`, which switches back. In the terminal app, and in the
+desktop app on macOS and Windows, the switch is refused and the table stays. Its `switch_tests.py` is
+for Coxswain's own tests only: leave it out of yours. Build with `-w switcher` instead of `-w previewer` (`-w switcher-threads` with `Parallel` too; the world is in the SDK's `wit/world.wit`); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
 
 #### Why is the component 18 MB?

@@ -447,7 +447,7 @@ let schemesProbe;
 /** Whether the web view plays video and sound from the app's own addresses (`asset:`, the
  *  page's own). WebKitGTK older than 2.54 does not: its GStreamer source takes no address an
  *  app registered, and every player ends in error 4 (`MEDIA_ERR_SRC_NOT_SUPPORTED`). Asked on
- *  Linux and the BSDs only (`media_in_memory` is set there, `Media.svelte`), with a tenth of a
+ *  Linux and the BSDs with an older WebKitGTK only (`media_in_memory` is set there, `Media.svelte`), with a tenth of a
  *  second of silence the page ships (`public/media-probe.wav`), on the first player shown, never
  *  while GStreamer's plugins are missing (`media_missing`: a player would take the page down).
  *  Only error 4 counts as "no": then the core is told, and says so once (`notices`). Any other

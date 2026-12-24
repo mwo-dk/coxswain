@@ -285,6 +285,8 @@ mod tests {
     /// Linux and the BSDs (Tauri builds those with `tauri.linux.conf.json`) let the app's page
     /// play a `blob:`, for a WebKitGTK that plays nothing from `asset:` (`Media.svelte`); that
     /// policy is the one for every system with only that added, and no other system gets it.
+    /// With WebKitGTK 2.54 or newer the app takes it out again at start
+    /// (`media_limits::page_plays_blobs`).
     #[test]
     fn only_linux_and_the_bsds_play_media_from_a_blob() {
         let csp = |file: &str| {

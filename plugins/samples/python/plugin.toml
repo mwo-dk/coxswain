@@ -1,5 +1,5 @@
-# The Python sample's manifest: build.sh puts it beside python-sample.wasm in
-# target/python-sample/, a package `coxswain --plugin install` and `--plugin test` take.
+# The Python sample's manifest: build.sh puts it beside python-sample.wasm and web/
+# in target/python-sample/, a package `coxswain --plugin install` and `--plugin test` take.
 [plugin]
 id = "python-sample"
 name = "CSV and TSV preview (Python sample)"
@@ -8,6 +8,8 @@ version = "0.2.0"
 contract = "0.2"
 kind = "wasm"
 entry = "python-sample.wasm"
+# A table, and a web view (web/) it switches to in the desktop app.
+kinds = ["web", "blocks"]
 
 [[reads]]
 id = "csv"
