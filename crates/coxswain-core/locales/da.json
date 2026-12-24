@@ -356,6 +356,7 @@
   "other": "{n} beskeder kunne ikke kopieres ud; de andre blev."
  },
  "archive.nested_read_only": "Skrivebeskyttet: dette er et arkiv i et arkiv, åbnet fra en kopi. Kopiér det indre arkiv ud med F5 for at ændre det",
+ "archive.outer_changed": "Arkivet, som dette ligger i, er ændret: åbn det igen",
  "archive.part_missing": "{name} mangler: en 7z delt i dele kan kun åbnes med alle sine dele, nummereret uden huller",
  "archive.zip_part_missing": "{name} mangler: en zip delt i dele kan kun åbnes med alle sine dele, nummereret uden huller",
  "archive.zip_parts_zip64": "En så stor zip delt i dele (zip64) læses ikke: saml først dens dele (zip -s 0)",
