@@ -33,12 +33,6 @@ jobs:
       native: ${{ steps.files.outputs.native }}
       mac: ${{ steps.files.outputs.mac }}
     steps:
-      # The macOS test below reads the changed files and their diff (the merge and its base).
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,31 +53,11 @@ jobs:
           else
             echo native=true >> "$GITHUB_OUTPUT"
           fi
-          # macOS runners are few and shared, so a pull request runs its macOS jobs only when it
-          # touches macOS code: a file with mac, macos or darwin as a word of its path, or with a
-          # macOS cfg (in it now, or added or removed by the diff), the desktop app (gui/src-tauri:
-          # bundle, signing), the Homebrew taps, the macOS self-test, Cargo.lock, this workflow and
-          # its actions. A moved file counts by both its names. Every push to master and every
-          # Release run test macOS in full (the `-z "$PR"` line above).
-          cfg='target_os *= *"macos"|target_vendor *= *"apple"'
-          mac=false
-          if ! changed=$(git diff --name-only --no-renames HEAD^1 HEAD) || [ -z "$changed" ]; then
-            echo "macOS: the diff is not known"
-            mac=true
-          elif [ -n "$(git diff --name-only --no-renames -G"$cfg" HEAD^1 HEAD)" ]; then
-            echo "macOS: a macOS cfg added or removed"
-            mac=true
-          else
-            while IFS= read -r f; do
-              if grep -qP '^(gui/src-tauri/|packaging/taps/|tools/selftest/macos\.sh$|Cargo\.lock$|\.github/workflows/ci\.yml$|\.github/actions/)|(^|[/._-])(mac|macos|darwin)([./_-]|$)' <<<"$f" \
-                || { [ -f "$f" ] && grep -qE "$cfg" "$f"; }; then
-                echo "macOS: $f"
-                mac=true
-                break
-              fi
-            done <<<"$changed"
-          fi
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          # macOS runners are few and shared, and a pull request waited an hour or more for one, so
+          # a pull request runs no macOS jobs (the owner's decision, 24 Dec 2026). Every push to
+          # master, the nightly run and every Release run test macOS in full (the `-z "$PR"` line
+          # above), so a fault there shows on master within hours.
+          echo mac=false >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.os }}
@@ -92,13 +66,11 @@ jobs:
     strategy:
       fail-fast: false
       # The ARM machines run on every push to master and every release (called from release.yml),
-      # not on pull requests; a pull request of texts only runs Linux, and macOS only when it touches
-      # macOS code (`changes`). A skipped matrix entry is simply absent, so "CI result" is unaffected.
-      # "macos-latest" stays the job's name; on a pull request `runs-on` puts it on GitHub's Intel Macs
-      # (Apple Silicon capacity is too scarce: jobs waited hours and were dropped).
+      # not on pull requests; a pull request of texts only runs Linux, and macOS never (`changes`).
+      # A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -598,10 +570,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
-      # macOS on a pull request only when it touches macOS code (`changes`).
+      # macOS never on a pull request (`changes`); master, nightly and Release runs test it.
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
-    runs-on: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
