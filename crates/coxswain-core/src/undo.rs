@@ -1119,12 +1119,20 @@ impl History {
                         // Written over just now: it is there.
                         i.there = true;
                     }
-                    // Its file was taken and is not there any more. A find and replace that knows
-                    // its file by number takes no file there now for its own, also not one given
+                    // Its file was taken and is not there any more. A find and replace knows its
+                    // file by number, and takes no file there now for its own, also not one given
                     // that freed number again (#1732): it is never undone (`replace::write_back`
-                    // refuses a pin with no content). A preview's change goes by content anyway.
-                    None if kind == Kind::Replace && !pin.file.is_untold() => pin.sum = None,
-                    None => {}
+                    // refuses a pin with no content). (One whose file the system did not describe,
+                    // `Id::untold`, is never reached here: no change took a file of number 0.)
+                    None if kind == Kind::Replace => pin.sum = None,
+                    // A preview's change goes by content and may still go back over what is there;
+                    // the file it took is gone all the same, so the one that wrote that is told too
+                    // (the loop goes on to the older ones), whatever its own stale number now says.
+                    None => {
+                        if let Some(t) = took(i) {
+                            u.renewed.insert(t, None);
+                        }
+                    }
                 }
             }
         }
@@ -1827,10 +1835,38 @@ mod tests {
         fs::rename(&a, d.join("away")).unwrap();
         fs::write(&a, "vxx").unwrap();
         assert_eq!(press(&mut h), 1);
+        let copy = h.list[0].items[0].from.clone();
         let pin = h.list[0].items[0].pin.as_mut().unwrap();
         pin.file = crate::pinned::Place::reopen(&a, pin.dir).and_then(|p| p.stat()).unwrap().id;
         assert_eq!(press(&mut h), 0);
         assert_eq!(fs::read_to_string(&a).unwrap(), "vx");
+        assert!(h.list.is_empty() && !copy.exists(), "given up, its copy gone: {:?}", h.list);
+    }
+
+    /// Two previews' changes over a find and replace, the newest undone over another file with its
+    /// content: the older preview's change goes back by content, and when the disk gave the file
+    /// that undo wrote the number of the one the older change wrote, that change takes it for its
+    /// own no more than the find and replace under it does.
+    #[test]
+    fn previews_changes_undone_over_another_file_hand_it_to_no_older_replace() {
+        let d = tmp("edits-over-number");
+        let a = d.join("a");
+        fs::write(&a, "v").unwrap();
+        let mut h = History::default();
+        for _ in 0..3 {
+            replaced(&mut h, std::slice::from_ref(&a), "v", "vx");
+        }
+        h.list[1].kind = Kind::Edit;
+        h.list[2].kind = Kind::Edit;
+        fs::rename(&a, d.join("away")).unwrap();
+        fs::write(&a, "vxxx").unwrap();
+        assert_eq!(press(&mut h), 1);
+        let pin = h.list[1].items[0].pin.as_mut().unwrap();
+        pin.file = crate::pinned::Place::reopen(&a, pin.dir).and_then(|p| p.stat()).unwrap().id;
+        let copy = h.list[0].items[0].from.clone();
+        assert_eq!([press(&mut h), press(&mut h)], [1, 0]);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "vx");
+        assert!(h.list.is_empty() && !copy.exists(), "given up, its copy gone: {:?}", h.list);
     }
 
     /// A replace made while an older one is out of the history to be undone: the older one finds the
@@ -2195,8 +2231,9 @@ mod tests {
             for f in &files {
                 fs::write(f, "v").unwrap();
             }
-            // For each file what the changes not undone yet took and wrote, the newest last.
-            let mut took: Vec<Vec<(String, String)>> = vec![vec![]; files.len()];
+            // For each file what the changes not undone yet took and wrote, and their kind, the
+            // newest last.
+            let mut took: Vec<Vec<(String, String, Kind)>> = vec![vec![]; files.len()];
             let mut h = History::default();
             let n = 1 + rnd(7);
             for _ in 0..n {
@@ -2205,9 +2242,10 @@ mod tests {
                     let was: Vec<String> = some.iter().map(|&i| text(&files[i]).unwrap()).collect();
                     let paths: Vec<PathBuf> = some.iter().map(|&i| files[i].clone()).collect();
                     replaced(&mut h, &paths, "v", "vx");
-                    h.list.back_mut().unwrap().kind = kinds[rnd(kinds.len())];
+                    let kind = kinds[rnd(kinds.len())];
+                    h.list.back_mut().unwrap().kind = kind;
                     for (i, was) in some.into_iter().zip(was) {
-                        took[i].push((was, text(&files[i]).unwrap()));
+                        took[i].push((was, text(&files[i]).unwrap(), kind));
                     }
                 }
                 let i = rnd(files.len());
@@ -2216,12 +2254,14 @@ mod tests {
                     1 if files[i].exists() => fs::write(&files[i], format!("mine{} v", rnd(1000))).unwrap(),
                     // Another file with the very content there now; the one it replaces stays elsewhere,
                     // so that its number is not given out again.
-                    2 if files[i].exists() && kinds.len() == 1 => {
+                    // The previews' changes above the newest find and replace go back over it by
+                    // content; that one never takes another file, and so the older ones stay too.
+                    2 if files[i].exists() => {
                         let away = d.join(format!("away{n}-{i}-{}", rnd(1 << 20)));
                         fs::rename(&files[i], &away).unwrap();
                         fs::write(&files[i], fs::read(&away).unwrap()).unwrap();
-                        if kinds[0] == Kind::Replace {
-                            took[i].clear();
+                        if let Some(k) = took[i].iter().rposition(|t| t.2 == Kind::Replace) {
+                            took[i].drain(..=k);
                         }
                     }
                     _ => {}
@@ -2245,12 +2285,13 @@ mod tests {
                 // While it is out, sometimes another change of one of the files, before or after it.
                 let i = rnd(files.len());
                 let meanwhile = (late > 0 && p < until + 2 && files[i].exists() && (p >= until || !blocked.contains(&i))).then(|| rnd(3));
-                let mut change = |h: &mut History, took: &mut Vec<(String, String)>| {
+                let mut change = |h: &mut History, took: &mut Vec<(String, String, Kind)>| {
                     late -= 1;
                     let was = text(&files[i]).unwrap();
                     replaced(h, std::slice::from_ref(&files[i]), "v", "vx");
-                    h.list.back_mut().unwrap().kind = kinds[late % kinds.len()];
-                    took.push((was, text(&files[i]).unwrap()));
+                    let kind = kinds[late % kinds.len()];
+                    h.list.back_mut().unwrap().kind = kind;
+                    took.push((was, text(&files[i]).unwrap(), kind));
                 };
                 if meanwhile == Some(0) {
                     change(&mut h, &mut took[i]);
