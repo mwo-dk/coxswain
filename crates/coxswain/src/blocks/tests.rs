@@ -1510,7 +1510,15 @@ fn esc_leaves_a_proposal_while_its_bytes_come() {
     let host: Host<Demo> = Host::open(Files::path(&p), "mixed", Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
     let mut v = Viewer::new(Box::new(Worker::new(Box::new(host))), "a.txt".into(), None);
     v.send(Event::Press("edit", None));
-    // Staged yet or not, Esc leaves it, and nothing is written.
+    // The change is there, staged yet or not (on a slow machine the press is answered late).
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    while !v.modal() {
+        assert!(start.elapsed() < limit, "the change never came");
+        std::thread::sleep(Duration::from_millis(1));
+        v.poll();
+    }
+    // Esc leaves it, and nothing is written.
     v.key(key(KeyCode::Esc), None);
     settle(&mut v);
     assert!(!v.modal());
@@ -1974,6 +1982,38 @@ fn n_goes_to_a_hit_that_comes_late() {
     assert_eq!(v.states[&1].cursor, 0);
     go.send(()).unwrap();
     settle(&mut v);
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
+/// N whose hits come in at the drain that ends a poll, after it looked for them (#1719): the
+/// view stays busy until the cursor has gone there, so the app polls again.
+#[test]
+fn n_whose_hits_come_at_the_end_of_a_poll_is_not_lost() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    v.key(ch('n'), None);
+    assert!(v.busy(), "the hits are still on their way");
+    go.send(()).unwrap();
+    // The hits come in at the drain that ends a poll, as on a slow machine.
+    let limit = coxswain_core::test_limit(Duration::from_secs(10));
+    let start = Instant::now();
+    while v.driver.waiting() {
+        assert!(start.elapsed() < limit, "the hits never came");
+        std::thread::sleep(Duration::from_millis(1));
+        v.driver.idle(Instant::now());
+    }
+    assert_eq!(v.states[&1].cursor, 0, "not gone yet");
+    // The app polls only while the view is busy.
+    let start = Instant::now();
+    while v.busy() {
+        assert!(start.elapsed() < limit, "busy for ever");
+        v.poll();
+    }
     assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
 }
 

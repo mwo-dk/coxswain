@@ -304,11 +304,15 @@ fn open_raw(path: &Path) -> io::Result<Raw> {
     })
 }
 
-/// How long the archive at `path` is (`open_raw`).
-fn raw_len(path: &Path) -> io::Result<u64> {
-    match window_of(path) {
-        Some((.., len)) => Ok(len),
-        None => Ok(std::fs::metadata(path)?.len()),
+impl Raw {
+    /// How long it is: of the file opened, never of the path, which another program may have
+    /// put a new archive at since (a rename in place); that one's ending was then looked for
+    /// where the old one's was, and the archive read as "not a zip".
+    fn len(&self) -> io::Result<u64> {
+        match self {
+            Raw::File(f) => Ok(f.metadata()?.len()),
+            Raw::Part { len, .. } => Ok(*len),
+        }
     }
 }
 
@@ -349,8 +353,9 @@ impl Joined {
         }
         let (mut parts, mut len) = (vec![], 0);
         for p in paths {
-            let size = raw_len(&p)?;
-            parts.push((open_raw(&p)?, len));
+            let part = open_raw(&p)?;
+            let size = part.len()?;
+            parts.push((part, len));
             len += size;
         }
         Ok(Joined { parts, tail: vec![], tail_at: len, len, at: 0 })
@@ -363,8 +368,9 @@ impl Joined {
     fn spanned(paths: &[PathBuf]) -> io::Result<Joined> {
         let mut j = Joined { parts: vec![], tail: vec![], tail_at: 0, len: 0, at: 0 };
         for p in paths {
-            let size = raw_len(p)?;
-            j.parts.push((open_raw(p)?, j.len));
+            let part = open_raw(p)?;
+            let size = part.len()?;
+            j.parts.push((part, j.len));
             j.len += size;
         }
         j.tail_at = j.len;
@@ -9179,6 +9185,56 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// Another program puts a new archive in this one's place (a change, renamed over it) while
+    /// it is read: the archive opened is read whole, at its own size, never as "not a zip"
+    /// (#1712). Two zips of different sizes take turns at one path while it is listed. Unix:
+    /// Windows may refuse a rename over a file that is open (`put_in_place` waits for that).
+    #[cfg(unix)]
+    #[test]
+    fn an_archive_renamed_over_while_it_is_read_is_read_whole() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let d = crate::fs::Scratch::named("archive-swapped");
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        let files: Vec<PathBuf> = (0..40)
+            .map(|i| {
+                let f = d.join(format!("b-{i}.txt"));
+                std::fs::write(&f, format!("{i}").repeat(i + 1)).unwrap();
+                f
+            })
+            .collect();
+        let (small, large, at) = (d.join("small.zip"), d.join("large.zip"), d.join("at.zip"));
+        create(&small, &[d.join("a.txt")]).unwrap();
+        create(&large, &files).unwrap();
+        std::fs::copy(&small, &at).unwrap();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                // Done however the writer ends, a panic (a full disk) included: the reader
+                // never waits for ever.
+                struct Done<'a>(&'a AtomicBool);
+                impl Drop for Done<'_> {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Relaxed);
+                    }
+                }
+                let _done = Done(&done);
+                for i in 0..2_000 {
+                    let next = d.join("next.zip");
+                    std::fs::copy(if i % 2 == 0 { &large } else { &small }, &next).unwrap();
+                    std::fs::rename(&next, &at).unwrap();
+                }
+            });
+            let mut reads = 0;
+            while !done.load(Ordering::Relaxed) || reads == 0 {
+                let n = read_items(&at, &Work::default())
+                    .unwrap_or_else(|e| panic!("read {reads}: {e}"))
+                    .len();
+                assert!(n == 1 || n == 40, "{n}");
+                reads += 1;
+            }
+        });
+    }
+
     /// Three processes (the desktop app, the terminal app, another window) adding to one
     /// archive at once: each waits for the others, so every change is in it.
     #[test]
@@ -9217,16 +9273,23 @@ pub(crate) mod tests {
                         "COXSWAIN_TEST_ADD",
                         format!("{}|{}|{tag}", zip.display(), d.join("x.txt").display()),
                     )
-                    .stdout(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::piped())
                     .stderr(std::process::Stdio::piped())
                     .spawn()
                     .unwrap()
             })
             .collect();
-        // A child that failed says why.
+        // A child that failed says why: its exit status or signal, and its output (the test
+        // harness writes a panic's message to stdout).
         for k in kids {
             let out = k.wait_with_output().unwrap();
-            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{}\n--- stdout:\n{}\n--- stderr:\n{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
         let (names, _) = list(&zip, 100).unwrap();
         assert_eq!(
