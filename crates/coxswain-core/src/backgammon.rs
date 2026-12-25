@@ -51,6 +51,11 @@ pub fn sniff(path: &Path) -> bool {
     if e != "mat" && e != "sgf" {
         return false;
     }
+    // Only a plain file (or one inside an archive): a pipe named `.sgf` would wait for a writer,
+    // and this is asked on the UI thread.
+    if !crate::chess::games::in_archive(path) && !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let head = match head(path) {
         Ok(h) => h,
         Err(_) => return false,

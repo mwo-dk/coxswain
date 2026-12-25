@@ -148,6 +148,7 @@
  "feature.backgammon.q1": "Analyse-t-il les coups?",
  "feature.backgammon.q2": "Quels fichiers lit-il?",
  "feature.backgammon.q3": "Pourquoi mon fichier .mat de MATLAB ne s'ouvre-t-il pas comme un match?",
+ "feature.backgammon.try2": "Appuyez sur {chess} : le fichier s'ouvre dans une fenêtre (application de bureau) ou en plein écran (application de terminal) sur son tableau de parties; un fichier d'une seule partie s'ouvre sur son plateau.",
  "feature.batch_rename.q1": "Pourquoi le bouton Renommer est-il grisé?",
  "feature.batch_rename.q2": "Dans quel ordre le compteur compte-t-il?",
  "feature.batch_rename.q3": "Pourquoi l’extension n’a-t-elle pas changé?",
