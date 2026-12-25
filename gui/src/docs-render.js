@@ -10,7 +10,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
 import { countFormula, limitFormulas, newDocument } from "./formula-limit.js";
-import { measured } from "./diagram-limit.js";
+import { drawDiagram } from "./diagram-limit.js";
 import { quickSearch } from "./formula-search.js";
 import "./marked-quick.js";
 
@@ -109,7 +109,7 @@ let mermaidSeq = 0;
 async function mermaid() {
   mermaidReady ??= __MODULE_DIAGRAMS__ ? import("mermaid").then(({ default: m }) => m) : notBuilt();
   const m = await mermaidReady;
-  // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
+  // Mermaid 13 draws labels as plain SVG text, which the sanitizer keeps intact.
   // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
   const css = getComputedStyle(document.documentElement);
   const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
@@ -146,8 +146,6 @@ async function mermaid() {
       noteBorderColor: line,
       fontFamily: v("--font", "sans-serif"),
     },
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
   });
   return m;
 }
@@ -156,7 +154,7 @@ async function mermaid() {
 export async function renderMermaid(src) {
   try {
     const m = await mermaid();
-    const { svg } = await measured(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large, texts.too_long);
+    const { svg } = await drawDiagram(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large, texts.too_long);
     return `<div class="diagram">${clean(svg, { styles: true })}</div>`;
   } catch (e) {
     return `<pre class="diagram-error">${escape(String(e?.message ?? e))}</pre>`;

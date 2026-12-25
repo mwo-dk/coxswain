@@ -210,8 +210,8 @@ Hold the pointer over it to see why. One of three things:
   formulas in the document. An accent counts as ten characters,
   since KaTeX stacks it on the letter.
 
-The rest of the document is drawn as usual. A formula in a Mermaid label is not typeset: the label
-shows its text as written.
+The rest of the document is drawn as usual. A formula in a Mermaid label (`$$x^2$$`) is not typeset, in a
+flowchart or a sequence diagram: the label shows `$$x^2$$` as written, as it did with Mermaid 12.
 
 #### Why is there no Diff button on a new file?
 

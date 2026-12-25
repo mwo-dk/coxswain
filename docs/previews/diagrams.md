@@ -166,12 +166,13 @@ colours. **Source** shows the text, and **Enter** opens it in your Mermaid edito
 
 #### A Mermaid diagram says *Too large to preview*. Why?
 
-Mermaid stops a diagram that is too much to draw: past 50,000 characters, 5,000 edges, 10,000
-nodes or its own bound on layout work, it refuses it before it draws a line. The diagram's place
-says *Too large to preview*; **Source** still shows its text. Mermaid measures its labels from
-font tables, not on the page, so a label of one long word is drawn at once. A diagram still not
-drawn after two minutes says *Took too long*, and the document's other diagrams are drawn
-([Limits](safety.md#limits)).
+A diagram over 50,000 characters is not drawn: its place says *Too large to preview*, and
+**Source** still shows its text. That is the only limit with this message. Mermaid has bounds of
+its own on what it draws (5,000 edges, 10,000 nodes, its layout work and the size of the picture):
+past one, Mermaid stops and its own message stands in the diagram's place, such as *Edge limit
+exceeded*. Mermaid measures its labels from font tables, not on the page, so a label of one long
+word is drawn at once. A diagram not drawn after two minutes (a wait that never ends) says *Took
+too long*, and the document's other diagrams are drawn ([Limits](safety.md#limits)).
 
 #### PlantUML never draws; the button says Render.
 
