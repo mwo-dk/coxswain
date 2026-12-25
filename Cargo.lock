@@ -1175,6 +1175,7 @@ dependencies = [
  "rayon",
  "regex",
  "resvg",
+ "rules-backgammon",
  "rules-chess",
  "rusqlite",
  "rustls",

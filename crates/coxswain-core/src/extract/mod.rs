@@ -134,7 +134,10 @@ fn reader(path: &Path) -> Option<Reader> {
         "msg" => msg::text,
         "dbf" => crate::dbf::search_text,
         #[cfg(feature = "games")]
-        "sgf" => |path, _| crate::go::search_text(path, MAX_TEXT),
+        "sgf" => |path, _| crate::backgammon::search_text(path, MAX_TEXT).or_else(|| crate::go::search_text(path, MAX_TEXT)),
+        // A backgammon match a line per game; any other `.mat` (Octave's text) as plain text.
+        #[cfg(feature = "games")]
+        "mat" => |path, max| crate::backgammon::search_text(path, MAX_TEXT).or_else(|| plain::text(path, max)),
         "rtf" => rtf::text,
         // Diagrams as text: their words, and a sentence per arrow.
         "mmd" | "mermaid" => |path, max| plain::text(path, max).map(diagram::mermaid),

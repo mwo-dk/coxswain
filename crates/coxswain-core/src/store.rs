@@ -4069,6 +4069,10 @@ fn scan_for(
     games("readers.sgf", "1", &[".sgf"])?;
     // PDN files: a line per draughts game (players, event, place, date, result), read once again.
     games("readers.pdn", "1", &[".pdn"])?;
+    // `.mat` files (3.2): a backgammon match a line per game (players, event, game, result),
+    // any other `.mat` as before; every `.mat` is read once again, nothing else. An SGF file of
+    // backgammon games already read keeps its text until it changes (no `.sgf` is read again).
+    games("readers.mat", "1", &[".mat"])?;
     // KIF and CSA files: a line per shogi game (players, event, place, date, result), read once again.
     games("readers.shogi", "1", &[".kif", ".kifu", ".csa"])?;
     // PBN files: a line per bridge deal (the pairs, event, place, date, contract and result), read once again.

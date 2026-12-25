@@ -88,7 +88,7 @@ pub fn view(path: &Path, place: Place) -> View {
         Place::Disk => crate::viewers::detect(path),
         Place::Archive => crate::viewers::kind_of(&path.file_name().unwrap_or_default().to_string_lossy(), false),
     };
-    if matches!(kind, "chess" | "go") { View::Games } else { View::Itself }
+    if matches!(kind, "chess" | "go" | "backgammon") { View::Games } else { View::Itself }
 }
 
 /// Inside an archive, a file whose name does not say whether it is games but whose bytes may: a
