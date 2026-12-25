@@ -1478,14 +1478,15 @@ fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
     let (four, four_spent) = parts("parts", &body, parallel::THREADS, None).unwrap().unwrap();
     assert_eq!(one, body.to_uppercase(), "every chunk, in order");
     assert_eq!(four, one);
+    // No more work on threads than on one, counted rather than timed (#1759: wall time against
+    // one instance failed on a busy 4-core VM): 40 chunks are ten rounds, yet only `THREADS`
+    // instances are made, so each is kept from round to round; the same calls; and no more fuel
+    // than one instance takes, give or take an instance's warming up. That the parts run at
+    // once is `a_stop_stops_every_part`'s proof (all `THREADS` calls in flight together).
     assert_eq!((one_spent.instances, four_spent.instances), (1, parallel::THREADS));
-    // The same calls, and no more fuel than one instance takes, give or take an instance's
-    // warming up.
     assert_eq!(four_spent.calls, one_spent.calls);
     assert_eq!(one_spent.calls, 1 + 2 * 40, "split, then two calls a chunk");
     assert!(four_spent.fuel <= one_spent.fuel + one_spent.fuel / 10, "{four_spent:?} against {one_spent:?}");
-    // And no more time than one thread, on the same machine and the same file.
-    crate::assert_costs_at_most(1.5, || drop(parts("parts", &body, 1, None)), || drop(parts("parts", &body, parallel::THREADS, None)));
     // A plugin that gives no chunks is read through a session, as before.
     assert_eq!(parts("table", &body, parallel::THREADS, None), Ok(None));
 }
