@@ -6103,5 +6103,8 @@
  "feature.backgammon.q2": "Quels fichiers lit-il ?",
  "feature.backgammon.a2": "Le texte de match de GNU Backgammon (.mat, qu'écrivent aussi Jellyfish et d'autres programmes) et son SGF (fichiers .sgf de parties de backgammon). Les fichiers XG (.xg) sont un format fermé et ne sont pas lus.",
  "feature.backgammon.q3": "Pourquoi mon fichier .mat de MATLAB ne s'ouvre-t-il pas comme un match ?",
- "feature.backgammon.a3": "Un fichier .mat ne s'ouvre comme un match que si son texte en est un. Les fichiers .mat binaires de MATLAB et les fichiers texte d'Octave sont affichés comme avant."
+ "feature.backgammon.a3": "Un fichier .mat ne s'ouvre comme un match que si son texte en est un. Les fichiers .mat binaires de MATLAB et les fichiers texte d'Octave sont affichés comme avant.",
+ "feature.backgammon.try1": "Placez le curseur sur un match de backgammon : un fichier .mat, ou un fichier .sgf de parties de backgammon. Coxswain ne fait que le lire.",
+ "feature.backgammon.try2": "Appuyez sur {chess} : le fichier s'ouvre dans une fenêtre (application de bureau) ou en plein écran (application de terminal) sur son tableau de parties ; un fichier d'une seule partie s'ouvre sur son plateau.",
+ "feature.backgammon.try3": "Appuyez sur Entrée sur une partie, puis plusieurs fois sur Droite : chaque lancer déplace les dames, les dés s'affichent dans la rangée du milieu et les flèches où le tour s'est terminé sont marquées. Fin va à la dernière action et dit qui a gagné."
 }

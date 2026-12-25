@@ -6009,5 +6009,8 @@
  "feature.backgammon.q2": "Kva filer les han?",
  "feature.backgammon.a2": "Matchteksten til GNU Backgammon (.mat, som Jellyfish og andre program også skriv) og SGF-en hans (.sgf-filer med backgammonparti). XG-filer (.xg) er eit lukka format og blir ikkje lesne.",
  "feature.backgammon.q3": "Kvifor blir ikkje MATLAB-.mat-fila mi opna som ein match?",
- "feature.backgammon.a3": "Ei .mat-fil blir opna som ein match berre når teksten er ein. Dei binære .mat-filene til MATLAB og tekstfilene til Octave blir viste som før."
+ "feature.backgammon.a3": "Ei .mat-fil blir opna som ein match berre når teksten er ein. Dei binære .mat-filene til MATLAB og tekstfilene til Octave blir viste som før.",
+ "feature.backgammon.try1": "Set markøren på ein backgammon-match: ei .mat-fil eller ei .sgf-fil med backgammonparti. Coxswain berre les ho.",
+ "feature.backgammon.try2": "Trykk {chess}: fila blir opna i eit vindauge (skrivebordsappen) eller i fullskjerm (terminalappen) på tabellen over parti; ei fil med eitt parti blir opna på brettet.",
+ "feature.backgammon.try3": "Trykk Enter på eit parti og så Høgre nokre gonger: kvart kast flyttar brikkene, terningane blir viste i den midtre rada, og punkta turen enda på, er merkte. End går til den siste handlinga og seier kven som vann."
 }

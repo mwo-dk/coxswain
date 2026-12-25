@@ -313,6 +313,9 @@ export const diskName = (name) => !!endingOf(disk.all, name);
 export const diskSure = (name) => diskName(name) && !/\.(vhd|img)$/i.test(name);
 /** The `.vhd` and `.img` files the preview found to be disk images (`preview::archive`, through the preview door). */
 export const diskSeen = new Set();
+/** The `.mat` files the preview found to be backgammon matches (`viewers::detect`): only those
+ *  offer Open games, not MATLAB's. */
+export const matchSeen = new Set();
 /** `name` with its archive ending (.tar.gz whole) swapped for `ending`, or `ending` added. */
 export const withEnding = (name, ending) => name.slice(0, name.length - (endingOf(archive.all, name)?.length ?? 0)) + ending;
 /** The pack format (of `formats`, from the core) whose ending `name` has, if any. */

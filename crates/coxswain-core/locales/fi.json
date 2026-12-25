@@ -6009,5 +6009,8 @@
  "feature.backgammon.q2": "Mitä tiedostoja se lukee?",
  "feature.backgammon.a2": "GNU Backgammonin otteluteksti (.mat, jota myös Jellyfish ja muut ohjelmat kirjoittavat) ja sen SGF (backgammonpelien .sgf-tiedostot). XG-tiedostot (.xg) ovat suljettu muoto, eikä niitä lueta.",
  "feature.backgammon.q3": "Miksi MATLABin .mat-tiedostoni ei aukea otteluna?",
- "feature.backgammon.a3": ".mat-tiedosto aukeaa otteluna vain, kun sen teksti on sellainen. MATLABin binaariset .mat-tiedostot ja Octaven tekstitiedostot näytetään kuten ennenkin."
+ "feature.backgammon.a3": ".mat-tiedosto aukeaa otteluna vain, kun sen teksti on sellainen. MATLABin binaariset .mat-tiedostot ja Octaven tekstitiedostot näytetään kuten ennenkin.",
+ "feature.backgammon.try1": "Vie kohdistin backgammon-ottelun päälle: .mat-tiedosto tai backgammonpelien .sgf-tiedosto. Coxswain vain lukee sen.",
+ "feature.backgammon.try2": "Paina {chess}: tiedosto avautuu ikkunaan (työpöytäsovellus) tai koko näytölle (päätesovellus) pelien taulukkoon; yhden pelin tiedosto avautuu suoraan laudalle.",
+ "feature.backgammon.try3": "Paina Enter pelin kohdalla ja sitten muutaman kerran Oikealle: jokainen heitto siirtää nappuloita, nopat näkyvät keskirivillä ja kärjet, joihin vuoro päättyi, on merkitty. End vie viimeiseen toimintoon ja kertoo, kuka voitti."
 }

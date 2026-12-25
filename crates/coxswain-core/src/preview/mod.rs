@@ -516,7 +516,7 @@ impl Preview for Session {
         // games (told from Go's), on the disk or inside an archive.
         #[cfg(feature = "games")]
         if matches!(kind, "backgammon" | "go" | "text")
-            && crate::modules::off_for("backgammon").is_none()
+            && crate::modules::on("games")
             && files.source(0).is_some_and(|s| matches!(s, Source::Path(p) if backgammon::Backgammon::reads(&p)))
         {
             let (s, k) = backgammon::Backgammon::open(files, kind, offer, state)?;

@@ -6106,5 +6106,8 @@
  "feature.backgammon.q2": "Které soubory čte?",
  "feature.backgammon.a2": "Text zápasu GNU Backgammon (.mat, který zapisují i Jellyfish a jiné programy) a jeho SGF (soubory .sgf s hrami backgammonu). Soubory XG (.xg) jsou uzavřený formát a nečtou se.",
  "feature.backgammon.q3": "Proč se můj soubor .mat z MATLABu neotevře jako zápas?",
- "feature.backgammon.a3": "Soubor .mat se otevře jako zápas, jen když jeho text zápasem je. Binární soubory .mat z MATLABu a textové z Octave se zobrazují jako dřív."
+ "feature.backgammon.a3": "Soubor .mat se otevře jako zápas, jen když jeho text zápasem je. Binární soubory .mat z MATLABu a textové z Octave se zobrazují jako dřív.",
+ "feature.backgammon.try1": "Dejte kurzor na zápas v backgammonu: soubor .mat nebo soubor .sgf s hrami backgammonu. Coxswain ho jen čte.",
+ "feature.backgammon.try2": "Stiskněte {chess}: soubor se otevře v okně (desktopová aplikace) nebo přes celou obrazovku (terminálová aplikace) na tabulce her; soubor s jednou hrou se otevře rovnou na desce.",
+ "feature.backgammon.try3": "Stiskněte Enter na hře a pak několikrát Doprava: každý hod posune kameny, kostky se ukážou v prostřední řadě a pole, kde tah skončil, jsou označena. End přejde na poslední akci a řekne, kdo vyhrál."
 }

@@ -6009,5 +6009,8 @@
  "feature.backgammon.q2": "Milliseid faile see loeb?",
  "feature.backgammon.a2": "GNU Backgammoni matšiteksti (.mat, mida kirjutavad ka Jellyfish ja teised programmid) ja selle SGF-i (backgammoni partiide .sgf-failid). XG-failid (.xg) on suletud vorming ja neid ei loeta.",
  "feature.backgammon.q3": "Miks mu MATLABi .mat-fail ei avane matšina?",
- "feature.backgammon.a3": ".mat-fail avaneb matšina ainult siis, kui selle tekst on matš. MATLABi binaarsed .mat-failid ja Octave'i tekstifailid näidatakse nagu varem."
+ "feature.backgammon.a3": ".mat-fail avaneb matšina ainult siis, kui selle tekst on matš. MATLABi binaarsed .mat-failid ja Octave'i tekstifailid näidatakse nagu varem.",
+ "feature.backgammon.try1": "Vii kursor backgammoni matšile: .mat-failile või backgammoni partiide .sgf-failile. Coxswain ainult loeb seda.",
+ "feature.backgammon.try2": "Vajuta {chess}: fail avaneb aknas (töölauarakendus) või täisekraanil (terminalirakendus) oma partiide tabelil; ühe partiiga fail avaneb otse laual.",
+ "feature.backgammon.try3": "Vajuta partiil Enter ja siis mõned korrad Paremale: iga vise liigutab nuppe, täringud on keskmises reas ja punktid, kus käik lõppes, on märgitud. End viib viimase toiminguni ja ütleb, kes võitis."
 }

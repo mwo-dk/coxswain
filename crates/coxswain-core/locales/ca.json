@@ -6103,5 +6103,8 @@
  "feature.backgammon.q2": "Quins fitxers llegeix?",
  "feature.backgammon.a2": "El text de match de GNU Backgammon (.mat, que també escriuen Jellyfish i altres programes) i el seu SGF (fitxers .sgf de partides de backgammon). Els fitxers XG (.xg) són un format tancat i no es llegeixen.",
  "feature.backgammon.q3": "Per què el meu fitxer .mat de MATLAB no s'obre com a match?",
- "feature.backgammon.a3": "Un fitxer .mat s'obre com a match només quan el seu text ho és. Els fitxers .mat binaris de MATLAB i els de text d'Octave es mostren com abans."
+ "feature.backgammon.a3": "Un fitxer .mat s'obre com a match només quan el seu text ho és. Els fitxers .mat binaris de MATLAB i els de text d'Octave es mostren com abans.",
+ "feature.backgammon.try1": "Posa el cursor sobre un match de backgammon: un fitxer .mat, o un fitxer .sgf de partides de backgammon. Coxswain només el llegeix.",
+ "feature.backgammon.try2": "Prem {chess}: el fitxer s'obre en una finestra (aplicació d'escriptori) o a pantalla completa (aplicació de terminal) a la seva taula de partides; un fitxer d'una sola partida s'obre al seu tauler.",
+ "feature.backgammon.try3": "Prem Retorn sobre una partida i després Dreta unes quantes vegades: cada tirada mou les fitxes, els daus es veuen a la fila del mig i els punts on va acabar el torn queden marcats. Fi va a l'última acció i diu qui va guanyar."
 }

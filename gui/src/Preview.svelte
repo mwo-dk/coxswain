@@ -2,7 +2,7 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, matchSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginPage from "./PluginPage.svelte";
@@ -145,7 +145,10 @@
   $effect(() => {
     const cur = e;
     if (!cur || cur.is_dir || cur.online || !/\.(h5|dot|mat|sgf)$/i.test(cur.name) || sniffed.path === cur.path || (inside && cur === raw)) return;
-    invoke("viewer_detect", { path: cur.path }).then((k) => e?.path === cur.path && k !== previewKind(cur) && (sniffed = { path: cur.path, kind: k }), () => {});
+    invoke("viewer_detect", { path: cur.path }).then((k) => {
+      if (k === "backgammon") matchSeen.add(cur.path);
+      if (e?.path === cur.path && k !== previewKind(cur)) sniffed = { path: cur.path, kind: k };
+    }, () => {});
   });
   // A file a plugin shows (#1199): one Coxswain shows as text, or of a type the user gave a
   // plugin in Settings → Plugins. Asked of every file on the disk the cursor comes to; the core

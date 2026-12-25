@@ -218,12 +218,13 @@ impl Backgammon {
         {
             for p in t.plays() {
                 match p.to {
-                    Destination::Point(n) => {
+                    Destination::Point(n) if (1..=24).contains(&n) => {
                         // The mover counts from their own end: Black's n is White's 25 - n.
                         let white_n = if a.side == Side::White { n } else { 25u8.saturating_sub(n) };
                         ended.push(column_of(white_n));
                     }
                     Destination::Off => ended.push((TRAY, a.side == Side::Black)),
+                    Destination::Point(_) => {}
                 }
             }
         }

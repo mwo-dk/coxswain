@@ -6009,5 +6009,8 @@
  "feature.backgammon.q2": "Zer fitxategi irakurtzen ditu?",
  "feature.backgammon.a2": "GNU Backgammon-en partida-testua (.mat, Jellyfish-ek eta beste programa batzuek ere idazten dutena) eta haren SGFa (backgammon partiden .sgf fitxategiak). XG fitxategiak (.xg) formatu itxia dira eta ez dira irakurtzen.",
  "feature.backgammon.q3": "Zergatik ez da nire MATLAB .mat fitxategia partida-multzo gisa irekitzen?",
- "feature.backgammon.a3": ".mat fitxategi bat partida-multzo gisa irekitzen da bere testua halakoa denean bakarrik. MATLAB-en .mat fitxategi bitarrak eta Octave-ren testu-fitxategiak lehen bezala erakusten dira."
+ "feature.backgammon.a3": ".mat fitxategi bat partida-multzo gisa irekitzen da bere testua halakoa denean bakarrik. MATLAB-en .mat fitxategi bitarrak eta Octave-ren testu-fitxategiak lehen bezala erakusten dira.",
+ "feature.backgammon.try1": "Jarri kurtsorea backgammon partida-multzo baten gainean: .mat fitxategi bat, edo backgammon partiden .sgf fitxategi bat. Coxswain-ek irakurri besterik ez du egiten.",
+ "feature.backgammon.try2": "Sakatu {chess}: fitxategia leiho batean (mahaigaineko aplikazioa) edo pantaila osoan (terminaleko aplikazioa) irekitzen da, bere partiden taulan; partida bakarreko fitxategia bere taulan irekitzen da.",
+ "feature.backgammon.try3": "Sakatu Enter partida batean, gero Eskuinera hainbat aldiz: jaurtiketa bakoitzak fitxak mugitzen ditu, daduak erdiko errenkadan agertzen dira eta txandak amaitu zuen puntuak markatuta daude. End-ek azken ekintzara eramaten du eta nork irabazi zuen esaten du."
 }

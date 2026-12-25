@@ -6103,5 +6103,8 @@
  "feature.backgammon.q2": "Kādus failus tas lasa?",
  "feature.backgammon.a2": "GNU Backgammon mača tekstu (.mat, ko raksta arī Jellyfish un citas programmas) un tā SGF (backgammon partiju .sgf failus). XG faili (.xg) ir slēgts formāts un netiek lasīti.",
  "feature.backgammon.q3": "Kāpēc mans MATLAB .mat fails neatveras kā mačs?",
- "feature.backgammon.a3": ".mat fails atveras kā mačs tikai tad, ja tā teksts ir mačs. MATLAB binārie .mat faili un Octave teksta faili tiek rādīti kā iepriekš."
+ "feature.backgammon.a3": ".mat fails atveras kā mačs tikai tad, ja tā teksts ir mačs. MATLAB binārie .mat faili un Octave teksta faili tiek rādīti kā iepriekš.",
+ "feature.backgammon.try1": "Novietojiet kursoru uz backgammon mača: .mat faila vai backgammon partiju .sgf faila. Coxswain to tikai lasa.",
+ "feature.backgammon.try2": "Nospiediet {chess}: fails atveras logā (darbvirsmas lietotne) vai pilnekrānā (termināļa lietotne) pie savas partiju tabulas; vienas partijas fails atveras uz dēļa.",
+ "feature.backgammon.try3": "Nospiediet Enter uz partijas, tad dažas reizes Pa labi: katrs metiens pārvieto kauliņus, metamie kauliņi redzami vidējā rindā, un punkti, kur gājiens beidzās, ir atzīmēti. End aiziet uz pēdējo darbību un pasaka, kurš uzvarēja."
 }

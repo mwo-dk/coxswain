@@ -650,9 +650,24 @@ pub enum Dialog {
     Guide(Box<guide::Guide>),
 }
 
+/// Whether the file at `path` is a backgammon match (`.mat`, an SGF of backgammon games): by
+/// its ending first, then its first bytes.
+fn is_match(path: &Path) -> bool {
+    #[cfg(feature = "games")]
+    return coxswain_core::backgammon::sniff(path);
+    #[cfg(not(feature = "games"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// The feature F1 shows for a preview in blocks: a games file's family (chess, draughts,
 /// xiangqi, shogi, bridge), else the blocks' own page.
 fn preview_feature(path: &Path) -> &'static str {
+    if is_match(path) {
+        return "backgammon";
+    }
     #[cfg(feature = "games")]
     if coxswain_core::go::is_sgf(path) {
         return "go";
@@ -5453,7 +5468,7 @@ impl App {
                             // A game in a PGN file: that game, on the board.
                             if (matches!(coxswain_core::chess::format(&hit.path), Some(coxswain_core::chess::Format::Pgn | coxswain_core::chess::Format::Sgf | coxswain_core::chess::Format::Pdn | coxswain_core::chess::Format::Kif | coxswain_core::chess::Format::Csa | coxswain_core::chess::Format::Pbn))
                                     // A backgammon match (`.mat`), told from MATLAB's by its bytes.
-                                    || coxswain_core::chess::sniff(&hit.path) == Some(coxswain_core::chess::Format::Backgammon))
+                                    || is_match(&hit.path))
                                 && coxswain_core::modules::on("games")
                                 && let Some(snippet) = hit.snippet.clone()
                             {

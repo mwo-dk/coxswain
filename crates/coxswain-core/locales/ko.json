@@ -5915,5 +5915,8 @@
  "feature.backgammon.q2": "어떤 파일을 읽나요?",
  "feature.backgammon.a2": "GNU Backgammon의 매치 텍스트(.mat, Jellyfish 등 다른 프로그램도 씁니다)와 그 SGF(백개먼 대국의 .sgf 파일)입니다. XG 파일(.xg)은 비공개 형식이라 읽지 않습니다.",
  "feature.backgammon.q3": "MATLAB .mat 파일이 매치로 열리지 않는 이유는?",
- "feature.backgammon.a3": ".mat 파일은 내용이 매치 텍스트일 때만 매치로 열립니다. MATLAB의 바이너리 .mat 파일과 Octave의 텍스트 파일은 전과 같이 표시됩니다."
+ "feature.backgammon.a3": ".mat 파일은 내용이 매치 텍스트일 때만 매치로 열립니다. MATLAB의 바이너리 .mat 파일과 Octave의 텍스트 파일은 전과 같이 표시됩니다.",
+ "feature.backgammon.try1": "커서를 백개먼 매치(.mat 파일 또는 백개먼 대국의 .sgf 파일)에 놓습니다. Coxswain은 읽기만 합니다.",
+ "feature.backgammon.try2": "{chess}을(를) 누르면 파일이 창(데스크톱 앱) 또는 전체 화면(터미널 앱)에서 대국 목록으로 열립니다. 대국이 하나인 파일은 보드에서 바로 열립니다.",
+ "feature.backgammon.try3": "대국에서 Enter를 누른 뒤 오른쪽을 몇 번 누릅니다. 굴림마다 체커가 움직이고, 가운데 줄에 주사위가 보이며, 차례가 끝난 포인트가 표시됩니다. End는 마지막 동작으로 가서 누가 이겼는지 알려 줍니다."
 }

@@ -5926,5 +5926,8 @@
  "feature.backgammon.q2": "它读取哪些文件？",
  "feature.backgammon.a2": "GNU Backgammon 的比赛文本（.mat，Jellyfish 和其他程序也会写出）及其 SGF（双陆棋对局的 .sgf 文件）。XG 文件（.xg）是封闭格式，不读取。",
  "feature.backgammon.q3": "为什么我的 MATLAB .mat 文件没有作为比赛打开？",
- "feature.backgammon.a3": ".mat 文件只有在其文本是比赛时才作为比赛打开。MATLAB 的二进制 .mat 文件和 Octave 的文本文件照旧显示。"
+ "feature.backgammon.a3": ".mat 文件只有在其文本是比赛时才作为比赛打开。MATLAB 的二进制 .mat 文件和 Octave 的文本文件照旧显示。",
+ "feature.backgammon.try1": "把光标放在一场双陆棋比赛上：一个 .mat 文件，或一个双陆棋对局的 .sgf 文件。Coxswain 只读取它。",
+ "feature.backgammon.try2": "按 {chess}：文件在窗口（桌面应用）或全屏（终端应用）中打开，显示对局列表；只有一局的文件直接在棋盘上打开。",
+ "feature.backgammon.try3": "在一局上按 Enter，再按几次右：每一掷都会移动棋子，骰子显示在中间一行，回合结束的点会被标出。End 跳到最后一步并显示谁赢了。"
 }

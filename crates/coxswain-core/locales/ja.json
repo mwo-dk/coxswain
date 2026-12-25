@@ -5915,5 +5915,8 @@
  "feature.backgammon.q2": "どのファイルを読みますか？",
  "feature.backgammon.a2": "GNU Backgammonのマッチテキスト（.mat、Jellyfishなど他のプログラムも書き出します）とそのSGF（バックギャモン対局の.sgfファイル）です。XGファイル（.xg）は非公開の形式のため読みません。",
  "feature.backgammon.q3": "MATLABの.matファイルがマッチとして開かないのはなぜですか？",
- "feature.backgammon.a3": ".matファイルは、その中身がマッチのテキストの場合だけマッチとして開きます。MATLABのバイナリ.matファイルやOctaveのテキストファイルはこれまで通り表示されます。"
+ "feature.backgammon.a3": ".matファイルは、その中身がマッチのテキストの場合だけマッチとして開きます。MATLABのバイナリ.matファイルやOctaveのテキストファイルはこれまで通り表示されます。",
+ "feature.backgammon.try1": "カーソルをバックギャモンのマッチ（.matファイル、またはバックギャモン対局の.sgfファイル）に置きます。Coxswainは読むだけです。",
+ "feature.backgammon.try2": "{chess}を押すと、ファイルがウィンドウ（デスクトップアプリ）または全画面（ターミナルアプリ）で対局の一覧に開きます。対局が1つのファイルは盤面で開きます。",
+ "feature.backgammon.try3": "対局でEnterを押し、右を数回押します。ロールごとにチェッカーが動き、中央の列にダイスが表示され、手番が終わったポイントに印が付きます。Endで最後のアクションに移り、勝者が表示されます。"
 }
