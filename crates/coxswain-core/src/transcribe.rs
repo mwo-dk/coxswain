@@ -55,7 +55,7 @@ pub struct Model {
     /// As `whisper_model` names it.
     pub id: &'static str,
     pub name: &'static str,
-    file: Pinned,
+    file: Pinned<'static>,
     /// Work a second of sound takes, against the tiny model's.
     cost: f64,
 }
@@ -69,25 +69,25 @@ pub const MODELS: &[Model] = &[
     Model {
         id: "tiny",
         name: "Whisper tiny",
-        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-tiny.bin", sha: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", len: 77_691_713 },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-tiny.bin", sha: Some("be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"), len: 77_691_713 },
         cost: 1.0,
     },
     Model {
         id: "base",
         name: "Whisper base",
-        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-base.bin", sha: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", len: 147_951_465 },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-base.bin", sha: Some("60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"), len: 147_951_465 },
         cost: 1.9,
     },
     Model {
         id: "small",
         name: "Whisper small",
-        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-small.bin", sha: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", len: 487_601_967 },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-small.bin", sha: Some("1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"), len: 487_601_967 },
         cost: 6.3,
     },
     Model {
         id: "large-v3-turbo",
         name: "Whisper large-v3-turbo",
-        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-large-v3-turbo-q5_0.bin", sha: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", len: 574_041_195 },
+        file: Pinned { repo: REPO, revision: REVISION, name: "ggml-large-v3-turbo-q5_0.bin", sha: Some("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"), len: 574_041_195 },
         cost: 16.0,
     },
 ];

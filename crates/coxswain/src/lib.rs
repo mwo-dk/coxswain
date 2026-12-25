@@ -6537,12 +6537,16 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
                            of ask_url (Ollama here with the built-in
                            model) that answers questions from your files, or one
-                           built in: builtin:qwen3-1.7b, builtin:qwen3-4b or
-                           builtin:qwen3-14b (downloaded once);
+                           built in, downloaded once: any GGUF file on Hugging Face as
+                           builtin:OWNER/REPO/FILE.gguf (builtin:OWNER/REPO lists its
+                           files to pick from), or a suggestion: builtin:qwen3-1.7b,
+                           builtin:qwen3-4b or builtin:qwen3-14b;
                            delete: the built-in ones deleted
   --models                 the built-in models on the disk: what each is for, its size and
                            folder, whether it is in use and loaded, when it was last used
   --models delete NAME|unused  delete one (by the name --models shows), or all not in use
+  --models update NAME     a newer version of a model named from Hugging Face, downloaded
+                           beside the one there, which stays until deleted
   --disk                   every place Coxswain keeps things: its size, where it is, what
                            clearing it costs; what it caused outside its folder too
   --disk clear NAME|rebuildable  clear one (by the name --disk shows: store, index, previews,
@@ -6784,32 +6788,34 @@ fn plugin(rest: &[String]) {
     }
 }
 
+/// A download, with how far it is on one line.
+fn download<T>(get: &dyn Fn(&coxswain_core::meaning::Progress) -> T) -> T {
+    let p = std::sync::Arc::new(coxswain_core::meaning::Progress::default());
+    let q = p.clone();
+    let shown = std::thread::spawn(move || {
+        use std::sync::atomic::Ordering;
+        while q.total.load(Ordering::Relaxed) == 0 || q.done.load(Ordering::Relaxed) < q.total.load(Ordering::Relaxed) {
+            let (done, total) = (q.done.load(Ordering::Relaxed), q.total.load(Ordering::Relaxed).max(1));
+            eprint!("\r{}", t!("setup.downloading", "percent" => done * 100 / total));
+            if q.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        eprintln!();
+    });
+    let done = get(&p);
+    p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = shown.join();
+    done
+}
+
 /// `--meaning on|off|delete`: search by meaning, as Settings in the desktop app does it.
 fn meaning(what: Option<&str>, rest: &[String]) {
     use coxswain_core::meaning;
     let fail = |e: String| -> ! { fail(e, 1) };
     let save = |key: &str, value: &str| drop(Config::save_value(&["search", key], value.into()).unwrap_or_else(|e| fail(e)));
-    // A download, with how far it is on one line.
-    let download = |get: &dyn Fn(&meaning::Progress) -> std::io::Result<()>| {
-        let p = std::sync::Arc::new(meaning::Progress::default());
-        let q = p.clone();
-        let shown = std::thread::spawn(move || {
-            use std::sync::atomic::Ordering;
-            while q.total.load(Ordering::Relaxed) == 0 || q.done.load(Ordering::Relaxed) < q.total.load(Ordering::Relaxed) {
-                let (done, total) = (q.done.load(Ordering::Relaxed), q.total.load(Ordering::Relaxed).max(1));
-                eprint!("\r{}", t!("setup.downloading", "percent" => done * 100 / total));
-                if q.cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            eprintln!();
-        });
-        let done = get(&p);
-        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-        let _ = shown.join();
-        done
-    };
+    let download = |get: &dyn Fn(&meaning::Progress) -> std::io::Result<()>| download(get);
     // Another model for the vectors reads every file's meaning again: said, and asked, first.
     let confirm = |change: &dyn Fn(&mut coxswain_core::config::SearchConfig)| {
         let old = Config::load_search();
@@ -6894,17 +6900,27 @@ fn meaning(what: Option<&str>, rest: &[String]) {
                     save("ask_model", "");
                 }
                 let helper = Client::start(&Config::load_search());
-                for m in coxswain_core::chat::MODELS {
+                for m in coxswain_core::chat::MODELS.iter().cloned().chain(coxswain_core::chat::named()) {
                     m.remove(&helper).unwrap_or_else(|e| fail(e.to_string()));
                 }
                 return;
             }
+            // A Hugging Face repository without a file: its GGUF files listed, one picked.
+            let picked;
+            let model = match coxswain_core::chat_hub::Name::parse(model) {
+                Ok(n) if n.file.is_none() && model.starts_with(coxswain_core::chat::PREFIX) => {
+                    picked = pick_gguf(&n.repo);
+                    &picked
+                }
+                Err(why) if model.starts_with(coxswain_core::chat::PREFIX) && coxswain_core::chat::of(model).is_none() => fail(why),
+                _ => model,
+            };
             // A built-in one is downloaded here, once.
             if let Some(m) = coxswain_core::chat::of(model) {
                 if !m.installed() {
                     download(&|p| m.download(p)).unwrap_or_else(|e| fail(e.to_string()));
                 }
-                return save("ask_model", model);
+                return save("ask_model", &m.key());
             }
             let search = Config::load_search();
             // The chat server: `ask_url`'s when one is set, else the one that makes the vectors.
@@ -6939,6 +6955,22 @@ fn meaning(what: Option<&str>, rest: &[String]) {
     Client::start(&Config::load_search()).restart();
 }
 
+/// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
+/// with their sizes; the one picked by its number, as `ask_model`.
+fn pick_gguf(repo: &str) -> String {
+    let files = coxswain_core::chat_hub::gguf_files(repo).unwrap_or_else(|e| fail(e, 1));
+    println!("{}", t!("tui.hub_files", "repo" => repo, "host" => coxswain_core::meaning::hub_host_of(&Config::load_search())));
+    for (i, f) in files.iter().enumerate() {
+        println!("{:>3}  {}  {}", i + 1, f.name, coxswain_core::settings::human(f.size));
+    }
+    print!("{} ", t!("tui.hub_pick", "n" => files.len()));
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    let Some(f) = answer.trim().parse::<usize>().ok().and_then(|n| files.get(n.wrapping_sub(1))) else { std::process::exit(1) };
+    format!("{}{repo}/{}", coxswain_core::chat::PREFIX, f.name)
+}
+
 /// The options, and the values each takes after it (none: it takes none, or any words).
 const OPTIONS: &[(&str, &[&str])] = &[
     ("--help", &[]),
@@ -6954,7 +6986,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--index-service", &["on", "off"]),
     ("--setup-search", &[]),
     ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
-    ("--models", &["delete"]),
+    ("--models", &["delete", "update"]),
     ("--disk", &["clear"]),
     ("--settings", &[]),
     ("--pick", &[]),
@@ -7018,8 +7050,9 @@ fn check_args(args: &[String], cwd: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `--models [delete NAME|unused]`: the built-in models on the disk, or one deleted (asked
-/// first when it is in use: what comes instead is said), or all not in use.
+/// `--models [delete NAME|unused|update NAME]`: the built-in models on the disk, or one deleted
+/// (asked first when it is in use: what comes instead is said), or all not in use, or a newer
+/// version of a named one downloaded.
 fn models(rest: &[String]) {
     use coxswain_core::models::{self, For};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
@@ -7069,7 +7102,13 @@ fn models(rest: &[String]) {
                 client.restart();
             }
         }
-        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused"), 2),
+        (Some("update"), Some(name)) => {
+            let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
+            let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
+            println!("{said}");
+            client.restart();
+        }
+        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
 }
 

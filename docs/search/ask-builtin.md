@@ -3,7 +3,9 @@
 # Ask without a server: the built-in chat model
 
 [Ask](ask.md) can answer with a chat model built into Coxswain, so you need no Ollama, LM Studio
-or other model server. It is downloaded once, when you choose it, and runs on this machine:
+or other model server. No model is written into Coxswain: any GGUF file on Hugging Face whose
+architecture it runs can be named ([below](#any-model-from-hugging-face)), and three Qwen3
+models are suggested for the machine. It is downloaded once, when you choose it, and runs on this machine:
 on a Mac with Apple silicon on its GPU (Metal), elsewhere on the processor. Your questions and
 your files never leave the machine.
 
@@ -15,7 +17,8 @@ the scope, the sources) works the same.
 
 ## Contents
 
-- [The models](#the-models)
+- [The suggested models](#the-suggested-models)
+- [Any model from Hugging Face](#any-model-from-hugging-face)
 - [What it needs](#what-it-needs)
 - [Turning it on](#turning-it-on)
 - [What you see](#what-you-see)
@@ -27,7 +30,10 @@ the scope, the sources) works the same.
 - [Settings and config.toml](#settings-and-configtoml)
 - [Questions](#questions)
 
-## The models
+## The suggested models
+
+These are suggestions, never forced: any other GGUF model can be named instead
+([below](#any-model-from-hugging-face)), and a choice you made stays as it is.
 
 | Model | `ask_model` | Download | Memory while loaded | Suggested when |
 |---|---|---|---|---|
@@ -41,12 +47,64 @@ machine's memory the guide and Settings go by.
 
 All three are Qwen3 models by Alibaba's Qwen team, under the Apache 2.0 licence, in 4-bit GGUF form
 (`Q4_K_M`). They know over a hundred languages, so a Danish question about English notes is
-answered in Danish. The files come from Hugging Face at a fixed revision
+answered in Danish. A suggestion is the same file for everyone: it comes from Hugging Face at a fixed revision
 ([unsloth/Qwen3-1.7B-GGUF](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF),
 [unsloth/Qwen3-4B-Instruct-2507-GGUF](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF),
 [unsloth/Qwen3-14B-GGUF](https://huggingface.co/unsloth/Qwen3-14B-GGUF),
 and the tokenizer from [Qwen/Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B)), and each file
 is checked against its SHA-256 before it is used; a file that does not match is deleted.
+
+## Any model from Hugging Face
+
+The built-in models run any GGUF file on Hugging Face (or your [model
+mirror](models.md#where-models-come-from)) whose architecture candle runs: **qwen3**, **qwen2**
+(Qwen2 and 2.5, the DeepSeek-R1 distils of Qwen), **llama** (Llama 2 and 3, Mistral, many others
+built on them), **phi3**, **gemma3** and **glm4**. The file must hold the whole model (not
+`…-00001-of-00003.gguf`) and be of a type candle reads: `Q2_K` to `Q8_0`, `F16`, `F32`, not the
+`IQ…` or `TQ…` types. The lists of files leave the others out.
+
+| App | How |
+|---|---|
+| Desktop app, Settings | **Ctrl+,** → *Finding files* → *Details* → *Ask* → *Chat model* → *A model from Hugging Face (GGUF)…*. A field opens: type `owner/repository` (`unsloth/Qwen3-4B-Instruct-2507-GGUF`) or paste the page's address, press **List its GGUF files**, pick one in the list that appears (each with its size, smallest first), then **Download and use it** (*Downloading the model: 312 MB of 2.3 GB*, **Cancel**). A file typed in full (`owner/repository/file.gguf`, or a file's address) needs no list. Under the field: where it comes from, the folder it goes into, and the architectures it runs |
+| Terminal app, Settings | **F12** → *Finding files* → *Ask* → **Enter** on *Chat model* → *A model from Hugging Face (GGUF)…*: the field starts with `builtin:`; type `owner/repository` after it and press **Enter**. On the plain terminal its GGUF files are listed with their sizes (*Which one (1–9)? Enter alone cancels.*); type a number, and it is downloaded (*Downloading: 42 %*) and set |
+| Terminal app, a flag | `coxswain --meaning ask builtin:unsloth/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf` downloads that file and sets it; `coxswain --meaning ask builtin:unsloth/Qwen3-4B-Instruct-2507-GGUF` lists the repository's files to pick from first |
+
+What happens, in order, and only after you press *List*, *Download* or **Enter**:
+
+1. **The listing.** Coxswain asks the Hub for the repository's newest revision and its files,
+   with each file's size and SHA-256. Nothing else is sent: no search, no account, no login.
+2. **The header.** It reads the start of the file (16 MB, more for a larger header) to learn its
+   architecture, its chat template and the model it was made from. An architecture the built-in
+   models cannot run is refused here, before the download: *Mixtral-8x7B.gguf is a model of the
+   … architecture, which the built-in models cannot run. They run qwen3, qwen2, llama, phi3,
+   gemma3, glm4. A model server (Ollama, LM Studio) can run it.*
+3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
+   says it was made from (a GGUF repository by a third party seldom has one). With neither, it
+   says so: *… has no tokenizer.json, nor has the model it was made from (…)*. A model behind a
+   login on Hugging Face (Llama's, Gemma's) is not downloaded: *… asks for a login on Hugging
+   Face*; a copy by someone else that anyone may download works.
+4. **The download**, into a folder of its own in the built-in models' folder
+   (`hf--owner--repository--file.gguf--` and the first eight characters of the revision), each
+   file checked against the size and SHA-256 the listing gave. What arrived is written down
+   beside it in `coxswain-model.json`: the revision, each file's SHA-256 and length, the
+   architecture.
+
+The model then answers with its own chat template, the one in its file, so a Llama, Gemma or Phi
+model writes its turns as it was trained to. A template that thinks first (Qwen3's hybrid
+models) is told not to, as the suggestions are ([Should I let it think?](#should-i-let-it-think)).
+
+**Newer versions.** Coxswain pins no revision of a model you name, and never checks for a newer
+one by itself. *Download a newer version* under [Built-in models](models.md) (desktop), **N** on
+its row there (terminal app) or `coxswain --models update NAME` asks the Hub: a newer file goes
+into a folder of its own beside the one there and is used from then on; the older one stays,
+listed as an older version, until you delete it. The same file again downloads nothing.
+
+**How Settings shows it.** A named model is listed under *Built in* with the suggestions, as
+*Qwen3-4B-Instruct-2507-Q4_K_M (unsloth/Qwen3-4B-Instruct-2507-GGUF)*, with its size and, on a
+processor, its estimate once it is downloaded. In `config.toml` it is
+`ask_model = "builtin:unsloth/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"`.
+The memory a named model wants is worked out from its size: twice its weights and 4 GB, rounded
+up to 8, 16, 32 or 64 GB.
 
 ## What it needs
 
@@ -64,10 +122,11 @@ is checked against its SHA-256 before it is used; a file that does not match is 
 | Terminal app, the guide | `coxswain --setup-search`, step 4: the built-in models come first in the list (`1  Qwen3 1.7B, built in (…)`), each with the estimate on the line below; the last number is *Skip Ask for now*, which turns Ask off. The default (`*`) is never the skip: Ask's model as set, else the server's suggestion, else the built-in model for this machine. Type its number, answer **y** to *Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it*; a test question follows |
 | Terminal app, Settings | **F12** (or *Settings* in **F9**) → *Finding files* → *Ask* (or `coxswain --settings=ask_model`): **Enter** or **Space** on *Chat model* opens one list: the server's models under its heading, the built-in ones under *Built in · on the CPU* with their size and estimate (it shows a moment after Settings opens, the first time), then *Another model…* (type a name) and *Off*. **↑ ↓** and **Enter** take one; a built-in one not downloaded yet is downloaded on the plain terminal first (`coxswain --meaning ask builtin:…`). With Ask off the cursor starts on the recommended one |
 | Desktop app, Settings, Ask off | *Chat model* shows *Off*, with **Use qwen3:8b** (or the built-in one for this machine) under it: the recommended one, a server's on the graphics card first, downloading a built-in one first |
-| Terminal app, a flag | `coxswain --meaning ask builtin:qwen3-1.7b` downloads it (*Downloading: 42 %*) and sets it; `coxswain --meaning ask off` turns Ask off again; `coxswain --meaning ask delete` deletes the built-in chat models |
+| Terminal app, a flag | `coxswain --meaning ask builtin:qwen3-1.7b` downloads it (*Downloading: 42 %*) and sets it; `coxswain --meaning ask off` turns Ask off again; `coxswain --meaning ask delete` deletes the built-in chat models, the named ones too |
 
 The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen3-4b` or
-`builtin:qwen3-14b`.
+`builtin:qwen3-14b`, or any GGUF file as `builtin:owner/repository/file.gguf`
+([Any model from Hugging Face](#any-model-from-hugging-face)).
 
 ## What you see
 
@@ -261,7 +320,8 @@ a model server answers more quickly)*
 
 | Item (*Settings → Finding files → Details*) | Key | Value | Does |
 |---|---|---|---|
-| *Ask* → *Chat model* | `[search] ask_model` | `"builtin:qwen3-1.7b"`, `"builtin:qwen3-4b"`, `"builtin:qwen3-14b"` | Ask answers with that built-in model |
+| *Ask* → *Chat model* | `[search] ask_model` | `"builtin:qwen3-1.7b"`, `"builtin:qwen3-4b"`, `"builtin:qwen3-14b"`, or `"builtin:owner/repository/file.gguf"` | Ask answers with that built-in model |
+| *Ask* → *Chat model* → *A model from Hugging Face (GGUF)…* | none | | Type a repository, list its GGUF files, pick one: downloaded and set ([above](#any-model-from-hugging-face)) |
 | *Ask* → *Chat model*, the list | none | | The server's chat models and the built-in ones that fit, each with where it runs, its size and the estimate for this processor; a pick sets `ask_model`, downloading a built-in one first |
 | *Built-in models* | none | | The models on the disk, to unload or delete ([Built-in models](models.md)) |
 | *Ask* → *Let the model think first* | `[search] ask_think` | bool, `false` | Qwen3 1.7B and 14B think first, on a Mac's GPU |
@@ -274,7 +334,8 @@ ask_model = "builtin:qwen3-1.7b"
 ```
 
 The models are kept next to the embedding model, in the cache folder's `models` folder:
-`~/.cache/coxswain/models/qwen3-1.7b-d7f544ee` on FreeBSD, the other BSDs, illumos and Linux,
+`~/.cache/coxswain/models/qwen3-1.7b-d7f544ee` (a named one:
+`hf--unsloth--Qwen3-4B-Instruct-2507-GGUF--Qwen3-4B-Instruct-2507-Q4_K_M.gguf--a06e946b`) on FreeBSD, the other BSDs, illumos and Linux,
 `~/Library/Caches/coxswain/models/…` on a Mac, `%LOCALAPPDATA%\coxswain\models\…` on Windows
 ([Where things are kept](../reference/where-things-are-kept.md)).
 
@@ -293,6 +354,28 @@ GPU; with 32 GB or more, Qwen3 14B knows more, follows code and long documents b
 twice as much of your files, at about a third of the 4B's speed. The guide picks the largest the
 Mac has the memory for, and Settings marks it *recommended*. You can take a smaller one there
 (**Use** or **Download (size) and use** next to it), or type its `builtin:` name in *Chat model*.
+
+#### Can I run another model, such as Llama, Mistral or Gemma?
+
+Yes, any GGUF file of the qwen3, qwen2, llama, phi3, gemma3 or glm4 architecture: *Chat model* →
+*A model from Hugging Face (GGUF)…*, type the repository, **List its GGUF files**, pick one,
+**Download and use it** (terminal app: `coxswain --meaning ask builtin:owner/repository`). See
+[Any model from Hugging Face](#any-model-from-hugging-face). A model of another architecture is
+refused with the reason before anything is downloaded; a model server (Ollama, LM Studio) runs it.
+
+#### Why does it say my model has no tokenizer.json?
+
+The built-in models need the model's `tokenizer.json`. Most GGUF repositories by a third party
+have none, so Coxswain takes the one of the model the file was made from, which the file's header
+names. When neither has one, or the original sits behind a login on Hugging Face (Llama, Gemma),
+pick a copy of the GGUF by someone whose repository has a `tokenizer.json`, or run the model on
+a model server.
+
+#### Does Coxswain update a model I named?
+
+Never by itself. *Download a newer version* under [Built-in models](models.md) (**N** in the
+terminal app, `coxswain --models update NAME`) asks for it; the new file goes beside the old one,
+which stays until you delete it.
 
 #### Should I let it think?
 

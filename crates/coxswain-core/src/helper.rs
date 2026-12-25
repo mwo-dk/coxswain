@@ -920,7 +920,7 @@ fn answer(
                 let mut gone = false;
                 let done = match crate::chat::of(&model) {
                     Some(m) => {
-                        crate::chat::ask(m, cpu, think, &earlier, &question, &sources, |text| {
+                        crate::chat::ask(&m, cpu, think, &earlier, &question, &sources, |text| {
                             gone = send(&mut out, &Reply::Piece { text: text.into() }).is_err();
                             !gone
                         })

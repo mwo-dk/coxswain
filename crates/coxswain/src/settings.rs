@@ -807,6 +807,7 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         "ask_model" => {
             let look = coxswain_core::setup::look(false);
             let mut v = chat_list(coxswain_core::setup::ask_choices(&cfg.search, look.as_deref()), look.is_some());
+            v.push((HUB.to_string(), t!("settings.ask_hub")));
             v.push((OTHER.to_string(), t!("settings.ask_other")));
             v.push((String::new(), t!("settings.ask_off")));
             v
@@ -863,6 +864,9 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
 const HEAD: &str = "\u{1}head";
 const SET_UP: &str = "\u{1}setup";
 const OTHER: &str = "\u{1}other";
+/// A model from Hugging Face, typed as `builtin:owner/repo` (its files then listed to pick
+/// from) or `builtin:owner/repo/file.gguf`.
+const HUB: &str = "\u{1}hub";
 
 /// Where a list of choices opens: on the value set; with Ask off, on the recommended model;
 /// a model typed by name, on *Other*. Never on a heading.
@@ -1100,6 +1104,14 @@ impl App {
                         }
                     }
                 }
+                // A model from Hugging Face: a newer version, downloaded on the plain terminal.
+                (_, Some('n' | 'N')) if matches!(rows.get(s.cursor), Some(Row::Model(e)) if e.named) => {
+                    if let Some(Row::Model(e)) = rows.get(s.cursor) {
+                        let id = e.id.clone();
+                        s.models = None;
+                        self.run_self(&["--models", "update", &id]);
+                    }
+                }
                 (_, Some('u' | 'U')) => {
                     if let Some(Row::Model(e)) = rows.get(s.cursor) {
                         s.said = Some(match (&e.loaded, e.what) {
@@ -1176,6 +1188,21 @@ impl App {
                         },
                         _ => Value::from(text.trim()),
                     };
+                    // A built-in model typed (one from Hugging Face, say) that is not
+                    // downloaded: its files picked and downloaded on the plain terminal, then set.
+                    let typed = text.trim();
+                    if o.name == "ask_model"
+                        && typed.starts_with(coxswain_core::chat::PREFIX)
+                        && coxswain_core::chat::of(typed).is_none_or(|m| !m.installed())
+                    {
+                        if let Err(why) = coxswain_core::chat_hub::Name::parse(typed).map(|_| ()).or_else(|e| coxswain_core::chat::of(typed).map(|_| ()).ok_or(e)) {
+                            s.said = Some((why, true));
+                            s.mode = Mode::Edit(text);
+                            return self.dialog = Some(Dialog::Settings(s));
+                        }
+                        self.run_self(&["--meaning", "ask", typed]);
+                        return self.dialog = Some(Dialog::Settings(s));
+                    }
                     if new != value {
                         return self.settings_change(s, Map::from_iter([(o.name.to_string(), new)]));
                     }
@@ -1266,6 +1293,10 @@ impl App {
                         OTHER => {
                             s.selected = true;
                             s.mode = Mode::Edit(value.as_str().unwrap_or_default().to_string());
+                        }
+                        HUB => {
+                            s.said = Some((coxswain_core::chat_hub::hint(&self.cfg.search), false));
+                            s.mode = Mode::Edit(coxswain_core::chat::PREFIX.to_string());
                         }
                         SET_UP => self.setup_guide(),
                         _ => s.mode = Mode::Pick(at),
@@ -1866,7 +1897,8 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             Some(Row::Poor(p)) => text.push(Span::raw(p.text.clone())),
             Some(Row::Model(e)) => {
                 text.push(Span::raw(e.folder.display().to_string()));
-                text.push(Span::styled(format!("  {}", t!("models.keys_tui")), dim));
+                let keys = if e.named { "models.keys_tui_named" } else { "models.keys_tui" };
+                text.push(Span::styled(format!("  {}", t!(keys)), dim));
             }
             Some(Row::DeleteUnused(_)) => text.push(Span::raw(t!("models.hint"))),
             Some(Row::Server(_)) => text.push(Span::raw(t!("settings.history_servers_hint"))),

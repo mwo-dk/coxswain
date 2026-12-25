@@ -1,0 +1,664 @@
+//! A built-in chat model the user names: any GGUF file on Hugging Face (or the mirror set in
+//! Settings) whose architecture candle runs. Nothing about it is written into Coxswain: the
+//! Hub's listing says, when the user asks for the download, which revision is newest and each
+//! file's length and SHA-256; the file's own header says its architecture, its chat template
+//! and the model it was made from, whose `tokenizer.json` is taken when its own repository has
+//! none. Every file is checked against what the listing said, and what arrived is written down
+//! beside it (`RECORD`).
+//!
+//! Each download goes into a folder of its own, named by the model and the first eight
+//! characters of its revision, so a newer version never replaces an older one: the newest one
+//! downloaded is used, and the older ones stay until the user deletes them. Nothing is
+//! downloaded again unless the user asks for a newer version.
+
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use candle_core::quantized::gguf_file;
+use serde::{Deserialize, Serialize};
+
+use crate::meaning::{Pinned, Progress};
+use crate::t;
+
+/// The architectures (`general.architecture`) the built-in models run, with candle's code for
+/// each. A mixture of experts in a Qwen3 file (`qwen3moe`) runs on CUDA alone, so it is not here.
+pub const ARCHITECTURES: &[&str] = &["qwen3", "qwen2", "llama", "phi3", "gemma3", "glm4"];
+
+/// The file in a model's folder that says what was downloaded.
+pub const RECORD: &str = "coxswain-model.json";
+
+/// The start of every such folder's name.
+pub const FOLDER: &str = "hf--";
+
+/// Bytes of a file read to find its header; a header past them is read with four times as many.
+const HEAD: u64 = 16 << 20;
+const HEAD_MOST: u64 = 64 << 20;
+
+/// A file downloaded, as it arrived.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fetched {
+    pub repo: String,
+    pub revision: String,
+    pub name: String,
+    pub sha256: String,
+    pub len: u64,
+}
+
+/// What a downloaded model is: its file and tokenizer, and what its header says that the
+/// choices need before it is loaded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub gguf: Fetched,
+    pub tokenizer: Fetched,
+    pub facts: Facts,
+    /// When it was downloaded, in seconds since 1970: the newest is used.
+    pub downloaded: u64,
+}
+
+/// What a model's header says.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Facts {
+    pub architecture: String,
+    /// Tokens it was trained to see.
+    pub context: usize,
+    /// Millions of weights in its layers, and in its output layer (`chat::Model`).
+    pub layers: f64,
+    pub head: f64,
+    /// Its template turns thinking off when told to: a hybrid model.
+    pub hybrid: bool,
+    /// The repository of the model it was made from, when the header names one.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+impl Facts {
+    /// The facts of a header read; an architecture the built-in models cannot run is refused.
+    pub fn of(c: &gguf_file::Content, file: &str) -> Result<Facts, String> {
+        let text = |k: &str| c.metadata.get(k).and_then(|v| v.to_string().ok()).cloned();
+        let architecture = text("general.architecture").unwrap_or_default();
+        if !ARCHITECTURES.contains(&architecture.as_str()) {
+            return Err(t!("ask.hub_unsupported", "file" => file, "arch" => if architecture.is_empty() { "?" } else { architecture.as_str() }, "archs" => ARCHITECTURES.join(", ")));
+        }
+        let context = c
+            .metadata
+            .get(&format!("{architecture}.context_length"))
+            .and_then(|v| v.to_u64().ok())
+            .unwrap_or(0) as usize;
+        let (mut layers, mut head, mut embed) = (0f64, 0f64, 0f64);
+        for (name, info) in &c.tensor_infos {
+            let n = info.shape.elem_count() as f64 / 1e6;
+            if name.starts_with("blk.") {
+                layers += n;
+            } else if name == "output.weight" {
+                head = n;
+            } else if name == "token_embd.weight" {
+                embed = n;
+            }
+        }
+        // Without an output layer of its own, the model writes through its embedding.
+        if head == 0.0 {
+            head = embed;
+        }
+        let hybrid = text("tokenizer.chat_template").is_some_and(|t| t.contains("enable_thinking"));
+        let base = text("general.base_model.0.repo_url").and_then(|u| repo_of_url(&u));
+        Ok(Facts { architecture, context, layers, head, hybrid, base })
+    }
+
+    /// Memory the machine should have for a model of `bytes`, in GB: twice its weights and
+    /// room for the rest, rounded up to a size machines come in (8, 16, 32 …). The built-in
+    /// suggestions come out at their own: 1.1 GB needs 8, 2.5 GB 16, 9 GB 32.
+    pub fn ram(bytes: u64) -> u64 {
+        let need = 2.0 * bytes as f64 / 1e9 + 4.0;
+        (need.ceil() as u64).next_power_of_two().max(8)
+    }
+}
+
+/// `owner/name` of a model page's address (`https://huggingface.co/Qwen/Qwen3-4B`).
+fn repo_of_url(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let mut parts = rest.split('/').skip(1).filter(|p| !p.is_empty());
+    let (owner, name) = (parts.next()?, parts.next()?);
+    valid_repo(&format!("{owner}/{name}")).then(|| format!("{owner}/{name}"))
+}
+
+/// Whether `repo` is `owner/name` as the Hub writes them.
+fn valid_repo(repo: &str) -> bool {
+    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    repo.split_once('/').is_some_and(|(o, n)| ok(o) && ok(n))
+}
+
+/// Whether `file` is a path in a repository that a model's folder can hold: no `..`, no root.
+fn valid_file(file: &str) -> bool {
+    !file.is_empty() && !file.starts_with('/') && !file.contains('\\') && file.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+}
+
+/// A model the user named: a repository on the Hub and, when known, a GGUF file in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Name {
+    pub repo: String,
+    pub file: Option<String>,
+}
+
+impl Name {
+    /// What the user typed: `owner/name`, `owner/name/file.gguf`, the page's address or a file's
+    /// (`…/blob/main/file.gguf`, `…/resolve/main/file.gguf`), `hf.co/owner/name`, with or without
+    /// `builtin:` before it.
+    pub fn parse(input: &str) -> Result<Name, String> {
+        let bad = || t!("ask.hub_bad_name", "name" => input.trim());
+        let mut s = input.trim().trim_start_matches(crate::chat::PREFIX);
+        if let Some((_, rest)) = s.split_once("://") {
+            s = rest.split_once('/').map_or("", |(_, path)| path);
+        } else if let Some(rest) = ["hf.co/", "huggingface.co/", "www.huggingface.co/"].iter().find_map(|h| s.strip_prefix(h)) {
+            s = rest;
+        }
+        let s = s.split(['?', '#']).next().unwrap_or_default().trim_matches('/');
+        let parts: Vec<&str> = s.split('/').collect();
+        if parts.len() < 2 {
+            return Err(bad());
+        }
+        let repo = format!("{}/{}", parts[0], parts[1]);
+        // A file's page or address has `blob/<revision>/` or `resolve/<revision>/` before its path.
+        let rest = match parts.get(2) {
+            Some(&("blob" | "resolve" | "tree")) if parts.len() >= 4 => &parts[4.min(parts.len())..],
+            _ => &parts[2..],
+        };
+        let file = (!rest.is_empty()).then(|| rest.join("/"));
+        if !valid_repo(&repo) || file.as_deref().is_some_and(|f| !valid_file(f) || !f.to_lowercase().ends_with(".gguf")) {
+            return Err(bad());
+        }
+        Ok(Name { repo, file })
+    }
+
+    /// `ask_model` for it, when it names a file.
+    pub fn key(&self) -> Option<String> {
+        Some(format!("{}{}/{}", crate::chat::PREFIX, self.repo, self.file.as_ref()?))
+    }
+}
+
+/// The start of the folders of `repo`'s `file`: `hf--owner--name--file.gguf--`, a folder of the
+/// repository's written with `--` too.
+pub fn prefix(repo: &str, file: &str) -> String {
+    format!("{FOLDER}{}--{}--", repo.replace('/', "--"), file.replace('/', "--"))
+}
+
+/// Every folder of `repo`'s `file` in `models`, whole or not: its prefix and eight characters
+/// of a revision, nothing more (so another file whose name starts the same is not taken).
+pub fn folders_of(models: &Path, repo: &str, file: &str) -> Vec<PathBuf> {
+    let start = prefix(repo, file);
+    let Ok(rd) = std::fs::read_dir(models) else { return vec![] };
+    rd.flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.strip_prefix(&start).is_some_and(|rev| rev.len() == 8 && rev.chars().all(|c| c.is_ascii_alphanumeric()))
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// The newest download of `repo`'s `file` in `models` that is whole, with its record.
+pub fn newest_in(models: &Path, repo: &str, file: &str) -> Option<(PathBuf, Record)> {
+    folders_of(models, repo, file)
+        .into_iter()
+        .filter_map(|d| Some((d.clone(), whole(&d)?)))
+        .filter(|(_, r)| r.gguf.repo == repo && r.gguf.name == file)
+        .max_by_key(|(_, r)| r.downloaded)
+}
+
+/// The record of the download in `dir`, when it is whole: its record read, its files there
+/// at their lengths.
+pub fn whole(dir: &Path) -> Option<Record> {
+    let r: Record = serde_json::from_slice(&std::fs::read(dir.join(RECORD)).ok()?).ok()?;
+    let there = |f: &Fetched| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len);
+    (there(&r.gguf) && there(&r.tokenizer)).then_some(r)
+}
+
+/// Every whole download in `models`, with its folder: what the choices list beside the
+/// suggestions, and what the list of models on the disk names.
+pub fn all_in(models: &Path) -> Vec<(PathBuf, Record)> {
+    let Ok(rd) = std::fs::read_dir(models) else { return vec![] };
+    rd.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(FOLDER))
+        .filter_map(|e| Some((e.path(), whole(&e.path())?)))
+        .collect()
+}
+
+/// A file in a repository, as the Hub lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HubFile {
+    pub name: String,
+    pub size: u64,
+    /// Files kept in LFS (the weights) have their SHA-256 listed; small ones in git do not.
+    pub sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Listing {
+    sha: String,
+    #[serde(default)]
+    siblings: Vec<Sibling>,
+}
+
+#[derive(Deserialize)]
+struct Sibling {
+    rfilename: String,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    lfs: Option<Lfs>,
+}
+
+#[derive(Deserialize)]
+struct Lfs {
+    sha256: String,
+    size: u64,
+}
+
+fn agent(hub: &str) -> ureq::Agent {
+    crate::meaning::agent(|b| {
+        b.https_only(hub.starts_with("https://"))
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+    })
+}
+
+/// The newest revision of `repo` on `hub` and its files.
+pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), String> {
+    crate::meaning::check_hub(hub)?;
+    let url = format!("{hub}/api/models/{repo}/revision/main?blobs=true");
+    let mut res = agent(hub).get(&url).call().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    match res.status().as_u16() {
+        401 | 403 => return Err(t!("ask.hub_login", "repo" => repo)),
+        404 => return Err(t!("ask.hub_not_found", "repo" => repo, "host" => crate::meaning::hub_shown(hub))),
+        s if s >= 400 => return Err(crate::meaning::fetch_failed(hub, format!("HTTP {s}")).to_string()),
+        _ => {}
+    }
+    let body = res.body_mut().with_config().limit(32 << 20).read_to_vec().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    let l: Listing = serde_json::from_slice(&body).map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    if l.sha.len() < 8 || !l.sha.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(crate::meaning::fetch_failed(hub, "no revision").to_string());
+    }
+    let files = l
+        .siblings
+        .into_iter()
+        .filter(|s| valid_file(&s.rfilename))
+        .map(|s| HubFile {
+            size: s.lfs.as_ref().map(|l| l.size).or(s.size).unwrap_or(0),
+            sha256: s.lfs.map(|l| l.sha256.to_lowercase()).filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())),
+            name: s.rfilename,
+        })
+        .collect();
+    Ok((l.sha, files))
+}
+
+/// Whether the built-in models can take `name` among a repository's files: a GGUF file in one
+/// piece, not a picture encoder (`mmproj`) and not of a quantisation candle cannot read (IQ, TQ).
+pub fn offered(name: &str) -> bool {
+    let n = name.rsplit('/').next().unwrap_or(name).to_lowercase();
+    let quant_unread = n
+        .split(['-', '.', '_'])
+        .any(|w| (w.starts_with("iq") || w.starts_with("tq")) && w[2..].starts_with(|c: char| c.is_ascii_digit()));
+    n.ends_with(".gguf") && !n.contains("mmproj") && !split_part(&n) && !quant_unread
+}
+
+/// `…-00001-of-00003.gguf`: one part of a model split over several files.
+fn split_part(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.split_once("-of-").is_some_and(|(a, b)| a.rsplit('-').next().is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())) && b.trim_end_matches(".gguf").chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The GGUF files of `repo` the built-in models can take, with their sizes, smallest first:
+/// what the user picks from after naming a repository.
+pub fn gguf_files(repo: &str) -> Result<Vec<HubFile>, String> {
+    gguf_files_from(&crate::meaning::hub(), repo)
+}
+
+pub(crate) fn gguf_files_from(hub: &str, repo: &str) -> Result<Vec<HubFile>, String> {
+    if !valid_repo(repo) {
+        return Err(t!("ask.hub_bad_name", "name" => repo));
+    }
+    let (_, files) = listing(hub, repo)?;
+    let mut ggufs: Vec<HubFile> = files.into_iter().filter(|f| offered(&f.name)).collect();
+    if ggufs.is_empty() {
+        return Err(t!("ask.hub_no_gguf", "repo" => repo));
+    }
+    ggufs.sort_by_key(|f| f.size);
+    Ok(ggufs)
+}
+
+/// The start of `repo`'s `file` at `revision`, enough to read its header.
+fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<Facts, String> {
+    let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
+    let mut want = HEAD.min(size.max(1));
+    loop {
+        let res = agent(hub)
+            .get(&url)
+            .header("Range", &format!("bytes=0-{}", want - 1))
+            .call()
+            .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+        if res.status().as_u16() >= 400 {
+            return Err(crate::meaning::fetch_failed(hub, format!("HTTP {}", res.status().as_u16())).to_string());
+        }
+        // A server that sends the whole file is read only as far as asked.
+        let mut head = Vec::new();
+        res.into_body()
+            .into_reader()
+            .take(want)
+            .read_to_end(&mut head)
+            .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+        match gguf_file::Content::read(&mut io::Cursor::new(&head)) {
+            Ok(c) => return Facts::of(&c, file),
+            // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
+            Err(_) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
+            Err(e) => return Err(t!("ask.hub_unreadable", "file" => file, "why" => e)),
+        }
+    }
+}
+
+/// Where the tokenizer comes from: the repository's own `tokenizer.json`, else that of the
+/// model the file was made from (its header's base model).
+fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Option<&str>) -> Result<(String, String, HubFile), String> {
+    const NAME: &str = "tokenizer.json";
+    if let Some(f) = files.iter().find(|f| f.name == NAME) {
+        return Ok((repo.to_string(), revision.to_string(), f.clone()));
+    }
+    let no = |why: Option<String>| {
+        let mut said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
+        if let Some(why) = why {
+            said = format!("{said} ({why})");
+        }
+        said
+    };
+    let Some(base) = base.filter(|b| *b != repo) else { return Err(no(None)) };
+    let (rev, files) = listing(hub, base).map_err(|e| no(Some(e)))?;
+    let f = files.into_iter().find(|f| f.name == NAME).ok_or_else(|| no(None))?;
+    Ok((base.to_string(), rev, f))
+}
+
+/// What to type for a model from Hugging Face, where it comes from and where it goes, and the
+/// architectures the built-in models run: under *A model from Hugging Face* in both apps.
+pub fn hint(cfg: &crate::config::SearchConfig) -> String {
+    let folder = crate::models::folder().map(|p| p.display().to_string()).unwrap_or_default();
+    t!("settings.ask_hub_hint", "host" => crate::meaning::hub_host_of(cfg), "folder" => folder, "archs" => ARCHITECTURES.join(", "))
+}
+
+/// Download `repo`'s `file` from the address models come from into the built-in models'
+/// folder (`newer`: a newer version, if there is one; else only when none is there). Its folder.
+pub fn download(repo: &str, file: &str, newer: bool, p: &Progress) -> io::Result<PathBuf> {
+    let models = crate::models::folder().ok_or_else(|| io::Error::other("no cache folder"))?;
+    download_from(&crate::meaning::hub(), &models, repo, file, newer, p)
+}
+
+pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, newer: bool, p: &Progress) -> io::Result<PathBuf> {
+    let have = newest_in(models, repo, file);
+    if let Some((dir, _)) = have.as_ref().filter(|_| !newer) {
+        return Ok(dir.clone());
+    }
+    if !valid_repo(repo) || !valid_file(file) {
+        return Err(io::Error::other(t!("ask.hub_bad_name", "name" => format!("{repo}/{file}"))));
+    }
+    if split_part(file) {
+        return Err(io::Error::other(t!("ask.hub_split", "file" => file)));
+    }
+    let (revision, files) = listing(hub, repo).map_err(io::Error::other)?;
+    let Some(gguf) = files.iter().find(|f| f.name == file) else {
+        let ggufs: Vec<&str> = files.iter().filter(|f| offered(&f.name)).map(|f| f.name.as_str()).collect();
+        return Err(io::Error::other(t!("ask.hub_no_file", "repo" => repo, "file" => file, "files" => if ggufs.is_empty() { "-".into() } else { ggufs.join(", ") })));
+    };
+    // The same file as the one there: nothing to download.
+    if let Some((dir, _)) = have.filter(|(_, r)| gguf.sha256.as_deref() == Some(r.gguf.sha256.as_str())) {
+        return Ok(dir);
+    }
+    let facts = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
+    let (tok_repo, tok_rev, tok) = tokenizer(hub, repo, &revision, &files, facts.base.as_deref()).map_err(io::Error::other)?;
+    let dir = models.join(format!("{}{}", prefix(repo, file), &revision[..8]));
+    let wants = [
+        Pinned { repo, revision: &revision, name: file, sha: gguf.sha256.as_deref(), len: gguf.size },
+        Pinned { repo: &tok_repo, revision: &tok_rev, name: &tok.name, sha: tok.sha256.as_deref(), len: tok.size },
+    ];
+    let shas = crate::meaning::fetch_from(hub, &dir, &wants, p)?;
+    let record = Record {
+        gguf: Fetched { repo: repo.into(), revision: revision.clone(), name: file.into(), sha256: shas[0].clone(), len: gguf.size },
+        tokenizer: Fetched { repo: tok_repo, revision: tok_rev, name: tok.name, sha256: shas[1].clone(), len: tok.size },
+        facts,
+        downloaded: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+    };
+    // Written last, by a rename: a folder without it is an unfinished download.
+    let part = dir.join(format!("{RECORD}.part"));
+    std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
+    std::fs::rename(part, dir.join(RECORD))?;
+    Ok(dir)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use candle_core::quantized::{gguf_file::Value, QTensor};
+    use candle_core::{Device, Tensor};
+
+    #[test]
+    fn a_name_is_read_however_it_is_written() {
+        let n = |s: &str| Name::parse(s).map(|n| (n.repo, n.file));
+        let file = |r: &str, f: &str| Ok((r.to_string(), Some(f.to_string())));
+        assert_eq!(n("unsloth/Qwen3-4B-GGUF"), Ok(("unsloth/Qwen3-4B-GGUF".into(), None)));
+        assert_eq!(n(" builtin:unsloth/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf "), file("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf"));
+        assert_eq!(n("https://huggingface.co/unsloth/Qwen3-4B-GGUF/blob/main/Qwen3-4B-Q4_K_M.gguf"), file("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf"));
+        assert_eq!(n("https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Q4/Qwen3-4B-Q4_K_M.gguf?download=true"), file("unsloth/Qwen3-4B-GGUF", "Q4/Qwen3-4B-Q4_K_M.gguf"));
+        assert_eq!(n("hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF"), Ok(("bartowski/Llama-3.2-3B-Instruct-GGUF".into(), None)));
+        assert_eq!(n("https://huggingface.co/Qwen/Qwen3-4B"), Ok(("Qwen/Qwen3-4B".into(), None)));
+        for bad in ["", "qwen3:8b", "llama3", "a/b/model.safetensors", "../x/y.gguf", "a/b/../../etc.gguf", "a b/c", "a/b/c\\d.gguf"] {
+            assert!(Name::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(Name::parse("a/b/c.gguf").unwrap().key().as_deref(), Some("builtin:a/b/c.gguf"));
+        assert_eq!(Name::parse("a/b").unwrap().key(), None);
+    }
+
+    #[test]
+    fn only_files_candle_reads_are_offered() {
+        for yes in ["Qwen3-4B-Q4_K_M.gguf", "Q8/model-Q8_0.gguf", "phi-3-mini-4k-instruct-q4.gguf", "Llama-3.2-1B-Instruct-f16.gguf"] {
+            assert!(offered(yes), "{yes}");
+        }
+        for no in ["Qwen3-4B-IQ4_XS.gguf", "Qwen3-4B-UD-IQ1_M.gguf", "model-00001-of-00003.gguf", "mmproj-F16.gguf", "README.md", "model.TQ1_0.gguf", "imatrix_unsloth.gguf_file"] {
+            assert!(!offered(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn the_memory_wanted_matches_the_suggestions() {
+        assert_eq!(Facts::ram(1_107_409_472), 8);
+        assert_eq!(Facts::ram(2_497_281_120), 16);
+        assert_eq!(Facts::ram(9_001_753_984), 32);
+        assert_eq!(Facts::ram(20_000_000_000), 64);
+    }
+
+    /// A tiny Qwen3 (one layer, eight numbers wide) in a GGUF file, its tokenizer, and its
+    /// template: a model that runs, written here, so no test downloads one.
+    pub(crate) fn tiny_model(arch: &str, template: &str) -> (Vec<u8>, Vec<u8>) {
+        let (vocab, hidden, heads, kv, dim, ffn) = (40usize, 8usize, 2u32, 1u32, 4u32, 16usize);
+        let d = Device::Cpu;
+        let t = |rows: usize, cols: usize, seed: f32| {
+            let v: Vec<f32> = (0..rows * cols).map(|i| ((i as f32 * 0.37 + seed).sin()) * 0.2).collect();
+            QTensor::quantize(&Tensor::from_vec(v, (rows, cols), &d).unwrap(), candle_core::quantized::GgmlDType::F32).unwrap()
+        };
+        let ones = |n: usize| QTensor::quantize(&Tensor::ones(n, candle_core::DType::F32, &d).unwrap(), candle_core::quantized::GgmlDType::F32).unwrap();
+        let q = (heads * dim) as usize;
+        let k = (kv * dim) as usize;
+        let tensors = vec![
+            ("token_embd.weight".to_string(), t(vocab, hidden, 0.1)),
+            ("output_norm.weight".into(), ones(hidden)),
+            ("output.weight".into(), t(vocab, hidden, 0.7)),
+            ("blk.0.attn_norm.weight".into(), ones(hidden)),
+            ("blk.0.ffn_norm.weight".into(), ones(hidden)),
+            ("blk.0.attn_q.weight".into(), t(q, hidden, 1.1)),
+            ("blk.0.attn_k.weight".into(), t(k, hidden, 1.3)),
+            ("blk.0.attn_v.weight".into(), t(k, hidden, 1.5)),
+            ("blk.0.attn_output.weight".into(), t(hidden, q, 1.7)),
+            ("blk.0.attn_q_norm.weight".into(), ones(dim as usize)),
+            ("blk.0.attn_k_norm.weight".into(), ones(dim as usize)),
+            ("blk.0.ffn_gate.weight".into(), t(ffn, hidden, 1.9)),
+            ("blk.0.ffn_up.weight".into(), t(ffn, hidden, 2.1)),
+            ("blk.0.ffn_down.weight".into(), t(hidden, ffn, 2.3)),
+        ];
+        let md: Vec<(String, Value)> = vec![
+            ("general.architecture".into(), Value::String(arch.into())),
+            ("general.base_model.0.repo_url".into(), Value::String("https://huggingface.co/org/base".into())),
+            ("general.dtype".into(), Value::U32(0)),
+            (format!("{arch}.attention.head_count"), Value::U32(heads)),
+            (format!("{arch}.attention.head_count_kv"), Value::U32(kv)),
+            (format!("{arch}.attention.key_length"), Value::U32(dim)),
+            (format!("{arch}.block_count"), Value::U32(1)),
+            (format!("{arch}.embedding_length"), Value::U32(hidden as u32)),
+            (format!("{arch}.context_length"), Value::U32(512)),
+            (format!("{arch}.attention.layer_norm_rms_epsilon"), Value::F32(1e-6)),
+            (format!("{arch}.rope.freq_base"), Value::F32(10000.0)),
+            ("tokenizer.ggml.eos_token_id".into(), Value::U32(1)),
+            ("tokenizer.chat_template".into(), Value::String(template.into())),
+        ];
+        let mut gguf = io::Cursor::new(Vec::new());
+        let md_ref: Vec<(&str, &Value)> = md.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        let t_ref: Vec<(&str, &QTensor)> = tensors.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        gguf_file::write(&mut gguf, &md_ref, &t_ref).unwrap();
+        // A word-level tokenizer: the turn marks, then words, the rest unknown.
+        let mut words = vec!["<unk>", "<|im_end|>", "<|im_start|>", "<|endoftext|>", "system", "user", "assistant"];
+        words.extend(["the", "rocket", "is", "named", "tern", "what", "called", "?", ".", "sources", ":", "[1]"]);
+        let vocab_json: serde_json::Map<String, serde_json::Value> = words.iter().enumerate().map(|(i, w)| (w.to_string(), (i as u64).into())).collect();
+        let special = |id: usize, w: &str| serde_json::json!({ "id": id, "content": w, "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true });
+        let tok = serde_json::json!({
+            "version": "1.0",
+            "truncation": null,
+            "padding": null,
+            "added_tokens": [special(1, "<|im_end|>"), special(2, "<|im_start|>"), special(3, "<|endoftext|>")],
+            "normalizer": { "type": "Lowercase" },
+            "pre_tokenizer": { "type": "Whitespace" },
+            "post_processor": null,
+            "decoder": { "type": "WordPiece", "prefix": "##", "cleanup": true },
+            "model": { "type": "WordLevel", "vocab": vocab_json, "unk_token": "<unk>" }
+        });
+        (gguf.into_inner(), serde_json::to_vec(&tok).unwrap())
+    }
+
+    pub(crate) const CHATML: &str = "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}{% if add_generation_prompt %}<|im_start|>assistant\n{% if enable_thinking is defined and not enable_thinking %}<think>\n\n</think>\n\n{% endif %}{% endif %}";
+
+    /// A Hub on this machine: the listing of each repository in `repos` (name, files), and
+    /// each file's bytes, a range of them when asked for one. The paths asked come back on
+    /// the channel.
+    pub(crate) fn hub(repos: Vec<(&'static str, &'static str, Vec<(&'static str, Vec<u8>, bool)>)>) -> (String, std::sync::mpsc::Receiver<String>) {
+        use sha2::Digest;
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                let (mut h, mut range) = (String::new(), None);
+                while r.read_line(&mut h).is_ok_and(|n| n > 2) {
+                    if let Some(v) = h.to_lowercase().strip_prefix("range: bytes=0-") {
+                        range = v.trim().parse::<usize>().ok();
+                    }
+                    h.clear();
+                }
+                tx.send(path.clone()).ok();
+                let mut body: Option<Vec<u8>> = None;
+                for (repo, rev, files) in &repos {
+                    if path == format!("/api/models/{repo}/revision/main?blobs=true") {
+                        let siblings: Vec<serde_json::Value> = files
+                            .iter()
+                            .map(|(n, b, lfs)| {
+                                let sha: String = sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect();
+                                if *lfs { serde_json::json!({ "rfilename": n, "size": b.len(), "lfs": { "sha256": sha, "size": b.len() } }) } else { serde_json::json!({ "rfilename": n, "size": b.len() }) }
+                            })
+                            .collect();
+                        body = Some(serde_json::to_vec(&serde_json::json!({ "sha": rev, "siblings": siblings })).unwrap());
+                    }
+                    for (n, b, _) in files {
+                        if path == format!("/{repo}/resolve/{rev}/{n}") {
+                            body = Some(range.map_or(b.clone(), |end| b[..(end + 1).min(b.len())].to_vec()));
+                        }
+                    }
+                }
+                let (status, body) = match body {
+                    Some(b) => ("200 OK", b),
+                    None => ("404 Not Found", b"{}".to_vec()),
+                };
+                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = c.write_all(&body);
+            }
+        });
+        (url, rx)
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-hub-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// A file named by the user is downloaded with the base model's tokenizer, checked, and
+    /// written down; asked again it is not downloaded again; a newer version goes beside the
+    /// older one, which stays.
+    #[test]
+    fn a_named_model_is_downloaded_once_and_a_newer_one_goes_beside_it() {
+        let (gguf, tok) = tiny_model("qwen3", CHATML);
+        let base = ("org/base", "bbbbbbbb11", vec![("tokenizer.json", tok.clone(), false)]);
+        let (url, asked) = hub(vec![("org/tiny-GGUF", "aaaaaaaa11", vec![("tiny-Q8_0.gguf", gguf.clone(), true), ("README.md", b"hi".to_vec(), false)]), base.clone()]);
+        let models = scratch("once");
+        let dir = download_from(&url, &models, "org/tiny-GGUF", "tiny-Q8_0.gguf", false, &Progress::default()).unwrap();
+        assert_eq!(dir.file_name().unwrap().to_string_lossy(), "hf--org--tiny-GGUF--tiny-Q8_0.gguf--aaaaaaaa");
+        let r = whole(&dir).unwrap();
+        assert_eq!((r.gguf.revision.as_str(), r.tokenizer.repo.as_str(), r.facts.architecture.as_str()), ("aaaaaaaa11", "org/base", "qwen3"));
+        assert_eq!(r.facts.base.as_deref(), Some("org/base"));
+        assert_eq!(std::fs::read(dir.join("tokenizer.json")).unwrap(), tok);
+        let paths: Vec<String> = asked.try_iter().collect();
+        assert!(paths.iter().any(|p| p == "/org/tiny-GGUF/resolve/aaaaaaaa11/tiny-Q8_0.gguf"), "{paths:?}");
+        // Asked again: from the disk, nothing asked.
+        download_from(&url, &models, "org/tiny-GGUF", "tiny-Q8_0.gguf", false, &Progress::default()).unwrap();
+        assert!(asked.try_recv().is_err());
+        // A newer version asked for, the same file: nothing new.
+        assert_eq!(download_from(&url, &models, "org/tiny-GGUF", "tiny-Q8_0.gguf", true, &Progress::default()).unwrap(), dir);
+        // A newer revision with other bytes: a folder of its own, the older one kept.
+        let mut newer = gguf.clone();
+        newer.extend_from_slice(&[0u8; 32]);
+        let (url2, _) = hub(vec![("org/tiny-GGUF", "cccccccc22", vec![("tiny-Q8_0.gguf", newer, true)]), base]);
+        let dir2 = download_from(&url2, &models, "org/tiny-GGUF", "tiny-Q8_0.gguf", true, &Progress::default()).unwrap();
+        assert_ne!(dir, dir2);
+        assert!(whole(&dir).is_some(), "the older version stays");
+        assert_eq!(all_in(&models).len(), 2);
+        std::fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn an_architecture_candle_cannot_run_is_refused_before_the_download() {
+        let (gguf, tok) = tiny_model("mamba", CHATML);
+        let (url, asked) = hub(vec![("org/m-GGUF", "aaaaaaaa11", vec![("m-Q8_0.gguf", gguf, true), ("tokenizer.json", tok, false)])]);
+        let models = scratch("arch");
+        let err = download_from(&url, &models, "org/m-GGUF", "m-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("mamba") && err.contains("qwen3") && err.contains("llama"), "{err}");
+        assert!(!asked.try_iter().any(|p| p.ends_with("tokenizer.json")), "nothing more was asked for");
+        assert!(all_in(&models).is_empty());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    #[test]
+    fn a_missing_file_tokenizer_or_repository_is_said() {
+        let (gguf, _) = tiny_model("qwen3", CHATML);
+        let (url, _) = hub(vec![("org/t-GGUF", "aaaaaaaa11", vec![("t-Q8_0.gguf", gguf, true), ("t-Q4_K_M.gguf", vec![1], true)])]);
+        let models = scratch("missing");
+        let err = download_from(&url, &models, "org/t-GGUF", "nope.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("nope.gguf") && err.contains("t-Q4_K_M.gguf"), "{err}");
+        // Neither the repository nor its base model (not on this Hub) has a tokenizer.
+        let err = download_from(&url, &models, "org/t-GGUF", "t-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("tokenizer.json") && err.contains("org/base"), "{err}");
+        let err = gguf_files_from(&url, "org/none").unwrap_err();
+        assert!(err.contains("org/none"), "{err}");
+        let files = gguf_files_from(&url, "org/t-GGUF").unwrap();
+        assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["t-Q4_K_M.gguf", "t-Q8_0.gguf"], "smallest first");
+        let err = download_from(&url, &models, "org/t-GGUF", "m-00001-of-00002.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("m-00001-of-00002.gguf"), "{err}");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+}
