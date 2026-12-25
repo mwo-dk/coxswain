@@ -633,7 +633,7 @@ fn tip_next(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
 #[tauri::command(async)]
 fn tip_latest(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
     let cfg = ctx.cfg().clone();
-    Ok(coxswain_core::tips::latest(&cfg, &ctx.fresh()?, true))
+    Ok(coxswain_core::tips::latest(&cfg, &ctx.fresh()?, true, coxswain_core::tips::now()))
 }
 
 /// The silenced tips: id and the feature's title.

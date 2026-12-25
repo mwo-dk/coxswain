@@ -77,7 +77,7 @@ OpenBSD it writes `doas` and on illumos `pfexec` where the others have `sudo`.
 
 | What | How often | Why | Run it | Have it run by itself |
 |---|---|---|---|---|
-| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub -- tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer` (offered only for a pool name of letters, digits, `:`, `_` and `.`, which systemd passes on unchanged); NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub -- tank` in root's crontab (`crontab -e`; `zpool` by its full path only from `/sbin`, `/usr/sbin`, `/usr/local/sbin` or `/usr/local/zfs/bin`) |
+| Scrub | Once a month | Reads every block and repairs what it can from the pool's other copies, before a second fault makes the damage lasting. Minutes to hours; it slows the disks, so start it when the machine is idle | `sudo zpool scrub -- tank` | FreeBSD: `sudo sysrc -f /etc/periodic.conf daily_scrub_zfs_enable=YES` (periodic(8) scrubs each pool every 35 days); NetBSD and illumos: `0 3 1 * * /sbin/zpool scrub -- tank` in root's crontab (`crontab -e`; `zpool` by its full path only from `/sbin`, `/usr/sbin`, `/usr/local/sbin` or `/usr/local/zfs/bin`); Linux: `sudo systemctl enable --now zfs-scrub-monthly@tank.timer` (offered only for a pool name of letters, digits, `:`, `_` and `.`, which systemd passes on unchanged) |
 | Check a pool that is not ONLINE | At once | A lost disk or damaged data: the action line of `zpool status` says what to do | `zpool status -v -- tank` (names the disk and the damaged files) | – |
 | TRIM | Weekly, or all the time | Tells an SSD which blocks are free, so it stays fast and wears evenly. Seconds to minutes; hard disks need none | `sudo zpool trim -- tank` | `sudo zpool set autotrim=on -- tank` |
 | Keep space free | Always | ZFS slows down above 80 % full; Space shows what takes the room | – | – |
@@ -151,8 +151,8 @@ health record: reading it needs root*, and gives the line that reads it with `su
 
 #### Why is there no Disk health for my disk?
 
-On OpenBSD, on NetBSD without ZFS, on macOS without OpenZFS and on Windows only free space is shown. A folder on a
-network share or inside an archive has none: Space does not open there. The tab says *Nothing to
+On OpenBSD, on NetBSD without ZFS, on macOS without OpenZFS and on Windows only free space is
+shown. A folder on a network share or inside an archive has none: Space does not open there. The tab says *Nothing to
 read for this folder's disk.* when no mounted file system holds the folder. A folder on a
 tmpfs (`/tmp` on most Linux systems) shows that file system and its free space only, not the
 disk under it: Coxswain asks the system which mount holds the folder.
