@@ -209,18 +209,33 @@ jobs:
           mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
           export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
           export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed.json" WEBKIT_DISABLE_DMABUF_RENDERER=1
+          # The app writes its report within four minutes even when its page hangs, saying what
+          # the listener heard; perl's alarm stops an app that does not (macOS has no timeout(1)).
+          export COXSWAIN_SEALED_CHECK_DEADLINE=240
           app=target/debug/coxswain-gui
-          # perl's alarm stops a hung web view: macOS has no timeout(1).
           limit=(perl -e 'alarm shift; exec @ARGV' 300)
-          code=0
-          # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
-          # judged on how they play from memory, as the app plays them there (`Media.svelte`).
-          case "$RUNNER_OS" in
-            Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
-            Windows) "${limit[@]}" "$app.exe" || code=$? ;;
-            *) "${limit[@]}" "$app" || code=$? ;;
-          esac
-          cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+          # On the runner's WebKitGTK (2.52) the page plays blobs, so it hands GStreamer reference
+          # movies it makes itself (`main_blobs`), and GStreamer's uridecodebin3 sometimes
+          # deadlocks following one while WebKit stops the player (#1702, #1726): the page then
+          # never reports. A start whose page never reported and from which the listener heard
+          # nothing is tried once more; a second hang fails, and anything heard is never retried
+          # away.
+          for attempt in 1 2; do
+            code=0
+            rm -f "$COXSWAIN_SEALED_CHECK"
+            # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
+            # judged on how they play from memory, as the app plays them there (`Media.svelte`).
+            case "$RUNNER_OS" in
+              Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
+              Windows) "${limit[@]}" "$app.exe" || code=$? ;;
+              *) "${limit[@]}" "$app" || code=$? ;;
+            esac
+            echo "try $attempt: exit $code"
+            cat "$COXSWAIN_SEALED_CHECK" && echo || echo "no report"
+            [ "$attempt" = 1 ] && grep -q '"report": "the app.s page never reported' "$COXSWAIN_SEALED_CHECK" 2>/dev/null \
+              && grep -q '"heard": \[\]' "$COXSWAIN_SEALED_CHECK" || break
+            echo "::warning::Sealed web view: the page never reported and nothing was heard (GStreamer's redirect deadlock, #1726); once more"
+          done
           # The app's search helper is the same file and stays a while after it. Windows does not
           # let a later build replace a running file, but lets it be moved out of the way.
           if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi

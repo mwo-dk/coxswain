@@ -79,6 +79,7 @@ jobs:
           recommends: false
       - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
+          cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
