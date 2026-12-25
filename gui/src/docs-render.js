@@ -10,7 +10,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { highlight } from "./hl.js";
 import { countFormula, limitFormulas, newDocument } from "./formula-limit.js";
-import { limitMeasures, measured, newDiagrams } from "./diagram-limit.js";
+import { drawDiagram } from "./diagram-limit.js";
 import { quickSearch } from "./formula-search.js";
 import "./marked-quick.js";
 
@@ -107,9 +107,9 @@ export function formulas() {
 let mermaidReady;
 let mermaidSeq = 0;
 async function mermaid() {
-  mermaidReady ??= __MODULE_DIAGRAMS__ ? Promise.all([import("mermaid"), boundKatex()]).then(([{ default: m }]) => (limitMeasures(SVGTextContentElement.prototype, SVGGraphicsElement.prototype, Intl.Segmenter?.prototype), m)) : notBuilt();
+  mermaidReady ??= __MODULE_DIAGRAMS__ ? import("mermaid").then(({ default: m }) => m) : notBuilt();
   const m = await mermaidReady;
-  // Plain SVG text labels (no foreignObject HTML), so the sanitizer keeps them intact.
+  // Mermaid 13 draws labels as plain SVG text, which the sanitizer keeps intact.
   // The diagram takes the theme's own colours, so it is green in Cyber and grey in Windows 95.
   const css = getComputedStyle(document.documentElement);
   const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
@@ -146,8 +146,6 @@ async function mermaid() {
       noteBorderColor: line,
       fontFamily: v("--font", "sans-serif"),
     },
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
   });
   return m;
 }
@@ -156,7 +154,7 @@ async function mermaid() {
 export async function renderMermaid(src) {
   try {
     const m = await mermaid();
-    const { svg } = await measured(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large, texts.too_long);
+    const { svg } = await drawDiagram(src, () => m.render(`coxswain-mermaid-${++mermaidSeq}`, src), texts.too_large, texts.too_long);
     return `<div class="diagram">${clean(svg, { styles: true })}</div>`;
   } catch (e) {
     return `<pre class="diagram-error">${escape(String(e?.message ?? e))}</pre>`;
@@ -166,7 +164,6 @@ export async function renderMermaid(src) {
 /** Markdown with $math$ (KaTeX) and ```mermaid blocks drawn as diagrams. */
 export function renderMarkdown(src) {
   newDocument();
-  newDiagrams();
   return markdown(src);
 }
 async function markdown(src) {
@@ -200,7 +197,6 @@ export async function renderNotebook(json) {
   const join = (v) => (Array.isArray(v) ? v.join("") : (v ?? ""));
   const parts = [];
   newDocument();
-  newDiagrams();
   for (const cell of nb.cells ?? []) {
     const src = join(cell.source);
     if (cell.cell_type === "markdown") {
@@ -283,7 +279,6 @@ export async function renderAsciidoc({ source, blocks }, diagram) {
   const { convert } = await (__MODULE_DOCUMENTS__ ? import("@asciidoctor/core") : notBuilt());
   const html = clean(await convert(source, { safe: "secure", attributes: { showtitle: true } }));
   if (!blocks.length) return html;
-  newDiagrams();
   const doc = new DOMParser().parseFromString(html, "text/html");
   for (const el of doc.querySelectorAll("div.cx-diagram[data-n]")) {
     const b = blocks[Number(el.dataset.n)];

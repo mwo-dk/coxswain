@@ -207,12 +207,11 @@ Hold the pointer over it to see why. One of three things:
   formulas of a document (or a notebook) together. What KaTeX's own commands bring is not
   counted. Hundreds of formulas that each repeat five or ten short definitions stay below it.
 - **It is too long:** over 10,000 characters as written, or past the first 200,000 characters of
-  formulas in the document, its Mermaid labels among them. An accent counts as ten characters,
+  formulas in the document. An accent counts as ten characters,
   since KaTeX stacks it on the letter.
 
-The rest of the document is drawn as usual. The same limits hold in Mermaid's labels, where each
-formula counts more than once, because Mermaid draws a label more than once; Mermaid's error then
-stands in the diagram's place.
+The rest of the document is drawn as usual. A formula in a Mermaid label (`$$x^2$$`) is not typeset, in a
+flowchart or a sequence diagram: the label shows `$$x^2$$` as written, as it did with Mermaid 12.
 
 #### Why is there no Diff button on a new file?
 

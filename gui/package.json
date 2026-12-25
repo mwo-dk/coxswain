@@ -27,14 +27,14 @@
     "mammoth": "^1.13.0",
     "marked": "^18.4.2",
     "marked-katex-extension": "^5.1.13",
-    "mermaid": "^12.3.0"
+    "mermaid": "^13.0.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/cli": "^2.13.1",
-    "svelte": "^5.61.1",
+    "svelte": "^5.63.0",
     "svelte-check": "^4.8.1",
-    "vite": "^8.4.4"
+    "vite": "^8.4.5"
   },
   "overrides": {
     "lodash-es": "^4.18.1",
