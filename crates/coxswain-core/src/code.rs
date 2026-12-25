@@ -1068,8 +1068,10 @@ fn within(outer: &str, inner: String) -> String {
 }
 
 /// Lines `a` to `b` in pieces of `MOST` bytes or fewer, `outer` the item they are in: whole
-/// items where they fit, the items inside one that does not, else its paragraphs.
-fn cut(ls: &[Line], a: usize, b: usize, outer: &str, out: &mut Vec<(usize, usize, String)>) {
+/// items where they fit, the items inside one that does not, else its paragraphs. `room` is
+/// how many levels of items inside items it may still follow; past them an item is cut into its
+/// paragraphs, so a crafted file nested as deep as it is long cannot overflow the stack.
+fn cut(ls: &[Line], a: usize, b: usize, outer: &str, room: usize, out: &mut Vec<(usize, usize, String)>) {
     let Some(level) = ls[a..b]
         .iter()
         .filter(|l| !l.blank() && !is_note(l.text) && !is_closer(l.text))
@@ -1085,13 +1087,16 @@ fn cut(ls: &[Line], a: usize, b: usize, outer: &str, out: &mut Vec<(usize, usize
         if bytes(ls, s, e) <= MOST {
             out.push((s, e, name));
         } else {
-            inside(ls, s, e, &name, out);
+            inside(ls, s, e, &name, room, out);
         }
     }
 }
 
 /// One item too long for a passage, `name` its name: the items inside it, or its paragraphs.
-fn inside(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize, usize, String)>) {
+fn inside(ls: &[Line], a: usize, b: usize, name: &str, room: usize, out: &mut Vec<(usize, usize, String)>) {
+    if room == 0 {
+        return paragraphs(ls, a, b, name, out);
+    }
     let head = ls[a..b]
         .iter()
         .position(|l| !l.blank() && !is_note(l.text))
@@ -1109,7 +1114,7 @@ fn inside(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize, usi
         if starts(ls, first, b, level).len() > 1 {
             // The item's own first lines, then what is inside it.
             out.push((a, first, name.to_string()));
-            return cut(ls, first, b, name, out);
+            return cut(ls, first, b, name, room - 1, out);
         }
     }
     paragraphs(ls, a, b, name, out);
@@ -1144,13 +1149,18 @@ fn paragraphs(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize,
 /// the items it holds ("impl Store › fn passages"); the lines as they are, without the blank
 /// ones at either end. With whether each starts an item, for `meaning::passages`.
 pub(crate) fn passages(text: &str, path: &str) -> Vec<(Passage, bool)> {
+    passages_within(text, path, DEEPEST)
+}
+
+/// `passages`, following items inside items `room` levels deep.
+fn passages_within(text: &str, path: &str, room: usize) -> Vec<(Passage, bool)> {
     let Some(l) = lang(path) else { return vec![] };
     let ls = lines(text, l);
     if ls.is_empty() {
         return vec![];
     }
     let mut pieces = vec![];
-    cut(&ls, 0, ls.len(), "", &mut pieces);
+    cut(&ls, 0, ls.len(), "", room, &mut pieces);
     // Small pieces go with the next while they fit.
     let mut merged: Vec<(usize, usize, Vec<String>)> = vec![];
     for (a, b, name) in pieces {
@@ -1879,6 +1889,70 @@ mod tests {
             .expect("no stack overflow");
         assert!(found.0 >= 64, "{}", found.0);
         assert_eq!(found.1, Some(found.0 - 1));
+    }
+
+    /// A crafted file with two item starts on every level and no closing braces nests as deep
+    /// as it is long, and every level is too long for one passage: it is cut without
+    /// overflowing a small stack, and the work grows with its length, not its square.
+    #[test]
+    fn passages_of_a_file_nested_as_deep_as_it_is_long_do_not_overflow() {
+        let deep = |n: usize| -> String { (0..n).map(|i| format!("fn f{i}() {{\nx;\n")).collect() };
+        let text = deep(20_000);
+        let p = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || passages(&text, "deep.rs"))
+            .unwrap()
+            .join()
+            .expect("no stack overflow");
+        assert!(p.iter().all(|(p, _)| p.text.len() <= MOST));
+        let (small, large) = (deep(2_000), deep(16_000));
+        crate::assert_costs_at_most(
+            8.0 * 3.0,
+            || {
+                std::hint::black_box(passages(&small, "deep.rs"));
+            },
+            || {
+                std::hint::black_box(passages(&large, "deep.rs"));
+            },
+        );
+    }
+
+    /// The limit on depth bites only on crafted files: every file of code in this repository is
+    /// cut into the same passages as with no limit, so no store embeds a file again.
+    #[test]
+    fn the_depth_limit_leaves_real_code_as_it_was() {
+        fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let p = e.path();
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with('.') || ["target", "node_modules", "dist"].contains(&&*name) {
+                    continue;
+                }
+                if p.is_dir() {
+                    walk(&p, files);
+                } else if lang(&name).is_some() {
+                    files.push(p);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = vec![];
+        for d in ["crates", "gui/src", "plugins", "tools", "packaging", ".github"] {
+            walk(&root.join(d), &mut files);
+        }
+        assert!(files.len() > 100, "{}", files.len());
+        let pairs = |v: Vec<(Passage, bool)>| v.into_iter().map(|(p, s)| (p.heading, p.text, s)).collect::<Vec<_>>();
+        for f in files {
+            let Ok(text) = std::fs::read_to_string(&f) else { continue };
+            let path = f.to_string_lossy();
+            assert_eq!(
+                pairs(passages(&text, &path)),
+                pairs(passages_within(&text, &path, usize::MAX)),
+                "{path}"
+            );
+        }
     }
 
     fn cut_up(text: &str, path: &str) -> Vec<(String, String)> {
