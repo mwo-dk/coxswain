@@ -180,7 +180,7 @@ wasmparser = { version = "0.264", optional = true, default-features = false, fea
 wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
 # A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
 # the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
-resvg = { version = "0.50", optional = true, default-features = false }
+resvg = { version = "0.51", optional = true, default-features = false }
 
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]
