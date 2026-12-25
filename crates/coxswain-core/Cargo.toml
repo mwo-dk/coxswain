@@ -99,7 +99,7 @@ encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
 hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
-lofty = { version = "0.25.4", optional = true }
+lofty = { version = "0.26.0", optional = true }
 candle-core = "0.11.0"
 candle-nn = "0.11.0"
 candle-transformers = "0.11.0"
