@@ -149,7 +149,7 @@ fn plain_delete(f: &std::fs::File) -> std::io::Result<()> {
     if read_only {
         set_basic(f, match was & !READ_ONLY { 0 => NORMAL, a => a }, 0, 0)?;
     }
-    let gone = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let gone = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     // SAFETY: an open handle (with DELETE), the plain record of the size given.
     if unsafe { SetFileInformationByHandle(raw(f), FileDispositionInfo, std::ptr::from_ref(&gone).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) } == 0 {
         let e = last();
