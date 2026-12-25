@@ -1481,8 +1481,9 @@ fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
     // No more work on threads than on one, counted rather than timed (#1759: wall time against
     // one instance failed on a busy 4-core VM): 40 chunks are ten rounds, yet only `THREADS`
     // instances are made, so each is kept from round to round; the same calls; and no more fuel
-    // than one instance takes, give or take an instance's warming up. That the parts run at
-    // once is `a_stop_stops_every_part`'s proof (all `THREADS` calls in flight together).
+    // than one instance takes, give or take an instance's warming up. That a round's parts run
+    // at once is `a_stop_stops_every_part`'s proof (all `THREADS` calls in flight together); a
+    // lost speed-up in later rounds is not proven here, as only a clock would show it.
     assert_eq!((one_spent.instances, four_spent.instances), (1, parallel::THREADS));
     assert_eq!(four_spent.calls, one_spent.calls);
     assert_eq!(one_spent.calls, 1 + 2 * 40, "split, then two calls a chunk");
