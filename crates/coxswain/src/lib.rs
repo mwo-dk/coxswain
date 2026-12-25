@@ -6388,12 +6388,18 @@ fn suspended(term: &mut DefaultTerminal, f: impl FnOnce()) -> std::io::Result<()
 }
 
 fn run_shell(line: &Line, typed: bool, dir: &Path, wait: bool) {
-    println!("{}> {}", dir.display(), line.shown());
+    println!("{}", shell_banner(line, dir));
     let c = if typed { coxswain_core::tools::typed_line(&line.cmd) } else { line.command() };
     let sh = c.get_program().to_string_lossy().into_owned();
     if let Err(e) = run_in(c, dir, wait) {
         println!("coxswain: {sh}: {e}");
     }
+}
+
+/// The `folder> line` printed before a command runs, its control characters as `?`: a file
+/// or folder named with an escape sequence would otherwise talk to the terminal (#1813).
+fn shell_banner(line: &Line, dir: &Path) -> String {
+    format!("{}> {}", ui::printable(&dir.display().to_string()), ui::printable(&line.shown()))
 }
 
 /// `c` (a shell and its line), on the plain terminal. Ctrl+C there interrupts the whole
@@ -8929,6 +8935,14 @@ mod wide_letters {
         assert!(s.iter().any(|r| r.concat().contains("\"new?line.txt\"")));
         assert!(s.iter().flatten().all(|c| !c.chars().any(char::is_control)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_command_line_printed_before_it_runs_has_no_control_characters() {
+        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new() };
+        let s = shell_banner(&line, Path::new("/tmp/a\u{1b}]2;x\u{7}b"));
+        assert!(!s.chars().any(char::is_control), "{s:?}");
+        assert_eq!(s, "/tmp/a?]2;x?b> $EDITOR 'notes?]52;c;ZWNobyBoaQ==?.txt'");
     }
 
     #[test]
