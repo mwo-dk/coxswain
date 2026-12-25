@@ -598,6 +598,10 @@ impl Format {
 /// model, so the ChatML that `Format::write` falls back to is never used for it).
 fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], question: &str, quiet: bool) -> Result<String, String> {
     let mut env = minijinja::Environment::new();
+    // The template comes from the model file, so from a stranger: it gets a budget of work
+    // (fuel), of depth and of output, and a template past one is refused like a broken one.
+    env.set_fuel(Some(TEMPLATE_FUEL));
+    env.set_recursion_limit(TEMPLATE_DEPTH);
     // Templates are written for Python's Jinja: its string methods, and two functions of
     // Hugging Face's.
     env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
@@ -615,16 +619,47 @@ fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], 
         messages.push(minijinja::context! { role => "assistant", content => crate::meaning::inert(a) });
     }
     messages.push(minijinja::context! { role => "user", content => question });
+    let given = system.len() + question.len() + earlier.iter().map(|(q, a)| q.len() + a.len()).sum::<usize>();
+    let mut out = Capped { out: Vec::new(), most: 4 * given + (1 << 20) };
     env.get_template("chat")
         .map_err(|e| e.to_string())?
-        .render(minijinja::context! {
-            messages => messages,
-            add_generation_prompt => true,
-            enable_thinking => !quiet,
-            bos_token => bos,
-            eos_token => eos,
-        })
-        .map_err(|e| e.to_string())
+        .render_captured_to(
+            minijinja::context! {
+                messages => messages,
+                add_generation_prompt => true,
+                enable_thinking => !quiet,
+                bos_token => bos,
+                eos_token => eos,
+            },
+            &mut out,
+        )
+        .map_err(|e| e.to_string())?;
+    String::from_utf8(out.out).map_err(|e| e.to_string())
+}
+
+/// The work a model's template may do in one render: about 64 bytes of memory a unit, so
+/// 128 MB; a real template uses a few thousand.
+const TEMPLATE_FUEL: u64 = 2_000_000;
+/// How deep a template may nest its loops, ifs and macros.
+const TEMPLATE_DEPTH: usize = 100;
+
+/// Output that refuses to grow past `most` bytes: four times the turns given, and a megabyte.
+struct Capped {
+    out: Vec<u8>,
+    most: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.out.len() + buf.len() > self.most {
+            return Err(std::io::Error::other(format!("a template that writes more than {} bytes", self.most)));
+        }
+        self.out.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The prompt, the system turn holding the rules and the sources, then the turns before and
@@ -759,7 +794,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, String> {
         .ok_or_else(|| crate::t!("ask.builtin_missing", "model" => m.name))?;
     let (gguf, tokenizer) = m.files();
     let mut file = std::fs::File::open(dir.join(&gguf)).map_err(|e| e.to_string())?;
-    let content = gguf_file::Content::read(&mut file).map_err(|e| e.to_string())?;
+    let content = crate::chat_hub::read_header(&mut file, crate::chat_hub::HEAD_MOST).map_err(|e| e.said(&gguf))?;
     let text = |k: &str| content.metadata.get(k).and_then(|v| v.to_string().ok()).cloned();
     let number = |k: &str| content.metadata.get(k).and_then(|v| v.to_u32().ok());
     let arch = text("general.architecture").unwrap_or_default();
@@ -1289,6 +1324,27 @@ mod tests {
         // Python's string methods and Hugging Face's functions work in a template.
         let py = Format::Template { source: "{{ bos_token }}{{ messages[-1].content.strip().upper() }}{% if messages|length > 9 %}{{ raise_exception('no') }}{% endif %}".into(), bos: "<s>".into(), eos: String::new() };
         assert_eq!(py.write("S", &[], "  hi ", false), "<s>HI");
+    }
+
+    /// A template comes from a stranger's file: one that never stops, nests without end or
+    /// writes without end is refused, and a date format it gets wrong never panics.
+    #[test]
+    fn a_template_that_runs_away_is_refused() {
+        let run = |source: &str| template(source, "", "", &"S".repeat(1000), &[], "Q", false);
+        for (source, why) in [
+            ("{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}", "fuel"),
+            ("{% macro f() %}{{ f() }}{% endmacro %}{{ f() }}", "recursion"),
+            ("{% for i in range(100000) %}{{ messages[0].content }}{% endfor %}", "write output"),
+        ] {
+            let err = run(source).unwrap_err();
+            assert!(err.contains(why), "{source}: {err}");
+        }
+        // jiff writes what it can of a bad format; were it to fail, the text is empty.
+        for bad in ["%", "%Y-%", "%E", "%!", "%-", "%\u{0}"] {
+            let out = run(&format!("[{{{{ strftime_now('{bad}') }}}}]")).unwrap();
+            assert!(out.starts_with('[') && out.ends_with(']'), "{bad}: {out}");
+        }
+        assert_eq!(run("{{ strftime_now('%%') }}").unwrap(), "%");
     }
 
     /// A model named by the user, downloaded from a Hub on this machine (a tiny Qwen3 written

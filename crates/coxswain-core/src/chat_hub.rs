@@ -11,7 +11,7 @@
 //! downloaded is used, and the older ones stay until the user deletes them. Nothing is
 //! downloaded again unless the user asks for a newer version.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -33,7 +33,158 @@ pub const FOLDER: &str = "hf--";
 
 /// Bytes of a file read to find its header; a header past them is read with four times as many.
 const HEAD: u64 = 16 << 20;
-const HEAD_MOST: u64 = 64 << 20;
+pub(crate) const HEAD_MOST: u64 = 64 << 20;
+
+/// What a model file's header may hold before candle parses it. Model files come from
+/// strangers, and candle believes a header's counts and lengths up to what the whole file holds:
+/// an array of a billion bytes becomes a billion values. Real headers stay far below these.
+const MOST_ENTRIES: u64 = 1 << 16;
+const MOST_STRING: u64 = 16 << 20;
+const MOST_ITEMS: u64 = 1 << 22;
+const MOST_DEPTH: usize = 2;
+
+/// Why a header cannot be parsed yet: it goes on past what was read, or it is not one to parse.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Unsafe {
+    Short,
+    Bad(String),
+}
+
+impl Unsafe {
+    /// What is wrong with `file`'s header, in words.
+    pub(crate) fn said(self, file: &str) -> String {
+        let why = match self {
+            Unsafe::Short => format!("the header goes on past {} MB or past the end", HEAD_MOST >> 20),
+            Unsafe::Bad(why) => why,
+        };
+        t!("ask.hub_unreadable", "file" => file, "why" => why)
+    }
+}
+
+/// Walks a GGUF header from where `r` stands without keeping any of it, and says whether it
+/// ends within `within` bytes of the start and keeps the limits above. Every count and length
+/// is checked before it is used, so a crafted header costs only the bytes it really has.
+pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(), Unsafe> {
+    let start = r.stream_position().map_err(|_| Unsafe::Short)?;
+    let end = start.saturating_add(within);
+    let bad = |why: String| Err(Unsafe::Bad(why));
+    struct Walk<'a, R> {
+        r: &'a mut R,
+        end: u64,
+        wide: bool,
+        items: u64,
+    }
+    impl<R: Read + Seek> Walk<'_, R> {
+        fn bytes<const N: usize>(&mut self) -> Result<[u8; N], Unsafe> {
+            let mut b = [0u8; N];
+            self.r.read_exact(&mut b).map_err(|_| Unsafe::Short)?;
+            self.within()?;
+            Ok(b)
+        }
+        fn u32(&mut self) -> Result<u32, Unsafe> {
+            Ok(u32::from_le_bytes(self.bytes::<4>()?))
+        }
+        fn len(&mut self) -> Result<u64, Unsafe> {
+            Ok(if self.wide { u64::from_le_bytes(self.bytes::<8>()?) } else { u64::from(self.u32()?) })
+        }
+        fn within(&mut self) -> Result<(), Unsafe> {
+            match self.r.stream_position() {
+                Ok(at) if at <= self.end => Ok(()),
+                _ => Err(Unsafe::Short),
+            }
+        }
+        /// Moves on `n` bytes, never past `end`.
+        fn skip(&mut self, n: u64) -> Result<(), Unsafe> {
+            let at = self.r.stream_position().map_err(|_| Unsafe::Short)?;
+            if at.checked_add(n).is_none_or(|to| to > self.end) {
+                return Err(Unsafe::Short);
+            }
+            self.r.seek(SeekFrom::Current(n as i64)).map_err(|_| Unsafe::Short)?;
+            Ok(())
+        }
+        fn string(&mut self) -> Result<(), Unsafe> {
+            let n = self.len()?;
+            if n > MOST_STRING {
+                return Err(Unsafe::Bad(format!("a text of {n} bytes")));
+            }
+            self.skip(n)
+        }
+        /// The size on disk of a value of `kind` that has one.
+        fn fixed(kind: u32) -> Option<u64> {
+            match kind {
+                0 | 1 | 7 => Some(1),
+                2 | 3 => Some(2),
+                4..=6 => Some(4),
+                10..=12 => Some(8),
+                _ => None,
+            }
+        }
+        fn value(&mut self, kind: u32, depth: usize) -> Result<(), Unsafe> {
+            if let Some(n) = Self::fixed(kind) {
+                return self.skip(n);
+            }
+            match kind {
+                8 => self.string(),
+                9 => {
+                    if depth >= MOST_DEPTH {
+                        return Err(Unsafe::Bad(format!("arrays nested {} deep", depth + 1)));
+                    }
+                    let inner = self.u32()?;
+                    let n = self.len()?;
+                    self.items = self.items.saturating_add(n);
+                    if self.items > MOST_ITEMS {
+                        return Err(Unsafe::Bad(format!("more than {MOST_ITEMS} values")));
+                    }
+                    match Self::fixed(inner) {
+                        Some(size) => self.skip(n.saturating_mul(size)),
+                        None if inner == 8 || inner == 9 => (0..n).try_for_each(|_| self.value(inner, depth + 1)),
+                        None => Err(Unsafe::Bad(format!("value type {inner}"))),
+                    }
+                }
+                _ => Err(Unsafe::Bad(format!("value type {kind}"))),
+            }
+        }
+    }
+    let mut w = Walk { r, end, wide: true, items: 0 };
+    let magic = w.u32()?;
+    if magic != 0x4655_4747 {
+        return bad(format!("not a GGUF file (magic 0x{magic:08x})"));
+    }
+    w.wide = match w.u32()? {
+        1 => false,
+        2 | 3 => true,
+        v => return bad(format!("GGUF version {v}")),
+    };
+    let wide = w.wide;
+    let tensors = w.len()?;
+    let entries = w.len()?;
+    if tensors > MOST_ENTRIES || entries > MOST_ENTRIES {
+        return bad(format!("{tensors} tensors and {entries} entries"));
+    }
+    for _ in 0..entries {
+        w.string()?;
+        let kind = w.u32()?;
+        w.value(kind, 0)?;
+    }
+    for _ in 0..tensors {
+        w.string()?;
+        let dims = w.u32()?;
+        if dims > 4 {
+            return bad(format!("a tensor of {dims} dimensions"));
+        }
+        w.skip(u64::from(dims) * if wide { 8 } else { 4 } + 4 + 8)?;
+    }
+    Ok(())
+}
+
+/// A model file's header, parsed by candle once [`header_bounded`] has passed it: `within` is
+/// how far the header may go.
+pub(crate) fn read_header<R: Read + Seek>(r: &mut R, within: u64) -> Result<gguf_file::Content, Unsafe> {
+    let start = r.stream_position().map_err(|_| Unsafe::Short)?;
+    header_bounded(r, within)?;
+    r.seek(SeekFrom::Start(start)).map_err(|_| Unsafe::Short)?;
+    gguf_file::Content::read(r).map_err(|e| Unsafe::Bad(e.to_string()))
+}
 
 /// A file downloaded, as it arrived.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -353,11 +504,11 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .take(want)
             .read_to_end(&mut head)
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
-        match gguf_file::Content::read(&mut io::Cursor::new(&head)) {
+        match read_header(&mut io::Cursor::new(&head), head.len() as u64) {
             Ok(c) => return Facts::of(&c, file),
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
-            Err(_) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
-            Err(e) => return Err(t!("ask.hub_unreadable", "file" => file, "why" => e)),
+            Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
+            Err(e) => return Err(e.said(file)),
         }
     }
 }
@@ -649,6 +800,69 @@ pub(crate) mod tests {
         let err = download_from(&url, &models, "org/m-GGUF", "m-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
         assert!(err.contains("mamba") && err.contains("qwen3") && err.contains("llama"), "{err}");
         assert!(!asked.try_iter().any(|p| p.ends_with("tokenizer.json")), "nothing more was asked for");
+        assert!(all_in(&models).is_empty());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A GGUF header of version 3 with `tensors` and `entries` as its counts, then `rest`.
+    fn crafted(tensors: u64, entries: u64, rest: &[u8]) -> Vec<u8> {
+        let mut b = b"GGUF".to_vec();
+        b.extend(3u32.to_le_bytes());
+        b.extend(tensors.to_le_bytes());
+        b.extend(entries.to_le_bytes());
+        b.extend(rest);
+        b
+    }
+
+    /// One entry named `k` of value type `kind`, then `value`.
+    fn entry(kind: u32, value: &[u8]) -> Vec<u8> {
+        let mut b = 1u64.to_le_bytes().to_vec();
+        b.push(b'k');
+        b.extend(kind.to_le_bytes());
+        b.extend(value);
+        b
+    }
+
+    /// An array of `n` values of type `inner`, its values not there.
+    fn array(inner: u32, n: u64) -> Vec<u8> {
+        let mut b = inner.to_le_bytes().to_vec();
+        b.extend(n.to_le_bytes());
+        b
+    }
+
+    /// A crafted header's counts and lengths are checked against the bytes it really has and
+    /// the limits before candle reads it: nothing is allocated for what is not there.
+    #[test]
+    fn a_crafted_header_is_refused_before_it_is_parsed() {
+        let check = |b: &[u8]| header_bounded(&mut io::Cursor::new(b), b.len() as u64);
+        let (real, _) = tiny_model("qwen3", CHATML);
+        assert_eq!(check(&real), Ok(()));
+        assert!(read_header(&mut io::Cursor::new(&real), real.len() as u64).is_ok());
+        // Cut short: more must be read, which `header` does up to its limit.
+        assert_eq!(check(&real[..64]), Err(Unsafe::Short));
+        let bad = |b: Vec<u8>, says: &str| match check(&b) {
+            Err(Unsafe::Bad(why)) => assert!(why.contains(says), "{why}"),
+            other => panic!("{says}: {other:?}"),
+        };
+        bad(b"GGML\x03\0\0\0".to_vec(), "not a GGUF");
+        bad(crafted(u64::MAX, 1, &[]), "tensors");
+        bad(crafted(0, 1 << 40, &[]), "entries");
+        bad(crafted(0, 1, &entry(8, &(1u64 << 31).to_le_bytes())), "text of");
+        bad(crafted(0, 1, &entry(9, &array(0, 1 << 30))), "values");
+        bad(crafted(0, 1, &entry(9, &[array(9, 1), array(9, 1), array(0, 1)].concat())), "nested");
+        bad(crafted(0, 1, &entry(99, &[])), "value type");
+        // Counts and lengths that fit the limits but not the bytes: short, never parsed.
+        assert_eq!(check(&crafted(0, 1, &entry(9, &array(0, 1 << 20)))), Err(Unsafe::Short));
+        assert_eq!(check(&crafted(0, 1000, &[])), Err(Unsafe::Short));
+        assert_eq!(check(&crafted(0, 1, &entry(8, &(1u64 << 20).to_le_bytes()))), Err(Unsafe::Short));
+        // A header that only goes on past what `header` may read is refused, said for the file.
+        let file = crafted(0, 1, &entry(9, &array(0, 1 << 20)));
+        assert!(Unsafe::Short.said("m.gguf").contains("m.gguf"));
+        let (url, asked) = hub(vec![("org/x-GGUF", "aaaaaaaa11", vec![("x-Q8_0.gguf", file, true)])]);
+        let models = scratch("crafted");
+        let err = download_from(&url, &models, "org/x-GGUF", "x-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("x-Q8_0.gguf"), "{err}");
+        assert_eq!(asked.try_iter().filter(|p| p.contains("/resolve/")).count(), 1, "only the head was asked for");
         assert!(all_in(&models).is_empty());
         let _ = std::fs::remove_dir_all(&models);
     }
