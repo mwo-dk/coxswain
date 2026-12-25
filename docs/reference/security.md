@@ -43,8 +43,9 @@ parent (candle, tauri, pdf-extract) moves.
 
 - **Pure Rust where it exists.** The terminal app ships as a static musl binary, so anything
   compiled from C has to build for musl too. Compression (zlib-rs, bzip2, xz, zstd, 7z, AES) and
-  TLS (rustls) are pure Rust; SQLite and Oniguruma are the two C libraries left, both built
-  from bundled sources, never taken from the system.
+  TLS (rustls) are pure Rust; SQLite and Oniguruma are the C libraries left, with DuckDB's C++
+  for [SQL over Parquet and CSV](../previews/sql.md), all built from bundled sources, never taken
+  from the system. The release builds' copy of DuckDB leaves out its HTTP client and its installer of extensions (a build from crates.io with `--features sql` has them, held off by its settings). DuckDB runs each query in a process of its own, the app started again, with its memory held by the system, so a crash or a runaway query there never ends the app ([What a query can reach](../previews/sql.md#what-a-query-can-reach)).
 - **Default features off where they pull in code Coxswain does not use.** The terminal app
   takes only the widgets it draws from ratatui.
 - **One version of a crate where the choice is ours.** Transitive duplicates (two `sha2`, two

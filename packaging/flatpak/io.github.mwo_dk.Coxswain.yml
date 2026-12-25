@@ -64,7 +64,7 @@ modules:
     build-commands:
       # The Tauri crate embeds gui/dist, so the frontend builds first.
       - cd gui && npm ci --offline --no-audit --no-fund && npm run build
-      - cargo build --release --locked --offline -p coxswain-gui
+      - cargo build --release --locked --offline -p coxswain-gui --features sql
       - install -Dm755 target/release/coxswain-gui -t /app/bin
       - install -Dm644 packaging/flatpak/io.github.mwo_dk.Coxswain.desktop -t /app/share/applications
       - install -Dm644 gui/src-tauri/icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.mwo_dk.Coxswain.svg

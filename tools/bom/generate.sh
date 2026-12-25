@@ -38,8 +38,10 @@ have python3 >/dev/null
 [ -d gui/node_modules ] || { echo "generate.sh: run 'npm ci' in gui/ first" >&2; exit 1; }
 
 echo "== Rust SBOMs"
+# The features the release builds with: SQL (DuckDB) is off by default and on in every release file.
+features="coxswain/sql,coxswain-gui/sql"
 # Every target a release builds for; build tools are not shipped.
-cargo cyclonedx -q -f json --spec-version 1.5 --target all --no-build-deps --override-filename bom-rust
+cargo cyclonedx -q -f json --spec-version 1.5 --target all --no-build-deps --features "$features" --override-filename bom-rust
 cp crates/coxswain/bom-rust.json "$tmp/rust-terminal.json"
 cp gui/src-tauri/bom-rust.json "$tmp/rust-desktop.json"
 
@@ -57,14 +59,14 @@ python3 tools/bom/bom.py sbom --product desktop --version "$version" --timestamp
   --rust "$tmp/rust-desktop.json" --npm "$tmp/npm.json" --out "$out/coxswain-desktop-$version.sbom.cdx.json"
 
 echo "== CBOM"
-cargo metadata --format-version 1 --locked > "$tmp/metadata.json"
+cargo metadata --format-version 1 --locked --features "$features" > "$tmp/metadata.json"
 python3 tools/bom/bom.py cbom --version "$version" --timestamp "$timestamp" \
   --metadata "$tmp/metadata.json" --out "$out/coxswain-$version.cbom.cdx.json"
 
 echo "== Third-party notices"
 # cargo-about logs ERROR for GPL-2.0 found in libdbus-sys's vendored D-Bus source; that source is
 # never built (no `vendored` feature: the system's libdbus is linked), so it is not shipped.
-cargo about -L off generate --workspace --locked -c tools/bom/about.toml tools/bom/about.hbs -o "$tmp/rust-notices.md"
+cargo about -L off generate --workspace --locked --features "$features" -c tools/bom/about.toml tools/bom/about.hbs -o "$tmp/rust-notices.md"
 python3 tools/bom/bom.py notices --version "$version" --rust "$tmp/rust-notices.md" \
   --npm-sbom "$tmp/npm.json" --metadata "$tmp/metadata.json" --out "$out/THIRD-PARTY-NOTICES.md"
 

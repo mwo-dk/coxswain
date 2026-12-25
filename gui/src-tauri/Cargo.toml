@@ -54,6 +54,8 @@ games = ["coxswain-core/games"]
 bom = ["coxswain-core/bom"]
 provenance = ["coxswain-core/provenance"]
 disk_images = ["coxswain-core/disk_images"]
+# SQL over a Parquet or CSV file in its preview: DuckDB, compiled in (coxswain-core's `sql`).
+sql = ["coxswain-core/sql"]
 # Plugins (#863): off by default until the framework is safe to ship (#1206).
 plugins = ["coxswain-core/plugins"]
 

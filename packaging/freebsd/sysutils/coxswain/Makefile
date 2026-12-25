@@ -18,6 +18,7 @@ GH_ACCOUNT=	mwo-dk
 USE_RC_SUBR=	coxswain_index
 
 CARGO_BUILD_ARGS=	--package coxswain
+CARGO_FEATURES=	sql
 CARGO_INSTALL_PATH=	crates/coxswain
 CARGO_TEST_ARGS=	--package coxswain-core --package coxswain
 
