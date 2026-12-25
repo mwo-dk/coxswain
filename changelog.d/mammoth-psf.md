@@ -1,0 +1,1 @@
+| **Word previews use mammoth 1.13.1.** The licence list of the desktop app's npm packages now also allows PSF-2.0 (permissive, no copyleft) for argparse 3, which mammoth needs; argparse 3 no longer pulls in sprintf-js. | [Licences and bills of materials](reference/bills-of-materials.md) |

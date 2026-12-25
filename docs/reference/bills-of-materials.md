@@ -44,7 +44,7 @@ Coxswain itself is MIT. What it is built from is checked on every pull request, 
 | What | Checked by | Against |
 |---|---|---|
 | Rust crates | `cargo deny check licenses` | The allow list in `deny.toml`: MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0 and the like |
-| npm packages in the desktop app | `tools/bom/bom.py licenses`, on the npm SBOM | The same list, plus EPL-2.0 for one package (below) |
+| npm packages in the desktop app | `tools/bom/bom.py licenses`, on the npm SBOM | The same list, plus EPL-2.0 and PSF-2.0, one package each (below) |
 | C code a crate compiles in, files kept in the repository | By hand, listed in `tools/bom/licenses.toml` | Their licence texts go into the notices |
 
 Nothing is under GPL or LGPL. The cases that needed a closer look, and what was found:
@@ -52,6 +52,7 @@ Nothing is under GPL or LGPL. The cases that needed a closer look, and what was 
 | Component | Licence | Why it is fine |
 |---|---|---|
 | elkjs (mermaid's graph layout) | EPL-2.0 | Weak copyleft, file by file. Used unmodified; the notices carry its licence and its source is where it is published |
+| argparse 3 (read by mammoth, for Word previews) | PSF-2.0 | Permissive and BSD-like, no copyleft; allowed by the owner's decision of 25 December 2026 |
 | Graphviz, inside `@viz-js/viz` | EPL-1.0 | The same, compiled to WebAssembly; its licence text is in `tools/bom/licenses/` and the notices |
 | dompurify, jszip | MPL-2.0 or Apache-2.0; MIT or GPL-3.0-or-later | Dual-licensed: Coxswain takes Apache-2.0 and MIT |
 | r-efi | MIT, Apache-2.0 or LGPL-2.1-or-later | The same: MIT |
