@@ -42,6 +42,7 @@ const MOST_ENTRIES: u64 = 1 << 16;
 const MOST_STRING: u64 = 16 << 20;
 const MOST_ITEMS: u64 = 1 << 22;
 const MOST_DEPTH: usize = 2;
+const MOST_ALIGNMENT: i128 = 1 << 16;
 
 /// Why a header cannot be parsed yet: it goes on past what was read, or it is not one to parse.
 #[derive(Debug, PartialEq)]
@@ -109,6 +110,35 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
             }
             self.skip(n)
         }
+        /// Moves past an entry's key, and says whether it is `general.alignment`.
+        fn alignment_key(&mut self) -> Result<bool, Unsafe> {
+            const KEY: &[u8] = b"general.alignment";
+            let n = self.len()?;
+            if n != KEY.len() as u64 {
+                if n > MOST_STRING {
+                    return Err(Unsafe::Bad(format!("a text of {n} bytes")));
+                }
+                return self.skip(n).map(|_| false);
+            }
+            Ok(self.bytes::<17>()? == KEY)
+        }
+        /// An integer value of `kind`, or `None` for another kind (moved past all the same).
+        fn integer(&mut self, kind: u32) -> Result<Option<i128>, Unsafe> {
+            Ok(Some(match kind {
+                0 => i128::from(self.bytes::<1>()?[0]),
+                1 => i128::from(i8::from_le_bytes(self.bytes::<1>()?)),
+                2 => i128::from(u16::from_le_bytes(self.bytes::<2>()?)),
+                3 => i128::from(i16::from_le_bytes(self.bytes::<2>()?)),
+                4 => i128::from(u32::from_le_bytes(self.bytes::<4>()?)),
+                5 => i128::from(i32::from_le_bytes(self.bytes::<4>()?)),
+                10 => i128::from(u64::from_le_bytes(self.bytes::<8>()?)),
+                11 => i128::from(i64::from_le_bytes(self.bytes::<8>()?)),
+                _ => {
+                    self.value(kind, 0)?;
+                    return Ok(None);
+                }
+            }))
+        }
         /// The size on disk of a value of `kind` that has one.
         fn fixed(kind: u32) -> Option<u64> {
             match kind {
@@ -162,9 +192,18 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
         return bad(format!("{tensors} tensors and {entries} entries"));
     }
     for _ in 0..entries {
-        w.string()?;
+        let alignment = w.alignment_key()?;
         let kind = w.u32()?;
-        w.value(kind, 0)?;
+        if !alignment {
+            w.value(kind, 0)?;
+            continue;
+        }
+        // candle divides by it: never 0, and a power of two as GGUF says, of a sane size.
+        if let Some(a) = w.integer(kind)? {
+            if a <= 0 || a > MOST_ALIGNMENT || (a & (a - 1)) != 0 {
+                return bad(format!("an alignment of {a}"));
+            }
+        }
     }
     for _ in 0..tensors {
         w.string()?;
@@ -183,7 +222,12 @@ pub(crate) fn read_header<R: Read + Seek>(r: &mut R, within: u64) -> Result<gguf
     let start = r.stream_position().map_err(|_| Unsafe::Short)?;
     header_bounded(r, within)?;
     r.seek(SeekFrom::Start(start)).map_err(|_| Unsafe::Short)?;
-    gguf_file::Content::read(r).map_err(|e| Unsafe::Bad(e.to_string()))
+    // A second guard: should candle still panic on a header the walk let through, the file is
+    // refused rather than the app ended.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gguf_file::Content::read(r))) {
+        Ok(read) => read.map_err(|e| Unsafe::Bad(e.to_string())),
+        Err(_) => Err(Unsafe::Bad("the header cannot be read".into())),
+    }
 }
 
 /// A file downloaded, as it arrived.
@@ -851,6 +895,20 @@ pub(crate) mod tests {
         bad(crafted(0, 1, &entry(9, &array(0, 1 << 30))), "values");
         bad(crafted(0, 1, &entry(9, &[array(9, 1), array(9, 1), array(0, 1)].concat())), "nested");
         bad(crafted(0, 1, &entry(99, &[])), "value type");
+        // candle divides by the alignment: 0 or one not a power of two is refused.
+        let aligned = |kind: u32, value: &[u8]| {
+            let mut b = 17u64.to_le_bytes().to_vec();
+            b.extend(b"general.alignment");
+            b.extend(kind.to_le_bytes());
+            b.extend(value);
+            crafted(0, 1, &b)
+        };
+        bad(aligned(4, &0u32.to_le_bytes()), "alignment of 0");
+        bad(aligned(4, &3u32.to_le_bytes()), "alignment of 3");
+        bad(aligned(5, &(-32i32).to_le_bytes()), "alignment of -32");
+        bad(aligned(0, &[0]), "alignment of 0");
+        assert_eq!(check(&aligned(4, &32u32.to_le_bytes())), Ok(()));
+        assert!(read_header(&mut io::Cursor::new(aligned(4, &32u32.to_le_bytes())), 1 << 10).is_ok());
         // Counts and lengths that fit the limits but not the bytes: short, never parsed.
         assert_eq!(check(&crafted(0, 1, &entry(9, &array(0, 1 << 20)))), Err(Unsafe::Short));
         assert_eq!(check(&crafted(0, 1000, &[])), Err(Unsafe::Short));
