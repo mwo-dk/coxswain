@@ -154,10 +154,11 @@ pub struct Tip {
 /// first, in the order of `TIPS`, then the one shown longest ago. It is put down in `st` as
 /// shown: an app shows it only once that is saved, or it would come again and again.
 pub fn next(cfg: &Config, st: &mut AppState, gui: bool, now: u32) -> Option<Tip> {
-    let last = TIPS.iter().filter_map(|p| p.shown_at(st)).max();
-    // A clock once set ahead does not hold the tips back until then. The first-run guide is the
-    // first thing a new user is told.
-    if !cfg.tips || st.guide_due() || last.is_some_and(|t| t <= now && now - t < EVERY) {
+    // A clock once set ahead does not hold the tips back until then, nor, once one is shown at
+    // the right time, let one come at every look. The first-run guide is the first thing a new
+    // user is told.
+    let last = TIPS.iter().filter_map(|p| p.shown_at(st)).filter(|&t| t <= now).max();
+    if !cfg.tips || st.guide_due() || last.is_some_and(|t| now - t < EVERY) {
         return None;
     }
     let mut left: Vec<&Pick> = TIPS.iter().filter(|p| p.fits(gui) && !p.used(&st.hints_shown) && !crate::notices::silenced(&st.notices_dismissed, &p.id())).collect();
@@ -244,6 +245,8 @@ mod tests {
         assert_eq!(next(&cfg, &mut st, true, again), Some(first));
         // The clock was ahead: no wait until then.
         assert!(next(&cfg, &mut st, true, T).is_some());
+        // And then one a day again, though the other tips' times are still ahead.
+        assert!(next(&cfg, &mut st, true, T + 1).is_none());
     }
 
     #[test]
