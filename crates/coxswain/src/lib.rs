@@ -7228,8 +7228,6 @@ pub fn main() {
         _ => {}
     }
     coxswain_core::fs::lock_down();
-    // What a write of an archive cut short by a crash left beside it.
-    std::thread::spawn(coxswain_core::spill::at_start);
     // A config.toml of 1.x gets the names of 2.0, once.
     if let Err(e) = coxswain_core::migrate::on_start() {
         eprintln!("coxswain: {e}");
@@ -7238,6 +7236,10 @@ pub fn main() {
         eprintln!("coxswain: {e}");
         std::process::exit(2)
     });
+    // After the settings, whose load reads and (on macOS) wipes the secrets they name by a
+    // variable before Coxswain starts a thread of its own: what a write of an archive cut short by a crash
+    // left beside it.
+    std::thread::spawn(coxswain_core::spill::at_start);
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::storage::configure(&cfg.storage);

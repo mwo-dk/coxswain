@@ -374,6 +374,13 @@ fn is_token(theirs: &str, token: &str) -> bool {
 /// Be the helper: serve until no app has asked for `LINGER`. Returns at once when another
 /// helper already runs.
 pub fn serve() -> io::Result<()> {
+    // The keys an app handed it, then its settings, which wipe those its environment holds
+    // (`secret_env`): first of all, before it starts a thread or a program.
+    crate::secret_env::take_handed();
+    let search = Config::load_search();
+    // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
+    // `[search]` the one kept even when the rest is refused.
+    let loaded = Config::load();
     SERVING.store(true, Ordering::Relaxed);
     PROGRAM.get_or_init(|| std::env::current_exe().ok().and_then(|p| Some((program(&p)?, p))));
     // Not one that grows without end, when a helper fails again and again.
@@ -385,7 +392,7 @@ pub fn serve() -> io::Result<()> {
         "helper starts, process {}",
         std::process::id()
     ));
-    let served = serve_here();
+    let served = serve_here(search, loaded);
     if let Err(e) = &served {
         note(format_args!("helper stops: {e}"));
     }
@@ -430,7 +437,7 @@ fn replaced(was: &Program, path: &Path) -> bool {
     program(path).as_ref() != Some(was)
 }
 
-fn serve_here() -> io::Result<()> {
+fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Result<()> {
     crate::fs::lock_down();
     // Started by launchd, the helper has the bare system PATH, without the programs that read
     // more (Homebrew's tesseract, pdftotext).
@@ -438,10 +445,6 @@ fn serve_here() -> io::Result<()> {
         crate::tools::login_path();
     }
     let dir = folder().ok_or_else(|| io::Error::other("no cache folder"))?;
-    let search = Config::load_search();
-    // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
-    // `[search]` the one kept even when the rest is refused.
-    let loaded = Config::load();
     // Which plugin reads which type of file (#1288), as the apps have it, read again as each
     // scan begins; when config.toml does not load, not known: what plugins read in the store
     // is left as it is.
@@ -1640,9 +1643,22 @@ pub(crate) fn launch(exe: &Path, stay: bool) -> io::Result<()> {
     if stay {
         c.arg(crate::service::STAY);
     }
-    let mut child = c.spawn()?;
+    let mut child = start(c, &Config::load_search())?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// `c` started, handed the keys `search` names on its stdin where the app has wiped them from
+/// its environment (`secret_env`, macOS): the helper makes vectors with the meaning server's
+/// key, and in its environment the key would be readable to any process (`kern.procargs2`).
+pub(crate) fn start(mut c: std::process::Command, search: &SearchConfig) -> io::Result<std::process::Child> {
+    let keys = crate::secret_env::hand_to(&mut c, search);
+    let mut child = c.spawn()?;
+    // A few hundred bytes at most, which the pipe takes whole; closed after them.
+    if let (Some(keys), Some(mut to)) = (keys, child.stdin.take()) {
+        let _ = to.write_all(&keys);
+    }
+    Ok(child)
 }
 
 fn detached(exe: &Path) -> std::process::Command {
