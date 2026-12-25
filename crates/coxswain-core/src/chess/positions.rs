@@ -1061,14 +1061,15 @@ pub struct Kept {
 }
 
 /// Every whole index kept; one whose database is gone (from a folder that is there) goes, and so
-/// does one a build that ended (a quit, a crash) left half made.
+/// does one a build that ended (a quit, a crash) left half made. A folder a Remove moved aside
+/// is left to it: its [`Hidden::delete`] may be counting it on another thread (#1771), and one a
+/// quit left goes at the next start (`sweep_aside`).
 pub fn kept() -> Vec<Kept> {
     let mut out = vec![];
     let Some(root) = folder() else { return out };
     for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
         let dir = e.path();
         if e.file_name().to_string_lossy().starts_with(".gone-") {
-            let _ = std::fs::remove_dir_all(&dir);
             continue;
         }
         let Some(d) = read_done(&dir) else {

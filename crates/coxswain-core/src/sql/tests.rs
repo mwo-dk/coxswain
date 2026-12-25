@@ -109,6 +109,45 @@ mod with_duckdb {
         wait(&Query::start(path, format, sql))
     }
 
+    /// Runs `sql` in a child started as `run` starts it, and reaps that child with `wait4`, which
+    /// gives its own resource use: the most it held, in KiB.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn own_child_held(path: &Path, format: Format, sql: &str) -> u64 {
+        use std::io::Write as _;
+        let mut c = command().unwrap();
+        c.arg(format.arg()).arg(path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        let pid = child.id() as libc::pid_t;
+        // Stdin stays open while the child runs: it ends when it sees it close.
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(format!("{}\n{sql}", sql.len()).as_bytes()).unwrap();
+        let drain = |mut r: Box<dyn std::io::Read + Send>| std::thread::spawn(move || std::io::copy(&mut r, &mut std::io::sink()));
+        let (out, err) = (drain(Box::new(child.stdout.take().unwrap())), drain(Box::new(child.stderr.take().unwrap())));
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(120));
+        let mut r: libc::rusage = unsafe { std::mem::zeroed() };
+        let mut status = 0;
+        loop {
+            // SAFETY: wait4 writes the status and the struct it is given; the child is ours and
+            // not yet waited for (std's `Child` is never waited on after this).
+            let got = unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut r) };
+            assert!(got == 0 || got == pid, "wait4: {}", std::io::Error::last_os_error());
+            if got == pid {
+                break;
+            }
+            if Instant::now() >= until {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the child ends");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(stdin);
+        let _ = (out.join(), err.join());
+        // Its own `wait` would find nothing to reap now.
+        std::mem::forget(child);
+        r.ru_maxrss as u64
+    }
+
     /// A Parquet file of `rows` rows (id, name, score), written by a DuckDB of the test's own.
     fn parquet(dir: &Path, name: &str, rows: u64) -> PathBuf {
         let path = dir.join(name);
@@ -310,16 +349,16 @@ mod with_duckdb {
             Ok(a) => assert!(!cfg!(any(target_os = "linux", target_os = "openbsd", target_os = "macos", windows)) && a.rows[0][0] == "400000000", "bounded: {a:?}"),
             Err(e) => assert!(e.contains("Out of Memory") || e == crashed(), "{e}"),
         }
+        // The most this query's own child held, in KiB, read when it is reaped. Not
+        // RUSAGE_CHILDREN: that is the most any child of the whole test program held, and the
+        // tests running beside this one start children of their own (#1767). Its private memory
+        // is held to CHILD_MEMORY (Linux), its address space to CHILD_SPACE (FreeBSD); the
+        // program's own pages come on top of the first.
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
-            let mut r: libc::rusage = unsafe { std::mem::zeroed() };
-            // SAFETY: getrusage writes the struct it is given.
-            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut r) }, 0);
-            // In KiB: the most any child of this test program has held, this one included. Its
-            // private memory is held to CHILD_MEMORY (Linux), its address space to CHILD_SPACE
-            // (FreeBSD); the program's own pages come on top of the first.
+            let held = own_child_held(&p, Format::Parquet, five);
             let most = if cfg!(target_os = "linux") { CHILD_MEMORY + (512 << 20) } else { CHILD_SPACE };
-            assert!((r.ru_maxrss as u64) * 1024 <= most, "a child held {} KiB", r.ru_maxrss);
+            assert!(held * 1024 <= most, "the child held {held} KiB");
         }
         // A single long value within the bound is cut inside DuckDB, to a cell's length.
         let a = ask(&p, Format::Parquet, "SELECT repeat('x', 400000000) AS big").unwrap();
