@@ -2672,6 +2672,10 @@ fn parts_of(name: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
 
 /// `spilled`'s copy, made: what the archive claims is looked at first.
 fn spill(archive: &Path, name: &str, id: Stamp) -> io::Result<Held> {
+    // A copy made outside `nested_alone` lands in `NESTED` beside a locked test's, which asserts
+    // what it holds (#1764).
+    #[cfg(test)]
+    assert!(tests::alone(), "a copy of an archive inside an archive in a test that does not hold nested_alone");
     let all = items(archive)?;
     let size_of = |n: &str| all.iter().find(|it| it.name == n && !it.dir).map(|it| it.size);
     // An archive split into parts is copied with all its parts there, next to each other.
@@ -7401,8 +7405,13 @@ pub(crate) mod tests {
             listing(&many, &format!("part{i}.bin.zip")).unwrap();
         }
         assert_eq!(copies("part0.bin.zip"), 1, "held, kept");
+        // Let go when dropped. Only this test's own copies are asked about (#1764): `HELD` is
+        // the whole process's, and a preview another test has open holds its file there
+        // (`hold_copy`, an archive or comic preview of a plain zip), without `nested_alone`.
+        let mine = held.0.clone();
+        assert!(!mine.is_empty() && mine.iter().all(|m| is_held(m)));
         drop(held);
-        assert!(HELD.lock().unwrap().is_empty());
+        assert!(!mine.iter().any(|m| is_held(m)), "{mine:?} still held");
         clean_up();
         // Another file at the same path, the same size and time: never taken for the first.
         let same = |text: &[u8], to: &Path| {
