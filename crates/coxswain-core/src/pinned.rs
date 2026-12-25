@@ -1390,7 +1390,7 @@ mod imp {
             })();
             if let Err(e) = done {
                 // Deleted through its own handle, never by name.
-                let gone = FILE_DISPOSITION_INFO { DeleteFile: true };
+                let gone = FILE_DISPOSITION_INFO { DeleteFile: 1 };
                 // SAFETY: the file just made, opened with DELETE.
                 unsafe { SetFileInformationByHandle(f.as_raw_handle() as _, FileDispositionInfo, std::ptr::from_ref(&gone).cast(), std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32) };
                 return Err(e);
