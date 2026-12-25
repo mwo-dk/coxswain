@@ -27,12 +27,14 @@ concurrency:
   group: openbsd-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
-# Linux jobs run on our own runner when BIG_RUNNER is set, on master only (release.yml, above `jobs:`).
+# The VMs run on GitHub's runners, never on our own (BIG_RUNNER, release.yml above `jobs:`): qemu
+# holds all of the guest's memory, and on our runner's busy host the kernel's out-of-memory killer
+# took it mid-compile (FreeBSD 15.1 and NetBSD 10.1 in the 3.1.0 Release run, 25 Dec 2026).
 jobs:
   test:
     name: OpenBSD 7.9
     if: ${{ (github.event_name != 'workflow_dispatch' || github.workflow != 'OpenBSD') && !startsWith(github.head_ref, 'release/') }}
-    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
     timeout-minutes: 130 # 92 min with SQL (DuckDB) built (#1563), +30%
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
