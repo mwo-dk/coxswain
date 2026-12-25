@@ -17,7 +17,14 @@ const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// is allowed (#1700). The data volume is denied after the rest besides, as a later rule wins: a
 /// guard for its parts that no firmlink names, should a later allow come to cover them. The root
 /// folder itself (its list of names, nothing below it) may be read: dyld opens it to find the
-/// shared cache and aborts the program when it cannot (#1683).
+/// shared cache and aborts the program when it cannot (#1683). Of the kernel's values
+/// (`sysctl`) only those a program reads to start, as Chromium's profiles list them: the
+/// hardware's, the system's version and kind, the host's name (`uname` fails whole without it),
+/// and its own CPU type (Rosetta); and the lookup of a name's number (`sysctl.name2oid`, which
+/// the kernel counts as a write), which Go's `syscall.Sysctl` makes (#1728). Other processes'
+/// details and arguments (`kern.proc`, `kern.procargs2`) are answered in the sandbox all the
+/// same: under `deny default`, and as CI measured, also when denied by name
+/// (`sysctl-name-prefix "kern.proc"`) or as `process-info*` of others (#1745).
 const PROFILE: &str = r#"(version 1)
 (deny default)
 (allow process-exec (literal (param "ENTRY")))
@@ -35,7 +42,24 @@ const PROFILE: &str = r#"(version 1)
 (allow file-read-data (literal "/"))
 (deny file-read* file-map-executable (subpath "/System/Volumes/Data"))
 (allow file-write-data (literal "/dev/null"))
-(allow sysctl-read)
+(allow sysctl-read
+  (sysctl-name-prefix "hw.")
+  (sysctl-name "kern.hostname")
+  (sysctl-name "kern.hv_vmm_present")
+  (sysctl-name "kern.maxfilesperproc")
+  (sysctl-name "kern.osproductversion")
+  (sysctl-name "kern.osproductversioncompat")
+  (sysctl-name "kern.osrelease")
+  (sysctl-name "kern.ostype")
+  (sysctl-name "kern.osvariant_status")
+  (sysctl-name "kern.osversion")
+  (sysctl-name "kern.secure_kernel")
+  (sysctl-name "kern.usrstack64")
+  (sysctl-name "kern.version")
+  (sysctl-name "sysctl.proc_cputype")
+  (sysctl-name "sysctl.proc_native")
+  (sysctl-name "sysctl.proc_translated"))
+(allow sysctl-read sysctl-write (sysctl-name "sysctl.name2oid"))
 (allow process-info* (target self))
 (allow signal (target self))
 "#;
@@ -100,6 +124,7 @@ mod tests {
             ("file-ioctl", "(allow file-ioctl)"),
             ("file-write*", "(allow file-write*)"),
             ("iokit", "(allow iokit-open iokit-get-properties)"),
+            ("sysctl-read everywhere", "(allow sysctl-read)"),
             ("sysctl-write", "(allow sysctl-write)"),
             (
                 "ipc-posix",

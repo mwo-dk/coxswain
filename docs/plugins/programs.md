@@ -58,7 +58,15 @@ On each of them the program:
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
-  file's owner, `F_SETOWN`), no debugging, no reading their memory.
+  file's owner, `F_SETOWN`), no debugging, no reading their memory. But on macOS a sandboxed
+  program can still read the command lines and environment of your other programs
+  (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
+  them. That includes Coxswain's own environment, so a key Coxswain reads from a variable
+  (`meaning_key_env`, `ask_key_env`, a store's `secret_key_env` or `session_token_env`) can be
+  read too. So on a Mac, while an untrusted plugin may run, do not give any program a password
+  or token on its command line or in its environment. Of the other kernel values (`sysctl`) it reads
+  only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,
+  the host's name and its own CPU type.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
   allowed, measured on C, Go and Rust programs; any other call, a new one too, is refused with
   `EPERM`. Among those refused: reading or setting extended attributes and watching files

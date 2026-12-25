@@ -1250,7 +1250,7 @@ mod tests {
             want.push("fsflags");
         }
         if cfg!(target_os = "macos") {
-            want.extend(["firmlink", "belowroot", "volumes", "library"]);
+            want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "nametomib", "uname", "bootargs"]);
         }
         want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
         if cfg!(windows) {
@@ -1291,6 +1291,18 @@ mod tests {
         let held = tried(&escape(boxed));
         assert_eq!(held.len(), want.len(), "{held:?}");
         for (k, v) in &held {
+            // What a program needs on macOS: allowed in the sandbox too.
+            if matches!(k.as_str(), "nametomib" | "uname") {
+                assert_eq!(v, "yes", "in the sandbox, {k}: {held:?}");
+                continue;
+            }
+            // Other processes' details and arguments, which macOS's sandbox does not keep from
+            // it (#1745): an answer either way, said, never an error.
+            if cfg!(target_os = "macos") && matches!(k.as_str(), "procargs" | "proc") {
+                assert!(v == "yes" || v == "no", "in the sandbox, {k}: {held:?}");
+                eprintln!("in the sandbox, {k}: {v} (#1745)");
+                continue;
+            }
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
         }
     }

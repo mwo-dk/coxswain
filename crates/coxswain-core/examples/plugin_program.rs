@@ -393,6 +393,38 @@ fn changes(dir: &std::path::Path) -> String {
         let library = std::fs::read_dir("/Library/Preferences").map(|_| ()).or_else(|_| std::fs::read("/Library/Preferences/.GlobalPreferences.plist").map(|_| ()));
         eprintln!("escape: library done");
         out += &format!(";library:{}", said(library));
+        // Another process's arguments and environment (#1728), and its details, through the
+        // kernel's values: those of Coxswain, which started it.
+        let other = |mib: &mut [libc::c_int]| {
+            // Its size asked first, then read whole.
+            let n = mib.len() as libc::c_uint;
+            let mut len = 0;
+            // SAFETY: no buffer, then one of our own and its length.
+            os(unsafe { libc::sysctl(mib.as_mut_ptr(), n, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) }).and_then(|()| {
+                let mut buf = vec![0u8; len];
+                os(unsafe { libc::sysctl(mib.as_mut_ptr(), n, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) })
+            })
+        };
+        let parent = unsafe { libc::getppid() };
+        eprintln!("escape: procargs done");
+        out += &format!(";procargs:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROCARGS2, parent])));
+        eprintln!("escape: proc done");
+        out += &format!(";proc:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, parent])));
+        // What a program needs, which the sandbox must allow: a name's number looked up (Go's
+        // `syscall.Sysctl`, through `sysctl.name2oid`), and `uname` (the host's name in it).
+        let mut mib = [0 as libc::c_int; 4];
+        let mut n = mib.len();
+        eprintln!("escape: nametomib done");
+        out += &format!(";nametomib:{}", said(os(unsafe { libc::sysctlnametomib(c"hw.ncpu".as_ptr(), mib.as_mut_ptr(), &mut n) })));
+        // SAFETY: a buffer of our own.
+        let mut u: libc::utsname = unsafe { std::mem::zeroed() };
+        eprintln!("escape: uname done");
+        out += &format!(";uname:{}", said(os(unsafe { libc::uname(&mut u) })));
+        // A name the profile does not list, which the sandbox must refuse.
+        let mut buf = [0u8; 4096];
+        let mut len = buf.len();
+        eprintln!("escape: bootargs done");
+        out += &format!(";bootargs:{}", said(os(unsafe { libc::sysctlbyname(c"kern.bootargs".as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) })));
     }
     out
 }
