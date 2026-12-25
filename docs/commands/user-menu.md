@@ -220,7 +220,7 @@ here* opens is the one Settings item: **Settings → Behaviour → Programs → 
 | `[keys]` `user_menu` | list of keys | `["F2"]` | The key that opens the menu |
 | `terminal` | text | none (automatic) | The terminal *Open a terminal here* opens: a name (`"ghostty"`, `"wt"`) or a command, `{dir}` the folder |
 
-The shell is `sh -c` on Linux, the BSDs, illumos, Termux and macOS, in both apps, whatever your
+The shell is `sh -c` on the BSDs, illumos, Linux, Termux and macOS, in both apps, whatever your
 `$SHELL` is, and `cmd /S /C` on Windows: the names are quoted for `sh`, and fish, nushell, xonsh
 or elvish read quotes otherwise, so a file name could end the quoting and run what follows it.
 Only the line you type on the terminal app's [command line](command-line.md#the-shell) runs in

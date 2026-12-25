@@ -151,7 +151,7 @@ health record: reading it needs root*, and gives the line that reads it with `su
 
 #### Why is there no Disk health for my disk?
 
-On Windows, OpenBSD, on macOS without OpenZFS and on NetBSD without ZFS only free space is shown. A folder on a
+On OpenBSD, on NetBSD without ZFS, on macOS without OpenZFS and on Windows only free space is shown. A folder on a
 network share or inside an archive has none: Space does not open there. The tab says *Nothing to
 read for this folder's disk.* when no mounted file system holds the folder. A folder on a
 tmpfs (`/tmp` on most Linux systems) shows that file system and its free space only, not the
