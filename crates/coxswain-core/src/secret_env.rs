@@ -1,6 +1,6 @@
 //! The secrets the settings name by an environment variable (#1745): `[search] meaning_key_env`
-//! and `ask_key_env`, and a store's `access_key_id_env`, `secret_key_env` and
-//! `session_token_env`. Each is read here, once, and kept in memory.
+//! and `ask_key_env`, and a store's `access_key_id_env`, `secret_key_env`, `session_token_env`
+//! and `connection_string_env`. Each is read here, once, and kept in memory.
 //!
 //! On macOS a program in the sandbox can still read any of the user's processes' arguments and
 //! environment (`kern.procargs2`), which the system's sandbox does not cover. What the kernel
@@ -61,7 +61,7 @@ pub fn var(name: &str) -> Option<String> {
 pub(crate) fn read_named(config: &crate::config::Config) {
     read_search(&config.search);
     for s in &config.storage.stores {
-        for n in [&s.access_key_id_env, &s.secret_key_env, &s.session_token_env] {
+        for n in [&s.access_key_id_env, &s.secret_key_env, &s.session_token_env, &s.connection_string_env] {
             let _ = var(n);
         }
     }

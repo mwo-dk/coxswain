@@ -59,12 +59,23 @@ On each of them the program:
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
   file's owner, `F_SETOWN`), no debugging, no reading their memory. But on macOS a sandboxed
-  program can still read the command lines and environment of your other programs
+  program can still read the command lines and environment your other programs started with
   (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
-  them. That includes Coxswain's own environment, so a key Coxswain reads from a variable
-  (`meaning_key_env`, `ask_key_env`, a store's `secret_key_env` or `session_token_env`) can be
-  read too. So on a Mac, while an untrusted plugin may run, do not give any program a password
-  or token on its command line or in its environment. Of the other kernel values (`sysctl`) it reads
+  them. So Coxswain keeps its own keys out of reach there:
+  - a program in the sandbox is started by a helper, `/bin/sh` with an empty environment, so
+    its parent holds nothing to read;
+  - a key Coxswain reads from a variable (`meaning_key_env`, `ask_key_env`, a store's
+    `access_key_id_env`, `secret_key_env`, `session_token_env` or `connection_string_env`) is
+    read once, as the settings load, and kept in memory; its value is then overwritten with
+    zeros where Coxswain's environment holds it, and the variable is removed, so neither
+    Coxswain's own command line and environment nor any program it starts holds it. The search
+    helper is handed the two search keys over a pipe, not in its environment.
+
+  What is left: the key is in the environment of the program that started Coxswain (your shell,
+  launchd), and of any other program that has it, until Coxswain has read its settings; and a
+  terminal opened from Coxswain no longer has that variable. So on a Mac, while an untrusted
+  plugin may run, do not give other programs a password or token on their command line or in
+  their environment. Of the other kernel values (`sysctl`) it reads
   only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,
   the host's name and its own CPU type.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is
@@ -133,7 +144,9 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   `.exe`: a `.bat` or a `.cmd` would run through `cmd.exe`, so those are refused at install.
   Installing makes the entry readable and runnable for you alone (Linux, the BSDs, illumos and
   macOS).
-- **Never through a shell, and with no arguments.**
+- **Never through a shell, and with no arguments.** On macOS a program in the sandbox is
+  started by a helper, `/bin/sh` with an empty environment, which only passes on a stop and the
+  program's end ([The sandbox](#the-sandbox)); no shell reads the program's path or input.
 - **An empty environment:** no variables at all. On Windows it gets only `SystemRoot`, which
   DLLs need to load, and in the sandbox `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP` and
   `USERPROFILE`, each naming its AppContainer's own folder, which Windows needs to start it
