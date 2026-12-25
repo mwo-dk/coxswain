@@ -82,8 +82,12 @@ const SH: &str = "/bin/sh";
 /// would read as 145. `t` records a TERM that came before the program's PID was known, which
 /// is then stopped at once; `p` is cleared once the program is reaped, so a late TERM names no
 /// PID. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
-/// one already gone by then starts nothing) is still there, and stops the program once it is gone, however it ended (a terminal app ended by a HUP): the program
-/// has a group of its own and the helper its pipes on /dev/null, so nothing else would.
+/// one already gone by then starts nothing) is still there, and stops the program once it is
+/// gone, however it ended (a terminal app ended by a HUP): the program has a group of its own
+/// and the helper its pipes on /dev/null, so nothing else would. Should another process take
+/// Coxswain's PID within that second, the program runs on until its stdin ends, as before.
+/// Every program it runs by its full path: an empty environment leaves the shell's own PATH,
+/// which may name a folder the user can write.
 const HELPER: &str = r#"t= p= w= o=$1
 shift
 [ "$PPID" = "$o" ] || exit 1
@@ -93,7 +97,7 @@ exec 3<&0 0</dev/null
 p=$!
 exec 3<&- 1>/dev/null 2>&1
 [ -z "$t" ] || kill -KILL "$p"
-(while kill -0 "$o" 2>/dev/null; do sleep 1; done; kill -KILL "$p" 2>/dev/null) &
+(while kill -0 "$o" 2>/dev/null; do /bin/sleep 1; done; kill -KILL "$p" 2>/dev/null) &
 w=$!
 wait "$p"
 s=$?
@@ -113,7 +117,7 @@ exit "$s"
 const ENV: &str = "/usr/bin/env";
 
 pub(super) fn ready() -> Result<(), String> {
-    for p in [SANDBOX_EXEC, SH, ENV] {
+    for p in [SANDBOX_EXEC, SH, ENV, "/bin/sleep"] {
         if !Path::new(p).is_file() {
             return Err(format!("{p} is missing"));
         }
@@ -274,13 +278,32 @@ impl Child {
 }
 
 /// The physical footprint of `pid` and its children: the program's, under its helper.
+/// The helper's watcher, a copy of the helper (the same program), is left out; its `sleep` of a
+/// second, a few hundred kilobytes, is not.
 pub(crate) fn footprint(pid: u32) -> Option<u64> {
     let own = crate::process_limits::resident(pid)?;
+    let theirs = path_of(pid as libc::pid_t);
+    Some(children(pid as libc::pid_t).into_iter().filter(|k| theirs.is_none() || path_of(*k) != theirs).filter_map(|k| crate::process_limits::resident(k as u32)).fold(own, u64::saturating_add))
+}
+
+/// `pid`'s children.
+fn children(pid: libc::pid_t) -> Vec<libc::pid_t> {
     let mut kids = [0 as libc::pid_t; 16];
     // SAFETY: a buffer of our own, and its size in bytes. Older systems answer in bytes, newer
     // in PIDs, so the PIDs are taken as the entries it filled, which are never 0.
-    unsafe { libc::proc_listchildpids(pid as libc::pid_t, kids.as_mut_ptr().cast(), std::mem::size_of_val(&kids) as libc::c_int) };
-    Some(kids.iter().filter(|k| **k > 0).filter_map(|k| crate::process_limits::resident(*k as u32)).fold(own, u64::saturating_add))
+    unsafe { libc::proc_listchildpids(pid, kids.as_mut_ptr().cast(), std::mem::size_of_val(&kids) as libc::c_int) };
+    kids.into_iter().filter(|k| *k > 0).collect()
+}
+
+/// The program `pid` runs, by its path.
+fn path_of(pid: libc::pid_t) -> Option<std::path::PathBuf> {
+    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: a buffer of our own and its size.
+    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    (n > 0).then(|| {
+        buf.truncate(n as usize);
+        std::path::PathBuf::from(std::ffi::OsString::from(std::os::unix::ffi::OsStringExt::from_vec(buf)))
+    })
 }
 
 #[cfg(test)]
@@ -288,18 +311,17 @@ mod tests {
     use super::{Child, PROFILE, SANDBOX_EXEC};
 
     /// `sleep` in the sandbox through the helper, with the program's PID, once the helper has
-    /// started it.
+    /// started it: its child that runs `/bin/sleep` for 600 seconds, not the watcher (a copy of
+    /// the helper) or the watcher's own `sleep` of a second, whose parent is the watcher.
     fn sleeping() -> (Child, libc::pid_t) {
         let mut c = super::command(std::path::Path::new("/bin/sleep"), std::path::Path::new("/bin")).unwrap();
         c.env_clear().arg("600");
         let child = Child::new(c.spawn().unwrap(), true);
         let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
         loop {
-            let mut kids = [0 as libc::pid_t; 4];
-            // SAFETY: a buffer of our own and its size.
-            unsafe { libc::proc_listchildpids(child.id() as libc::pid_t, kids.as_mut_ptr().cast(), std::mem::size_of_val(&kids) as libc::c_int) };
-            if let Some(k) = kids.iter().find(|k| **k > 0) {
-                return (child, *k);
+            let sleep = Some(std::path::PathBuf::from("/bin/sleep"));
+            if let Some(k) = super::children(child.id() as libc::pid_t).into_iter().find(|k| super::path_of(*k) == sleep) {
+                return (child, k);
             }
             assert!(std::time::Instant::now() < until, "the helper started no program");
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -329,17 +351,32 @@ mod tests {
         assert!(gone(pid), "the program {pid} outlived its helper");
     }
 
-    /// Coxswain gone (here the shell that started the helper, ended at once), the helper stops
-    /// the program and ends.
+    /// Coxswain gone (here a shell that started the helper, which ends once its stdin does),
+    /// the helper stops the program. The program says its PID on a handle of its own (4), then
+    /// becomes a `sleep` of 600 seconds; the shell stays until that line is read.
     #[test]
     fn the_program_ends_when_coxswain_is_gone() {
-        let o = Command::new(super::SH)
+        use std::io::BufRead as _;
+        let mut parent = Command::new(super::SH)
             .env_clear()
-            .args(["-c", r#"sh -c "$1" sh $$ /bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!; sleep 1"#, "sh", super::HELPER])
-            .output()
+            .args([
+                "-c",
+                r#"sh -c "$1" sh $$ /bin/sh -c 'echo $$ >&4; exec 4>&-; exec /bin/sleep 600' 4>&1 </dev/null >/dev/null 2>&1 & read -r _"#,
+                "sh",
+                super::HELPER,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
-        let helper: libc::pid_t = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap();
-        assert!(gone(helper), "the helper {helper} and its program outlived their parent");
+        let mut line = String::new();
+        std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let program: libc::pid_t = line.trim().parse().unwrap_or_else(|_| panic!("no PID: {line:?}"));
+        // SAFETY: only asks whether the process is there.
+        assert_eq!(unsafe { libc::kill(program, 0) }, 0, "the program {program} is not running");
+        drop(parent.stdin.take());
+        parent.wait().unwrap();
+        assert!(gone(program), "the program {program} outlived Coxswain");
     }
 
     /// Its group is signalled once, as the helper ends and before it is reaped: a stop after
@@ -377,6 +414,8 @@ mod tests {
         // helper, as SIGSTOP). The helper alone, as a shell does not start in the sandbox.
         let mut c = Command::new(super::SH);
         c.env_clear().arg("-c").arg(super::HELPER).arg("sh").arg(std::process::id().to_string()).args(["/bin/sh", "-c", "exit 145"]);
+        // A group of its own, as `command` gives it, which the helper's end stops.
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
         let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
         assert_eq!(s.code(), Some(145), "{s}");
     }
