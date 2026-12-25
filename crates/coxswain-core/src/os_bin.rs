@@ -390,13 +390,11 @@ mod windows {
             && !b.iter().any(|&c| matches!(c, 0..=31 | b'<' | b'>' | b':' | b'"' | b'/' | b'\\' | b'|' | b'?' | b'*'))
     }
 
-    /// `CON`, `NUL`, `COM1`, `LPT²` … with or without an extension: the shell opens the device.
+    /// `CON`, `NUL`, `COM0`, `LPT²` … with or without an extension: the shell opens the device.
+    /// The one check every other path of ours uses, on the name with anything that is not
+    /// Unicode as U+FFFD: `NUL.` and a lone surrogate is still `NUL` to the shell.
     fn device(name: &OsStr) -> bool {
-        let stem = name.as_encoded_bytes().split(|&c| c == b'.').next().unwrap_or_default().trim_ascii_end();
-        ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].iter().any(|d| stem.eq_ignore_ascii_case(d.as_bytes()))
-            || (stem.len() > 3
-                && (stem[..3].eq_ignore_ascii_case(b"COM") || stem[..3].eq_ignore_ascii_case(b"LPT"))
-                && matches!(&stem[3..], [b'1'..=b'9'] | b"\xc2\xb9" | b"\xc2\xb2" | b"\xc2\xb3"))
+        crate::archive::device(&name.to_string_lossy())
     }
 
     struct Com;
@@ -449,10 +447,20 @@ mod windows {
                 r"C:\dir\file.txt:stream",
                 r"C:\dir\NUL.tar.gz",
                 r"C:\dir\com1.txt",
+                r"C:\dir\COM0.txt",
+                r"C:\dir\lpt0",
                 r"C:\dir\LPT²",
             ] {
                 assert_eq!(shell(p), None, "{p}");
             }
+            // A device name with a part that is not Unicode after it (a lone surrogate).
+            for stem in [r"C:\dir\NUL.", r"C:\dir\COM0."] {
+                let wide: Vec<u16> = OsStr::new(stem).encode_wide().chain([0xD800]).collect();
+                assert!(parsing_name(Path::new(&OsString::from_wide(&wide))).is_err(), "{stem}");
+            }
+            // Not a device, though not Unicode: the shell gets it as it is.
+            let wide: Vec<u16> = OsStr::new(r"C:\dir\a").encode_wide().chain([0xD800]).collect();
+            assert!(parsing_name(Path::new(&OsString::from_wide(&wide))).is_ok());
         }
 
         #[test]
