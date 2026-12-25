@@ -391,9 +391,10 @@ mod windows {
     }
 
     /// `CON`, `NUL`, `COM0`, `LPT²` … with or without an extension: the shell opens the device.
-    /// The one check every other path of ours uses; a name that is not UTF-8 is never one.
+    /// The one check every other path of ours uses, on the name with anything that is not
+    /// Unicode as U+FFFD: `NUL.` and a lone surrogate is still `NUL` to the shell.
     fn device(name: &OsStr) -> bool {
-        name.to_str().is_some_and(crate::archive::device)
+        crate::archive::device(&name.to_string_lossy())
     }
 
     struct Com;
@@ -452,6 +453,14 @@ mod windows {
             ] {
                 assert_eq!(shell(p), None, "{p}");
             }
+            // A device name with a part that is not Unicode after it (a lone surrogate).
+            for stem in [r"C:\dir\NUL.", r"C:\dir\COM0."] {
+                let wide: Vec<u16> = OsStr::new(stem).encode_wide().chain([0xD800]).collect();
+                assert!(parsing_name(Path::new(&OsString::from_wide(&wide))).is_err(), "{stem}");
+            }
+            // Not a device, though not Unicode: the shell gets it as it is.
+            let wide: Vec<u16> = OsStr::new(r"C:\dir\a").encode_wide().chain([0xD800]).collect();
+            assert!(parsing_name(Path::new(&OsString::from_wide(&wide))).is_ok());
         }
 
         #[test]
