@@ -133,32 +133,6 @@ test("an accent counts as ten letters, a letter's own too", async () => {
   assert.equal(sources(await renderMarkdown(Array(1000).fill(`$y${"\u0301".repeat(50)}$`).join("\n\n"))), 601);
 });
 
-test("a Mermaid label counts with the document's formulas, and no formula of Ask does", async () => {
-  const { countFormula, limitFormulas, newDocument } = await import("./formula-limit.js");
-  const { default: katex } = await import(import.meta.resolve("katex") + `?page=${++pages}`);
-  limitFormulas(katex, /\\def/);
-  // As Mermaid calls it (`renderKatexUnsanitized`), and as Ask does.
-  const label = (tex) => katex.renderToString(tex, { throwOnError: true, displayMode: true, output: "mathml" });
-  const fit = x(FORMULA_LETTERS);
-  newDocument();
-  assert.throws(() => label(`${fit}x`), /too long/);
-  for (let n = 0; n < PAGE_LETTERS; n += 2 * FORMULA_LETTERS) {
-    countFormula(fit);
-    assert.equal(xs(label(fit)), FORMULA_LETTERS);
-  }
-  assert.throws(() => label("x"), /too long/);
-  assert.throws(() => countFormula("x"), /too long/);
-  assert.equal(xs(katex.renderToString(`${fit}x`, { throwOnError: true })), FORMULA_LETTERS + 1);
-});
-
-test("Mermaid still calls KaTeX as that test does", async () => {
-  const { readdirSync, readFileSync } = await import("node:fs");
-  const dir = new URL("./chunks/mermaid.core/", import.meta.resolve("mermaid"));
-  const calls = readdirSync(dir).filter((f) => f.endsWith(".mjs")).flatMap((f) => readFileSync(new URL(f, dir), "utf8").match(/katex\.render\w*\(\w+, \{[^}]*\}/g) ?? []);
-  assert.ok(calls.length);
-  for (const call of calls) assert.match(call, /renderToString\([^]*\boutput:/);
-});
-
 test("a formula nested too deep for the browser shows its source, not an error for the page", async () => {
   const { renderMarkdown } = await page();
   const html = await renderMarkdown(`# Title\n\n$${"\\sqrt{".repeat(1400)}x<b>${"}".repeat(1400)}$ then $y^2$`);

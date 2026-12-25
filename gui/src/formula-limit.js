@@ -7,7 +7,7 @@
  *  A letter is one, and so is a command of KaTeX's. */
 export const FORMULA_TOKENS = 10_000;
 export const PAGE_TOKENS = 50_000;
-/** The longest formula drawn, as written, and all of one document together, Mermaid's labels too:
+/** The longest formula drawn, as written, and all of one document together:
  *  one twice as long can take KaTeX four times as long. */
 export const FORMULA_LETTERS = 10_000;
 export const PAGE_LETTERS = 200_000;
@@ -28,18 +28,11 @@ export function countFormula(tex) {
 }
 
 /** Bounds the formulas KaTeX draws from here on, for the life of the page: Markdown's, a
- *  notebook's, a Mermaid label's. Only what a formula's own commands bring counts, not what KaTeX's
+ *  notebook's. Only what a formula's own commands bring counts, not what KaTeX's
  *  do (`\implies` is a hundred tokens); a formula that defines none (`defines`) is drawn as ever.
  *  Beyond the bound KaTeX's own error is thrown, so a formula shows its source. */
 export function limitFormulas(katex, defines) {
   let page = 0;
-  // Mermaid alone says which output it wants. Its labels come in no other way, each more than once,
-  // and one as long as it allows a diagram (50,000 letters) held the window for 37 seconds.
-  const { renderToString } = katex;
-  katex.renderToString = (tex, how) => {
-    if (how?.output) countFormula(tex);
-    return renderToString(tex, how);
-  };
   const brought = new WeakMap(); // per formula; null for one that defines nothing
   katex.renderToString("\\x", {
     macros: {
