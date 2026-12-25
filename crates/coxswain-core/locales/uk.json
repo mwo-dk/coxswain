@@ -789,6 +789,7 @@
  "compare.stop_comparing": "Припинити порівняння",
  "compare.stopped": "Зупинено",
  "compare.too_deep": "папки глибше за {n} рівнів не порівняно (позначено як різні)",
+ "compare.unreadable": "папки, які не вдалося прочитати: {n}, перша {path} (позначено як різні)",
  "compare.stopped_comparing": "Папки більше не порівнюються",
  "compare.to_left": "Копіювати вліво",
  "compare.to_right": "Копіювати вправо",

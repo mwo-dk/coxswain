@@ -765,6 +765,7 @@
  "compare.stop_comparing": "Nebelyginti",
  "compare.stopped": "Sustabdyta",
  "compare.too_deep": "aplankai giliau nei {n} lygių nelyginti (pažymėti kaip skirtingi)",
+ "compare.unreadable": "aplankai, kurių nepavyko perskaityti: {n}, pirmasis {path} (pažymėti kaip skirtingi)",
  "compare.stopped_comparing": "Aplankai daugiau nelyginami",
  "compare.to_left": "Kopijuoti į kairę",
  "compare.to_right": "Kopijuoti į dešinę",

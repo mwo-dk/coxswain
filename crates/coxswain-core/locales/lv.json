@@ -765,6 +765,7 @@
  "compare.stop_comparing": "Pārtraukt salīdzināšanu",
  "compare.stopped": "Apturēts",
  "compare.too_deep": "mapes dziļāk par {n} līmeņiem nav salīdzinātas (atzīmētas kā atšķirīgas)",
+ "compare.unreadable": "mapes, kuras nevarēja nolasīt: {n}, pirmā {path} (atzīmētas kā atšķirīgas)",
  "compare.stopped_comparing": "Mapes vairs netiek salīdzinātas",
  "compare.to_left": "Kopēt pa kreisi",
  "compare.to_right": "Kopēt pa labi",

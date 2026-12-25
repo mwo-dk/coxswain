@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Stoppen met vergelijken",
  "compare.stopped": "Gestopt",
  "compare.too_deep": "mappen dieper dan {n} niveaus niet vergeleken (gemarkeerd als verschillend)",
+ "compare.unreadable": "mappen die niet gelezen konden worden: {n}, de eerste {path} (gemarkeerd als verschillend)",
  "compare.stopped_comparing": "De mappen worden niet meer vergeleken",
  "compare.to_left": "Naar links kopiëren",
  "compare.to_right": "Naar rechts kopiëren",

@@ -75,6 +75,10 @@ pub struct Found {
     pub too_deep: bool,
     /// Something was found that is not the same, whatever the counts say.
     pub differ: bool,
+    /// Folders that could not be listed (marked different, not walked into), and the first of
+    /// them: the summary says so, so a tree read only in part is never called the same.
+    pub unreadable: u64,
+    pub first_unreadable: Option<PathBuf>,
 }
 
 /// How deep the walk goes: below this a folder is marked different, not walked into, so a tree
@@ -91,11 +95,12 @@ impl Found {
             .map(|(s, &(n, bytes))| crate::t!("compare.state_count", "n" => crate::settings::count(n as usize), "state" => s.label(), "size" => crate::settings::human(bytes)))
             .collect();
         let deep = self.too_deep.then(|| crate::t!("compare.too_deep", "n" => DEEPEST));
-        if !self.too_deep && !self.differ {
+        let unread = self.first_unreadable.as_ref().map(|p| crate::t!("compare.unreadable", "n" => crate::settings::count(self.unreadable as usize), "path" => p.display()));
+        if !self.too_deep && !self.differ && unread.is_none() {
             return crate::t!("compare.folders_same");
         }
-        let parts = if parts.is_empty() && deep.is_none() { vec![State::Different.label()] } else { parts };
-        parts.into_iter().chain(deep).collect::<Vec<_>>().join(" · ")
+        let parts = if parts.is_empty() && deep.is_none() && unread.is_none() { vec![State::Different.label()] } else { parts };
+        parts.into_iter().chain(deep).chain(unread).collect::<Vec<_>>().join(" · ")
     }
 }
 
@@ -187,10 +192,10 @@ fn file_state(a: &crate::fs::Entry, b: &crate::fs::Entry, mode: Mode, stop: &Ato
 
 /// The entries of `dir` by name, `..` and a sync run's own leftovers (`sync::ours`) left out:
 /// those are Coxswain's, not the user's, and would keep two folders made alike from being the same.
-fn entries(dir: &Path) -> Vec<crate::fs::Entry> {
-    let mut v: Vec<_> = crate::fs::list(dir, true).unwrap_or_default().into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
+fn entries(dir: &Path) -> std::io::Result<Vec<crate::fs::Entry>> {
+    let mut v: Vec<_> = crate::fs::list(dir, true)?.into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
-    v
+    Ok(v)
 }
 
 struct Walk<'a> {
@@ -220,7 +225,22 @@ impl Walk<'_> {
             self.found.lock().unwrap_or_else(|e| e.into_inner()).too_deep = true;
             return false;
         }
-        let (a, b) = (entries(l), entries(r));
+        // A folder that cannot be listed is not taken for an empty one: the pair is different,
+        // and the summary names it.
+        let (a, b) = match (entries(l), entries(r)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (a, b) => {
+                let mut f = self.found.lock().unwrap_or_else(|e| e.into_inner());
+                f.differ = true;
+                for (dir, failed) in [(l, a.is_err()), (r, b.is_err())] {
+                    if failed {
+                        f.unreadable += 1;
+                        f.first_unreadable.get_or_insert_with(|| dir.to_path_buf());
+                    }
+                }
+                return false;
+            }
+        };
         let (mut i, mut j, mut same) = (0, 0, true);
         while (i < a.len() || j < b.len()) && !self.stop.load(Ordering::Relaxed) {
             let order = match (a.get(i), b.get(j)) {
@@ -426,6 +446,58 @@ mod tests {
         assert_eq!(found.states.get(&at(deepest + 1)), None, "nothing below it is walked");
         assert_eq!(found.states.get("d"), Some(&State::Different));
         assert!(found.summary().contains(&DEEPEST.to_string()), "{}", found.summary());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn folders_that_cannot_be_listed_are_never_the_same() {
+        let d = super::super::tests::tempfile_dir("folders-unread");
+        let (l, r) = (d.join("gone-l"), d.join("gone-r"));
+        let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
+        assert!(!Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0));
+        let found = found.into_inner().unwrap();
+        assert!(found.differ);
+        assert_eq!(found.unreadable, 2);
+        assert_eq!(found.first_unreadable.as_deref(), Some(l.as_path()));
+        assert_ne!(found.summary(), crate::t!("compare.folders_same"));
+        assert!(found.summary().contains(&l.display().to_string()), "{}", found.summary());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_marks_its_pair_different() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::super::tests::tempfile_dir("folders-unread-sub");
+        let (l, r) = (d.join("l"), d.join("r"));
+        for p in [&l, &r] {
+            std::fs::create_dir_all(p.join("locked")).unwrap();
+            std::fs::write(p.join("locked/a.txt"), "a").unwrap();
+            std::fs::write(p.join("b.txt"), "b").unwrap();
+        }
+        let lock = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        let walk = || {
+            let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
+            let same = Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);
+            (same, found.into_inner().unwrap())
+        };
+        lock(&l.join("locked"), 0o000);
+        // Run as root, a folder without permissions is still read: nothing to prove there.
+        if std::fs::read_dir(l.join("locked")).is_err() {
+            let (same, found) = walk();
+            assert!(!same);
+            assert_eq!(found.states.get("locked"), Some(&State::Different), "unreadable on one side");
+            assert_eq!(found.states.get("locked/a.txt"), None, "nothing in it is called only-here");
+            assert_eq!(found.states.get("b.txt"), Some(&State::Same));
+            lock(&r.join("locked"), 0o000);
+            let (same, found) = walk();
+            assert!(!same, "unreadable on both sides is not the same");
+            assert_eq!(found.states.get("locked"), Some(&State::Different));
+            assert_eq!(found.unreadable, 2);
+            assert_ne!(found.summary(), crate::t!("compare.folders_same"));
+        }
+        lock(&l.join("locked"), 0o755);
+        lock(&r.join("locked"), 0o755);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -717,6 +717,7 @@
  "compare.stop_comparing": "비교 중지",
  "compare.stopped": "중지됨",
  "compare.too_deep": "{n}단계보다 깊은 폴더는 비교하지 않음 (다름으로 표시)",
+ "compare.unreadable": "읽을 수 없는 폴더: {n}개, 처음은 {path} (다름으로 표시)",
  "compare.stopped_comparing": "더 이상 폴더를 비교하지 않습니다",
  "compare.to_left": "왼쪽으로 복사",
  "compare.to_right": "오른쪽으로 복사",

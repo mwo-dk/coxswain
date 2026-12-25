@@ -765,6 +765,7 @@
  "compare.stop_comparing": "Přestat porovnávat",
  "compare.stopped": "Zastaveno",
  "compare.too_deep": "složky hlouběji než {n} úrovní neporovnány (označeny jako odlišné)",
+ "compare.unreadable": "složky, které nešlo přečíst: {n}, první {path} (označeny jako odlišné)",
  "compare.stopped_comparing": "Složky se už neporovnávají",
  "compare.to_left": "Kopírovat doleva",
  "compare.to_right": "Kopírovat doprava",

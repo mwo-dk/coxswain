@@ -789,6 +789,7 @@
  "compare.stop_comparing": "Przestań porównywać",
  "compare.stopped": "Zatrzymano",
  "compare.too_deep": "foldery głębiej niż {n} poziomów nieporównane (oznaczone jako różne)",
+ "compare.unreadable": "foldery, których nie udało się odczytać: {n}, pierwszy {path} (oznaczone jako różne)",
  "compare.stopped_comparing": "Foldery nie są już porównywane",
  "compare.to_left": "Kopiuj w lewo",
  "compare.to_right": "Kopiuj w prawo",

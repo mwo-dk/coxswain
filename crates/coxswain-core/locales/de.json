@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Vergleich beenden",
  "compare.stopped": "Angehalten",
  "compare.too_deep": "Ordner tiefer als {n} Ebenen nicht verglichen (als verschieden markiert)",
+ "compare.unreadable": "Ordner, die nicht gelesen werden konnten: {n}, der erste {path} (als verschieden markiert)",
  "compare.stopped_comparing": "Die Ordner werden nicht mehr verglichen",
  "compare.to_left": "Nach links kopieren",
  "compare.to_right": "Nach rechts kopieren",

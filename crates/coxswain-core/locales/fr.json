@@ -765,6 +765,7 @@
  "compare.stop_comparing": "Arrêter la comparaison",
  "compare.stopped": "Arrêté",
  "compare.too_deep": "dossiers au-delà de {n} niveaux non comparés (marqués différents)",
+ "compare.unreadable": "dossiers illisibles : {n}, le premier {path} (marqués différents)",
  "compare.stopped_comparing": "Les dossiers ne sont plus comparés",
  "compare.to_left": "Copier à gauche",
  "compare.to_right": "Copier à droite",

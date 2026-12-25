@@ -765,6 +765,7 @@
  "compare.stop_comparing": "Smetti di confrontare",
  "compare.stopped": "Interrotto",
  "compare.too_deep": "cartelle oltre {n} livelli non confrontate (segnate come diverse)",
+ "compare.unreadable": "cartelle che non si sono potute leggere: {n}, la prima {path} (segnate come diverse)",
  "compare.stopped_comparing": "Le cartelle non vengono più confrontate",
  "compare.to_left": "Copia a sinistra",
  "compare.to_right": "Copia a destra",

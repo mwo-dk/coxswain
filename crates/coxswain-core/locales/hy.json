@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Դադարեցնել համեմատումը",
  "compare.stopped": "Կանգնեցվեց",
  "compare.too_deep": "{n} մակարդակից խորը թղթապանակները չեն համեմատվել (նշված են տարբեր)",
+ "compare.unreadable": "չկարդացված թղթապանակներ՝ {n}, առաջինը՝ {path} (նշված են տարբեր)",
  "compare.stopped_comparing": "Թղթապանակներն այլևս չեն համեմատվում",
  "compare.to_left": "Պատճենել ձախ",
  "compare.to_right": "Պատճենել աջ",
