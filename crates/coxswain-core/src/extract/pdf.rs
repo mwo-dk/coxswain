@@ -599,7 +599,8 @@ fn rebuilt(bytes: &[u8]) -> Option<Vec<u8>> {
         let to = at + 7 + memmem::find(span, b"startxref").unwrap_or(span.len());
         let mut text = bytes[at + 7..to].to_vec();
         #[cfg(test)]
-        TRAILER_BYTES.with(|n| n.set(n.get() + span.len() + text.len()));
+        // The span searched, the text copied, searched for three words, then parsed.
+        TRAILER_BYTES.with(|n| n.set(n.get() + span.len() + 5 * text.len()));
         for (word, spelled) in [
             (LOCKED, &b"/Encrypt"[..]),
             (b"/Prev", b"/Prex"),

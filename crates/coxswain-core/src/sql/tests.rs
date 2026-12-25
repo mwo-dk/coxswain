@@ -110,10 +110,11 @@ mod with_duckdb {
     }
 
     /// Runs `sql` in a child started as `run` starts it, and reaps that child with `wait4`, which
-    /// gives its own resource use: the most it held, in KiB.
+    /// gives its own resource use: the most it held, in KiB (see the caller for what Linux adds),
+    /// how it ended (`wait4`'s status) and what it said on stderr.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    fn own_child_held(path: &Path, format: Format, sql: &str) -> u64 {
-        use std::io::Write as _;
+    fn own_child_held(path: &Path, format: Format, sql: &str) -> (u64, i32, String) {
+        use std::io::{Read as _, Write as _};
         let mut c = command().unwrap();
         c.arg(format.arg()).arg(path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = c.spawn().unwrap();
@@ -121,14 +122,20 @@ mod with_duckdb {
         // Stdin stays open while the child runs: it ends when it sees it close.
         let mut stdin = child.stdin.take().unwrap();
         stdin.write_all(format!("{}\n{sql}", sql.len()).as_bytes()).unwrap();
-        let drain = |mut r: Box<dyn std::io::Read + Send>| std::thread::spawn(move || std::io::copy(&mut r, &mut std::io::sink()));
-        let (out, err) = (drain(Box::new(child.stdout.take().unwrap())), drain(Box::new(child.stderr.take().unwrap())));
+        let mut stdout = child.stdout.take().unwrap();
+        let out = std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+        let mut stderr = child.stderr.take().unwrap();
+        let said = std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = stderr.read_to_end(&mut b);
+            String::from_utf8_lossy(&b).into_owned()
+        });
         let until = Instant::now() + crate::test_limit(Duration::from_secs(120));
         let mut r: libc::rusage = unsafe { std::mem::zeroed() };
         let mut status = 0;
         loop {
             // SAFETY: wait4 writes the status and the struct it is given; the child is ours and
-            // not yet waited for (std's `Child` is never waited on after this).
+            // not yet waited for (std's `Child` is not waited on after this, nor on its drop).
             let got = unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut r) };
             assert!(got == 0 || got == pid, "wait4: {}", std::io::Error::last_os_error());
             if got == pid {
@@ -142,10 +149,8 @@ mod with_duckdb {
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(stdin);
-        let _ = (out.join(), err.join());
-        // Its own `wait` would find nothing to reap now.
-        std::mem::forget(child);
-        r.ru_maxrss as u64
+        let _ = out.join();
+        (r.ru_maxrss as u64, status, said.join().unwrap_or_default())
     }
 
     /// A Parquet file of `rows` rows (id, name, score), written by a DuckDB of the test's own.
@@ -353,12 +358,22 @@ mod with_duckdb {
         // RUSAGE_CHILDREN: that is the most any child of the whole test program held, and the
         // tests running beside this one start children of their own (#1767). Its private memory
         // is held to CHILD_MEMORY (Linux), its address space to CHILD_SPACE (FreeBSD); the
-        // program's own pages come on top of the first.
+        // program's own pages come on top of the first. Linux starts an exec'd child's count at
+        // the most its parent held (`setmax_mm_hiwater_rss` at exec), and a full test run can
+        // hold more than the bound itself: then the child is held to no more than that.
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
-            let held = own_child_held(&p, Format::Parquet, five);
+            let (held, status, said) = own_child_held(&p, Format::Parquet, five);
+            // It ran the query and was refused: killed, or DuckDB's error (FreeBSD: it may fit).
+            let refused = libc::WIFSIGNALED(status) || (libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 1 && said.contains("Out of Memory"));
+            let fit = cfg!(target_os = "freebsd") && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0;
+            assert!(refused || fit, "status {status}: {said}");
+            let mut me: libc::rusage = unsafe { std::mem::zeroed() };
+            // SAFETY: getrusage writes the struct it is given.
+            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut me) }, 0);
             let most = if cfg!(target_os = "linux") { CHILD_MEMORY + (512 << 20) } else { CHILD_SPACE };
-            assert!(held * 1024 <= most, "the child held {held} KiB");
+            let most = if cfg!(target_os = "linux") { most.max(me.ru_maxrss as u64 * 1024) } else { most };
+            assert!(held * 1024 <= most, "the child held {held} KiB, this program {} KiB", me.ru_maxrss);
         }
         // A single long value within the bound is cut inside DuckDB, to a cell's length.
         let a = ask(&p, Format::Parquet, "SELECT repeat('x', 400000000) AS big").unwrap();
