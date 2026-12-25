@@ -1247,10 +1247,10 @@
  "feature.ask_code.try4": "問問這個專案整體是什麼。它就會得到一張地圖：每個檔案自述是什麼、公開項目，以及專案檔案說它用了什麼。提到程式碼中某個東西的問題，例如函式或 src/ 路徑，也算是關於程式碼的問題。",
  "feature.ask_builtin.a1": "選 Mac 記憶體能容納的最大模型：32 GB 以上用 Qwen3 14B，16 GB 用 Qwen3 4B Instruct，否則用 Qwen3 1.7B，它也是用處理器時的選擇。設定只列出放得下的模型。",
  "feature.ask_builtin.a2": "它在那裡用處理器執行，讀提示的速度和寫回答差不多。若有 Ollama 等伺服器在你的顯示卡上執行模型，設定 → 提問會以紅字提示並附「使用」按鈕，搜尋的提問列下方也會顯示同一行。",
- "feature.ask_builtin.a3": "記憶體會在最後一次回答五分鐘後自動釋放，或在設定 → 尋找檔案 → 內建模型按「立即卸載」馬上釋放。在那裡按「刪除」可釋放磁碟；終端機版也有 coxswain --models delete。",
+ "feature.ask_builtin.a3": "能：在「聊天模型」下選「來自 Hugging Face 的模型（GGUF）…」，輸入儲存庫，列出其 GGUF 檔案並選一個。它執行 qwen3、qwen2、llama、phi3、gemma3 和 glm4 檔案；其他任何檔案都會在下載前被拒絕並說明原因。",
  "feature.ask_builtin.q1": "我該選哪一個？",
  "feature.ask_builtin.q2": "為什麼在我的電腦上這麼慢？",
- "feature.ask_builtin.q3": "如何釋放記憶體或磁碟空間？",
+ "feature.ask_builtin.q3": "它能執行其他模型嗎，例如 Llama 或 Gemma？",
  "feature.ask_builtin.title": "不需伺服器的提問",
  "feature.ask_builtin.what": "內建的聊天模型只需下載一次，就在這台電腦上回答提問：任何來自 Hugging Face、架構它能執行的 GGUF 模型都行，並為這台電腦推薦 Qwen3：在 Mac 上用 GPU，否則用處理器。",
  "feature.ask_builtin.try1": "按 {settings}，前往「尋找檔案」、「詳細資料」、「詢問」、「聊天模型」（終端機版：coxswain --settings=ask_model）。伺服器的聊天模型列在最前面，內建的在「內建」下，每個都有大小。",
@@ -5910,6 +5910,5 @@
  "settings.ask_hub_download": "下載並使用",
  "tui.hub_files": "{host} 上 {repo} 的 GGUF 檔案中內建模型能讀取的有：",
  "tui.hub_pick": "選哪一個（1–{n}）？只按 Enter 則取消。",
- "feature.ask_builtin.q4": "它能執行其他模型嗎，例如 Llama 或 Gemma？",
- "feature.ask_builtin.a4": "能：在「聊天模型」下選「來自 Hugging Face 的模型（GGUF）…」，輸入儲存庫，列出其 GGUF 檔案並選一個。它執行 qwen3、qwen2、llama、phi3、gemma3 和 glm4 檔案；其他任何檔案都會在下載前被拒絕並說明原因。"
+ "ask.hub_template": "{file} 中的聊天範本無法執行：{why}。請選另一個檔案，或在模型伺服器（Ollama、LM Studio）上執行該模型。"
 }

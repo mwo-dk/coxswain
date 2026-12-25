@@ -1324,10 +1324,10 @@
  "feature.ask_code.try4": "Vraag wat het project is, als geheel. Dan krijgt het een kaart: wat elk bestand zegt te zijn, zijn publieke items en wat de projectbestanden zeggen te gebruiken. Een vraag die iets in de code noemt, zoals een functie of een pad met src/, telt ook als een vraag over code.",
  "feature.ask_builtin.a1": "De grootste waarvoor de Mac het geheugen heeft: Qwen3 14B met 32 GB of meer, Qwen3 4B Instruct met 16 GB, anders Qwen3 1.7B, die ook die voor een processor is. Instellingen toont alleen de modellen die passen.",
  "feature.ask_builtin.a2": "Het draait daar op de processor, die de prompt ongeveer even snel leest als hij het antwoord schrijft. Als een server zoals Ollama een model op je grafische kaart draait, zegt Instellingen → Vragen dat in rood met een knop Gebruiken, en Zoeken toont dezelfde regel onder de rij Vragen.",
- "feature.ask_builtin.a3": "Het geheugen komt vanzelf vrij vijf minuten na het laatste antwoord, of meteen met Nu uit geheugen halen onder Instellingen → Bestanden vinden → Ingebouwde modellen. Verwijderen daar maakt de schijf vrij; de terminal-app heeft ook coxswain --models delete.",
+ "feature.ask_builtin.a3": "Ja: kies onder Chatmodel Een model van Hugging Face (GGUF)…, typ de repository, toon de GGUF-bestanden en kies er een. Het draait qwen3-, qwen2-, llama-, phi3-, gemma3- en glm4-bestanden; elk ander wordt met de reden geweigerd voordat er iets wordt gedownload.",
  "feature.ask_builtin.q1": "Welke moet ik nemen?",
  "feature.ask_builtin.q2": "Waarom is het zo traag op mijn pc?",
- "feature.ask_builtin.q3": "Hoe maak ik het geheugen of de schijfruimte vrij?",
+ "feature.ask_builtin.q3": "Kan het een ander model draaien, zoals Llama of Gemma?",
  "feature.ask_builtin.title": "Vragen zonder server",
  "feature.ask_builtin.what": "Een ingebouwd chatmodel, één keer gedownload, beantwoordt Vragen op deze computer: elk GGUF-model van Hugging Face waarvan het de architectuur draait, met Qwen3 als suggestie voor de computer; op de GPU van een Mac, anders op de processor.",
  "feature.ask_builtin.try1": "Druk op {settings}, ga naar Bestanden vinden, Details, Vragen, Chatmodel (terminal-app: coxswain --settings=ask_model). De chatmodellen van de server staan eerst en de ingebouwde onder Ingebouwd, elk met zijn grootte.",
@@ -5993,6 +5993,5 @@
  "settings.ask_hub_download": "Downloaden en gebruiken",
  "tui.hub_files": "De GGUF-bestanden van {repo} op {host} die de ingebouwde modellen kunnen lezen:",
  "tui.hub_pick": "Welke (1–{n})? Enter alleen annuleert.",
- "feature.ask_builtin.q4": "Kan het een ander model draaien, zoals Llama of Gemma?",
- "feature.ask_builtin.a4": "Ja: kies onder Chatmodel Een model van Hugging Face (GGUF)…, typ de repository, toon de GGUF-bestanden en kies er een. Het draait qwen3-, qwen2-, llama-, phi3-, gemma3- en glm4-bestanden; elk ander wordt met de reden geweigerd voordat er iets wordt gedownload."
+ "ask.hub_template": "Het chatsjabloon in {file} kan niet worden uitgevoerd: {why}. Kies een ander bestand, of draai het model op een modelserver (Ollama, LM Studio)."
 }

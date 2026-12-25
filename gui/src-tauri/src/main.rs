@@ -1495,6 +1495,10 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
     match what.as_str() {
         // A newer version of a model named from Hugging Face, beside the one there.
         "update" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(String::new());
+            }
             let e = all.into_iter().find(|e| e.id == id).ok_or_else(|| coxswain_core::t!("models.no_such", "name" => id))?;
             let p = Arc::new(coxswain_core::meaning::Progress::default());
             let key = models::named_of(&e).map(|m| m.key()).unwrap_or_default();
@@ -1568,6 +1572,10 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
     };
     match what.as_str() {
         "download" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(());
+            }
             let p = Arc::new(coxswain_core::meaning::Progress::default());
             *ctx.chat.lock().map_err(|e| e.to_string())? = Some((model.clone(), p.clone(), None));
             std::thread::spawn(move || {
@@ -1783,6 +1791,10 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
     };
     match what.as_str() {
         "download" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(());
+            }
             let p = Arc::new(coxswain_core::meaning::Progress::default());
             *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
             let (app, index) = (app.clone(), ctx.index.clone());

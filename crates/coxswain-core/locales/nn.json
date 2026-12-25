@@ -1324,10 +1324,10 @@
  "feature.ask_code.try4": "Spør kva prosjektet er, som heilskap. Då får han eit kart: kva kvar fil seier at ho er, dei offentlege delane hennar og kva prosjektfilene seier at det brukar. Eit spørsmål som nemner noko i koden, til dømes ein funksjon eller ein src/-sti, tel òg som eit om kode.",
  "feature.ask_builtin.a1": "Den største Macen har minne til: Qwen3 14B med 32 GB eller meir, Qwen3 4B Instruct med 16 GB, elles Qwen3 1.7B, som òg er den for ein prosessor. Innstillingar viser berre modellane som får plass.",
  "feature.ask_builtin.a2": "Modellen køyrer på prosessoren der, som les ledeteksten om lag like fort som han skriv svaret. Når ein server som Ollama køyrer ein modell på grafikkortet ditt, seier Innstillingar → Spør frå om det i raudt med ein Bruk-knapp, og Søk viser den same linja under Spør-rada.",
- "feature.ask_builtin.a3": "Minnet blir frigjort av seg sjølv fem minutt etter det siste svaret, eller med ein gong med Frigjer no under Innstillingar → Finne filer → Innebygde modellar. Slett der frigjer disken; terminalappen har òg coxswain --models delete.",
+ "feature.ask_builtin.a3": "Ja: vel Ein modell frå Hugging Face (GGUF)… under Chatmodell, skriv arkivet, list GGUF-filene og vel ei. Han køyrer qwen3-, qwen2-, llama-, phi3-, gemma3- og glm4-filer; alle andre blir avviste med årsaka før noko blir lasta ned.",
  "feature.ask_builtin.q1": "Kva for ein bør eg ta?",
  "feature.ask_builtin.q2": "Kvifor går det så tregt på PC-en min?",
- "feature.ask_builtin.q3": "Korleis frigjer eg minnet eller disken?",
+ "feature.ask_builtin.q3": "Kan han køyra ein annan modell, som Llama eller Gemma?",
  "feature.ask_builtin.title": "Spør utan server",
  "feature.ask_builtin.what": "Ein innebygd chatmodell, lasta ned éin gong, svarar på Spør på denne maskinen: kva som helst GGUF-modell frå Hugging Face som arkitekturen støttar, med Qwen3 føreslått for maskinen; på GPU-en i ein Mac, elles på prosessoren.",
  "feature.ask_builtin.try1": "Trykk {settings}, gå til Finne filer, Detaljar, Spør, Chatmodell (terminalappen: coxswain --settings=ask_model). Chatmodellane på serveren står først og dei innebygde under Innebygd, kvar med storleiken sin.",
@@ -5993,6 +5993,5 @@
  "settings.ask_hub_download": "Last ned og bruk han",
  "tui.hub_files": "GGUF-filene til {repo} på {host} som dei innebygde modellane kan lesa:",
  "tui.hub_pick": "Kva for ei (1–{n})? Enter åleine avbryt.",
- "feature.ask_builtin.q4": "Kan han køyra ein annan modell, som Llama eller Gemma?",
- "feature.ask_builtin.a4": "Ja: vel Ein modell frå Hugging Face (GGUF)… under Chatmodell, skriv arkivet, list GGUF-filene og vel ei. Han køyrer qwen3-, qwen2-, llama-, phi3-, gemma3- og glm4-filer; alle andre blir avviste med årsaka før noko blir lasta ned."
+ "ask.hub_template": "Chatmalen i {file} kan ikkje køyrast: {why}. Vel ei anna fil, eller køyr modellen på ein modellserver (Ollama, LM Studio)."
 }

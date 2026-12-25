@@ -381,7 +381,20 @@ impl Model {
     /// The model `repo`'s `file`, as its newest download says (nothing known before it is
     /// downloaded but its name).
     pub fn named(repo: String, file: String) -> Model {
-        let have = crate::models::folder().and_then(|d| crate::chat_hub::newest_in(&d, &repo, &file));
+        // The disk is read again after a second at most: `of` runs on each frame Ask shows.
+        type Seen = std::collections::HashMap<(String, String), (Instant, Option<(PathBuf, Record)>)>;
+        static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+        let key = (repo.clone(), file.clone());
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = seen.get_or_insert_with(Default::default);
+        let have = match seen.get(&key) {
+            Some((at, have)) if at.elapsed() < Duration::from_secs(1) => have.clone(),
+            _ => {
+                let have = crate::models::folder().and_then(|d| crate::chat_hub::newest_in(&d, &repo, &file));
+                seen.insert(key, (Instant::now(), have.clone()));
+                have
+            }
+        };
         Model::named_with(repo, file, have)
     }
 
@@ -392,6 +405,8 @@ impl Model {
             0 => CONTEXT,
             c => c.min(CONTEXT),
         };
+        // candle's Llama holds its rotary table for this many positions alone.
+        let context = if facts.architecture == "llama" { context.min(cm::quantized_llama::MAX_SEQ_LEN) } else { context };
         Model {
             id: Cow::Owned(format!("{repo}/{file}")),
             name: Cow::Owned(format!("{stem} ({repo})")),
@@ -444,7 +459,7 @@ impl Model {
         if metal(cpu_only) {
             self.context
         } else {
-            CPU_CONTEXT
+            self.context.min(CPU_CONTEXT)
         }
     }
 
@@ -505,8 +520,11 @@ impl Model {
             Source::Suggested(_) => self.folder().map_or(Ok(()), |f| crate::models::remove_dir(&f)),
             Source::Named { repo, file, .. } => {
                 let Some(models) = crate::models::folder() else { return Ok(()) };
+                // A folder whose record names another model is not this one's.
                 for d in crate::chat_hub::folders_of(&models, repo, file) {
-                    crate::models::remove_dir(&d)?;
+                    if crate::chat_hub::whole(&d).is_none_or(|r| r.gguf.repo == *repo && r.gguf.name == *file) {
+                        crate::models::remove_dir(&d)?;
+                    }
                 }
                 Ok(())
             }
@@ -554,7 +572,7 @@ impl Format {
     /// begun. `quiet`: a hybrid model told not to think.
     fn write(&self, system: &str, earlier: &[Turn], question: &str, quiet: bool) -> String {
         if let Format::Template { source, bos, eos } = self
-            && let Some(p) = template(source, bos, eos, system, earlier, question, quiet)
+            && let Ok(p) = template(source, bos, eos, system, earlier, question, quiet)
         {
             return p;
         }
@@ -576,8 +594,9 @@ impl Format {
     }
 }
 
-/// The model's own chat template run on the turns; None when it cannot run (then ChatML).
-fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], question: &str, quiet: bool) -> Option<String> {
+/// The model's own chat template run on the turns, or why it cannot run (`load` refuses such a
+/// model, so the ChatML that `Format::write` falls back to is never used for it).
+fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], question: &str, quiet: bool) -> Result<String, String> {
     let mut env = minijinja::Environment::new();
     // Templates are written for Python's Jinja: its string methods, and two functions of
     // Hugging Face's.
@@ -589,7 +608,7 @@ fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], 
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         crate::clock::local(now as i64, &fmt).unwrap_or_default()
     });
-    env.add_template("chat", source).ok()?;
+    env.add_template("chat", source).map_err(|e| e.to_string())?;
     let mut messages = vec![minijinja::context! { role => "system", content => system }];
     for (q, a) in earlier {
         messages.push(minijinja::context! { role => "user", content => q });
@@ -597,7 +616,7 @@ fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], 
     }
     messages.push(minijinja::context! { role => "user", content => question });
     env.get_template("chat")
-        .ok()?
+        .map_err(|e| e.to_string())?
         .render(minijinja::context! {
             messages => messages,
             add_generation_prompt => true,
@@ -605,7 +624,7 @@ fn template(source: &str, bos: &str, eos: &str, system: &str, earlier: &[Turn], 
             bos_token => bos,
             eos_token => eos,
         })
-        .ok()
+        .map_err(|e| e.to_string())
 }
 
 /// The prompt, the system turn holding the rules and the sources, then the turns before and
@@ -738,22 +757,29 @@ fn load(m: &Model, device: Device) -> Result<Loaded, String> {
         .folder()
         .filter(|_| m.installed())
         .ok_or_else(|| crate::t!("ask.builtin_missing", "model" => m.name))?;
-    let (weights, tokenizer) = m.files();
-    let mut file = std::fs::File::open(dir.join(&weights)).map_err(|e| e.to_string())?;
+    let (gguf, tokenizer) = m.files();
+    let mut file = std::fs::File::open(dir.join(&gguf)).map_err(|e| e.to_string())?;
     let content = gguf_file::Content::read(&mut file).map_err(|e| e.to_string())?;
     let text = |k: &str| content.metadata.get(k).and_then(|v| v.to_string().ok()).cloned();
     let number = |k: &str| content.metadata.get(k).and_then(|v| v.to_u32().ok());
     let arch = text("general.architecture").unwrap_or_default();
     if !crate::chat_hub::ARCHITECTURES.contains(&arch.as_str()) {
-        return Err(crate::t!("ask.hub_unsupported", "file" => weights, "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", ")));
+        return Err(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", ")));
     }
-    let template = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
+    let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
     let weights = Weights::read(&arch, content, &mut file, &device).map_err(|e| e.to_string())?;
     let tokenizer = tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| e.to_string())?;
     let word = |id: Option<u32>| id.and_then(|i| tokenizer.id_to_token(i)).unwrap_or_default();
-    let format = match template {
-        Some(source) => Format::Template { source, bos: word(bos_id), eos: word(eos_id) },
+    let format = match own {
+        Some(source) => {
+            // A template that cannot run on a question and an answer before it is said, not
+            // replaced by ChatML, which such a model does not know.
+            let (bos, eos) = (word(bos_id), word(eos_id));
+            let turn = [("Q".to_string(), "A".to_string())];
+            template(&source, &bos, &eos, "S", &turn, "Q", m.hybrid).map_err(|why| crate::t!("ask.hub_template", "file" => gguf.as_str(), "why" => why))?;
+            Format::Template { source, bos, eos }
+        }
         None => Format::ChatMl,
     };
     let mut ends: Vec<u32> = ["<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|eom_id|>", "<end_of_turn>", "<|end|>", "<|user|>"]
@@ -897,7 +923,7 @@ fn answer(
         earlier,
         question,
         sources,
-        m.context(l.device.is_cpu()) - room,
+        m.context(l.device.is_cpu()).saturating_sub(room).max(ANSWER),
         count,
     );
     generate(l, &text, room, think, piece)

@@ -1372,10 +1372,10 @@
  "feature.ask_code.try4": "Pajautājiet, kas ir projekts kopumā. Tad tas saņem karti: ko katrs fails par sevi saka, tā publiskie vienumi un ko projekta faili saka, ka tas izmanto. Jautājums, kas min kaut ko kodā, piemēram, funkciju vai ceļu src/, arī tiek uzskatīts par jautājumu par kodu.",
  "feature.ask_builtin.a1": "Lielāko, kam Mac pietiek atmiņas: Qwen3 14B ar 32 GB vai vairāk, Qwen3 4B Instruct ar 16 GB, citādi Qwen3 1.7B, kas ir arī procesoram. Iestatījumi rāda tikai modeļus, kas ietilpst.",
  "feature.ask_builtin.a2": "Tur tas darbojas uz procesora, kas uzvedni nolasa apmēram tikpat ātri, cik raksta atbildi. Kad serveris, piemēram, Ollama, darbina modeli uz jūsu grafikas kartes, Iestatījumi → Jautāt to pasaka sarkanā krāsā ar pogu Izmantot, un Meklēt rāda to pašu rindu zem Jautāt rindas.",
- "feature.ask_builtin.a3": "Atmiņa atbrīvojas pati piecas minūtes pēc pēdējās atbildes vai uzreiz ar Atbrīvot tagad sadaļā Iestatījumi → Failu meklēšana → Iebūvētie modeļi. Dzēst tur atbrīvo disku; termināļa lietotnē ir arī coxswain --models delete.",
+ "feature.ask_builtin.a3": "Jā: sadaļā Tērzēšanas modelis izvēlieties Modelis no Hugging Face (GGUF)…, ierakstiet krātuvi, uzskaitiet tās GGUF failus un izvēlieties vienu. Tas palaiž qwen3, qwen2, llama, phi3, gemma3 un glm4 failus; jebkurš cits tiek noraidīts, norādot iemeslu, pirms kas tiek lejupielādēts.",
  "feature.ask_builtin.q1": "Kuru man izvēlēties?",
  "feature.ask_builtin.q2": "Kāpēc manā datorā tas ir tik lēns?",
- "feature.ask_builtin.q3": "Kā atbrīvot atmiņu vai disku?",
+ "feature.ask_builtin.q3": "Vai tas var palaist citu modeli, piemēram, Llama vai Gemma?",
  "feature.ask_builtin.title": "Jautāt bez servera",
  "feature.ask_builtin.what": "Iebūvēts tērzēšanas modelis, lejupielādēts vienreiz, atbild funkcijai Jautāt šajā datorā: jebkurš Hugging Face GGUF modelis, kura arhitektūru tas palaiž, datoram ieteikts Qwen3; Mac GPU, citur uz procesora.",
  "feature.ask_builtin.try1": "Nospiediet {settings}, ejiet uz Failu meklēšana, Detaļas, Jautāt, Tērzēšanas modelis (termināļa lietotne: coxswain --settings=ask_model). Servera tērzēšanas modeļi ir uzskaitīti pirmie un iebūvētie zem Iebūvētie, katrs ar savu lielumu.",
@@ -6087,6 +6087,5 @@
  "settings.ask_hub_download": "Lejupielādēt un izmantot",
  "tui.hub_files": "{repo} GGUF faili serverī {host}, ko iebūvētie modeļi var lasīt:",
  "tui.hub_pick": "Kuru (1–{n})? Tikai Enter atceļ.",
- "feature.ask_builtin.q4": "Vai tas var palaist citu modeli, piemēram, Llama vai Gemma?",
- "feature.ask_builtin.a4": "Jā: sadaļā Tērzēšanas modelis izvēlieties Modelis no Hugging Face (GGUF)…, ierakstiet krātuvi, uzskaitiet tās GGUF failus un izvēlieties vienu. Tas palaiž qwen3, qwen2, llama, phi3, gemma3 un glm4 failus; jebkurš cits tiek noraidīts, norādot iemeslu, pirms kas tiek lejupielādēts."
+ "ask.hub_template": "Tērzēšanas veidni failā {file} nevar palaist: {why}. Izvēlieties citu failu vai palaidiet modeli modeļu serverī (Ollama, LM Studio)."
 }

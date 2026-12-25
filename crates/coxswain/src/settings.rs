@@ -1186,6 +1186,8 @@ impl App {
                                 return self.dialog = Some(Dialog::Settings(s));
                             }
                         },
+                        // A built-in model as its own key: a file's address becomes `builtin:owner/repo/file`.
+                        _ if o.name == "ask_model" => Value::from(coxswain_core::chat::of(text.trim()).map_or_else(|| text.trim().to_string(), |m| m.key())),
                         _ => Value::from(text.trim()),
                     };
                     // A built-in model typed (one from Hugging Face, say) that is not

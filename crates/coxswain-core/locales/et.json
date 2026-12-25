@@ -1324,10 +1324,10 @@
  "feature.ask_code.try4": "Küsi, mis see projekt tervikuna on. Siis saab see kaardi: mida iga fail enda kohta ütleb, selle avalikud osad ja mida projektifailid ütlevad, et see kasutab. Küsimus, mis nimetab midagi koodist, näiteks funktsiooni või rada src/, loetakse samuti koodi kohta käivaks.",
  "feature.ask_builtin.a1": "Suurima, mille jaoks Macil mälu jagub: Qwen3 14B 32 GB või enamaga, Qwen3 4B Instruct 16 GB-ga, muidu Qwen3 1.7B, mis on ka protsessori jaoks. Sätted näitab ainult mahtuvaid mudeleid.",
  "feature.ask_builtin.a2": "Seal töötab see protsessoril, mis loeb viipa umbes sama kiiresti, kui kirjutab vastust. Kui server nagu Ollama käitab mudelit sinu videokaardil, ütleb Sätted → Küsi seda punaselt koos nupuga Kasuta ja Otsi näitab sama rida Küsi rea all.",
- "feature.ask_builtin.a3": "Mälu vabaneb ise viis minutit pärast viimast vastust või kohe nupuga Vabasta kohe jaotises Sätted → Failide leidmine → Sisseehitatud mudelid. Kustuta seal vabastab ketta; terminalirakenduses on ka coxswain --models delete.",
+ "feature.ask_builtin.a3": "Jah: vali jaotises Vestlusmudel Mudel Hugging Face’ist (GGUF)…, kirjuta hoidla, kuva selle GGUF-failid ja vali üks. See käivitab qwen3, qwen2, llama, phi3, gemma3 ja glm4 faile; iga muu lükatakse põhjusega tagasi enne, kui midagi alla laaditakse.",
  "feature.ask_builtin.q1": "Millise ma valin?",
  "feature.ask_builtin.q2": "Miks on see minu arvutis nii aeglane?",
- "feature.ask_builtin.q3": "Kuidas vabastada mälu või kettaruumi?",
+ "feature.ask_builtin.q3": "Kas see saab käivitada teist mudelit, näiteks Llamat või Gemmat?",
  "feature.ask_builtin.title": "Küsi ilma serverita",
  "feature.ask_builtin.what": "Sisseehitatud vestlusmudel, mis laaditakse alla üks kord, vastab Küsi päringutele selles masinas: mis tahes Hugging Face’i GGUF-mudel, mille arhitektuuri see käivitab, masinale soovitatakse Qwen3; Maci GPU-l, muidu protsessoril.",
  "feature.ask_builtin.try1": "Vajuta {settings}, mine jaotisse Failide leidmine, Üksikasjad, Küsi, Vestlusmudel (terminalirakendus: coxswain --settings=ask_model). Serveri vestlusmudelid on loetletud esimesena ja sisseehitatud jaotises Sisseehitatud, igaühel oma suurus.",
@@ -5993,6 +5993,5 @@
  "settings.ask_hub_download": "Laadi alla ja kasuta",
  "tui.hub_files": "Hoidla {repo} GGUF-failid serveris {host}, mida sisseehitatud mudelid oskavad lugeda:",
  "tui.hub_pick": "Milline (1–{n})? Ainult Enter tühistab.",
- "feature.ask_builtin.q4": "Kas see saab käivitada teist mudelit, näiteks Llamat või Gemmat?",
- "feature.ask_builtin.a4": "Jah: vali jaotises Vestlusmudel Mudel Hugging Face’ist (GGUF)…, kirjuta hoidla, kuva selle GGUF-failid ja vali üks. See käivitab qwen3, qwen2, llama, phi3, gemma3 ja glm4 faile; iga muu lükatakse põhjusega tagasi enne, kui midagi alla laaditakse."
+ "ask.hub_template": "Failis {file} olevat vestlusmalli ei saa käivitada: {why}. Vali mõni muu fail või käivita mudel mudeliserveris (Ollama, LM Studio)."
 }

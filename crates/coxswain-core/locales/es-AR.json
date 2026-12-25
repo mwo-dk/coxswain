@@ -1372,10 +1372,10 @@
  "feature.ask_code.try4": "Preguntá qué es el proyecto, en conjunto. Entonces recibe un mapa: lo que dice cada archivo que es, sus elementos públicos y lo que dicen los archivos del proyecto que usa. Una pregunta que nombra algo del código, como una función o una ruta src/, también cuenta como una sobre código.",
  "feature.ask_builtin.a1": "El más grande para el que la Mac tiene memoria: Qwen3 14B con 32 GB o más, Qwen3 4B Instruct con 16 GB, si no Qwen3 1.7B, que es también el de un procesador. La configuración muestra solo los modelos que entran.",
  "feature.ask_builtin.a2": "Ahí corre en el procesador, que lee el prompt casi tan rápido como escribe la respuesta. Cuando un servidor como Ollama corre un modelo en tu placa de video, Configuración → Preguntar lo dice en rojo con un botón Usar, y Buscar muestra la misma línea debajo de la fila Preguntar.",
- "feature.ask_builtin.a3": "La memoria se libera sola cinco minutos después de la última respuesta, o enseguida con Descargar de la memoria en Configuración → Buscar archivos → Modelos incluidos. Eliminar, ahí mismo, libera el disco; la app de terminal también tiene coxswain --models delete.",
+ "feature.ask_builtin.a3": "Sí: en Modelo de chat elegí Un modelo de Hugging Face (GGUF)…, escribí el repositorio, listá sus archivos GGUF y elegí uno. Ejecuta archivos de qwen3, qwen2, llama, phi3, gemma3 y glm4; cualquier otro se rechaza con el motivo antes de descargar nada.",
  "feature.ask_builtin.q1": "¿Cuál elijo?",
  "feature.ask_builtin.q2": "¿Por qué es tan lento en mi PC?",
- "feature.ask_builtin.q3": "¿Cómo libero la memoria o el disco?",
+ "feature.ask_builtin.q3": "¿Puede ejecutar otro modelo, como Llama o Gemma?",
  "feature.ask_builtin.title": "Preguntar sin servidor",
  "feature.ask_builtin.what": "Un modelo de chat incluido, descargado una vez, responde a Preguntar en esta máquina: cualquier modelo GGUF de Hugging Face cuya arquitectura ejecute, con Qwen3 sugerido para la máquina; en la GPU de una Mac o, si no, en el procesador.",
  "feature.ask_builtin.try1": "Apretá {settings}, andá a Buscar archivos, Detalles, Preguntar, Modelo de chat (app de terminal: coxswain --settings=ask_model). Los modelos de chat del servidor se listan primero y los incluidos bajo Incluidos, cada uno con su tamaño.",
@@ -6087,6 +6087,5 @@
  "settings.ask_hub_download": "Descargar y usarlo",
  "tui.hub_files": "Los archivos GGUF de {repo} en {host} que los modelos incluidos pueden leer:",
  "tui.hub_pick": "¿Cuál (1–{n})? Enter solo cancela.",
- "feature.ask_builtin.q4": "¿Puede ejecutar otro modelo, como Llama o Gemma?",
- "feature.ask_builtin.a4": "Sí: en Modelo de chat elegí Un modelo de Hugging Face (GGUF)…, escribí el repositorio, listá sus archivos GGUF y elegí uno. Ejecuta archivos de qwen3, qwen2, llama, phi3, gemma3 y glm4; cualquier otro se rechaza con el motivo antes de descargar nada."
+ "ask.hub_template": "La plantilla de chat de {file} no se puede ejecutar: {why}. Elegí otro archivo, o ejecutá el modelo en un servidor de modelos (Ollama, LM Studio)."
 }

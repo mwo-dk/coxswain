@@ -1324,10 +1324,10 @@
  "feature.ask_code.try4": "Fragen Sie, was das Projekt insgesamt ist. Es bekommt dann eine Karte: was jede Datei von sich sagt, ihre öffentlichen Elemente und was die Projektdateien als Abhängigkeiten nennen. Auch eine Frage, die etwas im Code nennt, etwa eine Funktion oder einen Pfad src/, gilt als Frage zum Code.",
  "feature.ask_builtin.a1": "Das größte, für das der Mac den Speicher hat: Qwen3 14B mit 32 GB oder mehr, Qwen3 4B Instruct mit 16 GB, sonst Qwen3 1.7B, das auch das für den Prozessor ist. Die Einstellungen zeigen nur die Modelle, die passen.",
  "feature.ask_builtin.a2": "Dort läuft es auf dem Prozessor, der die Eingabe etwa so schnell liest, wie er die Antwort schreibt. Wenn ein Server wie Ollama ein Modell auf Ihrer Grafikkarte ausführt, sagt Einstellungen → Fragen das in Rot mit einer Schaltfläche Verwenden, und Suchen zeigt dieselbe Zeile unter der Zeile Fragen.",
- "feature.ask_builtin.a3": "Der Speicher wird fünf Minuten nach der letzten Antwort von selbst frei, oder sofort mit Jetzt entladen unter Einstellungen → Dateien finden → Eingebaute Modelle. Löschen dort gibt den Speicherplatz frei; die Terminal-App hat auch coxswain --models delete.",
+ "feature.ask_builtin.a3": "Ja: Wählen Sie unter Chatmodell Ein Modell von Hugging Face (GGUF)…, geben Sie das Repository ein, lassen Sie dessen GGUF-Dateien auflisten und wählen Sie eine. Es führt Dateien von qwen3, qwen2, llama, phi3, gemma3 und glm4 aus; jede andere wird mit der Begründung abgelehnt, bevor etwas heruntergeladen wird.",
  "feature.ask_builtin.q1": "Welches soll ich nehmen?",
  "feature.ask_builtin.q2": "Warum ist es auf meinem PC so langsam?",
- "feature.ask_builtin.q3": "Wie gebe ich Arbeitsspeicher oder Speicherplatz frei?",
+ "feature.ask_builtin.q3": "Kann es ein anderes Modell ausführen, etwa Llama oder Gemma?",
  "feature.ask_builtin.title": "Fragen ohne Server",
  "feature.ask_builtin.what": "Ein eingebautes Chatmodell, einmal heruntergeladen, beantwortet Fragen auf diesem Rechner: jedes GGUF-Modell von Hugging Face, dessen Architektur es ausführt, mit Qwen3 als Vorschlag für den Rechner; auf der GPU eines Macs, sonst auf dem Prozessor.",
  "feature.ask_builtin.try1": "Drücken Sie {settings}, gehen Sie zu Dateien finden, Details, Fragen, Chatmodell (Terminal-App: coxswain --settings=ask_model). Die Chatmodelle des Servers stehen zuerst, die eingebauten unter Eingebaut, jedes mit seiner Größe.",
@@ -5993,6 +5993,5 @@
  "settings.ask_hub_download": "Herunterladen und verwenden",
  "tui.hub_files": "Die GGUF-Dateien von {repo} auf {host}, die die eingebauten Modelle lesen können:",
  "tui.hub_pick": "Welche (1–{n})? Enter allein bricht ab.",
- "feature.ask_builtin.q4": "Kann es ein anderes Modell ausführen, etwa Llama oder Gemma?",
- "feature.ask_builtin.a4": "Ja: Wählen Sie unter Chatmodell Ein Modell von Hugging Face (GGUF)…, geben Sie das Repository ein, lassen Sie dessen GGUF-Dateien auflisten und wählen Sie eine. Es führt Dateien von qwen3, qwen2, llama, phi3, gemma3 und glm4 aus; jede andere wird mit der Begründung abgelehnt, bevor etwas heruntergeladen wird."
+ "ask.hub_template": "Die Chatvorlage in {file} lässt sich nicht ausführen: {why}. Wählen Sie eine andere Datei, oder führen Sie das Modell auf einem Modellserver (Ollama, LM Studio) aus."
 }

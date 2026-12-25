@@ -1276,10 +1276,10 @@
  "feature.ask_code.try4": "프로젝트가 무엇인지 전체에 대해 물어보세요. 그러면 지도를 받습니다: 각 파일이 스스로 밝히는 정체, 공개 항목, 프로젝트 파일이 쓴다고 밝힌 것입니다. 함수나 src/ 경로처럼 코드 안의 것을 언급하는 질문도 코드에 대한 질문으로 칩니다.",
  "feature.ask_builtin.a1": "Mac의 메모리에 맞는 가장 큰 것입니다. 32GB 이상이면 Qwen3 14B, 16GB면 Qwen3 4B Instruct, 그 밖에는 Qwen3 1.7B이며 프로세서에서도 이것입니다. 설정에는 맞는 모델만 표시됩니다.",
  "feature.ask_builtin.a2": "거기서는 프로세서에서 실행되는데, 프롬프트를 읽는 속도가 답을 쓰는 속도와 비슷합니다. Ollama 같은 서버가 그래픽 카드에서 모델을 실행하면 설정 → 질문하기에 빨간 글씨로 사용 버튼과 함께 표시되고, 찾기에서도 질문 행 아래에 같은 줄이 나옵니다.",
- "feature.ask_builtin.a3": "메모리는 마지막 답 후 5분이 지나면 저절로 비워지며, 설정 → 파일 찾기 → 내장 모델의 지금 언로드로 바로 비울 수도 있습니다. 거기서 삭제하면 디스크가 비워지고, 터미널 앱에는 coxswain --models delete도 있습니다.",
+ "feature.ask_builtin.a3": "예: 채팅 모델에서 Hugging Face의 모델(GGUF)…을 고르고, 저장소를 입력해 GGUF 파일을 나열한 뒤 하나를 고르세요. qwen3, qwen2, llama, phi3, gemma3, glm4 파일을 실행합니다. 그 밖의 것은 아무것도 다운로드하기 전에 이유와 함께 거부됩니다.",
  "feature.ask_builtin.q1": "어느 것을 골라야 하나요?",
  "feature.ask_builtin.q2": "내 PC에서는 왜 이렇게 느린가요?",
- "feature.ask_builtin.q3": "메모리나 디스크를 비우려면?",
+ "feature.ask_builtin.q3": "Llama나 Gemma 같은 다른 모델도 실행할 수 있나요?",
  "feature.ask_builtin.title": "서버 없이 질문하기",
  "feature.ask_builtin.what": "한 번 다운로드한 내장 채팅 모델이 이 컴퓨터에서 질문하기에 답합니다: 아키텍처를 실행할 수 있는 Hugging Face의 모든 GGUF 모델을 쓸 수 있고, 컴퓨터에는 Qwen3를 제안합니다. Mac에서는 GPU, 그 밖에는 프로세서.",
  "feature.ask_builtin.try1": "{settings}를 누르고 파일 찾기, 자세히, 질문, 채팅 모델로 가세요(터미널 앱: coxswain --settings=ask_model). 서버의 채팅 모델이 먼저, 내장 모델이 내장 아래에 각각 크기와 함께 나옵니다.",
@@ -5899,6 +5899,5 @@
  "settings.ask_hub_download": "다운로드해서 사용",
  "tui.hub_files": "내장 모델이 읽을 수 있는 {host}의 {repo} GGUF 파일:",
  "tui.hub_pick": "어느 것입니까(1–{n})? Enter만 누르면 취소됩니다.",
- "feature.ask_builtin.q4": "Llama나 Gemma 같은 다른 모델도 실행할 수 있나요?",
- "feature.ask_builtin.a4": "예: 채팅 모델에서 Hugging Face의 모델(GGUF)…을 고르고, 저장소를 입력해 GGUF 파일을 나열한 뒤 하나를 고르세요. qwen3, qwen2, llama, phi3, gemma3, glm4 파일을 실행합니다. 그 밖의 것은 아무것도 다운로드하기 전에 이유와 함께 거부됩니다."
+ "ask.hub_template": "{file}의 채팅 템플릿을 실행할 수 없습니다: {why}. 다른 파일을 고르거나 모델 서버(Ollama, LM Studio)에서 모델을 실행하세요."
 }

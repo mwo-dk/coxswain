@@ -1372,10 +1372,10 @@
  "feature.ask_code.try4": "Pregunteu què és el projecte, en conjunt. Llavors rep un mapa: què diu cada fitxer que és, els seus elements públics i què diuen els fitxers del projecte que fa servir. Una pregunta que nomeni alguna cosa del codi, com una funció o un camí src/, també compta com a pregunta de codi.",
  "feature.ask_builtin.a1": "El més gran per al qual el Mac té memòria: Qwen3 14B amb 32 GB o més, Qwen3 4B Instruct amb 16 GB, si no Qwen3 1.7B, que també és el d'un processador. La configuració només mostra els models que hi caben.",
  "feature.ask_builtin.a2": "Allà s'executa al processador, que llegeix la pregunta gairebé tan a poc a poc com escriu la resposta. Quan un servidor com Ollama executa un model a la vostra targeta gràfica, Paràmetres → Pregunta ho diu en vermell amb un botó Utilitza, i Cerca mostra la mateixa línia sota la fila Pregunta.",
- "feature.ask_builtin.a3": "La memòria s'allibera sola cinc minuts després de l'última resposta, o de seguida amb Descarrega ara a Paràmetres → Cerca de fitxers → Models integrats. Suprimeix, allà mateix, allibera el disc; l'aplicació de terminal també té coxswain --models delete.",
+ "feature.ask_builtin.a3": "Sí: a Model de xat trieu Un model de Hugging Face (GGUF)…, escriviu el repositori, llisteu els seus fitxers GGUF i trieu-ne un. Executa fitxers de qwen3, qwen2, llama, phi3, gemma3 i glm4; qualsevol altre es rebutja amb el motiu abans de baixar res.",
  "feature.ask_builtin.q1": "Quin he de triar?",
  "feature.ask_builtin.q2": "Per què va tan lent al meu PC?",
- "feature.ask_builtin.q3": "Com allibero la memòria o el disc?",
+ "feature.ask_builtin.q3": "Pot executar un altre model, com Llama o Gemma?",
  "feature.ask_builtin.title": "Pregunta sense servidor",
  "feature.ask_builtin.what": "Un model de xat integrat, baixat una vegada, respon Pregunta en aquesta màquina: qualsevol model GGUF de Hugging Face l'arquitectura del qual executi, amb Qwen3 suggerit per a la màquina; a la GPU d'un Mac, si no al processador.",
  "feature.ask_builtin.try1": "Premeu {settings}, aneu a Cerca de fitxers, Detalls, Pregunta, Model de xat (aplicació de terminal: coxswain --settings=ask_model). Els models de xat del servidor es llisten primer i els integrats sota Integrats, cadascun amb la seva mida.",
@@ -6087,6 +6087,5 @@
  "settings.ask_hub_download": "Baixa'l i usa'l",
  "tui.hub_files": "Els fitxers GGUF de {repo} a {host} que els models integrats poden llegir:",
  "tui.hub_pick": "Quin (1–{n})? Enter sol cancel·la.",
- "feature.ask_builtin.q4": "Pot executar un altre model, com Llama o Gemma?",
- "feature.ask_builtin.a4": "Sí: a Model de xat trieu Un model de Hugging Face (GGUF)…, escriviu el repositori, llisteu els seus fitxers GGUF i trieu-ne un. Executa fitxers de qwen3, qwen2, llama, phi3, gemma3 i glm4; qualsevol altre es rebutja amb el motiu abans de baixar res."
+ "ask.hub_template": "La plantilla de xat de {file} no es pot executar: {why}. Trieu un altre fitxer, o executeu el model en un servidor de models (Ollama, LM Studio)."
 }

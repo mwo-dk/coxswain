@@ -1324,10 +1324,10 @@
  "feature.ask_code.try4": "Fråga vad projektet är, som helhet. Då får den en karta: vad varje fil säger att den är, dess publika delar och vad projektfilerna säger att projektet använder. En fråga som nämner något i koden, som en funktion eller en src/-sökväg, räknas också som en om kod.",
  "feature.ask_builtin.a1": "Den största som Macen har minne för: Qwen3 14B med 32 GB eller mer, Qwen3 4B Instruct med 16 GB, annars Qwen3 1.7B, som också är den för en processor. Inställningar visar bara de modeller som får plats.",
  "feature.ask_builtin.a2": "Den körs där på processorn, som läser prompten ungefär lika snabbt som den skriver svaret. När en server som Ollama kör en modell på ditt grafikkort säger Inställningar → Fråga det i rött med en Använd-knapp, och Hitta visar samma rad under raden Fråga.",
- "feature.ask_builtin.a3": "Minnet frigörs av sig självt fem minuter efter det sista svaret, eller genast med Ladda ur nu under Inställningar → Hitta filer → Inbyggda modeller. Radera där frigör disken; terminalappen har också coxswain --models delete.",
+ "feature.ask_builtin.a3": "Ja: välj En modell från Hugging Face (GGUF)… under Chattmodell, skriv arkivet, lista dess GGUF-filer och välj en. Den kör qwen3-, qwen2-, llama-, phi3-, gemma3- och glm4-filer; alla andra nekas med orsaken innan något hämtas.",
  "feature.ask_builtin.q1": "Vilken ska jag välja?",
  "feature.ask_builtin.q2": "Varför är den så långsam på min PC?",
- "feature.ask_builtin.q3": "Hur frigör jag minnet eller disken?",
+ "feature.ask_builtin.q3": "Kan den köra en annan modell, till exempel Llama eller Gemma?",
  "feature.ask_builtin.title": "Fråga utan server",
  "feature.ask_builtin.what": "En inbyggd chattmodell, hämtad en gång, besvarar Fråga på den här datorn: valfri GGUF-modell från Hugging Face vars arkitektur den kan köra, med Qwen3 som förslag för datorn; på en Macs GPU, annars på processorn.",
  "feature.ask_builtin.try1": "Tryck {settings}, gå till Hitta filer, Detaljer, Fråga, Chattmodell (terminalappen: coxswain --settings=ask_model). Serverns chattmodeller listas först och de inbyggda under Inbyggd, var och en med sin storlek.",
@@ -5993,6 +5993,5 @@
  "settings.ask_hub_download": "Hämta och använd den",
  "tui.hub_files": "GGUF-filerna i {repo} på {host} som de inbyggda modellerna kan läsa:",
  "tui.hub_pick": "Vilken (1–{n})? Enter ensamt avbryter.",
- "feature.ask_builtin.q4": "Kan den köra en annan modell, till exempel Llama eller Gemma?",
- "feature.ask_builtin.a4": "Ja: välj En modell från Hugging Face (GGUF)… under Chattmodell, skriv arkivet, lista dess GGUF-filer och välj en. Den kör qwen3-, qwen2-, llama-, phi3-, gemma3- och glm4-filer; alla andra nekas med orsaken innan något hämtas."
+ "ask.hub_template": "Chattmallen i {file} kan inte köras: {why}. Välj en annan fil, eller kör modellen på en modellserver (Ollama, LM Studio)."
 }

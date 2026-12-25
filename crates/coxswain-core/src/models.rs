@@ -126,6 +126,8 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return vec![];
     };
+    // `ask_model` as its model's own key: a file's address typed by hand names the same model.
+    let ask_key = crate::chat::of(&cfg.ask_model).map_or_else(|| cfg.ask_model.clone(), |m| m.key());
     let where_ = |metal: bool| {
         if metal {
             t!("meaning.on_metal")
@@ -177,7 +179,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 entry.name = m.name.to_string();
                 if m.installed_in(&path) {
                     entry.what = For::Ask;
-                    entry.in_use = cfg.ask_model == m.key();
+                    entry.in_use = ask_key == m.key();
                     entry.loaded = loaded
                         .chat
                         .as_ref()
@@ -196,7 +198,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                         entry.name = m.name.to_string();
                         if m.folder().as_deref() == Some(path.as_path()) {
                             entry.what = For::Ask;
-                            entry.in_use = cfg.ask_model == m.key();
+                            entry.in_use = ask_key == m.key();
                             entry.loaded = loaded
                                 .chat
                                 .as_ref()

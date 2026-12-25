@@ -1372,10 +1372,10 @@
  "feature.ask_code.try4": "Paklauskite, kas yra projektas, apskritai. Tada jis gauna žemėlapį: ką sako apie save kiekvienas failas, jo vieši elementai ir ką, pasak projekto failų, jis naudoja. Klausimas, kuris įvardija ką nors kode, pvz., funkciją ar src/ kelią, taip pat laikomas klausimu apie kodą.",
  "feature.ask_builtin.a1": "Didžiausią, kuriam Mac užtenka atminties: Qwen3 14B su 32 GB ar daugiau, Qwen3 4B Instruct su 16 GB, kitaip Qwen3 1.7B, kuris tinka ir procesoriui. Parametrai rodo tik telpančius modelius.",
  "feature.ask_builtin.a2": "Ten jis veikia procesoriuje, kuris užklausą skaito maždaug taip pat greitai, kaip rašo atsakymą. Kai serveris, pavyzdžiui, Ollama, vykdo modelį jūsų vaizdo plokštėje, Parametrai → Klausti tai praneša raudonai su mygtuku Naudoti, o Ieškoti rodo tą pačią eilutę po Klausti eilute.",
- "feature.ask_builtin.a3": "Atmintis atsilaisvina pati praėjus penkioms minutėms po paskutinio atsakymo arba iškart mygtuku Atlaisvinti dabar skiltyje Parametrai → Failų paieška → Įtaisyti modeliai. Šalinti ten atlaisvina diską; terminalo programoje yra ir coxswain --models delete.",
+ "feature.ask_builtin.a3": "Taip: skiltyje Pokalbių modelis pasirinkite Modelis iš Hugging Face (GGUF)…, įrašykite saugyklą, išvardykite jos GGUF failus ir pasirinkite vieną. Jis paleidžia qwen3, qwen2, llama, phi3, gemma3 ir glm4 failus; bet kuris kitas atmetamas nurodant priežastį, kol dar nieko neatsisiųsta.",
  "feature.ask_builtin.q1": "Kurį man rinktis?",
  "feature.ask_builtin.q2": "Kodėl mano kompiuteryje taip lėta?",
- "feature.ask_builtin.q3": "Kaip atlaisvinti atmintį ar diską?",
+ "feature.ask_builtin.q3": "Ar jis gali paleisti kitą modelį, pavyzdžiui, Llama ar Gemma?",
  "feature.ask_builtin.title": "Klausti be serverio",
  "feature.ask_builtin.what": "Įtaisytas pokalbių modelis, atsisiunčiamas vieną kartą, atsako į Klausti šiame kompiuteryje: bet kuris Hugging Face GGUF modelis, kurio architektūrą jis paleidžia, kompiuteriui siūlomas Qwen3; „Mac“ GPU, kitur procesoriuje.",
  "feature.ask_builtin.try1": "Paspauskite {settings}, eikite į Failų paieška, Išsamiau, Klausti, Pokalbių modelis (terminalo programa: coxswain --settings=ask_model). Pirma išvardyti serverio pokalbių modeliai, o įtaisyti – po Įtaisyti, kiekvienas su savo dydžiu.",
@@ -6087,6 +6087,5 @@
  "settings.ask_hub_download": "Atsisiųsti ir naudoti",
  "tui.hub_files": "{repo} GGUF failai serveryje {host}, kuriuos įtaisyti modeliai gali skaityti:",
  "tui.hub_pick": "Kurį (1–{n})? Vien Enter atšaukia.",
- "feature.ask_builtin.q4": "Ar jis gali paleisti kitą modelį, pavyzdžiui, Llama ar Gemma?",
- "feature.ask_builtin.a4": "Taip: skiltyje Pokalbių modelis pasirinkite Modelis iš Hugging Face (GGUF)…, įrašykite saugyklą, išvardykite jos GGUF failus ir pasirinkite vieną. Jis paleidžia qwen3, qwen2, llama, phi3, gemma3 ir glm4 failus; bet kuris kitas atmetamas nurodant priežastį, kol dar nieko neatsisiųsta."
+ "ask.hub_template": "Pokalbių šablono faile {file} paleisti negalima: {why}. Pasirinkite kitą failą arba paleiskite modelį modelių serveryje (Ollama, LM Studio)."
 }

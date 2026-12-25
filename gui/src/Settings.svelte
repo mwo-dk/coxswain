@@ -1079,7 +1079,7 @@
               </div>
               {#if askHub}
                 <div class="folder">
-                  <input id="in-ask_hub" bind:value={hubName} spellcheck="false" placeholder="unsloth/Qwen3-4B-Instruct-2507-GGUF" onkeydown={(e) => e.key === "Enter" && hubList()} />
+                  <input id="in-ask_hub" bind:value={hubName} oninput={() => ((hubFiles = null), (hubPick = ""))} spellcheck="false" placeholder="unsloth/Qwen3-4B-Instruct-2507-GGUF" onkeydown={(e) => e.key === "Enter" && hubList()} />
                   <button disabled={!hubName.trim()} onclick={hubList}>{t("settings.ask_hub_list")}</button>
                 </div>
                 {#if hubFiles?.length}

@@ -124,13 +124,19 @@ fn repo_of_url(url: &str) -> Option<String> {
 
 /// Whether `repo` is `owner/name` as the Hub writes them.
 fn valid_repo(repo: &str) -> bool {
-    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    // No `--`: it separates the parts of a model's folder name (`prefix`).
+    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && !p.contains("--") && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     repo.split_once('/').is_some_and(|(o, n)| ok(o) && ok(n))
 }
 
 /// Whether `file` is a path in a repository that a model's folder can hold: no `..`, no root.
 fn valid_file(file: &str) -> bool {
-    !file.is_empty() && !file.starts_with('/') && !file.contains('\\') && file.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+    // No `--` (the folder name's separator, `prefix`), and nothing an address would have to escape.
+    !file.is_empty()
+        && !file.starts_with('/')
+        && !file.contains("--")
+        && file.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+/".contains(c))
+        && file.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
 }
 
 /// A model the user named: a repository on the Hub and, when known, a GGUF file in it.
@@ -299,7 +305,7 @@ pub fn offered(name: &str) -> bool {
     let quant_unread = n
         .split(['-', '.', '_'])
         .any(|w| (w.starts_with("iq") || w.starts_with("tq")) && w[2..].starts_with(|c: char| c.is_ascii_digit()));
-    n.ends_with(".gguf") && !n.contains("mmproj") && !split_part(&n) && !quant_unread
+    valid_file(name) && n.ends_with(".gguf") && !n.contains("mmproj") && !split_part(&n) && !quant_unread
 }
 
 /// `…-00001-of-00003.gguf`: one part of a model split over several files.
@@ -406,6 +412,10 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
         let ggufs: Vec<&str> = files.iter().filter(|f| offered(&f.name)).map(|f| f.name.as_str()).collect();
         return Err(io::Error::other(t!("ask.hub_no_file", "repo" => repo, "file" => file, "files" => if ggufs.is_empty() { "-".into() } else { ggufs.join(", ") })));
     };
+    // Weights are in LFS, which lists their SHA-256: without one there is nothing to check them by.
+    if gguf.sha256.is_none() {
+        return Err(io::Error::other(t!("models.not_expected", "file" => file)));
+    }
     // The same file as the one there: nothing to download.
     if let Some((dir, _)) = have.filter(|(_, r)| gguf.sha256.as_deref() == Some(r.gguf.sha256.as_str())) {
         return Ok(dir);

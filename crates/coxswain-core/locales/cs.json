@@ -1372,10 +1372,10 @@
  "feature.ask_code.try4": "Zeptejte se, co projekt je, jako celek. Dostane pak mapu: co o sobě říká každý soubor, jeho veřejné položky a co podle souborů projektu používá. Za otázku ke kódu se počítá i otázka, která jmenuje něco v kódu, třeba funkci nebo cestu src/.",
  "feature.ask_builtin.a1": "Největší, na který má Mac paměť: Qwen3 14B s 32 GB a více, Qwen3 4B Instruct s 16 GB, jinak Qwen3 1.7B, který je i pro procesor. Nastavení ukazuje jen modely, které se vejdou.",
  "feature.ask_builtin.a2": "Běží tam na procesoru, který čte zadání zhruba stejně rychle, jako píše odpověď. Když server jako Ollama provozuje model na vaší grafické kartě, Nastavení → Dotaz to řekne červeně s tlačítkem Použít a Najít ukáže stejný řádek pod řádkem Dotaz.",
- "feature.ask_builtin.a3": "Paměť se uvolní sama pět minut po poslední odpovědi, nebo hned tlačítkem Uvolnit hned v Nastavení → Hledání souborů → Vestavěné modely. Odstranit tam uvolní disk; terminálová aplikace má také coxswain --models delete.",
+ "feature.ask_builtin.a3": "Ano: pod Chatovací model vyberte Model z Hugging Face (GGUF)…, napište repozitář, vypište jeho soubory GGUF a vyberte jeden. Spouští soubory qwen3, qwen2, llama, phi3, gemma3 a glm4; každý jiný se odmítne s uvedením důvodu, než se cokoli stáhne.",
  "feature.ask_builtin.q1": "Který si mám vybrat?",
  "feature.ask_builtin.q2": "Proč je to na mém PC tak pomalé?",
- "feature.ask_builtin.q3": "Jak uvolním paměť nebo disk?",
+ "feature.ask_builtin.q3": "Umí spustit jiný model, třeba Llama nebo Gemma?",
  "feature.ask_builtin.title": "Dotaz bez serveru",
  "feature.ask_builtin.what": "Vestavěný chatovací model, stažený jednou, odpovídá na Dotaz na tomto počítači: libovolný model GGUF z Hugging Face, jehož architekturu spouští, s Qwen3 navrženým pro počítač; na GPU Macu, jinak na procesoru.",
  "feature.ask_builtin.try1": "Stiskněte {settings}, přejděte na Hledání souborů, Podrobnosti, Dotaz, Chatovací model (terminálová aplikace: coxswain --settings=ask_model). Chatovací modely serveru jsou první a vestavěné pod Vestavěné, každý s velikostí.",
@@ -6090,6 +6090,5 @@
  "settings.ask_hub_download": "Stáhnout a použít",
  "tui.hub_files": "Soubory GGUF z {repo} na {host}, které vestavěné modely umějí číst:",
  "tui.hub_pick": "Který (1–{n})? Samotný Enter zruší.",
- "feature.ask_builtin.q4": "Umí spustit jiný model, třeba Llama nebo Gemma?",
- "feature.ask_builtin.a4": "Ano: pod Chatovací model vyberte Model z Hugging Face (GGUF)…, napište repozitář, vypište jeho soubory GGUF a vyberte jeden. Spouští soubory qwen3, qwen2, llama, phi3, gemma3 a glm4; každý jiný se odmítne s uvedením důvodu, než se cokoli stáhne."
+ "ask.hub_template": "Šablonu chatu v {file} nelze spustit: {why}. Vyberte jiný soubor nebo spusťte model na serveru modelů (Ollama, LM Studio)."
 }
