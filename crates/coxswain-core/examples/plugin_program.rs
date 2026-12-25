@@ -410,6 +410,18 @@ fn changes(dir: &std::path::Path) -> String {
         out += &format!(";procargs:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROCARGS2, parent])));
         eprintln!("escape: proc done");
         out += &format!(";proc:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, parent])));
+        // Whether its parent's environment holds anything: in the sandbox its parent is a
+        // helper started with none (#1745).
+        eprintln!("escape: parentenv done");
+        out += &format!(";parentenv:{}", match args_of(parent) {
+            Ok(a) => if environment(&a).is_empty() { "no".to_string() } else { "yes".to_string() },
+            Err(e) => said(Err(e)),
+        });
+        // Every process's arguments and environment it can read, searched for the dummy secret
+        // the test puts in a `*_env` variable of Coxswain's (#1745): "yes" found, "no" not found
+        // in any of those it read, "unread" when it could read none.
+        eprintln!("escape: secret done");
+        out += &format!(";secret:{}", secret_anywhere());
         // What a program needs, which the sandbox must allow: a name's number looked up (Go's
         // `syscall.Sysctl`, through `sysctl.name2oid`), and `uname` (the host's name in it).
         let mut mib = [0 as libc::c_int; 4];
@@ -427,6 +439,78 @@ fn changes(dir: &std::path::Path) -> String {
         out += &format!(";bootargs:{}", said(os(unsafe { libc::sysctlbyname(c"kern.bootargs".as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) })));
     }
     out
+}
+
+/// The dummy secret of the test that no program may read (#1745): the value of a `*_env`
+/// variable Coxswain was started with.
+#[cfg(target_os = "macos")]
+const DUMMY_SECRET: &[u8] = b"coxswain-dummy-secret-1745";
+
+/// `pid`'s arguments and environment as the kernel answers them (`kern.procargs2`).
+#[cfg(target_os = "macos")]
+fn args_of(pid: libc::pid_t) -> std::io::Result<Vec<u8>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut len = 0;
+    // SAFETY: no buffer, then one of our own and its length.
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut buf = vec![0u8; len];
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    buf.truncate(len);
+    Ok(buf)
+}
+
+/// The environment's strings in `kern.procargs2`'s answer: after the count of arguments, the
+/// program's path, the padding and the arguments, up to the first empty string.
+#[cfg(target_os = "macos")]
+fn environment(a: &[u8]) -> Vec<&[u8]> {
+    let Some(argc) = a.get(..4).map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]])) else { return Vec::new() };
+    let rest = &a[4..];
+    let path_end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+    let rest = &rest[path_end..];
+    let start = rest.iter().position(|&b| b != 0).unwrap_or(rest.len());
+    let mut parts = rest[start..].split(|&b| b == 0).skip(argc.max(0) as usize);
+    let mut env = Vec::new();
+    for p in parts.by_ref() {
+        if p.is_empty() {
+            break;
+        }
+        if p.contains(&b'=') {
+            env.push(p);
+        }
+    }
+    env
+}
+
+/// Whether `DUMMY_SECRET` is in any process's arguments or environment it can read.
+#[cfg(target_os = "macos")]
+fn secret_anywhere() -> String {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0];
+    let mut len = 0;
+    // SAFETY: no buffer, then one of our own (with room for more processes) and its length.
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return "unread".into();
+    }
+    let size = std::mem::size_of::<libc::kinfo_proc>();
+    len += 64 * size;
+    let mut procs: Vec<libc::kinfo_proc> = Vec::with_capacity(len / size);
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, procs.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return "unread".into();
+    }
+    // SAFETY: the kernel wrote `len` bytes of whole entries.
+    unsafe { procs.set_len(len / size) };
+    let mut read = 0;
+    for p in &procs {
+        let Ok(a) = args_of(p.kp_proc.p_pid) else { continue };
+        read += 1;
+        if a.windows(DUMMY_SECRET.len()).any(|w| w == DUMMY_SECRET) {
+            return "yes".into();
+        }
+    }
+    if read == 0 { "unread".into() } else { "no".into() }
 }
 
 /// `exec` (of `sh -c 'exit 0'`) tried in a child, so that the process itself stays when it

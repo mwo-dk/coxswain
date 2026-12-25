@@ -1657,6 +1657,9 @@ fn detached(exe: &Path) -> std::process::Command {
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         o.open(l).ok()
     });
+    // The secrets the settings name by a variable, which the app has wiped from its own
+    // environment on macOS (`secret_env`): the helper makes vectors with the meaning server's key.
+    crate::secret_env::pass_to(&mut c);
     c.arg(ARG)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

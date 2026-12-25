@@ -3,6 +3,13 @@
 //! nothing of the sandbox library runs between Coxswain's fork and exec). The profile denies
 //! everything, then lets the program read its own folder and the system's libraries, map them
 //! to run, and run its own entry once.
+//!
+//! The program is started through a helper, `/bin/sh` running `HELPER` with an empty
+//! environment (#1745): the sandbox does not keep a program from reading another process's
+//! arguments and environment (`kern.procargs2`), and the first one it would look at, its parent
+//! (`getppid`), is then a shell that holds neither. The helper passes on a stop (`Child::kill`)
+//! and the program's end; the secrets the settings name by a variable are wiped from
+//! Coxswain's own environment besides (`crate::secret_env`), as any process can be listed.
 
 use std::path::Path;
 use std::process::Command;
@@ -64,22 +71,113 @@ const PROFILE: &str = r#"(version 1)
 (allow signal (target self))
 "#;
 
+const SH: &str = "/bin/sh";
+
+/// The helper, as `sh -c HELPER sh <command…>`: it starts the command with its own stdin and
+/// gives up its pipes, so the program's end closes them. A TERM (`Child::kill`) stops the
+/// program with KILL, then the helper itself, so Coxswain sees a stop as a kill, as before;
+/// the program's own end is passed on: its exit code, or its signal raised again. `t` records
+/// a TERM that came before the program's PID was known, which is then stopped at once.
+const HELPER: &str = r#"t= p=
+trap 't=1; [ -z "$p" ] || kill -KILL "$p" 2>/dev/null' TERM
+exec 3<&0 0</dev/null
+"$@" <&3 3<&- &
+p=$!
+exec 3<&- 1>/dev/null 2>&1
+[ -z "$t" ] || kill -KILL "$p"
+wait "$p"
+s=$?
+if [ -n "$t" ]; then
+  wait "$p"
+  trap - TERM
+  kill -KILL $$
+fi
+trap - TERM
+if [ "$s" -gt 128 ]; then kill -"$((s - 128))" $$; fi
+exit "$s"
+"#;
+
 pub(super) fn ready() -> Result<(), String> {
-    if Path::new(SANDBOX_EXEC).is_file() { Ok(()) } else { Err(format!("{SANDBOX_EXEC} is missing")) }
+    for p in [SANDBOX_EXEC, SH] {
+        if !Path::new(p).is_file() {
+            return Err(format!("{p} is missing"));
+        }
+    }
+    Ok(())
 }
 
-/// The command that runs `entry` in `dir`'s sandbox: its paths as the system resolves them
-/// (`/var` is `/private/var`), as the profile matches those.
+/// The command that runs `entry` in `dir`'s sandbox, through the helper: its paths as the
+/// system resolves them (`/var` is `/private/var`), as the profile matches those.
 pub(crate) fn command(entry: &Path, dir: &Path) -> std::io::Result<Command> {
     let (entry, dir) = (std::fs::canonicalize(entry)?, std::fs::canonicalize(dir)?);
-    let mut c = Command::new(SANDBOX_EXEC);
+    let mut c = Command::new(SH);
     let param = |k: &str, p: &Path| {
         let mut s = std::ffi::OsString::from(format!("{k}="));
         s.push(p);
         s
     };
+    c.arg("-c").arg(HELPER).arg("sh").arg(SANDBOX_EXEC);
     c.arg("-D").arg(param("ENTRY", &entry)).arg("-D").arg(param("DIR", &dir)).arg("-p").arg(PROFILE).arg(&entry);
     Ok(c)
+}
+
+/// A program's process: for one in the sandbox, its helper, which a stop reaches as a TERM that
+/// it passes on (`HELPER`); for a trusted one, the program itself.
+pub(crate) struct Child {
+    inner: std::process::Child,
+    helped: bool,
+}
+
+/// How long a stop waits for the helper to pass it on before it stops the helper itself.
+const PASS_ON: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl Child {
+    pub(crate) fn new(inner: std::process::Child, helped: bool) -> Child {
+        Child { inner, helped }
+    }
+
+    /// The helper's PID, or the program's when it has none.
+    pub(crate) fn id(&self) -> u32 {
+        self.inner.id()
+    }
+
+    /// Stopped: by its own PID, which is not reaped until `wait`, so it names no other process.
+    /// A helper that has not ended within `PASS_ON` of its TERM is stopped with KILL.
+    pub(crate) fn kill(&mut self) -> std::io::Result<()> {
+        if !self.helped || self.inner.try_wait()?.is_some() {
+            return self.inner.kill();
+        }
+        // SAFETY: a signal to our own child, not yet reaped.
+        if unsafe { libc::kill(self.inner.id() as libc::pid_t, libc::SIGTERM) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let until = std::time::Instant::now() + PASS_ON;
+        while std::time::Instant::now() < until {
+            if self.inner.try_wait()?.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        self.inner.kill()
+    }
+
+    pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        self.inner.wait()
+    }
+
+    pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.inner.try_wait()
+    }
+}
+
+/// The physical footprint of `pid` and its children: the program's, under its helper.
+pub(crate) fn footprint(pid: u32) -> Option<u64> {
+    let own = crate::process_limits::resident(pid)?;
+    let mut kids = [0 as libc::pid_t; 16];
+    // SAFETY: a buffer of our own, and its size in bytes. Older systems answer in bytes, newer
+    // in PIDs, so the PIDs are taken as the entries it filled, which are never 0.
+    unsafe { libc::proc_listchildpids(pid as libc::pid_t, kids.as_mut_ptr().cast(), std::mem::size_of_val(&kids) as libc::c_int) };
+    Some(kids.iter().filter(|k| **k > 0).filter_map(|k| crate::process_limits::resident(*k as u32)).fold(own, u64::saturating_add))
 }
 
 #[cfg(test)]

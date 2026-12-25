@@ -753,7 +753,7 @@ fn secret(store: &str, var: &str) -> io::Result<String> {
     if var.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, t!("storage.no_env", "name" => store)));
     }
-    std::env::var(var).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("storage.env_unset", "name" => store, "var" => var)))
+    crate::secret_env::var(var).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("storage.env_unset", "name" => store, "var" => var)))
 }
 
 // ---------------------------------------------------------------- URLs

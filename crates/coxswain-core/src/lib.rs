@@ -95,6 +95,7 @@ pub mod neural;
 #[path = "off/neural.rs"]
 pub mod neural;
 pub mod notices;
+pub mod secret_env;
 pub mod tips;
 pub mod pick;
 pub mod pictures;

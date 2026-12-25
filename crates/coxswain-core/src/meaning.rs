@@ -810,9 +810,7 @@ pub(crate) fn agent(f: impl FnOnce(Builder) -> Builder) -> ureq::Agent {
 
 /// The API key the settings name a variable for, when that variable is set.
 pub fn key_of(cfg: &crate::config::SearchConfig) -> Option<String> {
-    (!cfg.meaning_key_env.is_empty())
-        .then(|| std::env::var(&cfg.meaning_key_env).ok())
-        .flatten()
+    crate::secret_env::var(&cfg.meaning_key_env)
 }
 
 /// `cfg` with the server fields (`meaning_engine`, `meaning_url`, `meaning_key_env`) set to the
