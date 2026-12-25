@@ -1110,9 +1110,9 @@ fn text_on_threads_from(p: &Plugin, dir: &str, ext: &str, kind: &str, sep: &str)
     assert!(p.parallel(), "the sample exports parallel");
     let body: String = std::iter::once(format!("name{sep}size\n")).chain((0..400).map(|i| format!("row {i}{sep}{i}\n"))).collect();
     let f = file(&format!("a.{ext}"), &body);
-    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &run::helper_limits()).unwrap();
+    let mut l = Live::open_text_with(p, &c, Files::path(&f.0), &threads_limits()).unwrap();
     let one = l.all_text().unwrap();
-    let (many, spent) = parallel::text(p, kind, &Files::path(&f.0), &run::helper_limits(), parallel::THREADS, None).unwrap().expect("cut into chunks");
+    let (many, spent) = parallel::text(p, kind, &Files::path(&f.0), &threads_limits(), parallel::THREADS, None).unwrap().expect("cut into chunks");
     assert!(spent.instances > 1, "{spent:?}");
     assert_eq!(many.replace("name\tsize\n", ""), one.replace("name\tsize\n", ""), "the same rows, in order");
     assert!(many.contains("row 399\t399\n"));
@@ -1465,10 +1465,17 @@ Lift	4
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The search helper's limits with its deadline through `test_limit` (#1759): a call's 2 seconds
+/// are wall time, and a part on a busy 4-core VM, beside the other tests, passed them. The
+/// deadline only guards against a hang here; fuel and calls are the helper's own.
+fn threads_limits() -> Limits {
+    Limits { deadline: crate::test_limit(run::helper_limits().deadline), ..run::helper_limits() }
+}
+
 /// The sample's text on `threads` threads (#1202), in the search helper's limits.
 fn parts(what: &str, body: &str, threads: usize, stop: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<Option<(String, parallel::Spent)>, Error> {
     let f = file(what, &format!("SAMPLE1 {what}\n{body}"));
-    parallel::text(sample(), "sample", &Files::path(&f.0), &run::helper_limits(), threads, stop)
+    parallel::text(sample(), "sample", &Files::path(&f.0), &threads_limits(), threads, stop)
 }
 
 #[test]
