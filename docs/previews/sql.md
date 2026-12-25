@@ -105,6 +105,9 @@ because DuckDB adds about 45 MB to each program and half an hour to a build from
 build without it, and their Parquet or CSV preview has no **SQL…** button, with a notice once
 that SQL is not in that build:
 
+- the FreeBSD port built with its `SQL` option off (`make config`, or
+  `sysutils_coxswain_UNSET+=SQL` in `/etc/make.conf`), for a machine with less than about 8 GB of
+  memory: [FreeBSD](../systems/freebsd.md#building-from-source);
 - the OpenBSD port and pkgsrc on NetBSD, which build with the default features;
 - the illumos build, because DuckDB does not build there;
 - `cargo install coxswain` and a build from a clone, unless given `--features sql`

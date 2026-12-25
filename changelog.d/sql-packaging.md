@@ -1,0 +1,1 @@
+| **The FreeBSD port has an SQL option.** On by default; turn it off (`make config`) to build on a machine with less than about 8 GB of memory, without the SQL button. | [FreeBSD](systems/freebsd.md#building-from-source) |
