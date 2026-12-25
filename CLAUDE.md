@@ -126,7 +126,7 @@ These rules hold for every contributor and every Claude session in this reposito
   - the session's notes (rules learnt, decisions, handoffs) are Claude's private memory
     folder, and they live in a private git repository of the owner's, never in this one: a
     session pulls it at start (`tools/notes-sync.sh pull`) and pushes after each change
-    (`tools/notes-sync.sh push`; `status` shows where they stand). A machine that has not been
+    (`tools/notes-sync.sh push`, which refuses a remote not confirmed private; `status` shows where they stand). A machine that has not been
     set up reports it and works from GitHub alone. Nothing in them is needed to carry on:
     GitHub stays the source of truth. Scheduled cloud agents have none and need none
     (`.claude/scheduled/`).
