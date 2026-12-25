@@ -144,7 +144,7 @@ bragd-boards = { version = "=0.2.0", optional = true }
 rules-chess = { version = "=0.1.1", optional = true }
 # Backgammon positions, dice and the cube, as bragd-gamefiles' match reader plays them (#1323): the
 # board the preview draws. The version bragd-gamefiles uses.
-rules-backgammon = { version = "=0.1.0", optional = true }
+rules-backgammon = { version = "=0.2.0", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }
