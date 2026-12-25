@@ -93,6 +93,7 @@ sticks: it applies to the next file of that kind too, and survives a restart.
 | [Run a page's own scripts](html-scripts.md) | **Alt+Q** runs a page's own scripts in a sealed window with no network, until you leave the file |
 | [PowerPoint and Office](office.md) | Slides drawn in the app at once, LibreOffice's exact view after, every other Office format, the old ones (Works, Write, WordPerfect, Lotus 1-2-3) and Windows clip art |
 | [Data](data.md) | JSON, YAML and TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists |
+| [SQL over Parquet and CSV files](sql.md) | SQL over a Parquet, CSV or TSV file, by DuckDB built in, the answer in a tab of its own; the file and nothing else |
 | [Cryptography bills of materials](bom.md) | CycloneDX CBOMs as a rated tree or sunburst, filters, Found in, comparing two scans; full screen in the terminal app |
 | [Build provenance](provenance.md) | SLSA and in-toto provenance as inputs → build → outputs, the signer, outputs checked against the files here, the source commit in your checkout, two builds compared; full screen in the terminal app |
 | [Chess games](chess.md) | PGN files, SCID databases and ChessBase databases (`.cbh`) as a table of games with a filter, each game on a board with its moves and variations; EPD and FEN positions; Polyglot opening books' moves; both apps, the terminal app full screen |

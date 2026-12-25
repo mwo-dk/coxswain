@@ -40,7 +40,7 @@
      of its own; its frame is light too, so a page that asks for a dark scheme gets its own dark
      page, painted by the frame. -->
 <div class="docs" class:page={isPage} data-shown={shown || undefined}>
-  <SealedFrame trusted open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
+  <SealedFrame open={() => invoke("preview_web", { id, block: block.id })} light={isPage} {title} {onmessage} failed={(e) => ctx.say(e)} bind:token />
 </div>
 
 <style>

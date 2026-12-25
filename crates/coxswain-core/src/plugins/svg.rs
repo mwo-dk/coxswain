@@ -134,8 +134,10 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
             Ok(None) if !too_large && started.elapsed() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
-                let _ = child.wait();
-                break None;
+                // Stopped for its footprint, which a child that has just ended no longer has: one
+                // that ended by itself first keeps its own status.
+                let got = child.wait().ok();
+                break if too_large { crate::process_limits::ended_by_itself(got) } else { None };
             }
         }
     };

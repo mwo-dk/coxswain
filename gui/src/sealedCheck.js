@@ -1,6 +1,7 @@
 // The sealed views' self-check, on the app's page (gui/src-tauri/src/sealed_check.rs): only when
 // the app runs with COXSWAIN_SEALED_CHECK. It puts the probe, Netron and draw.io each in a sealed
 // frame, as the previews do, and hands the results back; the app then exits.
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "./lib.js";
 
 /** A frame sandboxed to scripts, as SealedFrame makes it, and its messages. */
@@ -12,14 +13,34 @@ function frame(url, onmessage) {
   return f;
 }
 
+/** A plugin's page in a web view of its own, as PluginPage.svelte shows it (plugin_page.rs), and
+ *  its messages; `ended` when its watchdog ended it. One at a time: a new one ends the last. */
+async function pluginPage(view, onmessage, ended) {
+  let page = 0;
+  const early = [];
+  const heard = await listen("plugin-page", ({ payload: p }) => {
+    if (page === 0) return void early.push(p);
+    if (p.page !== page) return;
+    if (p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
+    else if (p.kind === "stopped") ended?.(p);
+  });
+  page = await invoke("plugin_page_show", { token: view.token, url: view.url, place: { x: 0, y: 0, w: 600, h: 400, shown: true } });
+  for (const p of early.splice(0)) if (p.page === page && p.kind === "message") onmessage(p.data, (m) => invoke("plugin_page_reply", { page, message: m }));
+  return { page, stop: () => (heard(), invoke("plugin_page_stop", { page })) };
+}
+
+/** The probe's view: a plugin page's (`child`) or a frame. */
+const shown = (child, view, onmessage) => (child ? pluginPage(view, onmessage) : Promise.resolve(frame(view.url, onmessage)));
+
 /** Waits for `test` to give a result, at most `ms`. */
 const within = (ms, test) => Promise.race([new Promise(test), new Promise((ok) => setTimeout(() => ok("timed out"), ms))]);
 
-/** The probe in its sealed view, and what it reported. */
-async function probe(plan) {
+/** The probe in the sealed view `view` (a plugin page's with `child`, else a frame), and what it
+ *  reported. */
+async function probe(plan, view, child) {
   let step = "loading";
   const said = await within(180000, (ok) => {
-    frame(plan.probe, (m, reply) => {
+    shown(child, view, (m, reply) => {
       if (m.probe === "ready") reply({ plan: { port: plan.port, other: plan.other, secret: plan.secret, skipWebrtc: plan.skip_webrtc, group: plan.group, mediaWait: plan.mediaWait } });
       else if (m.probe === "at") step = m.step;
       else if (m.probe && typeof m.probe === "object") ok(m.probe);
@@ -44,17 +65,29 @@ export async function run(plan) {
   // macOS: plugins get no sealed web view there (WKWebView lets a page's preconnect and WebRTC
   // out), so the probe, which stands for a plugin's page, does not run; the built-ins do.
   if (plan.probe && part("probe")) {
-    report.probe = await probe(plan);
+    report.probe = await probe(plan, plan.probe, false);
     // The probe's last act is to leave for the listener's page: give it the time to try.
     await new Promise((ok) => setTimeout(ok, 1500));
-    // Views that leave for a data: and a blob: document of their own making.
-    plan.escapes.forEach((url, i) => {
+    // Where plugins' pages get views, the probe in one of those too, and plugins' pages that go
+    // wrong: in the whole check and its `probe` and `escapes` groups.
+    const plugins = plan.child && (!plan.group || ["probe", "escapes"].includes(plan.group));
+    if (plugins) {
+      report.probe_view = await probe(plan, plan.plugin_pages.probe, true);
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+    // Views that leave for a data: and a blob: document of their own making: two in frames, and
+    // where plugins' pages get views two in those, one after the other (one shows at a time).
+    for (const [i, view] of plan.escapes.entries()) {
       let sent = false;
-      frame(url, (m, reply) => {
-        if (m.probe === "ready" && !sent) (sent = true), reply({ escape: { port: plan.port, to: ["data", "blob"][i] } });
+      const child = i >= 2;
+      if (child && !plugins) continue;
+      await shown(child, view, (m, reply) => {
+        if (m.probe === "ready" && !sent) (sent = true), reply({ escape: { port: plan.port, to: ["data", "blob"][i % 2] } });
       });
-    });
+      if (child) await new Promise((ok) => setTimeout(ok, 3000));
+    }
     await new Promise((ok) => setTimeout(ok, 3000));
+    if (plugins) report.plugin_pages = await pluginPages(plan.plugin_pages);
   } else if (!plan.probe) report.probe = "not run: plugins get no sealed web view on macOS";
   if (!part("viewers")) {
     await movies(plan, report, closing, part);
@@ -247,5 +280,100 @@ async function pageScripts(plan) {
   } catch (err) {
     out.error = String(err?.message ?? err);
   }
+  return out;
+}
+
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** `p`'s result, or `or` after `ms`. */
+const atMost = (p, ms, or) => Promise.race([p, wait(ms).then(() => or)]);
+
+/** A plugin's page that goes wrong (plugin_page.rs): `loop` loops once it has said so, `loop_now`
+ *  before it answered anything, `flood` sends 1 MiB messages as fast as it can, `flood_small` one-letter ones. The app's page
+ *  must keep answering while it does, it must be ended, WebKit must say its process is gone, and
+ *  no view may be left. */
+async function endsBadly(view, says) {
+  const out = { answered: false, ended: false, killed: false };
+  try {
+    const before = (await invoke("sealed_check_plugin_pages")).killed;
+    let started, ended;
+    const go = new Promise((ok) => (started = ok));
+    const gone = new Promise((ok) => (ended = ok));
+    await pluginPage(view, (m) => m?.check === "started" && started(), ended);
+    out.started = await atMost(go.then(() => true), 30000, false);
+    // A page that loops at once may never get its first word out; it is ended all the same.
+    if (says && !out.started) return out;
+    await wait(1500);
+    // Timers and the app's calls still run here while it goes wrong (it may have ended already).
+    out.answered = await atMost(wait(0).then(() => invoke("sealed_check_plugin_pages")).then((n) => typeof n.open === "number"), 10000, false);
+    const t0 = Date.now();
+    out.ended = await atMost(gone.then((p) => ((out.stole = p?.stole === true), true)), 60000, false);
+    // For the reader: a flood ended by its limits goes within a few seconds, a loop by the
+    // watchdog's ten.
+    out.ms = Date.now() - t0;
+    for (let i = 0; i < 50; i++) {
+      const n = await invoke("sealed_check_plugin_pages");
+      out.left = n.open;
+      out.killed = n.killed > before;
+      if (out.killed && out.left === 0) break;
+      await wait(200);
+    }
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  return out;
+}
+
+/** A page that listens to keys: it must hear none while it does not hold the keys, and hear them
+ *  when it does (the control, without which hearing nothing proves nothing). */
+async function keysHeard(view) {
+  const out = { unheld: [], held: [], app: [] };
+  // The app's keys pressed in the page come to the app, not to the page (`plugin_page`).
+  const keys = await listen("plugin-page", ({ payload: p }) => p?.kind === "key" && out.app.push(p.key?.key));
+  try {
+    let into = out.unheld;
+    let started;
+    const go = new Promise((ok) => (started = ok));
+    const { page, stop } = await pluginPage(view, (m) => (m?.check === "started" ? started() : typeof m?.heard === "string" && into.push(m.heard)));
+    if (!(await atMost(go.then(() => true), 30000, false))) return (out.error = "never started"), out;
+    await invoke("sealed_check_keys", { page, held: false });
+    await wait(1500);
+    into = out.held;
+    await invoke("sealed_check_keys", { page, held: true });
+    await wait(1500);
+    await stop();
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  keys();
+  return out;
+}
+
+/** A page whose script takes the focus again and again, never given the keys: it must never hold
+ *  them (`held` stays empty). Were it to get the focus, it would be given it back and closed. */
+async function neverStole(view) {
+  const out = { held: [], stole: false };
+  const said = await listen("plugin-page", ({ payload: p }) => {
+    if (p?.kind === "held" && p.held) out.held.push(p.page);
+    if (p?.kind === "stopped" && p.stole) out.stole = true;
+  });
+  try {
+    let started;
+    const go = new Promise((ok) => (started = ok));
+    const { stop } = await pluginPage(view, (m) => m?.check === "started" && started());
+    out.started = await atMost(go.then(() => true), 30000, false);
+    await wait(3000);
+    await stop();
+  } catch (err) {
+    out.error = String(err?.message ?? err);
+  }
+  said();
+  return out;
+}
+
+async function pluginPages(views) {
+  const out = {};
+  out.keys = await keysHeard(views.keys);
+  out.steal = await neverStole(views.steal);
+  for (const [name, says] of [["loop", true], ["loop_now", false], ["flood", true], ["flood_small", true]]) out[name] = await endsBadly(views[name], says);
   return out;
 }

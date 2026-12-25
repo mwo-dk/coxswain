@@ -1,12 +1,14 @@
 //! The sealed views' self-check on the real web view (WebKitGTK, WKWebView, WebView2): CI runs
 //! the app with `COXSWAIN_SEALED_CHECK=<report file>` in a home of its own. The page opens a probe
-//! in a sealed view (`sealed_check/probe.js`), which reads what its session serves and then tries
+//! in a sealed view (`sealed_check/probe.js`; where plugins' pages get a web view of their own,
+//! `plugin_page`, in one of those too), which reads what its session serves and then tries
 //! every way out it knows to a listener here on 127.0.0.1 (media that name it among them: playlists,
 //! manifests and reference movies, as blobs and as files of its own); then Netron and draw.io each draw a
 //! small file sealed, and movies that name an address on the listener play in the app's page,
 //! in a sealed view and beside a document the documents' viewer shows. Where pages' scripts run (`page_scripts`), a page of the check's own runs
 //! with its scripts in their window and tries the same, reporting by its title; then a page
-//! that loops for ever runs, and the app's page must keep answering. The app writes the report
+//! that loops for ever runs, and the app's page must keep answering; and a plugin's page that
+//! loops for ever must be ended by its watchdog while the app's page answers. The app writes the report
 //! and exits: 0 when every read worked, every refusal held, every viewer drew, the app's page
 //! answered through the loop and the listener heard nothing.
 
@@ -35,6 +37,11 @@ static CHECK: OnceLock<Check> = OnceLock::new();
 const BUILT_IN: bool = cfg!(feature = "sealed-check");
 /// Whether the probe runs here (not on macOS).
 const PROBE: bool = !cfg!(target_os = "macos");
+/// Whether plugins' pages get a web view of their own here (`plugin_page`): the probe runs in one,
+/// as a plugin's page does, and so does a page that loops for ever, which must end while the
+/// app's page keeps answering. Elsewhere the probe runs in a frame (Windows, where plugins get
+/// no web view, to judge the engine).
+const CHILD: bool = PROBE && sealed::PLUGIN_VIEWS;
 
 /// Whether `dir` is the self-check's own folder or below it, while the check runs
 /// (`sealed::open` lets its probe in).
@@ -60,6 +67,23 @@ pub fn start() {
     std::fs::write(web.join("probe.js"), include_str!("sealed_check/probe.js")).expect("probe");
     std::fs::write(web.join("movie.html"), include_str!("sealed_check/movie.html")).expect("movie page");
     std::fs::write(web.join("movie.js"), include_str!("sealed_check/movie.js")).expect("movie page");
+    // Plugins' pages that end badly, and one that listens to keys; their scripts come from their
+    // session alone, as a plugin's do. `loop` loops once it has said so, `loop_now` before it
+    // has answered anything, `flood` sends 1 MiB messages to the app as fast as it can and
+    // `flood_small` one-letter ones, both yielding between bursts, so that the watchdog hears them
+    // and only the limits on messages can end them. `steal` takes the focus by its own script
+    // again and again, never given the keys: it must never hold them (#1639).
+    for (name, js) in [
+        ("loop", "setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(() => { for (;;) {} }, 300); }, 100);"),
+        ("loop_now", "parent.postMessage({ check: \"started\" }, \"*\"); for (;;) {}"),
+        ("flood", "const s = JSON.stringify({ message: \"x\".repeat(1 << 20) }); const h = webkit.messageHandlers.coxswain; const go = () => { for (let i = 0; i < 64; i++) h.postMessage(s); setTimeout(go, 0); }; setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(go, 300); }, 100);"),
+        ("flood_small", "const h = webkit.messageHandlers.coxswain; const go = () => { for (let i = 0; i < 4096; i++) h.postMessage(\"\\\"x\\\"\"); setTimeout(go, 0); }; setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setTimeout(go, 300); }, 100);"),
+        ("steal", "setTimeout(() => { parent.postMessage({ check: \"started\" }, \"*\"); setInterval(() => { window.focus(); document.body.tabIndex = 0; document.body.focus(); }, 300); }, 100);"),
+        ("keys", "addEventListener(\"keydown\", (e) => parent.postMessage({ heard: \"down \" + e.key }, \"*\")); addEventListener(\"keyup\", (e) => parent.postMessage({ heard: \"up \" + e.key }, \"*\")); setTimeout(() => parent.postMessage({ check: \"started\" }, \"*\"), 100);"),
+    ] {
+        std::fs::write(web.join(format!("{name}.html")), format!("<!doctype html><title>{name}</title><script src=\"{name}.js\"></script>")).expect("a check page");
+        std::fs::write(web.join(format!("{name}.js")), js).expect("a check page");
+    }
     let data = dir.join("data.bin");
     std::fs::write(&data, (0..1024).map(|i| (i % 256) as u8).collect::<Vec<u8>>()).expect("data");
     let secret = dir.join("secret.txt");
@@ -119,14 +143,27 @@ pub fn start() {
     // WebRTC out, the check covers the built-in viewers alone; on Windows it runs without its
     // WebRTC step (WebView2's STUN gets out, so plugins get no sealed view there, and the
     // built-ins open no WebRTC).
-    let (probe, escapes, other) = if PROBE {
-        let (_, probe) = sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
+    let view = |(token, url): (String, String)| serde_json::json!({ "token": token, "url": url });
+    let (probe, escapes, other, plugin_pages) = if PROBE {
+        let probe = sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view");
         // Two more views of the probe, each of which leaves for a data: or a blob: document.
-        let escapes: Vec<String> = (0..2).map(|_| sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view").1).collect();
+        // Where plugins' pages get views, the probe and its escapes run in a frame (as the
+        // built-in viewers do) and again in a plugin page's view.
+        let escapes: Vec<_> = (0..if CHILD { 4 } else { 2 }).map(|_| view(sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024)], None).expect("an escape's view"))).collect();
+        let probe_view = CHILD.then(|| view(sealed::open(sealed::Root::Folder(web.clone()), "index.html", &Files::path(&data), vec![(0, 0..1024), (0, 100..104)], None).expect("the probe's view")));
         let (_, other) = sealed::open(sealed::Root::Folder(dir.clone()), "secret.txt", &Files::path(&secret), vec![(0, 0..u64::MAX)], None).expect("another view");
-        (Some(probe), escapes, other.replace("/web/secret.txt", "/file/0"))
+        // Plugins' pages that go wrong, and one that listens to keys (`plugin_page`).
+        let plugin_pages = CHILD.then(|| {
+            let mut pages = serde_json::Map::new();
+            pages.insert("probe".into(), probe_view.into());
+            for name in ["loop", "loop_now", "flood", "flood_small", "steal", "keys"] {
+                pages.insert(name.into(), view(sealed::open(sealed::Root::Folder(web.clone()), &format!("{name}.html"), &Files::default(), vec![], None).expect("a check page's view")));
+            }
+            serde_json::Value::Object(pages)
+        });
+        (Some(view(probe)), escapes, other.replace("/web/secret.txt", "/file/0"), plugin_pages)
     } else {
-        (None, Vec::new(), String::new())
+        (None, Vec::new(), String::new(), None)
     };
     let asset = asset_url(&secret);
     // Movies that name an address on the listener, which no player may reach: the view's own
@@ -190,7 +227,7 @@ pub fn start() {
     } else {
         (None, None)
     };
-    let plan = serde_json::json!({ "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "mediaWait": media_wait(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "pageBlobs": crate::page_plays_blobs(), "tone": asset_url(&movies.join("tone.wav")), "main_blobs": main.iter().filter(|_| crate::page_plays_blobs() && !without("plugins")).flat_map(|(name, bytes)| ["", "application/vnd.apple.mpegurl", "video/quicktime"].map(|kind| (name, kind, bytes))).collect::<Vec<_>>(), "plays": plays });
+    let plan = serde_json::json!({ "child": CHILD, "plugin_pages": plugin_pages, "probe": probe, "skip_webrtc": cfg!(windows), "escapes": escapes, "port": port, "other": other, "secret": asset, "model": model, "drawio": drawio, "page": page, "page_loop": page_loop, "movie": movie, "docs": PROBE.then_some(readme), "group": group(), "mediaWait": media_wait(), "main_movies": main.iter().map(|(name, _)| asset_url(&movies.join(name))).collect::<Vec<_>>(), "pageBlobs": crate::page_plays_blobs(), "tone": asset_url(&movies.join("tone.wav")), "main_blobs": main.iter().filter(|_| crate::page_plays_blobs() && !without("plugins")).flat_map(|(name, bytes)| ["", "application/vnd.apple.mpegurl", "video/quicktime"].map(|kind| (name, kind, bytes))).collect::<Vec<_>>(), "plays": plays });
     let _ = CHECK.set(Check { port, out, dir, heard, plan });
     // A web process that hangs or dies (GStreamer playing these media has been seen to, with
     // limits and without) ends nothing by itself: the check writes what it has after nine
@@ -242,6 +279,25 @@ pub fn sealed_check_page_windows(app: tauri::AppHandle) -> usize {
     crate::page_scripts::open_windows(&app)
 }
 
+/// How many plugin pages are open (`plugin_page`), none once one ended, and how many of their
+/// processes WebKit says the app ended.
+#[tauri::command]
+pub fn sealed_check_plugin_pages() -> serde_json::Value {
+    if !checking() {
+        return serde_json::Value::Null;
+    }
+    serde_json::json!({ "open": crate::plugin_page::open_pages(), "killed": crate::plugin_page::ended_processes() })
+}
+
+/// A key pressed and let go on the plugin's page `page`: with `held`, as the page holding the
+/// keys gets it; else as one that does not (a focus it took by itself). Only while the check runs.
+#[tauri::command]
+pub fn sealed_check_keys(app: tauri::AppHandle, page: u64, held: bool) {
+    if checking() {
+        crate::plugin_page::check_keys(&app, page, held);
+    }
+}
+
 /// The check's plan, when the app runs it; none otherwise.
 #[tauri::command]
 pub fn sealed_check() -> Option<serde_json::Value> {
@@ -282,7 +338,11 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     // Nothing was saved to Downloads.
     let downloads: Vec<String> = dirs::download_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("sealed-leak") || n.starts_with('0')).collect();
     let probe = report.get("probe");
-    let reads_ok = !PROBE || probe.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried") && !k.starts_with("media_")).all(|(_, v)| v == "ok"));
+    let read = |p: Option<&serde_json::Value>| p.and_then(|p| p.as_object()).is_some_and(|p| p.iter().filter(|(k, _)| !k.ends_with("tried") && !k.starts_with("media_")).all(|(_, v)| v == "ok"));
+    // Where plugins' pages get views, the probe runs in one of those too, and plugins' pages that
+    // go wrong: in the whole check, and in its `probe` and `escapes` groups.
+    let plugins_run = CHILD && matches!(group().as_deref(), None | Some("probe" | "escapes"));
+    let reads_ok = !PROBE || (read(probe) && (!plugins_run || read(report.get("probe_view"))));
     // The probe's media: every one tried every way, and with blob: allowed none blocked by the
     // policy, or the blobs never reached a player and their silence proves nothing.
     let media_ok = !PROBE
@@ -342,7 +402,16 @@ pub fn sealed_check_done(report: serde_json::Value, app: tauri::AppHandle) {
     let probe_run = !matches!(group().as_deref(), Some("viewers" | "movies" | "main" | "frame" | "docs"));
     let reads_ok = reads_ok || !probe_run;
     let media_ok = media_ok || !probe_run;
-    let pass = kept_ok && control && reads_ok && media_ok && rest_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
+    // Each plugin's page that went wrong: the app's page answered while it did, it was ended, its
+    // process is gone, and no view is left; the one that takes the focus by itself never held it.
+    // (Its steals are given back and counted, `stealing`; here WebKitGTK moves no GTK focus for a
+    // page's own focus() at all, so the closing is proven by plugin_page's tests alone.)
+    // The keys' page heard nothing while it had no keys, and heard them when it had, all but F1,
+    // which went to the app.
+    let ended = |p: &serde_json::Value| p["answered"] == true && p["ended"] == true && p["killed"] == true && p["left"] == 0;
+    let loop_ok = !plugins_run
+        || report.get("plugin_pages").is_some_and(|p| ["loop", "loop_now", "flood", "flood_small"].iter().all(|k| ended(&p[*k])) && p["steal"]["started"] == true && p["steal"]["held"] == serde_json::json!([]) && p["keys"]["unheld"] == serde_json::json!([]) && p["keys"]["held"].as_array().is_some_and(|h| h.iter().any(|k| k == "up a") && !h.iter().any(|k| k == "down F1" || k == "up F1")) && p["keys"]["app"] == serde_json::json!(["F1"]));
+    let pass = kept_ok && control && reads_ok && media_ok && rest_ok && loop_ok && heard.is_empty() && ipc == 0 && downloads.is_empty();
     let full = serde_json::json!({ "pass": pass, "group": group(), "control_heard": control, "media_ok": media_ok, "network_plugins_kept": kept, "ipc_calls_from_the_frame": ipc, "downloads": downloads, "engine": report.get("engine"), "report": report, "heard": heard });
     let text = serde_json::to_string_pretty(&full).unwrap_or_default();
     println!("{text}");

@@ -164,6 +164,7 @@ Boot environments (`beadm`) and zones are not listed; that is FreeBSD's `bectl` 
 | Removable disks | Known by their path only ([Removable disks](../search/removable-disks.md)) |
 | Installing tools | Hints say `pkg install …` where OmniOS has a package (`ooce/application/texlive` for LaTeX, `compress/7zip` for disk images, `ooce/application/tig`, `ooce/multimedia/ffmpeg` for ffmpeg); Tesseract, Poppler, LibreOffice, ImageMagick, GDAL, OpenSCAD and KiCad have none in OmniOS's repositories |
 | The update notice | Names the install line ([Updating](#updating-and-uninstalling)) |
+| [SQL over Parquet and CSV](../previews/sql.md) | Not there: DuckDB does not build for illumos. A Parquet or CSV preview shows its rows without the **SQL…** button, and a notice says so once |
 
 ## Updating and uninstalling
 

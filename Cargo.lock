@@ -780,6 +780,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877bf67ac8e52449eb2f9e98a344ea163beb70dd1f9eebe3cc5357dcfeaee4df"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -1155,6 +1157,7 @@ dependencies = [
  "jxl-oxide",
  "kqueue",
  "libc",
+ "libduckdb-sys",
  "lofty",
  "lz4_flex",
  "lzma-rust2",
@@ -1213,6 +1216,7 @@ dependencies = [
  "drag",
  "getrandom 0.4.4",
  "gtk",
+ "javascriptcore-rs",
  "kamadak-exif",
  "libc",
  "lofty",
@@ -3791,6 +3795,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "jobserver"
+version = "0.1.36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
+dependencies = [
+ "getrandom 0.4.4",
+ "libc",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4128,6 +4142,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "328c4789d42200f1eeec05bd86c9c13c7f091d2ba9a6ea35acdf51f31bc0f043"
 dependencies = [
  "pkg-config",
+]
+
+[[package]]
+name = "libduckdb-sys"
+version = "1.20001.0"
+dependencies = [
+ "cc",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
 ]
 
 [[package]]

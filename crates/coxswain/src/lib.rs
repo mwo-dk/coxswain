@@ -7140,6 +7140,8 @@ pub fn main() {
     // A run started only to compile a plugin (#1201) does that and nothing else.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::start();
+    // A run started only to run an SQL query (#1563) does that and nothing else.
+    coxswain_core::sql::start();
     coxswain_core::sizes::deep_stacks();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // `--settings[=area|option] [LEFT] [RIGHT]`: start with Settings open, there.
@@ -7421,7 +7423,8 @@ mod tests {
         let mut app = app(d.clone(), d);
         app.cfg.glyphs_unset = true;
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
-        while app.index.status().state != State::Ready && Instant::now() < end {
+        while app.index.status().state != State::Ready {
+            assert!(Instant::now() < end, "the index never got ready");
             std::thread::sleep(Duration::from_millis(20));
         }
         // The tests' home outlives a run: what an earlier one saw is asked again.
@@ -7621,7 +7624,8 @@ mod tests {
         app.sync_done(Ok(done));
         let c = app.panels[0].cmp.clone().unwrap();
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
-        while !c.f.found().done && Instant::now() < end {
+        while !c.f.found().done {
+            assert!(Instant::now() < end, "the compare never ended");
             std::thread::sleep(Duration::from_millis(20));
         }
         app.poll_folders();
@@ -7646,7 +7650,8 @@ mod tests {
         app.folders_start(coxswain_core::compare::folders::Mode::Quick);
         let c = app.panels[0].cmp.clone().unwrap();
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
-        while !c.f.found().done && Instant::now() < end {
+        while !c.f.found().done {
+            assert!(Instant::now() < end, "the compare never ended");
             std::thread::sleep(Duration::from_millis(20));
         }
         let summary = c.f.found().summary();
@@ -7792,7 +7797,8 @@ mod tests {
         let mut app = app(d.clone(), d.clone());
         let wait = |app: &mut App| {
             let t = Instant::now();
-            while app.job.is_some() && t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)) {
+            while app.job.is_some() {
+                assert!(t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the job never ended");
                 std::thread::sleep(Duration::from_millis(5));
                 app.poll_job();
             }
@@ -7944,7 +7950,8 @@ mod tests {
         app.transfer(Transfer::Delete(true), vec![a.join("one.txt")], PathBuf::new(), None, None);
         assert!(app.status.as_deref().is_some_and(|s| s.contains('2')), "{:?}", app.status);
         let t = Instant::now();
-        while app.job.is_some() && t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)) {
+        while app.job.is_some() {
+            assert!(t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the job never ended");
             std::thread::sleep(Duration::from_millis(5));
             app.poll_job();
         }
@@ -7970,7 +7977,8 @@ mod tests {
         let mut app = app(a.clone(), b.clone());
         let wait = |app: &mut App| {
             let t = Instant::now();
-            while app.job.is_some() && t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)) {
+            while app.job.is_some() {
+                assert!(t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the job never ended");
                 std::thread::sleep(Duration::from_millis(5));
                 app.poll_job();
             }
@@ -8095,7 +8103,8 @@ mod tests {
         *value = "b.txt".into();
         app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
         let t = Instant::now();
-        while app.job.is_some() && t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)) {
+        while app.job.is_some() {
+            assert!(t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the job never ended");
             std::thread::sleep(Duration::from_millis(5));
             app.poll_job();
         }
@@ -8120,7 +8129,8 @@ mod tests {
         app.follow_disk();
         std::fs::write(d.join("b.txt"), "").unwrap();
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-        while !app.panels[0].entries.iter().any(|e| e.name == "b.txt") && Instant::now() < end {
+        while !app.panels[0].entries.iter().any(|e| e.name == "b.txt") {
+            assert!(Instant::now() < end, "never read again");
             std::thread::sleep(Duration::from_millis(50));
             app.follow_disk();
         }
@@ -8146,7 +8156,8 @@ mod tests {
         // A read under way is not started twice: it is marked to run once more. The reads
         // the app started itself must be over first, or one ends between the two lines.
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-        while !app.git_busy.lock().unwrap().is_empty() && Instant::now() < end {
+        while !app.git_busy.lock().unwrap().is_empty() {
+            assert!(Instant::now() < end, "the app's own git reads never ended");
             std::thread::sleep(Duration::from_millis(20));
         }
         app.git_busy.lock().unwrap().insert(d.join("a"), false);
@@ -8448,13 +8459,17 @@ mod tests {
                 _ => panic!("{name} ({a:?}): not on its board; said {:?}", app.status),
             }
         };
+        // The first game's White, once the games list is whole; the limit only guards against a hang.
         let first = |p: &Path| {
             let lib = coxswain_core::chess::Library::open(p).unwrap();
             let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
-            while !lib.progress().done && Instant::now() < end {
+            while !lib.progress().done {
+                assert!(Instant::now() < end, "{}: the games list never filled: {:?}", p.display(), lib.progress());
                 std::thread::sleep(Duration::from_millis(5));
             }
-            lib.row(0).map(|r| r.white).unwrap_or_default()
+            let got = lib.progress();
+            assert!(got.error.is_none() && got.games > 0, "{}: no games: {got:?}", p.display());
+            lib.row(0).unwrap_or_else(|| panic!("{}: no first row: {got:?}", p.display())).white
         };
         for a in [Action::View, Action::Open] {
             assert_eq!(first(&opens(&mut app, zip.clone(), "Games.cbv", a)), "Morphy, Paul");

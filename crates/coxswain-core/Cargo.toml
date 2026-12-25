@@ -44,6 +44,12 @@ games = ["dep:bragd-gamefiles", "dep:bragd-boards", "dep:rules-chess"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
+# SQL over a Parquet or CSV file in its preview (`sql`, #1563): DuckDB, compiled in (C++, about
+# 45 MB, and half an hour more for a cold build). Off by default, so a build from crates.io
+# (`cargo install`, the OpenBSD port, pkgsrc) stays as quick as it was; our own release files and
+# packages, the FreeBSD port among them (`CARGO_FEATURES=sql`), build with `--features sql`.
+# illumos has no DuckDB (`sql::BUILT`).
+sql = ["dep:libduckdb-sys"]
 # Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
 plugins = ["dep:wasmtime", "dep:wasmparser", "dep:wasmi", "dep:resvg"]
 
@@ -184,6 +190,13 @@ cab = "0.6.0"
 cfb = "0.16"
 # The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
 crc32fast = "1.5"
+
+# SQL over a table file (`sql`): DuckDB's C API, its sources bundled, with Parquet. Not the `duckdb`
+# crate: its Arrow brings chrono (RUSTSEC-2026-0543), and every value comes back as text anyway.
+# The workspace patches it (`vendor/libduckdb-sys`): no HTTP client and no extension installer in
+# the library. DuckDB does not build on illumos.
+[target.'cfg(not(any(target_os = "illumos", target_os = "solaris")))'.dependencies]
+libduckdb-sys = { version = "=1.20001.0", optional = true, default-features = false, features = ["bundled", "parquet", "capi-v1"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
