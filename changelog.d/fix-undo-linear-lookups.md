@@ -1,0 +1,1 @@
+| **Undoing a large batch rename, and copying many files out of a 7z, no longer slow down with the number of files.** Undo of a rename of tens of thousands of files, and a copy of many files of one folder out of a 7z or a compressed tar, now take time in step with the files, where before each file was checked against all the others. | [Undo](files/undo.md#what-can-be-undone) |
