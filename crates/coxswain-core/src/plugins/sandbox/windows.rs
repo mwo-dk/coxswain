@@ -492,21 +492,32 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     let Ok(name) = name_of(dir) else { return Ok(()) };
     let top = match profile(&name, false) {
         Ok((_, top, _)) => top,
-        // A folder Windows names that is not an AppContainer's: kept, and said.
-        Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err((PathBuf::from(&name), e)),
-        // No profile (a plugin with no program, a file): nothing to remove, and none deleted,
-        // whatever Windows would answer for one that never was.
+        // A folder Windows names that is not an AppContainer's: its sessions stopped, but the
+        // folder and the profile (whose deletion would take that folder) kept, and said.
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            stop_all(&name);
+            return Err((PathBuf::from(&name), e));
+        }
+        // No folder to be found for it: most often no profile at all (a plugin with no
+        // program, a file). Its profile, should it have one, deleted all the same, so none is
+        // left behind; what Windows answers for one that never was does not matter.
         Err(_) => {
             stop_all(&name);
+            let _ = delete(&name);
             return Ok(());
         }
     };
-    if std::fs::symlink_metadata(&top).is_err() {
+    match std::fs::symlink_metadata(&top) {
+        Ok(_) => {}
         // Its folder gone already: nothing is left on the disk, and a profile entry Windows
         // will not delete holds nothing.
-        stop_all(&name);
-        let _ = delete(&name);
-        return Ok(());
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            stop_all(&name);
+            let _ = delete(&name);
+            return Ok(());
+        }
+        // There but not to be looked at: kept, profile and all, and said.
+        Err(e) => return Err((top, e)),
     }
     // A link where its folder should be is refused, and what it points to never touched.
     refuse_link(&top)?;
@@ -847,10 +858,12 @@ mod tests {
 
     impl Own {
         fn new(dir: &Path) -> (Own, PathBuf) {
-            let name = name_of(dir).unwrap();
-            let (_, top, made) = profile(&name, true).unwrap();
+            // The guard first, so a failure below (or a profile left by an earlier run) is
+            // cleaned up all the same.
+            let own = Own(name_of(dir).unwrap());
+            let (_, top, made) = profile(&own.0, true).unwrap();
             assert!(made, "a new profile");
-            (Own(name), top)
+            (own, top)
         }
     }
 
