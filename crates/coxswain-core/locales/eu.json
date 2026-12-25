@@ -276,6 +276,8 @@
  "action.toggle_preview": "Aurrebista",
  "action.focus_preview": "Teklak aurrebistara",
  "preview.web_keys": "{key}: teklak orri honetara eta itzuli · Esc: paneletara itzuli",
+ "preview.web_stopped": "Pluginaren orriak erantzuteari utzi dio eta itxi egin da.",
+ "preview.web_again": "Ireki berriro",
  "preview.web_stole": "Orri honek teklatua hartzen jarraitu zuen, beraz itxi egin da.",
  "action.toggle_sidebar": "Alboko barra",
  "action.toggle_view": "Xehetasunak/zutabeak/miniaturak",

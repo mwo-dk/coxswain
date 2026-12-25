@@ -276,6 +276,8 @@
  "action.toggle_preview": "Forhåndsvisning",
  "action.focus_preview": "Taster til forhåndsvisningen",
  "preview.web_keys": "{key}: tastene til denne siden og tilbake · Esc: tilbake til panelene",
+ "preview.web_stopped": "Programtilleggets side sluttet å svare og ble lukket.",
+ "preview.web_again": "Åpne den igjen",
  "preview.web_stole": "Siden tok tastene om og om igjen, så den ble lukket.",
  "action.toggle_sidebar": "Sidepanel",
  "action.toggle_view": "Detaljer/kolonner/miniatyrbilder",

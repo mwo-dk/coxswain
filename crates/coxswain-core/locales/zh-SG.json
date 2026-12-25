@@ -246,6 +246,8 @@
  "action.toggle_preview": "预览",
  "action.focus_preview": "按键交给预览",
  "preview.web_keys": "{key}：按键交给此页面，再按收回 · Esc：交回面板",
+ "preview.web_stopped": "插件的页面停止响应，已关闭。",
+ "preview.web_again": "重新打开",
  "preview.web_stole": "此页面不断抢占按键，因此已关闭。",
  "action.toggle_sidebar": "侧边栏",
  "action.toggle_view": "详细／列／缩略图",

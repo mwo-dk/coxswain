@@ -277,6 +277,8 @@
  "action.toggle_preview": "Peržiūra",
  "action.focus_preview": "Klavišai peržiūrai",
  "preview.web_keys": "{key}: klavišai šiam puslapiui ir atgal · Esc: atgal skydeliams",
+ "preview.web_stopped": "Papildinio puslapis nustojo atsakyti ir buvo uždarytas.",
+ "preview.web_again": "Atverti iš naujo",
  "preview.web_stole": "Šis puslapis vis perimdavo klavišus, todėl buvo uždarytas.",
  "action.toggle_sidebar": "Šoninė juosta",
  "action.toggle_view": "Išsami informacija/stulpeliai/miniatiūros",

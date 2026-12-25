@@ -276,6 +276,8 @@
  "action.toggle_preview": "Esikatselu",
  "action.focus_preview": "Näppäimet esikatseluun",
  "preview.web_keys": "{key}: näppäimet tälle sivulle ja takaisin · Esc: takaisin paneeleille",
+ "preview.web_stopped": "Liitännäisen sivu lakkasi vastaamasta ja suljettiin.",
+ "preview.web_again": "Avaa uudelleen",
  "preview.web_stole": "Tämä sivu otti näppäimet itselleen yhä uudelleen, joten se suljettiin.",
  "action.toggle_sidebar": "Sivupalkki",
  "action.toggle_view": "Tiedot/sarakkeet/pikkukuvat",

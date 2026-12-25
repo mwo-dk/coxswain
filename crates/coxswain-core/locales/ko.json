@@ -275,6 +275,8 @@
  "action.toggle_preview": "미리 보기",
  "action.focus_preview": "키를 미리 보기로",
  "preview.web_keys": "{key}: 키를 이 페이지로, 다시 돌려받기 · Esc: 패널로 돌아가기",
+ "preview.web_stopped": "플러그인 페이지가 응답하지 않아 닫았습니다.",
+ "preview.web_again": "다시 열기",
  "preview.web_stole": "이 페이지가 계속 키 입력을 가져가서 닫았습니다.",
  "action.toggle_sidebar": "사이드바",
  "action.toggle_view": "자세히/열/미리 보기 그림",

@@ -278,6 +278,8 @@
  "action.toggle_preview": "Попередній перегляд",
  "action.focus_preview": "Клавіші до перегляду",
  "preview.web_keys": "{key}: клавіші до цієї сторінки й назад · Esc: назад до панелей",
+ "preview.web_stopped": "Сторінка плагіна перестала відповідати й була закрита.",
+ "preview.web_again": "Відкрити знову",
  "preview.web_stole": "Ця сторінка раз у раз забирала клавіші, тому її закрито.",
  "action.toggle_sidebar": "Бічна панель",
  "action.toggle_view": "Таблиця/стовпці/мініатюри",

@@ -208,7 +208,7 @@ gives passes for Coxswain's own.
 
 A session opens with the kind of view it chose from the offer, and may change it later: a slide
 deck shows its slides at once in the web view, then its pages as blocks once they are made. It
-answers an event (a tick, a press, a message from its frame) with `switch(kind)`, and Coxswain
+answers an event (a tick, a press, a message from its web page) with `switch(kind)`, and Coxswain
 calls `switched(session, kind)` of the interface `switching` for the new kind's first view, checks
 it as a view of that kind, and draws it in place of the old one; what was fetched for blocks the
 new view does not keep goes, as after any new view. In the desktop app the sealed web view is opened
