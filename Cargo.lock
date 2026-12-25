@@ -426,9 +426,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-boards"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dadf7dc84050489b68a4c1708fa38b3a0dbd0a74e89fb5cfff24ee4f23ee9437"
+checksum = "c09fda5d9e9041ec07dcbddcb6fa82679eb5d910ef59f225c158aeb9f1a92612"
 dependencies = [
  "bragd-gamefiles",
  "rules-chess",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-gamefiles"
-version = "0.2.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c3f4142a77bf4d5afabdc938917d7ad9836525c2a82c9ce0b18e8f738456bb5"
+checksum = "e9d9c6eaba2f62c05ad84a617ad2ec4f56722a7e11373ed86fc7642b5df12bee"
 dependencies = [
  "blake3",
  "encoding_rs",
@@ -6278,9 +6278,9 @@ dependencies = [
 
 [[package]]
 name = "rules-backgammon"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c02cc7581f51a69275aeebf75ab2341046840badb69833c5dc337c1464811250"
+checksum = "d5d1a644892276a004bac0dbfd94f7816c6969dd96f2303f77afd4221b7f82f9"
 
 [[package]]
 name = "rules-chess"
@@ -6314,9 +6314,9 @@ checksum = "efe5d22a73e8cc14611f4b462b4dac10b1093c69f4b192b3177ad002fbee0081"
 
 [[package]]
 name = "rules-tafl"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "433b1d5f2d280d77a74be002520bed9e63cf3f4c09976f01fcd70ee4a100ae33"
+checksum = "e106eff04d2d60e6affb0dedad0ca976a154c0edde3763a0c6c41780c7fb72d1"
 
 [[package]]
 name = "rules-ur"
