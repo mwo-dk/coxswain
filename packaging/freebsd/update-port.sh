@@ -94,9 +94,9 @@ if [ -n "$want" ] && [ "$(pkg version -t "$have" "$want")" = "<" ]; then
   echo "::error::The ports tree wants rust $want, the packages have $have: start the run again once the package is built"
   exit 1
 fi
-# The SQL option: on by default, and off leaves the feature out (pkg-message tells how).
-sql_on() { [ "$(make -V CARGO_FEATURES BATCH=yes)" = sql ]; }
-sql_off() { [ -z "$(make -V CARGO_FEATURES BATCH=yes OPTIONS_UNSET=SQL)" ]; }
+# The SQL option: on by default, and off leaves the feature out (docs/systems/freebsd.md).
+sql_on() { f=$(make -V CARGO_FEATURES BATCH=yes); echo "CARGO_FEATURES: '$f'"; [ "$f" = sql ]; }
+sql_off() { f=$(make -V CARGO_FEATURES BATCH=yes OPTIONS_UNSET=SQL); echo "CARGO_FEATURES: '$f'"; [ -z "$f" ]; }
 step "the SQL option is on by default" sql_on
 step "the SQL option off builds without it" sql_off
 # cargo-crates extracted the sources: start clean.

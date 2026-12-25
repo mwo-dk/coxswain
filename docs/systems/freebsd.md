@@ -359,7 +359,9 @@ Building with SQL needs about 8 GB of memory at 6 build jobs, 2 GB more than wit
 with more jobs. On a smaller machine, build the port with fewer jobs (`MAKE_JOBS_NUMBER=2`), or
 without SQL: `make config` in `/usr/ports/sysutils/coxswain` and turn `SQL` off, or add
 `sysutils_coxswain_UNSET+=SQL` to `/etc/make.conf`. Without it the preview shows a file's rows as
-before, with no SQL button. The terminal app is also on crates.io: `cargo install --locked coxswain`. (`install/install.sh` is the Linux and macOS script; it needs
+before, with no SQL button.
+
+The terminal app is also on crates.io: `cargo install --locked coxswain`. (`install/install.sh` is the Linux and macOS script; it needs
 bash and does not know `pkg`.)
 
 To try a change on FreeBSD, OpenBSD, NetBSD or OmniOS without one of those machines,

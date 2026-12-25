@@ -5,7 +5,7 @@
 | `coxswain_index` | The rc.d script for the search helper, as the install script and the release archives ship it (`/usr/local/etc/rc.d/coxswain_index`) |
 | `coxswain.desktop` | The desktop app's menu entry, in the desktop release archive |
 | `update-port.sh`, `file-bugzilla.py` | The release workflow's port update and its Bugzilla filing ([below](#after-it-is-in-the-tree-automatic)) |
-| `sysutils/coxswain/` | A port of the terminal app for the ports tree, ready to submit: `Makefile`, `Makefile.crates`, `distinfo`, `pkg-descr`, `files/coxswain_index.in` |
+| `sysutils/coxswain/` | A port of the terminal app for the ports tree, ready to submit: `Makefile` (with the `SQL` option, on by default), `Makefile.crates`, `distinfo`, `pkg-descr`, `files/coxswain_index.in` |
 
 The user-facing guide is [docs/systems/freebsd.md](../../docs/systems/freebsd.md).
 
