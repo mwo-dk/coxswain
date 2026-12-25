@@ -110,6 +110,9 @@ pub(crate) fn repo_filters(dir: &Path) -> Option<Vec<(String, &'static str)>> {
             r"^filter\.",
         ])
         .env("GIT_CONFIG_COUNT", "0");
+    // A Jujutsu repository without a `.git`: the commands that follow run with its git store
+    // as `GIT_DIR` (`vcs::use_store`), so its filters are the store's, asked for the same way.
+    crate::vcs::use_store(&mut c, dir);
     let out = output(c)?;
     let mut drivers: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()

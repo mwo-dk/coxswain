@@ -1990,6 +1990,42 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// A Jujutsu repository with no `.git`, its commits in the git store below `.jj`, whose
+    /// config names a clean filter for every file: line history never runs it.
+    #[cfg(unix)]
+    #[test]
+    fn history_never_runs_filters_from_a_jujutsu_store() {
+        let Some(d) = repo("jjstore") else { return };
+        std::fs::write(d.join("a.txt"), "a\n").unwrap();
+        add(&d);
+        commit_as(&d, "Ada", 1_700_000_000, "one");
+        // The layout `jj git init` makes: `.jj/repo/store/git_target` names the store.
+        let store = d.join(".jj/repo/store");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::rename(d.join(".git"), store.join("git")).unwrap();
+        std::fs::write(store.join("git_target"), "git").unwrap();
+        assert!(crate::vcs::jj_store(&d).is_some());
+        let (fake, mark) = (d.join("fake-filter"), d.join("ran"));
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let config = store.join("git/config");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(&format!("[filter \"x\"]\n\tclean = {}\n", fake.display()));
+        std::fs::write(&config, text).unwrap();
+        std::fs::write(d.join(".gitattributes"), "* filter=x\n").unwrap();
+        std::fs::write(d.join("a.txt"), "a\nb\n").unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let b = crate::blame::blame(&d.join("a.txt"), &stop).unwrap();
+        assert_eq!(b.lines.len(), 2);
+        assert!(!mark.exists(), "the store's clean filter ran");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// A made-up tree with a link `a` to a folder outside and a folder `a` of the same name,
     /// and `.git` folders (also spelt as Windows reads them): copied out, nothing is written
     /// through the link, and no `.git`.
