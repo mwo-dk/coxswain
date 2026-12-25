@@ -94,6 +94,11 @@ if [ -n "$want" ] && [ "$(pkg version -t "$have" "$want")" = "<" ]; then
   echo "::error::The ports tree wants rust $want, the packages have $have: start the run again once the package is built"
   exit 1
 fi
+# The SQL option: on by default, and off leaves the feature out (pkg-message tells how).
+sql_on() { [ "$(make -V CARGO_FEATURES BATCH=yes)" = sql ]; }
+sql_off() { [ -z "$(make -V CARGO_FEATURES BATCH=yes OPTIONS_UNSET=SQL)" ]; }
+step "the SQL option is on by default" sql_on
+step "the SQL option off builds without it" sql_off
 # cargo-crates extracted the sources: start clean.
 step "make clean" make clean BATCH=yes
 fetched "make depends" make depends BATCH=yes # built from their own sources, fetched here
