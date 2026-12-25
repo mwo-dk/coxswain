@@ -67,6 +67,24 @@ fn open_with(what: &str, offer: &Offer, limits: &Limits, edits: bool) -> (Temp, 
     (f, r)
 }
 
+/// `open_with`, its calls' deadlines through `test_limit` (#1760): the start's and open's
+/// `limits.deadline` and the calls' `CALL_TIME` after it. For a test that proves fuel, a budget
+/// or a count: there a deadline only guards against a hang, and a busy machine, beside the other
+/// tests, passed the product's few seconds. The fuel is `limits`' own.
+fn open_unhurried(what: &str, limits: &Limits, edits: bool) -> (Temp, Result<(Live, Kind), PE>) {
+    let limits = Limits { deadline: crate::test_limit(limits.deadline), ..limits.clone() };
+    super::session::TEST_CALL_TIME.with(|t| t.set(Some(crate::test_limit(session::CALL_TIME))));
+    let r = open_with(what, &terminal(), &limits, edits);
+    super::session::TEST_CALL_TIME.with(|t| t.set(None));
+    r
+}
+
+/// The error that ended a run of ticks: a capped call, and only for want of fuel, never its
+/// deadline (#1760).
+fn out_of_fuel(e: PE) {
+    assert!(matches!(&e, PE::Capped(m) if *m == Error::OutOfFuel.to_string()), "{e:?}");
+}
+
 fn open(what: &str) -> (Temp, Result<(Live, Kind), PE>) {
     open_with(what, &terminal(), &Limits::default(), false)
 }
@@ -345,9 +363,9 @@ fn a_call_past_its_deadline_is_stopped() {
 /// input fills: counted, a session given input halfway takes about half as many ticks again.
 #[test]
 fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
-    let limits = Limits { fuel: 20_000_000, deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
+    let limits = Limits { fuel: 20_000_000, ..Limits::default() };
     let ticks = |input_at: Option<usize>| {
-        let (_f, r) = open_with("busy", &terminal(), &limits, false);
+        let (_f, r) = open_unhurried("busy", &limits, false);
         let mut l = r.unwrap().0;
         let mut n = 0;
         loop {
@@ -357,7 +375,7 @@ fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
             match l.event(Event::Tick) {
                 Ok(_) => n += 1,
                 Err(e) => {
-                    assert!(matches!(e, PE::Capped(_)), "{e:?}");
+                    out_of_fuel(e);
                     return n;
                 }
             }
@@ -372,9 +390,9 @@ fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
 
 #[test]
 fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
-    let m = failed(open("wide").1);
+    let m = failed(open_unhurried("wide", &Limits::default(), false).1);
     assert!(m.contains("larger than 64 MiB"), "{m}");
-    let m = failed(open("strings").1);
+    let m = failed(open_unhurried("strings", &Limits::default(), false).1);
     assert!(m.contains("1000000 strings"), "{m}");
 }
 
@@ -508,13 +526,17 @@ fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
 
 #[test]
 fn a_cheap_tick_still_empties_the_fuel_store() {
-    let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
+    let (_f, r) = open_unhurried("nag", &Limits::default(), true);
     let mut l = r.unwrap().0;
     let mut n = 0;
-    while l.event(Event::Tick).is_ok() {
-        n += 1;
+    let e = loop {
+        match l.event(Event::Tick) {
+            Ok(_) => n += 1,
+            Err(e) => break e,
+        }
         assert!(n <= 2001, "a tick takes at least a twentieth of a call's fuel");
-    }
+    };
+    out_of_fuel(e);
     assert!(n >= 1900, "{n}");
 }
 
@@ -676,9 +698,12 @@ fn at_most_four_preview_sessions_of_a_plugin_at_once() {
 fn text_that_never_ends_is_stopped() {
     for what in ["text-forever", "text-stuck"] {
         let f = file(what, &format!("SAMPLE1 {what}\n"));
-        let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &run::helper_limits()).unwrap();
+        let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &threads_limits()).unwrap();
         let e = l.all_text().unwrap_err();
-        assert!(matches!(e, Error::Contract(_)), "{what}: {e:?}");
+        // Stopped by its calls or its cursor, not the walk's time (#1760): with the deadline
+        // through `test_limit` the walk's `TEXT_TIME` deadlines are minutes.
+        let why = if what == "text-forever" { format!("after {} calls", session::TEXT_CALLS) } else { "does not grow".into() };
+        assert!(matches!(&e, Error::Contract(m) if m.iter().any(|m| m.contains(&why))), "{what}: {e:?}");
     }
 }
 
@@ -1465,8 +1490,8 @@ Lift	4
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The search helper's limits with its deadline through `test_limit` (#1759): a call's 2 seconds
-/// are wall time, and a part on a busy 4-core VM, beside the other tests, passed them. The
+/// The search helper's limits with its deadline through `test_limit` (#1759, #1760): a call's 2
+/// seconds are wall time, and a part on a busy 4-core VM, beside the other tests, passed them. The
 /// deadline only guards against a hang here; fuel and calls are the helper's own.
 fn threads_limits() -> Limits {
     Limits { deadline: crate::test_limit(run::helper_limits().deadline), ..run::helper_limits() }
