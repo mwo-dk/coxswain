@@ -199,10 +199,8 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
             continue;
         }
         // candle divides by it: never 0, and a power of two as GGUF says, of a sane size.
-        if let Some(a) = w.integer(kind)? {
-            if a <= 0 || a > MOST_ALIGNMENT || (a & (a - 1)) != 0 {
-                return bad(format!("an alignment of {a}"));
-            }
+        if let Some(a) = w.integer(kind)?.filter(|&a| a <= 0 || a > MOST_ALIGNMENT || (a & (a - 1)) != 0) {
+            return bad(format!("an alignment of {a}"));
         }
     }
     for _ in 0..tensors {
