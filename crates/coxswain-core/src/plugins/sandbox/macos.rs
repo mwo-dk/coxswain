@@ -302,7 +302,7 @@ fn path_of(pid: libc::pid_t) -> Option<std::path::PathBuf> {
     let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     (n > 0).then(|| {
         buf.truncate(n as usize);
-        std::path::PathBuf::from(std::ffi::OsString::from(std::os::unix::ffi::OsStringExt::from_vec(buf)))
+        std::path::PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(buf))
     })
 }
 
