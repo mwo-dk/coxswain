@@ -829,7 +829,9 @@ mod tests {
     #[test]
     fn an_svg_file_is_drawn_and_names_nothing_it_reads() {
         let file = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="100"><rect width="200" height="100" fill="#ff0000"/><image href="/etc/passwd" width="10" height="10"/></svg>"##;
-        let img = svg(file, 64).unwrap();
+        // The drawing itself: `svg` gives up after `SVG_TIME` and while another draws, which a
+        // loaded machine or a test beside this one would turn into a failure.
+        let img = svg_now(file, 64).unwrap();
         assert_eq!(img.dimensions(), (64, 32));
         assert_eq!(img.get_pixel(30, 16).0, [255, 0, 0, 255]);
         assert!(svg(b"no svg", 64).is_none());

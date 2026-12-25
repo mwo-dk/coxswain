@@ -12,7 +12,7 @@
 //! the app's page, which answers its own session only.
 
 use coxswain_core::preview::{Files, Source};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -49,8 +49,8 @@ const MAX_RANGE: u64 = 16 * 1024 * 1024;
 /// The most a whole-file answer holds: the largest model Netron is handed.
 const MAX_WHOLE: u64 = 512 * 1024 * 1024;
 
-/// Whether a plugin's page may run in a sealed view (`preview::PLUGIN_WEB`): not on macOS and
-/// Windows, whose web views let WebRTC out past any policy. Plugins there are offered blocks
+/// Whether a plugin's page may run in a sealed view (`preview::PLUGIN_WEB`): on FreeBSD, the other
+/// BSDs and Linux alone, not on macOS and Windows, whose web views let WebRTC out past any policy. Plugins there are offered blocks
 /// alone (`Offer::desktop_plugin`); this is the second gate.
 pub const PLUGIN_VIEWS: bool = coxswain_core::preview::PLUGIN_WEB;
 
@@ -326,8 +326,8 @@ pub fn respond(req: &Request<Vec<u8>>, bundled: impl Fn(&str) -> Option<Vec<u8>>
                 return status(StatusCode::FORBIDDEN);
             }
             let mime = if page { "text/html".to_string() } else { tauri::utils::mime_type::MimeType::parse_with_fallback(&body, &p, tauri::utils::mime_type::MimeType::OctetStream) };
-            // A page run with its own scripts is a window of its own: no keys to hand to the app's page.
-            let body = if req.method() == Method::HEAD { Vec::new() } else if !page && mime == "text/html" { with_keys(body, token) } else { body };
+            // A page run with its scripts has a window of its own, so no keys' script (#1511).
+            let body = if req.method() == Method::HEAD { Vec::new() } else if mime == "text/html" && !page { with_keys(body, token) } else { body };
             answer().header(header::CONTENT_TYPE, mime).body(body).expect("a page's answer")
         }
         Wants::File(path, range) => {
@@ -447,37 +447,12 @@ pub fn no_webrtc(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
-/// The plugin pages open now, by their view's token, and whether each holds the keys
-/// (`sealed_held`): one at most does, and only its keys are taken (`app_keys`).
-static PAGES: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
-
-fn pages() -> std::sync::MutexGuard<'static, BTreeMap<String, bool>> {
-    PAGES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The app's page says whether a plugin's page (`token`) has the keys now; `held: null` when the
-/// page is gone (SealedFrame.svelte).
-#[tauri::command]
-pub fn sealed_held(token: String, held: Option<bool>) {
-    let mut pages = pages();
-    match held {
-        Some(h) => {
-            if h {
-                pages.values_mut().for_each(|v| *v = false);
-            }
-            pages.insert(token, h);
-        }
-        None => {
-            pages.remove(&token);
-        }
-    }
-}
-
-/// One of the app's keys, as the app's page takes it (`fromFrame` in gui/src/frame-keys.js).
+/// One of the app's keys, as the app's page takes it (`fromFrame` in gui/src/frame-keys.js): a
+/// plugin's page has its own web view, which hands these to the app (`plugin_page`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AppKey {
-    key: String,
+pub(crate) struct AppKey {
+    pub key: String,
     code: String,
     repeat: bool,
     ctrl_key: bool,
@@ -488,7 +463,7 @@ struct AppKey {
 
 /// The key GTK names `name` with these modifiers, when it is one of the app's: Esc, F1-F12 and
 /// the menu key with any modifier, and Ctrl+Tab (the keys keys.js hands over).
-fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, repeat: bool) -> Option<AppKey> {
+pub(crate) fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, repeat: bool) -> Option<AppKey> {
     let key = match name {
         "Escape" => "Escape",
         "Menu" => "ContextMenu",
@@ -497,70 +472,6 @@ fn app_key(name: &str, ctrl: bool, shift: bool, alt: bool, meta: bool, repeat: b
         _ => return None,
     };
     Some(AppKey { key: key.into(), code: key.into(), repeat, ctrl_key: ctrl, shift_key: shift, alt_key: alt, meta_key: meta })
-}
-
-/// A plugin's page never sees the app's keys (#1511, #1639). Its script could keep them from
-/// keys.js (by a document of its own making, which runs no keys.js), so they are taken here,
-/// before WebKit hands them to any page: while a plugin's page holds the keys, each goes to the
-/// app's page (`sealed-key`, with the page's token), which presses it where the page sits. Esc
-/// also tells every plugin view to give the keys back (`sealed-leave`) whenever one is open,
-/// held or not: the belt for a page that took the focus while the window was in the background.
-/// Only WebKitGTK runs plugins' pages (`PLUGIN_VIEWS`).
-pub fn app_keys(window: &tauri::WebviewWindow) {
-    #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
-    {
-        let to = window.clone();
-        let hooked = window.with_webview(move |w| {
-            use gtk::gdk::ModifierType as M;
-            use gtk::glib::translate::IntoGlib;
-            use gtk::prelude::WidgetExt;
-            use tauri::Emitter;
-            // The keys held down now, by GTK's value: a press of one is a repeat until its release.
-            static DOWN: Mutex<std::collections::BTreeSet<u32>> = Mutex::new(std::collections::BTreeSet::new());
-            let down = || DOWN.lock().unwrap_or_else(|e| e.into_inner());
-            w.inner().connect_key_release_event(move |_, ev| {
-                down().remove(&ev.keyval().into_glib());
-                gtk::glib::Propagation::Proceed
-            });
-            // When a held page last said it was in use (`sealed-busy`): once a second at most.
-            static BUSY: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-            w.inner().connect_key_press_event(move |_, ev| {
-                let m = ev.state();
-                let repeat = !down().insert(ev.keyval().into_glib());
-                let Some(key) = ev.keyval().name().and_then(|n| app_key(&n, m.contains(M::CONTROL_MASK), m.contains(M::SHIFT_MASK), m.contains(M::MOD1_MASK), m.intersects(M::SUPER_MASK | M::META_MASK), repeat)) else {
-                    // Another key, typed into a page that holds the keys: the page is in use.
-                    if let Some((token, _)) = pages().iter().find(|(_, h)| **h) {
-                        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-                        if busy.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1)) {
-                            *busy = Some(std::time::Instant::now());
-                            let _ = to.emit("sealed-busy", serde_json::json!({ "token": token }));
-                        }
-                    }
-                    return gtk::glib::Propagation::Proceed;
-                };
-                let mut pages = pages();
-                if pages.is_empty() {
-                    return gtk::glib::Propagation::Proceed;
-                }
-                let esc = key.key == "Escape";
-                if esc {
-                    let _ = to.emit("sealed-leave", ());
-                }
-                let Some((token, held)) = pages.iter_mut().find(|(_, h)| **h) else { return gtk::glib::Propagation::Proceed };
-                // Esc gives the keys back: the next one is the app's, until the page says again.
-                *held = !esc;
-                let _ = to.emit("sealed-key", serde_json::json!({ "token": token, "key": key }));
-                gtk::glib::Propagation::Stop
-            });
-        });
-        // Without it a plugin's page would see the app's keys; it still gives them back on Esc
-        // (SealedFrame.svelte), but say so.
-        if let Err(e) = hooked {
-            eprintln!("coxswain-gui: the app's keys are not kept from plugins' pages: {e}");
-        }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    let _ = window;
 }
 
 /// Whether the web view's network was sent to the proxy that answers nothing (`no_network`).
@@ -674,7 +585,6 @@ pub async fn sealed_beside(token: String, name: String) -> Result<u32, String> {
 /// The view is gone.
 #[tauri::command]
 pub fn sealed_close(token: String) {
-    pages().remove(&token);
     close(&token);
 }
 
@@ -695,20 +605,6 @@ mod tests {
         for (n, ctrl) in [("Tab", false), ("F13", false), ("F0", false), ("Fx", false), ("a", true), ("Return", false), ("ISO_Left_Tab", false)] {
             assert_eq!(k(n, ctrl, false), None, "{n} stays the page's");
         }
-    }
-
-    #[test]
-    fn one_page_holds_the_keys_by_its_token() {
-        let held = || pages().iter().filter(|(_, h)| **h).map(|(t, _)| t.clone()).collect::<Vec<_>>();
-        sealed_held("test-a".into(), Some(true));
-        sealed_held("test-b".into(), Some(false));
-        assert_eq!(held(), ["test-a"], "a second view that opens does not take them");
-        sealed_held("test-b".into(), Some(true));
-        assert_eq!(held(), ["test-b"]);
-        sealed_held("test-a".into(), None);
-        assert_eq!(held(), ["test-b"], "the first going leaves the second's alone");
-        sealed_held("test-b".into(), None);
-        assert!(!pages().keys().any(|t| t.starts_with("test-")));
     }
 
     fn dir(name: &str) -> PathBuf {
@@ -818,39 +714,6 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// Every page of a view runs the keys' script before its own (#1511), in the mode it asked
-    /// for; the script itself is served from the view's own addresses, and nothing else is changed.
-    #[test]
-    fn a_page_gets_the_keys_script_first() {
-        let tag = "<script src=\"/t/keys.js\"></script>";
-        let put = |page: &str| String::from_utf8(with_keys(page.as_bytes().to_vec(), "t")).unwrap();
-        assert_eq!(put("<!DOCTYPE html>\n<script>x</script>"), format!("<!DOCTYPE html>{tag}\n<script>x</script>"));
-        assert_eq!(put("  \n<!doctype html><p>"), format!("  \n<!doctype html>{tag}<p>"));
-        assert_eq!(put("<script>x</script>"), format!("{tag}<script>x</script>"));
-        assert_eq!(put("\u{feff}<!doctype html><p>"), format!("\u{feff}<!doctype html>{tag}<p>"));
-        assert_eq!(put(""), tag);
-        assert_eq!(put("<!doctype"), format!("{tag}<!doctype"), "no end to the doctype: first of all");
-
-        // Served from a folder's view, which only a plugin gets, and not on every system.
-        if !PLUGIN_VIEWS {
-            return;
-        }
-        let d = dir("keys");
-        std::fs::write(d.join("index.html"), b"<!doctype html><script src=a.js></script>").unwrap();
-        std::fs::write(d.join("a.js"), b"<!doctype").unwrap();
-        let (token, url) = open(Root::Folder(d.clone()), "index.html", &Files::default(), vec![], None).unwrap();
-        let body = |u: &str| String::from_utf8(ask(u, None).into_body()).unwrap();
-        assert_eq!(body(&url), format!("<!doctype html><script src=\"/{token}/keys.js\"></script><script src=a.js></script>"));
-        assert_eq!(body(&url.replace("index.html", "a.js")), "<!doctype", "a script is left as it is");
-        let keys = ask(&format!("{BASE}/{token}/keys.js"), None);
-        assert_eq!((keys.status(), keys.headers()[header::CONTENT_TYPE].to_str().unwrap()), (StatusCode::OK, "text/javascript"));
-        assert_eq!(keys.body().as_slice(), KEYS_JS.as_bytes());
-        assert!(keys.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("sandbox"));
-        close(&token);
-        assert_eq!(ask(&format!("{BASE}/{token}/keys.js"), None).status(), StatusCode::NOT_FOUND, "only for an open view");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
     /// A page run with its own scripts is served alone, at its one path, under the policy that
     /// runs its inline scripts and loads nothing, its own session included; only where page
     /// scripts may run at all.
@@ -887,6 +750,39 @@ mod tests {
         assert!(open(Root::Page(f.clone()), PAGE, &Files::path(&f), vec![(0, 0..1)], None).is_err(), "nothing served beside it");
         assert!(open(Root::Page(f.clone()), PAGE, &Files::default(), vec![], Some(d.clone())).is_err(), "no folder to add from");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Every page of a view runs the keys' script before its own (#1511), in the mode it asked
+    /// for; the script itself is served from the view's own addresses, and nothing else is changed.
+    #[test]
+    fn a_page_gets_the_keys_script_first() {
+        let tag = "<script src=\"/t/keys.js\"></script>";
+        let put = |page: &str| String::from_utf8(with_keys(page.as_bytes().to_vec(), "t")).unwrap();
+        assert_eq!(put("<!DOCTYPE html>\n<script>x</script>"), format!("<!DOCTYPE html>{tag}\n<script>x</script>"));
+        assert_eq!(put("  \n<!doctype html><p>"), format!("  \n<!doctype html>{tag}<p>"));
+        assert_eq!(put("<script>x</script>"), format!("{tag}<script>x</script>"));
+        assert_eq!(put("\u{feff}<!doctype html><p>"), format!("\u{feff}<!doctype html>{tag}<p>"));
+        assert_eq!(put(""), tag);
+        assert_eq!(put("<!doctype"), format!("{tag}<!doctype"), "no end to the doctype: first of all");
+
+        // Served from a folder's view, which only a plugin gets, and not on every system.
+        if !PLUGIN_VIEWS {
+            return;
+        }
+        let d = dir("keys");
+        std::fs::write(d.join("index.html"), b"<!doctype html><script src=a.js></script>").unwrap();
+        std::fs::write(d.join("a.js"), b"<!doctype").unwrap();
+        let (token, url) = open(Root::Folder(d.clone()), "index.html", &Files::default(), vec![], None).unwrap();
+        let body = |u: &str| String::from_utf8(ask(u, None).into_body()).unwrap();
+        assert_eq!(body(&url), format!("<!doctype html><script src=\"/{token}/keys.js\"></script><script src=a.js></script>"));
+        assert_eq!(body(&url.replace("index.html", "a.js")), "<!doctype", "a script is left as it is");
+        let keys = ask(&format!("{BASE}/{token}/keys.js"), None);
+        assert_eq!((keys.status(), keys.headers()[header::CONTENT_TYPE].to_str().unwrap()), (StatusCode::OK, "text/javascript"));
+        assert_eq!(keys.body().as_slice(), KEYS_JS.as_bytes());
+        assert!(keys.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("sandbox"));
+        close(&token);
+        assert_eq!(ask(&format!("{BASE}/{token}/keys.js"), None).status(), StatusCode::NOT_FOUND, "only for an open view");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The copy of Tauri's invoke script is the Tauri in use's, so only the top-frame guard differs.

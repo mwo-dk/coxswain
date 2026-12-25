@@ -2477,9 +2477,10 @@ mod tests {
             let t = std::time::Instant::now();
             loop {
                 let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
-                if !matches!(s.mode, Mode::Costing(..)) || t.elapsed() > coxswain_core::test_limit(std::time::Duration::from_secs(20)) {
+                if !matches!(s.mode, Mode::Costing(..)) {
                     return None;
                 }
+                assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "the cost was never worked out");
                 if let Some(changes) = s.poll() {
                     return Some(changes);
                 }
@@ -2584,9 +2585,10 @@ mod tests {
         loop {
             let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
             s.poll();
-            if s.engine.is_some() || t.elapsed() > coxswain_core::test_limit(std::time::Duration::from_secs(20)) {
+            if s.engine.is_some() {
                 break;
             }
+            assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "the engine was never read");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let at = |app: &App, name: &str| rows(app, settings(app)).iter().position(|r| matches!(r, Row::EngineOpt(o) if o.option.name == name));
@@ -3070,7 +3072,8 @@ mod tests {
             typed(app, &pkg.display().to_string());
             key(app, KeyCode::Enter);
             let until = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(30));
-            while matches!(settings(app).mode, Mode::PluginReading(_)) && std::time::Instant::now() < until {
+            while matches!(settings(app).mode, Mode::PluginReading(_)) {
+                assert!(std::time::Instant::now() < until, "the plugin was never read");
                 if let Some(Dialog::Settings(s)) = &mut app.dialog {
                     s.poll();
                 }

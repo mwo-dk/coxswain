@@ -89,6 +89,11 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
+            # SQL (DuckDB, off by default, on in the release): its tests and the table preview's.
+            # rustc compiling the core's tests with SQL outgrew the VM's 12 GB on FreeBSD 15.1 and
+            # was killed, twice: two compiles at a time (-j 2), and the core itself without debug
+            # info (its line tables are most of that rustc's memory); the rest is built as above.
+            cargo test -j 2 --config 'profile.dev.package.coxswain-core.debug=0' -p coxswain-core --features sql --locked --lib -- sql:: preview::tables
             # ZFS from end to end on a pool in a file: snapshots as folders, the diff, a copy
             # restored, the refusals, file flags. The VM runs as root.
             kldload zfs 2>/dev/null || true
@@ -109,7 +114,7 @@ jobs:
       matrix:
         release: ["14.5", "15.1"]
     runs-on: ubuntu-24.04 # makes the port release-check.yml accepts: GitHub's runner (release.yml)
-    timeout-minutes: 120
+    timeout-minutes: 160 # the port with SQL (DuckDB): 90 min on FreeBSD 14.5 (48 without), room for a slow runner (#1563)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

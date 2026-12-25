@@ -1139,7 +1139,8 @@ fn a_game_on_80_by_24_keeps_its_heading_moves_and_buttons() {
     let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
     let mut s = screen(&mut v, 80, 24);
     // A file of one game opens on its board once it is read.
-    while !s.contains("to move") && Instant::now() < limit {
+    while !s.contains("to move") {
+        assert!(Instant::now() < limit, "the board never came: {s}");
         v.send(Event::Tick);
         s = screen(&mut v, 80, 24);
     }
@@ -1164,7 +1165,8 @@ fn the_move_text_follows_the_move_shown() {
     let mut v = Viewer::new(Box::new(host), "long.pgn".into(), None);
     let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
     let mut s = screen(&mut v, 80, 24);
-    while !s.contains("to move") && Instant::now() < limit {
+    while !s.contains("to move") {
+        assert!(Instant::now() < limit, "the board never came: {s}");
         v.send(Event::Tick);
         s = screen(&mut v, 80, 24);
     }
@@ -1399,7 +1401,8 @@ fn a_proposed_change_is_shown_with_compare_and_saved_or_discarded() {
     // The compare reads on a thread of its own: drawn until it has.
     let end = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
     let mut s = screen(&mut v, 130, 30);
-    while !s.contains("HELLO") && Instant::now() < end {
+    while !s.contains("HELLO") {
+        assert!(Instant::now() < end, "the compare never came: {s}");
         std::thread::sleep(std::time::Duration::from_millis(10));
         s = screen(&mut v, 130, 30);
     }
@@ -1748,7 +1751,16 @@ fn a_key_typed_during_a_save_confirms_no_later_change() {
     assert_eq!(app.held.len(), 2);
     // What a held key may do: the preview proposes another change.
     shown(&mut app).send(Event::Press("line", None));
-    app.tick(&mut state);
+    // The session answers on a thread of its own: the question is waited for with the app's
+    // turns held back, so both held keys are still there when it shows (a turn spends one held
+    // key while nothing is asked); the limit only guards against a hang.
+    let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+    while !shown(&mut app).asking() {
+        assert!(Instant::now() < limit, "the change was never asked");
+        std::thread::sleep(Duration::from_millis(1));
+        shown(&mut app).poll();
+    }
+    assert_eq!(app.held.len(), 2, "the held keys wait for the question");
     app.tick(&mut state);
     assert!(app.held.is_empty() && app.saving.is_none() && shown(&mut app).modal(), "still asked");
     assert!(!d.join("line.txt").exists());

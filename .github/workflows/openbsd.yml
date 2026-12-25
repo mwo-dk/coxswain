@@ -33,7 +33,7 @@ jobs:
     name: OpenBSD 7.9
     if: ${{ (github.event_name != 'workflow_dispatch' || github.workflow != 'OpenBSD') && !startsWith(github.head_ref, 'release/') }}
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
-    timeout-minutes: 120
+    timeout-minutes: 130 # 92 min with SQL (DuckDB) built (#1563), +30%
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +84,7 @@ jobs:
           cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "7.9"
-          mem: 12288 # the core's tests with plugins outgrow the default 6 GB (rustc-LLVM: out of memory, #1636)
+          mem: 12288 # the core's tests with plugins outgrow the default 6 GB (rustc-LLVM: out of memory, #1636), and three programs with DuckDB linked at once too (ld was killed on NetBSD, #1563)
           usesh: true
           custom-shell-name: vmsh
           prepare: |
@@ -101,7 +101,12 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
-            cargo build -p coxswain -p coxswain-gui --locked
+            # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
+            cargo test -p coxswain-core --features sql --locked --lib sql::
+            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
+            ulimit -H -d unlimited 2>/dev/null || true
+            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
+            cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
             # and the sample separate program (examples/plugin_program.rs), then both apps built
             # with them.
