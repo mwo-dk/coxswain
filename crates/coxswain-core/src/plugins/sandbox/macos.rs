@@ -267,9 +267,9 @@ mod tests {
         let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
         assert_eq!(s.code(), Some(1), "{s}");
         // An exit code above 128 stays one: not raised again as a signal (145 would stop the
-        // helper, as SIGSTOP).
-        let mut c = super::command(std::path::Path::new("/bin/sh"), std::path::Path::new("/bin")).unwrap();
-        c.env_clear().args(["-c", "exit 145"]);
+        // helper, as SIGSTOP). The helper alone, as a shell does not start in the sandbox.
+        let mut c = Command::new(super::SH);
+        c.env_clear().arg("-c").arg(super::HELPER).args(["sh", "/bin/sh", "-c", "exit 145"]);
         let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
         assert_eq!(s.code(), Some(145), "{s}");
     }

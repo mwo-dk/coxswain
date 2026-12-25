@@ -140,6 +140,10 @@ fn keep_handed(text: &[u8]) {
 /// `kern.procargs2` reads, from the block the process started with.
 #[cfg(target_os = "macos")]
 fn wipe(name: &str) {
+    // Never one of the system's own, nor a name no variable can have.
+    if !usable(name) {
+        return;
+    }
     let prefix = format!("{name}=");
     let Ok(c_name) = std::ffi::CString::new(name) else { return };
     // SAFETY: `environ` is the null-ended array of the process's variables, each a C string
@@ -171,7 +175,7 @@ fn wipe(name: &str) {
                 i += 1;
             }
         }
-        // `usable` keeps out the names it refuses; its answer is not needed either way.
+        // Its answer is not needed: a name `usable` let through is one it takes.
         libc::unsetenv(c_name.as_ptr());
     }
 }
@@ -201,6 +205,7 @@ mod tests {
             assert_eq!(super::var(name), None, "{name:?}");
             super::wipe(name);
         }
+        assert!(std::env::var_os("PATH").is_some(), "PATH was wiped");
         super::keep_handed(br#"{"A=B":"x"}"#);
         assert_eq!(super::var("A=B"), None);
         assert!(super::usable("OPENAI_API_KEY"));
