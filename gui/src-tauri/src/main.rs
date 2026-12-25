@@ -1575,7 +1575,7 @@ async fn meaning_models(engine: String, url: String, chat: Option<bool>, ctx: ta
     use coxswain_core::meaning;
     // The key goes only to the server it is saved for.
     let search = ctx.cfg().search.clone();
-    let key = meaning::key_of(&search).filter(|_| url.trim_end_matches('/') == search.meaning_url.trim_end_matches('/'));
+    let key = coxswain_core::setup::key_for(&url, &search);
     let list = if chat == Some(true) { meaning::chat_models } else { meaning::server_models };
     tauri::async_runtime::spawn_blocking(move || list(engine == "openai", &url, key.as_deref())).await.map_err(|e| e.to_string())?
 }
@@ -1696,8 +1696,8 @@ async fn setup_probe(ctx: tauri::State<'_, Ctx>) -> Res<SetupLook> {
 /// A server on another machine, named in the setup: what answers there.
 #[tauri::command]
 async fn setup_probe_url(url: String, ctx: tauri::State<'_, Ctx>) -> Res<Option<FoundView>> {
-    let key = coxswain_core::meaning::key_of(&ctx.cfg().search);
-    blocking(move || Ok(coxswain_core::setup::probe_url(&url, key.as_deref()).map(FoundView::from))).await
+    let search = ctx.cfg().search.clone();
+    blocking(move || Ok(coxswain_core::setup::probe_url(&url, &search).map(FoundView::from))).await
 }
 
 /// A server that answered, with its host and whether it is this machine, as Settings says them.

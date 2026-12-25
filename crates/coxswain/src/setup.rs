@@ -140,7 +140,7 @@ pub fn run() {
             print!("{} ", t!("setup.tui_url"));
             let _ = std::io::stdout().flush();
             let url = line();
-            match setup::probe_url(&url, meaning::key_of(&search()).as_deref()) {
+            match setup::probe_url(&url, &search()) {
                 Some(f) => {
                     println!("{}", describe(&f));
                     println!("{}", t!("settings.meaning_remote", "host" => f.url.as_str()));
