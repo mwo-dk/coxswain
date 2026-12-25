@@ -10,11 +10,6 @@
 # THIRD-PARTY-NOTICES.md does.
 also_allow = [
   "EPL-2.0", # elkjs, mermaid's graph layout: https://github.com/kieler/elkjs
-  # argparse 3, which mammoth (.docx previews) uses. Read in its LICENSE (2026-12): the PSF licence
-  # version 2, permissive like BSD: use, copy and change freely, keep the licence and the copyright
-  # notice, and say what was changed in a derivative work; no copyleft. Used unmodified, and
-  # THIRD-PARTY-NOTICES.md carries the text.
-  "PSF-2.0",
 ]
 
 # Packages whose package.json does not say their licence correctly. Each was read in its
