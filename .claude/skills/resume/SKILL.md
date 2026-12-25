@@ -10,6 +10,12 @@ on from GitHub alone*). Every agent comments on its issue at each step and pushe
 early, so GitHub holds the whole state. This skill reads it back and carries on. It needs only
 a clone, `gh` logged in, and the rules in `CLAUDE.md`: no notes from another machine.
 
+## 0. Notes
+
+If the owner keeps the session's notes in a private repository, `tools/notes-sync.sh pull` first
+(and `push` after each change to them). It reports `notes not set up` on a machine without them:
+say so in the report and go on from GitHub alone; never copy notes over by hand.
+
 ## 1. Read the state
 
 Run these from the root of a clone, after `git fetch --prune origin`.

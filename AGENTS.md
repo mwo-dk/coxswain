@@ -10,3 +10,5 @@ The steps for recurring work are written down as skills in [.claude/skills/](.cl
 - `watch-release`: follow a Release run or the Saturday rehearsal to its end, fix what fails, check every channel.
 - `drill`: run the Friday, Saturday or Sunday drill from a cold session and file what was missing.
 - `bin`: model-check the bin protocol before and after a change to it.
+
+Not a skill: `.claude/scheduled/` holds the prompts of the scheduled cloud agents (Saturday rehearsal, Sunday release).
