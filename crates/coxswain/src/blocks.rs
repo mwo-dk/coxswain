@@ -476,8 +476,9 @@ struct State {
     /// A grid's cursor, a picture's region, a tab, a button.
     x: u32,
     y: u32,
-    /// The tab shown, when the user chose another.
+    /// The tab shown, when the user chose another, and the revision it was chosen in.
     tab: Option<u32>,
+    tab_at: u32,
     /// A text block's wrapping, when the user switched it (**w**).
     wrap: Option<bool>,
     /// A text's or hex view's lines were cut at the edge, or scrolled sideways, when last drawn:
@@ -507,7 +508,7 @@ impl State {
 
     /// Where the user is, without what was fetched: for a new revision.
     fn place(&self, revision: u32) -> State {
-        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, wrap: self.wrap, ..State::default() }
+        State { revision, top: self.top, cursor: self.cursor, left: self.left, x: self.x, y: self.y, tab: self.tab, tab_at: self.tab_at, wrap: self.wrap, ..State::default() }
     }
 }
 
@@ -870,6 +871,13 @@ impl Viewer {
     }
 
     /// A block's state; a new revision drops what was fetched for it and keeps the place.
+    /// The tab the user chose in tabs block `id`, unless a later revision of it shows another
+    /// than its first: a session that brings a tab forward (an SQL answer, #1563) wins.
+    fn chosen_tab(&mut self, id: u32, revision: u32, shown: u32) -> Option<u32> {
+        let s = self.state(id, revision);
+        s.tab.filter(|_| shown == 0 || s.tab_at == revision)
+    }
+
     fn state(&mut self, id: u32, revision: u32) -> &mut State {
         let s = self.states.entry(id).or_insert_with(|| State { revision, ..State::default() });
         if s.revision != revision {
@@ -1659,14 +1667,15 @@ impl Viewer {
                 let n = view.texts(labels).len().min(part(&view.children, children).len()) as u32;
                 let key = tabs_key(&view, labels);
                 let built_in = self.plugin.is_none();
+                let chosen = self.chosen_tab(id, rev, *shown);
+                let at = tab_shown(chosen, *shown, &key, built_in).min(n.saturating_sub(1));
                 let s = self.state(id, rev);
-                let at = tab_shown(s.tab, *shown, &key, built_in).min(n.saturating_sub(1));
                 let to = match code {
                     KeyCode::Left if n > 0 => (at + n - 1) % n,
                     KeyCode::Right if n > 0 => (at + 1) % n,
                     _ => return,
                 };
-                s.tab = Some(to);
+                (s.tab, s.tab_at) = (Some(to), rev);
                 if built_in {
                     CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
                 }
@@ -2054,7 +2063,8 @@ impl Viewer {
                 let kids = part(&view.children, children);
                 let n = names.len().min(kids.len()) as u32;
                 let built_in = self.plugin.is_none();
-                let at = tab_shown(self.state(id, rev).tab, *shown, &tabs_key(view, labels), built_in).min(n.saturating_sub(1));
+                let chosen = self.chosen_tab(id, rev, *shown);
+                let at = tab_shown(chosen, *shown, &tabs_key(view, labels), built_in).min(n.saturating_sub(1));
                 let mut x = area.x;
                 for (i, name) in names.iter().take(n as usize).enumerate() {
                     let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };

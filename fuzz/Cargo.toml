@@ -11,7 +11,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 # test-home: the readers that keep things (an archive's peek folder in the cache) keep them in the
 # temporary folder, never the developer's own cache.
-coxswain-core = { path = "../crates/coxswain-core", features = ["test-home"] }
+# SQL (DuckDB, C++) is left out: no fuzz target reaches it, and it would add 40 minutes to a build.
+coxswain-core = { path = "../crates/coxswain-core", default-features = false, features = ["test-home", "modules"] }
 
 # Its own workspace: not built with the apps.
 [workspace]

@@ -2858,6 +2858,8 @@ fn evict(kept: &mut Vec<Spilled>, i: usize) {
 /// Removes this run's copies of archives inside archives: the apps call it as they end.
 /// Copies a run left behind (it crashed) go after a day.
 pub fn clean_up() {
+    #[cfg(test)]
+    assert!(tests::alone(), "clean_up in a test that does not hold nested_alone: it empties the others' copies");
     PEEKED.lock().unwrap_or_else(|e| e.into_inner()).take();
     let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
     kept.clear();
@@ -6842,8 +6844,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Held by every test that makes copies of archives inside archives: they share `NESTED`
-    /// and its folder, which `clean_up` empties, so they run one at a time.
     /// A list kept compact: names one after another, unsound ones left out but counted; and
     /// a large one pushes the others out, so one list of millions is all that is kept.
     #[test]
@@ -6967,9 +6967,35 @@ pub(crate) mod tests {
         assert_eq!(reader.len(), 1, "what reads it keeps its own");
     }
 
-    pub(crate) fn nested_alone() -> std::sync::MutexGuard<'static, ()> {
+    thread_local! {
+        /// Whether this thread holds `nested_alone`.
+        static ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// `nested_alone`, held: let go when dropped.
+    pub(crate) struct Alone {
+        _one: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Alone {
+        fn drop(&mut self) {
+            ALONE.with(|a| a.set(false));
+        }
+    }
+
+    /// Held by every test that makes copies of archives inside archives: they share `NESTED`
+    /// and its folder, which `clean_up` empties, so they run one at a time. `clean_up` in a
+    /// test that does not hold it panics (#1752).
+    pub(crate) fn nested_alone() -> Alone {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        ONE.lock().unwrap_or_else(|e| e.into_inner())
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        ALONE.with(|a| a.set(true));
+        Alone { _one: one }
+    }
+
+    /// Whether this thread holds `nested_alone`.
+    pub(crate) fn alone() -> bool {
+        ALONE.with(std::cell::Cell::get)
     }
 
     /// FAT keeps a file's time in steps of two seconds, exFAT in steps of 10 ms: an archive
@@ -10137,7 +10163,6 @@ pub(crate) mod tests {
         assert_eq!(made(), 1, "one key for the list and three reads");
         forget(&zp);
         assert!(!SEVEN_KEYS.lock().unwrap().iter().any(|(t, _)| *t == pw), "forgotten with the password");
-        clean_up();
         std::fs::remove_dir_all(d).unwrap();
     }
 

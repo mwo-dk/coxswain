@@ -5,7 +5,7 @@
   import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
-  import { IN_USE } from "./frame-keys.js";
+  import PluginPage from "./PluginPage.svelte";
   import CopyLine from "./CopyLine.svelte";
   import Media from "./Media.svelte";
   import Blocks from "./Blocks.svelte";
@@ -165,12 +165,6 @@
    *  file (one inside an archive, read from memory, or one that cannot be read), which is drawn
    *  below by its kind. Until core answers, none. */
   let opened = $state({ path: "", kind: "", arm: "" });
-  /** Whether the plugin's web page holds the keys, given them by a click or the key that gives
-   *  the preview them (SealedFrame): its messages count as input (`message`) only then, else as
-   *  `heard` (#1426, #1639). */
-  let frameHeld = $state(false);
-  let frameUsed = $state(0);
-  const inFrame = () => frameHeld && document.hasFocus() && Date.now() - frameUsed < IN_USE;
   let bodyW = $state(0);
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
@@ -762,7 +756,7 @@
         {/if}
         {#if drawioError}<p class="more">{drawioError}</p>{/if}
         <div class="drawio" data-shown={drawioShown || undefined}>
-          {#key rich.drawio}<SealedFrame trusted viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
+          {#key rich.drawio}<SealedFrame viewer="drawio" title={e.name} onmessage={(m, reply) => drawioMessage(m, reply, rich.drawio)} failed={(err) => (drawioError = err)} />{/key}
         </div>
     {/if}
   {:else}
@@ -848,7 +842,7 @@
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
         {#if kind === "pdf"}<p class="more">{#if scanned === e.path}{t("preview.scanned")} {/if}<button class="render" onclick={() => makeSearchable([e.path])}>{t("action.searchable_pdf")}</button> <kbd>{ui.cfg.actions.searchable_pdf?.[1] ?? ""}</kbd></p>{/if}
         <!-- A plugin's own web page, from its package's web/ folder, sealed; its messages go to its session. -->
-        {#snippet pluginWeb(_b, ctx)}{#if opened.web?.url}{#key opened.web.token}<div class="inframe"><SealedFrame opened={opened.web} title={e.name} bind:held={frameHeld} bind:used={frameUsed} onmessage={(d, reply) => typeof d.message === "string" && ctx.send({ [inFrame() ? "message" : "heard"]: d.message }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} /></div>{/key}{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
+        {#snippet pluginWeb(_b, ctx)}{#if opened.web?.url}{#key opened.web.token}<PluginPage opened={opened.web} title={e.name} onmessage={(d, user, reply) => typeof d.message === "string" && ctx.send({ [user ? "message" : "heard"]: d.message }).then((r) => r?.next === "reply" && reply({ reply: r.text }), () => {})} />{/key}{:else if opened.web?.error}<p class="more">{opened.web.error}</p>{/if}{/snippet}
         <!-- Nothing plays a tracker module here: its program does, as Enter opens it. -->
         {#if kind === "tracker" && !opened.text}<p class="more">{t("preview.tracker", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>{/if}
         <!-- A model's graph (`preview::Models`, its web view): its facts first, then Netron. -->
@@ -1327,7 +1321,6 @@
     max-height: 24em;
     overflow: auto;
   }
-  .inframe { display: contents; }
   .more {
     color: var(--hidden-fg);
     font-size: 0.85em;

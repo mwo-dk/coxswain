@@ -178,7 +178,7 @@ mod tests {
     /// The tests that unpack archives take `archive`'s lock: the archives kept (`KEPT`) are
     /// counted over all of them, and `archive::clean_up` (in tests that hold it) empties this
     /// run's `cbv` folder, so none may run beside another.
-    fn unpacking() -> std::sync::MutexGuard<'static, ()> {
+    fn unpacking() -> crate::archive::tests::Alone {
         crate::archive::tests::nested_alone()
     }
 

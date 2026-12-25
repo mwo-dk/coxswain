@@ -29,6 +29,11 @@ strip = true
 # gemm's f16 kernels on ARM64 (candle) are inline assembly that needs the CPU's fp16, which
 # only the functions that ask for it have. Unoptimised, they are compiled on their own,
 # without it, and the assembler refuses them (Rust 1.99); optimised, they are inlined.
+# DuckDB's C++ without debug info in test builds: a third of the time and the disk, and DuckDB's
+# own debug checks (its DEBUG define) off, as in release.
+[profile.dev.package.libduckdb-sys]
+debug = false
+
 [profile.dev.package.gemm-f16]
 opt-level = 3
 
@@ -70,3 +75,13 @@ drag = { path = "vendor/drag" }
 # which the tests need to write such files. The preview unpacks every page itself, so a build from
 # crates.io, which this does not reach, reads the same files (`preview::parquet_rows`).
 parquet = { path = "vendor/parquet" }
+# vendor/libduckdb-sys is libduckdb-sys 1.20001.0 (DuckDB 2.0.1) as published, its duckdb.tar.gz
+# the same bytes, with two changes made to the sources as they are unpacked
+# (`src/bundled_sources.rs`, `build_bundled_cc.rs`): `platform.hpp` leaves out glibc's
+# <features.h> on OpenBSD and NetBSD too, which have none (offered upstream, #1563); and the
+# built-in HTTP client and the installer and loader of extensions are left out of the library.
+# Coxswain opens DuckDB with every outside access off anyway (`sql::open`); this takes the code
+# that could reach the network out of the program. A build from crates.io (`cargo install`) does
+# not get this patch: it relies on those settings alone. Drop the first change when upstream has
+# it; keep the second.
+libduckdb-sys = { path = "vendor/libduckdb-sys" }

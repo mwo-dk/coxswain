@@ -35,14 +35,26 @@ jobs:
     outputs:
       code: ${{ steps.files.outputs.code }}
       native: ${{ steps.files.outputs.native }}
+      sql: ${{ steps.files.outputs.sql }}
       mac: ${{ steps.files.outputs.mac }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          # Started by hand as CI itself, not within a Release run started by hand (a called
+          # workflow sees its caller's event and name).
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'CI' }}
         run: |
-          if [ -z "$PR" ]; then printf 'code=true\nnative=true\nmac=true\n' >> "$GITHUB_OUTPUT"; exit 0; fi
+          # A run by hand (`gh workflow run ci.yml --ref <branch>`) builds the desktop app with SQL
+          # too, on every system, macOS among them, which pull requests do not run: SQL can be tried
+          # on a Mac before a release. A push to master leaves it to the Release run's installers.
+          if [ -z "$PR" ]; then
+            sql=false
+            if [ "$BY_HAND" = true ]; then sql=true; fi
+            printf 'code=true\nnative=true\nsql=%s\nmac=true\n' "$sql" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | if .status != "modified" and (.filename | test("^docs/.*\\.md$")) then "page:" + .filename else .filename end')
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvP '^(docs/(?!flags/|changelog\.md$)|design/|CLAUDE\.md$|AGENTS\.md$|LICENSE$|packaging/.*/SUBMIT\.md$)'; then
@@ -56,6 +68,14 @@ jobs:
             echo native=false >> "$GITHUB_OUTPUT"
           else
             echo native=true >> "$GITHUB_OUTPUT"
+          fi
+          # SQL's own files (the vendored DuckDB crate, the opener, the memory bound, the table
+          # preview, and what picks DuckDB's version: the lock file, coxswain-core's manifest): the
+          # desktop app with SQL is
+          if printf '%s\n' "$files" | grep -qE '^(vendor/libduckdb-sys/|crates/coxswain-core/src/sql(\.rs$|/)|crates/coxswain-core/src/(process_limits|preview/tables)\.rs$|crates/coxswain-core/Cargo\.toml$|Cargo\.lock$)'; then
+            echo sql=true >> "$GITHUB_OUTPUT"
+          else
+            echo sql=false >> "$GITHUB_OUTPUT"
           fi
           # macOS runners are few and shared, and a pull request waited an hour or more for one, so
           # a pull request runs no macOS jobs (the owner's decision, 24 Dec 2026). Every push to
@@ -75,6 +95,12 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
+    env:
+      # ARM Linux links with lld: a debug program with DuckDB has more code than an ARM64 call
+      # reaches (128 MB), and GNU ld then fails on the calls to the atomics helpers ("relocation
+      # truncated to fit: R_AARCH64_CALL26"); lld puts a jump within reach. Read only when
+      # building for ARM Linux, so the other machines are unchanged.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -Clink-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +112,8 @@ jobs:
         timeout-minutes: 10
         with:
           # mercurial, subversion, cvs: the tests of their repositories (vcs, remote) run with them.
-          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb
+          # lld: the linker on ARM Linux (the job's env).
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb lld
 
       # Jujutsu, for Fetch and Pull against a jj repository (tests/vcs_remote.rs): not in apt.
       - name: Jujutsu
@@ -132,6 +159,19 @@ jobs:
           npm run build
 
       - run: cargo test --workspace --locked
+      # SQL (DuckDB) is off by default and on in every release file: its tests and the table
+      # preview's with it.
+      - run: cargo test -p coxswain-core --features sql --locked --lib -- 'sql::' 'preview::tables'
+      # The desktop app with SQL, as the installers have it, on each system: DuckDB's C++ must
+      # build and link with the app. Pull requests when SQL's own files change, and runs by hand; a
+      # Release run builds the installers themselves.
+      - name: Desktop app with SQL
+        if: needs.changes.outputs.sql == 'true'
+        shell: bash
+        run: |
+          cargo build -p coxswain-gui --features sql --locked
+          exe=target/debug/coxswain-gui; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
       # Video and sound files the sealed checks must play (`COXSWAIN_SEALED_CHECK_PLAYS`), with
       # GStreamer's plugins that play them on the runner.
       - name: Files that must play
@@ -169,18 +209,33 @@ jobs:
           mkdir -p "$home/.config" "$home/.cache" "$home/.local/share"
           export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share"
           export COXSWAIN_SEALED_CHECK="$RUNNER_TEMP/sealed.json" WEBKIT_DISABLE_DMABUF_RENDERER=1
+          # The app writes its report within four minutes even when its page hangs, saying what
+          # the listener heard; perl's alarm stops an app that does not (macOS has no timeout(1)).
+          export COXSWAIN_SEALED_CHECK_DEADLINE=240
           app=target/debug/coxswain-gui
-          # perl's alarm stops a hung web view: macOS has no timeout(1).
           limit=(perl -e 'alarm shift; exec @ARGV' 300)
-          code=0
-          # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
-          # judged on how they play from memory, as the app plays them there (`Media.svelte`).
-          case "$RUNNER_OS" in
-            Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
-            Windows) "${limit[@]}" "$app.exe" || code=$? ;;
-            *) "${limit[@]}" "$app" || code=$? ;;
-          esac
-          cat "$COXSWAIN_SEALED_CHECK" || echo "no report"
+          # On the runner's WebKitGTK (2.52) the page plays blobs, so it hands GStreamer reference
+          # movies it makes itself (`main_blobs`), and GStreamer's uridecodebin3 sometimes
+          # deadlocks following one while WebKit stops the player (#1702, #1726): the page then
+          # never reports. A start whose page never reported and from which the listener heard
+          # nothing is tried once more; a second hang fails, and anything heard is never retried
+          # away.
+          for attempt in 1 2; do
+            code=0
+            rm -f "$COXSWAIN_SEALED_CHECK"
+            # The runner's WebKitGTK (2.52) plays nothing from the app's own schemes: its files are
+            # judged on how they play from memory, as the app plays them there (`Media.svelte`).
+            case "$RUNNER_OS" in
+              Linux) COXSWAIN_SEALED_CHECK_PLAYS="$RUNNER_TEMP/plays" COXSWAIN_SEALED_CHECK_FROM_MEMORY=1 xvfb-run -a dbus-run-session -- "${limit[@]}" "$app" || code=$? ;;
+              Windows) "${limit[@]}" "$app.exe" || code=$? ;;
+              *) "${limit[@]}" "$app" || code=$? ;;
+            esac
+            echo "try $attempt: exit $code"
+            cat "$COXSWAIN_SEALED_CHECK" && echo || echo "no report"
+            [ "$attempt" = 1 ] && grep -q '"report": "the app.s page never reported' "$COXSWAIN_SEALED_CHECK" 2>/dev/null \
+              && grep -q '"heard": \[\]' "$COXSWAIN_SEALED_CHECK" || break
+            echo "::warning::Sealed web view: the page never reported and nothing was heard (GStreamer's redirect deadlock, #1726); once more"
+          done
           # The app's search helper is the same file and stays a while after it. Windows does not
           # let a later build replace a running file, but lets it be moved out of the way.
           if [ "$RUNNER_OS" = Windows ]; then mv "$app.exe" "$RUNNER_TEMP/sealed-check.exe" || true; fi
@@ -453,18 +508,39 @@ jobs:
           echo "ended $((i * 500)) ms after the quit, session saved"
       # The terminal app ships as a static musl binary (Homebrew, releases): whatever the
       # dependencies compile from C has to build for musl too, before a release finds out.
-      - name: musl toolchain
+      # The static musl build compiles DuckDB's C++ and every C dependency with Zig, as
+      # the release does.
+      - name: Zig and cargo-zigbuild
         if: runner.os == 'Linux'
-        uses: ./.github/actions/apt-install
-        timeout-minutes: 10
-        with:
-          packages: musl-tools
+        uses: ./.github/actions/zig
+        timeout-minutes: 20
       - name: Terminal app, static musl build
         if: runner.os == 'Linux'
         run: |
           target="$(uname -m)-unknown-linux-musl"
           rustup target add "$target"
-          cargo build -p coxswain --target "$target" --locked
+          cargo zigbuild -p coxswain --features sql --target "$target" --locked
+          # Static, and it runs: a musl build that linked a glibc or libstdc++ of the runner's
+          # would still start here, so `file` must say so.
+          file "target/$target/debug/coxswain" | tee /dev/stderr | grep -q 'static'
+          "target/$target/debug/coxswain" --version
+          # And SQL runs in it: one query through the child the app starts (`--sql-query`). Its
+          # standard input stays open while the query runs (closed, the child takes its app for
+          # gone and ends), so the query goes through a fifo held open until the child is done.
+          w=$(mktemp -d)
+          printf 'a,b\n1,x\n2,y\n' > "$w/t.csv"
+          mkfifo "$w/in"
+          "target/$target/debug/coxswain" --sql-query csv "$w/t.csv" < "$w/in" > "$w/out" 2> "$w/err" &
+          pid=$!
+          exec 3> "$w/in"
+          sql='SELECT sum(a) AS s FROM data'
+          printf '%s\n%s' "${#sql}" "$sql" >&3
+          code=0
+          wait "$pid" || code=$?
+          exec 3>&-
+          [ "$code" = 0 ] || { cat "$w/err"; echo "::error::the SQL child ended with $code"; exit 1; }
+          [ "$(tail -n 2 "$w/out")" = "$(printf 's\n3')" ] || { cat -A "$w/out"; echo "::error::the SQL child's answer is not s = 3"; exit 1; }
+          rm -r "$w"
 
       # ARM Linux and Windows on ARM: releases bundle the desktop app there too, so the bundlers
       # have to run before a release finds out. A debug build, to reuse what the tests compiled;
@@ -474,7 +550,7 @@ jobs:
         working-directory: gui
         shell: bash
         run: |
-          npx tauri build --debug --ci --bundles ${{ runner.os == 'Linux' && 'deb,appimage' || 'nsis,msi' }}
+          npx tauri build --debug --ci --features sql --bundles ${{ runner.os == 'Linux' && 'deb,appimage' || 'nsis,msi' }}
           # The menu entry (gui/src-tauri/coxswain.desktop): a file manager, handed the files and
           # folders it is opened with.
           if [ "$RUNNER_OS" = Linux ]; then

@@ -31,7 +31,7 @@ jobs:
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
-    timeout-minutes: 120
+    timeout-minutes: 150 # 113 min with SQL (DuckDB) built (#1563), +30%
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +82,8 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          # Three programs with DuckDB linked at once outgrow the default 6 GB (ld was killed, #1563).
+          mem: 12288
           custom-shell-name: vmsh
           prepare: |
             /usr/sbin/pkg_add pkgin || true
@@ -98,7 +100,12 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
-            cargo build -p coxswain -p coxswain-gui --locked
+            # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
+            cargo test -p coxswain-core --features sql --locked --lib sql::
+            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
+            ulimit -H -d unlimited 2>/dev/null || true
+            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
+            cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
             # and the sample separate program (examples/plugin_program.rs), then both apps built
             # with them.

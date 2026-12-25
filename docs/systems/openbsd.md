@@ -199,6 +199,7 @@ for the rc.d script.
 | File flags | Not shown or set: Properties has no *Flags* line, and **F9** → *File flags* says *File flags are for FreeBSD and macOS* |
 | ZFS | None on OpenBSD |
 | The update notice | Names the install line ([Updating](#updating-and-uninstalling)) |
+| [SQL over Parquet and CSV](../previews/sql.md) | In the release archives (the install script's). The OpenBSD port and a build with the default features have no DuckDB: a Parquet or CSV preview shows its rows without the **SQL…** button, and a notice says so once. Each query runs in a process held to 2 GB of data (`RLIMIT_DATA`), or to your class's `datasize-max` when that is lower |
 
 ## Updating and uninstalling
 

@@ -4,13 +4,37 @@
 // (`{ sealedKey }`), which takes only those (`fromFrame`, gui/src/frame-keys.js). They are Esc
 // (gives the keys back), the function keys and the menu key with any modifier, and Ctrl+Tab.
 // Scrolling keys, Tab and typing stay in the frame. A built-in viewer's page has them all. A
-// plugin's page gets no key of the app's on Linux and the BSDs, where the app takes them before
-// WebKit hands them to it (`sealed::app_keys`); what this script says from a plugin's page counts
-// only as Esc or the key that gives the keys back, and only gives them back (SealedFrame.svelte).
+// plugin's page gets no key of the app's: its own web view takes them before WebKit hands them to
+// it (gui/src-tauri/src/plugin_page.rs); what this script says from a plugin's page counts only as
+// Esc or the key that gives the keys back, and only gives them back (PluginPage.svelte).
 // Esc goes to the page first, so a viewer's find bar or dialog still closes on it: it is posted
 // once the page is done with it, saying whether the page did something with it (`handled`: it
 // called preventDefault or changed itself). Only a built-in viewer keeps the keys then, and a
 // second Esc in a row gives them back all the same.
+// A plugin's page has a web view of its own on WebKitGTK (gui/src-tauri/src/plugin_page.rs), with
+// no frame above it: its parent is itself. There every message it posts (its own, and the keys
+// here) goes on to that view's one handler, which hands it to the app; only those the page
+// really posted, no event a script made up. (Its script can call the handler itself all the same:
+// everything it sends is untrusted, and whether the user was in the page is told by the app,
+// not by the page.) Being its own parent, the page also hears what it posts itself.
+(() => {
+  const handler = typeof self !== "undefined" && self === top ? self.webkit?.messageHandlers?.coxswain : null;
+  if (!handler) return;
+  const send = handler.postMessage.bind(handler);
+  const json = JSON.stringify;
+  addEventListener(
+    "message",
+    (e) => {
+      if (!e.isTrusted || e.source !== self) return;
+      try {
+        send(json(e.data));
+      } catch {
+        // Not a message as JSON can say it: nothing is sent.
+      }
+    },
+    true,
+  );
+})();
 (() => {
   const KEYS = /^(Escape|ContextMenu|F([1-9]|1[0-2]))$/;
   const FLAGS = ["ctrlKey", "shiftKey", "altKey", "metaKey"];
