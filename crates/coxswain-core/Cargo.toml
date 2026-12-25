@@ -160,7 +160,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # JPEG XL, in pure Rust; no colour management library (lcms2 is C).
 jxl-oxide = { version = "0.12.6", optional = true, default-features = false, features = ["image", "rayon"] }
 # Outlook's `.msg` is a compound file (OLE); not the one tauri's `infer` brings (0.14).
-cfb = { version = "0.16", optional = true }
+cfb = { version = "0.17", optional = true }
 # A data file's tree in the preview: YAML, in pure Rust, its maps in their order.
 yaml-rust2 = { version = "0.13.2", default-features = false }
 # A property list (binary or XML) for the preview, as XML.
@@ -187,7 +187,7 @@ resvg = { version = "0.50", optional = true, default-features = false }
 # Builds the cabinets the tests read (MSZIP).
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
-cfb = "0.16"
+cfb = "0.17"
 # The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
 crc32fast = "1.5"
 
