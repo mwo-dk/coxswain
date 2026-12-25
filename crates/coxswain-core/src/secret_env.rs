@@ -39,7 +39,7 @@ fn hides() -> bool {
 
 /// Names a `*_env` setting may not use: the system's own variables, which programs need and
 /// which are no secret. Such a setting counts as unset.
-const REFUSED: &[&str] = &["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG"];
+const REFUSED: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG", "DISPLAY", "SSH_AUTH_SOCK"];
 
 /// Whether `name` can name a secret's variable: not empty, not one of `REFUSED`, and without
 /// `=` or NUL (a key or a connection string pasted in place of its variable's name), which no
@@ -145,13 +145,13 @@ fn wipe(name: &str) {
         return;
     }
     let prefix = format!("{name}=");
-    let Ok(c_name) = std::ffi::CString::new(name) else { return };
     // SAFETY: `environ` is the null-ended array of the process's variables, each a C string
     // that stays where it is until the variable is changed; only the bytes after `=` are
-    // written, each within its own string, before `unsetenv` takes the pointer away (it frees
-    // no string it did not make, and those at the stack's top it never made). What holds the
-    // environment still: at the start (`read_named` from each `main` and `helper::serve`) no
-    // other thread runs. Later, for a name first set in Settings while Coxswain runs, other
+    // written, each within its own string, before `remove_var` takes the pointer away (it
+    // frees no string it did not make, and those at the stack's top it never made). What holds
+    // the environment still: at the start (`read_named` from each `main` and `helper::serve`)
+    // Coxswain has started no thread of its own (a library's idle pool, rayon's, may wait, and
+    // reads no environment). Later, for a name first set in Settings while Coxswain runs, other
     // threads do: std's own reads and writes of the environment are not held off by this, so a
     // thread reading this very variable at that moment could see some of its bytes zeroed, and
     // one changing the environment could move the array as it is walked. Coxswain reads these
@@ -175,8 +175,9 @@ fn wipe(name: &str) {
                 i += 1;
             }
         }
-        // Its answer is not needed: a name `usable` let through is one it takes.
-        libc::unsetenv(c_name.as_ptr());
+        // Through std, so a name first set while Coxswain runs takes std's lock of the
+        // environment; `usable` keeps out the names it would panic on.
+        std::env::remove_var(name);
     }
 }
 

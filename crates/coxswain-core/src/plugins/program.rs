@@ -15,7 +15,8 @@
 //! Unless the user trusts it, it runs in the system's sandbox (`sandbox`). Each call has its
 //! deadline (a watchdog stops the process past it), the session a store of call time that only the user's input fills, the process
 //! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
-//! session ends or a cap is passed; never a group.
+//! session ends or a cap is passed; never a group, but on macOS the one made for a sandboxed
+//! program and its helper (`sandbox::macos`).
 
 use super::{Error, Limits, Usage};
 use crate::preview::Files;
@@ -322,6 +323,15 @@ impl Program {
     }
 }
 
+/// How a program ended, as its status says: on macOS a sandboxed program's comes through its
+/// helper, where a signal arrives as an exit code above 128 (`sandbox::macos::Child::said`).
+fn ended_as(_c: &Child, s: std::process::ExitStatus) -> String {
+    #[cfg(target_os = "macos")]
+    return _c.said(s);
+    #[allow(unreachable_code)]
+    s.to_string()
+}
+
 /// `c` started. On Linux from a thread that lives as long as Coxswain, as the parent-death
 /// signal follows the thread that started a process, not the process.
 #[cfg(unix)]
@@ -477,7 +487,8 @@ impl Drop for Process {
         if let Some(d) = self.dog.take() {
             let _ = d.join();
         }
-        // By its own PID, then reaped; never a group.
+        // By its own PID, then reaped; on macOS a sandboxed program's through its helper, or
+        // the group made for it (`sandbox::macos::Child`).
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = c.kill();
         let _ = c.wait();
@@ -519,7 +530,8 @@ impl Process {
         self.kill();
     }
 
-    /// Stopped by its own PID and reaped; never a group.
+    /// Stopped by its own PID and reaped; on macOS a sandboxed program's through its helper,
+    /// or the group made for it (`sandbox::macos::Child`).
     fn kill(&self) {
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = c.kill();
@@ -578,7 +590,10 @@ impl Process {
     /// How the program ended, when it has: waited for a little, as its pipes close first.
     fn ended(&mut self) -> Option<String> {
         for _ in 0..50 {
-            let status = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+            let status = {
+                let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+                c.try_wait().map(|s| s.map(|s| ended_as(&c, s)))
+            };
             if let Ok(Some(s)) = status {
                 // Its last words, as a reason a plugin's author can act on: the last line it
                 // wrote to stderr, plain and short, once the thread reading it has read it all,

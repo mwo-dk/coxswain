@@ -64,7 +64,8 @@ On each of them the program:
   them. So Coxswain keeps its own keys out of reach there:
   - a program in the sandbox is started by a helper, `/bin/sh` with an empty environment, so
     its parent holds nothing to read; the program itself gets no variables at all (through
-    `env -i`);
+    `env -i`). The helper stops the program when Coxswain ends, however it
+    ends (within a second);
   - a key Coxswain reads from a variable (`meaning_key_env`, `ask_key_env`, a store's
     `access_key_id_env`, `secret_key_env`, `session_token_env` or `connection_string_env`) is
     read once, as the settings load, and kept in memory; its value is then overwritten with
@@ -78,7 +79,7 @@ On each of them the program:
   Coxswain on a Mac no longer has that variable: a terminal, a user-menu command, a script, an
   editor. Name a variable of its own in the setting (`COXSWAIN_OPENAI_KEY`, say), not one other
   programs need, such as `OPENAI_API_KEY`. A name with `=` in it (a key pasted in its place) and
-  the system's own `PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR` and `LANG` count as unset. So on a
+  the system's own `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `DISPLAY` and `SSH_AUTH_SOCK` count as unset. So on a
   Mac, while an untrusted plugin may run, do not give other programs a password or token on
   their command line or in their environment. Of the other kernel values (`sysctl`) it reads
   only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,

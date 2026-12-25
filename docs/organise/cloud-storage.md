@@ -135,8 +135,7 @@ Each `[[storage.stores]]`:
 | `connection_string_env` | Azure | The variable that holds the connection string |
 
 Each `*_env` key names a variable, never the secret itself: a name with `=` in it (a key or a
-connection string pasted in) and the system's own `PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR`
-and `LANG` count as unset. Coxswain reads the variable once, as it loads its settings. On macOS
+connection string pasted in) and the system's own `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG`, `DISPLAY` and `SSH_AUTH_SOCK` count as unset. Coxswain reads the variable once, as it loads its settings. On macOS
 it then wipes the value from its own environment and removes the variable, so a sandboxed
 plugin cannot read it there ([program plugins](../plugins/programs.md#the-sandbox)); a program
 started from Coxswain on a Mac does not get that variable.

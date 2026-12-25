@@ -3262,7 +3262,7 @@ fn main() {
         Config::default()
     });
     // After the settings, whose load reads and (on macOS) wipes the secrets they name by a
-    // variable while no other thread runs yet: what a write of an archive cut short by a crash
+    // variable before Coxswain starts a thread of its own: what a write of an archive cut short by a crash
     // left beside it.
     std::thread::spawn(coxswain_core::spill::at_start);
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));

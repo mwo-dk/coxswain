@@ -73,7 +73,7 @@ const PROFILE: &str = r#"(version 1)
 
 const SH: &str = "/bin/sh";
 
-/// The helper, as `sh -c HELPER sh <command…>`: it starts the command through `env -i`, so the
+/// The helper, as `sh -c HELPER sh <Coxswain's PID> <command…>`: it starts the command through `env -i`, so the
 /// program gets none of the shell's variables (`PWD`, `SHLVL`, `_`), with its own stdin, and
 /// gives up its pipes, so the program's end closes them. A TERM (`Child::kill`) stops the
 /// program with KILL, then the helper itself, so Coxswain sees a stop as a kill, as before.
@@ -81,23 +81,31 @@ const SH: &str = "/bin/sh";
 /// 128 and the signal's number, as a shell gives it, since `exit 145` and SIGSTOP (17) alike
 /// would read as 145. `t` records a TERM that came before the program's PID was known, which
 /// is then stopped at once; `p` is cleared once the program is reaped, so a late TERM names no
-/// PID.
-const HELPER: &str = r#"t= p=
+/// PID. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
+/// one already gone by then starts nothing) is still there, and stops the program once it is gone, however it ended (a terminal app ended by a HUP): the program
+/// has a group of its own and the helper its pipes on /dev/null, so nothing else would.
+const HELPER: &str = r#"t= p= w= o=$1
+shift
+[ "$PPID" = "$o" ] || exit 1
 trap 't=1; [ -z "$p" ] || kill -KILL "$p" 2>/dev/null' TERM
 exec 3<&0 0</dev/null
 /usr/bin/env -i "$@" <&3 3<&- &
 p=$!
 exec 3<&- 1>/dev/null 2>&1
 [ -z "$t" ] || kill -KILL "$p"
+(while kill -0 "$o" 2>/dev/null; do sleep 1; done; kill -KILL "$p" 2>/dev/null) &
+w=$!
 wait "$p"
 s=$?
 if [ -n "$t" ]; then
   wait "$p"
   p=
+  kill -KILL "$w" 2>/dev/null
   trap - TERM
   kill -KILL $$
 fi
 p=
+kill -KILL "$w" 2>/dev/null
 trap - TERM
 exit "$s"
 "#;
@@ -123,7 +131,7 @@ pub(crate) fn command(entry: &Path, dir: &Path) -> std::io::Result<Command> {
         s.push(p);
         s
     };
-    c.arg("-c").arg(HELPER).arg("sh").arg(SANDBOX_EXEC);
+    c.arg("-c").arg(HELPER).arg("sh").arg(std::process::id().to_string()).arg(SANDBOX_EXEC);
     // A group of its own, which the program joins: should the helper not pass a stop on, the
     // group is stopped (`Child::kill`). Its ID is the helper's PID, never reaped before that.
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
@@ -155,8 +163,16 @@ impl Child {
     /// A helper that has not ended within `PASS_ON` of its TERM is stopped with KILL, with
     /// its group (`stop_group`).
     pub(crate) fn kill(&mut self) -> std::io::Result<()> {
-        if !self.helped || self.inner.try_wait()?.is_some() {
+        if !self.helped {
             return self.inner.kill();
+        }
+        // A helper that ended by itself (killed from outside, say) may leave its program
+        // behind, in its group: the group is stopped all the same. Its ID stays the group's
+        // while the group has members, and the system gives no new process an ID a group holds.
+        if self.inner.try_wait()?.is_some() {
+            // SAFETY: a signal to the group made for our own child; refused when it is empty.
+            unsafe { libc::killpg(self.inner.id() as libc::pid_t, libc::SIGKILL) };
+            return Ok(());
         }
         // SAFETY: a signal to our own child, not yet reaped.
         if unsafe { libc::kill(self.inner.id() as libc::pid_t, libc::SIGTERM) } != 0 {
@@ -183,6 +199,15 @@ impl Child {
             return self.inner.kill();
         }
         Ok(())
+    }
+
+    /// `s` in words: through the helper, an exit code above 128 is most likely the signal of
+    /// that number less 128, as a shell gives it, and said so.
+    pub(crate) fn said(&self, s: std::process::ExitStatus) -> String {
+        match s.code() {
+            Some(c) if self.helped && c > 128 => format!("{s}, probably signal {}", c - 128),
+            _ => s.to_string(),
+        }
     }
 
     pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
@@ -250,6 +275,19 @@ mod tests {
         assert!(gone(pid), "the program {pid} outlived its helper");
     }
 
+    /// Coxswain gone (here the shell that started the helper, ended at once), the helper stops
+    /// the program and ends.
+    #[test]
+    fn the_program_ends_when_coxswain_is_gone() {
+        let o = Command::new(super::SH)
+            .env_clear()
+            .args(["-c", r#"sh -c "$1" sh $$ /bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!; sleep 1"#, "sh", super::HELPER])
+            .output()
+            .unwrap();
+        let helper: libc::pid_t = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap();
+        assert!(gone(helper), "the helper {helper} and its program outlived their parent");
+    }
+
     /// A helper that does not pass a stop on is stopped with its group, the program with it.
     #[test]
     fn the_program_ends_with_its_helpers_group() {
@@ -269,7 +307,7 @@ mod tests {
         // An exit code above 128 stays one: not raised again as a signal (145 would stop the
         // helper, as SIGSTOP). The helper alone, as a shell does not start in the sandbox.
         let mut c = Command::new(super::SH);
-        c.env_clear().arg("-c").arg(super::HELPER).args(["sh", "/bin/sh", "-c", "exit 145"]);
+        c.env_clear().arg("-c").arg(super::HELPER).arg("sh").arg(std::process::id().to_string()).args(["/bin/sh", "-c", "exit 145"]);
         let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
         assert_eq!(s.code(), Some(145), "{s}");
     }
