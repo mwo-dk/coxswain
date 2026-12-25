@@ -219,7 +219,21 @@ the next **Ctrl+Z** undoes, and says the move or rename waits until then.
 Several find and replaces on the same file are undone one after the other, the newest first. An undo
 writes the file anew, and Coxswain knows that new file as the one the older replace wrote. Only a file
 it wrote itself counts: when another program put a file of that name there, also one with the very
-same content, the find and replaces from before that are refused and not kept. The one exception is
+same content, the find and replaces from before that are refused and not kept. Coxswain knows its file
+by the disk, the file's number on it and its content. A disk gives a deleted file's number to a new
+file, so where the system also tells when a file was made (its birth time), a file made after the
+replace's is not the replace's file: on FreeBSD and NetBSD, on Linux (ext4, btrfs, XFS, tmpfs and
+other disks that keep it) and on macOS. A time set back on the file (`touch -d` with an older date,
+which on FreeBSD, NetBSD and macOS moves the birth time back too) does not matter: the undo still
+goes ahead. The check guards the undo of four kinds of operation: a find and replace, a preview's
+change, attributes, and a folder sync. Move, rename, copy, new file and new folder are undone by path
+and time stamp, as before. Linux's overlayfs (containers, some live systems) gives a file a new birth
+time when it copies it up, so there Coxswain uses none and undo behaves as without it. On
+Windows NTFS gives a reused number a new sequence part, so it never matches there. On OpenBSD (whose
+disks keep no birth time), illumos and Android, on Linux's overlayfs, on Windows on a FAT or exFAT disk or a network drive,
+and on any disk that keeps no birth time, a file made in place of a deleted one with the very content
+the replace wrote, which got its number, counts as the replace's file and is written over by the
+undo; nothing in it is lost, as it holds just what the replace wrote. The one exception is
 a replace whose new file the system would not describe right after writing it (a network share that
 dropped, say): Coxswain then knows that file by its content alone, so a file of that name with the
 very same content counts as it, and is written over by the undo.

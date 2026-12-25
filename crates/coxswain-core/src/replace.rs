@@ -659,7 +659,7 @@ pub(crate) fn write_back(path: &Path, from: &std::fs::File, pin: Pin, any_file: 
         Ok(from)
     };
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
-    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_file(&pin.file) || pin.file.is_untold()))).map_err(|why| {
+    look().and_then(|now| rewrite_same(&p, path, &now, || Ok(sum.clone()), from, &|| Ok(())).map(|id| (id, now.id.same_not_reused(&pin.file) || pin.file.is_untold()))).map_err(|why| {
         // Changed: for good when it is another file or has other content, looked at once more, not
         // when only its permissions changed while it was written.
         let gone = is_changed(&why) && look().is_err_and(|e| is_changed(&e));
@@ -703,12 +703,13 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
     Err(e)
 }
 
-/// The file at `p` opened to read, while it is still `file` (device and inode), whatever its
-/// ctime: looked at once more when that moved between the look and the open.
+/// The file at `p` opened to read, while it is still `file` (device and inode, and not made
+/// after it: a file that got its number), whatever its ctime: looked at once more when that moved
+/// between the look and the open.
 pub(crate) fn open_same(p: &pinned::Place, file: &Id) -> std::io::Result<(std::fs::File, pinned::Stat)> {
     let open = || {
         let now = p.stat()?;
-        if now.id.same_file(file) { p.open(now.id) } else { Err(pinned::changed()) }
+        if now.id.same_not_reused(file) { p.open(now.id) } else { Err(pinned::changed()) }
     };
     open().or_else(|e| if e.to_string() == t!("pinned.changed") { open() } else { Err(e) })
 }
@@ -1142,6 +1143,52 @@ pub(crate) mod tests {
         assert!(now.id.same_file(&was) && now.id != was);
         std::fs::write(&a, "y").unwrap();
         assert!(same_content(&p, &was, &hash(b"x")).is_err());
+    }
+
+    /// Undo of a replace whose file was deleted, and a new one with the very content written got
+    /// its number (a disk gives freed numbers out again): where the system tells when each was
+    /// made, the later birth time tells it is not the replace's file. The same file still is, also
+    /// with its birth time pulled back (FreeBSD, NetBSD and macOS do that when its time of last
+    /// write is set earlier), and where either side does not know its birth time (a history from
+    /// an older version, a system that keeps none), it is known as before, by device, number and
+    /// content.
+    #[cfg(unix)]
+    #[test]
+    fn undo_takes_no_file_that_got_a_deleted_ones_number() {
+        let d = crate::fs::Scratch::named("replace-born");
+        let a = d.join("a");
+        std::fs::write(&a, "new").unwrap();
+        let p = pinned::place(&a).unwrap();
+        let kept = d.join("kept");
+        std::fs::write(&kept, "x").unwrap();
+        let kept = std::fs::File::open(&kept).unwrap();
+        let pin = |file: Id| Pin { dir: p.dir_id(), file, sum: Some(hash(b"new")) };
+        let undo = |file| {
+            let r = write_back(&a, &kept, pin(file), false).map(|(_, own)| own);
+            let undone = std::fs::read(&a).unwrap() == b"x";
+            std::fs::write(&a, "new").unwrap();
+            (r, undone)
+        };
+        // Each undo writes the file anew: the pin is of the file as it is now.
+        let now = || p.stat().unwrap().id;
+        if let Some((s, n)) = now().born {
+            // The number, the device and the content are the replace's; the birth time is later.
+            let (r, undone) = undo(Id { born: Some((s - 1, n)), ..now() });
+            assert!(r.is_err_and(|r| !r.passes) && !undone, "taken for the replace's file");
+            // Its birth time earlier now than when the replace wrote it: pulled back, the same file.
+            let (r, undone) = undo(Id { born: Some((s + 1, n)), ..now() });
+            assert!(r.is_ok_and(|own| own) && undone, "a birth time pulled back");
+        }
+        let (r, undone) = undo(now());
+        assert!(r.is_ok_and(|own| own) && undone, "the same file");
+        let (r, undone) = undo(Id { born: None, ..now() });
+        assert!(r.is_ok_and(|own| own) && undone, "a history from before birth time was kept");
+        // Its time of last write set back past its birth: still the replace's file, wherever the
+        // system pulls the birth time back with it.
+        let was = now();
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
+        let (r, undone) = undo(was);
+        assert!(r.is_ok_and(|own| own) && undone, "a time set back");
     }
 
     /// A write planned just before the ctime moved by itself is still made, and undone from the
