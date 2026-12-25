@@ -390,13 +390,10 @@ mod windows {
             && !b.iter().any(|&c| matches!(c, 0..=31 | b'<' | b'>' | b':' | b'"' | b'/' | b'\\' | b'|' | b'?' | b'*'))
     }
 
-    /// `CON`, `NUL`, `COM1`, `LPT²` … with or without an extension: the shell opens the device.
+    /// `CON`, `NUL`, `COM0`, `LPT²` … with or without an extension: the shell opens the device.
+    /// The one check every other path of ours uses; a name that is not UTF-8 is never one.
     fn device(name: &OsStr) -> bool {
-        let stem = name.as_encoded_bytes().split(|&c| c == b'.').next().unwrap_or_default().trim_ascii_end();
-        ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].iter().any(|d| stem.eq_ignore_ascii_case(d.as_bytes()))
-            || (stem.len() > 3
-                && (stem[..3].eq_ignore_ascii_case(b"COM") || stem[..3].eq_ignore_ascii_case(b"LPT"))
-                && matches!(&stem[3..], [b'1'..=b'9'] | b"\xc2\xb9" | b"\xc2\xb2" | b"\xc2\xb3"))
+        name.to_str().is_some_and(crate::archive::device)
     }
 
     struct Com;
@@ -449,6 +446,8 @@ mod windows {
                 r"C:\dir\file.txt:stream",
                 r"C:\dir\NUL.tar.gz",
                 r"C:\dir\com1.txt",
+                r"C:\dir\COM0.txt",
+                r"C:\dir\lpt0",
                 r"C:\dir\LPT²",
             ] {
                 assert_eq!(shell(p), None, "{p}");
