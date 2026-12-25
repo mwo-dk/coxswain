@@ -316,7 +316,7 @@ impl Settings {
             tools_rx: None,
             newer: Default::default(),
             servers: st.history_servers.clone(),
-            tip: coxswain_core::tips::latest(&app.cfg, &st, false),
+            tip: coxswain_core::tips::latest(&app.cfg, &st, false, coxswain_core::tips::now()),
             silenced: coxswain_core::tips::silenced(&st),
             engines: vec![],
             engine: None,

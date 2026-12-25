@@ -131,7 +131,7 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 
 - **The entry:** the manifest's `entry`, a plain file in the package. On Windows it must end in
   `.exe`: a `.bat` or a `.cmd` would run through `cmd.exe`, so those are refused at install.
-  Installing makes the entry readable and runnable for you alone (Linux, the BSDs, illumos and
+  Installing makes the entry readable and runnable for you alone (the BSDs, illumos, Linux and
   macOS).
 - **Never through a shell, and with no arguments.**
 - **An empty environment:** no variables at all. On Windows it gets only `SystemRoot`, which
@@ -139,7 +139,7 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   `USERPROFILE`, each naming its AppContainer's own folder, which Windows needs to start it
   there; in FreeBSD's sandbox the runtime linker gets `LD_LIBRARY_PATH_FDS`.
 - **The working folder:** the plugin's installed version folder, where its `plugin.toml` is.
-- **Handles:** stdin, stdout and stderr are pipes. On Linux, the BSDs, illumos and macOS every
+- **Handles:** stdin, stdout and stderr are pipes. On the BSDs, illumos, Linux and macOS every
   other handle closes when the program starts, but for one on FreeBSD, illumos, Linux and
   Android: its own entry file, open for reading only, as the program is started from it
   (`fexecve`) and a `#!` script's interpreter reads it. On Windows Coxswain starts it with a
@@ -240,7 +240,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | What one answer holds | 64 MiB and 1,000,000 strings once decoded, as for a WebAssembly plugin: each string counts its bytes and 24 more, each array or object 24, each number one byte | The same |
 | A request for a file | 4 KiB, its line | The same |
 | A read | 1 MiB | The session ends |
-| Memory | 1 GiB: private memory on Linux and OpenBSD, the address space on FreeBSD, NetBSD and illumos, a job's limit on Windows; on macOS Coxswain watches its footprint | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On macOS Coxswain stops it: *the plugin ran out of memory* |
+| Memory | 1 GiB: the address space on FreeBSD; private memory on OpenBSD; the address space on NetBSD and illumos; private memory on Linux; on macOS Coxswain watches its footprint, and on Windows it is a job's limit | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On macOS Coxswain stops it: *the plugin ran out of memory* |
 | Core files | None | |
 | stderr | The first 64 KiB of each call are kept for `--plugin test`; the rest is read and dropped | The program goes on |
 | Preview sessions | 4 of one plugin at once | The fifth preview says to close one |

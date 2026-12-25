@@ -154,10 +154,11 @@ pub struct Tip {
 /// first, in the order of `TIPS`, then the one shown longest ago. It is put down in `st` as
 /// shown: an app shows it only once that is saved, or it would come again and again.
 pub fn next(cfg: &Config, st: &mut AppState, gui: bool, now: u32) -> Option<Tip> {
-    let last = TIPS.iter().filter_map(|p| p.shown_at(st)).max();
-    // A clock once set ahead does not hold the tips back until then. The first-run guide is the
-    // first thing a new user is told.
-    if !cfg.tips || st.guide_due() || last.is_some_and(|t| t <= now && now - t < EVERY) {
+    // A clock once set ahead does not hold the tips back until then, nor, once one is shown at
+    // the right time, let one come at every look. The first-run guide is the first thing a new
+    // user is told.
+    let last = TIPS.iter().filter_map(|p| p.shown_at(st)).filter(|&t| t <= now).max();
+    if !cfg.tips || st.guide_due() || last.is_some_and(|t| now - t < EVERY) {
         return None;
     }
     let mut left: Vec<&Pick> = TIPS.iter().filter(|p| p.fits(gui) && !p.used(&st.hints_shown) && !crate::notices::silenced(&st.notices_dismissed, &p.id())).collect();
@@ -168,9 +169,10 @@ pub fn next(cfg: &Config, st: &mut AppState, gui: bool, now: u32) -> Option<Tip>
     Some(tip)
 }
 
-/// The tip shown last, for Settings → Overview, while tips are on and it is not silenced.
-pub fn latest(cfg: &Config, st: &AppState, gui: bool) -> Option<Tip> {
-    let p = TIPS.iter().filter(|p| p.fits(gui) && p.shown_at(st).is_some()).max_by_key(|p| p.shown_at(st))?;
+/// The tip shown last at `now` (Unix seconds), for Settings → Overview, while tips are on and it
+/// is not silenced. A time ahead of `now` (a clock once set ahead) is not counted, as in `next`.
+pub fn latest(cfg: &Config, st: &AppState, gui: bool, now: u32) -> Option<Tip> {
+    let p = TIPS.iter().filter(|p| p.fits(gui) && p.shown_at(st).is_some_and(|t| t <= now)).max_by_key(|p| p.shown_at(st))?;
     (cfg.tips && !crate::notices::silenced(&st.notices_dismissed, &p.id())).then(|| p.tip(cfg, gui)).flatten()
 }
 
@@ -233,7 +235,7 @@ mod tests {
     fn one_a_day_each_before_any_again_then_the_longest_ago() {
         let (cfg, mut st) = due();
         let first = next(&cfg, &mut st, true, T).expect("a tip");
-        assert_eq!(latest(&cfg, &st, true), Some(first.clone()));
+        assert_eq!(latest(&cfg, &st, true, T), Some(first.clone()));
         assert!(next(&cfg, &mut st, true, T + EVERY - 1).is_none());
         let mut rest = all(&cfg, &mut AppState { hints_shown: BTreeMap::new(), ..st.clone() }, true);
         assert_eq!(rest.remove(0), first);
@@ -244,6 +246,23 @@ mod tests {
         assert_eq!(next(&cfg, &mut st, true, again), Some(first));
         // The clock was ahead: no wait until then.
         assert!(next(&cfg, &mut st, true, T).is_some());
+        // And then one a day again, though the other tips' times are still ahead.
+        assert!(next(&cfg, &mut st, true, T + 1).is_none());
+    }
+
+    #[test]
+    fn the_tip_shown_last_leaves_out_a_time_ahead_of_now() {
+        let (cfg, mut st) = due();
+        let first = next(&cfg, &mut st, true, T).expect("a tip");
+        assert_eq!(latest(&cfg, &st, true, T), Some(first.clone()));
+        assert_eq!(latest(&cfg, &st, true, T + EVERY), Some(first.clone()));
+        // One stamp ahead of now, every other never shown: no tip was shown yet.
+        assert_eq!(latest(&cfg, &st, true, T - 1), None);
+        // A later one shown while the clock was ahead does not take the place of the first.
+        let second = next(&cfg, &mut st, true, T + 10 * EVERY).expect("a tip");
+        assert_ne!(second, first);
+        assert_eq!(latest(&cfg, &st, true, T + EVERY), Some(first));
+        assert_eq!(latest(&cfg, &st, true, T + 10 * EVERY), Some(second));
     }
 
     #[test]
@@ -265,7 +284,7 @@ mod tests {
         crate::notices::unsilence(&mut st, &came[0].id);
         assert_eq!(next(&cfg, &mut st, true, T).as_ref(), Some(&came[0]));
         cfg.tips = false;
-        assert!(next(&cfg, &mut st, true, T + EVERY).is_none() && latest(&cfg, &st, true).is_none());
+        assert!(next(&cfg, &mut st, true, T + EVERY).is_none() && latest(&cfg, &st, true, T).is_none());
     }
 
     #[test]
