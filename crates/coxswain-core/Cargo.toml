@@ -169,7 +169,7 @@ plist = { version = "1.10.1", optional = true }
 # A plugin's functions and string encoding looked at before an engine sees it (wasmtime's own):
 # each function validated as it is counted, so its operand stack is known. The wasmi engine reads
 # the component's sections and types with it too.
-wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
+wasmparser = { version = "0.264", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
 # Plugins' interpreter on OpenBSD and NetBSD (`plugins::interp`, #1198), pure Rust; built everywhere
 # with the feature so the plugin tests run on it on every system too (COXSWAIN_PLUGIN_ENGINE=wasmi).
 # auto-dispatch: a loop where the build cannot make tail calls (debug builds), not a native stack
