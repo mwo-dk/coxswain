@@ -155,7 +155,7 @@ owner's machine setup (`setup-coxswain-dev.sh`: check mode by default, which cha
 machine runs the check first. It must provide:
 
 - **Rust** through rustup: stable as the default, with the `x86_64-unknown-linux-musl` and
-  `wasm32-unknown-unknown` targets, and the Rust each BSD packages as a toolchain of its own
+  `wasm32-unknown-unknown` targets, and the Rust OpenBSD and NetBSD package as a toolchain of its own
   (the versions in `tools/msrv-check.py`), so a crate that check flags can be built with it;
 - **Node** 24 or newer (CI's version) and npm;
 - **podman**, rootless, with the images the pictures need (draw.io, Kroki, OCRmyPDF) at the
