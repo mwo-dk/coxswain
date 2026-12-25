@@ -283,7 +283,8 @@
       }
     }
     // A game in an SGF file: the same, looked for by the session on a thread of its own.
-    if (games && h.snippet && chessFormat(basename(h.path)) === "sgf") {
+    // A backgammon match (`.mat`) too.
+    if (games && h.snippet && ["sgf", "mat"].includes(chessFormat(basename(h.path)))) {
       ui.chessAt = { path: h.path, hit: h.snippet };
       ui.showPreview = true;
     }

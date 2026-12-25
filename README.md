@@ -16,7 +16,7 @@ Coxswain is a two-panel file manager in the Norton Commander tradition, as a ter
 |---|---|---|
 | **ZFS snapshots as folders.** **Alt+Z** lists a folder's snapshots; Enter shows it as it was, F5 copies a file back. FreeBSD and illumos, OpenZFS on Linux and macOS. [ZFS snapshots](docs/files/zfs-snapshots.md) | **Find files.** One field, **Ctrl+F**, for names, the words inside files, what files are about and git history, inside archives too. [Search](docs/search/README.md) | **Ask your files.** A question in your own words, answered with numbered sources by a model on your machine or your own server. [Ask](docs/search/ask.md) |
 | **Previews.** Code, Markdown, PDF, Office, spreadsheets, databases, pictures, video, fonts, diagrams, neural network models, SBOMs and more, in both apps; tables, trees, archives and boards open in parts you work in, every row read as you reach it. [The preview pane](docs/previews/README.md) · [Previews in blocks](docs/previews/blocks.md) | **Archives are folders.** zip, 7z and tar: go in, preview, copy out, pack, with passwords. [Archives](docs/files/archives.md) | **Git in every panel.** Status per file, history (**Ctrl+G**) and branches (**Alt+B**) as folders; Jujutsu, Mercurial, Subversion and CVS too. [Git](docs/panels/git.md) |
-| **Compare and sync folders.** **Ctrl+F2** marks what differs; make one side like the other after a plan. [Compare folders](docs/files/compare-folders.md) | **Where the space goes.** **Alt+U** draws a folder or a drive as a treemap, the disk's health beside it; duplicates found by content. [Space](docs/panels/space.md) · [Disk health](docs/panels/disk-health.md) · [Duplicates](docs/files/duplicates.md) | **Chess and other games.** PGN, SCID and ChessBase databases as tables, each game on a board; go, draughts, xiangqi, shogi and bridge. [Chess games](docs/previews/chess.md) |
+| **Compare and sync folders.** **Ctrl+F2** marks what differs; make one side like the other after a plan. [Compare folders](docs/files/compare-folders.md) | **Where the space goes.** **Alt+U** draws a folder or a drive as a treemap, the disk's health beside it; duplicates found by content. [Space](docs/panels/space.md) · [Disk health](docs/panels/disk-health.md) · [Duplicates](docs/files/duplicates.md) | **Chess and other games.** PGN, SCID and ChessBase databases as tables, each game on a board; go, draughts, xiangqi, shogi, bridge and backgammon. [Chess games](docs/previews/chess.md) |
 | **Systems.** FreeBSD, NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), ChromeOS, macOS and Windows; the desktop app on all but illumos and Android. [Systems](docs/systems/README.md) | **Themes and languages.** Thirty-three themes from the Amiga to Windows and Mac, and 55 languages; in the desktop app the age chips take the theme's colours. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md) | **Privacy.** Nothing leaves your machine unless you ask, apart from an update check you can turn off, and files that are only in the cloud are never downloaded behind your back. [Privacy](docs/reference/privacy.md) |
 
 Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). The grid leaves out much that is there too: FreeBSD's file flags (chflags), boot environments and jails, clouds in the sidebar, conversions, bills of materials and provenance, folder sizes, and git's switch, worktrees, fetch and pull; the [docs index](docs/README.md) lists them all. New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
@@ -90,12 +90,14 @@ written until you press **F2**.
 player, opening, result, year and rating; **Enter** on a game shows it on a board with its moves.
 Play your own moves from any position, let an installed engine such as Stockfish analyse the
 game, and build a position index for the opening tree. Find finds games by player or opening.
-Go, draughts, xiangqi, shogi and bridge files open on boards of their own, bridge files as deals; place stones
+Go, draughts, xiangqi, shogi, bridge and backgammon files open on boards of their own, bridge files as deals,
+backgammon matches roll by roll with the dice and the cube; place stones
 on a Go board, and play shogi (drops and promotions too), xiangqi and draughts by their rules. **Tab** moves between the games, the board, the moves and the buttons.
 [Chess games](docs/previews/chess.md) · [Playing on and the engine](docs/previews/chess-play.md) ·
 [Position index and opening tree](docs/previews/chess-positions.md) · [Go](docs/previews/go.md) ·
 [Draughts](docs/previews/draughts.md) · [Xiangqi](docs/previews/xiangqi.md) ·
-[Shogi](docs/previews/shogi.md) · [Bridge](docs/previews/bridge.md)
+[Shogi](docs/previews/shogi.md) · [Bridge](docs/previews/bridge.md) ·
+[Backgammon](docs/previews/backgammon.md)
 
 ### Plugins
 

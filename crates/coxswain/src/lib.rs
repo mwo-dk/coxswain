@@ -5451,7 +5451,9 @@ impl App {
                         }
                         Some(Row::Hit { hit, .. }) => {
                             // A game in a PGN file: that game, on the board.
-                            if matches!(coxswain_core::chess::format(&hit.path), Some(coxswain_core::chess::Format::Pgn | coxswain_core::chess::Format::Sgf | coxswain_core::chess::Format::Pdn | coxswain_core::chess::Format::Kif | coxswain_core::chess::Format::Csa | coxswain_core::chess::Format::Pbn))
+                            if (matches!(coxswain_core::chess::format(&hit.path), Some(coxswain_core::chess::Format::Pgn | coxswain_core::chess::Format::Sgf | coxswain_core::chess::Format::Pdn | coxswain_core::chess::Format::Kif | coxswain_core::chess::Format::Csa | coxswain_core::chess::Format::Pbn))
+                                    // A backgammon match (`.mat`), told from MATLAB's by its bytes.
+                                    || coxswain_core::chess::sniff(&hit.path) == Some(coxswain_core::chess::Format::Backgammon))
                                 && coxswain_core::modules::on("games")
                                 && let Some(snippet) = hit.snippet.clone()
                             {

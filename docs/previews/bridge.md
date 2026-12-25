@@ -130,4 +130,4 @@ result. The table and the auction still show.
 No: it shows the result the file gives, as the contract and the tricks over or under it.
 
 ---
-[← Previous: Shogi games](shogi.md) · [Next: Neural network models →](neural-networks.md)
+[← Previous: Shogi games](shogi.md) · [Next: Backgammon matches →](backgammon.md)

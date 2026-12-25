@@ -1587,6 +1587,8 @@ export async function openGames(path, inside) {
   }
   const f = chessFormat(basename(file));
   // Every games file is its preview in blocks, in a window: Go's own, the games preview for the rest.
+  // A backgammon match: `.mat` by name, an SGF file of backgammon games by the session (`go` routes it).
+  if (f === "mat") return void (ui.modal = { kind: "blocks", path: file, any: "backgammon", feature: "backgammon" });
   ui.modal = f === "sgf" ? { kind: "blocks", path: file, any: "go", feature: "go" } : { kind: "blocks", path: file, any: "chess", feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] ?? "chess" };
 }
 

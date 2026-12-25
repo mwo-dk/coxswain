@@ -402,7 +402,8 @@ export function isLogName(name) {
 }
 
 /** A games file by its name: "pgn" (also packed, a SCID database's .si4 or .si5 and a ChessBase database's .cbh), "epd" (EPD and FEN), "sgf" (Go), "pdn"
- *  (draughts), "shogi" (KIF, CSA), "pbn" (bridge), or ""
+ *  (draughts), "shogi" (KIF, CSA), "pbn" (bridge), "mat" (backgammon, or
+ *  MATLAB's: the session tells them by their bytes), or ""
  *  (`chess::format`). A Polyglot book (.bin) is known by its bytes: `chess_is_book`. */
 export function chessFormat(name) {
   const n = name.toLowerCase();
@@ -412,6 +413,7 @@ export function chessFormat(name) {
   if (n.endsWith(".pdn")) return "pdn";
   if (/\.(kif|kifu|csa)$/.test(n)) return "shogi";
   if (n.endsWith(".pbn")) return "pbn";
+  if (n.endsWith(".mat")) return "mat";
   return "";
 }
 
