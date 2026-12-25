@@ -10,9 +10,9 @@ shows a file's games in a **table**, and each game on a **board** stepped throug
 action**: the 24 points, the bar, the checkers borne off, the dice of the roll shown and the
 cube. Both apps have it. Coxswain only reads: it does not play, roll or analyse.
 
-<!-- screenshot: gui-backgammon.png: the desktop app's games window (Alt+K) on a .mat file, a game a few rolls in: the board with its triangles, white and black checkers, a point marked as the last move, the dice beside the bar and the cube on it; beside it the players and score, the action shown, the cube, pip counts and the actions listed -->
+![A backgammon match in the desktop app's window (Alt+K): the board with its triangles, white and black checkers, a black checker on the bar, the point just moved to marked, the dice 2 and 1 beside the bar and the cube at 2 on it; beside it the players and score, the event, the roll shown, who holds the cube, pip counts and the actions listed](../screenshots/gui-backgammon.png)
 
-<!-- screenshot: tui-backgammon.png: the terminal app's backgammon view in Classic blue: the board in stripes with ● checkers in two colours, the point numbers above and below, the dice in the middle row, the heading and the list of actions beside it -->
+![The terminal app's backgammon view in Classic blue: the board in stripes with ● checkers in two colours, the point numbers above and below, the dice and the cube in the middle row, the heading with the cube and pip counts, and the actions listed beside it](../screenshots/tui-backgammon.png)
 
 - [Using it](#using-it)
 - [The table of games](#the-table-of-games)

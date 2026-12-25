@@ -685,6 +685,34 @@ GN[A study in variations]
 
 (;GM[1]FF[4]SZ[19]HA[0]KM[0]GN[Life and death, elementary]AB[ab][bb][db][eb][cc][cd]AW[fa][cb][fb][dc][ec][fc][ad][dd][be][ce]C[Elementary](;B[ca];W[ea];B[bd];W[ac];B[da]C[Correct.])(;B[da]WV[];W[bc];B[ca]C[Wrong.])(;B[bc]WV[];W[ea];B[ca];W[da]C[Wrong.]))
 EOF
+# Backgammon: a match made up for the demo, in GNU Backgammon's .mat format: one game played
+# to a dropped redouble, the next begun, for Backgammon matches (docs/previews/backgammon.md).
+mkdir -p "$d/Documents/Backgammon"
+cat > "$d/Documents/Backgammon/winter-cup.mat" <<'EOF'
+; [Site "Hangar 3"]
+; [Event "Rocket Club winter cup"]
+
+ 7 point match
+
+
+ Game 1
+ Ada Vance : 0                  Bo Lindqvist : 0
+  1) 31: 8/5 6/5                   42: 8/4 6/4
+  2) 64: 24/18 13/9                62: 24/18 13/11
+  3) 31: 8/7* 8/5                  43: bar/21 11/8
+  4)  Doubles => 2                  Takes
+  5) 64: 13/7 9/5                  55: 13/8(2) 8/3(2)
+  6) 21: 6/4* 5/4                  61: bar/24 13/7*
+  7) 32: bar/23 13/10               Doubles => 4
+  8)  Takes                        31: 8/5 6/5
+  9)  Doubles => 8                  Drops
+      Wins 4 points
+
+ Game 2
+ Ada Vance : 4                  Bo Lindqvist : 0
+  1)                               21: 13/11 6/5
+  2) 65: 24/13                     43: 24/20 13/10
+EOF
 # Geodata, for the maps and facts (docs/previews/geodata.md): a made-up launch range by the sea
 # as GeoJSON (its area, the road and the pads) and a walk round it as GPX, with times.
 mkdir -p "$d/Documents/Maps"

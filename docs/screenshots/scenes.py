@@ -505,6 +505,8 @@ scene("tui-draughts.png", **games("Draughts", 1, "Enter", "wait:2", "PageDown", 
 scene("tui-shogi.png", **games("Shogi", 2, "Enter", "wait:2", "Right*8"))
 scene("tui-xiangqi.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8"))
 scene("tui-bridge.png", **games("Bridge", 1, "Enter", "wait:2", "Right*5"))
+# Backgammon (docs/previews/backgammon.md): winter-cup.mat's first game at Ada's hit on her 4 point, a checker on the bar.
+scene("tui-backgammon.png", **games("Backgammon", 1, "Enter", "wait:2", "Right*11"))
 scene("tui-xiangqi-discs.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8", size=(160, 44)))
 scene("tui-game-pieces.png", **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1"))
 scene("tui-proposed-edit.png", **games("Chess", 5, "Enter", "wait:2", "Right*5", "s", "wait:3"))
