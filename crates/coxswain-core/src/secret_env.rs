@@ -9,8 +9,9 @@
 //! was). So on macOS, once a variable is read, its value's bytes in that block are overwritten
 //! with zeros, in place, and the variable is removed from the environment, so no program
 //! Coxswain starts gets it either. The index helper, which makes vectors with the meaning
-//! server's key, is given the kept values again when an app starts it (`pass_to`), and wipes
-//! its own copy the same way when it reads its settings.
+//! server's key, is handed the search settings' two keys over its stdin when an app starts it
+//! (`hand_to`, `take_handed`), never in its environment; started otherwise (by launchd), it
+//! wipes what its own environment holds as the first thing it does.
 //!
 //! On the other systems nothing is changed: their sandboxes keep a program from other
 //! processes' environments (Landlock leaves it no `/proc`, Capsicum no `kern.proc`), and a
@@ -42,12 +43,12 @@ pub fn var(name: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    if !hides() {
-        return std::env::var(name).ok();
-    }
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = kept.get(name) {
         return v.clone();
+    }
+    if !hides() {
+        return std::env::var(name).ok();
     }
     let v = std::env::var(name).ok();
     wipe(name);
@@ -73,13 +74,52 @@ pub(crate) fn read_search(search: &crate::config::SearchConfig) {
     }
 }
 
-/// The values kept, given to `c`: for the index helper, which needs the meaning server's key
-/// as the app has it.
-pub(crate) fn pass_to(c: &mut std::process::Command) {
-    for (k, v) in KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-        if let Some(v) = v {
-            c.env(k, v);
+/// The variable that tells the index helper its keys come on its stdin. It holds no secret.
+const ON_STDIN: &str = "COXSWAIN_KEYS_ON_STDIN";
+/// The most `take_handed` reads.
+const MAX_HANDED: u64 = 64 * 1024;
+
+/// The keys `search` names (`meaning_key_env`, `ask_key_env`), set up to be handed to the index
+/// helper `c` will start: what to write to its stdin once it has started, which is then a pipe.
+/// None, and `c` unchanged, where nothing is wiped (the helper has them in its environment,
+/// as the app does) or neither is set.
+pub(crate) fn hand_to(c: &mut std::process::Command, search: &crate::config::SearchConfig) -> Option<Vec<u8>> {
+    if !hides() {
+        return None;
+    }
+    let keys: BTreeMap<&str, String> = [&search.meaning_key_env, &search.ask_key_env]
+        .into_iter()
+        .filter_map(|n| Some((n.as_str(), var(n)?)))
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    c.env(ON_STDIN, "1").stdin(std::process::Stdio::piped());
+    serde_json::to_vec(&keys).ok()
+}
+
+/// In the index helper, first of all: the keys an app handed it on stdin (`hand_to`), kept as
+/// read. Nothing when it was started without them.
+pub(crate) fn take_handed() {
+    if std::env::var_os(ON_STDIN).is_none() {
+        return;
+    }
+    // SAFETY: the helper's first step, before it starts a thread.
+    unsafe { std::env::remove_var(ON_STDIN) };
+    let mut text = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin().lock(), MAX_HANDED), &mut text);
+    keep_handed(&text);
+}
+
+fn keep_handed(text: &[u8]) {
+    let Ok(keys) = serde_json::from_slice::<BTreeMap<String, String>>(text) else { return };
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    for (k, v) in keys {
+        // Its environment holds none from the app, but one launchd gave it all the same.
+        if hides() {
+            wipe(&k);
         }
+        kept.insert(k, Some(v));
     }
 }
 
@@ -118,3 +158,17 @@ fn wipe(name: &str) {
 
 #[cfg(not(target_os = "macos"))]
 fn wipe(_name: &str) {}
+
+#[cfg(test)]
+mod tests {
+    /// Handed over, a key is what the helper reads, ahead of its environment.
+    #[test]
+    fn a_handed_key_is_read_ahead_of_the_environment() {
+        let name = "COXSWAIN_TEST_HANDED_KEY_1745";
+        assert_eq!(super::var(name), None);
+        super::keep_handed(format!("{{\"{name}\":\"handed\"}}").as_bytes());
+        assert_eq!(super::var(name).as_deref(), Some("handed"));
+        super::keep_handed(b"not json");
+        assert_eq!(super::var(name).as_deref(), Some("handed"));
+    }
+}

@@ -1367,6 +1367,16 @@ mod tests {
         // A program it starts does not get it.
         let env = std::process::Command::new("/usr/bin/env").output().unwrap();
         assert!(!contains(&env.stdout), "a program started has it");
+        // The index helper is handed it on stdin, not in its environment: as the app starts it,
+        // here a shell that echoes its stdin, then its environment.
+        let mut sh = std::process::Command::new("/bin/sh");
+        sh.args(["-c", "cat; echo; echo ENV; /usr/bin/env"]).stdout(std::process::Stdio::piped());
+        let search = crate::config::SearchConfig { meaning_key_env: VAR.into(), ..Default::default() };
+        let o = crate::helper::start(sh, &search).unwrap().wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        let (handed, env) = out.split_once("\nENV\n").unwrap_or_else(|| panic!("{out}"));
+        assert!(handed.contains(SECRET), "not handed: {out}");
+        assert!(!env.contains(SECRET), "in the helper's environment: {out}");
         if let Err(why) = super::super::sandbox::ready() {
             panic!("this system has the sandbox: {why}");
         }

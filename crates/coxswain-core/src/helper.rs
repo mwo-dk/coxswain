@@ -431,6 +431,10 @@ fn replaced(was: &Program, path: &Path) -> bool {
 }
 
 fn serve_here() -> io::Result<()> {
+    // The keys an app handed it, then its settings, which wipe those its environment holds
+    // (`secret_env`), before it starts any program.
+    crate::secret_env::take_handed();
+    let search = Config::load_search();
     crate::fs::lock_down();
     // Started by launchd, the helper has the bare system PATH, without the programs that read
     // more (Homebrew's tesseract, pdftotext).
@@ -438,7 +442,6 @@ fn serve_here() -> io::Result<()> {
         crate::tools::login_path();
     }
     let dir = folder().ok_or_else(|| io::Error::other("no cache folder"))?;
-    let search = Config::load_search();
     // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
     // `[search]` the one kept even when the rest is refused.
     let loaded = Config::load();
@@ -1640,9 +1643,22 @@ pub(crate) fn launch(exe: &Path, stay: bool) -> io::Result<()> {
     if stay {
         c.arg(crate::service::STAY);
     }
-    let mut child = c.spawn()?;
+    let mut child = start(c, &Config::load_search())?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// `c` started, handed the keys `search` names on its stdin where the app has wiped them from
+/// its environment (`secret_env`, macOS): the helper makes vectors with the meaning server's
+/// key, and in its environment the key would be readable to any process (`kern.procargs2`).
+pub(crate) fn start(mut c: std::process::Command, search: &SearchConfig) -> io::Result<std::process::Child> {
+    let keys = crate::secret_env::hand_to(&mut c, search);
+    let mut child = c.spawn()?;
+    // A few hundred bytes at most, which the pipe takes whole; closed after them.
+    if let (Some(keys), Some(mut to)) = (keys, child.stdin.take()) {
+        let _ = to.write_all(&keys);
+    }
+    Ok(child)
 }
 
 fn detached(exe: &Path) -> std::process::Command {
@@ -1657,9 +1673,6 @@ fn detached(exe: &Path) -> std::process::Command {
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         o.open(l).ok()
     });
-    // The secrets the settings name by a variable, which the app has wiped from its own
-    // environment on macOS (`secret_env`): the helper makes vectors with the meaning server's key.
-    crate::secret_env::pass_to(&mut c);
     c.arg(ARG)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

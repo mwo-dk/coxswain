@@ -117,6 +117,9 @@ pub(crate) fn command(entry: &Path, dir: &Path) -> std::io::Result<Command> {
         s
     };
     c.arg("-c").arg(HELPER).arg("sh").arg(SANDBOX_EXEC);
+    // A group of its own, which the program joins: should the helper not pass a stop on, the
+    // group is stopped (`Child::kill`). Its ID is the helper's PID, never reaped before that.
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     c.arg("-D").arg(param("ENTRY", &entry)).arg("-D").arg(param("DIR", &dir)).arg("-p").arg(PROFILE).arg(&entry);
     Ok(c)
 }
@@ -142,7 +145,8 @@ impl Child {
     }
 
     /// Stopped: by its own PID, which is not reaped until `wait`, so it names no other process.
-    /// A helper that has not ended within `PASS_ON` of its TERM is stopped with KILL.
+    /// A helper that has not ended within `PASS_ON` of its TERM is stopped with KILL, with
+    /// its group (`stop_group`).
     pub(crate) fn kill(&mut self) -> std::io::Result<()> {
         if !self.helped || self.inner.try_wait()?.is_some() {
             return self.inner.kill();
@@ -158,7 +162,20 @@ impl Child {
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        self.inner.kill()
+        self.stop_group()
+    }
+
+    /// The helper's group stopped with KILL, the program in it: the group made for it
+    /// (`command`), whose ID is the helper's PID, not reaped yet, so it names no other group.
+    fn stop_group(&mut self) -> std::io::Result<()> {
+        if self.inner.try_wait()?.is_some() {
+            return Ok(());
+        }
+        // SAFETY: a signal to the group of our own child, not yet reaped.
+        if unsafe { libc::killpg(self.inner.id() as libc::pid_t, libc::SIGKILL) } != 0 {
+            return self.inner.kill();
+        }
+        Ok(())
     }
 
     pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
@@ -182,7 +199,67 @@ pub(crate) fn footprint(pid: u32) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PROFILE, SANDBOX_EXEC};
+    use super::{Child, PROFILE, SANDBOX_EXEC};
+
+    /// `sleep` in the sandbox through the helper, with the program's PID, once the helper has
+    /// started it.
+    fn sleeping() -> (Child, libc::pid_t) {
+        let mut c = super::command(std::path::Path::new("/bin/sleep"), std::path::Path::new("/bin")).unwrap();
+        c.env_clear().arg("600");
+        let child = Child::new(c.spawn().unwrap(), true);
+        let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        loop {
+            let mut kids = [0 as libc::pid_t; 4];
+            // SAFETY: a buffer of our own and its size.
+            unsafe { libc::proc_listchildpids(child.id() as libc::pid_t, kids.as_mut_ptr().cast(), std::mem::size_of_val(&kids) as libc::c_int) };
+            if let Some(k) = kids.iter().find(|k| **k > 0) {
+                return (child, *k);
+            }
+            assert!(std::time::Instant::now() < until, "the helper started no program");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Whether `pid` has gone, waited for: it is reaped by launchd once its helper is gone.
+    fn gone(pid: libc::pid_t) -> bool {
+        let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while std::time::Instant::now() < until {
+            // SAFETY: only asks whether the process is there.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// A stop reaches the program through its helper (#1745), and the helper ends as if killed.
+    #[test]
+    fn a_stop_through_the_helper_ends_the_program() {
+        let (mut c, pid) = sleeping();
+        c.kill().unwrap();
+        let s = c.wait().unwrap();
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&s), Some(libc::SIGKILL), "{s}");
+        assert!(gone(pid), "the program {pid} outlived its helper");
+    }
+
+    /// A helper that does not pass a stop on is stopped with its group, the program with it.
+    #[test]
+    fn the_program_ends_with_its_helpers_group() {
+        let (mut c, pid) = sleeping();
+        c.stop_group().unwrap();
+        c.wait().unwrap();
+        assert!(gone(pid), "the program {pid} outlived its helper");
+    }
+
+    /// The program's own end is passed on: its exit code.
+    #[test]
+    fn the_programs_exit_code_comes_through_the_helper() {
+        let mut c = super::command(std::path::Path::new("/usr/bin/false"), std::path::Path::new("/usr/bin")).unwrap();
+        c.env_clear();
+        let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
+        assert_eq!(s.code(), Some(1), "{s}");
+    }
     use std::io::Write as _;
     use std::process::Command;
     use std::process::Stdio;
