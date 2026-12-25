@@ -54,6 +54,7 @@ jobs:
           recommends: false
       - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
         with:
+          cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "r151058"
           usesh: true
@@ -186,6 +187,7 @@ jobs:
           recommends: false
       - uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3 # v1.2.0
         with:
+          cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "202604"
           usesh: true

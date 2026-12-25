@@ -81,6 +81,7 @@ jobs:
           recommends: false
       - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
+          cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "7.9"
           mem: 12288 # the core's tests with plugins outgrow the default 6 GB (rustc-LLVM: out of memory, #1636), and three programs with DuckDB linked at once too (ld was killed on NetBSD, #1563)
