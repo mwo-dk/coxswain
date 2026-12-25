@@ -141,9 +141,20 @@ pub(crate) fn command(entry: &Path, dir: &Path) -> std::io::Result<Command> {
 
 /// A program's process: for one in the sandbox, its helper, which a stop reaches as a TERM that
 /// it passes on (`HELPER`); for a trusted one, the program itself.
+///
+/// The helper's group (`command`) is stopped with KILL whenever the helper ends, so a program
+/// it left behind ends too, and only while the helper is not reaped yet: until then its PID
+/// holds the group's ID, which no other group can have. So the helper is looked at without
+/// reaping it (`waitid` with `WNOWAIT`), its group stopped, and only then reaped (`settle`);
+/// once reaped, its group is never signalled again.
 pub(crate) struct Child {
     inner: std::process::Child,
     helped: bool,
+    /// The helper ended, its group was stopped and it was reaped.
+    settled: bool,
+    /// How many times its group was signalled (the tests').
+    #[cfg(test)]
+    group_signals: u32,
 }
 
 /// How long a stop waits for the helper to pass it on before it stops the helper itself.
@@ -151,7 +162,13 @@ const PASS_ON: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Child {
     pub(crate) fn new(inner: std::process::Child, helped: bool) -> Child {
-        Child { inner, helped }
+        Child {
+            inner,
+            helped,
+            settled: false,
+            #[cfg(test)]
+            group_signals: 0,
+        }
     }
 
     /// The helper's PID, or the program's when it has none.
@@ -159,19 +176,54 @@ impl Child {
         self.inner.id()
     }
 
+    /// The helper's group stopped with KILL. Only while the helper is not reaped.
+    fn signal_group(&mut self) {
+        debug_assert!(!self.settled);
+        #[cfg(test)]
+        {
+            self.group_signals += 1;
+        }
+        // SAFETY: a signal to the group of our own child, which is not reaped yet, so its PID
+        // still holds the group's ID; refused when the group is empty.
+        unsafe { libc::killpg(self.inner.id() as libc::pid_t, libc::SIGKILL) };
+    }
+
+    /// Whether the helper has ended: when it has, its group is stopped and then it is reaped,
+    /// once. With `block`, waits for it to end.
+    fn settle(&mut self, block: bool) -> std::io::Result<bool> {
+        if self.settled {
+            return Ok(true);
+        }
+        // SAFETY: a `siginfo_t` of our own, which `waitid` fills; `WNOWAIT` leaves the child
+        // unreaped.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let flags = libc::WEXITED | libc::WNOWAIT | if block { 0 } else { libc::WNOHANG };
+        loop {
+            if unsafe { libc::waitid(libc::P_PID, self.inner.id() as libc::id_t, &mut info, flags) } == 0 {
+                break;
+            }
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+        if info.si_pid == 0 {
+            return Ok(false);
+        }
+        self.signal_group();
+        self.inner.wait()?;
+        self.settled = true;
+        Ok(true)
+    }
+
     /// Stopped: by its own PID, which is not reaped until `wait`, so it names no other process.
     /// A helper that has not ended within `PASS_ON` of its TERM is stopped with KILL, with
-    /// its group (`stop_group`).
+    /// its group.
     pub(crate) fn kill(&mut self) -> std::io::Result<()> {
         if !self.helped {
             return self.inner.kill();
         }
-        // A helper that ended by itself (killed from outside, say) may leave its program
-        // behind, in its group: the group is stopped all the same. Its ID stays the group's
-        // while the group has members, and the system gives no new process an ID a group holds.
-        if self.inner.try_wait()?.is_some() {
-            // SAFETY: a signal to the group made for our own child; refused when it is empty.
-            unsafe { libc::killpg(self.inner.id() as libc::pid_t, libc::SIGKILL) };
+        if self.settle(false)? {
             return Ok(());
         }
         // SAFETY: a signal to our own child, not yet reaped.
@@ -180,7 +232,7 @@ impl Child {
         }
         let until = std::time::Instant::now() + PASS_ON;
         while std::time::Instant::now() < until {
-            if self.inner.try_wait()?.is_some() {
+            if self.settle(false)? {
                 return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -188,15 +240,11 @@ impl Child {
         self.stop_group()
     }
 
-    /// The helper's group stopped with KILL, the program in it: the group made for it
-    /// (`command`), whose ID is the helper's PID, not reaped yet, so it names no other group.
+    /// The helper's group stopped with KILL, the helper and the program in it, unless the
+    /// helper has ended (then `settle` has stopped the group already).
     fn stop_group(&mut self) -> std::io::Result<()> {
-        if self.inner.try_wait()?.is_some() {
-            return Ok(());
-        }
-        // SAFETY: a signal to the group of our own child, not yet reaped.
-        if unsafe { libc::killpg(self.inner.id() as libc::pid_t, libc::SIGKILL) } != 0 {
-            return self.inner.kill();
+        if !self.settle(false)? {
+            self.signal_group();
         }
         Ok(())
     }
@@ -211,10 +259,16 @@ impl Child {
     }
 
     pub(crate) fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        if self.helped {
+            self.settle(true)?;
+        }
         self.inner.wait()
     }
 
     pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        if self.helped && !self.settle(false)? {
+            return Ok(None);
+        }
         self.inner.try_wait()
     }
 }
@@ -286,6 +340,21 @@ mod tests {
             .unwrap();
         let helper: libc::pid_t = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap();
         assert!(gone(helper), "the helper {helper} and its program outlived their parent");
+    }
+
+    /// Its group is signalled once, as the helper ends and before it is reaped: a stop after
+    /// that, or a second one, signals no group, whose ID another could have by then.
+    #[test]
+    fn a_reaped_helpers_group_is_never_signalled() {
+        let mut c = super::command(std::path::Path::new("/usr/bin/true"), std::path::Path::new("/usr/bin")).unwrap();
+        c.env_clear();
+        let mut c = Child::new(c.spawn().unwrap(), true);
+        assert!(c.wait().unwrap().success());
+        assert_eq!(c.group_signals, 1);
+        c.kill().unwrap();
+        c.kill().unwrap();
+        assert!(c.try_wait().unwrap().is_some());
+        assert_eq!(c.group_signals, 1, "a group signalled after its helper was reaped");
     }
 
     /// A helper that does not pass a stop on is stopped with its group, the program with it.
