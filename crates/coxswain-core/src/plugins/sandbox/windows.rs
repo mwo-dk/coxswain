@@ -863,8 +863,26 @@ mod tests {
             let own = Own(name_of(dir).unwrap());
             let (_, top, made) = profile(&own.0, true).unwrap();
             assert!(made, "a new profile");
+            assert!(registered(&own.0), "a new profile is found where Windows keeps them");
             (own, top)
         }
+    }
+
+    /// Whether Windows holds a profile for the AppContainer `name`: its entry under the
+    /// current user's AppContainer mappings, looked at without making or changing anything.
+    fn registered(name: &str) -> bool {
+        let Ok((sid, _, _)) = profile(name, false) else { return false };
+        // SAFETY: the SID's text is read to its end and freed once.
+        let text = unsafe {
+            let mut t: windows_sys::core::PWSTR = std::ptr::null_mut();
+            assert_ne!(windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW(sid.0, &mut t), 0);
+            let len = (0..).take_while(|&i| *t.add(i) != 0).count();
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(t, len));
+            LocalFree(t.cast());
+            s
+        };
+        let key = format!(r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings\{text}");
+        std::process::Command::new("reg").args(["query", &key]).output().unwrap().status.success()
     }
 
     impl Drop for Own {
@@ -889,12 +907,11 @@ mod tests {
         let (left, e) = forget(&dir).unwrap_err();
         assert_eq!(left, stuck, "{e}");
         assert!(top.exists(), "its folder is kept");
-        assert!(!profile(&own.0, true).unwrap().2, "its profile is kept");
+        assert!(registered(&own.0), "its profile is kept");
         drop(f);
         forget(&dir).unwrap();
         assert!(!top.exists());
-        // Gone: making it again makes a new one.
-        assert!(profile(&own.0, true).unwrap().2, "its profile is gone");
+        assert!(!registered(&own.0), "its profile is gone");
         drop(own);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -912,7 +929,7 @@ mod tests {
         let (left, _) = forget(&dir).unwrap_err();
         assert_eq!(left, top);
         assert_eq!(std::fs::read_to_string(target.join("keep")).unwrap(), "mine", "the target is untouched");
-        assert!(!profile(&own.0, true).unwrap().2, "its profile is kept");
+        assert!(registered(&own.0), "its profile is kept");
         // The link alone goes (`Own`), then the test's folders.
         drop(own);
         assert_eq!(std::fs::read_to_string(target.join("keep")).unwrap(), "mine");
