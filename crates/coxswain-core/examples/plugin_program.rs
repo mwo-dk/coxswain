@@ -485,26 +485,36 @@ fn environment(a: &[u8]) -> Vec<&[u8]> {
     env
 }
 
-/// Whether `DUMMY_SECRET` is in any process's arguments or environment it can read.
+/// Whether `DUMMY_SECRET` is in any process's arguments or environment it can read. The
+/// processes are listed as a program in the sandbox can (`kern.proc.all`): `struct kinfo_proc`
+/// entries of 648 bytes, each with its PID at byte 40 (`kp_proc.p_pid`), which the libc crate
+/// does not declare for macOS; and by `proc_listallpids` besides.
 #[cfg(target_os = "macos")]
 fn secret_anywhere() -> String {
+    const ENTRY: usize = 648;
+    const PID_AT: usize = 40;
+    let mut pids: Vec<libc::pid_t> = Vec::new();
     let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0];
     let mut len = 0;
     // SAFETY: no buffer, then one of our own (with room for more processes) and its length.
-    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
-        return "unread".into();
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } == 0 {
+        len += 64 * ENTRY;
+        let mut buf = vec![0u8; len];
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } == 0 && len % ENTRY == 0 {
+            pids.extend(buf[..len].chunks_exact(ENTRY).map(|e| libc::pid_t::from_ne_bytes([e[PID_AT], e[PID_AT + 1], e[PID_AT + 2], e[PID_AT + 3]])));
+        }
     }
-    let size = std::mem::size_of::<libc::kinfo_proc>();
-    len += 64 * size;
-    let mut procs: Vec<libc::kinfo_proc> = Vec::with_capacity(len / size);
-    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, procs.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } != 0 {
-        return "unread".into();
+    let mut all = vec![0 as libc::pid_t; 8192];
+    // SAFETY: a buffer of our own and its size in bytes.
+    let n = unsafe { libc::proc_listallpids(all.as_mut_ptr().cast(), std::mem::size_of_val(&all[..]) as libc::c_int) };
+    if n > 0 {
+        pids.extend(all.iter().take(n as usize));
     }
-    // SAFETY: the kernel wrote `len` bytes of whole entries.
-    unsafe { procs.set_len(len / size) };
+    pids.sort_unstable();
+    pids.dedup();
     let mut read = 0;
-    for p in &procs {
-        let Ok(a) = args_of(p.kp_proc.p_pid) else { continue };
+    for pid in pids.into_iter().filter(|p| *p > 0) {
+        let Ok(a) = args_of(pid) else { continue };
         read += 1;
         if a.windows(DUMMY_SECRET.len()).any(|w| w == DUMMY_SECRET) {
             return "yes".into();
