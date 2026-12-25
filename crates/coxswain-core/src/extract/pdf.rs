@@ -540,6 +540,13 @@ fn loaded(bytes: &mut Cow<'_, [u8]>, most: u64, until: Instant) -> Option<Docume
     Some(doc)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The bytes `rebuilt` has looked at for the words `trailer`, on this thread: a test counts
+    /// the work instead of timing it.
+    static TRAILER_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The file with a table of its objects made anew at its end, as every other reader makes one
 /// when the file's own cannot be read: where each `N G obj` stands, the last of each number.
 /// What an object stream holds lopdf takes from the stream, listed or not. The trailer is the
@@ -591,6 +598,9 @@ fn rebuilt(bytes: &[u8]) -> Option<Vec<u8>> {
         next = at;
         let to = at + 7 + memmem::find(span, b"startxref").unwrap_or(span.len());
         let mut text = bytes[at + 7..to].to_vec();
+        #[cfg(test)]
+        // The span searched, the text copied, searched for three words, then parsed.
+        TRAILER_BYTES.with(|n| n.set(n.get() + span.len() + 5 * text.len()));
         for (word, spelled) in [
             (LOCKED, &b"/Encrypt"[..]),
             (b"/Prev", b"/Prex"),
@@ -4521,7 +4531,7 @@ mod tests {
     #[test]
     fn pdf_of_trailer_words_alone_is_rebuilt_quickly() {
         // Each word was once read to the end of the file: minutes for this, hours for 20 MB.
-        // Eight times the words take about eight times as long, not sixty-four.
+        // Eight times the words cost about eight times the bytes looked at, not sixty-four.
         let file = |words: usize| {
             [
                 &b"%PDF-1.4\n1 0 obj 1 endobj "[..],
@@ -4529,13 +4539,14 @@ mod tests {
             ]
             .concat()
         };
-        let (small, large) = (file(12_500), file(100_000));
-        assert!(rebuilt(&large).is_some());
-        crate::assert_costs_at_most(
-            20,
-            || drop(rebuilt(&small)),
-            || drop(rebuilt(&large)),
-        );
+        // Counted, not timed: the bytes looked at for the words, on this thread (#1770).
+        let looked = |bytes: &[u8]| {
+            TRAILER_BYTES.with(|n| n.set(0));
+            assert!(rebuilt(bytes).is_some());
+            TRAILER_BYTES.with(|n| n.get())
+        };
+        let (small, large) = (looked(&file(12_500)), looked(&file(100_000)));
+        assert!(small > 0 && large <= 9 * small, "{large} bytes against {small}");
     }
 
     #[test]
