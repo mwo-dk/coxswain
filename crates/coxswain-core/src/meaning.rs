@@ -2497,7 +2497,7 @@ mod tests {
     #[test]
     fn the_chat_servers_key_and_checks_stay_with_the_chat_server() {
         let (var, secret) = std::env::vars()
-            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .find(|(k, v)| crate::secret_env::usable(k) && !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
             .unwrap();
         // The vector server's key variable is unset; the chat server's is set.
         let cfg = crate::config::SearchConfig {
@@ -3023,7 +3023,7 @@ mod tests {
     fn meaning_sends_the_key_and_tells_a_refusal_from_a_server_that_is_down() {
         // A variable every machine has stands in for the key's.
         let (var, secret) = std::env::vars()
-            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .find(|(k, v)| crate::secret_env::usable(k) && !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
             .unwrap();
         let (url, server) = one_answer("200 OK", "{\"data\":[{\"id\":\"nomic\"}]}");
         assert_eq!(server_models(true, &url, Some(&secret)).unwrap(), ["nomic"]);

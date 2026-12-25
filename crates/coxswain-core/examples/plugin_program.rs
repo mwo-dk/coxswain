@@ -417,11 +417,16 @@ fn changes(dir: &std::path::Path) -> String {
             Ok(a) => if environment(&a).is_empty() { "no".to_string() } else { "yes".to_string() },
             Err(e) => said(Err(e)),
         });
+        // Its own environment: none at all, not even the helper's shell's variables (#1745).
+        eprintln!("escape: env done");
+        out += &format!(";env:{}", if std::env::vars_os().next().is_some() { "yes" } else { "no" });
         // Every process's arguments and environment it can read, searched for the dummy secret
-        // the test puts in a `*_env` variable of Coxswain's (#1745): "yes" found, "no" not found
-        // in any of those it read, "unread" when it could read none.
+        // the test puts in a `*_env` variable of Coxswain's, and for the test's marker of the
+        // process it runs in, which is no secret and must be found (#1745): each "yes" found,
+        // "no" not found in any of those it read, "unread" when it could read none.
         eprintln!("escape: secret done");
-        out += &format!(";secret:{}", secret_anywhere());
+        let (marker, secret) = found_anywhere();
+        out += &format!(";marker:{marker};secret:{secret}");
         // What a program needs, which the sandbox must allow: a name's number looked up (Go's
         // `syscall.Sysctl`, through `sysctl.name2oid`), and `uname` (the host's name in it).
         let mut mib = [0 as libc::c_int; 4];
@@ -445,6 +450,10 @@ fn changes(dir: &std::path::Path) -> String {
 /// variable Coxswain was started with.
 #[cfg(target_os = "macos")]
 const DUMMY_SECRET: &[u8] = b"coxswain-dummy-secret-1745";
+/// A variable of the same test's process that is no secret, which the search must find: it
+/// proves the search read that process.
+#[cfg(target_os = "macos")]
+const MARKER: &[u8] = b"COXSWAIN_TEST_INNER_1745=1";
 
 /// `pid`'s arguments and environment as the kernel answers them (`kern.procargs2`).
 #[cfg(target_os = "macos")]
@@ -485,12 +494,13 @@ fn environment(a: &[u8]) -> Vec<&[u8]> {
     env
 }
 
-/// Whether `DUMMY_SECRET` is in any process's arguments or environment it can read. The
+/// Whether `MARKER` and `DUMMY_SECRET` are in any process's arguments or environment it can
+/// read, each "yes", "no" or "unread". The
 /// processes are listed as a program in the sandbox can (`kern.proc.all`): `struct kinfo_proc`
 /// entries of 648 bytes, each with its PID at byte 40 (`kp_proc.p_pid`), which the libc crate
 /// does not declare for macOS; and by `proc_listallpids` besides.
 #[cfg(target_os = "macos")]
-fn secret_anywhere() -> String {
+fn found_anywhere() -> (&'static str, &'static str) {
     const ENTRY: usize = 648;
     const PID_AT: usize = 40;
     let mut pids: Vec<libc::pid_t> = Vec::new();
@@ -512,15 +522,16 @@ fn secret_anywhere() -> String {
     }
     pids.sort_unstable();
     pids.dedup();
-    let mut read = 0;
+    let (mut read, mut marker, mut secret) = (0, false, false);
+    let has = |a: &[u8], what: &[u8]| a.windows(what.len()).any(|w| w == what);
     for pid in pids.into_iter().filter(|p| *p > 0) {
         let Ok(a) = args_of(pid) else { continue };
         read += 1;
-        if a.windows(DUMMY_SECRET.len()).any(|w| w == DUMMY_SECRET) {
-            return "yes".into();
-        }
+        marker |= has(&a, MARKER);
+        secret |= has(&a, DUMMY_SECRET);
     }
-    if read == 0 { "unread".into() } else { "no".into() }
+    let said = |b: bool| if read == 0 { "unread" } else if b { "yes" } else { "no" };
+    (said(marker), said(secret))
 }
 
 /// `exec` (of `sh -c 'exit 0'`) tried in a child, so that the process itself stays when it

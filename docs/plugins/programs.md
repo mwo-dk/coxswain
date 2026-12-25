@@ -63,7 +63,8 @@ On each of them the program:
   (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
   them. So Coxswain keeps its own keys out of reach there:
   - a program in the sandbox is started by a helper, `/bin/sh` with an empty environment, so
-    its parent holds nothing to read;
+    its parent holds nothing to read; the program itself gets no variables at all (through
+    `env -i`);
   - a key Coxswain reads from a variable (`meaning_key_env`, `ask_key_env`, a store's
     `access_key_id_env`, `secret_key_env`, `session_token_env` or `connection_string_env`) is
     read once, as the settings load, and kept in memory; its value is then overwritten with
@@ -71,11 +72,15 @@ On each of them the program:
     Coxswain's own command line and environment nor any program it starts holds it. The search
     helper is handed the two search keys over a pipe, not in its environment.
 
-  What is left: the key is in the environment of the program that started Coxswain (your shell,
-  launchd), and of any other program that has it, until Coxswain has read its settings; and a
-  terminal opened from Coxswain no longer has that variable. So on a Mac, while an untrusted
-  plugin may run, do not give other programs a password or token on their command line or in
-  their environment. Of the other kernel values (`sysctl`) it reads
+  What is left: the variable's name stays readable, only its value is gone; the key is in the
+  environment of the program that started Coxswain (your shell, launchd), and of any other
+  program that has it, until Coxswain has read its settings. And everything started from
+  Coxswain on a Mac no longer has that variable: a terminal, a user-menu command, a script, an
+  editor. Name a variable of its own in the setting (`COXSWAIN_OPENAI_KEY`, say), not one other
+  programs need, such as `OPENAI_API_KEY`. A name with `=` in it (a key pasted in its place) and
+  the system's own `PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR` and `LANG` count as unset. So on a
+  Mac, while an untrusted plugin may run, do not give other programs a password or token on
+  their command line or in their environment. Of the other kernel values (`sysctl`) it reads
   only those a program needs to start: the hardware's (`hw.*`), the system's version and kind,
   the host's name and its own CPU type.
 - **on Linux, makes only the system calls a program needs.** The filter is a list of what is

@@ -73,15 +73,19 @@ const PROFILE: &str = r#"(version 1)
 
 const SH: &str = "/bin/sh";
 
-/// The helper, as `sh -c HELPER sh <command…>`: it starts the command with its own stdin and
+/// The helper, as `sh -c HELPER sh <command…>`: it starts the command through `env -i`, so the
+/// program gets none of the shell's variables (`PWD`, `SHLVL`, `_`), with its own stdin, and
 /// gives up its pipes, so the program's end closes them. A TERM (`Child::kill`) stops the
-/// program with KILL, then the helper itself, so Coxswain sees a stop as a kill, as before;
-/// the program's own end is passed on: its exit code, or its signal raised again. `t` records
-/// a TERM that came before the program's PID was known, which is then stopped at once.
+/// program with KILL, then the helper itself, so Coxswain sees a stop as a kill, as before.
+/// The program's own end is passed on as its exit code; a signal that ended it arrives as
+/// 128 and the signal's number, as a shell gives it, since `exit 145` and SIGSTOP (17) alike
+/// would read as 145. `t` records a TERM that came before the program's PID was known, which
+/// is then stopped at once; `p` is cleared once the program is reaped, so a late TERM names no
+/// PID.
 const HELPER: &str = r#"t= p=
 trap 't=1; [ -z "$p" ] || kill -KILL "$p" 2>/dev/null' TERM
 exec 3<&0 0</dev/null
-"$@" <&3 3<&- &
+/usr/bin/env -i "$@" <&3 3<&- &
 p=$!
 exec 3<&- 1>/dev/null 2>&1
 [ -z "$t" ] || kill -KILL "$p"
@@ -89,16 +93,19 @@ wait "$p"
 s=$?
 if [ -n "$t" ]; then
   wait "$p"
+  p=
   trap - TERM
   kill -KILL $$
 fi
+p=
 trap - TERM
-if [ "$s" -gt 128 ]; then kill -"$((s - 128))" $$; fi
 exit "$s"
 "#;
 
+const ENV: &str = "/usr/bin/env";
+
 pub(super) fn ready() -> Result<(), String> {
-    for p in [SANDBOX_EXEC, SH] {
+    for p in [SANDBOX_EXEC, SH, ENV] {
         if !Path::new(p).is_file() {
             return Err(format!("{p} is missing"));
         }
@@ -259,6 +266,12 @@ mod tests {
         c.env_clear();
         let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
         assert_eq!(s.code(), Some(1), "{s}");
+        // An exit code above 128 stays one: not raised again as a signal (145 would stop the
+        // helper, as SIGSTOP).
+        let mut c = super::command(std::path::Path::new("/bin/sh"), std::path::Path::new("/bin")).unwrap();
+        c.env_clear().args(["-c", "exit 145"]);
+        let s = Child::new(c.spawn().unwrap(), true).wait().unwrap();
+        assert_eq!(s.code(), Some(145), "{s}");
     }
     use std::io::Write as _;
     use std::process::Command;

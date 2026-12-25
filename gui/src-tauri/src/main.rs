@@ -3247,8 +3247,6 @@ fn main() {
     #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     media_limits::limit();
     coxswain_core::fs::lock_down();
-    // What a write of an archive cut short by a crash left beside it.
-    std::thread::spawn(coxswain_core::spill::at_start);
     // A picker writes nothing of Coxswain's own, from here on (the migration below neither).
     if std::env::args_os().nth(1).is_some_and(|a| a.to_str().is_some_and(|a| a == "--pick" || a.starts_with("--pick="))) {
         coxswain_core::pick::keep_own_files();
@@ -3263,6 +3261,10 @@ fn main() {
         eprintln!("coxswain: {e}; using defaults");
         Config::default()
     });
+    // After the settings, whose load reads and (on macOS) wipes the secrets they name by a
+    // variable while no other thread runs yet: what a write of an archive cut short by a crash
+    // left beside it.
+    std::thread::spawn(coxswain_core::spill::at_start);
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::storage::configure(&cfg.storage);

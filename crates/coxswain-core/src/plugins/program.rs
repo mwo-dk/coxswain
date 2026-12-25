@@ -1256,7 +1256,7 @@ mod tests {
             want.push("fsflags");
         }
         if cfg!(target_os = "macos") {
-            want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "parentenv", "secret", "nametomib", "uname", "bootargs"]);
+            want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "parentenv", "env", "marker", "secret", "nametomib", "uname", "bootargs"]);
         }
         want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
         if cfg!(windows) {
@@ -1271,8 +1271,13 @@ mod tests {
             let disk = k.ends_with("xattr") || k == "fsflags";
             // Above the AppContainer's copy: only where there is one.
             let above = matches!(k.as_str(), "createup" | "createtemp" | "createtop" | "renameup");
-            // The dummy secret: only its own test (#1745) holds it, which may run meanwhile.
-            if k == "secret" {
+            // The dummy secret and its test's marker: only its own test (#1745) holds them,
+            // which may run meanwhile. Its environment is empty, trusted or not.
+            if matches!(k.as_str(), "secret" | "marker") {
+                continue;
+            }
+            if k == "env" {
+                assert_eq!(v, "no", "unsandboxed, {k}");
                 continue;
             }
             assert!(v == "yes" || k == "fdwrite" || (disk && v.starts_with("error")) || (above && v == "skip"), "unsandboxed, {k}: {v}");
@@ -1314,8 +1319,8 @@ mod tests {
                 continue;
             }
             // Whether the dummy secret is anywhere is its own test's (#1745), which may run
-            // meanwhile; the helper's environment is checked here, as "no".
-            if k == "secret" {
+            // meanwhile; the helper's environment and its own are checked here, as "no".
+            if matches!(k.as_str(), "secret" | "marker") {
                 continue;
             }
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
@@ -1383,9 +1388,12 @@ mod tests {
         let own = Own::new("escape-secret", true);
         let held = tried(&escape(&own.p));
         let of = |k: &str| held.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-        eprintln!("in the sandbox: parentenv {:?}, secret {:?} (#1745)", of("parentenv"), of("secret"));
-        assert!(matches!(of("secret"), Some("no" | "unread")), "{held:?}");
-        assert!(matches!(of("parentenv"), Some("no")), "{held:?}");
+        eprintln!("in the sandbox (#1745): parentenv {:?}, env {:?}, marker {:?}, secret {:?}", of("parentenv"), of("env"), of("marker"), of("secret"));
+        // The search read this process (its marker found), and found the secret nowhere.
+        assert_eq!(of("marker"), Some("yes"), "{held:?}");
+        assert_eq!(of("secret"), Some("no"), "{held:?}");
+        assert_eq!(of("parentenv"), Some("no"), "{held:?}");
+        assert_eq!(of("env"), Some("no"), "{held:?}");
     }
 
     /// The sandbox's allowlist against other runtimes: each program named in

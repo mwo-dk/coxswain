@@ -37,10 +37,21 @@ fn hides() -> bool {
     cfg!(target_os = "macos")
 }
 
+/// Names a `*_env` setting may not use: the system's own variables, which programs need and
+/// which are no secret. Such a setting counts as unset.
+const REFUSED: &[&str] = &["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG"];
+
+/// Whether `name` can name a secret's variable: not empty, not one of `REFUSED`, and without
+/// `=` or NUL (a key or a connection string pasted in place of its variable's name), which no
+/// variable's name holds and which `remove_var` would panic on. Any other counts as unset.
+pub(crate) fn usable(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['=', '\0']) && !REFUSED.contains(&name)
+}
+
 /// The value of the variable `name` (a `*_env` setting), as Coxswain was started with it. On
 /// macOS read once and kept: the first read wipes it from the process's environment.
-pub fn var(name: &str) -> Option<String> {
-    if name.is_empty() {
+pub(crate) fn var(name: &str) -> Option<String> {
+    if !usable(name) {
         return None;
     }
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
@@ -57,7 +68,8 @@ pub fn var(name: &str) -> Option<String> {
 }
 
 /// Every variable `config` names for a secret read now (and so on macOS wiped): called as the
-/// settings are loaded, before Coxswain starts any program.
+/// settings are loaded, which each app and the index helper do before they start a thread or a
+/// program (their `main`, `helper::serve`).
 pub(crate) fn read_named(config: &crate::config::Config) {
     read_search(&config.search);
     for s in &config.storage.stores {
@@ -104,7 +116,7 @@ pub(crate) fn take_handed() {
     if std::env::var_os(ON_STDIN).is_none() {
         return;
     }
-    // SAFETY: the helper's first step, before it starts a thread.
+    // SAFETY: the helper's first step (`helper::serve`), before it starts a thread.
     unsafe { std::env::remove_var(ON_STDIN) };
     let mut text = Vec::new();
     let _ = std::io::Read::read_to_end(&mut std::io::Read::take(std::io::stdin().lock(), MAX_HANDED), &mut text);
@@ -114,7 +126,7 @@ pub(crate) fn take_handed() {
 fn keep_handed(text: &[u8]) {
     let Ok(keys) = serde_json::from_slice::<BTreeMap<String, String>>(text) else { return };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    for (k, v) in keys {
+    for (k, v) in keys.into_iter().filter(|(k, _)| usable(k)) {
         // Its environment holds none from the app, but one launchd gave it all the same.
         if hides() {
             wipe(&k);
@@ -129,10 +141,17 @@ fn keep_handed(text: &[u8]) {
 #[cfg(target_os = "macos")]
 fn wipe(name: &str) {
     let prefix = format!("{name}=");
+    let Ok(c_name) = std::ffi::CString::new(name) else { return };
     // SAFETY: `environ` is the null-ended array of the process's variables, each a C string
     // that stays where it is until the variable is changed; only the bytes after `=` are
-    // written, each within its own string, before `remove_var` takes the pointer away. Done as
-    // the settings are read, at the start; the only reader of these variables is this module.
+    // written, each within its own string, before `unsetenv` takes the pointer away (it frees
+    // no string it did not make, and those at the stack's top it never made). What holds the
+    // environment still: at the start (`read_named` from each `main` and `helper::serve`) no
+    // other thread runs. Later, for a name first set in Settings while Coxswain runs, other
+    // threads do: std's own reads and writes of the environment are not held off by this, so a
+    // thread reading this very variable at that moment could see some of its bytes zeroed, and
+    // one changing the environment could move the array as it is walked. Coxswain reads these
+    // variables only here, under `KEPT`, and changes the environment only at its start.
     unsafe {
         let env = *libc::_NSGetEnviron();
         if !env.is_null() {
@@ -152,7 +171,8 @@ fn wipe(name: &str) {
                 i += 1;
             }
         }
-        std::env::remove_var(name);
+        // `usable` keeps out the names it refuses; its answer is not needed either way.
+        libc::unsetenv(c_name.as_ptr());
     }
 }
 
@@ -170,5 +190,19 @@ mod tests {
         assert_eq!(super::var(name).as_deref(), Some("handed"));
         super::keep_handed(b"not json");
         assert_eq!(super::var(name).as_deref(), Some("handed"));
+    }
+
+    /// A key or a connection string pasted in place of its variable's name (it holds `=`), or a
+    /// name with NUL or one of the system's own, counts as unset, and wiping it panics not.
+    #[test]
+    fn a_name_no_variable_can_have_is_unset() {
+        for name in ["c2VjcmV0==", "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=a2V5==", "A\0B", "PATH", "HOME", ""] {
+            assert!(!super::usable(name), "{name:?}");
+            assert_eq!(super::var(name), None, "{name:?}");
+            super::wipe(name);
+        }
+        super::keep_handed(br#"{"A=B":"x"}"#);
+        assert_eq!(super::var("A=B"), None);
+        assert!(super::usable("OPENAI_API_KEY"));
     }
 }
