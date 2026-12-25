@@ -45,8 +45,9 @@ These rules hold for every contributor and every Claude session in this reposito
   a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
-  `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac
-  and Windows stay on GitHub's runners. Delete the variable
+  `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
+  Windows and the virtual machines (FreeBSD, NetBSD, OpenBSD, illumos: the host's out-of-memory
+  killer took their qemu) stay on GitHub's runners. Delete the variable
   (`gh variable delete BIG_RUNNER`) and every new job runs on GitHub's runners again; a job
   already waiting for our runner does not move: cancel its run and start it again (a Release
   run in full). It takes one job at a time, at low priority and with a memory cap, so master's
