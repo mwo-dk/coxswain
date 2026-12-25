@@ -123,6 +123,13 @@ These rules hold for every contributor and every Claude session in this reposito
   - a handoff is a comment on the milestone's tracking issue (titled `Tracking X.Y.Z`, labelled
     `post-release` so it never holds the release; the first session that needs one opens it),
     not only a note on one machine.
+  - the session's notes (rules learnt, decisions, handoffs) are Claude's private memory
+    folder, and they live in a private git repository of the owner's, never in this one: a
+    session pulls it at start (`tools/notes-sync.sh pull`) and pushes after each change
+    (`tools/notes-sync.sh push`; `status` shows where they stand). A machine that has not been
+    set up reports it and works from GitHub alone. Nothing in them is needed to carry on:
+    GitHub stays the source of truth. Scheduled cloud agents have none and need none
+    (`.claude/scheduled/`).
   The project skills in `.claude/skills/` carry this out: `resume` picks the work back up,
   `watch-release` follows a Release run or the rehearsal to its end, `drill` runs a drill.
 - **All changes go through pull requests.** `master` is protected: no direct pushes, CI must
