@@ -210,7 +210,7 @@ your home folder. The folder has to exist unless you copy a single item (see abo
 #### Does copying keep dates and permissions?
 
 A file's permission bits and modification date are kept (the copy is made with the system's
-file copy, and dated as the original). A file copied out of an archive keeps the date it has in the archive. Folders get the time of copying. Symbolic links stay
+file copy, and dated as the original). A file copied out of an archive keeps the date it has in the archive. A folder the copy makes gets its original's permission bits and date once everything is in it: a private folder copied into a shared place stays private, a read-only one stays read-only. Until then it is readable by you alone, so nobody sees a private folder's files while they are copied. A folder that is already there and copied into keeps its own. In a shared folder whose new folders take its group (set-group-ID), the copied folders keep that, so the team can still use them. On Windows a folder gets the access rights of the place it is copied to, as the system gives them, and the time of copying. Symbolic links stay
 links.
 
 #### Can I copy files into a zip?
