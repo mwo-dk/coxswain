@@ -181,6 +181,7 @@ Coxswain then checks the whole line. A placeholder is accepted:
 | After a shell's `-c` with fixed code in `'…'` that quotes every variable (`"$1"`, `"$@"`; fish never splits them), holds no `$(…)`, `[[`, `((` or sh `for`, and whose commands pass these rules themselves, as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
 | The file itself, or a script run by its path, also behind `nohup`, `timeout`, `nice`, `sudo -u` | `./%f`, `~/bin/tool %f`, `timeout 30 %f` |
 | `$EDITOR` / `$VISUAL` | `$EDITOR %f` |
+| a program under your home folder, judged by its name | `$HOME/bin/python3 tool.py %f`, `~/bin/tool %f` |
 | In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` that holds no placeholder, when every command on the line is accepted | `ls %d \| sort`, `tar czf b-$(date +%F).tgz %s` |
 | A variable's value before a command: FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT, OUTPUT, IN, OUT, WINEPREFIX, or one of your own with a lower-case letter | `FILE=%f ./x.sh` |
 
@@ -192,7 +193,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a shell or interpreter with an option before its script (`python3 -X dev x.py %f`), or a name in its code (`sh -c %f`, `python3 -c %f`) | the name would be code |
 | `watch`, `ssh`, `su`, `xargs`, `parallel`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `swaymsg`, `i3-msg`, `hyprctl`, `adb`, `mosh`, `autossh`, `watchexec`, `hyperfine`, `sg`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
 | `eval`, `source`, `.` | they run their words |
-| a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`), `$EDITOR` and `$VISUAL` aside | which program runs cannot be told |
+| a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`, `~/bin/$X`), `$EDITOR`, `$VISUAL` and a plain `$HOME/…`, `${HOME}/…` or `~/…` path aside | which program runs cannot be told |
 | a name joined to an option (`mpv --script=%f`), or after an option that may take code (a short cluster with `c` or `e`, or a long one naming command, eval, exec, execute, expr, expression, script, run, init or rcfile: `foo -e %f`, `foo --run-script %f`), for a program Coxswain does not know | the option may run or load code |
 | a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
 | a name after `let`, `declare`, `read`, `printf -v`, `test -v`, in a `printf` that converts numbers or in `test -eq` | bash works it out as a sum |
@@ -205,7 +206,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | after a `for` list, `set` or a variable that took a name (`x=%f`), any `$…` on the line used where a name may not go: as the program (`for f in %s; do "$f"; done`), in code (`x=%f; sh -c "$x"`), into a pipe to a program that reads commands | Coxswain does not follow variables, so every one counts as a name |
 | a name written into a pipe, by any command, also out of a group or a loop, to a program not known to run nothing (`echo ".import %f t" \| sqlite3 db`, `ls %d \| sh`, `basename %f \| xargs rm`); `ls %d \| sort`, `\| grep`, `\| head`, `\| wc` are fine | a line break in the name starts a command |
 | a here-document or here-string on a line with a name; a file read with `<` into a program not known to run nothing on a line that writes a name with `>` (`echo %f > list; sh < list`) | the text is read as commands |
-| any `$…` on a line with a name used where a name may not go (`cd %d; sh -c "$PWD"`, `read x <<< %f; $x`); `$EDITOR` and `$VISUAL` as the program aside | Coxswain does not follow variables, so every one counts as a name |
+| any `$…` on a line with a name used where a name may not go (`cd %d; sh -c "$PWD"`, `read x <<< %f; $x`); `$EDITOR`, `$VISUAL` and a plain `$HOME/…` path as the program aside | Coxswain does not follow variables, so every one counts as a name |
 | a name in a variable before `make` (`FILE=%f make`), and a program word holding `=` (`x+=/ls`) | make reads it as its own code; bash reads it as an assignment |
 | a terminal's own option before the command it runs (`foot -T title vim %f`) | the option may take the next word, so what runs cannot be told |
 | a shell or re-reader anywhere on a command that also has an option running a command of its own (tar's `-I`, `-F`, `--to-command`, `--info-script`, `--new-volume-script`, `--checkpoint-action=exec=`, zip's `-TT`, `--unzip-command`, also abbreviated) | that option runs it |

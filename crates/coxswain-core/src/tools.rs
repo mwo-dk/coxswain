@@ -636,7 +636,10 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
         Program::None => return true,
         Program::Unsure => return false,
     };
-    let first = &words[i].text;
+    // A program under the home folder (`$HOME/bin/tool`, `~/bin/tool`) is judged by its name;
+    // only in that place, and only with nothing else to expand.
+    let home = ["$HOME/", "${HOME}/", "~/"].iter().find_map(|h| words[i].raw.strip_prefix(h)).filter(|rest| !rest.is_empty() && !rest.contains(['$', '*', '?', '[', '"', '\'', '\\', '=', '`']) && !rest.contains(char::is_whitespace));
+    let first = &home.map_or_else(|| words[i].text.clone(), |rest| format!("/~/{rest}"));
     let args = &words[i + 1..];
     // Every word, not only the program's: a shell, perl or a re-reader anywhere on the command
     // may be what runs (`firejail perl …`, `strace sh …`). Texts of several words aside.
@@ -676,7 +679,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     // The file itself run, by exec as one word (`timeout 30 %f`): `expand` makes it a path
     // (`placeholder_runs`, which reads the line through the same `program_at`), so no program
     // of the same name on PATH runs instead. Only alone, or as `./%f` and `%d/%f`, already paths.
-    if placeholder(&words[i].raw) {
+    if home.is_none() && placeholder(&words[i].raw) {
         return RUN_AS_PROGRAM.contains(&words[i].raw.as_str()) || matches!(words[i].raw.as_str(), "./%f" | "%d/%f" | "\"%d\"/%f" | "\"%d/%f\"");
     }
     let name = program(first);
