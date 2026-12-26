@@ -155,8 +155,8 @@ inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become anothe
 terminal app shows the line with the names in. So names with spaces or quotes are safe, and
 you need no quotes of your own around a placeholder.
 
-A file name is always passed as data: a program gets it as a name to open, never as code to
-run. An entry that puts a placeholder where a shell or a program would read code is refused.
+A file name is passed as data: a program gets it as a name to open, never as code to run. It
+is refused among a code-running program's options, or as the program such a program runs.
 
 On the BSDs, illumos, Linux and macOS a name reaches the shell as a value it only expands:
 `COXSWAIN_0='…'` is set at the start of the line, and `"${COXSWAIN_0}"` stands in the
@@ -171,23 +171,34 @@ that value stays plain data. It must be:
 
 It must not be:
 
-- the command itself, or a value given to a variable (`%f`, `a=%f`, `env A=%f cmd`);
+- the command itself, or a value given to a variable (`%f`, `a=%f`, `env A=%f cmd`); a path to
+  run is fine (`./%f`);
 - inside single quotes or after a `\`, where the shell would not read it;
 - an argument of `let`, `declare`, `typeset`, `local`, `export`, `readonly`, `unset`, `read`,
-  `mapfile`, `getopts`, `eval`, `source`, `.`, `trap`, `alias` or `[[`, or of `printf -v`,
+  `mapfile`, `getopts`, `eval`, `source`, `.`, `trap`, `alias`, `[[`, `shift`, `exit` or
+  `return`, or of `printf -v`,
   `test -v` or `[ -v` (also after `command` or `builtin`): bash takes these as variable names or
   works them out as sums, and a name like `x[$(touch y)]` would run there;
-- where a program reads code: the text after a shell's or interpreter's `-c`, `-e`, `-E`,
-  `--eval`, `--print` or `--command` (also joined, `-c%f`, `--eval=%f`), for sh, bash, dash, zsh,
-  ksh, fish, csh, PowerShell, nu, Python, Perl, Ruby, Node, Deno, Bun, PHP, Lua and osascript;
-  awk's or sed's program (their first word that is no option, or what follows sed's `-e`);
-  what follows find's `-exec` or `-ok`; the same when `env`, `xargs`, `sudo`, `nohup` or another
-  program comes first (`xargs sh -c %f`). A data argument after the code is fine:
-  `python3 tool.py %f`, `sed -n 1p %f`, `awk '{print $1}' %f`, `sh -c 'vim "$1"' _ %f`;
-- an argument of `watch`, `ssh`, `tmux` or `script`, which hand their words to a shell once more;
-- in a `printf` whose format converts a number (`%d`, `%x` …), or in `test` or `[` comparing
-  numbers (`-eq`, `-lt` …): some shells work those values out as sums. `[ -n %f ]` and
-  `printf '%%s\n' %f` are fine;
+- among the options of a program that runs code, their values included, or as its first
+  positional argument, the program it runs: for shells (sh, bash, zsh, fish, PowerShell …) and
+  interpreters (Python, Perl, Ruby, Node, Deno, Bun, PHP, Lua, Julia, R, Guile, Racket, SBCL,
+  osascript …) that is the script or, after a shell's `-c`, the code; for awk and sed their
+  program text. After it come data: `python3 tool.py %f`, `sh -c 'vim "$1"' _ %f`,
+  `awk '{print $1}' %f` and `sed -n 1p %f` run; `python3 -c %f`, `python3 %f`, `sh %f`,
+  `node -p %f`, `awk %f x` and `sed -e %f x` do not. An option Coxswain does not know may
+  take the next word, so after one nothing is accepted until `--`. The same holds when `env`,
+  `xargs`, `sudo`, `nohup` or another such program comes first (`xargs sh -c %f`), and inside
+  find's `-exec … ;`. A command named by a variable (`$SHELL -c`) is refused after its `-c`;
+  `$EDITOR %f` runs. For vim, Neovim, vi and Emacs the file is a positional argument
+  (`vim %f`); among their options (`vim -c %f`, `vim +%f`, `emacs --eval %f`) it is refused;
+- text for a shell's stdin (`bash <<< "x %f"`, `echo "x %f" | bash`); and, for any program, a
+  name built into a longer word after `-c`, `-e`, `-x`, `-r`, `-p`, `--run` or `--command`
+  (`xterm -e "vim %f"`), which is a command line for another shell;
+- an argument of `watch`, `ssh`, `tmux`, `script`, `flock`, `su`, `runuser` or `nix-shell`,
+  which hand their words to a shell once more;
+- in a `printf` whose format converts anything but text (only `%s`, `%b` and `%q` are fine; not
+  `%d`, `%f`, a `*` width), or in `test` or `[` comparing numbers (`-eq`, `-lt` …): some
+  shells work those values out as sums. `[ -n %f ]` and `printf '%%s\n' %f` are fine;
 - in a comment.
 
 Such an entry does not run: the status line says *%f stands where a file’s name might not stay
