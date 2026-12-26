@@ -978,8 +978,66 @@ fn own_dir() -> fs::DirBuilder {
 struct MadeDir {
     path: PathBuf,
     meta: fs::Metadata,
+    /// Device, inode and owner, from a handle opened right after it was made.
     #[cfg(unix)]
-    id: Option<(u64, u64)>,
+    id: Option<(u64, u64, u32)>,
+}
+
+/// Whether the disk `f` is on shows owners as a server maps them (NFS, SMB, FUSE such as
+/// sshfs, 9p, AFS): a folder this user made may show another owner there.
+#[cfg(unix)]
+fn owners_mapped(f: &fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        // SAFETY: an open descriptor and a structure the call fills.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatfs(f.as_raw_fd(), &mut st) } != 0 {
+            return false;
+        }
+        // NFS, SMB, CIFS, SMB2, FUSE, 9p, AFS, Coda, Ceph.
+        matches!(st.f_type as u32, 0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        #[cfg(any(target_os = "freebsd", target_os = "dragonfly", target_os = "openbsd", target_vendor = "apple"))]
+        let name = {
+            // SAFETY: an open descriptor and a structure the call fills.
+            let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatfs(f.as_raw_fd(), &mut st) } != 0 {
+                return false;
+            }
+            // SAFETY: the system ends the name with a NUL within the array.
+            unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }.to_string_lossy().into_owned()
+        };
+        #[cfg(target_os = "netbsd")]
+        let name = {
+            // SAFETY: an open descriptor and a structure the call fills.
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatvfs(f.as_raw_fd(), &mut st) } != 0 {
+                return false;
+            }
+            // SAFETY: as above.
+            unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }.to_string_lossy().into_owned()
+        };
+        #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+        let name = {
+            // SAFETY: an open descriptor and a structure the call fills.
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::fstatvfs(f.as_raw_fd(), &mut st) } != 0 {
+                return false;
+            }
+            // SAFETY: as above.
+            unsafe { std::ffi::CStr::from_ptr(st.f_basetype.as_ptr()) }.to_string_lossy().into_owned()
+        };
+        #[cfg(not(any(target_os = "freebsd", target_os = "dragonfly", target_os = "openbsd", target_vendor = "apple", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+        let name = {
+            let _ = f;
+            String::new()
+        };
+        let n = name.as_str();
+        n.starts_with("nfs") || n.starts_with("smb") || n.starts_with("fuse") || ["cifs", "afpfs", "webdav", "macfuse", "osxfuse", "9p", "p9fs", "puffs", "perfuse", "afs"].contains(&n)
+    }
 }
 
 impl MadeDir {
@@ -987,16 +1045,21 @@ impl MadeDir {
         #[cfg(unix)]
         let id = {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-            // Opened without following a link: a link put at the name in the moment since it
-            // was made is never noted as it. Its owner is not asked: a share may show another
-            // (sshfs, NFS squashing), and the system refuses to set another user's folder.
+            // Opened right after it was made, without following a link, and only this user's:
+            // a link or another user's folder put at the name in that moment is never noted as
+            // it (run as root, it would be set). On a disk whose server maps owners (sshfs, NFS
+            // squashing) a folder of ours may show another owner: that owner is noted, and asked
+            // again when it is set.
+            // SAFETY: geteuid cannot fail.
+            let me = unsafe { libc::geteuid() };
             fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
                 .open(path)
-                .and_then(|f| f.metadata())
                 .ok()
-                .map(|m| (m.dev(), m.ino()))
+                .and_then(|f| Some((f.metadata().ok()?, f)))
+                .filter(|(m, f)| m.uid() == me || owners_mapped(f))
+                .map(|(m, _)| (m.dev(), m.ino(), m.uid()))
         };
         MadeDir {
             path: path.to_path_buf(),
@@ -1017,7 +1080,7 @@ impl MadeDir {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&self.path)?;
         let m = f.metadata()?;
-        if self.id != Some((m.dev(), m.ino())) {
+        if self.id != Some((m.dev(), m.ino(), m.uid())) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "not the folder made"));
         }
         let inherited = m.permissions().mode() & 0o2000;
@@ -4036,6 +4099,37 @@ mod tests {
         assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
         std::fs::rename(&moved_in, &moved).unwrap();
         check(&moved);
+    }
+
+    /// Run as root: a folder of another user's at a made folder's name when it is noted is
+    /// never noted as it, so never given a mode or a date (#1789). Skipped when not root, who
+    /// cannot give a folder away.
+    #[cfg(unix)]
+    #[test]
+    fn another_user_s_folder_at_a_made_folder_s_name_is_never_set() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("made-owner");
+        let theirs = d.join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // This scratch disk is a local one: owners are its own.
+        assert!(!super::owners_mapped(&std::fs::File::open(&*d).unwrap()));
+        if std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).is_err() {
+            return;
+        }
+        let src = d.join("src");
+        std::fs::create_dir(&src).unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let made = super::MadeDir::new(&theirs, std::fs::metadata(&src).unwrap());
+        assert!(made.id.is_none());
+        assert!(made.set(Some(0o1777)).is_err());
+        assert_eq!(std::fs::metadata(&theirs).unwrap().permissions().mode() & 0o7777, 0o700);
+        // Ours: noted, and set.
+        let mine = d.join("mine");
+        std::fs::create_dir(&mine).unwrap();
+        let made = super::MadeDir::new(&mine, std::fs::metadata(&src).unwrap());
+        made.set(Some(0o1777)).unwrap();
+        assert_eq!(std::fs::metadata(&mine).unwrap().permissions().mode() & 0o7777, 0o777);
     }
 
     /// A folder a copy made into a folder that was there, then swapped meanwhile for a link to
