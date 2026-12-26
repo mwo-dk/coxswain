@@ -5417,7 +5417,8 @@ fn rewrite(
     let was = if exists { Some(file_id(&real)?) } else { None };
     let add: Vec<&(String, New)> = match names {
         Some(check) if exists => {
-            let now = items(&real)?;
+            // By the name it was given, as its kind was told (`still_there` guards the swap).
+            let now = items(archive)?;
             check(&now)?;
             let have: std::collections::HashSet<&str> = now.iter().map(|it| it.name).collect();
             add.iter().filter(|(n, new)| !(matches!(new, New::Dir(_)) && have.contains(n.as_str()))).collect()
@@ -5647,15 +5648,20 @@ fn rewrite(
                         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{new}: not a name in an archive")));
                     }
                     if is_link {
-                        // A link has no data, whatever size its header says.
+                        // A link has no data, whatever size its header says: what follows it in
+                        // the old tar is never written as entries of the new one.
                         header.set_size(0);
+                        header.set_cksum();
                     }
+                    // Exactly the bytes the header says: more or fewer would be read as headers.
+                    let size = header.entry_size()?;
+                    let e = Exact { r: e.take(size), left: size };
                     // A sparse file stays one, as GNU tar's own: its pieces' data read where it
                     // is stored, the entry passed over. (No `if let` guard: OpenBSD's Rust 1.94
                     // has none.)
                     match (is_link, spot.sparse().filter(|_| t.is_file()), raw) {
                         // Kept as it was, its name in its own header: that header as it is.
-                        (_, None, Some(_)) if same && n.in_header => b.append(&header, e)?,
+                        (false, None, Some(_)) if same && n.in_header => b.append(&header, e)?,
                         (true, _, raw) => append_as_was(&mut b, &mut header, &raw.unwrap_or_default(), n.raw_link.as_deref(), io::empty())?,
                         (false, Some(s), raw) => {
                             let (mut h, ext) = gnu_sparse(&header, &s)?;
@@ -5738,6 +5744,26 @@ fn rewrite(
     done
 }
 
+/// `r`, which must give `left` bytes more: fewer is an error, never a short entry.
+struct Exact<R> {
+    r: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Exact<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.left == 0 || buf.is_empty() {
+            return Ok(0);
+        }
+        let n = self.r.read(buf)?;
+        if n == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "an entry of the tar is shorter than its header says"));
+        }
+        self.left -= n as u64;
+        Ok(n)
+    }
+}
+
 /// The bytes an entry named `old` (its bytes `raw`) is written with as `new`, when only the
 /// folders it is in were renamed and the rest of its name is not UTF-8: `new`'s renamed part,
 /// then the bytes of the rest as they were. `None`: written by `new` itself.
@@ -5745,9 +5771,15 @@ fn renamed_raw(old: &str, new: &str, raw: &[u8]) -> Option<Vec<u8>> {
     if !old.contains('\u{FFFD}') {
         return None;
     }
-    let trimmed = raw.strip_prefix(b"./").unwrap_or(raw);
+    // Trimmed as `tar_named` trims the name.
+    let mut trimmed = raw;
+    while let Some(t) = trimmed.strip_prefix(b"./") {
+        trimmed = t;
+    }
     let slash = trimmed.ends_with(b"/");
-    let trimmed = trimmed.strip_suffix(b"/").unwrap_or(trimmed);
+    while let Some(t) = trimmed.strip_suffix(b"/") {
+        trimmed = t;
+    }
     let raw_parts: Vec<&[u8]> = trimmed.split(|&c| c == b'/').collect();
     let old_parts: Vec<&str> = old.split('/').collect();
     let new_parts: Vec<&str> = new.split('/').collect();
@@ -5755,12 +5787,14 @@ fn renamed_raw(old: &str, new: &str, raw: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let same = old_parts.iter().rev().zip(new_parts.iter().rev()).take_while(|(a, b)| a == b).count();
-    if same == 0 || same == new_parts.len() {
+    if same == 0 {
         return None;
     }
     let mut out = new_parts[..new_parts.len() - same].join("/").into_bytes();
     for p in &raw_parts[raw_parts.len() - same..] {
-        out.push(b'/');
+        if !out.is_empty() {
+            out.push(b'/');
+        }
         out.extend_from_slice(p);
     }
     if slash {
@@ -9225,6 +9259,45 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn a_links_data_in_a_tar_is_never_written_as_entries_of_the_new_one() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-tar-link-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("t.tar");
+        let mut b = tar::Builder::new(File::create(&p).unwrap());
+        let mut h = tar::Header::new_ustar();
+        h.set_mode(0o644);
+        h.set_size(2);
+        b.append_data(&mut h, "a.txt", &b"hi"[..]).unwrap();
+        // A link whose header claims data: a header of its own hidden in it, which a reader takes
+        // for an entry if the data follows a link header of size 0.
+        let mut hidden = tar::Header::new_ustar();
+        hidden.as_old_mut().name[..7].copy_from_slice(b"../evil");
+        hidden.set_mode(0o644);
+        hidden.set_size(0);
+        hidden.set_cksum();
+        let mut data = hidden.as_bytes().to_vec();
+        data.extend_from_slice(&[0; 512]);
+        let mut l = tar::Header::new_ustar();
+        l.set_entry_type(tar::EntryType::Symlink);
+        l.set_path("lnk").unwrap();
+        l.set_link_name("a.txt").unwrap();
+        l.set_mode(0o777);
+        l.set_size(data.len() as u64);
+        // As bsdtar ends a number: a space, not a NUL.
+        l.as_old_mut().size[11] = b' ';
+        l.set_cksum();
+        b.append(&l, &data[..]).unwrap();
+        h.set_size(2);
+        b.append_data(&mut h, "gone.txt", &b"hi"[..]).unwrap();
+        b.into_inner().unwrap();
+        remove(&p, &["gone.txt".into()], None).unwrap();
+        let got: Vec<Vec<u8>> = tar_names(&p).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(got, [b"a.txt".to_vec(), b"lnk".to_vec()], "no entry smuggled in");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_folder_renamed_in_a_tar_keeps_the_bytes_of_the_names_in_it() {
@@ -9247,6 +9320,10 @@ pub(crate) mod tests {
         rename_in(&p, "sub", "top", None).unwrap();
         let got: Vec<Vec<u8>> = tar_names(&p).into_iter().map(|(n, _)| n).collect();
         assert_eq!(got, [b"top".to_vec(), b"top/caf\xe9.txt".to_vec(), b"top/caf\xe8.txt".to_vec()]);
+        // Moved up out of its folder: the bytes still.
+        rename_in(&p, "top/caf\u{FFFD}.txt", "caf\u{FFFD}.txt", None).unwrap();
+        let got: Vec<Vec<u8>> = tar_names(&p).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(got, [b"top".to_vec(), b"caf\xe9.txt".to_vec(), b"caf\xe8.txt".to_vec()]);
         let mut a = tar::Archive::new(File::open(&p).unwrap());
         for e in a.entries().unwrap().skip(1) {
             let mut text = String::new();
