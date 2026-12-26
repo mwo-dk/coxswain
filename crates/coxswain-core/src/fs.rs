@@ -75,7 +75,7 @@ pub(crate) fn fifo(p: &Path) {
 
 /// `f`'s result, run on a thread of its own: a test's proof that `f` returns, never waiting on
 /// a FIFO. The limit only guards against the hang a failure would be.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn returns<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(f()));

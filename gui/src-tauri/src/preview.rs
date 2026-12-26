@@ -241,7 +241,15 @@ fn audio_facts(path: &Path) -> Vec<(String, String)> {
     let file = match crate::asset::inside_file(path) {
         Some(bytes) => lofty::probe::Probe::new(std::io::Cursor::new(&bytes[..])).guess_file_type().ok().and_then(|p| p.read().ok()),
         // A plain file only: a FIFO named `x.mp3` would park this thread for ever (#1817).
-        None => coxswain_core::fs::open_regular(path).ok().and_then(|f| lofty::probe::Probe::new(BufReader::new(f)).guess_file_type().ok()?.read().ok()),
+        // The type by its ending first, as `read_from_path` takes it, then by its bytes.
+        None => coxswain_core::fs::open_regular(path).ok().and_then(|f| {
+            let r = BufReader::new(f);
+            let probe = match lofty::file::FileType::from_path(path) {
+                Some(t) => lofty::probe::Probe::with_file_type(r, t),
+                None => lofty::probe::Probe::new(r),
+            };
+            probe.guess_file_type().ok()?.read().ok()
+        }),
     };
     let Some(file) = file else { return vec![] };
     let mut out = vec![];
@@ -450,18 +458,15 @@ mod tests {
         for name in ["x.jpg", "x.mp3", "x.bin"] {
             let p = dir.join(name);
             assert!(std::process::Command::new("mkfifo").arg(&p).status().unwrap().success());
-            let tx = tx.clone();
-            std::thread::spawn(move || {
-                let none = exif_facts(&p).is_empty() && audio_facts(&p).is_empty() && binary_facts(&p).is_empty();
-                let status = crate::asset::respond(&crate::asset::tests::get(&p, None), |_| false).status();
-                tx.send((none, status)).unwrap();
-            });
+            // Each on a thread of its own: one that waits does not hide whether another does.
+            let (q, t) = (p.clone(), tx.clone());
+            std::thread::spawn(move || t.send(Some(exif_facts(&q).is_empty() && audio_facts(&q).is_empty() && binary_facts(&q).is_empty())).unwrap());
+            let t = tx.clone();
+            std::thread::spawn(move || t.send((crate::asset::respond(&crate::asset::tests::get(&p, None), |_| false).status() == tauri::http::StatusCode::FORBIDDEN).then_some(true)).unwrap());
         }
-        for _ in 0..3 {
-            let (none, status) = rx.recv_timeout(coxswain_core::test_limit(std::time::Duration::from_secs(10))).expect("it waited on a FIFO");
-            assert!(none && !status.is_success());
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
+        let got: Vec<_> = (0..6).map(|_| rx.recv_timeout(coxswain_core::test_limit(std::time::Duration::from_secs(10)))).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(got.iter().all(|g| *g == Ok(Some(true))), "{got:?}");
     }
 
     /// No locked file in these: its own folder is never asked for.

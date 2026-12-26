@@ -2346,7 +2346,8 @@ fn read_text_of(path: &Path, max: usize) -> Res<(String, bool, bool)> {
         coxswain_core::archive::head(path, max as u64).map_err(|e| e.to_string())?
     } else {
         let mut buf = vec![];
-        let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        // A plain file only: a FIFO named `x.txt` would park this thread for ever (#1817).
+        let f = coxswain_core::fs::open_regular(path).map_err(|e| e.to_string())?;
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         f.take(max as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
         let more = len > buf.len() as u64;

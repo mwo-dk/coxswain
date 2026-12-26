@@ -266,6 +266,8 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
         // Locked, its password not known (or wrong): told apart, so the preview asks for it.
         Err(e) if e.to_string() == coxswain_core::archive::LOCKED => status(StatusCode::UNAUTHORIZED),
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => status(StatusCode::FORBIDDEN),
+        // No plain file (a FIFO, a device): never served (`open_regular`).
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => status(StatusCode::FORBIDDEN),
         Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

@@ -76,7 +76,8 @@ pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
     if games::in_archive(path) {
         bytes = crate::archive::head(path, games::MAX_GAME as u64)?.0;
     } else {
-        std::fs::File::open(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
+        // A plain file only: a FIFO named `x.epd` would never answer (#1817).
+        crate::fs::open_regular(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
     }
     Ok(positions(&String::from_utf8_lossy(&bytes)))
 }
@@ -186,7 +187,10 @@ fn from_hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
 
 #[cfg(test)]
 mod tests {
-    /// A FIFO at a SCID database's companion's name is refused, never waited on (#1817).
+    use super::*;
+
+    /// A FIFO at a SCID database's companion's name, or named as an EPD file, is refused, never
+    /// waited on (#1817).
     #[cfg(unix)]
     #[test]
     fn a_pipe_beside_a_database_is_refused_not_waited_on() {
@@ -198,9 +202,10 @@ mod tests {
         assert_eq!(r, Some(std::io::ErrorKind::InvalidInput));
         let si4 = d.join("x.si4");
         assert!(crate::fs::returns(move || super::beside(&si4)("si4").is_ok()));
+        let epd = d.join("x.epd");
+        crate::fs::fifo(&epd);
+        assert!(crate::fs::returns(move || super::read_positions(&epd).is_err()));
     }
-
-    use super::*;
 
     #[test]
     fn moves_as_shown() {
