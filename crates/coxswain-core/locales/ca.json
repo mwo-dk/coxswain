@@ -4350,7 +4350,7 @@
  "usermenu.add": "Afegeix una ordre pròpia…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} és entre cometes en aquesta ordre, on l’intèrpret podria executar el nom d’un fitxer com a codi: traieu les cometes, Coxswain les posa ell mateix",
- "usermenu.unsure": "{placeholder} és on un nom de fitxer podria no quedar com a simple dada, així que aquesta entrada no s’executa. Poseu-lo com a argument d’una ordre, sol o entre cometes: no com l’ordre mateixa, ni entre les opcions o com a programa de sh, python, awk, sed i similars, ni després de let, read, eval, printf %d o test -eq. Per executar el fitxer mateix, escriviu ./%f",
+ "usermenu.unsure": "{placeholder} és on un nom de fitxer podria no quedar com a simple dada, així que aquesta entrada no s’executa. Un nom pot anar a un programa com a argument (a un programa que Coxswain no coneix només sencer, no com a valor d’una opció), a un script (python3 tool.py %f, sh script.sh %f) o després de sh -c '…' _; mai a perl, dins de codi (sh -c, eval), a ssh, watch, xargs o sudo -s, a un programa anomenat amb $ o un patró, ni entre '…'. Si no, escriviu el vostre propi script i executeu-lo com a ./script.sh %f",
  "usermenu.scripts_folder": "Obre la carpeta dels scripts",
  "usermenu.sha256": "SHA-256 del fitxer",
  "usermenu.terminal": "Obre un terminal aquí",

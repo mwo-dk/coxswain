@@ -4283,7 +4283,7 @@
  "usermenu.add": "Add your own command…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} is inside quotes in this command, where the shell could run a file’s name as code: take the quotes away, Coxswain quotes it itself",
- "usermenu.unsure": "{placeholder} stands where a file’s name might not stay plain data, so this entry does not run. Put it as an argument of a command, alone or in quotes: not as the command itself, not among the options or as the program of sh, python, awk, sed and the like, not after let, read, eval, printf %d or test -eq. To run the file itself, write ./%f",
+ "usermenu.unsure": "{placeholder} stands where a file’s name might not stay plain data, so this entry does not run. A name may go to a program as an argument (to a program Coxswain does not know only whole, not as an option’s value), to a script (python3 tool.py %f, sh script.sh %f) or after sh -c '…' _; never to perl, into code (sh -c, eval), to ssh, watch, xargs or sudo -s, to a program named by $ or a pattern, or inside '…'. Otherwise write a script of your own and run it as ./script.sh %f",
  "usermenu.scripts_folder": "Open the scripts folder",
  "usermenu.sha256": "SHA-256 of the file",
  "usermenu.terminal": "Open a terminal here",

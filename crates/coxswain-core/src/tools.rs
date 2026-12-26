@@ -250,6 +250,190 @@ fn programs(words: &[String], k: usize) -> impl Iterator<Item = (usize, &str)> {
     }).map(|(i, w)| (i, program(w)))
 }
 
+/// Programs known to take names as data anywhere on their command line.
+const SAFE_PROGRAMS: &[&str] = &[
+    "echo", "printf", "cat", "bat", "less", "more", "head", "tail", "wc", "ls", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "chmod",
+    "file", "stat", "du", "sort", "uniq", "diff", "cmp", "grep", "egrep", "fgrep", "rg", "zip", "unzip", "7z", "tar", "gzip", "gunzip",
+    "xz", "bzip2", "zstd", "xdg-open", "open", "gio", "notify-send", "code", "codium", "gimp", "inkscape", "scid", "vim", "nvim", "emacs",
+    "sha256sum", "sha256", "shasum", "cksum", "digest", "md5sum", "b2sum", "test", "[", "true", "cd", "pushd", "lp", "lpr", "printenv",
+    // Terminals, opened in a folder (`-e` and `-c` stay refused by `places`).
+    "alacritty", "kitty", "wezterm", "ghostty", "foot", "footclient", "konsole", "gnome-terminal", "ptyxis", "kgx", "lxterminal", "tilix",
+    "xfce4-terminal", "mate-terminal", "terminator", "qterminal", "urxvt", "xterm", "st", "x-terminal-emulator",
+];
+/// What `git` may do with a name anywhere: none of these runs it.
+const SAFE_GIT: &[&str] = &["add", "blame", "commit", "diff", "log", "mv", "restore", "rm", "show", "status"];
+/// Shells whose `-c 'code' name…` keeps the names as positional parameters.
+const POSITIONAL_SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "ash", "yash", "fish"];
+/// Programs that hand what they are given to a shell or run it as a command.
+const DANGERS: &[&str] = &[
+    "watch", "ssh", "su", "runuser", "xargs", "at", "batch", "tmux", "screen", "script", "flock", "nix-shell", "eval", "source", ".",
+];
+
+/// The user menu's rule over the whole line (#1816), on top of `places`: no command on it is a
+/// named danger (a shell or interpreter but in `prog script.sh …` or `sh -c '…' _ names…`,
+/// perl ever, a re-reader, `find -exec`, `sudo -s`, `env -S`, `eval`, a program word with `$`
+/// or a glob); and a name given to a program not on `SAFE_PROGRAMS` is a whole positional
+/// argument (`mpv %f`, not `mpv --script=%f`). `%f`, `%d` and `%s` are the placeholders.
+pub fn menu_line(line: &str) -> bool {
+    let placeholder = |w: &str| {
+        let w = w.replace("%%", "");
+        w.contains("%f") || w.contains("%d") || w.contains("%s")
+    };
+    commands(line).iter().all(|c| menu_command(c, &placeholder))
+}
+
+/// One word of a command: its text without quotes, and whether it was all one `'…'`.
+struct MenuWord {
+    text: String,
+    raw: String,
+}
+
+/// The simple commands of `line`, also those inside `$(…)`, `` `…` `` and groups.
+fn commands(line: &str) -> Vec<Vec<MenuWord>> {
+    let (mut commands, mut words) = (vec![], vec![]);
+    let (mut text, mut raw, mut q, mut esc, mut open, mut prev, mut comment) = (String::new(), String::new(), None::<char>, false, false, ' ', false);
+    let end = |words: &mut Vec<MenuWord>, text: &mut String, raw: &mut String, open: &mut bool| {
+        if *open || !text.is_empty() {
+            words.push(MenuWord { text: std::mem::take(text), raw: std::mem::take(raw) });
+            *open = false;
+        }
+    };
+    let chars: Vec<char> = line.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        let before = std::mem::replace(&mut prev, c);
+        if comment && c != '\n' {
+            continue;
+        }
+        comment = false;
+        if esc {
+            (esc, open) = (false, true);
+            text.push(c);
+            raw.push(c);
+            continue;
+        }
+        match q {
+            Some(e) if c == e => {
+                q = None;
+                raw.push(c);
+                continue;
+            }
+            Some(_) => {
+                text.push(c);
+                raw.push(c);
+                continue;
+            }
+            None => {}
+        }
+        match c {
+            '"' | '\'' => {
+                (q, open) = (Some(c), true);
+                raw.push(c);
+            }
+            '\\' => {
+                esc = true;
+                raw.push(c);
+            }
+            '#' if text.is_empty() && !open => comment = true,
+            // `2>&1`: the `&` is the redirection's.
+            '&' if before == '>' || before == '<' => {
+                text.push(c);
+                raw.push(c);
+            }
+            // `$(`: what follows is a command of its own.
+            '$' if chars.get(i + 1) == Some(&'(') => {}
+            c if c.is_whitespace() || ";&|(){}`".contains(c) => {
+                end(&mut words, &mut text, &mut raw, &mut open);
+                if !c.is_whitespace() || c == '\n' {
+                    commands.push(std::mem::take(&mut words));
+                }
+            }
+            c => {
+                text.push(c);
+                raw.push(c);
+            }
+        }
+    }
+    end(&mut words, &mut text, &mut raw, &mut open);
+    commands.push(words);
+    commands
+}
+
+fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
+    let redirect = |w: &MenuWord| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(['>', '<']);
+    let words: Vec<&MenuWord> = words.iter().filter(|w| !redirect(w)).collect();
+    let assignment = |w: &str| w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    let mut i = 0;
+    while words.get(i).is_some_and(|w| assignment(&w.text) || matches!(w.text.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "done" | "fi")) {
+        i += 1;
+    }
+    // Programs that run the next one: their options (and a value or two) are skipped.
+    loop {
+        let Some(w) = words.get(i) else { return true };
+        let opts = |from: usize, values: &[&str]| {
+            let mut j = from;
+            while let Some(o) = words.get(j).filter(|o| o.text.starts_with('-') && o.text != "--") {
+                j += if values.contains(&o.text.as_str()) { 2 } else { 1 };
+            }
+            j + usize::from(words.get(j).is_some_and(|o| o.text == "--"))
+        };
+        match w.text.as_str() {
+            "for" => return true,
+            "nohup" | "command" | "exec" | "time" | "setsid" | "builtin" => i += 1,
+            "stdbuf" | "ionice" | "nice" => i = opts(i + 1, &["-n", "-c"]),
+            "timeout" => i = opts(i + 1, &["-s", "-k", "--signal", "--kill-after"]) + 1,
+            "env" => {
+                if words[i + 1..].iter().any(|o| o.text.starts_with("-S") || o.text.starts_with("--split-string")) {
+                    return false;
+                }
+                i = opts(i + 1, &["-u", "-C", "--unset", "--chdir"]);
+                while words.get(i).is_some_and(|w| assignment(&w.text)) {
+                    i += 1;
+                }
+            }
+            "sudo" | "doas" => {
+                let shell = words[i + 1..].iter().take_while(|o| o.text.starts_with('-')).any(|o| {
+                    matches!(o.text.as_str(), "--shell" | "--login") || (!o.text.starts_with("--") && o.text[1..].contains(['s', 'i']))
+                });
+                if shell {
+                    return false;
+                }
+                i = opts(i + 1, &["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"]);
+            }
+            _ => break,
+        }
+    }
+    let first = &words[i].text;
+    let args = &words[i + 1..];
+    if matches!(first.as_str(), "$EDITOR" | "${EDITOR}" | "$VISUAL" | "${VISUAL}") {
+        return true;
+    }
+    let base = first.rsplit('/').next().unwrap_or(first);
+    if first.contains('$') || base.contains(['*', '?']) || (base.contains('[') && base != "[" && base != "[[") {
+        return false;
+    }
+    let name = program(first);
+    if DANGERS.contains(&name) || (name == "find" && args.iter().any(|a| a.text.starts_with("-exec") || a.text.starts_with("-ok"))) {
+        return false;
+    }
+    if SHELLS.contains(&name) {
+        // `sh -c 'code' name…`: fixed code, the names its positional parameters.
+        let positional = POSITIONAL_SHELLS.contains(&name)
+            && args.first().is_some_and(|a| a.text == "-c")
+            && args.get(1).is_some_and(|code| code.raw.starts_with('\'') && code.raw.ends_with('\'') && code.raw.len() > 1 && !code.raw[1..code.raw.len() - 1].contains('\'') && !placeholder(&code.text));
+        // `python3 tool.py %f`: a script, no option before it.
+        let script = name != "perl" && args.first().is_some_and(|a| !a.text.starts_with(['-', '+']) && !placeholder(&a.text));
+        return positional || script;
+    }
+    if SAFE_PROGRAMS.contains(&base) || (base == "git" && args.first().is_some_and(|s| SAFE_GIT.contains(&s.text.as_str()))) {
+        return true;
+    }
+    // Any other program: a name only as a whole positional argument (`mpv %f`, `"%f"`), never
+    // an option's value (`mpv --script=%f`, `ffmpeg -i %f`).
+    args.iter().enumerate().all(|(j, a)| {
+        !placeholder(&a.text) || (matches!(a.raw.as_str(), "%f" | "%d" | "%s" | "\"%f\"" | "\"%d\"" | "\"%s\"") && (j == 0 || !args[j - 1].text.starts_with('-') || args[j - 1].text == "--"))
+    })
+}
+
 /// Whether `cur` is the message of `git commit -m` (`words` from `git` on): text git does not
 /// run. Only `commit` right after `git` (no `-c` or `-C` before it), and no `-F`, `--file` or
 /// `--template` on the line, which would read a file instead.

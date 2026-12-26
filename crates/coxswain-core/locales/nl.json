@@ -4272,7 +4272,7 @@
  "usermenu.add": "Eigen opdracht toevoegen…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} staat tussen aanhalingstekens in deze opdracht, waar de shell een bestandsnaam als code zou kunnen uitvoeren: haal de aanhalingstekens weg, Coxswain zet ze zelf",
- "usermenu.unsure": "{placeholder} staat waar een bestandsnaam misschien geen gewone data blijft, dus dit item wordt niet uitgevoerd. Zet hem als argument van een opdracht, alleen of tussen aanhalingstekens: niet als de opdracht zelf, niet tussen de opties of als het programma van sh, python, awk, sed en dergelijke, niet na let, read, eval, printf %d of test -eq. Schrijf ./%f om het bestand zelf uit te voeren",
+ "usermenu.unsure": "{placeholder} staat waar een bestandsnaam misschien geen gewone data blijft, dus dit item wordt niet uitgevoerd. Een naam mag naar een programma als argument (naar een programma dat Coxswain niet kent alleen in zijn geheel, niet als waarde van een optie), naar een script (python3 tool.py %f, sh script.sh %f) of na sh -c '…' _; nooit naar perl, in code (sh -c, eval), naar ssh, watch, xargs of sudo -s, naar een programma genoemd met $ of een patroon, of binnen '…'. Schrijf anders een eigen script en voer het uit als ./script.sh %f",
  "usermenu.scripts_folder": "Scriptmap openen",
  "usermenu.sha256": "SHA-256 van het bestand",
  "usermenu.terminal": "Hier een terminal openen",

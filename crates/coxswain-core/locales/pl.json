@@ -4428,7 +4428,7 @@
  "usermenu.add": "Dodaj własne polecenie…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} jest w cudzysłowie w tym poleceniu, gdzie powłoka mogłaby wykonać nazwę pliku jako kod: usuń cudzysłów, Coxswain dodaje go sam",
- "usermenu.unsure": "{placeholder} stoi tam, gdzie nazwa pliku może nie pozostać zwykłymi danymi, więc ta pozycja się nie uruchomi. Umieść go jako argument polecenia, sam lub w cudzysłowie: nie jako samo polecenie, nie wśród opcji ani jako program sh, python, awk, sed i podobnych, nie po let, read, eval, printf %d ani test -eq. Aby uruchomić sam plik, napisz ./%f",
+ "usermenu.unsure": "{placeholder} stoi tam, gdzie nazwa pliku może nie pozostać zwykłymi danymi, więc ta pozycja się nie uruchomi. Nazwę można przekazać programowi jako argument (programowi, którego Coxswain nie zna, tylko w całości, nie jako wartość opcji), skryptowi (python3 tool.py %f, sh script.sh %f) lub po sh -c '…' _; nigdy perlowi, do kodu (sh -c, eval), ssh, watch, xargs ani sudo -s, programowi wskazanemu przez $ lub wzorzec, ani wewnątrz '…'. W przeciwnym razie napisz własny skrypt i uruchom go jako ./script.sh %f",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

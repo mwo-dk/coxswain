@@ -504,3 +504,4 @@ mod tests {
         assert_eq!(auto_label(&win).as_deref(), Some("Windows Terminal"));
     }
 }
+

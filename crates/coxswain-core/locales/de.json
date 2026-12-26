@@ -4272,7 +4272,7 @@
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
- "usermenu.unsure": "{placeholder} steht dort, wo ein Dateiname vielleicht nicht bloße Daten bleibt, daher läuft dieser Eintrag nicht. Setzen Sie ihn als Argument eines Befehls, allein oder in Anführungszeichen: nicht als Befehl selbst, nicht zwischen die Optionen oder als Programm von sh, python, awk, sed und Ähnlichem, nicht nach let, read, eval, printf %d oder test -eq. Um die Datei selbst auszuführen, schreiben Sie ./%f",
+ "usermenu.unsure": "{placeholder} steht dort, wo ein Dateiname vielleicht nicht bloße Daten bleibt, daher läuft dieser Eintrag nicht. Ein Name darf einem Programm als Argument übergeben werden (einem Programm, das Coxswain nicht kennt, nur als Ganzes, nicht als Wert einer Option), einem Skript (python3 tool.py %f, sh script.sh %f) oder nach sh -c '…' _; nie an perl, in Code (sh -c, eval), an ssh, watch, xargs oder sudo -s, an ein mit $ oder einem Muster benanntes Programm oder innerhalb von '…'. Schreiben Sie sonst ein eigenes Skript und führen Sie es als ./script.sh %f aus",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

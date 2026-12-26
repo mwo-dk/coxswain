@@ -4272,7 +4272,7 @@
  "usermenu.add": "Lägg till ett eget kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står inom citattecken i det här kommandot, där skalet kunde köra ett filnamn som kod: ta bort citattecknen, Coxswain sätter dem själv",
- "usermenu.unsure": "{placeholder} står där ett filnamn kanske inte förblir ren data, så den här posten körs inte. Sätt det som argument till ett kommando, ensamt eller inom citattecken: inte som själva kommandot, inte bland flaggorna eller som programmet för sh, python, awk, sed och liknande, inte efter let, read, eval, printf %d eller test -eq. Skriv ./%f för att köra själva filen",
+ "usermenu.unsure": "{placeholder} står där ett filnamn kanske inte förblir ren data, så den här posten körs inte. Ett namn kan ges till ett program som argument (till ett program som Coxswain inte känner bara helt, inte som värde till en flagga), till ett skript (python3 tool.py %f, sh script.sh %f) eller efter sh -c '…' _; aldrig till perl, in i kod (sh -c, eval), till ssh, watch, xargs eller sudo -s, till ett program som namnges med $ eller ett mönster, eller inom '…'. Skriv annars ett eget skript och kör det som ./script.sh %f",
  "usermenu.scripts_folder": "Öppna skriptmappen",
  "usermenu.sha256": "Filens SHA-256",
  "usermenu.terminal": "Öppna en terminal här",

@@ -160,87 +160,47 @@ is refused among a code-running program's options, or as the program such a prog
 
 On the BSDs, illumos, Linux and macOS a name reaches the shell as a value it only expands:
 `COXSWAIN_0='…'` is set at the start of the line, and `"${COXSWAIN_0}"` stands in the
-placeholder's place (`${COXSWAIN_0}` inside your own `"…"`, `'"${COXSWAIN_0}"'` inside your own
-`'…'`). A name that starts with `-`, `+`, `!`, `(` or `)`, or holds a `:`, comes as `./name`, so no
-program reads it as an option, an expression or a remote place (vim would run `+cmd`, find takes
-`!` as an operator, tar and scp take `a:b` for another machine). A placeholder may stand only where that value stays plain data.
-It may be:
+placeholder's place (`${COXSWAIN_0}` inside your own `"…"`). A name that starts with `-`, `+`,
+`!`, `(` or `)`, or holds a `:`, comes as `./name`, so no program reads it as an option, an
+expression or a remote place (vim would run `+cmd`, find takes `!` as an operator, tar and scp
+take `a:b` for another machine).
 
-- an argument of a command, a word of its own (`vim %f`), part of one (`--file=%f`, `%d/%f`), or
-  inside double or single quotes (`git commit -m "Update %f"`, `ls '%s'`), where a quoted text of
-  several words (`"Done: %f"`) goes only to a program that runs none of its arguments (`echo`,
-  `notify-send`, `grep` …) or as the message of `git commit -m`;
-- a path to run (`./%f`);
-- the value of a variable before a command (`FILE=%f ./x.sh`, `WINEPREFIX=%d wine x`), when the
-  variable is one of FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT,
-  OUTPUT, IN, OUT, WINEPREFIX or one of your own with a lower-case letter, no `declare`,
-  `typeset`, `local`, `let`, `export` or `readonly` is on the line, and the command runs no code;
-- inside a `( … )` subshell or a `{ …; }` group, by the same rules; and after a `$(…)`,
-  `` `…` ``, `${…}` or `<(…)` that holds no placeholder and nothing but letters, digits, blanks
-  and `_ . , : + % / = -` (`tar czf b-$(date +%F).tgz %s`); after any other, nothing on the line
-  is accepted.
+Coxswain then checks the whole line. A placeholder is accepted:
 
-It may not be:
+| Where | Example |
+|---|---|
+| An argument of a program that runs none of its arguments, whole, in a word or in `"…"` (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp, the terminals Coxswain knows …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"` |
+| A whole argument of any other program, not an option's value | `mpv %f`, `convert %f out.png`, `nohup mpv "%f" &` |
+| `git add`, `blame`, `commit`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`, and the message of `git commit -m` | `git diff -- %f`, `git commit -m "Update %f"` |
+| After a script given to a shell or interpreter, with no option before the script | `python3 tool.py %f`, `sh script.sh %f`, `node x.js %f` |
+| After a shell's `-c` with fixed code in `'…'`, as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
+| A script run by its path, or `$EDITOR` / `$VISUAL` | `./%f`, `~/bin/tool %f`, `$EDITOR %f` |
+| In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` that holds no placeholder, when every command on the line is accepted | `ls %d \| sort`, `tar czf b-$(date +%F).tgz %s` |
+| A variable's value before a command: FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT, OUTPUT, IN, OUT, WINEPREFIX, or one of your own with a lower-case letter | `FILE=%f ./x.sh` |
 
-- the command itself, or a value given to a variable on its own (`%f`, `a=%f`), or to a variable
-  programs read as options or commands (`TAR_OPTIONS=%f`, `EDITOR=%f`);
-- inside `$(…)`, `` `…` ``, `${…}` or `<(…)` (`diff <(sort %f) x`), after a `\`, or after what
-  Coxswain does not follow on that line: `((`, `[[`, `$[`, `<<` (a here-document), `case`,
-  braces inside a word;
-- an argument of `let`, `declare`, `typeset`, `local`, `export`, `readonly`, `unset`, `read`,
-  `mapfile`, `getopts`, `eval`, `source`, `.`, `trap`, `alias`, `shift`, `exit` or `return`, or
-  of `printf -v`, `test -v` or `[ -v` (also after `command` or `builtin`): bash takes these as
-  variable names or works them out as sums, and a name like `x[$(touch y)]` would run there;
-- among the options of a program that runs code, their values included, or as its first
-  positional argument, the program it runs: for shells (sh, bash, zsh, fish, PowerShell …) and
-  interpreters (Python, Perl, Ruby, Node, Deno, Bun, PHP, Lua, Julia, R, Guile, Racket, SBCL,
-  osascript …) that is the script or, after a shell's `-c`, the code; for awk and sed their
-  program text. After it come data: `python3 tool.py %f`, `sh -c 'vim "$1"' _ %f`,
-  `awk '{print $1}' %f` and `sed -n 1p %f` run; `python3 -c %f`, `python3 %f`, `sh %f`,
-  `node -p %f`, `awk %f x` and `sed -e %f x` do not. Perl with `-n`, `-p` or `-i` (also
-  in `-lne`, `-0777pe`), or with `<` in its code, refuses every name, since it opens each with
-  an `open` that runs `cmd|`. An option Coxswain does not
-  know may take the next word, so after one nothing is accepted until `--`. A shell's name
-  anywhere on the command counts (`sudo -u bob bash -c %f`), unless the command runs none of its
-  arguments (`grep sed %f`), and so does find's `-exec … ;`. A command named by a variable
-  (`$EDITOR %f`) takes a file but no option before it. For vim, Neovim, vi and Emacs the file is
-  a positional argument (`vim %f`, `vim +10 %f`); among their options (`vim -c %f`, `vim +%f`,
-  `emacs --eval %f`) it is refused;
-- before a pipe when anything after it names a shell, a code runner, `ssh`, `xargs`, `at` or
-  `batch`, or holds a `>(…)` (`echo "x %f" | bash`, `… | if true; then sh; fi`, `… | tee >(sh)`),
-  or on a line with a here-string that names one (`bash <<< "x %f"`), an escaped `\|` or `\&`,
-  or `env -S`;
-- inside a quoted text of several words (`watch "sh %f"`, `tmux new "vim %f"`), unless the
-  program runs none of its arguments (`echo "Done: %f"`, `grep -e "foo %f"`) or it is the message
-  of `git commit -m` (with no `git -c` before `commit`, and no `-F` or `--template`);
-- a name built into a longer word after `-c`, `-e` or another such option of a program that
-  might run it as a command line (`xterm -e "vim %f"`, `psql -c "… %f"`); programs known to run
-  none of their arguments are exempt (`grep -e "foo %f"`, `cp -r "%f" x`, `mkdir -p "%d/new"`);
-- an argument of `watch`, `ssh`, `tmux`, `script`, `flock`, `su`, `runuser` or `nix-shell`,
-  which hand their words to a shell once more;
-- in a `printf` whose format converts anything but text (only `%s`, `%b` and `%q` are fine; not
-  `%d`, `%f`, a `*` width), or in `test` or `[` comparing numbers (`-eq`, `-lt` …): some
-  shells work those values out as sums. `[ -n %f ]` and `printf '%%s\n' %f` are fine;
-- in a comment.
+A placeholder is refused, and with it the whole line, when anything on the line is one of these:
 
-Some safe entries are refused too, because a shell's or a code runner's name on the command
-could be the program it runs, and Coxswain does not guess:
+| Refused | Why |
+|---|---|
+| perl, in any form | its `-n`, `-p`, `-a`, `-F`, `<>` and `readline` open a name with an `open` that runs `cmd\|` |
+| a shell or interpreter with an option before its script (`python3 -X dev x.py %f`), or a name in its code (`sh -c %f`, `python3 -c %f`) | the name would be code |
+| `watch`, `ssh`, `su`, `xargs`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
+| `eval`, `source`, `.` | they run their words |
+| a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`), `$EDITOR` and `$VISUAL` aside | which program runs cannot be told |
+| a name as an option's value of a program Coxswain does not know (`mpv --script=%f`, `ffmpeg -i %f`) | the option may load code |
+| a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
+| a name after `let`, `declare`, `read`, `printf -v`, `test -v`, in a `printf` that converts numbers or in `test -eq` | bash works it out as a sum |
+| a quoted text of several words holding a name, for a program that may run it (`watch "sh %f"`, `xterm -e "vim %f"`) | it is a command line |
+| a name before a pipe into anything that names a shell (`… \| grep sh` too) | the text may be read as code |
 
-| Refused | Why | Write instead |
-|---|---|---|
-| `rsync -av -e ssh %s host:` | `ssh` hands its words to a shell once more | `rsync -av %s host:` (rsync uses ssh by itself) |
-| `python3 tool.py sh %f` | `sh` might be the program that runs `%f` | a script of your own: `./tool.sh %f` |
-| `python3 -m json.tool --indent 2 %f` | after `-m` gave the program, Coxswain cannot tell its options from Python's | `python3 -m json.tool %f`, or a script of your own: `./pretty.sh %f` |
-| `gpg -c "%f"` (also `gcc -c "%f"`, `qemu-system-x86_64 -cdrom "%f"`) | a quoted name after an option with `c` or `e` may be a command line | the name without quotes: `gpg -c %f` |
-| `ls %d \| grep sh` | a word naming a shell after a pipe may read the text before it as code | a script of your own: `./list.sh %d` |
-| `git grep sed %f` | `sed` might be the program that runs `%f` | `grep -r sed %f` (grep runs none of its arguments) |
+The safe form for anything refused: write a script of your own and run it as `./script.sh %f`
+(the name reaches it as `$1`), or hand the names to fixed code: `sh -c '…' _ %f`.
 
 Such an entry stays in the menu but does not run: choosing it shows on the status line
 *%f stands where a file’s name might not stay plain data, so this entry does not run…*, naming
-the placeholder, where it may stand and, to run the file itself, `./%f`. `%%` may stand
-anywhere (`printf '%%s\n' %f`). To hand names to code of your own, pass them as arguments:
-`sh -c 'vim "$1"' _ %f`. A command for a terminal of your own (`{dir}`) and a git tool's
-command (`%d`) follow the same rules; a terminal command that breaks them stays in F2 and says
+the placeholder, where it may stand and the safe form. `%%` may stand anywhere
+(`printf '%%s\n' %f`). A command for a terminal of your own (`{dir}`) and a git tool's command
+(`%d`) follow the same placement rules; a terminal command that breaks them stays in F2 and says
 why when chosen.
 
 On Windows a placeholder must stand outside the command's own quotes (`notepad "%f"` does not
@@ -413,8 +373,9 @@ the cursor is on.
 
 #### Should I put quotes around %f?
 
-You need none: Coxswain quotes each name itself. Double and single quotes are fine on the BSDs,
-illumos, Linux and macOS (`git commit -m "Update %f"`, `ls '%s'`): the name still goes in as
+You need none: Coxswain quotes each name itself. Double quotes are fine on the BSDs,
+illumos, Linux and macOS (`git commit -m "Update %f"`, `vim "%f"`); single quotes are not
+(`ls '%s'` is refused, the shell would not expand the name there). The name still goes in as
 data. On Windows no quotes around `%f` or `%s` at all: there the status line says *%f is inside
 quotes in this command…*.
 

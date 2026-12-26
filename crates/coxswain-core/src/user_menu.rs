@@ -256,6 +256,17 @@ fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[Pa
 mod tests {
     use super::*;
 
+    /// Every built-in entry, on every system, passes the user menu's rule (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn the_built_in_entries_run() {
+        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos"] {
+            for u in defaults(os, &|_: &str| true) {
+                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok(), "{os}: {}", u.command);
+            }
+        }
+    }
+
     /// An entry the allow-list refuses stays in the menu, and choosing it says why (#1816).
     #[cfg(unix)]
     #[test]
@@ -265,7 +276,7 @@ mod tests {
         let list = entries(&cfg, &dir, None);
         let entry = list.iter().find(|u| u.label == "Run it").expect("still listed");
         assert_eq!(entry.expand(&dir, Some(&dir.join("x.py")), &[]).map(|l| l.cmd), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")));
-        assert!(crate::t!("usermenu.unsure", "placeholder" => "%f").contains("./%f"), "it names the safe form");
+        assert!(crate::t!("usermenu.unsure", "placeholder" => "%f").contains("./script.sh %f"), "it names the safe form");
     }
 
     #[cfg(unix)]
@@ -484,3 +495,4 @@ mod tests {
         assert_eq!(cfg.user_menu.unwrap().last().unwrap().key, "z");
     }
 }
+

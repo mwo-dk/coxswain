@@ -4272,7 +4272,7 @@
  "usermenu.add": "Legg til din eigen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står i hermeteikn i denne kommandoen, der skalet kunne køyre eit filnamn som kode: fjern hermeteikna, Coxswain set dei sjølv",
- "usermenu.unsure": "{placeholder} står der eit filnamn kanskje ikkje held seg reine data, så denne oppføringa køyrer ikkje. Set det som argument til ein kommando, åleine eller i hermeteikn: ikkje som sjølve kommandoen, ikkje mellom vala eller som programmet til sh, python, awk, sed og liknande, ikkje etter let, read, eval, printf %d eller test -eq. Skriv ./%f for å køyre sjølve fila",
+ "usermenu.unsure": "{placeholder} står der eit filnamn kanskje ikkje held seg reine data, så denne oppføringa køyrer ikkje. Eit namn kan givast til eit program som argument (til eit program Coxswain ikkje kjenner berre heilt, ikkje som verdi til eit val), til eit skript (python3 tool.py %f, sh script.sh %f) eller etter sh -c '…' _; aldri til perl, inn i kode (sh -c, eval), til ssh, watch, xargs eller sudo -s, til eit program namngitt med $ eller eit mønster, eller inni '…'. Skriv elles ditt eige skript og køyr det som ./script.sh %f",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

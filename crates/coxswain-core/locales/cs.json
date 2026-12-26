@@ -4350,7 +4350,7 @@
  "usermenu.add": "Přidat vlastní příkaz…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} je v tomto příkazu v uvozovkách, kde by shell mohl spustit název souboru jako kód: uvozovky odstraňte, Coxswain je doplní sám",
- "usermenu.unsure": "{placeholder} stojí tam, kde název souboru nemusí zůstat pouhými daty, proto se tato položka nespustí. Dejte ho jako argument příkazu, samotný nebo v uvozovkách: ne jako samotný příkaz, ne mezi volby nebo jako program sh, python, awk, sed a podobných, ne za let, read, eval, printf %d ani test -eq. Chcete-li spustit soubor samotný, napište ./%f",
+ "usermenu.unsure": "{placeholder} stojí tam, kde název souboru nemusí zůstat pouhými daty, proto se tato položka nespustí. Název lze předat programu jako argument (programu, který Coxswain nezná, jen celý, ne jako hodnotu volby), skriptu (python3 tool.py %f, sh script.sh %f) nebo za sh -c '…' _; nikdy perlu, do kódu (sh -c, eval), ssh, watch, xargs ani sudo -s, programu určenému přes $ nebo vzor, ani uvnitř '…'. Jinak napište vlastní skript a spusťte ho jako ./script.sh %f",
  "usermenu.scripts_folder": "Otevřít složku skriptů",
  "usermenu.sha256": "SHA-256 souboru",
  "usermenu.terminal": "Otevřít zde terminál",
