@@ -1131,6 +1131,12 @@ impl MadeDir {
     /// the mode to be set still.
     #[cfg(unix)]
     fn set(&self, mask: Option<u32>) -> io::Result<()> {
+        self.set_with(mask, 0)
+    }
+
+    /// `set`, with the bits `more` added to the original's.
+    #[cfg(unix)]
+    fn set_with(&self, mask: Option<u32>, more: u32) -> io::Result<()> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&self.path)?;
         let m = f.metadata()?;
@@ -1143,7 +1149,7 @@ impl MadeDir {
                 if let Ok(t) = self.meta.modified() {
                     let _ = f.set_modified(t);
                 }
-                self.meta.permissions().mode() & mask | inherited & !mask
+                self.meta.permissions().mode() & mask | inherited & !mask | more
             }
             None => 0o700 | inherited,
         };
@@ -1885,10 +1891,17 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     let made = MadeDir::new(to, meta.clone());
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
-    let inside: Vec<_> = fs::read_dir(src)?.collect::<io::Result<_>>()?;
-    for de in inside {
-        move_across(&de.path(), &to.join(de.file_name()), log)?;
+    let filled = fs::read_dir(src)
+        .and_then(|inside| inside.collect::<io::Result<Vec<_>>>())
+        .and_then(|inside| inside.iter().try_for_each(|de| move_across(&de.path(), &to.join(de.file_name()), log)));
+    // A move that fails or is stopped half way leaves this folder, with what came over, for
+    // undo: its original's mode then too, and writable for this user, so undo can take the files
+    // back out and remove it.
+    #[cfg(unix)]
+    if filled.is_err() {
+        let _ = made.set_with(Some(0o7777), 0o700);
     }
+    filled?;
     keep(&meta, src, to);
     // Its own permissions and date once the files are in: a read-only folder would have kept
     // them out, and each file made in it changed its date. Its whole mode, as a rename keeps
@@ -1972,20 +1985,28 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
     keep_on(meta, src, to, None);
 }
 
+/// `keep_on`, then `id` with the owner the copy was given: a disk that numbers a file anew when
+/// it is named knows the copy by its owner (`is_copy`), and root's copy now has the original's.
+fn keep_id(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option<Id> {
+    let owner = keep_on(meta, src, to, id);
+    id.map(|id| Id { owner: owner.unwrap_or(id.owner), ..id })
+}
+
 /// `keep`, only while `to` is the file `id` names (when it is known): a move's copy whose name
 /// another user took meanwhile gets nothing (#1848). A file's mode is set through a handle
-/// opened without following a link and found to be that copy, never by its name.
-fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) {
+/// opened without following a link and found to be that copy, never by its name. The owner it
+/// gave the copy, when it gave one.
+fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option<u32> {
     #[cfg(unix)]
-    REFUSED.with_borrow_mut(|kept| {
+    return REFUSED.with_borrow_mut(|kept| {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let mut once = Refused::default();
         let refused = kept.as_mut().unwrap_or(&mut once);
         // The owner first, and only when it differs: a change of owner takes the copy's
         // set-user and set-group bits (and a file's capabilities) away, given back below.
-        let Ok(copy) = fs::symlink_metadata(to) else { return };
+        let Ok(copy) = fs::symlink_metadata(to) else { return None };
         if id.is_some_and(|id| !is_copy(&id, to).unwrap_or(false)) {
-            return;
+            return None;
         }
         let bits = copy.permissions().mode() & 0o7777;
         let chmod = |mode: u32| {
@@ -2002,10 +2023,12 @@ fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) {
                 })
         };
         let pair = (copy.dev(), meta.uid(), meta.gid());
+        let mut owner = None;
         let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) && {
             #[cfg(test)]
             CHOWNS.set(CHOWNS.get() + 1);
             let tried = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid()))
+                .inspect(|()| owner = Some(meta.uid()))
                 .or_else(|_| std::os::unix::fs::lchown(to, None, Some(meta.gid())));
             // Only "not allowed" stands for the files to come.
             if tried.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
@@ -2043,9 +2066,13 @@ fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) {
         if chowned && copy.is_file() {
             let _ = chmod(bits);
         }
+        owner
     });
     #[cfg(not(unix))]
-    let _ = (meta, src, to, id);
+    {
+        let _ = (meta, src, to, id);
+        None
+    }
 }
 
 /// A move that ends by a panic still gives the folders it opened their own mode.
@@ -2101,13 +2128,13 @@ fn put_back(log: &mut Moved) -> bool {
 /// One file (or link) of `move_across`. When anything fails, the original stays and the copy
 /// goes.
 fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
-    let id = if before.is_file() {
+    let made = if before.is_file() {
         Some(copy_file(src, to, true)?)
     } else {
         copy_entry(src, to, &mut vec![])?;
         None
     };
-    keep_on(before, src, to, id);
+    let id = keep_id(before, src, to, made);
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
         // Changed while it was copied, or the copy is short, or no longer the copy at all
@@ -4376,6 +4403,43 @@ mod tests {
         assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
         std::fs::rename(&moved_in, &moved).unwrap();
         check(&moved);
+    }
+
+    /// A move across disks cut short leaves the folders it made, with what went over, in their
+    /// originals' modes and writable for this user, so undo can empty and remove them; never
+    /// this user's alone (#1789).
+    #[cfg(unix)]
+    #[test]
+    fn a_move_cut_short_leaves_its_folders_in_their_own_mode_and_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("move-cut-modes");
+        let set = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
+        struct Open(PathBuf);
+        impl Drop for Open {
+            fn drop(&mut self) {
+                for p in ["team/ro", "moved/ro"] {
+                    let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
+                }
+            }
+        }
+        let _open = Open(d.to_path_buf());
+        let (src, to) = (d.join("team"), d.join("moved"));
+        std::fs::create_dir_all(src.join("ro")).unwrap();
+        std::fs::write(src.join("ro/a.txt"), "a").unwrap();
+        std::fs::write(src.join("ro/b.txt"), "b").unwrap();
+        set(&src.join("ro"), 0o555);
+        set(&src, 0o775);
+        // The second copy fails (a full disk), with the first file over already.
+        super::COPIES.set(0);
+        super::FULL.set(1 << 2);
+        let mut log = super::Moved::default();
+        let r = super::move_across(&src, &to, &mut log);
+        super::FULL.set(0);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!([mode(&to), mode(&to.join("ro"))], [0o775, 0o755]);
+        drop(log);
+        assert_eq!(mode(&src.join("ro")), 0o555);
     }
 
     /// Run as root: a folder of another user's at a made folder's name when it is noted is
