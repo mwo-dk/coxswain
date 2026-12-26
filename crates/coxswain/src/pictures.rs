@@ -362,7 +362,7 @@ pub fn chess(piece: char) -> &'static [u8] {
 fn raster(pic: Picture, bg: (u8, u8, u8), cols: u16, rows: u16, cell: (u16, u16)) -> Option<tiny_skia::Pixmap> {
     use crate::pieces::{DOWN, LEFT, RIGHT, UP};
     let (w, h) = (cols as u32 * cell.0 as u32, rows as u32 * cell.1 as u32);
-    let tree = usvg::Tree::from_data(pic.svg, &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(pic.svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let mut pm = tiny_skia::Pixmap::new(w, h)?;
     pm.fill(tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
     if pic.lines != 0 {
@@ -706,11 +706,9 @@ const SVG_TIME: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[cfg(feature = "games")]
 fn svg_now(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
-    let opt = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) },
-        ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_data(bytes, &opt).ok()?;
+    let mut resolvers = usvg::Resolvers::default();
+    resolvers.image_href = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _, _| None), resolve_string: Box::new(|_, _, _| None) };
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).ok()?;
     let (tw, th) = (tree.size().width(), tree.size().height());
     let s = (side as f32 / tw).min(side as f32 / th);
     if !s.is_finite() || s <= 0.0 {
