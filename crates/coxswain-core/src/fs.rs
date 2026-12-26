@@ -1889,9 +1889,10 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
         .and_then(|inside| inside.collect::<io::Result<Vec<_>>>())
         .and_then(|inside| inside.iter().try_for_each(|de| move_across(&de.path(), &to.join(de.file_name()), log)));
     // A move that fails or is stopped half way leaves this folder, with what came over, for
-    // undo: this user's alone (`0700`), so undo can take the files back out and remove it. Not
-    // its original's group and other bits: its owner, group and ACLs are carried only by a move
-    // that ends (`keep`), and without them those bits could open it wider than its original.
+    // undo: still this user's alone (`0700`), so undo can take the files back out and remove it.
+    // Not its original's group and other bits: its owner, group and ACLs are carried only once
+    // everything in it is over (`keep`), and without them those bits could open it wider than
+    // its original.
     #[cfg(unix)]
     if filled.is_err() {
         let _ = made.set(None);
@@ -1991,8 +1992,8 @@ fn keep_id(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option
 
 /// `keep`, only while `to` is the file `id` names (when it is known): a move's copy whose name
 /// another user took meanwhile gets nothing (#1848). A file's mode is set through a handle
-/// opened without following a link and found to be that copy, never by its name. The owner it
-/// gave the copy, when it gave one.
+/// opened without following a link and found to be that copy, never by its name. The owner the
+/// copy shows after it was given one, when it was.
 fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option<u32> {
     #[cfg(unix)]
     return REFUSED.with_borrow_mut(|kept| {
@@ -2026,11 +2027,11 @@ fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option
             CHOWNS.set(CHOWNS.get() + 1);
             // The owner the disk shows afterwards, read back rather than taken from the call:
             // some disks take a change of owner and show none (CIFS without `setuids`, some
-            // FUSE). Only from the same file; else the copy is known by the owner it was made
-            // with.
+            // FUSE). Only from the same file, or one showing the owner just given (a disk that
+            // numbers a file anew); else the copy is known by the owner it was made with.
             let tried = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid()))
                 .inspect(|()| {
-                    owner = fs::symlink_metadata(to).ok().filter(|m| (m.dev(), m.ino()) == (copy.dev(), copy.ino())).map(|m| m.uid());
+                    owner = fs::symlink_metadata(to).ok().filter(|m| (m.dev(), m.ino()) == (copy.dev(), copy.ino()) || m.uid() == meta.uid()).map(|m| m.uid());
                 })
                 .or_else(|_| std::os::unix::fs::lchown(to, None, Some(meta.gid())));
             // Only "not allowed" stands for the files to come.
@@ -4410,7 +4411,8 @@ mod tests {
 
     /// A move across disks cut short leaves the folders it made, with what went over, this
     /// user's alone (`0700`): writable, so undo can empty and remove them, and never wider than
-    /// their originals, whose owner, group and ACLs only a finished move carries (#1789).
+    /// their originals, whose owner, group and ACLs are carried only once all in them is over
+    /// (#1789).
     #[cfg(unix)]
     #[test]
     fn a_move_cut_short_leaves_its_folders_this_user_s_alone() {
