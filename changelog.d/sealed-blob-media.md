@@ -1,1 +1,0 @@
-| **A stream description (SDP) no longer plays in a preview.** On Linux and the BSDs the desktop app treats an SDP file like a streaming playlist: GStreamer would open the streams it names, so it is not played. | [Video and sound](previews/media.md#why-does-a-video-not-play) |
