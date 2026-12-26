@@ -63,10 +63,10 @@ folder among the marked files, a file without the extension asked for, two with 
 is not chosen: the status line says why.
 
 A picker only chooses, so it changes nothing: every action that copies, moves, renames, deletes,
-writes or edits a file (a chess line saved too), builds or removes a chess position index, runs a command (the command line, the user menu) or writes settings is
+writes or edits a file (a chess line or an edit saved from the preview too), builds or removes a chess position index, runs a command (the command line, the user menu), opens a file in another program, starts or tests a chess engine, installs or changes a plugin or writes settings is
 refused with *The picker only chooses: it changes no files*, whether you reach it by its key,
 the action menu (**Shift+F10**), the command list (**F9**), a button or, in the desktop app, by
-dragging. Looking, marking, searching, sorting, the preview and moving about work as always.
+dragging, and in the terminal app from *Space view* (**Alt+U**, its Delete and Edit) too. Looking, marking, searching, sorting, the preview and moving about work as always; web and mail links still open in the browser.
 Coxswain's own `config.toml` and `state.json` are not written either: a step that would change a
 setting (*Read this folder too* in Find, say) is refused the same way, and a notice dismissed, a
 hint counted or a server allowed is kept only until the picker closes.

@@ -5778,6 +5778,11 @@ impl App {
                         _ => self.dialog = back.map(|b| *b),
                     }
                 }
+                // A picker runs no program: the viewer stays, the status line says why.
+                viewer::Outcome::Pager(_) if self.pick.is_some() => {
+                    self.status = Some(t!("pick.refused"));
+                    self.dialog = Some(Dialog::View { v, back });
+                }
                 // Shown from inside an archive: the pager gets a copy.
                 viewer::Outcome::Pager(file) if !file.exists() && coxswain_core::archive::split(&file).is_some() => {
                     match coxswain_core::archive::peek(&file) {
@@ -5842,7 +5847,11 @@ impl App {
                 space::Outcome::Close => {}
                 space::Outcome::Go(path) => self.reveal(&path),
                 space::Outcome::Hand(a, path) => {
-                    if a == Action::Delete {
+                    // A picker only chooses: Space's Delete and Edit are refused there too.
+                    if self.pick.is_some() && coxswain_core::pick::changes_files(a) {
+                        self.status = Some(t!("pick.refused"));
+                        self.dialog = Some(Dialog::Space(v));
+                    } else if a == Action::Delete {
                         // That file, by its path: not whatever the panel's cursor is on (a hidden
                         // file is not in the list).
                         self.space_back = Some((v, path.clone()));
@@ -7419,6 +7428,23 @@ mod tests {
         app.cmdline = "touch made".into();
         app.run_cmdline();
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
+        // Space's Delete (F8 on its biggest file) is refused too, Space staying open.
+        let mut v = space::Viewer::new(d.clone(), ["F3", "F4", "F8", "Ctrl+R"].map(String::from));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        loop {
+            term.draw(|f| v.draw(f, &coxswain_core::config::Theme::default())).unwrap();
+            if term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains("keep.txt") {
+                break;
+            }
+            assert!(Instant::now() < end, "Space never read the folder");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.dialog = Some(Dialog::Space(Box::new(v)));
+        app.status = None;
+        app.dialog_key(Key::new(KeyCode::F(8), false, false, false));
+        assert_eq!(app.status, Some(t!("pick.refused")));
+        assert!(matches!(app.dialog, Some(Dialog::Space(_))) && d.join("keep.txt").exists());
     }
 
     /// The question whether icons show is asked where it is seen, and counts as seen only once
