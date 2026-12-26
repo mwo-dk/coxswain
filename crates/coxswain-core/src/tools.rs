@@ -286,25 +286,63 @@ pub fn menu_line(line: &str) -> bool {
         let w = w.replace("%%", "");
         w.contains("%f") || w.contains("%d") || w.contains("%s")
     };
+    names_stay_data(line, &placeholder, true)
+}
+
+/// The line's rule for `line` (a template, or fixed `sh -c` code) whose names are the words
+/// `placeholder` says.
+/// `splits`: the shell splits an unquoted variable (fish does not).
+fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool) -> bool {
     let commands = commands(line);
-    // A variable that took a name (`for f in %s`, `set -- %s`) used unquoted would split it.
-    let loops = commands.iter().any(|(c, _)| c.first().is_some_and(|w| matches!(w.text.as_str(), "for" | "select" | "set")) && c.iter().any(|w| placeholder(&w.raw)));
-    if loops && !dollars_quoted(line) {
+    // A variable that took a name (`for f in %s`, `set -- %s`, `x=%f`) is not followed: then
+    // every `$` expansion on the line counts as a name, and a variable used unquoted would
+    // split it.
+    let takes = commands.iter().any(|(c, _)| {
+        let loops = c.first().is_some_and(|w| matches!(w.text.as_str(), "for" | "select" | "set"));
+        let assigns = c.iter().any(|w| w.text.split_once('=').is_some_and(|(n, v)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && placeholder(v)));
+        (loops && c.iter().any(|w| placeholder(&w.raw))) || assigns
+    });
+    if takes && splits && !dollars_quoted(line) {
         return false;
     }
-    // A name echoed into a pipe only to programs that run nothing they read (not
-    // `echo ".import %f t" | sqlite3 db`).
-    for (k, (c, _)) in commands.iter().enumerate() {
-        let echoes = c.first().is_some_and(|w| matches!(program(&w.text), "echo" | "printf" | "cat")) && c.iter().any(|w| placeholder(&w.raw));
-        let mut j = k;
-        while echoes && commands[j].1 {
-            j += 1;
-            if commands.get(j).and_then(|(n, _)| n.first()).is_some_and(|w| !RUNS_NO_ARGUMENT.contains(&program(&w.text))) {
+    let tainted = |w: &str| placeholder(w) || (takes && w.contains('$'));
+    let placeholder: &dyn Fn(&str) -> bool = &tainted;
+    pipes_keep_names(&commands, placeholder) && commands.iter().all(|(c, _)| menu_command(c, placeholder))
+}
+
+/// A name echoed into a pipe goes only to programs that run nothing they read (not
+/// `echo ".import %f t" | sqlite3 db`), also out of a group (`(echo %f) | sh`).
+fn pipes_keep_names(commands: &[(Vec<MenuWord>, bool)], placeholder: &dyn Fn(&str) -> bool) -> bool {
+    let program_of = |c: &[MenuWord]| {
+        let words = command_words(c);
+        match program_at(&words) {
+            Program::At(i) => Some(program(&words[i].text).to_string()),
+            Program::None => None,
+            Program::Unsure => Some(String::new()),
+        }
+    };
+    for (k, (c, pipe)) in commands.iter().enumerate() {
+        let echoes = program_of(c).is_some_and(|p| matches!(p.as_str(), "echo" | "printf" | "cat")) && c.iter().any(|w| placeholder(&w.raw));
+        if !echoes {
+            continue;
+        }
+        // A group's closing words come as empty commands: a pipe after them still takes the text.
+        let mut pending = *pipe;
+        for (n, next_pipe) in &commands[k + 1..] {
+            if n.is_empty() {
+                pending |= *next_pipe;
+                continue;
+            }
+            if !pending {
+                break;
+            }
+            if program_of(n).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
                 return false;
             }
+            pending = *next_pipe;
         }
     }
-    commands.iter().all(|(c, _)| menu_command(c, &placeholder))
+    true
 }
 
 /// Whether every `$name`, `$1`, `$@`, `${…}` in sh text stands inside `"…"` (or `'…'`, where
@@ -674,9 +712,8 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
 fn code_keeps_names(code: &str, fish: bool) -> bool {
     let parameter = |w: &str| ["$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$@", "$*", "$argv", "${"].iter().any(|p| w.contains(p));
     let plain = !["$(", "`", "[[", "((", "<(", ">(", "<<"].iter().any(|t| code.contains(t));
-    let commands = commands(code);
-    let loops = commands.iter().any(|(c, _)| c.first().is_some_and(|w| w.text == "for" || w.text == "select") && !fish);
-    plain && !loops && (fish || dollars_quoted(code)) && commands.iter().all(|(c, _)| menu_command(c, &parameter))
+    let loops = commands(code).iter().any(|(c, _)| c.first().is_some_and(|w| w.text == "for" || w.text == "select") && !fish);
+    plain && !loops && (fish || dollars_quoted(code)) && names_stay_data(code, &parameter, !fish)
 }
 
 /// Whether `cur` is the message of `git commit -m` (`words` from `git` on): text git does not
