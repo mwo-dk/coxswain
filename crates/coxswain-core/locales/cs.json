@@ -4350,7 +4350,7 @@
  "usermenu.add": "Přidat vlastní příkaz…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} je v tomto příkazu v uvozovkách, kde by shell mohl spustit název souboru jako kód: uvozovky odstraňte, Coxswain je doplní sám",
- "usermenu.unsure": "{placeholder} stojí tam, kde by shell mohl spustit název souboru jako kód, nebo kde Coxswain nepozná, jak se čte (v $(( )), (( )), [[ ]] nebo za komentářem # či <<): přesuňte ho odtud",
+ "usermenu.unsure": "{placeholder} stojí tam, kde název souboru nemusí zůstat pouhými daty: dejte ho jako argument příkazu, samotný nebo v \"…\", ne jako samotný příkaz, ne v '…', za $(, `, (( nebo [[ ani za let, read, eval nebo sh -c",
  "usermenu.scripts_folder": "Otevřít složku skriptů",
  "usermenu.sha256": "SHA-256 souboru",
  "usermenu.terminal": "Otevřít zde terminál",

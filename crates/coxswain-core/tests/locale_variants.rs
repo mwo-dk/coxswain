@@ -117,7 +117,7 @@ extraé=extrae guardá=guarda hacé=haz indicá=indica ingresá=ingresa instalá
 mantené=mantén marcá=marca mirá=mira mostrá=muestra mové=mueve ocultá=oculta ordená=ordena pasá=pasa pegá=pega poné=pon
 preguntá=pregunta quitá=quita presioná=presiona previsualizá=previsualiza probá=prueba recorré=recorre reiniciá=reinicia
 renombrá=renombra respondé=responde revisá=revisa salí=sal seguí=sigue subí=sube terminá=termina tildá=marca tocá=toca
-usá=usa volvé=vuelve
+sacá=saca usá=usa volvé=vuelve
 abrís=abres activás=activas apretás=presionas cambiás=cambias cerrás=cierras copiás=copias decís=dices elegís=eliges
 escribís=escribes hacés=haces mirás=miras movés=mueves olvidás=olvidas pausás=pausas pedís=pides podés=puedes
 preferís=prefieres querés=quieres restaurás=restauras salís=sales tenés=tienes tocás=tocas volvés=vuelves

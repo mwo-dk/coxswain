@@ -1543,32 +1543,36 @@ impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (`Line::var`) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
-    /// A placeholder inside the command's own quotes (`vim "%f"`) is refused, the error naming
-    /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it). So is
-    /// one inside `$((…))`, `((…))`, `$[…]`, `${…}` or `[[…]]` (bash evaluates a value there, `x[$(cmd)]` runs),
-    /// or after a `#` comment or a `<<` here-document starts (`tools::quoting`).
+    /// A placeholder stands only where its value is data, else the entry is refused, the error
+    /// naming it: on Unix where `tools::places` allows it (an argument of an ordinary command,
+    /// alone or inside `"…"`), on Windows outside the command's own quotes (`"."` for `%d` may
+    /// stand in them).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
+        use crate::tools::Place;
         let mut line = crate::tools::Line::default();
-        let file_q = file
-            .map(|f| {
-                let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
-                let name = if name.starts_with('-') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
-                line.var(&name)
-            })
-            .unwrap_or_default();
-        let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
-        let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
-        let quoting = crate::tools::quoting(&self.command, !cfg!(windows));
+        let name = file.map(|f| {
+            let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
+            if name.starts_with('-') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
+        });
+        let places: Vec<Place> = if cfg!(windows) {
+            crate::tools::cmd_quoted(&self.command).into_iter().map(|q| if q { Place::Refused } else { Place::Plain }).collect()
+        } else {
+            crate::tools::places(&self.command)
+        };
         let mut out = String::new();
-        let mut it = self.command.char_indices().map(|(i, c)| (c, quoting[i])).peekable();
-        while let Some((c, q)) = it.next() {
-            match (c, it.peek().map(|n| n.0)) {
-                // On Windows `%d` is `.`, nothing to be read as code.
-                ('%', Some(p @ ('f' | 'd' | 's'))) if matches!(q, crate::tools::Quoted::Evaluated | crate::tools::Quoted::Unsure) => return Err(crate::t!("usermenu.unsure", "placeholder" => format!("%{p}"))),
-                ('%', Some(p @ ('f' | 'd' | 's'))) if q != crate::tools::Quoted::No && !(cfg!(windows) && p == 'd') => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
-                ('%', Some('f')) => out += &file_q,
-                ('%', Some('d')) => out += &dir_q,
-                ('%', Some('s')) => out += &sel,
+        let mut it = self.command.char_indices().peekable();
+        while let Some((i, c)) = it.next() {
+            let place = places[i];
+            match (c, it.peek().map(|n| n.1)) {
+                ('%', Some('d')) if cfg!(windows) => out.push('.'),
+                ('%', Some(p @ ('f' | 'd' | 's'))) if place == Place::Refused => {
+                    let key = if cfg!(windows) { "usermenu.quoted" } else { "usermenu.unsure" };
+                    return Err(crate::t!(key, "placeholder" => format!("%{p}")));
+                }
+                ('%', Some('f')) => out += &name.as_deref().map(|n| line.var(n, place)).unwrap_or_default(),
+                ('%', Some('d')) => out += &line.var(&dir.to_string_lossy(), place),
+                ('%', Some('s')) if selected.is_empty() => out += &name.as_deref().map(|n| line.var(n, place)).unwrap_or_default(),
+                ('%', Some('s')) => out += &selected.iter().map(|p| line.var(&p.to_string_lossy(), place)).collect::<Vec<_>>().join(" "),
                 ('%', Some('%')) => out.push('%'),
                 _ => {
                     out.push(c);
@@ -2963,15 +2967,38 @@ mod tests {
         // (Windows quotes it, for the `\`.)
         let shown = out.shown().replace('"', "");
         assert_eq!(shown, format!("vim .{sep}-rf .{sep}-rf 100%"));
-        // A placeholder in the command's own quotes is refused, named (#1816); `%%` there is fine.
-        let quoted = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join("$(touch x)")), &[]);
-        assert_eq!(quoted("vim \"%f\"").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%f"));
-        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%d"));
-        assert!(quoted("printf '%%s\\n' %f \"done\"").is_ok());
+        // A placeholder only where it is data, else refused, named (#1816); `%%` anywhere.
+        let made = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join("$(touch x)")), &[]);
+        assert!(made("printf '%%s\\n' %f \"done\"").is_ok());
         if cfg!(unix) {
-            assert_eq!(quoted("ls '%s'").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%s"));
+            let unsure = |p: &str| Err(crate::t!("usermenu.unsure", "placeholder" => p));
+            assert_eq!(made("ls '%s'").map(|l| l.shown()), unsure("%s"));
+            assert_eq!(made("%f").map(|l| l.shown()), unsure("%f"));
+            assert_eq!(made("vim \"%f\"").unwrap().shown(), "vim '$(touch x)'");
+            assert_eq!(made("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C '/a b' .");
             // An escaped quote opens nothing.
-            assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
+            assert_eq!(made("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
+        } else {
+            assert_eq!(made("notepad \"%f\"").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%f"));
+            assert_eq!(made("tar czf x.tgz -C \"%d\" .").unwrap().shown(), "tar czf x.tgz -C \".\" .");
+        }
+    }
+
+    /// Every entry the docs show and every built-in one stays accepted by the allow-list (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn config_user_command_examples_still_run() {
+        let dir = std::path::Path::new("/w/my dir");
+        for command in [
+            "bat %f", "code %d", "~/.config/coxswain/scripts/'Make thumbnails' %s", "fish -c 'for f in $argv; echo $f; end' -- %s",
+            "for f in %s; do xdg-open \"$f\"; done", "gimp %s", "gnome-terminal --working-directory=%d", "scid %s", "xdg-open %f",
+            "zip -r marked.zip %s", "git diff -- %f", "git commit -m \"Update \"%f", "notify-send \"Done: \"%s", "printf '%%s\\n' %f",
+            "vim %d/%f", "sha256 -- %f", "sha256sum -- %f", "cksum -a sha256 -- %f", "digest -v -a sha256 -- %f", "shasum -a 256 -- %f",
+            "open -a Terminal %d", "nohup foot --working-directory=\"\"%d\"\" >/dev/null 2>&1 &", "nohup footclient -D %d >/dev/null 2>&1 &",
+            "test -d %d && echo yes",
+        ] {
+            let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+            assert!(u.expand(dir, Some(&dir.join("a b")), &[]).is_ok(), "{command}");
         }
     }
 
@@ -2983,7 +3010,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let run = |command: &str, file: &str, sel: &[PathBuf]| {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
-            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).unwrap().command();
+            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).unwrap_or_else(|e| panic!("{command}: {e}")).command();
             assert_eq!(c.get_program(), "sh");
             let out = c.env("SHELL", "fish").output().unwrap();
             String::from_utf8(out.stdout).unwrap()
@@ -2995,28 +3022,27 @@ mod tests {
         let got = run("printf '%%s\\n' %s", evil, &[a.clone(), b.clone()]);
         assert_eq!(got, format!("{}\n{}\n", a.display(), b.display()));
         assert!(!got.lines().any(|l| l == "INJECTED"), "{got}");
-        // A value sh only expands, never reads: inside `$(…)`, after a comment with a quote
-        // in it, in a here-document (#1816).
-        let code = "$(echo INJECTED)";
-        assert_eq!(run("printf '%%s\\n' \"$(printf '%%s' %f)\"", code, &[]), format!("{code}\n"));
-        // Quotes the tracker must see through, refused (each would put the name in quotes).
-        let refused = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(&dir, Some(&dir.join(code)), &[]).is_err();
-        for bad in ["echo \"$(basename \"%f\")\"", "echo \\%f", "echo $'it\\'s' '%f'", "echo \"`ls \"%f\"`\""] {
-            assert!(refused(bad), "{bad}");
-        }
-        // Where bash evaluates a value (`x[$(…)]` runs), or after a comment or `<<`: refused,
-        // with its own text.
-        // A name holds no `/`: the marker is made where the command runs (here).
+        // In every place the allow-list takes, a name that would run code if read as code
+        // runs nothing (#1816); every other place is refused.
         let marker_name = format!("coxswain-pwned-{}", std::process::id());
         let marker = std::env::current_dir().unwrap().join(&marker_name);
         let _ = std::fs::remove_file(&marker);
-        let evil = format!("x[$(touch {marker_name})]");
-        for bad in ["echo $(( %f ))", "(( %f )) && echo y", "[[ %f -eq 1 ]] && echo y", "echo $((1 + $(echo %f)))", "# it's mine\necho %f", "cat <<EOF\n%f\nEOF", "echo `# x` %f", "echo ${a[%f]}", "echo $[%f]"] {
+        let evil = format!("x[$(touch {marker_name})]\"'`touch {marker_name}`");
+        for (good, want) in [
+            ("printf '%%s\\n' %f", format!("{evil}\n")),
+            ("printf '%%s\\n' \"%f\"", format!("{evil}\n")),
+            ("printf '%%s\\n' \"[%f]\"", format!("[{evil}]\n")),
+            ("printf '%%s\\n' --x=%f", format!("--x={evil}\n")),
+            ("# it's mine\nprintf '%%s\\n' %f", format!("{evil}\n")),
+            ("[ -n %f ] && printf '%%s\\n' %f", format!("{evil}\n")),
+            ("[ 1 -eq 1 ] && printf '%%s\\n' %f && echo $((2 + 3))", format!("{evil}\n5\n")),
+        ] {
+            assert_eq!(run(good, &evil, &[]), want, "{good}");
+        }
+        for bad in ["if((%f)); then echo y; fi", "for((i=%f;i<1;i++)); do :; done", "let x=%f", "a=%f", "declare -i n=%f", "printf -v %f x", "[[ %f ]]", "echo $(( %f ))", "echo \"$(basename \"%f\")\"", "echo \\%f", "echo '%f'", "cat <<EOF\n%f\nEOF", "echo ${a[%f]}", "%f", "sh -c %f"] {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: bad.into(), wait: false, when: None };
             assert_eq!(u.expand(&dir, Some(&dir.join(&evil)), &[]).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")), "{bad}");
         }
-        // What still runs: arithmetic and tests that hold no placeholder, `$(…)` beside one.
-        assert_eq!(run("[[ 1 -eq 1 ]] && echo $((2 + 3)) && printf '%%s\\n' %f", &evil, &[]), format!("5\n{evil}\n"));
         let ran = marker.exists();
         let _ = std::fs::remove_file(&marker);
         assert!(!ran, "a name was run as code");

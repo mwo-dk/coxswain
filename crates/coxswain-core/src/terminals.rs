@@ -280,7 +280,7 @@ pub fn open(choice: &str, dir: &str, inner: &[String], s: &Sys) -> Option<How> {
         Pick::Command(c) => {
             // In the command's own quotes (`--working-directory="{dir}"`) sh would read the
             // quoted folder as code: there the quotes are closed around it (`tools::put`). Where
-            // bash would evaluate it, or after a comment or `<<`, no terminal is opened.
+            // the folder might not stay data (`tools::places`), this command is not used.
             let mut line = if windows { c.replace("{dir}", ".") } else { crate::tools::put(&c, "{dir}", &quote(dir))? };
             if !inner.is_empty() {
                 let first = line.split_whitespace().next().unwrap_or_default().to_string();

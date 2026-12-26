@@ -4272,7 +4272,7 @@
  "usermenu.add": "Lisa oma käsk…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} on selles käsus jutumärkides, kus kest võiks failinime koodina käivitada: eemaldage jutumärgid, Coxswain lisab need ise",
- "usermenu.unsure": "{placeholder} on kohas, kus kest võiks failinime koodina käivitada või kus Coxswain ei tea, kuidas seda loetakse ($(( )), (( )), [[ ]] sees või #-kommentaari või << järel): vii see sealt ära",
+ "usermenu.unsure": "{placeholder} on kohas, kus failinimi ei pruugi jääda lihtsalt andmeteks: pane see käsu argumendiks, üksi või \"…\" sisse, mitte käsuks endaks, mitte '…' sisse, $(, `, (( või [[ järele ega let, read, eval või sh -c järele",
  "usermenu.scripts_folder": "Ava skriptide kaust",
  "usermenu.sha256": "Faili SHA-256",
  "usermenu.terminal": "Ava siin terminal",

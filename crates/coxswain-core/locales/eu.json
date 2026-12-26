@@ -4272,7 +4272,7 @@
  "usermenu.add": "Gehitu zure komandoa…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} komatxo artean dago komando honetan, eta shellak fitxategi-izen bat kode gisa exekuta lezake: kendu komatxoak, Coxswainek berak jartzen ditu",
- "usermenu.unsure": "{placeholder} shell-ak fitxategi-izen bat kode gisa exekuta lezakeen lekuan dago, edo Coxswain-ek nola irakurtzen den jakin ezin duen lekuan ($(( )), (( )), [[ ]] barruan, edo # iruzkin edo << baten ondoren): atera ezazu hortik",
+ "usermenu.unsure": "{placeholder} fitxategi-izen bat datu soil gisa gera ez daitekeen lekuan dago: jarri agindu baten argumentu gisa, bakarrik edo \"…\" barruan, ez agindua bera bezala, ez '…' barruan, ez $(, `, (( edo [[ ondoren, ez let, read, eval edo sh -c ondoren",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",

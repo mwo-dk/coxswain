@@ -4350,7 +4350,7 @@
  "usermenu.add": "Agregar un comando propio…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} está entre comillas en este comando, donde el shell podría ejecutar el nombre de un archivo como código: sacá las comillas, Coxswain las pone solo",
- "usermenu.unsure": "{placeholder} está donde la shell podría ejecutar un nombre de archivo como código o donde Coxswain no puede saber cómo se lee (en $(( )), (( )), [[ ]] o después de un comentario # o <<): sacalo de ahí",
+ "usermenu.unsure": "{placeholder} está donde un nombre de archivo podría no quedar como simple dato: ponelo como argumento de un comando, solo o entre \"…\", no como el comando mismo, entre '…', después de $(, `, (( o [[, ni después de let, read, eval o sh -c",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

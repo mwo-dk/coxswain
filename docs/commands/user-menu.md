@@ -152,24 +152,42 @@ Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs,
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
 quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
-terminal app shows the line with the names in. So
-names with spaces or quotes are safe; do not put your own quotes around a placeholder. An entry
-that does (`vim "%f"` or `ls '%s'`) does not run: the status line says *%f is inside quotes in
-this command, where the shell could run a file’s name as code*. Inside quotes the shell would
-read the name Coxswain quoted as part of your quoted text, so a file named `$(touch x)` would run
-`touch x`. Take the quotes away and the entry runs; for text around a name, close the quotes
-before the placeholder and open them after it (`git commit -m "Update "%f` or
-`notify-send "Done: "%s`). `%%` may stand inside quotes (`printf '%%s\n' %f`), and on Windows
-`%d`, which is `.` there, may too. On the BSDs, illumos, Linux and macOS a name is also handed to
-the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line, `"${COXSWAIN_0}"`
-in its place), so even inside `$(…)` it is never read as code.
+terminal app shows the line with the names in. So names with spaces or quotes are safe, and
+you need no quotes of your own around a placeholder.
 
-A few places are refused outright, because there bash works a value out as a sum (and a name
-like `x[$(touch y)]` would run) or Coxswain cannot tell for sure how the shell reads the
-placeholder: inside `$(( … ))`, `(( … ))`, `$[ … ]`, `${ … }` and `[[ … ]]`, and anywhere after
-a `#` comment or a `<<` here-document starts. The status line then says *%f stands where the
-shell could run a file's name as code…* and nothing runs. Arithmetic, tests, comments and
-here-documents that hold no placeholder still work: `[[ -d %d ]]` is refused, `test -d %d` runs.
+On the BSDs, illumos, Linux and macOS a name reaches the shell as a value it only expands:
+`COXSWAIN_0='…'` is set at the start of the line, and `"${COXSWAIN_0}"` stands in the
+placeholder's place (`${COXSWAIN_0}` inside your own `"…"`). A placeholder may stand only where
+that value stays plain data. It must be:
+
+- an argument of a command, a word of its own (`vim %f`), part of one (`--file=%f`, `%d/%f`) or
+  inside double quotes (`git commit -m "Update %f"`);
+- before anything Coxswain does not follow on that line: `$(`, a backtick, `${`, `$[`, `$'`,
+  `(`, `)`, `{` or `}` (but `{}`), `<<`, `<(` or `>(`. Put such parts after the placeholder
+  (`vim %f && echo $(date)`).
+
+It must not be:
+
+- the command itself, or a value given to a variable (`%f`, `a=%f`, `env A=%f cmd`);
+- inside single quotes or after a `\`, where the shell would not read it;
+- an argument of `let`, `declare`, `typeset`, `local`, `export`, `readonly`, `unset`, `read`,
+  `mapfile`, `getopts`, `eval`, `source`, `.`, `trap`, `alias` or `[[`, or of `printf -v`,
+  `test -v` or `[ -v` (also after `command` or `builtin`): bash takes these as variable names or
+  works them out as sums, and a name like `x[$(touch y)]` would run there;
+- the code after a shell's `-c` (`sh -c %f`) or an interpreter's `-c` or `-e` (`python3 -c %f`),
+  or awk's program; and no argument of `watch`, `ssh`, `tmux` or `script`, which hand their
+  words to a shell once more;
+- in a comment.
+
+Such an entry does not run: the status line says *%f stands where a file’s name might not stay
+plain data…*, naming the placeholder. `%%` may stand anywhere (`printf '%%s\n' %f`). To hand
+names to code of your own, pass them as arguments: `sh -c 'vim "$1"' _ %f`. A command for a
+terminal of your own (`{dir}`) and a git tool's command (`%d`) follow the same rules; one that
+breaks them is not used.
+
+On Windows a placeholder must stand outside the command's own quotes (`notepad "%f"` does not
+run: the status line says *%f is inside quotes in this command…*); `%d`, which is `.` there, may
+stand in them.
 
 ## Ready-made entries to copy
 
@@ -337,10 +355,11 @@ the cursor is on.
 
 #### Should I put quotes around %f?
 
-No. Coxswain already quotes each name when it needs it, and an entry with a placeholder inside
-its own quotes does not run: the status line says *%f is inside quotes in this command, where the
-shell could run a file’s name as code*, since inside your quotes the shell would read a name such
-as `$(touch x)` as a command. Write `git diff -- %f`, not `git diff -- "%f"`.
+You need none: Coxswain quotes each name itself. Double quotes are fine on the BSDs, illumos,
+Linux and macOS (`git commit -m "Update %f"`); single quotes are not, and the entry does not run:
+the status line says *%f stands where a file’s name might not stay plain data…*. On Windows no
+quotes around `%f` or `%s` at all: there the status line says *%f is inside quotes in this
+command…*.
 
 #### My entry uses fish (or zsh) syntax and fails.
 

@@ -160,175 +160,229 @@ impl From<String> for Line {
     }
 }
 
-/// Whether a place in a command line is inside quotes, as `quoting` finds.
+/// Where a placeholder may stand in a command line sh reads, as `places` finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Quoted {
-    No,
-    /// In `'…'`.
-    Single,
-    /// In bash's `$'…'`.
-    Ansi,
+pub enum Place {
+    /// An argument of a command, outside quotes: its value goes in as `"${COXSWAIN_n}"`.
+    Plain,
+    /// An argument of a command, inside `"…"`: its value goes in as `${COXSWAIN_n}`.
     Double,
-    /// The character after an escaping `\` (sh) or `^` (cmd.exe), outside quotes.
-    Escaped,
-    /// The character after a `\` inside `"…"`.
-    DoubleEscaped,
-    /// The character after a `\` inside `$'…'`.
-    AnsiEscaped,
-    /// Inside `$((…))`, `((…))`, `$[…]`, `${…}` or `[[…]]`, where bash may evaluate a value as
-    /// arithmetic.
-    Evaluated,
-    /// After a comment or a here-document starts: where the shell reads it is not sure.
-    Unsure,
+    /// Anywhere else.
+    Refused,
 }
 
-/// For each byte of `line`, how the shell reads it. sh (`single`): `'…'`, `"…"`, bash's
-/// `$'…'`, a `\` escaping the next character outside single quotes, and `$(…)` and `` `…` ``
-/// reading as a line of their own (so `"$(basename "%f")"` is inside quotes at `%f`, and
-/// `"$(basename %f)"` outside). Inside `$((…))`, `((…))`, `$[…]`, `${…}` and `[[…]]` bash evaluates a
-/// variable's value as arithmetic, which can run code, so every place there is `Evaluated`;
-/// after a `#` that starts a word (a comment, whose end inside `$(…)` or `` `…` `` shells do not
-/// agree on) or a `<<` (a here-document) every place is `Unsure`. cmd.exe: only `"…"`, a `^`
-/// escaping the next character outside them. A quote that closes counts as inside.
-pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Frame {
-        Plain,
+/// Builtins that take names or sums, not data: bash evaluates `let x=a[$(cmd)]` and
+/// `read`'s, `declare`'s and `unset`'s names, and `eval`, `source` and `trap` run their words.
+const TAKES_NAMES: &[&str] = &[
+    "let", "declare", "typeset", "local", "export", "readonly", "unset", "read", "mapfile", "readarray", "getopts", "eval",
+    "source", ".", "trap", "alias", "[[",
+];
+/// Words that leave the next word the command: reserved words, and programs that run the
+/// program their arguments name (`command let …` is `let`).
+const BEFORE_COMMAND: &[&str] = &[
+    "if", "then", "else", "elif", "do", "while", "until", "!", "time", "coproc", "function", "command", "builtin", "exec", "env",
+    "nohup", "sudo", "doas", "nice", "setsid", "stdbuf", "xargs",
+];
+/// Shells, and programs that hand their arguments to one (`watch`, `ssh`, `tmux`): a name
+/// they get after `-c`, or at all, is read as shell code once more.
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "mksh", "oksh", "ash", "yash", "busybox", "fish", "csh", "tcsh", "su"];
+const RESHELLS: &[&str] = &["watch", "ssh", "tmux", "script"];
+/// Interpreters whose `-c` or `-e` takes code.
+const INTERPRETERS: &[&str] = &["python", "python3", "perl", "ruby", "node", "php", "lua", "tclsh", "osascript", "awk", "gawk", "mawk", "nawk"];
+
+/// For each byte of `line`, a line sh reads, whether a placeholder starting there is data
+/// (an allow-list, #1816): an argument of an ordinary command, as a word of its own, part of
+/// one or inside `"…"`. Refused: the command word itself and an assignment (`a=%f`); inside
+/// `'…'`, after a `\`; the arguments of a builtin that takes names or sums (`let`, `declare`,
+/// `read`, `printf -v`, `test -v` …); the code after a shell's or interpreter's `-c` or `-e`,
+/// and any argument of `watch`, `ssh`, `tmux`; and everything after what this reader does not
+/// follow: `$(`, `` ` ``, `${`, `$[`, `$'`, `(`, `)`, `{`, `}` (but `{}`), `<<`, `<(` and `>(`.
+/// After a `#` comment only its line.
+pub fn places(line: &str) -> Vec<Place> {
+    /// The word being read.
+    #[derive(Default)]
+    struct Word {
+        text: String,
+        open: bool,
+        /// It has quotes or a `\`: no reserved word, no assignment.
+        quoted: bool,
+        /// It is `name=…` before the command word.
+        assign: bool,
+        /// It is a redirection's target: no word of the command.
+        redirect: bool,
+    }
+    impl Word {
+        /// The word ends: an assignment, a word that leaves the next one the command
+        /// (`if`, `env`, an option of `env` …), the command word, or an argument.
+        fn end(&mut self, words: &mut Vec<String>, command: &mut Option<usize>) {
+            if !self.open {
+                return;
+            }
+            let w = std::mem::take(self);
+            if w.redirect {
+                return;
+            }
+            let keeps = !w.quoted && (BEFORE_COMMAND.contains(&w.text.as_str()) || (!words.is_empty() && w.text.starts_with('-')));
+            if command.is_none() && !w.assign && !keeps {
+                *command = Some(words.len());
+            }
+            words.push(w.text);
+        }
+    }
+    #[derive(PartialEq)]
+    enum Q {
+        No,
         Single,
-        Ansi,
         Double,
-        Subst,
-        Tick,
-        Arith,
-        Test,
-        Brace,
-        OldArith,
     }
     let chars: Vec<char> = line.chars().collect();
     let mut at = Vec::with_capacity(line.len());
-    let mut stack = vec![Frame::Plain];
-    let (mut escaped, mut unsure) = (false, false);
+    let mut q = Q::No;
+    let (mut escaped, mut lost, mut comment) = (false, false, false);
+    // This simple command's words so far (quotes taken away), and where its command word is.
+    let mut words: Vec<String> = Vec::new();
+    let mut command: Option<usize> = None;
+    let mut w = Word::default();
+    let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_string();
+    let refused = |words: &[String], command: Option<usize>| {
+        let Some(k) = command else { return true };
+        let cmd = base(&words[k]);
+        let args = &words[k + 1..];
+        let prev = words.last().map(String::as_str).unwrap_or("");
+        let shellish = words.iter().any(|w| SHELLS.contains(&base(w).as_str()));
+        TAKES_NAMES.contains(&cmd.as_str())
+            || (matches!(cmd.as_str(), "printf" | "test" | "[" | "wait") && args.iter().any(|a| a.starts_with("-v") || a.starts_with("-p")))
+            || (shellish && prev.starts_with('-') && !prev.starts_with("--") && prev.contains('c'))
+            || words.iter().any(|w| RESHELLS.contains(&base(w).as_str()))
+            || (words.iter().any(|w| INTERPRETERS.contains(&base(w).as_str())) && prev.starts_with('-') && !prev.starts_with("--") && prev.contains(['c', 'e', 'E']))
+            // awk's first word that is no option is its program.
+            || (cmd.ends_with("awk") && !args.iter().any(|a| !a.starts_with('-')))
+    };
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        let next = |n: usize| chars.get(i + n).copied();
-        let prev = if i == 0 { ' ' } else { chars[i - 1] };
-        let word_start = prev.is_whitespace() || ";|&(`".contains(prev);
-        let f = *stack.last().unwrap_or(&Frame::Plain);
-        let shown = if unsure {
-            Quoted::Unsure
-        } else if stack.iter().any(|f| matches!(f, Frame::Arith | Frame::Test | Frame::Brace | Frame::OldArith)) {
-            Quoted::Evaluated
+        let (n1, n2) = (chars.get(i + 1).copied(), chars.get(i + 2).copied());
+        let place = if lost || comment || escaped || q == Q::Single || command.is_none() || refused(&words, command) {
+            Place::Refused
+        } else if q == Q::Double {
+            Place::Double
         } else {
-            match (escaped, f) {
-                (true, Frame::Double) => Quoted::DoubleEscaped,
-                (true, Frame::Ansi) => Quoted::AnsiEscaped,
-                (true, _) => Quoted::Escaped,
-                (false, Frame::Single) => Quoted::Single,
-                (false, Frame::Ansi) => Quoted::Ansi,
-                (false, Frame::Double) => Quoted::Double,
-                (false, _) => Quoted::No,
-            }
+            Place::Plain
         };
-        // How many characters this step takes: an opener of two or three takes them all.
-        let mut took = 1;
-        let open = matches!(f, Frame::Plain | Frame::Subst | Frame::Tick | Frame::Arith | Frame::Test | Frame::Brace | Frame::OldArith);
+        at.extend(std::iter::repeat_n(place, c.len_utf8()));
+        i += 1;
+        if lost {
+            continue;
+        }
+        if comment {
+            if c == '\n' {
+                comment = false;
+                words.clear();
+                command = None;
+            }
+            continue;
+        }
         if escaped {
             escaped = false;
-        } else if !single {
-            match (f, c) {
-                (Frame::Plain, '^') => escaped = true,
-                (Frame::Plain, '"') => stack.push(Frame::Double),
-                (Frame::Double, '"') => drop(stack.pop()),
-                _ => {}
-            }
-        } else {
-            match c {
-                '\\' if f != Frame::Single => escaped = true,
-                '\'' if open => stack.push(Frame::Single),
-                '\'' if matches!(f, Frame::Single | Frame::Ansi) => drop(stack.pop()),
-                '"' if open => stack.push(Frame::Double),
-                '"' if f == Frame::Double => drop(stack.pop()),
-                '$' if (open || f == Frame::Double) && next(1) == Some('(') && next(2) == Some('(') => {
-                    stack.push(Frame::Arith);
-                    took = 3;
-                }
-                '$' if (open || f == Frame::Double) && next(1) == Some('(') => {
-                    stack.push(Frame::Subst);
-                    took = 2;
-                }
-                '$' if open && next(1) == Some('\'') => {
-                    stack.push(Frame::Ansi);
-                    took = 2;
-                }
-                '(' if open && f != Frame::Arith && word_start && next(1) == Some('(') => {
-                    stack.push(Frame::Arith);
-                    took = 2;
-                }
-                // `${…}` (an array's index is arithmetic) and bash's old `$[…]`.
-                '$' if (open || f == Frame::Double) && next(1) == Some('{') => {
-                    stack.push(Frame::Brace);
-                    took = 2;
-                }
-                '$' if (open || f == Frame::Double) && next(1) == Some('[') => {
-                    stack.push(Frame::OldArith);
-                    took = 2;
-                }
-                '}' if f == Frame::Brace => drop(stack.pop()),
-                ']' if f == Frame::OldArith => drop(stack.pop()),
-                '[' if open && word_start && next(1) == Some('[') => {
-                    stack.push(Frame::Test);
-                    took = 2;
-                }
-                ')' if f == Frame::Arith && next(1) == Some(')') => {
-                    stack.pop();
-                    took = 2;
-                }
-                ']' if f == Frame::Test && next(1) == Some(']') => {
-                    stack.pop();
-                    took = 2;
-                }
-                ')' if f == Frame::Subst => drop(stack.pop()),
-                '`' if f == Frame::Tick => drop(stack.pop()),
-                '`' if open || f == Frame::Double => stack.push(Frame::Tick),
-                '<' if open && f != Frame::Arith && next(1) == Some('<') => unsure = true,
-                '#' if open && word_start => unsure = true,
-                _ => {}
-            }
+            w.text.push(c);
+            continue;
         }
-        for ch in &chars[i..(i + took).min(chars.len())] {
-            at.extend(std::iter::repeat_n(shown, ch.len_utf8()));
+        match q {
+            Q::Single if c == '\'' => q = Q::No,
+            Q::Single => w.text.push(c),
+            Q::Double => match c {
+                '"' => q = Q::No,
+                '\\' => escaped = true,
+                '`' => lost = true,
+                '$' if matches!(n1, Some('(' | '{' | '[')) => lost = true,
+                _ => w.text.push(c),
+            },
+            Q::No => match c {
+                ' ' | '\t' => w.end(&mut words, &mut command),
+                '\n' | ';' | '&' | '|' => {
+                    w.end(&mut words, &mut command);
+                    words.clear();
+                    command = None;
+                    w.redirect = false;
+                }
+                '<' | '>' => {
+                    if n1 == Some('(') || (c == '<' && n1 == Some('<') && n2 != Some('<')) {
+                        lost = true;
+                        continue;
+                    }
+                    // `2>`: the digits are the redirection's, not a word.
+                    if w.open && !w.quoted && w.text.chars().all(|d| d.is_ascii_digit()) {
+                        w = Word { redirect: w.redirect, ..Word::default() };
+                    } else {
+                        w.end(&mut words, &mut command);
+                    }
+                    while matches!(chars.get(i), Some('<' | '>' | '&' | '|')) {
+                        at.push(Place::Refused);
+                        i += 1;
+                    }
+                    w.redirect = true;
+                }
+                '\'' | '"' => {
+                    q = if c == '"' { Q::Double } else { Q::Single };
+                    w.open = true;
+                    w.quoted = true;
+                }
+                '\\' => {
+                    escaped = true;
+                    w.open = true;
+                    w.quoted = true;
+                }
+                '{' if n1 == Some('}') => {
+                    w.text.push_str("{}");
+                    w.open = true;
+                    at.push(Place::Refused);
+                    i += 1;
+                }
+                '`' | '(' | ')' | '{' | '}' => lost = true,
+                '$' if matches!(n1, Some('(' | '{' | '[' | '\'' | '"')) => lost = true,
+                '#' if !w.open => comment = true,
+                '=' if w.open && command.is_none() && !w.quoted && !w.text.starts_with(|d: char| d.is_ascii_digit()) && w.text.chars().all(|d| d.is_ascii_alphanumeric() || d == '_') => {
+                    w.assign = true;
+                    w.text.push(c);
+                }
+                _ => {
+                    w.text.push(c);
+                    w.open = true;
+                }
+            },
         }
-        i += took;
-        if stack.is_empty() {
-            stack.push(Frame::Plain);
+    }
+    at
+}
+
+/// cmd.exe: for each byte of `line`, whether it stands inside `"…"` or right after a `^`.
+pub fn cmd_quoted(line: &str) -> Vec<bool> {
+    let (mut at, mut quoted, mut escaped) = (Vec::with_capacity(line.len()), false, false);
+    for c in line.chars() {
+        at.extend(std::iter::repeat_n(quoted || escaped, c.len_utf8()));
+        if escaped {
+            escaped = false;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else if c == '^' && !quoted {
+            escaped = true;
         }
     }
     at
 }
 
 /// `line` (read by sh) with each `placeholder` replaced by `word`, a word quoted by
-/// `config::quote`. Inside the line's own quotes they are closed before it and opened again
-/// after, so it stays the one word it is: in `"…"` sh would run the `$(…)` in `'$(…)'`.
-/// None when a placeholder stands where bash evaluates it or where its reading is not sure
-/// (`quoting`): there no quoting keeps it a word.
+/// `config::quote`: inside `"…"` the quotes are closed before it and opened again after, so
+/// it stays the one word it is. None when a placeholder stands where `places` refuses it.
 pub fn put(line: &str, placeholder: &str, word: &str) -> Option<String> {
-    let quoting = quoting(line, true);
+    let places = places(line);
     let (mut out, mut last) = (String::with_capacity(line.len()), 0);
     for (i, _) in line.match_indices(placeholder) {
         out += &line[last..i];
-        match quoting[i] {
-            Quoted::No => out += word,
-            Quoted::Single => out += &format!("'{word}'"),
-            Quoted::Ansi => out += &format!("'{word}$'"),
-            Quoted::Double => out += &format!("\"{word}\""),
-            // `\` and a line break are no character at all to sh (inside `"…"` too): the `\`
-            // escapes no quote of ours.
-            Quoted::Escaped => out += &format!("\n{word}"),
-            Quoted::DoubleEscaped => out += &format!("\n\"{word}\""),
-            // In `$'…'` a `\` and our own `\` are a backslash; the `'` after them closes it.
-            Quoted::AnsiEscaped => out += &format!("\\'{word}$'"),
-            Quoted::Evaluated | Quoted::Unsure => return None,
+        match places[i] {
+            Place::Plain => out += word,
+            Place::Double => out += &format!("\"{word}\""),
+            Place::Refused => return None,
         }
         last = i + placeholder.len();
     }
@@ -352,11 +406,11 @@ impl Line {
         }
     }
 
-    /// `s` as a word of a template the user wrote (F2's entries): on Unix a variable the line
-    /// sets before it (`COXSWAIN_n='…'`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
-    /// or comments the template has around it, sh only ever expands the value, never reads it
-    /// as code. On Windows `word`.
-    pub fn var(&mut self, s: &str) -> String {
+    /// `s` as a word of a template the user wrote (F2's entries), at a place `places` allows:
+    /// on Unix a variable the line sets before it (`COXSWAIN_n='…'`), read as
+    /// `"${COXSWAIN_n}"` (`${COXSWAIN_n}` inside the template's own `"…"`), so sh only expands
+    /// the value, never reads it as code. On Windows `word`.
+    pub fn var(&mut self, s: &str, place: Place) -> String {
         if cfg!(windows) {
             return self.word(s);
         }
@@ -365,13 +419,16 @@ impl Line {
         }
         let name = format!("COXSWAIN_{}", self.env.len());
         self.env.push((name.clone(), s.into()));
-        format!("\"${{{name}}}\"")
+        match place {
+            Place::Double => format!("${{{name}}}"),
+            _ => format!("\"${{{name}}}\""),
+        }
     }
 
     /// The line as it reads with its values in, for showing.
     pub fn shown(&self) -> String {
         self.env.iter().fold(self.cmd.clone(), |l, (k, v)| {
-            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("%{k}%"), v)
+            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("${{{k}}}"), v).replace(&format!("%{k}%"), v)
         })
     }
 
@@ -1252,54 +1309,95 @@ mod tests {
     }
 
     #[test]
-    fn quoting_follows_sh_and_cmd() {
-        use Quoted::*;
-        let q = quoting(r#"a 'b' "c\"d" \'e"#, true);
-        assert_eq!((q[0], q[3], q[8], q[10], q[11], q[15]), (No, Single, Double, Double, Double, No));
-        // cmd.exe: no single quotes, `^` escapes.
-        let q = quoting(r#"it's "a" ^"b"#, false);
-        assert_eq!((q[3], q[6], q[11]), (No, Double, No));
+    fn cmd_quoted_knows_quotes_and_carets() {
+        let q = cmd_quoted(r#"it's "a" ^"b"#);
+        assert_eq!((q[3], q[6], q[9], q[10]), (false, true, false, true));
     }
 
+    /// The allow-list: data places accepted, the rest refused (#1816).
     #[test]
-    fn quoting_sees_substitutions_ansi_quotes_and_comments() {
-        use Quoted::*;
-        let at = |line: &str, needle: &str| quoting(line, true)[line.find(needle).unwrap()];
-        assert_eq!(at(r#"a "$(b "@")""#, "@"), Double);
-        assert_eq!(at(r#"a "$(b @)""#, "@"), No);
-        assert_eq!(at("a \"`b @`\"", "@"), No);
-        assert_eq!(at(r"a $'it\'s' '@'", "@"), Single);
-        assert_eq!(at(r"a $'x @'", "@"), Ansi);
-        assert_eq!(at(r#"a "x\@""#, "@"), DoubleEscaped);
-        assert_eq!(at(r"a $'x\@'", "@"), AnsiEscaped);
-        assert_eq!(at(r"a \@", "@"), Escaped);
-        assert_eq!(at("# it's\n'@'", "@"), Unsure);
-        assert_eq!(at("cat <<E\n@\nE", "@"), Unsure);
-        assert_eq!(at("a $(( @ ))", "@"), Evaluated);
-        assert_eq!(at("(( @ )); b", "@"), Evaluated);
-        assert_eq!(at("[[ \"@\" = x ]]", "@"), Evaluated);
-        assert_eq!(at("a $((1)) @", "@"), No, "after the arithmetic");
-        assert_eq!(at("[[ a ]] && b @", "@"), No);
-        assert_eq!(at("a `b #c` @", "@"), Unsure, "a comment in backticks: not sure where it ends");
-        assert_eq!(at("a $(b) # c\n", "c"), Unsure);
-        assert_eq!(at("a ${x[@]}", "@"), Evaluated);
-        assert_eq!(at("a $[@ + 1]", "@"), Evaluated);
-        assert_eq!(at("a ${HOME} @", "@"), No);
-        assert_eq!(at("a#'b' @", "@"), No, "a # inside a word starts no comment");
+    fn places_allows_only_data() {
+        use Place::*;
+        let at = |line: &str| places(line)[line.find('@').unwrap()];
+        for (line, want) in [
+            ("vim @", Plain),
+            ("vim -- @", Plain),
+            ("vim \"@\"", Double),
+            ("git commit -m \"Update @\"", Double),
+            ("zip -r out.zip @ && echo done", Plain),
+            ("cmd --file=@.pdf", Plain),
+            ("cat @ > out.txt", Plain),
+            ("cat < @", Plain),
+            ("cmd 2>&1 @", Plain),
+            ("sh -c 'vim \"$1\"' _ @", Plain),
+            ("fish -c 'for f in $argv; echo $f; end' -- @", Plain),
+            ("find . -exec x {} + @", Plain),
+            ("# a comment\nvim @", Plain),
+            ("A=1 vim @", Plain),
+            ("env A=1 vim @", Plain),
+            ("sudo vim @", Plain),
+            ("printf '%s\\n' @", Plain),
+            ("[ -f @ ] && vim x", Plain),
+            ("grep foo <<< @", Plain),
+            ("@", Refused),
+            ("@ x", Refused),
+            ("x; @", Refused),
+            ("x && @", Refused),
+            ("x | @", Refused),
+            ("if @; then x; fi", Refused),
+            ("env A=1 @", Refused),
+            ("command @", Refused),
+            ("a=@", Refused),
+            ("x=@ vim", Refused),
+            ("vim '@'", Refused),
+            ("vim \\@", Refused),
+            ("if((@)); then x; fi", Refused),
+            ("for((i=@;;)); do x; done", Refused),
+            ("echo $(( @ ))", Refused),
+            ("[[ @ ]]", Refused),
+            ("[[ -f @ ]]", Refused),
+            ("let x=@", Refused),
+            ("declare -i n=@", Refused),
+            ("command let x=@", Refused),
+            ("printf -v @ x", Refused),
+            ("test -v @", Refused),
+            ("[ -v @ ]", Refused),
+            ("read @", Refused),
+            ("eval x @", Refused),
+            (". @", Refused),
+            ("sh -c @", Refused),
+            ("bash -lc \"vim \"@", Refused),
+            ("python3 -c @", Refused),
+            ("awk @ f", Refused),
+            ("watch ls @", Refused),
+            ("ssh host cat @", Refused),
+            ("echo $(ls) @", Refused),
+            ("echo `ls` @", Refused),
+            ("echo \"$(ls) @\"", Refused),
+            ("echo ${x:-@}", Refused),
+            ("(cd x; vim @)", Refused),
+            ("{ vim @; }", Refused),
+            ("cat <<EOF\n@\nEOF", Refused),
+            ("diff <(ls) @", Refused),
+            ("vim x # @", Refused),
+        ] {
+            assert_eq!(at(line), want, "{line}");
+        }
     }
 
-    /// A placeholder inside the line's own quotes gets a word that sh reads as that word,
-    /// never as code (#1816).
+    /// A placeholder inside the line's own `"…"` gets a word that sh reads as that word,
+    /// never as code; one in `'…'` none (#1816).
     #[cfg(unix)]
     #[test]
     fn put_keeps_a_word_one_word_inside_quotes() {
         let evil = "$(echo INJECTED) x'y";
         let w = crate::config::quote(evil);
-        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\"", "printf '%s\\n' \"$(printf '%s' @)\"", "printf '%s\\n' \\@", "printf '%s\\n' \"\\@\""] {
+        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' \"[@]\""] {
             let out = std::process::Command::new("sh").arg("-c").arg(put(line, "@", &w).unwrap()).output().unwrap();
             let want = if line.contains('[') { format!("[{evil}]\n") } else { format!("{evil}\n") };
             assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{line}");
         }
+        assert_eq!(put("printf '%s\\n' '@'", "@", &w), None);
     }
 
     #[test]
