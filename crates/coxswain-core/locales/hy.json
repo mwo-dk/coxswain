@@ -4225,6 +4225,7 @@
  "unit.TB": "ՏԲ",
  "usermenu.add": "Ավելացնել ձեր հրամանը…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder}-ը այս հրամանում չակերտների մեջ է, որտեղ shell-ը կարող էր ֆայլի անունը կատարել որպես կոդ. հանեք չակերտները, Coxswain-ը դրանք ինքն է դնում",
  "usermenu.scripts_folder": "Բացել սկրիպտների թղթապանակը",
  "usermenu.sha256": "Ֆայլի SHA-256",
  "usermenu.terminal": "Բացել տերմինալ այստեղ",

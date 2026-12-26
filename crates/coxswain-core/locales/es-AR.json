@@ -4349,6 +4349,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Agregar un comando propio…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} está entre comillas en este comando, donde el shell podría ejecutar el nombre de un archivo como código: sacá las comillas, Coxswain las pone solo",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

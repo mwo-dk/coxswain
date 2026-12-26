@@ -5863,8 +5863,10 @@ impl App {
         let p = self.panel();
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
-        let line = u.expand(&p.dir, file.as_deref(), &marked);
-        self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait });
+        match u.expand(&p.dir, file.as_deref(), &marked) {
+            Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
+            Err(e) => self.status = Some(e),
+        }
     }
 
     /// A script from F2's scripts folder, on the marked files or else the file under the cursor,

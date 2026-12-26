@@ -79,12 +79,14 @@ pub fn copy(text: &str) -> bool {
     else {
         return false;
     };
-    let wrote = child
-        .stdin
-        .take()
-        .is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok());
-    // Without the Termux:API app the command waits for it forever.
-    crate::tools::wait(&mut child, Duration::from_secs(3)).is_ok_and(|s| s.success()) && wrote
+    // Written on a thread of its own: without the Termux:API app the command reads nothing and
+    // waits forever, and a long text would hold the write up before the time limit began.
+    let stdin = child.stdin.take();
+    let text = text.to_owned();
+    let writer = std::thread::spawn(move || stdin.is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok()));
+    // Once it is stopped, its end of the pipe is closed and the write ends.
+    let done = crate::tools::wait(&mut child, Duration::from_secs(3)).is_ok_and(|s| s.success());
+    writer.join().unwrap_or(false) && done
 }
 
 /// Whether the phone runs on its battery: `None` when Termux:API cannot tell.

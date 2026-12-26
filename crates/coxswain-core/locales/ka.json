@@ -4225,6 +4225,7 @@
  "unit.TB": "TB",
  "usermenu.add": "საკუთარი ბრძანების დამატება…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} ამ ბრძანებაში ბრჭყალებშია, სადაც გარსს შეეძლო ფაილის სახელის კოდად გაშვება: მოაშორეთ ბრჭყალები, Coxswain მათ თავად სვამს",
  "usermenu.scripts_folder": "სკრიპტების საქაღალდის გახსნა",
  "usermenu.sha256": "ფაილის SHA-256",
  "usermenu.terminal": "ტერმინალის გახსნა აქ",

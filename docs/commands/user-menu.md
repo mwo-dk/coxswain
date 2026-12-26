@@ -153,7 +153,12 @@ Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name
 quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
 terminal app shows the line with the names in. So
-names with spaces or quotes are safe; do not put your own quotes around a placeholder.
+names with spaces or quotes are safe; do not put your own quotes around a placeholder. An entry
+that does (`vim "%f"` or `ls '%s'`) does not run: the status line says *%f is inside quotes in
+this command, where the shell could run a file’s name as code*. Inside quotes the shell would
+read the name Coxswain quoted as part of your quoted text, so a file named `$(touch x)` would run
+`touch x`. Take the quotes away and the entry runs. `%%` may stand inside quotes (`printf
+'%%s\n' %f`).
 
 ## Ready-made entries to copy
 
@@ -321,8 +326,10 @@ the cursor is on.
 
 #### Should I put quotes around %f?
 
-No. Coxswain already quotes each name when it needs it; your own quotes would end up inside the
-command as part of the name. Write `git diff -- %f`, not `git diff -- "%f"`.
+No. Coxswain already quotes each name when it needs it, and an entry with a placeholder inside
+its own quotes does not run: the status line says *%f is inside quotes in this command, where the
+shell could run a file’s name as code*, since inside your quotes the shell would read a name such
+as `$(touch x)` as a command. Write `git diff -- %f`, not `git diff -- "%f"`.
 
 #### My entry uses fish (or zsh) syntax and fails.
 

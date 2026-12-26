@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Legg til din eigen kommando…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} står i hermeteikn i denne kommandoen, der skalet kunne køyre eit filnamn som kode: fjern hermeteikna, Coxswain set dei sjølv",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

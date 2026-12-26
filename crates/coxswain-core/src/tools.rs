@@ -67,16 +67,19 @@ pub fn container_runtime(cfg: &crate::config::PreviewConfig) -> Option<(&'static
 
 /// The bytes of the container image named exactly `image`, when the runtime `rt` has it.
 pub fn image_size(rt: &Path, image: &str) -> Option<u64> {
-    let out = command(rt)
-        .args(["image", "inspect", "--format", "{{.Size}}", image])
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
+    let mut c = command(rt);
+    c.args(["image", "inspect", "--format", "{{.Size}}", image]);
+    // A runtime stuck on a stale lock never answers: not asked for ever.
+    let out = capture(c, ASK_RUNTIME, 4096).ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().parse().ok())
         .flatten()
 }
+
+/// How long a quick question to podman or docker may take (an image's size, whether it runs
+/// rootless, stopping a container): one stuck on a stale lock would hold its thread for ever.
+pub const ASK_RUNTIME: Duration = Duration::from_secs(15);
 
 /// The app id when Coxswain runs in a Flatpak. The host's programs are then seen under
 /// `/run/host` (`--filesystem=host`), and run there with `flatpak-spawn --host`.
@@ -134,6 +137,55 @@ impl From<String> for Line {
     fn from(cmd: String) -> Line {
         Line { cmd, env: vec![] }
     }
+}
+
+/// Whether a place in a command line is inside quotes, as `quoting` finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quoted {
+    No,
+    Single,
+    Double,
+}
+
+/// For each byte of `line`, whether the shell reads it inside quotes: `'…'` and `"…"` as sh
+/// reads them (`single`), a `\` escaping the next character outside single quotes; or, for
+/// cmd.exe, only `"…"`, a `^` escaping the next character outside them. A quote itself counts
+/// as outside.
+pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
+    let mut at = Vec::with_capacity(line.len());
+    let (mut q, mut escaped) = (Quoted::No, false);
+    for c in line.chars() {
+        at.extend(std::iter::repeat_n(q, c.len_utf8()));
+        match (q, c) {
+            _ if escaped => escaped = false,
+            (Quoted::No | Quoted::Double, '\\') if single => escaped = true,
+            (Quoted::No, '^') if !single => escaped = true,
+            (Quoted::No, '\'') if single => q = Quoted::Single,
+            (Quoted::Single, '\'') => q = Quoted::No,
+            (Quoted::No, '"') => q = Quoted::Double,
+            (Quoted::Double, '"') => q = Quoted::No,
+            _ => {}
+        }
+    }
+    at
+}
+
+/// `line` (read by sh) with each `placeholder` replaced by `word`, a word quoted by
+/// `config::quote`. Inside the line's own quotes they are closed before it and opened again
+/// after, so it stays the one word it is: in `"…"` sh would run the `$(…)` in `'$(…)'`.
+pub fn put(line: &str, placeholder: &str, word: &str) -> String {
+    let quoting = quoting(line, true);
+    let (mut out, mut last) = (String::with_capacity(line.len()), 0);
+    for (i, _) in line.match_indices(placeholder) {
+        out += &line[last..i];
+        match quoting[i] {
+            Quoted::No => out += word,
+            Quoted::Single => out += &format!("'{word}'"),
+            Quoted::Double => out += &format!("\"{word}\""),
+        }
+        last = i + placeholder.len();
+    }
+    out + &line[last..]
 }
 
 impl Line {
@@ -708,7 +760,10 @@ pub fn this_app() -> std::io::Result<PathBuf> {
 /// Called first thing, before other threads run, since it changes the environment.
 pub fn login_path() {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    if let Ok(out) = command(shell).args(["-lc", "echo $PATH"]).output() {
+    let mut c = command(shell);
+    c.args(["-lc", "echo $PATH"]);
+    // A login shell that waits for something never holds up the start for long.
+    if let Ok(out) = capture(c, Duration::from_secs(10), 64 << 10) {
         let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !path.is_empty() {
             // Safety: nothing else runs yet, so no other thread reads the environment.
@@ -994,6 +1049,49 @@ pub fn low(program: &std::path::Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A runtime that never answers (stuck on a stale lock) does not hold the asking thread for
+    /// ever: its image size is unknown once `ASK_RUNTIME` has passed (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_runtime_is_not_waited_for_for_ever() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("coxswain-stuck-rt-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let rt = d.join("podman");
+        std::fs::write(&rt, "#!/bin/sh\nexec sleep 600\n").unwrap();
+        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = rt.clone();
+        std::thread::spawn(move || tx.send(image_size(&asked, "x")).unwrap());
+        // Only a guard against a hang: the answer itself proves it.
+        assert_eq!(rx.recv_timeout(crate::test_limit(ASK_RUNTIME * 4)).expect("image_size waited for ever"), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn quoting_follows_sh_and_cmd() {
+        use Quoted::*;
+        let q = quoting(r#"a 'b' "c\"d" \'e"#, true);
+        assert_eq!((q[0], q[3], q[8], q[10], q[11], q[15]), (No, Single, Double, Double, Double, No));
+        // cmd.exe: no single quotes, `^` escapes.
+        let q = quoting(r#"it's "a" ^"b"#, false);
+        assert_eq!((q[3], q[6], q[11]), (No, Double, No));
+    }
+
+    /// A placeholder inside the line's own quotes gets a word that sh reads as that word,
+    /// never as code (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn put_keeps_a_word_one_word_inside_quotes() {
+        let evil = "$(echo INJECTED) x'y";
+        let w = crate::config::quote(evil);
+        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\""] {
+            let out = std::process::Command::new("sh").arg("-c").arg(put(line, "@", &w)).output().unwrap();
+            let want = if line.contains('[') { format!("[{evil}]\n") } else { format!("{evil}\n") };
+            assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{line}");
+        }
+    }
 
     #[test]
     fn tail_reads_to_the_end_and_keeps_the_last_part() {

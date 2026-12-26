@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Lägg till ett eget kommando…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} står inom citattecken i det här kommandot, där skalet kunde köra ett filnamn som kod: ta bort citattecknen, Coxswain sätter dem själv",
  "usermenu.scripts_folder": "Öppna skriptmappen",
  "usermenu.sha256": "Filens SHA-256",
  "usermenu.terminal": "Öppna en terminal här",

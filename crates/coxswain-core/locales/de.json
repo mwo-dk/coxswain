@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

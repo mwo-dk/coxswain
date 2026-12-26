@@ -4349,6 +4349,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Afegeix una ordre pròpia…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} és entre cometes en aquesta ordre, on l’intèrpret podria executar el nom d’un fitxer com a codi: traieu les cometes, Coxswain les posa ell mateix",
  "usermenu.scripts_folder": "Obre la carpeta dels scripts",
  "usermenu.sha256": "SHA-256 del fitxer",
  "usermenu.terminal": "Obre un terminal aquí",

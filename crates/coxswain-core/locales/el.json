@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Προσθήκη δικής σας εντολής…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "Το {placeholder} βρίσκεται μέσα σε εισαγωγικά σε αυτή την εντολή, όπου το κέλυφος θα μπορούσε να εκτελέσει ένα όνομα αρχείου ως κώδικα: αφαιρέστε τα εισαγωγικά, το Coxswain τα βάζει μόνο του",
  "usermenu.scripts_folder": "Άνοιγμα του φακέλου σεναρίων",
  "usermenu.sha256": "SHA-256 του αρχείου",
  "usermenu.terminal": "Άνοιγμα τερματικού εδώ",

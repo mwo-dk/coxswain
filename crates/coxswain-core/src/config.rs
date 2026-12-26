@@ -1543,7 +1543,9 @@ impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (shell-quoted) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
-    pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> crate::tools::Line {
+    /// A placeholder inside the command's own quotes (`vim "%f"`) is refused, the error naming
+    /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it).
+    pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
         let mut line = crate::tools::Line::default();
         let file_q = file
             .map(|f| {
@@ -1554,10 +1556,12 @@ impl UserCommand {
             .unwrap_or_default();
         let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.word(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
         let dir_q = if cfg!(windows) { ".".to_string() } else { quote(&dir.to_string_lossy()) };
+        let quoting = crate::tools::quoting(&self.command, !cfg!(windows));
         let mut out = String::new();
-        let mut it = self.command.chars().peekable();
-        while let Some(c) = it.next() {
-            match (c, it.peek()) {
+        let mut it = self.command.char_indices().map(|(i, c)| (c, quoting[i])).peekable();
+        while let Some((c, q)) = it.next() {
+            match (c, it.peek().map(|n| n.0)) {
+                ('%', Some(p @ ('f' | 'd' | 's'))) if q != crate::tools::Quoted::No => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
                 ('%', Some('f')) => out += &file_q,
                 ('%', Some('d')) => out += &dir_q,
                 ('%', Some('s')) => out += &sel,
@@ -1570,7 +1574,7 @@ impl UserCommand {
             it.next();
         }
         line.cmd = out;
-        line
+        Ok(line)
     }
 }
 
@@ -2945,16 +2949,26 @@ mod tests {
     fn config_user_command_expand() {
         let u = UserCommand { key: "x".into(), label: "x".into(), command: "vim %f %s 100%%".into(), wait: false, when: None };
         let dir = std::path::Path::new("/a b");
-        let out = u.expand(dir, Some(&dir.join("it's.txt")), &[]);
+        let out = u.expand(dir, Some(&dir.join("it's.txt")), &[]).unwrap();
         if cfg!(unix) {
             assert_eq!(out.cmd, "vim 'it'\\''s.txt' 'it'\\''s.txt' 100%");
         }
         // A name that starts with `-` is no option to the program.
-        let out = u.expand(dir, Some(&dir.join("-rf")), &[]);
+        let out = u.expand(dir, Some(&dir.join("-rf")), &[]).unwrap();
         let sep = std::path::MAIN_SEPARATOR;
         // (Windows quotes it, for the `\`.)
         let shown = out.shown().replace('"', "");
         assert_eq!(shown, format!("vim .{sep}-rf .{sep}-rf 100%"));
+        // A placeholder in the command's own quotes is refused, named (#1816); `%%` there is fine.
+        let quoted = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join("$(touch x)")), &[]);
+        assert_eq!(quoted("vim \"%f\"").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%f"));
+        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%d"));
+        assert!(quoted("printf '%%s\\n' %f \"done\"").is_ok());
+        if cfg!(unix) {
+            assert_eq!(quoted("ls '%s'").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%s"));
+            // An escaped quote opens nothing.
+            assert_eq!(quoted("echo \\\" %f \\\"").unwrap().cmd, "echo \\\" '$(touch x)' \\\"");
+        }
     }
 
     /// The line runs in sh whatever `$SHELL` is: in fish `\'` inside single quotes would end
@@ -2965,7 +2979,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let run = |command: &str, file: &str, sel: &[PathBuf]| {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
-            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).command();
+            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).unwrap().command();
             assert_eq!(c.get_program(), "sh");
             let out = c.env("SHELL", "fish").output().unwrap();
             String::from_utf8(out.stdout).unwrap()
@@ -3010,7 +3024,7 @@ mod tests {
     fn config_user_command_names_stay_names() {
         let dir = std::env::temp_dir();
         let u = UserCommand { key: "x".into(), label: "x".into(), command: "echo \"a b\" %f".into(), wait: false, when: None };
-        let out = u.expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[]).command().output().unwrap();
+        let out = u.expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[]).unwrap().command().output().unwrap();
         let got = String::from_utf8_lossy(&out.stdout).trim().to_string();
         assert_eq!(got, "\"a b\" \"%PATH%x & echo INJECTED.txt\"");
     }

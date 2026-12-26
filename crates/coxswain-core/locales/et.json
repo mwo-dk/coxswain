@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Lisa oma käsk…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} on selles käsus jutumärkides, kus kest võiks failinime koodina käivitada: eemaldage jutumärgid, Coxswain lisab need ise",
  "usermenu.scripts_folder": "Ava skriptide kaust",
  "usermenu.sha256": "Faili SHA-256",
  "usermenu.terminal": "Ava siin terminal",

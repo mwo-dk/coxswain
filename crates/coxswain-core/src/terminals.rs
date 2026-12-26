@@ -278,8 +278,9 @@ pub fn open(choice: &str, dir: &str, inner: &[String], s: &Sys) -> Option<How> {
     let console = |program: Vec<String>| How::Spawn("cmd".into(), [owned(&["/C", "start", ""]), program].concat());
     Some(match pick(choice, s)? {
         Pick::Command(c) => {
-            let q = if windows { ".".to_string() } else { quote(dir) };
-            let mut line = c.replace("{dir}", &q);
+            // In the command's own quotes (`--working-directory="{dir}"`) sh would read the
+            // quoted folder as code: there the quotes are closed around it (`tools::put`).
+            let mut line = if windows { c.replace("{dir}", ".") } else { crate::tools::put(&c, "{dir}", &quote(dir)) };
             if !inner.is_empty() {
                 let first = line.split_whitespace().next().unwrap_or_default().to_string();
                 let words: Vec<String> = flags(&first, dir).1.into_iter().chain(inner.iter().map(|a| quote(a))).collect();
@@ -472,6 +473,9 @@ mod tests {
         let (o, l) = on("linux", &[], X, &[], None, "footclient -D {dir} 100%", &[]);
         assert_eq!(o, Some(How::Line("footclient -D '/w/my dir' 100%".into())));
         assert_eq!(l.as_deref(), Some("nohup footclient -D %d 100%% >/dev/null 2>&1 &"));
+        // In the command's own quotes the folder stays one word, never code (#1816).
+        let (o, _) = on("linux", &[], X, &[], None, "foot --working-directory=\"{dir}\"", &[]);
+        assert_eq!(o, Some(How::Line("foot --working-directory=\"\"'/w/my dir'\"\"".into())));
         let (o, _) = on("linux", &[], X, &[], None, "alacritty --class x", &["tig", "-a"]);
         assert_eq!(o, Some(How::Line("alacritty --class x -e tig -a".into())), "a program to run after the terminal's own flag");
     }

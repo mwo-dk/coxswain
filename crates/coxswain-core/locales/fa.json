@@ -4225,6 +4225,7 @@
  "unit.TB": "TB",
  "usermenu.add": "افزودن فرمان خودتان…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} در این فرمان داخل گیومه است، جایی که پوسته می‌تواند نام یک فایل را به‌صورت کد اجرا کند: گیومه‌ها را بردارید، Coxswain خودش آن‌ها را می‌گذارد",
  "usermenu.scripts_folder": "باز کردن پوشه‌ی اسکریپت‌ها",
  "usermenu.sha256": "SHA-256 فایل",
  "usermenu.terminal": "باز کردن ترمینال در اینجا",

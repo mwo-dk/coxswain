@@ -4427,6 +4427,7 @@
  "unit.TB": "ТБ",
  "usermenu.add": "Додати власну команду…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} стоїть у лапках у цій команді, де оболонка могла б виконати назву файлу як код: приберіть лапки, Coxswain додає їх сам",
  "usermenu.scripts_folder": "Відкрити папку скриптів",
  "usermenu.sha256": "SHA-256 файлу",
  "usermenu.terminal": "Відкрити термінал тут",

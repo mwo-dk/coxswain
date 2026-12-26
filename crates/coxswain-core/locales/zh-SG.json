@@ -4204,6 +4204,7 @@
  "unit.TB": "TB",
  "usermenu.add": "添加自定义命令…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "此命令中的 {placeholder} 位于引号内，shell 可能把文件名当作代码执行：请去掉引号，Coxswain 会自行加上",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

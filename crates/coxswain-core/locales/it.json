@@ -4349,6 +4349,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Aggiungi un tuo comando…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} è tra virgolette in questo comando, dove la shell potrebbe eseguire il nome di un file come codice: togli le virgolette, Coxswain le mette da sé",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

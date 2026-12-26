@@ -4349,6 +4349,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Přidat vlastní příkaz…",
  "usermenu.git_status": "git status",
+ "usermenu.quoted": "{placeholder} je v tomto příkazu v uvozovkách, kde by shell mohl spustit název souboru jako kód: uvozovky odstraňte, Coxswain je doplní sám",
  "usermenu.scripts_folder": "Otevřít složku skriptů",
  "usermenu.sha256": "SHA-256 souboru",
  "usermenu.terminal": "Otevřít zde terminál",
