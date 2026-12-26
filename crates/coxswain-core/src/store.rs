@@ -2036,6 +2036,29 @@ impl Store {
         tx.commit()
     }
 
+    /// The reading of a `.tar.gz` changed (`tag` in the meta table at `key`): each is listed again
+    /// by the next walk, its members of the same size and time kept as they are.
+    fn gzip_tars_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let before: String = db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .unwrap_or_default();
+        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
+        if before == tag || newer {
+            return Ok(());
+        }
+        let tx = db.transaction()?;
+        if on {
+            // Not what is on disk: the next walk lists it again.
+            tx.execute(
+                "UPDATE files SET modified = -1 WHERE inside IS NULL AND (path LIKE '%.tar.gz' OR path LIKE '%.tgz')",
+                [],
+            )?;
+        }
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
+        tx.commit()
+    }
+
     /// `text_exclude` changed: files a new pattern leaves out lose their text and vectors, and
     /// files a pattern no longer leaves out are read again. Folders follow from the walk.
     fn exclude_changed(&self, now: &[String]) -> rusqlite::Result<()> {
@@ -4150,7 +4173,8 @@ fn scan_for(
     store.archives_changed(cfg.archives)?;
     // Container images (2.35): search knows the files of their merged layers. Every image tar
     // search knew before is listed again, once, so they are found; nothing else is redone.
-    store.image_reader_changed("readers.image", "1", cfg.archives)?;
+    // 2: a gzip layer of many members (eStargz) could be listed short (#1812).
+    store.image_reader_changed("readers.image", "2", cfg.archives)?;
     // Archives too large to list until opened, once opened; images that were away, once back.
     store.waiting_ready(cfg.archives)?;
     // Files inside archives (2.35): text, code, CSV and logs read as they are unpacked, whatever
@@ -4158,6 +4182,9 @@ fn scan_for(
     // every file inside an archive is read again and gets its vectors again, once, and every
     // archive is listed again. Nothing else.
     store.archive_reader_changed("readers.archive", "1", cfg.archives)?;
+    // A `.tar.gz` of many gzip members could be listed short (#1812): each is listed again, once,
+    // and only the files it was missing are read. Nothing else.
+    store.gzip_tars_changed("readers.gzip-tar", "1", cfg.archives)?;
     store.exclude_changed(&cfg.text_exclude)?;
     let mut known = store.known()?;
     let Some(found) = walk(store, roots.clone(), cfg, &mut known, stop) else {

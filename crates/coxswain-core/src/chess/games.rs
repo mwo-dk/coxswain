@@ -458,7 +458,13 @@ impl Library {
         let scid = if super::scid::is_scid(path) { Some(Arc::new(super::scid::open(path)?)) } else { None };
         let cbh = super::cbh::is_cbh(path);
         let format = if scid.is_some() || cbh { super::Format::Pgn } else { kind(path) };
-        let extra = if streamed { format!("{limits:?} {GAMES_FORM}") } else { format!("{limits:?}") };
+        let extra = match () {
+            _ if streamed => format!("{limits:?} {GAMES_FORM}"),
+            // A `.pgn.gz` of many gzip members could be read short (#1812): its table, and those
+            // of a `.pgn.zst` with the places kept beside them, made again.
+            _ if matches!(packing, Pack::Gz | Pack::Zst) && !inside => format!("{limits:?} {PACKED_FORM}"),
+            _ => format!("{limits:?}"),
+        };
         let (mut table, mut kept) = Table::open(path, &extra)?;
         // A table of a PGN out of an archive whose games' text is gone is read anew.
         // Only a missing file is taken for gone: a refused open (a virus scanner) never throws a table away.
@@ -676,6 +682,8 @@ const GAMES: &str = "games";
 /// The form of `GAMES`, in the table's `extra`: a table kept in another form is not taken (nor
 /// removed: an older version still reads its own), and the file is read again into a new one.
 const GAMES_FORM: &str = "games 2";
+/// The form of a table of a packed file of games on the disk, in its `extra` (#1812).
+const PACKED_FORM: &str = "packed 2";
 /// Unpacked blocks kept (`Library::block`): two for each thread that reads games at once.
 const BLOCKS_KEPT: usize = 16;
 /// A block is closed once its text is this long (a game is never split).
