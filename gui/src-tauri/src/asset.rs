@@ -3,7 +3,6 @@
 //! the cloud that the user has not asked for, so no preview downloads one by itself, whatever
 //! the page asks.
 
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use tauri::http::{header, Request, Response, StatusCode};
@@ -220,7 +219,9 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
             };
             return Ok(resp.body(body).expect("a file's answer"));
         }
-        let mut file = File::open(&path)?;
+        // A plain file only: a FIFO under the cursor would park a thread for ever, a link to a
+        // device be read without end (#1817).
+        let mut file = coxswain_core::fs::open_regular(&path)?;
         let len = file.metadata()?.len();
         // A movie that names another address to play is not played: the player would open it
         // with its own means, which no page's policy covers.
@@ -270,10 +271,10 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn get(path: &Path, range: Option<&str>) -> Request<Vec<u8>> {
+    pub(crate) fn get(path: &Path, range: Option<&str>) -> Request<Vec<u8>> {
         let enc: String = path.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
         let mut r = Request::builder().uri(format!("asset://localhost/{enc}"));
         if let Some(v) = range {

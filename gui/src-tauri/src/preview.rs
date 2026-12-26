@@ -5,7 +5,6 @@ use coxswain_core::t;
 #[cfg(feature = "media")]
 use coxswain_core::tn;
 use serde::Serialize;
-use std::fs::File;
 #[cfg(feature = "media")]
 use std::io::BufReader;
 use std::io::Read;
@@ -202,7 +201,8 @@ fn exif_facts(path: &Path) -> Vec<(String, String)> {
     let ex = match crate::asset::inside_file(path) {
         Some(bytes) => exif::Reader::new().read_from_container(&mut std::io::Cursor::new(&bytes[..])),
         None => {
-            let Ok(f) = File::open(path) else { return vec![] };
+            // A plain file only: a FIFO named `x.jpg` would park this thread for ever (#1817).
+            let Ok(f) = coxswain_core::fs::open_regular(path) else { return vec![] };
             exif::Reader::new().read_from_container(&mut BufReader::new(f))
         }
     };
@@ -240,7 +240,8 @@ fn audio_facts(path: &Path) -> Vec<(String, String)> {
     // Inside an archive: from the bytes the player was served from.
     let file = match crate::asset::inside_file(path) {
         Some(bytes) => lofty::probe::Probe::new(std::io::Cursor::new(&bytes[..])).guess_file_type().ok().and_then(|p| p.read().ok()),
-        None => lofty::read_from_path(path).ok(),
+        // A plain file only: a FIFO named `x.mp3` would park this thread for ever (#1817).
+        None => coxswain_core::fs::open_regular(path).ok().and_then(|f| lofty::probe::Probe::new(BufReader::new(f)).guess_file_type().ok()?.read().ok()),
     };
     let Some(file) = file else { return vec![] };
     let mut out = vec![];
@@ -277,7 +278,8 @@ fn audio_facts(path: &Path) -> Vec<(String, String)> {
 /// ELF, PE and Mach-O headers: which platform and CPU a binary is for, and what kind it is.
 fn binary_facts(path: &Path) -> Vec<(String, String)> {
     let mut h = [0u8; 4096];
-    let n = File::open(path).and_then(|mut f| f.read(&mut h)).unwrap_or(0);
+    // A plain file only: a FIFO would park this thread for ever (#1817).
+    let n = coxswain_core::fs::open_regular(path).and_then(|mut f| f.read(&mut h)).unwrap_or(0);
     binary_kind(&h[..n]).map(|(fmt, cpu, kind)| vec![(t!("facts.executable"), format!("{fmt}, {cpu}")), (t!("facts.kind"), kind)]).unwrap_or_default()
 }
 
@@ -435,6 +437,31 @@ mod tests {
         // This test binary itself is a real executable for the host.
         let me = std::env::current_exe().unwrap();
         assert!(!binary_facts(&me).is_empty());
+    }
+
+    /// A FIFO under the cursor, named as a photo, a song or anything else, gets no facts and
+    /// parks no thread (#1817); nor does the picture the preview asks the asset server for.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_s_facts_never_wait() {
+        let dir = std::env::temp_dir().join(format!("coxswain-test-fifo-facts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        for name in ["x.jpg", "x.mp3", "x.bin"] {
+            let p = dir.join(name);
+            assert!(std::process::Command::new("mkfifo").arg(&p).status().unwrap().success());
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let none = exif_facts(&p).is_empty() && audio_facts(&p).is_empty() && binary_facts(&p).is_empty();
+                let status = crate::asset::respond(&crate::asset::tests::get(&p, None), |_| false).status();
+                tx.send((none, status)).unwrap();
+            });
+        }
+        for _ in 0..3 {
+            let (none, status) = rx.recv_timeout(coxswain_core::test_limit(std::time::Duration::from_secs(10))).expect("it waited on a FIFO");
+            assert!(none && !status.is_success());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// No locked file in these: its own folder is never asked for.

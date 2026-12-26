@@ -27,16 +27,16 @@ use crate::config::Theme;
 
 /// The files beside `path` under its name (a SCID or ChessBase database's), each opened by its
 /// ending: `path` itself for its own ending in any case, else the same case first, else in
-/// capitals.
+/// capitals. Plain files only: a FIFO at a companion's name would never answer (#1817).
 pub(crate) fn beside(path: &Path) -> Box<bragd_gamefiles::Files> {
     let p = path.to_path_buf();
     Box::new(move |ext| {
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
-            return Ok(Box::new(std::fs::File::open(&p)?) as Box<dyn bragd_gamefiles::Source>);
+            return Ok(Box::new(crate::fs::open_regular(&p)?) as Box<dyn bragd_gamefiles::Source>);
         }
         let exact = p.with_extension(ext);
         let file = if exact.exists() { exact } else { p.with_extension(ext.to_ascii_uppercase()) };
-        Ok(Box::new(std::fs::File::open(file)?) as Box<dyn bragd_gamefiles::Source>)
+        Ok(Box::new(crate::fs::open_regular(&file)?) as Box<dyn bragd_gamefiles::Source>)
     })
 }
 
@@ -186,6 +186,20 @@ fn from_hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
 
 #[cfg(test)]
 mod tests {
+    /// A FIFO at a SCID database's companion's name is refused, never waited on (#1817).
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_beside_a_database_is_refused_not_waited_on() {
+        let d = crate::fs::Scratch::named("chess-fifo");
+        std::fs::write(d.join("x.si4"), "index").unwrap();
+        crate::fs::fifo(&d.join("x.sg4"));
+        let si4 = d.join("x.si4");
+        let r = crate::fs::returns(move || super::beside(&si4)("sg4").err().map(|e| e.kind()));
+        assert_eq!(r, Some(std::io::ErrorKind::InvalidInput));
+        let si4 = d.join("x.si4");
+        assert!(crate::fs::returns(move || super::beside(&si4)("si4").is_ok()));
+    }
+
     use super::*;
 
     #[test]
