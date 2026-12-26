@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -815,8 +815,12 @@ impl Index {
     }
 
     pub fn load(path: &Path) -> io::Result<Index> {
+        let mut file = fs::File::open(path)?;
+        if !Index::fits(&mut file)? {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "bad index file"));
+        }
         let mut buf = vec![];
-        fs::File::open(path)?.read_to_end(&mut buf)?;
+        file.read_to_end(&mut buf)?;
         let mut r = Reader { buf: &buf, at: 0 };
         if r.take(8)? != MAGIC {
             return Err(r.bad());
@@ -876,7 +880,7 @@ impl Index {
         let sound = |(i, n): (usize, &Node)| {
             (n.off as usize + n.len as usize) < names.len()
                 && (n.parent == NONE || (n.parent as usize) < i)
-                && (i == 0 || n.off > nodes[i - 1].off)
+                && if i == 0 { n.off == 0 } else { n.off > nodes[i - 1].off }
         };
         if !nodes.iter().enumerate().all(sound) {
             return Err(r.bad());
@@ -904,6 +908,56 @@ impl Index {
         };
         ix.rehash();
         Ok(ix)
+    }
+}
+
+impl Index {
+    /// Whether `file` is as long as its header says, read from its start and left there: the
+    /// sizes before the names, then the archives' stamps and the build's time, one or both of
+    /// them missing in an index of before. Nothing is read whole that is not an index (#1804).
+    fn fits(file: &mut fs::File) -> io::Result<bool> {
+        let len = file.metadata()?.len();
+        let mut r = io::BufReader::new(&mut *file);
+        let mut head = [0u8; 8];
+        if r.read_exact(&mut head).is_err() || &head != MAGIC {
+            return Ok(false);
+        }
+        let word = |r: &mut io::BufReader<&mut fs::File>| -> io::Result<u64> {
+            let mut b = [0u8; 4];
+            r.read_exact(&mut b)?;
+            Ok(u32::from_le_bytes(b) as u64)
+        };
+        let mut at = 8u64;
+        let mut fits = || -> io::Result<Option<u64>> {
+            // The roots and the exclusions, each its length and its bytes.
+            for _ in 0..2 {
+                let n = word(&mut r)?;
+                at += 4 + n;
+                if at > len {
+                    return Ok(None);
+                }
+                r.seek_relative(n as i64)?;
+            }
+            let (nodes, names) = (word(&mut r)?, word(&mut r)?);
+            at += 8 + nodes * 12 + names;
+            if at > len {
+                return Ok(None);
+            }
+            if at == len {
+                return Ok(Some(len));
+            }
+            r.seek_relative((nodes * 12 + names) as i64)?;
+            let stamps = word(&mut r)?;
+            Ok(Some(at + 4 + stamps * 20 + 16))
+        };
+        let most = match fits() {
+            Ok(most) => most,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => None,
+            Err(e) => return Err(e),
+        };
+        drop(r);
+        file.seek(io::SeekFrom::Start(0))?;
+        Ok(most.is_some_and(|most| len <= most))
     }
 }
 
@@ -945,15 +999,15 @@ impl Index {
             built: ix.built,
             ..Default::default()
         };
-        let inside = |mut i: u32| {
-            while ix.nodes[i as usize].parent != NONE {
-                i = ix.nodes[i as usize].parent;
-                if ix.nodes[i as usize].flags & ARC != 0 {
-                    return true;
-                }
+        // Below an archive, in one pass: every parent comes before its children (`load`).
+        let mut inside = vec![false; n];
+        for i in 0..n {
+            let p = ix.nodes[i].parent;
+            if p != NONE {
+                let p = p as usize;
+                inside[i] = inside[p] || ix.nodes[p].flags & ARC != 0;
             }
-            false
-        };
+        }
         for i in (0..n).rev() {
             let node = ix.nodes[i];
             if node.flags & GONE != 0 {
@@ -980,12 +1034,8 @@ impl Index {
                 false => f.files += 1,
             }
         }
-        f.inside = (0..n as u32)
-            .filter(|&i| {
-                ix.nodes[i as usize].flags & GONE == 0
-                    && ix.nodes[i as usize].parent != NONE
-                    && inside(i)
-            })
+        f.inside = (0..n)
+            .filter(|&i| ix.nodes[i].flags & GONE == 0 && inside[i])
             .count();
         let mut dirs: Vec<u32> = (0..n as u32)
             .filter(|&i| {
@@ -1952,15 +2002,76 @@ mod tests {
             + 4;
         let excl = u32::from_le_bytes(good[at - 4..at].try_into().unwrap()) as usize;
         let nodes_at = at + excl + 8 + 12;
+        // The first node's name not at the buffer's start: a search's hit before it would find
+        // no node (#1804).
         for (off, bytes) in [
             (nodes_at, (u32::MAX - 1).to_le_bytes()),
             (nodes_at + 4, u32::MAX.to_le_bytes()),
+            (nodes_at - 12 + 4, 1u32.to_le_bytes()),
         ] {
             let mut bad = good.clone();
             bad[off..off + 4].copy_from_slice(&bytes);
             fs::write(&file, &bad).unwrap();
             assert!(Index::load(&file).is_err());
         }
+        // Longer than its header says, or shorter, or a header that claims more than the file
+        // holds: refused before it is read whole (#1804).
+        let mut long = good.clone();
+        long.extend_from_slice(&[0; 64]);
+        let mut claims = MAGIC.to_vec();
+        claims.extend_from_slice(&u32::MAX.to_le_bytes());
+        claims.extend_from_slice(&[0; 64]);
+        let names_end = good.len() - 16 - 4 - 20 * ix.stamps.len();
+        for bad in [long, good[..names_end - 1].to_vec(), claims] {
+            fs::write(&file, &bad).unwrap();
+            assert!(Index::load(&file).is_err());
+        }
+        // An index of before, which ends after its names or its archives, is still read.
+        for end in [names_end, good.len() - 16] {
+            fs::write(&file, &good[..end]).unwrap();
+            assert_eq!(Index::load(&file).unwrap().len(), ix.len());
+        }
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// An index file of `n` folders each in the one before, the first an archive.
+    fn chain(n: u32) -> Vec<u8> {
+        let mut b = MAGIC.to_vec();
+        for s in ["/r", ""] {
+            b.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            b.extend_from_slice(s.as_bytes());
+        }
+        b.extend_from_slice(&n.to_le_bytes());
+        b.extend_from_slice(&(n * 2).to_le_bytes());
+        for i in 0..n {
+            b.extend_from_slice(&(if i == 0 { NONE } else { i - 1 }).to_le_bytes());
+            b.extend_from_slice(&(i * 2).to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&[if i == 0 { DIR | ARC } else { DIR }, 0]);
+        }
+        for _ in 0..n {
+            b.extend_from_slice(b"a\0");
+        }
+        b
+    }
+
+    /// What lies inside an archive is counted in one pass, not by walking up from every entry:
+    /// a deep chain of folders costs no more than its length (#1804).
+    #[test]
+    fn facts_of_a_deep_index_cost_its_length() {
+        let d = std::env::temp_dir().join(format!("coxswain-ix-deep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let (short, long) = (d.join("short.bin"), d.join("long.bin"));
+        fs::write(&short, chain(20_000)).unwrap();
+        fs::write(&long, chain(160_000)).unwrap();
+        let f = Index::facts(&short).unwrap();
+        assert_eq!((f.archives, f.inside, f.folders), (1, 19_999, 19_999));
+        crate::assert_costs_at_most(
+            20,
+            || drop(Index::facts(&short).unwrap()),
+            || drop(Index::facts(&long).unwrap()),
+        );
         fs::remove_dir_all(d).unwrap();
     }
 

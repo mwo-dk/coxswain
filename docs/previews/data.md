@@ -119,7 +119,9 @@ read that far and shown cut; a line past 4,096 fields shows the first 4,096.
 The name index (`index.bin`) and the search store (`search.db`) are shown as what they hold, not
 as bytes or tables. Each is known by what is inside it (the index by its first eight bytes, the
 store by its tables), so a copy elsewhere, under another name, is shown too; *Where* then says
-*a copy; Coxswain uses …* and names the one in use.
+*a copy; Coxswain uses …* and names the one in use. A file that starts like an index but is
+not as long as its own header says, or one over 1 GB (some 30 million names), is shown as an
+ordinary file instead, without being read whole.
 
 ![The desktop app with ~/.cache/coxswain open and index.bin under the cursor: the preview says Coxswain's name index, with the buttons Settings at Disk use and Clear, Entries 1183: 687 files, 496 folders, Inside archives, Built, Size, Where, Folders indexed /home/demo, and Folders with the most entries](../screenshots/preview-index-bin.png)
 

@@ -689,6 +689,10 @@ fn same_file(a: &Path, b: Option<PathBuf>) -> bool {
     b.is_some_and(|b| canon(a) == canon(&b))
 }
 
+/// The largest name index described: one of some 30 million names. A larger file that starts
+/// like one is not read whole for its preview (#1804).
+const INDEX_MOST: u64 = 1 << 30;
+
 /// `path` as Coxswain's name index or search store, wherever it is; `None` for any other file.
 pub fn describe(path: &Path) -> Option<Report> {
     let mut head = [0u8; 16];
@@ -700,6 +704,9 @@ pub fn describe(path: &Path) -> Option<Report> {
         .map(|m| m.len())
         .sum();
     if crate::index::is_index(&head) {
+        if std::fs::metadata(path).ok()?.len() > INDEX_MOST {
+            return None;
+        }
         return Some(index_report(
             path,
             bytes,
@@ -1153,6 +1160,12 @@ mod tests {
             text.contains("node_modules") && text.contains("private"),
             "{text}"
         );
+        // One past the most is not read for its preview, whatever its header says.
+        let big = d.join("index-big.bin");
+        std::fs::copy(&copy, &big).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(INDEX_MOST + 1).unwrap();
+        assert!(describe(&big).is_none());
+        let _ = std::fs::remove_file(&big);
         let f = crate::index::Index::facts(&copy).unwrap();
         assert_eq!((f.files, f.folders), (4, 2), "{f:?}");
         assert!(f.built.is_some_and(|b| b.0 > 0) && f.nosearch == [home.join("private")]);
