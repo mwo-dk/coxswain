@@ -212,6 +212,15 @@ It may not be:
   shells work those values out as sums. `[ -n %f ]` and `printf '%%s\n' %f` are fine;
 - in a comment.
 
+Some safe entries are refused too, because a shell's or a code runner's name on the command
+could be the program it runs, and Coxswain does not guess:
+
+| Refused | Why | Write instead |
+|---|---|---|
+| `rsync -av -e ssh %s host:` | `ssh` hands its words to a shell once more | `rsync -av %s host:` (rsync uses ssh by itself) |
+| `python3 tool.py sh %f` | `sh` might be the program that runs `%f` | a script of your own: `./tool.sh %f` |
+| `git grep sed %f` | `sed` might be the program that runs `%f` | `grep -r sed %f` (grep runs none of its arguments) |
+
 Such an entry stays in the menu but does not run: choosing it shows on the status line
 *%f stands where a file’s name might not stay plain data, so this entry does not run…*, naming
 the placeholder, where it may stand and, to run the file itself, `./%f`. `%%` may stand
