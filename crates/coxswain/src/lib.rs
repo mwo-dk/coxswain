@@ -6392,7 +6392,7 @@ fn run_shell(line: &Line, typed: bool, dir: &Path, wait: bool) {
     let c = if typed { coxswain_core::tools::typed_line(&line.cmd) } else { line.command() };
     let sh = c.get_program().to_string_lossy().into_owned();
     if let Err(e) = run_in(c, dir, wait) {
-        println!("coxswain: {sh}: {e}");
+        println!("coxswain: {}: {}", ui::printable(&sh), ui::printable(&e.to_string()));
     }
 }
 
