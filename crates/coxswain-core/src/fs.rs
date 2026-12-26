@@ -52,6 +52,19 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// The text of the small file at `path` (a state file a repository or a working copy keeps),
+/// read through `open_regular`: a FIFO or a device is an error at once, never a wait, and a
+/// file longer than `cap` bytes is an error (`InvalidData`) after `cap` and one more are read,
+/// never read to its end. Text that is not UTF-8 is an error too, as with `read_to_string`.
+pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
+    let mut buf = Vec::new();
+    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    if buf.len() as u64 > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+    }
+    String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }
@@ -5037,6 +5050,25 @@ mod tests {
         fs::remove_dir(&there).unwrap();
         super::put(&folder, &there).unwrap();
         assert!(there.is_dir() && !folder.exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A small file is read whole; one past the cap, a pipe, a folder or an endless device is
+    /// an error at once.
+    #[cfg(unix)]
+    #[test]
+    fn fs_read_small_reads_only_small_plain_files() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tmp("small");
+        fs::write(d.join("four"), "four").unwrap();
+        assert_eq!(read_small(&d.join("four"), 4).unwrap(), "four");
+        assert_eq!(read_small(&d.join("four"), 3).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let pipe = std::ffi::CString::new(d.join("pipe").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        assert!(read_small(&d.join("pipe"), 4).is_err());
+        assert!(read_small(&d, 4).is_err());
+        assert!(read_small(Path::new("/dev/zero"), 4).is_err());
+        assert_eq!(read_small(&d.join("none"), 4).unwrap_err().kind(), io::ErrorKind::NotFound);
         fs::remove_dir_all(d).unwrap();
     }
 

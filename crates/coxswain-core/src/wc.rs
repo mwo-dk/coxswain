@@ -1096,9 +1096,9 @@ enum Entry {
 fn cvs_entries(dir: &Path) -> Vec<Entry> {
     let mut out = vec![];
     let mut removed: HashSet<String> = HashSet::new();
-    let lines = std::fs::read_to_string(dir.join("CVS/Entries")).unwrap_or_default();
+    let lines = crate::fs::read_small(&dir.join("CVS/Entries"), CVS_ENTRIES_BYTES).unwrap_or_default();
     // `Entries.Log` holds what was added (`A …`) and taken out (`R …`) since.
-    let log = std::fs::read_to_string(dir.join("CVS/Entries.Log")).unwrap_or_default();
+    let log = crate::fs::read_small(&dir.join("CVS/Entries.Log"), CVS_ENTRIES_BYTES).unwrap_or_default();
     let mut all: Vec<String> = lines.lines().map(String::from).collect();
     for l in log.lines() {
         if let Some(a) = l.strip_prefix("A ") {
@@ -1156,6 +1156,12 @@ fn cvs_time(s: &str) -> Option<i64> {
 /// How deep, and over how many entries, a CVS working copy is walked at most.
 const CVS_MAX_DEPTH: usize = 64;
 const CVS_MAX_ENTRIES: usize = 500_000;
+/// The most of `CVS/Entries` or `CVS/Entries.Log` read in one folder (`fs::read_small`): far
+/// more than any real folder's, never a device's endless bytes.
+const CVS_ENTRIES_BYTES: u64 = 16 << 20;
+/// The most of a `.cvsignore` read, and the most patterns a folder's names are matched against.
+const CVS_IGNORE_BYTES: u64 = 1 << 20;
+const CVS_MAX_PATTERNS: usize = 256;
 
 /// A name in `CVS/Entries` that is one plain name in its folder.
 fn cvs_name_ok(n: &str) -> bool {
@@ -1169,7 +1175,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
         ..Default::default()
     };
     let home_ignores = crate::dirs::home_dir()
-        .and_then(|h| std::fs::read_to_string(h.join(".cvsignore")).ok())
+        .and_then(|h| crate::fs::read_small(&h.join(".cvsignore"), CVS_IGNORE_BYTES).ok())
         .unwrap_or_default();
     // A working copy may be someone else's: names are single folder names, a link to a folder
     // is never followed, each folder is read once, and the walk is bounded.
@@ -1225,11 +1231,11 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
             }
         }
         let mut patterns: Vec<String> = CVS_IGNORES.iter().map(|s| s.to_string()).collect();
-        for text in [home_ignores.clone(), std::fs::read_to_string(dir.join(".cvsignore")).unwrap_or_default()] {
+        for text in [home_ignores.clone(), crate::fs::read_small(&dir.join(".cvsignore"), CVS_IGNORE_BYTES).unwrap_or_default()] {
             for p in text.split_whitespace() {
                 if p == "!" {
                     patterns.clear();
-                } else {
+                } else if patterns.len() < CVS_MAX_PATTERNS {
                     patterns.push(p.to_string());
                 }
             }
@@ -1248,7 +1254,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
     let s = &mut st.summary;
     s.system = "cvs";
     // `CVS/Tag`: `T` a branch, `N` a tag, `D` a date the working copy is held at.
-    s.branch = std::fs::read_to_string(root.join("CVS/Tag"))
+    s.branch = crate::fs::read_small(&root.join("CVS/Tag"), 4096)
         .ok()
         .and_then(|t| t.lines().next().map(|l| l.get(1..).unwrap_or_default().to_string()))
         .filter(|t| !t.is_empty())
@@ -2139,6 +2145,42 @@ more</msg></logentry>
         assert!(st.files.keys().all(|p| p.starts_with(&d) && !p.components().any(|c| c == std::path::Component::ParentDir)), "{:?}", st.files);
         assert!(!cvs_name_ok("..") && !cvs_name_ok("a/b") && !cvs_name_ok("") && cvs_name_ok("main.c"));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A pipe, or a link to an endless device, at each file CVS keeps: the status still
+    /// answers, from what it could read.
+    #[cfg(unix)]
+    #[test]
+    fn wc_cvs_pipes_and_endless_files_never_hang() {
+        // Pipes first: before the fix they block (and the test fails), never fill the memory.
+        for (i, (name, endless)) in ["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Entries"]
+            .into_iter()
+            .map(|n| (n, false))
+            .chain(["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Entries"].into_iter().map(|n| (n, true)))
+            .enumerate()
+        {
+            let d = top(&format!("cvs-planted-{i}"));
+            std::fs::create_dir_all(d.join("CVS")).unwrap();
+            std::fs::write(d.join("a.c"), "x").unwrap();
+            if name != "CVS/Entries" {
+                std::fs::write(d.join("CVS/Entries"), "/a.c/1.1/Thu Jan  1 00:00:00 1970//\n").unwrap();
+            }
+            let at = d.join(name);
+            if endless {
+                std::os::unix::fs::symlink("/dev/zero", &at).unwrap();
+            } else {
+                let c = std::ffi::CString::new(at.as_os_str().as_encoded_bytes()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            let root = d.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(cvs_status(&root).map(|s| s.summary.branch));
+            });
+            let got = rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10)));
+            assert_eq!(got, Ok(Some("HEAD".to_string())), "{name}, endless: {endless}");
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
 
