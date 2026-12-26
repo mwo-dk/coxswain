@@ -4427,6 +4427,7 @@
  "unit.TB": "ТБ",
  "usermenu.add": "Додати власну команду…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Не запущено: ця команда використовує %f або %s, а під курсором чи серед позначених немає файлу.",
  "usermenu.scripts_folder": "Відкрити папку скриптів",
  "usermenu.sha256": "SHA-256 файлу",
  "usermenu.terminal": "Відкрити термінал тут",

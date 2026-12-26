@@ -4271,6 +4271,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Eigen opdracht toevoegen…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Niet uitgevoerd: deze opdracht gebruikt %f of %s, en er staat geen bestand onder de cursor en er is er geen gemarkeerd.",
  "usermenu.scripts_folder": "Scriptmap openen",
  "usermenu.sha256": "SHA-256 van het bestand",
  "usermenu.terminal": "Hier een terminal openen",

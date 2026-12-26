@@ -4349,6 +4349,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Pridėti savo komandą…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Nevykdyta: ši komanda naudoja %f arba %s, o po žymekliu ar pažymėto failo nėra.",
  "usermenu.scripts_folder": "Atverti scenarijų aplanką",
  "usermenu.sha256": "Failo SHA-256",
  "usermenu.terminal": "Atverti terminalą čia",

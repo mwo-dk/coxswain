@@ -5863,8 +5863,10 @@ impl App {
         let p = self.panel();
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
-        let line = u.expand(&p.dir, file.as_deref(), &marked);
-        self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait });
+        match u.expand(&p.dir, file.as_deref(), &marked) {
+            Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
+            Err(e) => self.status = Some(e),
+        }
     }
 
     /// A script from F2's scripts folder, on the marked files or else the file under the cursor,
@@ -8698,6 +8700,28 @@ mod panel_tests {
         app.cmdline.clear();
         app.on_paste(&format!("'{}' ", f.display()));
         assert!(matches!(&app.dialog, Some(Dialog::Menu { feature: "drag_and_drop", items, .. }) if matches!(&items[0].run, MenuRun::Drop(p, false) if p == &[f.clone()])));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A user-menu entry with `%f` on `..` runs nothing (`rm -rf %d/%f` would remove the
+    /// folder) and says why in the status line; on a file it runs.
+    #[test]
+    fn a_user_command_with_f_on_the_parent_entry_runs_nothing() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-user-parent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("panel")).unwrap();
+        std::fs::write(d.join("panel/marker"), "").unwrap();
+        let mut app = App::new(Config::default(), d.join("panel"), d.clone()).unwrap();
+        let u = config::UserCommand { key: "x".into(), label: "x".into(), command: "rm -rf %d/%f".into(), wait: false, when: None };
+        app.panel_mut().cursor = 0;
+        assert!(app.panel().entries[0].is_parent());
+        app.run_user(&u);
+        assert!(app.run.is_none());
+        assert_eq!(app.status.as_deref(), Some(t!("usermenu.needs_file").as_str()));
+        assert!(d.join("panel/marker").exists());
+        app.panel_mut().cursor = 1;
+        app.run_user(&u);
+        assert!(matches!(&app.run, Some(Run::Shell { .. })));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -4225,6 +4225,7 @@
  "unit.TB": "ՏԲ",
  "usermenu.add": "Ավելացնել ձեր հրամանը…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Չգործարկվեց. այս հրամանն օգտագործում է %f կամ %s, և կուրսորի տակ կամ նշված ֆայլ չկա։",
  "usermenu.scripts_folder": "Բացել սկրիպտների թղթապանակը",
  "usermenu.sha256": "Ֆայլի SHA-256",
  "usermenu.terminal": "Բացել տերմինալ այստեղ",

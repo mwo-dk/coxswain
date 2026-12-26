@@ -4427,6 +4427,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Dodaj własne polecenie…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Nie uruchomiono: to polecenie używa %f lub %s, a pod kursorem ani wśród zaznaczonych nie ma pliku.",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

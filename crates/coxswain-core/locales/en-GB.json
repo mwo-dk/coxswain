@@ -4282,6 +4282,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Add your own command…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Not run: this command uses %f or %s, and there is no file under the cursor or marked.",
  "usermenu.scripts_folder": "Open the scripts folder",
  "usermenu.sha256": "SHA-256 of the file",
  "usermenu.terminal": "Open a terminal here",
