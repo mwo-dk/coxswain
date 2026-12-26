@@ -47,8 +47,8 @@ pub(crate) const FILES_MAX: usize = 500_000;
 /// The most tar entries read from all layers together.
 const READ_MAX: usize = 2_000_000;
 /// What one layer may unpack to: 200 times its packed size, at least 1 GiB, at most 64 GiB.
-/// The whole image too, its layers read to make the tree, each blob counted once however
-/// often its manifest names it: 200 times their packed sizes together, within the same bounds.
+/// The whole image, its layers read to make the tree, may unpack to what its blobs may
+/// together, each counted once however often its manifest names it, and 64 GiB at most.
 const UNPACK_FLOOR: u64 = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 const UNPACK_RATIO: u64 = 200;
 const UNPACK_MAX: u64 = 64 << 30;
@@ -524,13 +524,14 @@ fn cap(packed: u64) -> u64 {
     packed.saturating_mul(UNPACK_RATIO).clamp(UNPACK_FLOOR, UNPACK_MAX)
 }
 
-/// What all of the image may unpack to while its tree is made: `cap` of its blobs' packed
-/// sizes, each blob once by what it is (`Store::identity`), not by the name it is given, so a
-/// manifest naming one blob 256 times, spelled any way, gets no more than one.
+/// What all of the image may unpack to while its tree is made: the `cap` of each of its
+/// blobs, each once by what it is (`Store::identity`), not by the name it is given, so a
+/// manifest naming one blob 256 times, spelled any way, gets no more than one; `UNPACK_MAX`
+/// at most.
 fn image_cap(store: &Store, layers: &[(String, u64)]) -> u64 {
     let mut seen = std::collections::HashSet::new();
     let distinct = layers.iter().filter(|(name, _)| seen.insert(store.identity(name).unwrap_or_else(|| name.clone())));
-    cap(distinct.fold(0u64, |a, (_, n)| a.saturating_add(*n)))
+    distinct.fold(0u64, |a, (_, n)| a.saturating_add(cap(*n))).min(UNPACK_MAX)
 }
 
 /// A layer's tar from its start, its compression (gzip, zstd, none) found from its first
@@ -1430,6 +1431,14 @@ pub(crate) mod tests {
         std::fs::write(oci.join("blobs/sha256").join(&mb), man.to_string()).unwrap();
         let e = tree(&oci.join("index.json")).err().expect("one file under two names");
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // A layer being read stops at Stop, and says so.
+        let stopped = dir.join("stopped.tar");
+        std::fs::write(&stopped, docker_tar_of(std::slice::from_ref(&l))).unwrap();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::stop::TRIP.set(1);
+        let e = crate::stop::during(&flag, || tree(&stopped)).err().expect("stopped");
+        crate::stop::TRIP.set(0);
+        assert!(crate::stop::is(&e), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

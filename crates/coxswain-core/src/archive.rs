@@ -3390,7 +3390,12 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize, work: &Wor
     if k == Kind::SevenZ {
         // Its list read as it is unpacked (`seven_list`), so a list too large to unpack whole
         // is listed too; one with its names locked, or one it does not read, by the crate.
-        if let Ok(l) = crate::seven_list::read(&mut BufReader::new(work.counted(Joined::open(archive)?)), max) {
+        // After a Stop the crate is not tried: it would unpack the whole list again.
+        let listed = match crate::seven_list::read(&mut BufReader::new(work.counted(Joined::open(archive)?)), max) {
+            Err(e) if crate::stop::is(&e) => return Err(e),
+            l => l,
+        };
+        if let Ok(l) = listed {
             let locked = l.locked();
             work.made(l.entries.len() as u64);
             return Ok(l
@@ -5016,6 +5021,7 @@ fn copy_entries(
                         return write(&path, &mut from, e.modified).map_err(|err| copy_error(err, &from, false));
                     }
                 }
+                Err(e) if crate::stop::is(&e) => return Err(e),
                 // Not read there (or found broken there): the crate's say.
                 _ => {}
             }
