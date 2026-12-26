@@ -1067,11 +1067,108 @@ fn within(outer: &str, inner: String) -> String {
     }
 }
 
+/// A name as a number in `Names`; `None` for no name.
+type Name = Option<usize>;
+
+/// Pieces of lines: (first line, end, name).
+type Pieces = Vec<(usize, usize, Name)>;
+
+/// The names of the items pieces are in, each kept once as its own name and the item it is in,
+/// so a piece holds a number and not a copy of its whole name ("impl Store › fn passages"): a
+/// crafted file 64 items deep, each with a long name, then a million statements, would
+/// otherwise hold kilobytes for every statement (#1838). Whole names are written out only for
+/// the passages' headings; they compare as the strings they stand for.
+#[derive(Default)]
+struct Names {
+    /// The item it is in, its own name, and the length of its whole name.
+    all: Vec<(Name, String, usize)>,
+    known: std::collections::HashMap<(Name, String), usize>,
+}
+
+/// Between the names of an item and of the item it is in.
+const SEP: &str = " › ";
+
+impl Names {
+    /// `outer › inner`, as `within` does it for strings.
+    fn within(&mut self, outer: Name, inner: String) -> Name {
+        if inner.is_empty() {
+            return outer;
+        }
+        let len = outer.map_or(0, |o| self.all[o].2 + SEP.len()) + inner.len();
+        let all = &mut self.all;
+        Some(*self.known.entry((outer, inner)).or_insert_with_key(|(o, own)| {
+            all.push((*o, own.clone(), len));
+            all.len() - 1
+        }))
+    }
+
+    /// The numbers of `n` and the items it is in, outermost first.
+    fn chain(&self, mut n: usize) -> Vec<usize> {
+        let mut out = vec![n];
+        while let Some(o) = self.all[n].0 {
+            out.push(o);
+            n = o;
+        }
+        out.reverse();
+        out
+    }
+
+    /// The bytes of the whole name of `chain`, from its `k`th name on.
+    fn bytes<'a>(&'a self, chain: &'a [usize], k: usize) -> impl Iterator<Item = u8> + 'a {
+        chain[k..]
+            .iter()
+            .enumerate()
+            .flat_map(move |(i, &n)| (if k + i > 0 { SEP } else { "" }).bytes().chain(self.all[n].1.bytes()))
+    }
+
+    /// The two chains, and how many names they start with that are the same ones: those write
+    /// out the same bytes, so a comparison starts after them.
+    fn chains(&self, a: usize, b: usize) -> (Vec<usize>, Vec<usize>, usize) {
+        let (a, b) = (self.chain(a), self.chain(b));
+        let k = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        (a, b, k)
+    }
+
+    /// Whether `a` and `b` write out the same name.
+    fn same(&self, a: usize, b: usize) -> bool {
+        if a == b {
+            return true;
+        }
+        if self.all[a].2 != self.all[b].2 {
+            return false;
+        }
+        // Both end with their own names: one of those ends the other, or they differ. Most do
+        // here, without a chain made.
+        let (x, y) = (&self.all[a].1, &self.all[b].1);
+        if !(x.ends_with(y.as_str()) || y.ends_with(x.as_str())) {
+            return false;
+        }
+        let (a, b, k) = self.chains(a, b);
+        self.bytes(&a, k).eq(self.bytes(&b, k))
+    }
+
+    /// Whether the whole name of `n` starts with that of `outer` and then `SEP`.
+    fn extends(&self, n: usize, outer: usize) -> bool {
+        if self.all[n].2 < self.all[outer].2 + SEP.len() {
+            return false;
+        }
+        let (n, outer, k) = self.chains(n, outer);
+        let mut whole = self.bytes(&n, k);
+        self.bytes(&outer, k).chain(SEP.bytes()).all(|c| whole.next() == Some(c))
+    }
+
+    /// The whole name of `n`.
+    fn whole(&self, n: usize) -> String {
+        let chain = self.chain(n);
+        String::from_utf8(self.bytes(&chain, 0).collect()).expect("names are whole strings")
+    }
+}
+
 /// Lines `a` to `b` in pieces of `MOST` bytes or fewer, `outer` the item they are in: whole
 /// items where they fit, the items inside one that does not, else its paragraphs. `room` is
 /// how many levels of items inside items it may still follow; past them an item is cut into its
 /// paragraphs, so a crafted file nested as deep as it is long cannot overflow the stack.
-fn cut(ls: &[Line], a: usize, b: usize, outer: &str, room: usize, out: &mut Vec<(usize, usize, String)>) {
+fn cut(ls: &[Line], a: usize, b: usize, outer: Name, room: usize, names: &mut Names, out: &mut Pieces) {
     let Some(level) = ls[a..b]
         .iter()
         .filter(|l| !l.blank() && !is_note(l.text) && !is_closer(l.text))
@@ -1083,17 +1180,17 @@ fn cut(ls: &[Line], a: usize, b: usize, outer: &str, room: usize, out: &mut Vec<
     let items = starts(ls, a, b, level);
     for (i, &s) in items.iter().enumerate() {
         let e = items.get(i + 1).copied().unwrap_or(b);
-        let name = within(outer, name_of(ls, s, e));
+        let name = names.within(outer, name_of(ls, s, e));
         if bytes(ls, s, e) <= MOST {
             out.push((s, e, name));
         } else {
-            inside(ls, s, e, &name, room, out);
+            inside(ls, s, e, name, room, names, out);
         }
     }
 }
 
 /// One item too long for a passage, `name` its name: the items inside it, or its paragraphs.
-fn inside(ls: &[Line], a: usize, b: usize, name: &str, room: usize, out: &mut Vec<(usize, usize, String)>) {
+fn inside(ls: &[Line], a: usize, b: usize, name: Name, room: usize, names: &mut Names, out: &mut Pieces) {
     if room == 0 {
         return paragraphs(ls, a, b, name, out);
     }
@@ -1113,8 +1210,8 @@ fn inside(ls: &[Line], a: usize, b: usize, name: &str, room: usize, out: &mut Ve
             .unwrap_or(b);
         if starts(ls, first, b, level).len() > 1 {
             // The item's own first lines, then what is inside it.
-            out.push((a, first, name.to_string()));
-            return cut(ls, first, b, name, room - 1, out);
+            out.push((a, first, name));
+            return cut(ls, first, b, name, room - 1, names, out);
         }
     }
     paragraphs(ls, a, b, name, out);
@@ -1122,7 +1219,7 @@ fn inside(ls: &[Line], a: usize, b: usize, name: &str, room: usize, out: &mut Ve
 
 /// Lines `a` to `b` in pieces of `MOST` bytes at most, cut at blank lines where there are
 /// some, else at a line.
-fn paragraphs(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize, usize, String)>) {
+fn paragraphs(ls: &[Line], a: usize, b: usize, name: Name, out: &mut Pieces) {
     let (mut s, mut blank, mut size) = (a, None, 0);
     for j in a..b {
         let n = ls[j].text.len() + 1;
@@ -1130,7 +1227,7 @@ fn paragraphs(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize,
             let e = blank
                 .filter(|&k| k > s && bytes(ls, s, k) >= LEAST)
                 .unwrap_or(j);
-            out.push((s, e, name.to_string()));
+            out.push((s, e, name));
             size = bytes(ls, e, j);
             s = e;
             blank = None;
@@ -1141,7 +1238,7 @@ fn paragraphs(ls: &[Line], a: usize, b: usize, name: &str, out: &mut Vec<(usize,
         size += n;
     }
     if s < b {
-        out.push((s, b, name.to_string()));
+        out.push((s, b, name));
     }
 }
 
@@ -1159,10 +1256,10 @@ fn passages_within(text: &str, path: &str, room: usize) -> Vec<(Passage, bool)> 
     if ls.is_empty() {
         return vec![];
     }
-    let mut pieces = vec![];
-    cut(&ls, 0, ls.len(), "", room, &mut pieces);
+    let (mut pieces, mut names) = (vec![], Names::default());
+    cut(&ls, 0, ls.len(), None, room, &mut names, &mut pieces);
     // Small pieces go with the next while they fit.
-    let mut merged: Vec<(usize, usize, Vec<String>)> = vec![];
+    let mut merged: Vec<(usize, usize, Vec<usize>)> = vec![];
     for (a, b, name) in pieces {
         match merged.last_mut() {
             Some(m)
@@ -1171,23 +1268,22 @@ fn passages_within(text: &str, path: &str, room: usize) -> Vec<(Passage, bool)> 
                     && bytes(&ls, m.0, b) <= MOST =>
             {
                 m.1 = b;
-                // "class Cart" and then "class Cart › def total": the second says both.
-                if m.2
-                    .last()
-                    .is_some_and(|l| name.starts_with(&format!("{l} › ")))
-                {
-                    m.2.pop();
-                }
-                if !name.is_empty() && !m.2.contains(&name) {
-                    m.2.push(name);
+                if let Some(name) = name {
+                    // "class Cart" and then "class Cart › def total": the second says both.
+                    if m.2.last().is_some_and(|&l| names.extends(name, l)) {
+                        m.2.pop();
+                    }
+                    if !m.2.iter().any(|&n| names.same(n, name)) {
+                        m.2.push(name);
+                    }
                 }
             }
-            _ => merged.push((a, b, if name.is_empty() { vec![] } else { vec![name] })),
+            _ => merged.push((a, b, name.into_iter().collect())),
         }
     }
     merged
         .into_iter()
-        .map(|(a, b, names)| {
+        .map(|(a, b, held)| {
             let text = ls[a..b]
                 .iter()
                 .map(|l| l.text.trim_end())
@@ -1195,10 +1291,11 @@ fn passages_within(text: &str, path: &str, room: usize) -> Vec<(Passage, bool)> 
                 .join("\n")
                 .trim_matches('\n')
                 .to_string();
-            let heading = if names.len() > 3 {
-                format!("{}, …", names[..3].join(", "))
+            let shown = |k: usize| held[..k].iter().map(|&n| names.whole(n)).collect::<Vec<_>>().join(", ");
+            let heading = if held.len() > 3 {
+                format!("{}, …", shown(3))
             } else {
-                names.join(", ")
+                shown(held.len())
             };
             let starts = !heading.is_empty();
             (Passage { text, heading }, starts)
