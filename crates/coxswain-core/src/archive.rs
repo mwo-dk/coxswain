@@ -1512,8 +1512,27 @@ fn tar_named_at<'a, R: Read>(
     work: &Work,
     mut f: impl FnMut(String, Option<String>, &mut tar::Entry<'a, R>, u64) -> io::Result<bool>,
 ) -> io::Result<()> {
+    tar_raw_named_at(entries, work, |n, e, at| f(n.name, n.link, e, at))
+}
+
+/// An entry's name and link target as `tar_named` gives them, and the bytes they are written
+/// with in the tar, as they are (not `./` trimmed, nor made UTF-8).
+struct Named {
+    name: String,
+    link: Option<String>,
+    raw_name: Vec<u8>,
+    raw_link: Option<Vec<u8>>,
+}
+
+/// `tar_named_at`, with the bytes of each name and link target too.
+fn tar_raw_named_at<'a, R: Read>(
+    entries: tar::Entries<'a, R>,
+    work: &Work,
+    mut f: impl FnMut(Named, &mut tar::Entry<'a, R>, u64) -> io::Result<bool>,
+) -> io::Result<()> {
     let mut start = None;
-    let text = |b: &[u8]| String::from_utf8_lossy(b.strip_suffix(&[0]).unwrap_or(b)).into_owned();
+    let bytes = |b: &[u8]| b.strip_suffix(&[0]).unwrap_or(b).to_vec();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     // Read as the crate's own reading (`unpack_tar`, Extract) reads them: a GNU long name or
     // link before a PAX one, the first PAX `path` of a record, each taken by the next entry.
     let (mut long, mut link, mut pax_path, mut pax_link) = (None, None, None, None);
@@ -1547,10 +1566,10 @@ fn tar_named_at<'a, R: Read>(
             let once = |had: bool| if had { Err(unsafe_tar()) } else { Ok(()) };
             if t.is_gnu_longname() {
                 once(long.is_some())?;
-                long = Some(text(&buf));
+                long = Some(bytes(&buf));
             } else if t.is_gnu_longlink() {
                 once(link.is_some())?;
-                link = Some(text(&buf));
+                link = Some(bytes(&buf));
             } else {
                 // Records the crate cannot read (a value with a line break, as an ACL) are
                 // passed over by it too; every `size` is looked at, as it takes the first.
@@ -1560,8 +1579,8 @@ fn tar_named_at<'a, R: Read>(
                         b"size" => sizes.push(x.value().ok().and_then(|v| v.parse().ok())),
                         k if k.starts_with(b"GNU.sparse.") => return Err(unsafe_tar()),
                         _ if global => {}
-                        b"path" => drop(pax_path.get_or_insert_with(|| text(x.value_bytes()))),
-                        b"linkpath" => drop(pax_link.get_or_insert_with(|| text(x.value_bytes()))),
+                        b"path" => drop(pax_path.get_or_insert_with(|| bytes(x.value_bytes()))),
+                        b"linkpath" => drop(pax_link.get_or_insert_with(|| bytes(x.value_bytes()))),
                         _ => {}
                     }
                 }
@@ -1579,25 +1598,19 @@ fn tar_named_at<'a, R: Read>(
         if t.is_gnu_sparse() || sizes.iter().any(|s| *s != Some(e.size())) {
             return Err(unsafe_tar());
         }
-        let name = match long.take().or(pax_path.take()) {
-            Some(n) => n,
-            None => e.path()?.to_string_lossy().into_owned(),
+        let (name, raw_name) = match long.take().or(pax_path.take()) {
+            Some(n) => (text(&n), n),
+            None => (e.path()?.to_string_lossy().into_owned(), e.path_bytes().into_owned()),
         };
-        let link = match link.take().or(pax_link.take()) {
-            Some(l) => Some(l),
-            None => e.link_name()?.map(|l| l.to_string_lossy().into_owned()),
+        let (link, raw_link) = match link.take().or(pax_link.take()) {
+            Some(l) => (Some(text(&l)), Some(l)),
+            None => (e.link_name()?.map(|l| l.to_string_lossy().into_owned()), e.link_name_bytes().map(|l| l.into_owned())),
         };
         (pax_path, pax_link, pax) = (None, None, false);
         sizes.clear();
         start = None;
-        if !f(
-            name.trim_start_matches("./")
-                .trim_end_matches('/')
-                .to_string(),
-            link,
-            &mut e,
-            at,
-        )? {
+        let name = name.trim_start_matches("./").trim_end_matches('/').to_string();
+        if !f(Named { name, link, raw_name, raw_link }, &mut e, at)? {
             break;
         }
     }
@@ -5395,14 +5408,17 @@ fn rewrite(
         }
         _ => add.iter().collect(),
     };
-    let name = archive.file_name().unwrap_or_default().to_string_lossy();
+    // Written where a link to it leads: the link stays a link, and the archive it names is the
+    // one changed (#1811). Read, locked and cached by the path it was given.
+    let real = if exists { crate::fs::canonical(archive).unwrap_or_else(|_| archive.to_path_buf()) } else { archive.to_path_buf() };
+    let name = real.file_name().unwrap_or_default().to_string_lossy();
     // Passing names with the run's own name: apps that do not share the lock above (a Flatpak's
     // own cache folder, another user or machine on a shared folder) never write into each
     // other's. Noted in this run's list, so what a crash left goes at the next start.
     let me = crate::spill::run();
-    crate::spill::staging_in(archive.parent().unwrap_or(Path::new(".")));
-    let tmp = archive.with_file_name(format!(".{name}.{me}.coxswain-tmp"));
-    let plain = archive.with_file_name(format!(".{name}-tar.{me}.coxswain-tmp"));
+    crate::spill::staging_in(real.parent().unwrap_or(Path::new(".")));
+    let tmp = real.with_file_name(format!(".{name}.{me}.coxswain-tmp"));
+    let plain = real.with_file_name(format!(".{name}-tar.{me}.coxswain-tmp"));
     let mut used = false;
     let written = (|| -> io::Result<()> {
         if k == Kind::Zip {
@@ -5595,29 +5611,40 @@ fn rewrite(
             let mut b = tar::Builder::new(io::BufWriter::new(create_fresh(&plain, true)?));
             if exists {
                 // Names and link targets written whole: past 100 bytes they take a GNU long
-                // name of their own, which `append` with the old header would drop.
+                // name of their own, which `append` with the old header would drop. An entry
+                // kept under its name keeps that name's bytes as they were, not UTF-8 ones, and
+                // `./` or a name with `..` too, which `append_data` refuses (#1811).
                 let (mut tar, spot) = tar_reader_noting(archive, k, None, &Work::default())?;
                 let mut stored = Stored::new(archive, pack);
-                tar_named(tar.entries_with_seek()?, &Work::default(), |old, link, e| {
-                    let Some(new) = keep(&old) else {
+                tar_raw_named_at(tar.entries_with_seek()?, &Work::default(), |n, e, _| {
+                    let Some(new) = keep(&n.name) else {
                         return Ok(true);
                     };
+                    let same = new == n.name;
                     let mut header = e.header().clone();
                     let t = header.entry_type();
-                    match link {
-                        Some(target) if t.is_symlink() || t.is_hard_link() => {
-                            b.append_link(&mut header, &new, target)?
-                        }
-                        // A sparse file stays one, as GNU tar's own: its pieces' data read where
-                        // it is stored, the entry passed over. (No `if let` guard: OpenBSD's Rust
-                        // 1.94 has none.)
-                        _ => match spot.sparse().filter(|_| t.is_file()) {
-                            Some(s) => {
-                                let (mut h, ext) = gnu_sparse(&header, &s)?;
-                                stored.read(s.data, s.stored(), |r| b.append_data(&mut h, &new, io::Cursor::new(ext).chain(r)))?
+                    let link = (t.is_symlink() || t.is_hard_link()).then_some(()).and(n.link);
+                    // A sparse file stays one, as GNU tar's own: its pieces' data read where it
+                    // is stored, the entry passed over. (No `if let` guard: OpenBSD's Rust 1.94
+                    // has none.)
+                    match (link, spot.sparse().filter(|_| t.is_file())) {
+                        (Some(_), _) if same => append_as_was(&mut b, &mut header, &n.raw_name, n.raw_link.as_deref(), io::empty())?,
+                        // Renamed, its target as it was: checked as `append_link` checks a name.
+                        (Some(_), _) => {
+                            if Path::new(&new).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+                                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{new}: not a name in an archive")));
                             }
-                            None => b.append_data(&mut header, &new, e)?,
-                        },
+                            append_as_was(&mut b, &mut header, new.as_bytes(), n.raw_link.as_deref(), io::empty())?
+                        }
+                        (None, Some(s)) => {
+                            let (mut h, ext) = gnu_sparse(&header, &s)?;
+                            stored.read(s.data, s.stored(), |r| {
+                                let r = io::Cursor::new(ext).chain(r);
+                                if same { append_as_was(&mut b, &mut h, &n.raw_name, None, r) } else { b.append_data(&mut h, &new, r) }
+                            })?
+                        }
+                        (None, None) if same => append_as_was(&mut b, &mut header, &n.raw_name, None, e)?,
+                        (None, None) => b.append_data(&mut header, &new, e)?,
                     }
                     Ok(true)
                 })?;
@@ -5650,7 +5677,7 @@ fn rewrite(
     let done = match written {
         // As private as the archive was.
         Ok(()) => {
-            dated_after(&tmp, archive);
+            dated_after(&tmp, &real);
             // On the disk before it takes the old one's place (a rename can be kept by a crash
             // before the bytes are), and so before a move deletes what went into it. Synced
             // through a handle that writes: Windows flushes no other.
@@ -5659,16 +5686,16 @@ fn rewrite(
                 .open(&tmp)
                 .and_then(|f| crate::fs::sync_file(&f))
                 .and_then(|_| {
-                    std::fs::metadata(archive)
+                    std::fs::metadata(&real)
                         .and_then(|m| std::fs::set_permissions(&tmp, m.permissions()))
                         .or_else(|e| if exists { Err(e) } else { Ok(()) })
                 })
                 // Stopped while it was synced: the old one stays.
                 .and_then(|_| crate::stop::check())
                 // A new one never over what came at its name while it was written.
-                .and_then(|_| if exists { put_in_place(&tmp, archive) } else { crate::fs::put(&tmp, archive) })
+                .and_then(|_| if exists { put_in_place(&tmp, &real) } else { crate::fs::put(&tmp, &real) })
                 .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
-                .inspect(|_| crate::fs::sync_dir(archive.parent().unwrap_or(Path::new(""))))
+                .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
@@ -5677,10 +5704,53 @@ fn rewrite(
         }
     };
     uncache(archive);
+    if real != archive {
+        uncache(&real);
+    }
     if let (Ok(()), true, Some(pw)) = (&done, used, password) {
         remember(archive, pw);
     }
     done
+}
+
+/// `header` written with `name` (and `link`, a link's target) as the bytes they were in the tar,
+/// each in a GNU long name or link record of its own before it when it does not fit, then
+/// `data`.
+fn append_as_was<W: Write, R: Read>(
+    b: &mut tar::Builder<W>,
+    header: &mut tar::Header,
+    name: &[u8],
+    link: Option<&[u8]>,
+    data: R,
+) -> io::Result<()> {
+    let mut field = |to: &mut [u8; 100], bytes: &[u8], kind: tar::EntryType| -> io::Result<()> {
+        if bytes.len() >= to.len() || bytes.contains(&0) {
+            let mut h = tar::Header::new_gnu();
+            h.as_gnu_mut().expect("a GNU header").name[..13].copy_from_slice(b"././@LongLink");
+            h.set_mode(0o644);
+            h.set_uid(0);
+            h.set_gid(0);
+            h.set_mtime(0);
+            h.set_size(bytes.len() as u64 + 1);
+            h.set_entry_type(kind);
+            h.set_cksum();
+            b.append(&h, bytes.chain(&[0u8][..]))?;
+        }
+        let n = bytes.iter().position(|&c| c == 0).unwrap_or(bytes.len()).min(to.len());
+        to.fill(0);
+        to[..n].copy_from_slice(&bytes[..n]);
+        Ok(())
+    };
+    if let Some(link) = link {
+        field(&mut header.as_old_mut().linkname, link, tar::EntryType::GNULongLink)?;
+    }
+    field(&mut header.as_old_mut().name, name, tar::EntryType::GNULongName)?;
+    // The whole name is in `name` or its record now: a ustar's prefix of it would be read too.
+    if let Some(u) = header.as_ustar_mut() {
+        u.prefix = [0; 155];
+    }
+    header.set_cksum();
+    b.append(header, data)
 }
 
 /// The zip crate's refusal of a name the new zip has already, said as `add` says it.
@@ -9006,6 +9076,87 @@ pub(crate) mod tests {
             }
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The names and link targets of a tar's entries, as bytes, long names read.
+    fn tar_names(p: &Path) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+        let mut a = tar::Archive::new(File::open(p).unwrap());
+        a.entries().unwrap().map(|e| {
+            let e = e.unwrap();
+            (e.path_bytes().into_owned(), e.link_name_bytes().map(|l| l.into_owned()))
+        }).collect()
+    }
+
+    #[test]
+    fn a_tar_changed_keeps_the_bytes_of_every_other_name() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-tar-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        // As `tar -cf x.tar .` makes it: a `./` root, names under `./`, here not all UTF-8
+        // (Latin-1 on Unix; Windows reads no such name at all), one past 100 bytes.
+        let latin = if cfg!(unix) { b"./caf\xe9.txt".to_vec() } else { b"./cafe.txt".to_vec() };
+        let mut long = b"./".to_vec();
+        long.extend(std::iter::repeat_n(b'x', 120));
+        long.extend_from_slice(&latin[2..]);
+        let mut raw: Vec<(Vec<u8>, Option<Vec<u8>>)> = vec![
+            (b"./".to_vec(), None),
+            (latin.clone(), None),
+            (long.clone(), None),
+            (b"./gone.txt".to_vec(), None),
+            (b"./link".to_vec(), Some(latin[2..].to_vec())),
+        ];
+        let p = d.join("dot.tar");
+        let mut b = tar::Builder::new(File::create(&p).unwrap());
+        for (name, link) in &raw {
+            let mut h = tar::Header::new_gnu();
+            h.set_mode(0o644);
+            let (kind, data): (_, &[u8]) = match (name.ends_with(b"/"), link) {
+                (true, _) => (tar::EntryType::Directory, b""),
+                (_, Some(_)) => (tar::EntryType::Symlink, b""),
+                _ => (tar::EntryType::Regular, b"hi"),
+            };
+            h.set_entry_type(kind);
+            h.set_size(data.len() as u64);
+            append_as_was(&mut b, &mut h, name, link.as_deref(), data).unwrap();
+        }
+        b.into_inner().unwrap();
+        assert_eq!(tar_names(&p), raw, "made as meant");
+        remove(&p, &["gone.txt".into()], None).unwrap();
+        raw.remove(3);
+        assert_eq!(tar_names(&p), raw, "every other name as it was");
+        // A folder made and a file renamed: the others as they were still.
+        mkdir(&p, "new", None).unwrap();
+        rename_in(&p, "link", "moved", None).unwrap();
+        let got = tar_names(&p);
+        assert_eq!(got[..3], raw[..3]);
+        assert_eq!(got[3], (b"moved".to_vec(), raw[3].1.clone()));
+        assert_eq!(got[4].0, b"new");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_archive_reached_through_a_link_is_changed_where_it_is() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-tar-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("far")).unwrap();
+        let real = d.join("far/docs.tar");
+        let mut b = tar::Builder::new(File::create(&real).unwrap());
+        for n in ["a.txt", "b.txt"] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(2);
+            h.set_mode(0o644);
+            b.append_data(&mut h, n, &b"hi"[..]).unwrap();
+        }
+        b.into_inner().unwrap();
+        let link = d.join("docs.tar");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        remove(&link, &["a.txt".into()], None).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "still a link");
+        assert_eq!(tar_names(&real), [(b"b.txt".to_vec(), None)], "the archive itself changed");
+        let left: Vec<_> = std::fs::read_dir(d.join("far")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["docs.tar"], "nothing left beside it");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
