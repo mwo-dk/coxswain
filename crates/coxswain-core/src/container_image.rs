@@ -127,6 +127,23 @@ impl Store {
         }
     }
 
+    /// What tells one blob from another whatever it is named by: in a tar where its bytes are
+    /// (a link to it, `<id>/layer.tar`, is the same blob), in a folder the file itself (its
+    /// device and inode; elsewhere its full path in lower case, as a digest's hex may be in
+    /// either case on a disk that does not tell them apart).
+    fn identity(&self, name: &str) -> Option<String> {
+        match self {
+            Store::Tar(_, m) => m.get(name).map(|(at, n)| format!("{at}:{n}")),
+            #[cfg(unix)]
+            Store::Dir(d) => {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata(d.join(name)).ok().map(|m| format!("{}:{}", m.dev(), m.ino()))
+            }
+            #[cfg(not(unix))]
+            Store::Dir(d) => std::fs::canonicalize(d.join(name)).ok().map(|p| p.to_string_lossy().to_lowercase()),
+        }
+    }
+
     fn json(&self, name: &str) -> io::Result<Value> {
         let mut buf = vec![];
         self.open(name)?.take(JSON_MAX + 1).read_to_end(&mut buf)?;
@@ -508,10 +525,12 @@ fn cap(packed: u64) -> u64 {
 }
 
 /// What all of the image may unpack to while its tree is made: `cap` of its blobs' packed
-/// sizes, each blob once, so a manifest naming one blob 256 times gets no more than one.
-fn image_cap(layers: &[(String, u64)]) -> u64 {
+/// sizes, each blob once by what it is (`Store::identity`), not by the name it is given, so a
+/// manifest naming one blob 256 times, spelled any way, gets no more than one.
+fn image_cap(store: &Store, layers: &[(String, u64)]) -> u64 {
     let mut seen = std::collections::HashSet::new();
-    cap(layers.iter().filter(|(name, _)| seen.insert(name)).fold(0u64, |a, (_, n)| a.saturating_add(*n)))
+    let distinct = layers.iter().filter(|(name, _)| seen.insert(store.identity(name).unwrap_or_else(|| name.clone())));
+    cap(distinct.fold(0u64, |a, (_, n)| a.saturating_add(*n)))
 }
 
 /// A layer's tar from its start, its compression (gzip, zstd, none) found from its first
@@ -697,7 +716,7 @@ pub(crate) fn tree_known(path: &Path) -> bool {
 fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
     let mut files: BTreeMap<String, Node> = BTreeMap::new();
     let mut read = 0usize;
-    let budget = Rc::new(Cell::new(image_cap(&o.image.layers)));
+    let budget = Rc::new(Cell::new(image_cap(&o.store, &o.image.layers)));
     for (l, (name, packed)) in o.image.layers.iter().enumerate() {
         let mut ordinal = 0usize;
         let points = crate::tar_index::Points::default();
@@ -1383,6 +1402,33 @@ pub(crate) mod tests {
         let twice = dir.join("twice.tar");
         std::fs::write(&twice, docker_tar_of(&[l.clone(), l.clone()])).unwrap();
         let e = tree(&twice).err().expect("past the image's budget");
+        assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // The same blob under another name, a link to it as `docker save` writes them: one blob.
+        let blob = format!("blobs/sha256/{}", digest(&l));
+        let m = serde_json::json!([{"RepoTags": ["demo:1"], "Layers": [blob, "alias/layer.tar"]}]).to_string();
+        let link = format!("alias/layer.tar -> ../{blob}");
+        let aliased = dir.join("aliased.tar");
+        std::fs::write(&aliased, tar_of(&[(blob.as_str(), l.as_slice()), (link.as_str(), b""), ("manifest.json", m.as_bytes())])).unwrap();
+        let e = tree(&aliased).err().expect("one blob under two names");
+        assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // In a layout folder too, the digest's hex in capitals naming the same file where the
+        // disk does not tell case apart, or a hard link to it.
+        let oci = dir.join("oci");
+        oci_dir(&oci, std::slice::from_ref(&l));
+        let d = digest(&l);
+        let upper_path = oci.join("blobs/sha256").join(d.to_uppercase());
+        if !upper_path.exists() {
+            std::fs::hard_link(oci.join("blobs/sha256").join(&d), &upper_path).unwrap();
+        }
+        let ix: Value = serde_json::from_slice(&std::fs::read(oci.join("index.json")).unwrap()).unwrap();
+        let mb = ix["manifests"][0]["digest"].as_str().unwrap().trim_start_matches("sha256:").to_string();
+        let mut man: Value = serde_json::from_slice(&std::fs::read(oci.join("blobs/sha256").join(&mb)).unwrap()).unwrap();
+        let first = man["layers"][0].clone();
+        let mut upper = first.clone();
+        upper["digest"] = Value::String(format!("sha256:{}", d.to_uppercase()));
+        man["layers"] = Value::Array(vec![first, upper]);
+        std::fs::write(oci.join("blobs/sha256").join(&mb), man.to_string()).unwrap();
+        let e = tree(&oci.join("index.json")).err().expect("one file under two names");
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
