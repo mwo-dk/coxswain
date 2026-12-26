@@ -662,8 +662,10 @@ fn hg_operation(dot: &Path) -> Option<&'static str> {
 /// config, so it leaves writing files to hg itself.
 pub(crate) fn hg_writes_files_safely(root: &Path) -> io::Result<()> {
     // A file that is there but cannot be read (a pipe, a device, too large) counts as asking.
-    let read = |name: &str| match crate::fs::read_small(&root.join(".hg").join(name), 1 << 20) {
-        Ok(text) => Some(text),
+    // Text in another encoding (a Latin-1 `username`) is read as it is: the words looked for
+    // are ASCII.
+    let read = |name: &str| match crate::fs::read_small_bytes(&root.join(".hg").join(name), 1 << 20) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Some(String::new()),
         Err(_) => None,
     };
@@ -1203,6 +1205,18 @@ mod tests {
                 assert!(answers(Box::new(move || assert!(hg_writes_files_safely(&hg).is_err()))), "{name}, endless: {endless}");
             }
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn vcs_hg_config_in_another_encoding_is_read_not_refused() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-vcs-hgrc-latin1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".hg")).unwrap();
+        std::fs::write(d.join(".hg/hgrc"), b"[ui]\nusername = J\xf6rg\n").unwrap();
+        assert!(hg_writes_files_safely(&d).is_ok());
+        std::fs::write(d.join(".hg/hgrc"), b"[ui]\nusername = J\xf6rg\n[extensions]\nlargefiles =\n").unwrap();
+        assert!(hg_writes_files_safely(&d).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 
