@@ -447,13 +447,19 @@ enum Part<'a> {
 
 /// Walks an XML document part by part, until `each` says `false`. What is left of a broken
 /// document is walked, as far as it is UTF-8. An entity that the document made up is
-/// dropped, as in `xml_text`.
-fn walk(xml: impl Read, mut each: impl FnMut(Part) -> bool) {
-    let mut reader = quick_xml::Reader::from_reader(super::Utf8::new(xml));
+/// dropped, as in `xml_text`. One event (a text, a tag, a comment) is held to
+/// `Bounded`'s limit: a part that unpacks to one text of gigabytes ends there.
+fn walk(xml: impl Read, each: impl FnMut(Part) -> bool) {
+    walk_bounded(super::Bounded::new(super::Utf8::new(xml)), each);
+}
+
+fn walk_bounded(xml: super::Bounded<impl std::io::BufRead>, mut each: impl FnMut(Part) -> bool) {
+    let mut reader = quick_xml::Reader::from_reader(xml);
     reader.config_mut().check_end_names = false;
     let mut buf = vec![];
     loop {
         buf.clear();
+        reader.get_mut().next_event();
         let more = match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => each(Part::Open(&e)),
             Ok(Event::Empty(e)) => {
@@ -1715,6 +1721,44 @@ pub(crate) mod tests {
     use super::*;
     use crate::extract::tests::{folder, zip_file};
     use crate::extract::text_of;
+
+    /// A reader that counts the bytes taken from it.
+    struct Counted<R>(R, std::rc::Rc<std::cell::Cell<u64>>);
+
+    impl<R: Read> Read for Counted<R> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(out)?;
+            self.1.set(self.1.get() + n as u64);
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn sheet_one_huge_text_is_cut_at_the_limit_of_an_event() {
+        // A cell's text three times the limit of one event, streamed as a zip unpacks it, then
+        // more cells: no more than the limit is taken for it, and the XML ends there.
+        let most = 1 << 20;
+        let walked = |xml: Vec<u8>, huge: u64| {
+            let taken = std::rc::Rc::new(std::cell::Cell::new(0));
+            let source = Counted(xml.as_slice().chain(std::io::repeat(b'a').take(huge)).chain(&b"</t><t>after</t>"[..]), taken.clone());
+            let (mut texts, mut longest) = (vec![], 0);
+            walk_bounded(super::super::Bounded::within(super::super::Utf8::new(source), most), |part| {
+                if let Part::Text(t) = part {
+                    longest = longest.max(t.len());
+                    texts.push(t.chars().take(8).collect::<String>());
+                }
+                true
+            });
+            (texts, longest, taken.get())
+        };
+        let (texts, longest, taken) = walked(b"<si><t>".to_vec(), 3 * most as u64);
+        assert!(longest <= most, "{longest}");
+        assert!(taken <= most as u64 + (64 << 10), "{taken} bytes taken for one event");
+        assert!(!texts.iter().any(|t| t == "after"), "{texts:?}");
+        // A text within the limit, and what follows it, read whole as before.
+        let (texts, longest, _) = walked(b"<si><t>".to_vec(), 1000);
+        assert_eq!((texts.last().map(String::as_str), longest), (Some("after"), 1000));
+    }
 
     /// The text of a `.xls` in memory.
     fn xls(file: &[u8]) -> Option<String> {
