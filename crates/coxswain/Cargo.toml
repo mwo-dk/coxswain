@@ -66,7 +66,7 @@ syntect = { version = "5.3", default-features = false, features = ["parsing", "r
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 # The chess pieces drawn as pictures where the terminal shows them (`pictures`): the SVGs
 # rendered in pure Rust, no fonts, text or raster images. The games module's.
-resvg = { version = "0.50", optional = true, default-features = false }
+resvg = { version = "0.51", optional = true, default-features = false }
 # Pictures in a preview drawn in blocks (`blocks`), in half blocks: the formats coxswain-core
 # decodes, the same crate.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
