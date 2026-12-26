@@ -822,6 +822,12 @@ mod tests {
 
     #[test]
     fn whisper_names_are_never_options_and_the_container_is_sealed() {
+        // Run as root no container command is made (`images::user`).
+        #[cfg(unix)]
+        // SAFETY: getuid cannot fail and touches no memory.
+        if unsafe { libc::getuid() } == 0 {
+            return;
+        }
         let e = Engine::Container { rt: "podman", path: "/nonexistent/podman".into(), image: "ghcr.io/ggml-org/whisper.cpp:main@sha256:b3a5".into() };
         let c = command(&e, Path::new("/m/whisper/ggml-tiny.bin"), Path::new("/music/-rf $(id).mp3"), 600, Some(600), Path::new("/tmp/s"), "n").unwrap();
         let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();

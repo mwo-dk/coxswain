@@ -446,9 +446,17 @@ fn started(_pid: u32) -> Option<Option<u64>> {
 pub(crate) fn user(rootless_podman: bool) -> Result<Vec<String>, String> {
     #[cfg(unix)]
     {
-        // SAFETY: getuid and getgid cannot fail and touch no memory.
+        // SAFETY: getuid and getgid cannot fail and touch no memory; getgroups writes at most
+        // `n` ids into a buffer of `n`.
         let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-        user_of(rootless_podman, uid, gid)
+        let groups = unsafe {
+            let n = libc::getgroups(0, std::ptr::null_mut());
+            let mut v = vec![0 as libc::gid_t; n.max(0) as usize];
+            let got = libc::getgroups(n.max(0), v.as_mut_ptr());
+            v.truncate(got.max(0) as usize);
+            v
+        };
+        user_of(rootless_podman, uid, gid, &groups)
     }
     #[cfg(not(unix))]
     {
@@ -457,18 +465,27 @@ pub(crate) fn user(rootless_podman: bool) -> Result<Vec<String>, String> {
     }
 }
 
-/// `user` for the uid and gid `uid`, `gid`. In rootless podman the container's root is you,
-/// so `0:0`; rootful docker or podman get `uid:gid`, and none when that is root: Coxswain run
-/// as root starts no container, which would be root too.
+/// `user` for the uid `uid`, group `gid` and other groups `groups`. Run as root, none: Coxswain
+/// as root starts no container, which would be root too (podman run as root is never
+/// rootless, whatever `rootless` guessed). In rootless podman the container's root is you, so
+/// `0:0`; rootful docker or podman get `uid:gid`, with your other groups (`--group-add`), so a
+/// file you read through one of them is read in the container too.
 #[cfg_attr(not(unix), allow(dead_code))]
-fn user_of(rootless_podman: bool, uid: u32, gid: u32) -> Result<Vec<String>, String> {
-    if rootless_podman {
-        return Ok(vec!["--user".into(), "0:0".into()]);
-    }
+fn user_of(rootless_podman: bool, uid: u32, gid: u32, groups: &[u32]) -> Result<Vec<String>, String> {
     if uid == 0 {
         return Err(t!("images.root"));
     }
-    Ok(vec!["--user".into(), format!("{uid}:{gid}")])
+    if rootless_podman {
+        return Ok(vec!["--user".into(), "0:0".into()]);
+    }
+    let mut a = vec!["--user".into(), format!("{uid}:{gid}")];
+    let mut more: Vec<u32> = groups.iter().copied().filter(|&g| g != gid && g != 0).collect();
+    more.sort_unstable();
+    more.dedup();
+    for g in more {
+        a.extend(["--group-add".into(), g.to_string()]);
+    }
+    Ok(a)
 }
 
 /// Does podman run rootless here? Asked once (`podman info`); when it cannot say, rootless,
@@ -1982,10 +1999,11 @@ exec sleep 60
         assert_eq!(key("d2"), "kroki");
         assert_eq!(key("latex"), "latex");
         assert_eq!((key("waveform"), key("heif"), key("raw")), ("ffmpeg", "imagemagick", "imagemagick"));
-        assert_eq!(user_of(true, 1000, 1000).unwrap(), ["--user", "0:0"], "rootless podman: you are its root");
-        // Rootful: your own ids, whoever owns the file read (#1816), and never root.
-        assert_eq!(user_of(false, 1000, 100).unwrap(), ["--user", "1000:100"]);
-        assert_eq!(user_of(false, 0, 0), Err(t!("images.root")));
+        assert_eq!(user_of(true, 1000, 1000, &[1000]).unwrap(), ["--user", "0:0"], "rootless podman: you are its root");
+        // Rootful: your own ids and groups, whoever owns the file read (#1816), and never root.
+        assert_eq!(user_of(false, 1000, 100, &[100, 0, 44, 27, 44]).unwrap(), ["--user", "1000:100", "--group-add", "27", "--group-add", "44"]);
+        assert!(user_of(false, 0, 0, &[]).is_err());
+        assert!(user_of(true, 0, 0, &[]).is_err(), "podman run as root is not rootless");
         // Run as root (as some test machines are), no container command is made at all.
         #[cfg(unix)]
         // SAFETY: as in `user`.
