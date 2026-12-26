@@ -1257,8 +1257,8 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
                 // plain file of this user's with no other name, as long as the original.
                 use std::os::unix::fs::MetadataExt;
                 let m = clone.metadata()?;
-                // SAFETY: geteuid cannot fail.
                 // As long as the original now: a file that grows (a log) has grown meanwhile.
+                // SAFETY: geteuid cannot fail.
                 if !m.is_file() || m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } || m.len() != from.metadata()?.len() {
                     return Err(exists(tmp));
                 }
