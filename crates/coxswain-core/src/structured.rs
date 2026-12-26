@@ -122,8 +122,8 @@ pub fn plist_xml(path: &Path) -> Res<String> {
 /// Whether an XML or ASCII property list nests no deeper than `binary_plist_fits` lets a
 /// binary one. The `plist` crate builds any depth without recursion, but drops the tree by
 /// recursion, also when it stops at a fault: 200,000 nested arrays, 3 MB of XML, overflow the
-/// stack and end the app. The text is read here as both forms, the way the crate reads each
-/// (it tries XML first, then ASCII), and the deepest point either reaches counts.
+/// stack and end the app. The text is read here the way the crate reads it: as XML, and as
+/// ASCII too unless the crate's XML reader would have started (it tries XML first, then ASCII).
 #[cfg(feature = "data")]
 fn text_plist_fits(d: &[u8]) -> bool {
     const DEPTH: usize = 512;
@@ -137,8 +137,24 @@ fn text_plist_fits(d: &[u8]) -> bool {
     config.check_end_names = true;
     config.expand_empty_elements = true;
     let (mut depth, mut buffer) = (0usize, vec![]);
+    // Read as XML for sure once the crate's XML reader has started: a declaration, a doctype or
+    // a list comes before anything it would stop at. Otherwise the crate may read ASCII.
+    let mut xml_only = None;
     loop {
-        match xml.read_event_into(&mut buffer) {
+        let event = xml.read_event_into(&mut buffer);
+        if xml_only.is_none() {
+            use quick_xml::events::Event as X;
+            match &event {
+                Ok(X::Decl(_) | X::DocType(_)) => xml_only = Some(true),
+                Ok(X::Start(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => xml_only = Some(true),
+                Ok(X::End(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => xml_only = Some(true),
+                Ok(X::Start(e)) if e.local_name().as_ref() == "plist" => {}
+                Ok(X::Text(t)) if t.chars().all(char::is_whitespace) => {}
+                Ok(X::PI(_) | X::Comment(_) | X::CData(_) | X::End(_)) => {}
+                _ => xml_only = Some(false),
+            }
+        }
+        match event {
             Ok(quick_xml::events::Event::Start(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => {
                 depth += 1;
                 if depth > DEPTH {
@@ -150,6 +166,9 @@ fn text_plist_fits(d: &[u8]) -> bool {
             Ok(_) => {}
         }
         buffer.clear();
+    }
+    if xml_only == Some(true) {
+        return true;
     }
     // ASCII: `(` and `{` open, `)` and `}` close, outside quoted strings, comments and the
     // strings without quotes (which end at a delimiter, and may hold `/` and quotes).
@@ -897,8 +916,12 @@ mod tests {
             format!("{}{}", "( \")\" /* ) */ a/b ".repeat(n), ")".repeat(n)),
             // The crate's comment goes on past `**/`.
             format!("{}{}", "( /* **/ ) */ ".repeat(n), ")".repeat(n)),
+            xml(format!("{}{}", "<dict><key>k</key>".repeat(513), "</dict>".repeat(513))),
+            format!("{}{}", "{k=".repeat(513), "}".repeat(513)),
         ];
-        let shown = [xml(format!("{}{}", "<array>".repeat(512), "</array>".repeat(512))), format!("{}{}", "(".repeat(512), ")".repeat(512))];
+        // A list of 600 strings that open a bracket is XML, not 600 levels of ASCII.
+        let sad = xml(format!("<array>{}</array>", "<string>:(</string>".repeat(600)));
+        let shown = [xml(format!("{}{}", "<array>".repeat(512), "</array>".repeat(512))), format!("{}{}", "(".repeat(512), ")".repeat(512)), sad];
         let files: Vec<_> = refused.iter().chain(&shown).enumerate().map(|(i, text)| {
             let f = d.join(format!("{i}.plist"));
             std::fs::write(&f, text).unwrap();
@@ -913,7 +936,7 @@ mod tests {
         for (i, g) in got[..refused.len()].iter().enumerate() {
             assert_eq!(g, &Err(t!("render.too_large")), "case {i}");
         }
-        assert_eq!(got[refused.len()..], [Ok(512), Ok(512)], "512 levels of XML and of ASCII still show");
+        assert_eq!(got[refused.len()..], [Ok(512), Ok(512), Ok(1)], "512 levels of XML and of ASCII still show, and the brackets in strings");
         std::fs::remove_dir_all(d).unwrap();
     }
 
