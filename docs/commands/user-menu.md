@@ -167,7 +167,7 @@ form.
 |---|---|---|
 | A placeholder inside `'…'` (also bash's `$'…'`) or after `\` (`ls '%s'`) | the name would be part of your quoted text | `ls %s` |
 | Inside `$(…)`, backquotes, `<(…)` or `>(…)` (`echo $(basename %f)`) | the shell reads the substitution as a line of its own | `basename %f`, or a script |
-| Inside `${…}`, `$[…]`, `(( … ))` or `[[ … ]]`, or after `let` (`[[ %f -eq 0 ]]`) | bash evaluates it as arithmetic, which can run a command | a script: `./script.sh %f` |
+| Inside `${…}`, `$[…]`, `(( … ))` or `[[ … ]]`; on a command of `let`, `read`, `declare`, `typeset`, `local` or `readonly`, after `printf -v` or `test -v` (`[[ %f -eq 0 ]]`, `read %f`) | bash evaluates it as arithmetic, which can run a command | a script: `./script.sh %f` |
 | On a line whose quotes or substitutions do not close, or with a comment or here-document inside `$(…)` | Coxswain cannot tell where the name stands | close them, or a script |
 | In or after a here-document or here-string (`cat <<< %f`) | the text may go to a program that reads commands | `cat %f`, or a script |
 | As the code of a shell wherever it stands on the command, its `-c` anywhere, also in a cluster (`sh -c "vim %f"`, `bash -xc "%f"`, `bash -O x -c "%f"`, `strace -f sh -c "%f"`), unless a script comes first with, for python and the POSIX shells only, options before it that take no value (`python3 tool.py -c %f` gives tool.py the `-c`); fixed code in `'…'` after every code option is fine, of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |

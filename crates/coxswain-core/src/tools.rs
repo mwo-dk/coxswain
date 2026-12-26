@@ -278,7 +278,7 @@ pub struct Name {
 
 /// Programs that read what they are given as a command line of their own, or run it through a
 /// shell: no name goes to them (#1816).
-const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "let", "busybox", "runuser", "chroot", "systemd-run"];
+const REREADERS: &[&str] = &["read", "declare", "typeset", "local", "readonly", "xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "let", "busybox", "runuser", "chroot", "systemd-run"];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
 const TERMINALS_RUN: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
@@ -287,7 +287,7 @@ const TERMINALS_RUN: &[&str] = &[
 
 /// One word of a command of the template: its text without quotes, as written, and the
 /// placeholders in it (indices into `names`' list).
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct RuleWord {
     text: String,
     raw: String,
@@ -315,8 +315,10 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         }
         *open = false;
     };
+    let (mut plain_dollar, mut substitution) = (false, false);
     let mut k = 0;
     while k < chars.len() {
+        let dollar_before = std::mem::take(&mut plain_dollar);
         let (at, c) = chars[k];
         let next = chars.get(k + 1).map(|n| n.1);
         if c == '%' {
@@ -363,13 +365,16 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
             }
             continue;
         }
+        if c == '$' && !double {
+            plain_dollar = true;
+        }
         match c {
             '\\' => esc = true,
             '"' => double = !double,
             '\'' if !double => {
                 single = true;
-                // bash's `$'…'` reads `\'` as a quote.
-                ansi = word.text.ends_with('$');
+                // bash's `$'…'` reads `\'` as a quote; not after `\$`.
+                ansi = dollar_before && word.text.ends_with('$');
                 if ansi {
                     word.text.pop();
                 }
@@ -384,15 +389,16 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 word.raw.push(open);
                 k += 1;
             }
-            '}' if stack.last().is_some_and(|s| s.0 == '{') => {
+            '}' if !double && stack.last().is_some_and(|s| s.0 == '{') => {
                 double = stack.pop().is_some_and(|s| s.1);
                 word.text.push(c);
             }
-            ']' if stack.last().is_some_and(|s| s.0 == '[') => {
+            ']' if !double && stack.last().is_some_and(|s| s.0 == '[') => {
                 double = stack.pop().is_some_and(|s| s.1);
                 word.text.push(c);
             }
-            '$' | '<' | '>' if next == Some('(') => {
+            '$' | '<' | '>' if next == Some('(') && (c == '$' || !double) => {
+                substitution = true;
                 stack.push(('(', double));
                 double = false;
                 word.text.push(c);
@@ -443,6 +449,9 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 heredoc = true;
                 word.text.push(c);
             }
+            // `>&`, `<&`, `>|` and `&>` are a redirection's, not a command's end.
+            '&' if word.text.ends_with(['>', '<']) || next == Some('>') => word.text.push(c),
+            '|' if word.text.ends_with('>') => word.text.push(c),
             c if c.is_whitespace() || ";&|()".contains(c) => {
                 word.raw.pop();
                 end(&mut words, &mut word, &mut open);
@@ -459,7 +468,10 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     end(&mut words, &mut word, &mut open);
     commands.push(words);
     // Quotes or substitutions that do not close, or what this reader does not follow: no name.
-    if lost || single || double || esc || !stack.is_empty() {
+    // A `case` near a substitution: its patterns end in `)`, which this reader would take for
+    // the substitution's end.
+    let case = substitution && line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == "case");
+    if lost || case || single || double || esc || !stack.is_empty() {
         names.iter_mut().for_each(|n| n.refused = true);
     }
     let mut runs = false;
@@ -477,6 +489,21 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
 
 /// The placeholders of one command that are refused, and whether a placeholder is its program.
 fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
+    // Redirections and their targets are no words of the command (`sh 2>/dev/null -c …`).
+    let mut kept = Vec::new();
+    let mut skip = false;
+    for w in words {
+        let op = w.text.trim_start_matches(|c: char| c.is_ascii_digit());
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        if op.starts_with(['<', '>']) || op.starts_with("&>") {
+            skip = op.trim_start_matches(['<', '>', '&', '|']).is_empty();
+            continue;
+        }
+        kept.push(w.clone());
+    }
+    let words = &kept[..];
     let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
     let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
     let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
@@ -566,6 +593,10 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     let args = &words[i + 1..];
     // A word named by `$`, a substitution or a pattern may be a shell (`xterm -e $SHELL -c`).
     let kind = if program.text.contains(['$', '`', '*', '?']) && program.names.is_empty() { "unknown" } else { name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-') };
+    // bash evaluates a subscript in a name (`a[$(…)]`): `printf -v`, `test -v`.
+    if (name == "printf" && args.first().is_some_and(|a| a.text.starts_with("-v"))) || (matches!(name.as_str(), "test" | "[") && args.iter().any(|a| a.text == "-v")) {
+        return all();
+    }
     if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
         return all();
     }
@@ -581,7 +612,25 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         }
     };
     // (flock's own options stand before its second free word: its lock, then its command.)
-    let second = args.iter().enumerate().filter(|(_, a)| !a.text.starts_with('-')).nth(1).map_or(args.len(), |(k, _)| k);
+    let second = {
+        let (mut free, mut k, mut at) = (0, 0, args.len());
+        while k < args.len() {
+            let t = args[k].text.as_str();
+            if matches!(t, "-w" | "-E" | "--timeout" | "--conflict-exit-code" | "--wait") {
+                k += 2;
+                continue;
+            }
+            if !t.starts_with('-') {
+                free += 1;
+                if free == 2 {
+                    at = k;
+                    break;
+                }
+            }
+            k += 1;
+        }
+        at
+    };
     let mine = match name.as_str() {
         "script" => args.iter().any(|a| shell_option(&a.text)),
         "flock" => args[..second].iter().any(|a| shell_option(&a.text)),
@@ -680,7 +729,11 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         if matches!(t, "-f" | "--file") || t.starts_with("--file=") {
             script = true;
         }
-        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F") {
+        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F" | "-i" | "--include" | "-l" | "--load") {
+            j += 1;
+        }
+        // BSD sed's `-i ''`: its suffix, empty.
+        if t == "-i" && matches!(kind, "sed" | "gsed") && args.get(j + 1).is_some_and(|a| a.text.is_empty()) {
             j += 1;
         }
         j += 1;
