@@ -270,9 +270,16 @@ const TERMINAL_PROGRAMS: &[&str] = &[
 const TERMINAL_LAUNCH: &[(&str, &[&str])] =
     &[("xterm", &["-e"]), ("alacritty", &["-e"]), ("konsole", &["-e"]), ("foot", &["", "--"]), ("kitty", &["", "--"]), ("wezterm", &["--"])];
 const FOLDER_OPTIONS: &[&str] = &["--working-directory", "--workdir", "--directory", "--cwd", "-cd", "-D"];
+/// tar's long options that only name data: any other one puts tar on the strict path.
+const TAR_DATA_OPTIONS: &[&str] = &[
+    "--exclude", "--file", "--directory", "--create", "--extract", "--get", "--list", "--verbose", "--gzip", "--gunzip", "--bzip2", "--xz", "--zstd", "--lzip", "--lzma",
+    "--auto-compress", "--files-from", "--strip-components", "--append", "--update", "--preserve-permissions", "--same-permissions", "--keep-old-files", "--overwrite",
+    "--no-recursion", "--recursion", "--wildcards", "--exclude-vcs", "--one-file-system", "--totals", "--gzip", "--numeric-owner", "--owner", "--group", "--mode", "--mtime",
+    "--sort", "--transform", "--null", "--show-transformed-names",
+];
 /// Options that run a command of their own (tar's scripts and checkpoints, zip's test
 /// command): with one on the line every word of the command is checked.
-const RUNNER_OPTIONS: &[&str] = &["--info-script", "--new-volume-script", "--checkpoint-action", "--unzip-command", "--to-command", "--use-compress-program"];
+const RUNNER_OPTIONS: &[&str] = &["--rsh-command", "--rmt-command", "--info-script", "--new-volume-script", "--checkpoint-action", "--unzip-command", "--to-command", "--use-compress-program"];
 /// Options that hand their value to a shell or run it with words split, for any program.
 const REREADING_OPTIONS: &[&str] = &["--to-command", "--use-compress-program", "--pre", "--compress-program", "--pager", "--rsh"];
 /// What `git` may do with a name anywhere: none of these runs it.
@@ -660,8 +667,21 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     let value = |w: &str| w.rsplit('=').next().unwrap_or(w).to_string();
     let program_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = value(&w.text); let p = program(&p); p == "perl" || DANGERS.contains(&p) };
     let shell_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && { let p = value(&w.text); SHELLS.contains(&program(&p)) };
-    // On a line with an option that runs a command, no name at all (`tar --info-script %f`).
-    if runner && args.iter().any(|a| placeholder(&a.raw)) {
+    // tar runs commands through many options (`-I`, `-F`, `--to-command`, `--rsh-command` …,
+    // also clustered in a dashless first word: `tar xIf`): any option outside those that only
+    // name data, and no name on the command.
+    let tar_strict = matches!(base0, "tar" | "bsdtar" | "gtar")
+        && args.iter().enumerate().any(|(j, a)| {
+            let t = a.text.as_str();
+            let cluster = if j == 0 && !t.starts_with('-') { Some(t) } else { t.strip_prefix('-').filter(|c| !c.starts_with('-')) };
+            if let Some(c) = cluster {
+                return !c.chars().all(|l| "cxtrufvzjJapCT".contains(l));
+            }
+            t.starts_with("--") && !TAR_DATA_OPTIONS.contains(&t.split_once('=').map_or(t, |(o, _)| o))
+        });
+    // On a command with an option that runs a command, no name at all, also before the program
+    // (`tar --info-script %f`, `FILE=%f tar … --to-command …`).
+    if (runner || tar_strict) && words.iter().any(|a| placeholder(&a.raw)) {
         return false;
     }
     if words[..=i].iter().any(program_like) || (!safe && !TERMINAL_PROGRAMS.contains(&base0) && (args.iter().any(program_like) || args.iter().any(shell_like))) {
