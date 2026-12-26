@@ -167,9 +167,11 @@ form.
 |---|---|---|
 | A placeholder inside `'…'` (also bash's `$'…'`) or after `\` (`ls '%s'`) | the name would be part of your quoted text | `ls %s` |
 | Inside `$(…)`, backquotes, `<(…)` or `>(…)` (`echo $(basename %f)`) | the shell reads the substitution as a line of its own | `basename %f`, or a script |
+| Inside `${…}`, `$[…]`, `(( … ))` or `[[ … ]]`, or after `let` (`[[ %f -eq 0 ]]`) | bash evaluates it as arithmetic, which can run a command | a script: `./script.sh %f` |
+| On a line whose quotes or substitutions do not close, or with a comment or here-document inside `$(…)` | Coxswain cannot tell where the name stands | close them, or a script |
 | In or after a here-document or here-string (`cat <<< %f`) | the text may go to a program that reads commands | `cat %f`, or a script |
 | As the code of a shell, wherever it and its `-c` stand on the command (`sh -c "vim %f"`, `sh -o x -c %f`, `strace -f sh -c "%f"`), of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |
-| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `runuser`, `chroot`, `systemd-run`, `busybox`, `trap`, `alias`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `at`, `batch` or `parallel`, also behind `nice`, `nohup`, `timeout`, `env` or `sudo` | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
+| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `runuser`, `chroot`, `systemd-run`, `busybox`, `trap`, `alias`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `flock -c`, `script -c`, `at`, `batch` or `parallel`, wherever it stands on the command (`strace -o x xargs vim %f`); the name counts even as text, so `grep at %f` and `grep sed %f` are refused | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
 | On a command whose program is named by a variable, a substitution or a pattern (`$X %f`, `/bin/s* %f`) | which program runs cannot be told | the program's own name |
 | A terminal's one word after `-e` (`xterm -e %f`, `xterm -e "vim %f"`) | the terminal hands that word to a shell | `xterm -e vim %f` |
 

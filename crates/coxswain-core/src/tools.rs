@@ -278,10 +278,10 @@ pub struct Name {
 
 /// Programs that read what they are given as a command line of their own, or run it through a
 /// shell: no name goes to them (#1816).
-const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "busybox", "runuser", "chroot", "systemd-run"];
+const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "let", "busybox", "runuser", "chroot", "systemd-run"];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
 /// Interpreters whose code options take code (see `judge_names`).
-const INTERPRETERS: &[&str] = &["perl", "ruby", "python", "pypy", "node", "nodejs", "bun", "deno", "php", "lua", "luajit", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "nawk", "sed", "gsed", "tclsh", "wish", "guile", "racket", "julia", "jq"];
+const INTERPRETERS: &[&str] = &["perl", "ruby", "python", "pypy", "node", "nodejs", "bun", "deno", "php", "lua", "luajit", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "nawk", "sed", "gsed", "tclsh", "wish", "guile", "racket", "julia"];
 const TERMINALS_RUN: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
     "alacritty", "kitty", "foot", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term",
@@ -307,7 +307,7 @@ struct RuleWord {
 pub fn names(line: &str) -> (Vec<Name>, bool) {
     let chars: Vec<(usize, char)> = line.char_indices().collect();
     let mut names = Vec::new();
-    let (mut single, mut ansi, mut double, mut esc, mut heredoc) = (false, false, false, false, false);
+    let (mut single, mut ansi, mut double, mut esc, mut heredoc, mut lost) = (false, false, false, false, false, false);
     // Open substitutions (`(` or `` ` ``), each with whether it opened inside `"…"`.
     let mut stack: Vec<(char, bool)> = Vec::new();
     let (mut commands, mut words, mut word, mut open): (Vec<Vec<RuleWord>>, Vec<RuleWord>, RuleWord, bool) = (vec![], vec![], RuleWord::default(), false);
@@ -348,7 +348,13 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         k += 1;
         if esc {
             esc = false;
-            word.text.push(c);
+            // `\` before a line break: neither is there, the word goes on.
+            if c == '\n' {
+                word.raw.pop();
+                word.raw.pop();
+            } else {
+                word.text.push(c);
+            }
             continue;
         }
         if single {
@@ -370,6 +376,24 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                     word.text.pop();
                 }
             }
+            // `${…}` and bash's `$[…]` hold code of their own (`${v:%f}`, `$[%f]`).
+            '$' if matches!(next, Some('{' | '[')) => {
+                let open = next.unwrap_or('{');
+                stack.push((open, double));
+                double = false;
+                word.text.push(c);
+                word.text.push(open);
+                word.raw.push(open);
+                k += 1;
+            }
+            '}' if stack.last().is_some_and(|s| s.0 == '{') => {
+                double = stack.pop().is_some_and(|s| s.1);
+                word.text.push(c);
+            }
+            ']' if stack.last().is_some_and(|s| s.0 == '[') => {
+                double = stack.pop().is_some_and(|s| s.1);
+                word.text.push(c);
+            }
             '$' | '<' | '>' if next == Some('(') => {
                 stack.push(('(', double));
                 double = false;
@@ -388,12 +412,25 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 }
                 word.text.push(c);
             }
+            // bash's `(( … ))` evaluates what it holds.
+            '(' if !double && stack.is_empty() && next == Some('(') => {
+                stack.push(('(', false));
+                stack.push(('(', false));
+                word.text.push_str("((");
+                word.raw.push('(');
+                k += 1;
+            }
             '(' if !double && !stack.is_empty() => {
                 stack.push(('(', false));
                 word.text.push(c);
             }
             ')' if !double && stack.last().is_some_and(|s| s.0 == '(') => {
                 double = stack.pop().is_some_and(|s| s.1);
+                word.text.push(c);
+            }
+            // A comment or a here-document inside a substitution: not followed.
+            '#' | '<' if !double && stack.last().is_some_and(|s| s.0 == '(' || s.0 == '`') && (c == '#' || next == Some('<')) => {
+                lost = true;
                 word.text.push(c);
             }
             _ if double || !stack.is_empty() => word.text.push(c),
@@ -423,6 +460,10 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     }
     end(&mut words, &mut word, &mut open);
     commands.push(words);
+    // Quotes or substitutions that do not close, or what this reader does not follow: no name.
+    if lost || single || double || esc || !stack.is_empty() {
+        names.iter_mut().for_each(|n| n.refused = true);
+    }
     let mut runs = false;
     for command in &commands {
         let (refused, program) = judge_names(command);
@@ -449,14 +490,22 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         let k = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
         SHELLS_RUN.contains(&k) || INTERPRETERS.contains(&k)
     };
+    // bash evaluates what stands in `[[ … ]]` and `(( … ))` (`a[$(…)]`).
+    if words.iter().any(|w| w.text == "[[" || w.text.starts_with("((")) {
+        return (all(), false);
+    }
+    // A word named by `$`, a substitution or a pattern may be a shell too (`xterm -e $SHELL -c`).
+    let unknown = |w: &RuleWord| w.text.contains(['$', '`', '*', '?']) && w.names.is_empty();
     if !all().is_empty()
-        && let Some(a) = words.iter().position(interpreter)
+        && let Some(a) = words.iter().position(|w| interpreter(w) || unknown(w))
     {
         for (b, w) in words.iter().enumerate().skip(a + 1) {
             let t = w.text.as_str();
             let cluster = short(t).unwrap_or_default();
             let option = matches!(t, "-c" | "-e" | "-E" | "-r" | "--command" | "--eval") || cluster.contains(['c', 'e']);
-            let joined = ["-c", "-e", "-E", "-r", "--command=", "--eval="].iter().any(|o| t.starts_with(o) && t.len() > o.len()) && short(t).is_none();
+            // Joined: `-c%f`, `-le"print %f"`, `--eval=%f`.
+            let letters: String = t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect()).unwrap_or_default();
+            let joined = (letters.contains(['c', 'e', 'E', 'r']) && letters.len() + 1 < t.len()) || t.starts_with("--command=") || t.starts_with("--eval=");
             if joined && !w.names.is_empty() {
                 return (all(), false);
             }
@@ -473,12 +522,18 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     while let Some(w) = words.get(i) {
         let t = w.text.as_str();
         let assign = t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()));
-        if assign || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "}" | "time") {
+        if assign || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "}") {
             i += 1;
             continue;
         }
+        // A redirection before the program (`>log %f`), with its target when apart.
+        let op = t.trim_start_matches(|c: char| c.is_ascii_digit());
+        if op.starts_with(['<', '>']) {
+            i += if op.trim_start_matches(['<', '>', '&', '|']).is_empty() { 2 } else { 1 };
+            continue;
+        }
         let takes: &[&str] = match base(w).as_str() {
-            "nohup" | "command" | "builtin" | "setsid" => &[],
+            "nohup" | "command" | "builtin" | "setsid" | "time" => &[],
             "exec" => &["-a"],
             "nice" => &["-n"],
             "timeout" => &["-s", "-k", "--signal", "--kill-after"],
@@ -517,30 +572,68 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         }
     }
     let Some(program) = words.get(i) else { return (vec![], false) };
-    let runs = matches!(program.raw.as_str(), "%f" | "\"%f\"" | "%s" | "\"%s\"" | "%d" | "\"%d\"");
+    let placeholder = |w: &RuleWord| matches!(w.raw.as_str(), "%f" | "\"%f\"" | "%s" | "\"%s\"" | "%d" | "\"%d\"");
+    // Run as the program, also by a terminal (`xterm -e %f -x`).
+    let after_e = words[i + 1..].iter().position(|w| w.text == "-e").and_then(|j| words.get(i + 2 + j));
+    let runs = placeholder(program) || (TERMINALS_RUN.contains(&base(program).as_str()) && after_e.is_some_and(placeholder));
     // A program named by a variable, a substitution or a pattern (`$X`, `/bin/s*`): which one
     // runs cannot be told.
     if !runs && program.text.contains(['$', '`', '*', '?', '[']) && program.text != "[" && program.text != "[[" {
         return (all(), false);
     }
+    // Every word judged as if it were the program, so nothing in front of a program hides it
+    // (`strace -o x xargs vim %f`, `flock l -c %f`); `grep sh %f` hands the file to sh as a
+    // script, the user's choice.
+    let mut refused: Vec<usize> = (0..words.len()).flat_map(|j| program_rule(words, j)).collect();
+    refused.dedup();
+    (refused, runs)
+}
+
+/// The placeholders of a command refused when its word `i` is taken for its program.
+fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
+    let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
+    let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
+    let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
+    let program = &words[i];
     let name = base(program);
     let args = &words[i + 1..];
     let kind = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
     if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
-        return (all(), runs);
+        return all();
+    }
+    // flock and script run their `-c` through a shell; sudo's `-s` and `-i`, env's `-S` too.
+    let own = args.iter().take_while(|a| a.text.starts_with('-'));
+    let shell_option = |t: &str| {
+        let cluster = short(t).unwrap_or_default();
+        match name.as_str() {
+            "flock" | "script" => matches!(t, "-c" | "--command") || t.starts_with("--command=") || cluster.contains('c'),
+            "sudo" | "doas" => matches!(t, "--shell" | "--login") || cluster.contains(['s', 'i']),
+            "env" => t.starts_with("--split-string") || t.starts_with("-S") || cluster.contains('S'),
+            _ => false,
+        }
+    };
+    // (flock's own options stand before its second free word: its lock, then its command.)
+    let second = args.iter().enumerate().filter(|(_, a)| !a.text.starts_with('-')).nth(1).map_or(args.len(), |(k, _)| k);
+    let mine = match name.as_str() {
+        "script" => args.iter().any(|a| shell_option(&a.text)),
+        "flock" => args[..second].iter().any(|a| shell_option(&a.text)),
+        _ => own.clone().any(|a| shell_option(&a.text)),
+    };
+    if mine {
+        return all();
     }
     // A terminal's one word after `-e` goes to a shell.
     if TERMINALS_RUN.contains(&name.as_str()) {
         if let Some(j) = args.iter().position(|a| a.text == "-e")
             && j + 2 == args.len()
         {
-            return (args[j + 1].names.clone(), runs);
+            return args[j + 1].names.clone();
         }
-        return (vec![], runs);
+        return vec![];
     }
     // Code options, and whether a short cluster ending in one of these letters takes code.
     let (options, letters): (&[&str], &str) = match kind {
-        k if SHELLS_RUN.contains(&k) => (&["-c", "--command"], "c"),
+        k if SHELLS_RUN.contains(&k) => (&["-c", "--command", "-C", "--init-command"], "c"),
         "perl" => (&["-e", "-E"], "eE"),
         "ruby" => (&["-e"], "e"),
         "python" | "pypy" => (&["-c"], "c"),
@@ -550,7 +643,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         "pwsh" | "powershell" => (&["-c", "-Command", "-command", "-EncodedCommand", "-e"], ""),
         "awk" | "gawk" | "mawk" | "nawk" => (&["-e", "--source"], ""),
         "sed" | "gsed" => (&["-e", "--expression"], ""),
-        _ => return (vec![], runs),
+        _ => return vec![],
     };
     let mut refused = vec![];
     let mut script = false;
@@ -597,7 +690,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     {
         refused.extend(f.names.iter().copied());
     }
-    (refused, runs)
+    refused
 }
 
 impl Line {
@@ -625,9 +718,8 @@ impl Line {
         if cfg!(windows) {
             return self.word(s);
         }
-        if crate::config::quote(s) == s {
-            return s.to_string();
-        }
+        // Always a variable, even for a plain name: next to the template's text a raw `2` in
+        // `sort %f>out` would be a file descriptor, and `$%f` a variable.
         let name = format!("COXSWAIN_{}", self.env.len());
         self.env.push((name.clone(), s.into()));
         format!("\"${{{name}}}\"")

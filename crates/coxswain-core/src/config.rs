@@ -2991,6 +2991,11 @@ mod tests {
         assert_eq!(made("timeout 30 %f", "sh").unwrap().shown(), format!("timeout 30 .{sep}sh"));
         assert_eq!(made("%f", "sh").unwrap().shown(), format!(".{sep}sh"));
         assert_eq!(made("ls %f", "sh").unwrap().shown(), "ls sh");
+        assert_eq!(made(">log %f", "id").unwrap().shown(), format!(">log .{sep}id"));
+        assert_eq!(made("time -p %f", "id").unwrap().shown(), format!("time -p .{sep}id"));
+        assert_eq!(made("xterm -e %f -x", "id").unwrap().shown(), format!("xterm -e .{sep}id -x"));
+        // A plain name is a variable too: a `2` next to `>` is no file descriptor.
+        assert!(made("sort %f>out", "2").unwrap().cmd.contains("\"${COXSWAIN_0}\">out"));
         assert_eq!(made("vim %f", "(x").unwrap().shown(), format!("vim './(x'"));
         // Where the shell, or the program named, would read a name as code: refused, named (#1816).
         for bad in [
@@ -3001,7 +3006,7 @@ mod tests {
             "awk %f x", "gawk -v a=1 %f x", "sed %f x", "sed -e %f x", "deno eval %f",
             "xargs vim %f", "watch ls %f", "ssh host cat %f", "su -c x %f", "sudo -s %f", "sudo -i vim %f", "sudo --login vim %f", "nohup xargs vim %f",
             "find . -name %f -exec rm {} \\;", "find %d -execdir x {} \\;", "env -S \"sh -c\" %f", "env --split-string=x %f", "at now %f", "batch %f",
-            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "bash script -c %f", "perl -w x -e %f", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "strace -f -o x sh -c \"%f\"", "flock /tmp/l sh -c \"%f\"", "flock -n l python3 -c \"%f\"", "nice -n 5 bash -c \"%f\"", "firejail perl -e %f", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
+            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "bash script -c %f", "perl -w x -e %f", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "strace -f -o x sh -c \"%f\"", "flock /tmp/l sh -c \"%f\"", "flock -n l python3 -c \"%f\"", "nice -n 5 bash -c \"%f\"", "firejail perl -e %f", "flock l -c %f", "flock l --command=%f", "script -c %f /dev/null", "strace -o x xargs vim %f", "strace awk %f x", "strace sudo -s %f", "flock /tmp/l -c %f", "grep sed %f", "grep at %f", "script -qc \"ls %f\" /dev/null", "flock l -c \"ls %f\"", "sh \\\n-c \"echo %f\"", "\\\nsh -c \"echo %f\"", "nohup \\\n  xargs echo %f", "echo hi; \\\neval echo %f", "x=$(cat <<EOF\nit's\nEOF\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "x=$(date # it's now\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "echo ${x:-a # b}; sh -c \"echo %f\"", "xterm -e $SHELL -c \"vim %f\"", "flock l \"${X:-sh}\" -c \"echo %f\"", "perl -le\"print q(%f)\"", "perl -ne%f", "env -S\"sh -c\" %f", "env \"-S sh -c\" %f", "xterm -e xargs echo %f", "time -p xargs echo %f", "sudo -R /x xargs echo %f", "flock l awk %f x", "firejail sed %f x", "flock l node -p \"%f\"", "fish -C \"echo %f\"", "[[ %f -eq 0 ]]", "echo $[%f]", "echo ${v:%f}", "let n=%f", "[[ -v %f ]]", "(( %f ))", "echo \"%f", "echo '%f", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
             assert_eq!(quoted(bad).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => p)), "{bad}");
@@ -3011,7 +3016,7 @@ mod tests {
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
             "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f", "xterm -e vim %f",
             "timeout 30 %f", "make -f %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
-            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "strace -o log vim %f", "flock l sh -c 'vim \"$1\"' _ %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
+            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "echo ${HOME} %f", "echo ${x#y} %f", "grep sh %f", "strace -o log vim %f", "flock l sh -c 'vim \"$1\"' _ %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }
