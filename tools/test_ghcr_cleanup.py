@@ -99,6 +99,12 @@ class Releases(unittest.TestCase):
         tags = ["v2.10.0", "v2.9.1", "v2.11.0-rc1", "v1.40.0", "vX", "v3.0.0", "v2.9.0", "2.9.2"]
         self.assertEqual(cleanup.releases(tags), ["v1.40.0", "v2.9.0", "v2.9.1", "v2.10.0", "v3.0.0"])
 
+    def test_a_later_release_without_pins_stops_the_run(self):
+        tags = ["v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"]
+        cleanup.check_counts(tags, {"v1.0.0": 0, "v1.1.0": 0, "v1.2.0": 2, "v1.3.0": 3})
+        with self.assertRaises(RuntimeError):
+            cleanup.check_counts(tags, {"v1.0.0": 0, "v1.1.0": 2, "v1.2.0": 0, "v1.3.0": 3})
+
 
 if __name__ == "__main__":
     unittest.main()

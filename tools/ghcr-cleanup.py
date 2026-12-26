@@ -62,6 +62,15 @@ def release_tags():
     return tags
 
 
+def check_counts(tags, counts):
+    """Releases pin our images from the first one that did on: a later tag that pins none means
+    its pins were not found (a file moved out of `images_pin.files`), so stop."""
+    first = next((i for i, t in enumerate(tags) if counts[t]), len(tags))
+    empty = [t for t in tags[first:] if not counts[t]]
+    if empty:
+        raise RuntimeError(f"no pins of ours found in {', '.join(empty)}, though {tags[first]} had some")
+
+
 def gh_api(*args):
     return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
 
@@ -145,14 +154,17 @@ def main():
     packages = [a for a in args if not a.startswith("--")]
     # Every pin source first: any one unreadable and nothing is deleted.
     sources = ["HEAD", *release_tags()]
-    pinned, head = {}, set()
+    pinned, head, counts = {}, set(), {}
     for ref in sources:
-        for name, _tag, d in images_pin.pins(ref):
-            if name.startswith(REGISTRY):
-                pinned.setdefault(name[len(REGISTRY) :], set()).add(d)
-                if ref == "HEAD":
-                    head.add(name[len(REGISTRY) :])
-    print(f"Pins read from HEAD and {len(sources) - 1} release tags ({sources[1]} to {sources[-1]})")
+        ours = {(name[len(REGISTRY) :], d) for name, _tag, d in images_pin.pins(ref) if name.startswith(REGISTRY)}
+        counts[ref] = len(ours)
+        for p, d in ours:
+            pinned.setdefault(p, set()).add(d)
+            if ref == "HEAD":
+                head.add(p)
+    check_counts(sources[1:], counts)
+    print("Pins of ours read: " + ", ".join(f"{ref} {counts[ref]}" for ref in sources if counts[ref]))
+    print(f"(and {sum(1 for ref in sources if not counts[ref])} older release tags that pin none of our images)")
     for p in packages or sorted(head):
         if p not in head:
             raise RuntimeError(f"{p} has no pin on this checkout: refusing to clean it")
