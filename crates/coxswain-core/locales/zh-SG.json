@@ -316,6 +316,7 @@
  "archive.format_tar_zst": "tar.zst：又快又小，无密码",
  "archive.format_zip": "Zip：到处都能打开，密码可锁住内容",
  "archive.header_too_big": "这个 7z 的内容列表解开后有 {mb} MB，超过 Coxswain 可打开的 {max} MB：它可能是故意做来占满内存的",
+ "archive.too_much_memory": "解开它需要的内存超过 Coxswain 给的 {max} MB：它可能是故意做来占满内存的",
  "archive.inside_tip": "你在压缩包里：F5 复制出来、F6 移出、F8 取出；复制进来的文件会加入其中",
  "archive.locked_again": "密码不对，请再试一次：",
  "archive.locked_label": "密码（应用运行期间保存在内存中，绝不保存到磁盘）：",

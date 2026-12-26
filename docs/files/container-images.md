@@ -128,6 +128,11 @@ An image from elsewhere may be made to do harm, so Coxswain trusts nothing in it
 - A layer may unpack to 200 times its stored size (at least 1 GiB, at most 64 GiB); one that
   unpacks to more (a bomb) is stopped with *A layer of this image unpacks to far more than its
   size, so it was not read to its end.*
+- All the layers together may unpack to 200 times their stored sizes added up (at least 1 GiB,
+  at most 64 GiB), each layer counted once however often the manifest names it, and by the
+  file it is, whatever name it is given: a manifest that names one small layer hundreds of
+  times is stopped with the same message, not unpacked hundreds of times. A
+  layer being read stops at **Stop**, inside it.
 - At most 256 layers, 4 MiB for each JSON document, and 256 index documents (each read once,
   so an index naming itself is no loop): a `.tar` past them opens as a plain tar, an OCI layout's
   `index.json` says *This container image cannot be read: …*. At most 500,000 files and

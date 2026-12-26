@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: hurtig og lille, ingen adgangskode",
  "archive.format_zip": "Zip: kan åbnes overalt, en adgangskode låser indholdet",
  "archive.header_too_big": "Denne 7z's indholdsliste pakkes ud til {mb} MB, mere end de {max} MB, Coxswain åbner: den kan være lavet til at fylde hukommelsen",
+ "archive.too_much_memory": "Udpakningen kræver mere end de {max} MB hukommelse, Coxswain giver den: den kan være lavet til at fylde hukommelsen",
  "archive.inside_tip": "Du er inde i et arkiv: F5 kopierer ud, F6 flytter ud, F8 fjerner; kopier ind tilføjes",
  "archive.locked_again": "Adgangskoden åbnede det ikke. Prøv igen:",
  "archive.locked_label": "Adgangskoden (huskes kun mens programmet kører, gemmes aldrig):",
