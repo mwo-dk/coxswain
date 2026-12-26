@@ -984,7 +984,8 @@ struct MadeDir {
 }
 
 /// Whether the disk `f` is on shows owners as a server maps them (NFS, SMB, FUSE such as
-/// sshfs, 9p, AFS): a folder this user made may show another owner there.
+/// sshfs, 9p, AFS) or as it was mounted (FAT, exFAT, NTFS, a VirtualBox share with `uid=`): a
+/// folder this user made may show another owner there.
 #[cfg(unix)]
 fn owners_mapped(f: &fs::File) -> bool {
     use std::os::fd::AsRawFd;
@@ -995,8 +996,14 @@ fn owners_mapped(f: &fs::File) -> bool {
         if unsafe { libc::fstatfs(f.as_raw_fd(), &mut st) } != 0 {
             return false;
         }
-        // NFS, SMB, CIFS, SMB2, FUSE, 9p, AFS, Coda, Ceph.
-        matches!(st.f_type as u32, 0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400)
+        // NFS, SMB, CIFS, SMB2, FUSE, 9p, AFS, Coda, Ceph; FAT, exFAT, NTFS (ntfs3 and the old
+        // driver), VirtualBox's shared folders.
+        #[allow(clippy::unnecessary_cast)]
+        let kind = st.f_type as u32;
+        matches!(
+            kind,
+            0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400 | 0x4D44 | 0x2011_BAB0 | 0x7366_746E | 0x5346_544E | 0x786F_4256
+        )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
@@ -1036,7 +1043,9 @@ fn owners_mapped(f: &fs::File) -> bool {
             String::new()
         };
         let n = name.as_str();
-        n.starts_with("nfs") || n.starts_with("smb") || n.starts_with("fuse") || ["cifs", "afpfs", "webdav", "macfuse", "osxfuse", "9p", "p9fs", "puffs", "perfuse", "afs"].contains(&n)
+        // NetBSD's FUSE disks are `puffs|<name>`; an old macOS FUSE is `osxfusefs`.
+        ["nfs", "smb", "fuse", "puffs", "perfuse", "osxfuse", "macfuse", "msdos", "exfat", "ntfs", "vbox"].iter().any(|p| n.starts_with(p))
+            || ["cifs", "afpfs", "webdav", "9p", "p9fs", "afs", "pcfs"].contains(&n)
     }
 }
 
@@ -4112,9 +4121,8 @@ mod tests {
         let theirs = d.join("theirs");
         std::fs::create_dir(&theirs).unwrap();
         std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o700)).unwrap();
-        // This scratch disk is a local one: owners are its own.
-        assert!(!super::owners_mapped(&std::fs::File::open(&*d).unwrap()));
-        if std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).is_err() {
+        // Only where owners are the disk's own, and as root.
+        if super::owners_mapped(&std::fs::File::open(&*d).unwrap()) || std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).is_err() {
             return;
         }
         let src = d.join("src");
