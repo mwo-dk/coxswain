@@ -216,6 +216,7 @@ fn on_disk(path: &Path) -> Bytes {
         Ok(_) => Bytes::Elsewhere,
         // Told by where the path is, as `fs::list` tells it, not by why the look failed.
         Err(_) if crate::archive::split(path).is_some() || crate::history::split(path).is_some() || crate::storage::inside(path) => Bytes::Elsewhere,
+        // Anything else is a file on the disk that could not be looked at.
         Err(_) => Bytes::Lost,
     }
 }
