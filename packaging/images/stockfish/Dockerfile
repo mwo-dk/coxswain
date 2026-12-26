@@ -21,7 +21,7 @@ RUN curl -fsSLo sf.tar.gz https://github.com/official-stockfish/Stockfish/archiv
 # project's networks repository, each checked by its full SHA-256.
 RUN cd src \
  && for f in nn-1c0000000000.nnue nn-37f18f62d772.nnue; do \
-      curl -fsSLo "$f" "https://github.com/official-stockfish/networks/raw/master/$f" || exit 1; \
+      curl -fsSL --retry 3 -o "$f" "https://github.com/official-stockfish/networks/raw/master/$f" || exit 1; \
     done \
  && printf '%s  %s\n' \
       1c0000000000a67d629999d932d0c373f7450ce43cd12d0562868f4eaf9ae2ad nn-1c0000000000.nnue \
