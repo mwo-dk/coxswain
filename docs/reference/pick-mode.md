@@ -149,8 +149,9 @@ means something was chosen, `1` that it was cancelled.
 #### Why can a file with a line break in its name not be chosen?
 
 The paths come back one per line, so a file named `a` and `.bashrc` on two lines would reach
-the program as two paths, the second in its own folder. A name that is not UTF-8 would come back
-as another name. Coxswain refuses both, the status line saying *Its path has a line break or
+the program as two paths, the second in its own folder; other programs also split at other
+control characters (a tab, `\x0b`, U+0085) and at U+2028 and U+2029. A name that is not UTF-8
+would come back as another name. Coxswain refuses all of them, the status line saying *Its path has a line break or
 characters that are not text*; rename the file (**Shift+F6** in the normal Coxswain) and choose it then.
 
 #### Where are the panels drawn when standard output is a pipe?

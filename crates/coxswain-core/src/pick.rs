@@ -161,7 +161,7 @@ impl Request {
     pub fn write(&self, paths: &[PathBuf], stdout: &mut dyn Write) -> io::Result<()> {
         // Whatever the caller did before (a copy out of an archive lands in the cache folder).
         if let Some(p) = paths.iter().find(|p| !one_line(p)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {}", t!("pick.bad_name"), p.display())));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {p:?}", t!("pick.bad_name"))));
         }
         let text: String = paths.iter().map(|p| format!("{}\n", p.to_string_lossy())).collect();
         match &self.out {
