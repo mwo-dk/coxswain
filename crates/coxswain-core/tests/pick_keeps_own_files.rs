@@ -64,12 +64,12 @@ fn sources() -> Vec<(PathBuf, String)> {
 }
 
 /// A new way to write either file would slip past `keep_own_files`: config.toml and state.json
-/// are replaced only in the functions that ask it, and by the 1.x migration, which asks it too.
+/// are replaced only in the functions that ask it (the 1.x migration goes through `update_config`).
 /// Outside those files `fs::replace` writes only targets that name neither file.
 /// shortcut: a path taken on one line and written on another is not seen; a review must catch that.
 #[test]
 fn config_and_state_are_written_only_where_pick_mode_is_asked() {
-    let allowed = ["config.rs", "state.rs", "migrate.rs", "fs.rs"].map(|f| Path::new("crates/coxswain-core/src").join(f));
+    let allowed = ["config.rs", "state.rs", "fs.rs"].map(|f| Path::new("crates/coxswain-core/src").join(f));
     let all = sources();
     assert!(all.iter().any(|(p, t)| p.ends_with("state.rs") && t.contains("fs::replace(")), "the sources were found");
     for (p, text) in all {

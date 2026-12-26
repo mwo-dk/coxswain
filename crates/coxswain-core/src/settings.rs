@@ -247,6 +247,7 @@ pub const OPTIONS: &[Opt] = &[
     opt("meaning_engine", &["search", "meaning_engine"], Search, &[]),
     opt("meaning_url", &["search", "meaning_url"], Search, &[Leaves]),
     opt("meaning_model", &["search", "meaning_model"], Search, &[]),
+    opt("meaning_builtin", &["search", "meaning_builtin"], Search, &[Disk, Network]),
     opt(
         "meaning_key_env",
         &["search", "meaning_key_env"],
@@ -376,7 +377,7 @@ const fn group(area: Area, id: &'static str, head: Option<&'static str>, options
 pub const GROUPS: &[Group] = &[
     group(Search, "reads", Some("settings.group.reads"), &["search_text", "search_archives", "search_archives_everywhere", "search_history", "search_commit_changes", "search_commit_changes_in", "search_cloud", "cloud_read", "search_tika", "search_whisper", "whisper_model", "text_max_size", "max_results"]),
     group(Search, "folders", Some("settings.group.folders"), &["text_roots", "names_only", "text_exclude", "name_roots", "name_exclude", "watch"]),
-    group(Search, "meaning", Some("settings.group.meaning"), &["search_meaning", "meaning_engine", "meaning_url", "meaning_model", "meaning_key_env", "meaning_device", "long_files", "long_files_everything", "long_files_sample"]),
+    group(Search, "meaning", Some("settings.group.meaning"), &["search_meaning", "meaning_engine", "meaning_builtin", "meaning_url", "meaning_model", "meaning_key_env", "meaning_device", "long_files", "long_files_everything", "long_files_sample"]),
     group(Search, "ask", Some("settings.group.ask"), &["ask_model", "ask_url", "ask_engine", "ask_key_env", "ask_code_model", "ask_think", "ask_context"]),
     group(Previews, "previews_general", Some("settings.group.general"), &["preview_prefer", "preview_timeout"]),
     group(Previews, "documents", Some("settings.group.documents"), &["latex_auto", "drawio"]),
@@ -1286,7 +1287,7 @@ pub fn outbound(cfg: &Config) -> Vec<Out> {
         v.push(out("settings.out.update", &crate::update::host(), false));
     }
     let url = server_url(s);
-    if s.meaning && s.meaning_engine == "builtin" && !crate::meaning::installed() {
+    if s.meaning && s.meaning_engine == "builtin" && !crate::meaning::installed_for(s) {
         v.push(model("settings.out.model"));
     }
     if s.meaning && s.meaning_engine != "builtin" {

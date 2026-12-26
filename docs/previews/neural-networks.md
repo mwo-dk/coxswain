@@ -159,4 +159,4 @@ the links in Netron's side panel (an operator's documentation) do nothing, so no
 was handed can leave the machine.
 
 ---
-[← Previous: Bridge deals](bridge.md) · [Next: Media and files →](media.md)
+[← Previous: Backgammon matches](backgammon.md) · [Next: Media and files →](media.md)

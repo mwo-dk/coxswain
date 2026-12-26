@@ -183,11 +183,42 @@ fn file_state(a: &crate::fs::Entry, b: &crate::fs::Entry, mode: Mode, stop: &Ato
     if a.size != b.size {
         return newer();
     }
-    // Bytes only where both are on the disk.
-    if mode == Mode::Content && a.path.is_file() && b.path.is_file() {
-        return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) { State::Same } else { newer() };
+    if mode == Mode::Content {
+        match (on_disk(&a.path), on_disk(&b.path)) {
+            (Bytes::Here, Bytes::Here) => {
+                return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) { State::Same } else { newer() };
+            }
+            // Never *Same* without its bytes read.
+            (Bytes::Lost, _) | (_, Bytes::Lost) => return newer(),
+            _ => {}
+        }
     }
     if a.modified.abs_diff(b.modified) <= SLACK { State::Same } else { newer() }
+}
+
+/// Where a file's bytes are, for a byte-by-byte compare.
+#[derive(Debug, PartialEq)]
+enum Bytes {
+    /// A file on the disk.
+    Here,
+    /// Not at hand (inside an archive, a git history or a cloud store), or no regular file (a
+    /// pipe, a device): matched by size and time.
+    Elsewhere,
+    /// A file on the disk that can no longer be looked at, or is no file any more, since its
+    /// folder was listed (a share that dropped, a folder that lost its search permission).
+    Lost,
+}
+
+fn on_disk(path: &Path) -> Bytes {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => Bytes::Here,
+        Ok(m) if m.is_dir() => Bytes::Lost,
+        Ok(_) => Bytes::Elsewhere,
+        // Told by where the path is, as `fs::list` tells it, not by why the look failed.
+        Err(_) if crate::archive::split(path).is_some() || crate::history::split(path).is_some() || crate::storage::inside(path) => Bytes::Elsewhere,
+        // Anything else is a file on the disk that could not be looked at.
+        Err(_) => Bytes::Lost,
+    }
 }
 
 /// The entries of `dir` by name (an entry that cannot be looked at fails it: a folder read in
@@ -448,6 +479,51 @@ mod tests {
         assert_eq!(found.states.get(&at(deepest + 1)), None, "nothing below it is walked");
         assert_eq!(found.states.get("d"), Some(&State::Different));
         assert!(found.summary().contains(&DEEPEST.to_string()), "{}", found.summary());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A file that cannot be looked at once its folder was listed (#1832) is not matched by
+    /// its size and date when comparing byte by byte: it is never *Same*.
+    #[test]
+    fn a_file_that_cannot_be_looked_at_is_never_the_same_byte_by_byte() {
+        let d = super::super::tests::tempfile_dir("folders-stat-fails");
+        let (l, r) = (d.join("l"), d.join("r"));
+        for p in [&l, &r] {
+            std::fs::create_dir_all(p).unwrap();
+            std::fs::write(p.join("a.txt"), "same").unwrap();
+        }
+        let entry = |dir: &Path| entries(dir).unwrap().into_iter().find(|e| e.name == "a.txt").unwrap();
+        let (a, mut b) = (entry(&l), entry(&r));
+        b.modified = a.modified;
+        let stop = AtomicBool::default();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Same, "both read");
+        // Gone after the listing: the look at it fails.
+        std::fs::remove_file(r.join("a.txt")).unwrap();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Different);
+        assert_eq!(file_state(&b, &a, Mode::Content, &stop), State::Different);
+        // A folder in its place now.
+        std::fs::create_dir(r.join("a.txt")).unwrap();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Different);
+        // By size and date, as asked, it is still the same.
+        assert_eq!(file_state(&a, &b, Mode::Quick, &stop), State::Same);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Inside an archive, where the bytes are not at hand, files still match by size and date.
+    #[test]
+    fn files_in_archives_match_by_size_and_date_byte_by_byte() {
+        let d = super::super::tests::tempfile_dir("folders-in-zip");
+        for name in ["l.zip", "r.zip"] {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(d.join(name)).unwrap());
+            w.start_file("a.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut w, b"same").unwrap();
+            w.finish().unwrap();
+        }
+        let (l, r) = (d.join("l.zip"), d.join("r.zip"));
+        let entry = |dir: &Path| entries(dir).unwrap().into_iter().find(|e| e.name == "a.txt").unwrap();
+        let (a, b) = (entry(&l), entry(&r));
+        assert_eq!(on_disk(&a.path), Bytes::Elsewhere);
+        assert_eq!(file_state(&a, &b, Mode::Content, &AtomicBool::default()), State::Same);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

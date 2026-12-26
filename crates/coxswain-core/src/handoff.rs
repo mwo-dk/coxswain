@@ -370,8 +370,9 @@ fn plan(
         // terminal app runs in its terminal (a window of its own then holds it until closed).
         // On Windows cmd.exe reads the line, and expands `%` even inside quotes, so the path never
         // goes into it: `%d` is `.`, the repository the command runs in.
-        let at = if os == "windows" { ".".into() } else { quote(&root.to_string_lossy()) };
-        let cmd = tool.replace("%d", &at);
+        // In the command's own quotes (`"%d"`) sh would read the quoted path as code: there the
+        // quotes are closed around it (`tools::put`).
+        let cmd = if os == "windows" { tool.replace("%d", ".") } else { crate::tools::put(tool, "%d", &quote(&root.to_string_lossy())) };
         let first = cmd
             .split_whitespace()
             .next()
@@ -674,6 +675,9 @@ mod tests {
         // A command of one's own: %d is the repository.
         let h = f.plan("linux", "gitui -d %d", &f.repo, true, X).unwrap();
         assert_eq!(h.run, Run::Here(format!("gitui -d {}", quote(&repo))));
+        // In the command's own quotes the path stays one word, never code (#1816).
+        let h = f.plan("linux", "gitui -d \"%d\"", &f.repo, true, X).unwrap();
+        assert_eq!(h.run, Run::Here(format!("gitui -d \"\"{}\"\"", quote(&repo))));
         let h = f.plan("linux", "gitui -d %d", &f.repo, false, X).unwrap();
         let line = format!("gitui -d {}", quote(&repo));
         assert_eq!(

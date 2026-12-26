@@ -795,7 +795,23 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         "chess_engine_limit" | "chess_review_limit" => pairs(&[("time", "settings.chess_limit_time"), ("depth", "settings.chess_limit_depth"), ("nodes", "settings.chess_limit_nodes")]),
         "chess_position_depth" => pairs(&[("15", "settings.chess_depth_15"), ("30", "settings.chess_depth_30"), ("all", "settings.chess_depth_all")]),
         "chess_board" => pairs(&[("theme", "settings.chess_board_theme"), ("green", "settings.chess_board_green"), ("brown", "settings.chess_board_brown")]),
-        "whisper_model" => coxswain_core::transcribe::choices(cfg),
+        // The suggestions by size, then any file from a repository on Hugging Face.
+        "whisper_model" => {
+            let mut v = coxswain_core::transcribe::choices(cfg);
+            v.push((HUB.to_string(), t!("settings.hub_other")));
+            v
+        }
+        // The model the search started with, the model named now (a download), a new name typed.
+        "meaning_builtin" => {
+            let mut v = vec![(String::new(), t!("settings.meaning_builtin", "size" => cs::human(coxswain_core::meaning::size())))];
+            let mut named = coxswain_core::meaning::named_downloads();
+            if !cfg.search.meaning_builtin.is_empty() && !named.contains(&cfg.search.meaning_builtin) {
+                named.push(cfg.search.meaning_builtin.clone());
+            }
+            v.extend(named.into_iter().map(|n| (n.clone(), n)));
+            v.push((HUB.to_string(), t!("settings.hub_other")));
+            v
+        }
         "meaning_engine" => vec![
             ("builtin".into(), t!("settings.meaning_builtin", "size" => cs::human(coxswain_core::meaning::size()))),
             ("ollama".into(), "Ollama".into()),
@@ -807,6 +823,7 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         "ask_model" => {
             let look = coxswain_core::setup::look(false);
             let mut v = chat_list(coxswain_core::setup::ask_choices(&cfg.search, look.as_deref()), look.is_some());
+            v.push((HUB.to_string(), t!("settings.ask_hub")));
             v.push((OTHER.to_string(), t!("settings.ask_other")));
             v.push((String::new(), t!("settings.ask_off")));
             v
@@ -863,6 +880,9 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
 const HEAD: &str = "\u{1}head";
 const SET_UP: &str = "\u{1}setup";
 const OTHER: &str = "\u{1}other";
+/// A model from Hugging Face, typed as `builtin:owner/repo` (its files then listed to pick
+/// from) or `builtin:owner/repo/file.gguf`.
+const HUB: &str = "\u{1}hub";
 
 /// Where a list of choices opens: on the value set; with Ask off, on the recommended model;
 /// a model typed by name, on *Other*. Never on a heading.
@@ -872,7 +892,7 @@ fn pick_start(o: &Opt, cfg: &Config, value: &Value, c: &[(String, String)]) -> u
         let best = coxswain_core::setup::recommend_ask(&cfg.search, coxswain_core::setup::look(false).as_deref());
         c.iter().position(|(v, _)| *v == best)
     } else {
-        c.iter().position(|(v, _)| v == now).or_else(|| c.iter().position(|(v, _)| !now.is_empty() && v == OTHER))
+        c.iter().position(|(v, _)| v == now).or_else(|| c.iter().position(|(v, _)| !now.is_empty() && (v == OTHER || (o.name == "whisper_model" && v == HUB))))
     };
     pick_step(c, at.unwrap_or(0), 1)
 }
@@ -1100,6 +1120,14 @@ impl App {
                         }
                     }
                 }
+                // A model from Hugging Face: a newer version, downloaded on the plain terminal.
+                (_, Some('n' | 'N')) if matches!(rows.get(s.cursor), Some(Row::Model(e)) if e.named) => {
+                    if let Some(Row::Model(e)) = rows.get(s.cursor) {
+                        let id = e.id.clone();
+                        s.models = None;
+                        self.run_self(&["--models", "update", &id]);
+                    }
+                }
                 (_, Some('u' | 'U')) => {
                     if let Some(Row::Model(e)) = rows.get(s.cursor) {
                         s.said = Some(match (&e.loaded, e.what) {
@@ -1174,8 +1202,50 @@ impl App {
                                 return self.dialog = Some(Dialog::Settings(s));
                             }
                         },
+                        // A built-in model as its own key: a file's address becomes `builtin:owner/repo/file`.
+                        _ if o.name == "ask_model" => Value::from(coxswain_core::chat::of(text.trim()).map_or_else(|| text.trim().to_string(), |m| m.key())),
                         _ => Value::from(text.trim()),
                     };
+                    // A built-in model typed (one from Hugging Face, say) that is not
+                    // downloaded: its files picked and downloaded on the plain terminal, then set.
+                    let typed = text.trim();
+                    if o.name == "ask_model"
+                        && typed.starts_with(coxswain_core::chat::PREFIX)
+                        && coxswain_core::chat::of(typed).is_none_or(|m| !m.installed())
+                    {
+                        if let Err(why) = coxswain_core::chat_hub::Name::parse(typed).map(|_| ()).or_else(|e| coxswain_core::chat::of(typed).map(|_| ()).ok_or(e)) {
+                            s.said = Some((why, true));
+                            s.mode = Mode::Edit(text);
+                            return self.dialog = Some(Dialog::Settings(s));
+                        }
+                        self.run_self(&["--meaning", "ask", typed]);
+                        return self.dialog = Some(Dialog::Settings(s));
+                    }
+                    // A Whisper model named: its name must be a file in a repository.
+                    if o.name == "whisper_model" && !typed.is_empty() && coxswain_core::transcribe::MODELS.iter().all(|m| m.id != typed) {
+                        if let Err(why) = coxswain_core::hub_models::whisper_name(typed) {
+                            s.said = Some((why, true));
+                            s.mode = Mode::Edit(text);
+                            return self.dialog = Some(Dialog::Settings(s));
+                        }
+                    }
+                    // A model for search by meaning named: downloaded first (nothing changes
+                    // by that), then the change asked about on the plain terminal, then set.
+                    if o.name == "meaning_builtin" && !typed.is_empty() {
+                        let have = coxswain_core::hub_models::Embedding::parse(typed).map(|n| n.revision.is_some() && coxswain_core::models::folder().and_then(|m| coxswain_core::hub_models::embedding_in(&m, &n)).is_some());
+                        match have {
+                            Err(why) => {
+                                s.said = Some((why, true));
+                                s.mode = Mode::Edit(text);
+                                return self.dialog = Some(Dialog::Settings(s));
+                            }
+                            Ok(false) => {
+                                self.run_self(&["--meaning", "builtin", typed]);
+                                return self.dialog = Some(Dialog::Settings(s));
+                            }
+                            Ok(true) => {}
+                        }
+                    }
                     if new != value {
                         return self.settings_change(s, Map::from_iter([(o.name.to_string(), new)]));
                     }
@@ -1262,10 +1332,22 @@ impl App {
                     KeyCode::Down => s.mode = Mode::Pick(pick_step(&c, at + 1, 1)),
                     KeyCode::PageUp => s.mode = Mode::Pick(pick_step(&c, at.saturating_sub(10), -1)),
                     KeyCode::PageDown => s.mode = Mode::Pick(pick_step(&c, at + 10, 1)),
-                    KeyCode::Enter if matches!(o.name, "ask_model" | "ask_code_model" | "git_tool" | "terminal") && c[at.min(c.len() - 1)].0.starts_with('\u{1}') => match c[at.min(c.len() - 1)].0.as_str() {
+                    KeyCode::Enter if matches!(o.name, "ask_model" | "ask_code_model" | "git_tool" | "terminal" | "whisper_model" | "meaning_builtin") && c[at.min(c.len() - 1)].0.starts_with('\u{1}') => match c[at.min(c.len() - 1)].0.as_str() {
                         OTHER => {
                             s.selected = true;
                             s.mode = Mode::Edit(value.as_str().unwrap_or_default().to_string());
+                        }
+                        HUB if o.name == "whisper_model" => {
+                            s.said = Some((coxswain_core::hub_models::whisper_hint(&self.cfg.search), false));
+                            s.mode = Mode::Edit(if value.as_str().is_some_and(|v| v.contains('/')) { value.as_str().unwrap_or_default().to_string() } else { String::new() });
+                        }
+                        HUB if o.name == "meaning_builtin" => {
+                            s.said = Some((coxswain_core::hub_models::embedding_hint(&self.cfg.search), false));
+                            s.mode = Mode::Edit(String::new());
+                        }
+                        HUB => {
+                            s.said = Some((coxswain_core::chat_hub::hint(&self.cfg.search), false));
+                            s.mode = Mode::Edit(coxswain_core::chat::PREFIX.to_string());
                         }
                         SET_UP => self.setup_guide(),
                         _ => s.mode = Mode::Pick(at),
@@ -1562,7 +1644,7 @@ impl App {
 
     /// A search level: what it needs turned on, or the setup guide when a model is to be chosen.
     fn settings_level(&mut self, s: Box<Settings>, l: Level) {
-        match cs::level_changes(l, &self.cfg.search, coxswain_core::meaning::installed()) {
+        match cs::level_changes(l, &self.cfg.search, coxswain_core::meaning::installed_for(&self.cfg.search)) {
             Some(changes) => self.settings_change(s, changes),
             None => {
                 self.setup_guide();
@@ -1582,7 +1664,7 @@ impl App {
                 return self.dialog = Some(Dialog::Settings(s));
             }
         };
-        if new.search.meaning && !self.cfg.search.meaning && new.search.meaning_engine == "builtin" && !coxswain_core::meaning::installed() {
+        if new.search.meaning && !self.cfg.search.meaning && new.search.meaning_engine == "builtin" && !coxswain_core::meaning::installed_for(&new.search) {
             self.setup_guide();
             return self.dialog = Some(Dialog::Settings(s));
         }
@@ -1866,7 +1948,8 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             Some(Row::Poor(p)) => text.push(Span::raw(p.text.clone())),
             Some(Row::Model(e)) => {
                 text.push(Span::raw(e.folder.display().to_string()));
-                text.push(Span::styled(format!("  {}", t!("models.keys_tui")), dim));
+                let keys = if e.named { "models.keys_tui_named" } else { "models.keys_tui" };
+                text.push(Span::styled(format!("  {}", t!(keys)), dim));
             }
             Some(Row::DeleteUnused(_)) => text.push(Span::raw(t!("models.hint"))),
             Some(Row::Server(_)) => text.push(Span::raw(t!("settings.history_servers_hint"))),

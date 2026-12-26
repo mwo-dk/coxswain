@@ -4,6 +4,8 @@ pub mod archive;
 mod archive_cab;
 mod archive_quantum;
 mod archive_ro;
+#[cfg(feature = "games")]
+pub mod backgammon;
 pub mod attrs;
 pub mod bin;
 pub mod answer;
@@ -21,6 +23,9 @@ pub mod chess;
 pub mod chess;
 pub mod bsd;
 pub mod chat;
+pub mod chat_hub;
+pub mod hub_models;
+mod gguf_tokenizer;
 pub mod cloud;
 pub mod compare;
 pub mod clouds;

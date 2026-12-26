@@ -675,10 +675,7 @@ pub(crate) mod fd {
         }
         let path = b.dir.join("files").join(name);
         fs::symlink_metadata(&path).ok()?;
-        // Read whole even when not UTF-8 (an older program's raw `Path=`): listed, so
-        // counted and seen before an Empty.
-        let text = fs::read(info_of(&path)).ok()?;
-        let (origin, deleted) = parse(&String::from_utf8_lossy(&text), b.top.as_deref())?;
+        let (origin, deleted) = read_info(&info_of(&path), b.top.as_deref())?;
         let (is_dir, is_symlink, size) = sized(&path, deleted);
         Some(Item {
             name: origin
@@ -693,6 +690,22 @@ pub(crate) mod fd {
             is_symlink,
             size,
         })
+    }
+
+    /// The most an info file may hold: a `Path` of 4,096 bytes, every one escaped, with room.
+    const INFO_MOST: u64 = 64 << 10;
+
+    /// The info file `info` read and parsed (`parse`): whole even when not UTF-8 (an older
+    /// program's raw `Path=`), so listed, counted and seen before an Empty. Only a plain file
+    /// of `INFO_MOST` at most: a foreign disk's FIFO or link to a device there would hang every
+    /// listing (the sidebar's row, the Go-to menu), a huge one fill memory (#1817).
+    pub fn read_info(info: &Path, top: Option<&Path>) -> Option<(PathBuf, i64)> {
+        let mut text = vec![];
+        io::Read::read_to_end(&mut io::Read::take(crate::fs::open_regular(info).ok()?, INFO_MOST + 1), &mut text).ok()?;
+        if text.len() as u64 > INFO_MOST {
+            return None;
+        }
+        parse(&String::from_utf8_lossy(&text), top)
     }
 
     /// An info file's `Path` (whole: joined to `top` when relative) and `DeletionDate` (the
@@ -1820,6 +1833,26 @@ mod tests {
             .unwrap();
         }
         Bin::at(b)
+    }
+
+    /// An info file that is a FIFO, a link to a device or huge, as a foreign disk may have, is
+    /// never waited on nor read to its end (#1817): the listing returns, without those items.
+    #[cfg(unix)]
+    #[test]
+    fn a_bin_listing_never_waits_on_a_pipe_nor_reads_without_end() {
+        let d = crate::fs::Scratch::named("bin-fifo");
+        let home = format!("{}/home", d.display());
+        let items: Vec<(String, String)> = ["ok", "pipe", "zero", "huge"].iter().map(|n| (n.to_string(), format!("{home}/{n}"))).collect();
+        let refs: Vec<(&str, &str, &str)> = items.iter().map(|(n, p)| (n.as_str(), p.as_str(), "2026-10-01T12:00:00")).collect();
+        let b = bin(&d, &refs);
+        let info = |n: &str| b.dir.join("info").join(format!("{n}.trashinfo"));
+        fs::remove_file(info("pipe")).unwrap();
+        crate::fs::fifo(&info("pipe"));
+        fs::remove_file(info("zero")).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", info("zero")).unwrap();
+        fs::File::options().append(true).open(info("huge")).unwrap().set_len(1 << 20).unwrap();
+        let names = crate::fs::returns(move || list_in(&[b]).into_iter().map(|i| i.name).collect::<Vec<_>>());
+        assert_eq!(names, ["ok"]);
     }
 
     #[test]

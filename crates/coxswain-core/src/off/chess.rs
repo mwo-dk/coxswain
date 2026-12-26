@@ -17,6 +17,7 @@ pub enum Format {
     Kif,
     Csa,
     Pbn,
+    Backgammon,
 }
 
 pub fn format(_: &Path) -> Option<Format> {

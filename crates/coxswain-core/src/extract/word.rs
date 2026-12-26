@@ -30,6 +30,15 @@ const MAX_XML: u64 = 16 * 1024 * 1024;
 /// read as it is unpacked; `TIME` stops it sooner.
 const WHOLE_XML: u64 = 4 << 30;
 
+/// The most runs and paragraphs inside each other kept track of: a document nests a few, a
+/// crafted one opens millions and never closes them. Those deeper are counted, not kept.
+const NESTED: usize = 256;
+
+/// The longest style name kept, and the most styles: Word names a style in 253 characters at
+/// most, and a document defines hundreds; a crafted one names thousands in megabytes each.
+const STYLE_NAME: usize = 256;
+const STYLES: usize = 1 << 16;
+
 /// The most time one file is read for: what is read by then is its text. A file can make each
 /// piece of text cost more than the last (runs opened and never closed, each asked whether it
 /// hides its text), and the reader in the background must go on to the next file.
@@ -298,7 +307,7 @@ struct Run {
 /// still read. The styles it defines go into `styles`.
 fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styles: &mut Styles) {
     use quick_xml::events::Event;
-    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut reader = quick_xml::Reader::from_reader(super::Bounded::new(xml));
     let mut buf = vec![];
     // An end without a start, or an "&" on its own, is no reason to stop reading.
     let config = reader.config_mut();
@@ -320,8 +329,11 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
     // style or a section says is not displayed. `props` counts the properties of a paragraph
     // mark and those a run had before a tracked change: a `w:vanish` there hides no text.
     let (mut runs, mut paragraphs, mut props) = (Vec::<Run>::new(), Vec::<Option<String>>::new(), 0usize);
+    let (mut deeper_runs, mut deeper_paragraphs) = (0usize, 0usize);
     // The style being defined, and whether the reader is in Word's defaults.
     let (mut style, mut defaults) = (None::<String>, false);
+    // A style's name, unless it is longer than any style is named (`Styles::hidden` finds none).
+    let style_name = |e: &quick_xml::events::BytesStart, key: &str| super::attr(e, key).filter(|v| v.len() <= STYLE_NAME);
     let off = |e: &quick_xml::events::BytesStart| {
         matches!(super::attr(e, "val").as_deref(), Some("0" | "false" | "off"))
     };
@@ -338,6 +350,7 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
             }
         }
         buf.clear();
+        reader.get_mut().next_event();
         let event = match reader.read_event_into(&mut buf) {
             Ok(Event::Eof) | Err(_) => break,
             Ok(event) => event,
@@ -381,13 +394,15 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
         if let Some(e) = element {
             match name.local_name().as_ref() {
                 "style" => {
-                    style = super::attr(e, "styleId").or_else(|| super::attr(e, "name"));
+                    style = style_name(e, "styleId").or_else(|| style_name(e, "name"));
                     if let Some(id) = &style {
                         let default = matches!(super::attr(e, "default").as_deref(), Some("1" | "true"));
                         if default && super::attr(e, "type").as_deref() == Some("paragraph") {
                             styles.paragraph = Some(id.clone());
                         }
-                        styles.by.insert(id.clone(), (super::attr(e, "parent-style-name"), None));
+                        if styles.by.len() < STYLES {
+                            styles.by.insert(id.clone(), (style_name(e, "parent-style-name"), None));
+                        }
                     }
                     if closes {
                         style = None;
@@ -395,7 +410,7 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 }
                 "basedOn" => {
                     if let Some(entry) = style.as_ref().and_then(|s| styles.by.get_mut(s)) {
-                        entry.0 = super::attr(e, "val");
+                        entry.0 = style_name(e, "val");
                     }
                 }
                 "docDefaults" => defaults = !closes,
@@ -410,12 +425,12 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 }
                 "rStyle" if props == 0 => {
                     if let Some(run) = runs.last_mut() {
-                        run.style = super::attr(e, "val");
+                        run.style = style_name(e, "val");
                     }
                 }
                 "pStyle" => {
                     if let Some(p) = paragraphs.last_mut() {
-                        *p = super::attr(e, "val");
+                        *p = style_name(e, "val");
                     }
                 }
                 "text-properties" => {
@@ -464,8 +479,10 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 keep(out, sign);
             }
             match name.local_name().as_ref() {
-                "r" if !closes => runs.push(Run { direct: None, style: None }),
-                "p" if !closes => paragraphs.push(None),
+                "r" if !closes && runs.len() < NESTED => runs.push(Run { direct: None, style: None }),
+                "r" if !closes => deeper_runs += 1,
+                "p" if !closes && paragraphs.len() < NESTED => paragraphs.push(None),
+                "p" if !closes => deeper_paragraphs += 1,
                 "pPr" | "rPrChange" if !closes => props += 1,
                 "framePr" if super::attr(element, "dropCap").is_some() => joins = 2,
                 // A watermark, and WordArt, is a shape whose words are an attribute.
@@ -508,7 +525,9 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                     "ddList" => list = None,
                     "style" => style = None,
                     "pPr" | "rPrChange" => props = props.saturating_sub(1),
+                    "r" if deeper_runs > 0 => deeper_runs -= 1,
                     "r" => drop(runs.pop()),
+                    "p" if deeper_paragraphs > 0 => deeper_paragraphs -= 1,
                     "p" => drop(paragraphs.pop()),
                     _ => {}
                 }
@@ -1356,5 +1375,41 @@ mod tests {
             Some("Within the limit\nA header")
         );
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Runs and paragraphs opened by the million and never closed are kept track of only so
+    /// deep: the text inside and after them is read as ever.
+    #[test]
+    fn runs_and_paragraphs_nested_past_the_limit_still_close() {
+        let n = 3 * NESTED;
+        let xml = format!(
+            "{}{}<w:t>deep</w:t>{}{}<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r><w:r><w:t>after</w:t></w:r></w:p>",
+            "<w:p>".repeat(n),
+            "<w:r>".repeat(n),
+            "</w:r>".repeat(n),
+            "</w:p>".repeat(n)
+        );
+        let mut out = crate::extract::Text::new();
+        read(xml.as_bytes(), &WORD, &mut out, &mut Styles::default());
+        assert_eq!(tidy(&out), "deep\nafter");
+    }
+
+    /// Styles named in megabytes, and more styles than any document has, are not kept: the
+    /// bytes held for styles stay small whatever the file says.
+    #[test]
+    fn styles_named_past_any_real_name_are_not_kept() {
+        let long = "s".repeat(10 * STYLE_NAME);
+        let xml: String = (0..50)
+            .map(|i| format!("<w:style w:styleId=\"{long}{i}\"><w:basedOn w:val=\"{long}\"/></w:style>"))
+            .chain((0..STYLES + 10).map(|i| format!("<w:style w:styleId=\"s{i}\"/>")))
+            .collect();
+        let mut styles = Styles::default();
+        read(xml.as_bytes(), &WORD, &mut crate::extract::Text::new(), &mut styles);
+        assert_eq!(styles.by.len(), STYLES);
+        assert!(styles.by.keys().all(|k| k.len() <= STYLE_NAME));
+        let p = format!("<w:p><w:pPr><w:pStyle w:val=\"{long}\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"{long}\"/></w:rPr><w:t>kept</w:t></w:r></w:p>");
+        let mut out = crate::extract::Text::new();
+        read(p.as_bytes(), &WORD, &mut out, &mut Styles::default());
+        assert_eq!(tidy(&out), "kept");
     }
 }

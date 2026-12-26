@@ -364,11 +364,85 @@
   // The list of chat models: a pick sets Ask's model in one step; "Another model…" types one.
   const OTHER = "\u0001other";
   let askOther = $state(false);
-  const askListed = $derived(!askOther && (!s.ask_model || (chat?.groups ?? []).some((g) => g.models.some((m) => m.value === s.ask_model))));
+  // A model from Hugging Face: a repository (its GGUF files then listed to pick from) or a file
+  // typed; nothing is asked of the Hub before List or Download.
+  const HUB = "\u0001hub";
+  let askHub = $state(false);
+  let hubName = $state("");
+  let hubFiles = $state(null);
+  let hubPick = $state("");
+  let hubSaid = $state("");
+  const askListed = $derived(!askOther && !askHub && (!s.ask_model || (chat?.groups ?? []).some((g) => g.models.some((m) => m.value === s.ask_model))));
+  async function hubList() {
+    hubSaid = "";
+    hubFiles = null;
+    try {
+      hubFiles = await invoke("hub_files", { repo: hubName.trim() });
+      hubPick = hubFiles[0]?.[0] ?? "";
+    } catch (e) {
+      hubSaid = String(e);
+    }
+  }
+  function hubDownload() {
+    // A file typed is taken as it is; else the one picked from the list.
+    const typed = hubName.trim();
+    const key = /\.gguf(\?.*)?$/i.test(typed) ? (typed.startsWith("builtin:") ? typed : `builtin:${typed}`) : hubPick;
+    if (!key) return hubList();
+    askHub = false;
+    hubFiles = null;
+    chatAction("download", key);
+  }
+  // A model for the vectors from Hugging Face, or a Whisper model: a name typed. The vectors' model
+  // is downloaded beside what is there (that changes nothing), then choosing it asks first what is
+  // read again; a Whisper model is downloaded when transcribing needs it.
+  let embedHub = $state(false);
+  let embedName = $state("");
+  let embedSaid = $state("");
+  let whisperHub = $state(false);
+  let whisperName = $state("");
+  let whisperSaid = $state("");
+  const whisperListed = $derived(!whisperHub && (!s.whisper_model || (whisperModels ?? []).some(([v]) => v === s.whisper_model)));
+  function pickWhisper(value) {
+    whisperHub = value === HUB;
+    if (whisperHub) return (whisperName = s.whisper_model.includes("/") ? s.whisper_model : "");
+    set("whisper_model", value);
+  }
+  async function useWhisper() {
+    whisperSaid = "";
+    const name = whisperName.trim();
+    // The name is checked as the model is: the core says what is wrong with it.
+    try {
+      await invoke("whisper_name", { name });
+    } catch (e) {
+      return void (whisperSaid = String(e));
+    }
+    whisperHub = false;
+    set("whisper_model", name);
+  }
+  function pickEmbed(el) {
+    const value = el.value;
+    embedHub = value === HUB;
+    if (embedHub) return;
+    setVectors(el, "meaning_builtin", value);
+  }
+  async function embedDownload() {
+    embedSaid = "";
+    error = "";
+    try {
+      const key = await invoke("meaning_named", { repo: embedName.trim() });
+      embedHub = false;
+      embedName = "";
+      await setVectors(null, "meaning_builtin", key);
+    } catch (e) {
+      embedSaid = String(e);
+    }
+    loadMeaning();
+  }
   const askName = (value) => (chat?.models ?? []).find((m) => m.key === value)?.name ?? value;
   function pickAsk(value) {
     askOther = value === OTHER;
-    if (askOther) return;
+    askHub = value === HUB;
+    if (askOther || askHub) return;
     const m = chat?.models.find((x) => x.key === value);
     if (m && !m.installed) chatAction("download", m.key);
     else setAskModel(value);
@@ -434,9 +508,16 @@
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
   async function setVectors(el, name, value) {
-    const why = await invoke("meaning_change", { name, value }).catch(() => null);
+    let why;
+    try {
+      why = await invoke("meaning_change", { name, value });
+    } catch (e) {
+      // Not saved unasked: the change could not be weighed.
+      if (el) el.value = s[name];
+      return void (error = String(e));
+    }
     if (!why) return set(name, value);
-    vectorsChange = { why, go: () => set(name, value), keep: () => (el.value = s[name]) };
+    vectorsChange = { why, go: () => set(name, value), keep: () => { if (el) el.value = s[name]; } };
   }
   // A pull that finished brings its model into the list.
   let pulling = false;
@@ -928,7 +1009,23 @@
             {/if}
             {@render check("search_tika")}
             {@render check("search_whisper")}
-            {#if s.search_whisper && whisperModels}{@render choice("whisper_model", whisperModels)}{/if}
+            {#if s.search_whisper && whisperModels}
+              {#snippet whisperControl()}
+                <select id="in-whisper_model" value={whisperHub || !whisperListed ? HUB : s.whisper_model} onchange={(e) => pickWhisper(e.currentTarget.value)}>
+                  {#each whisperModels as [value, label] (value)}<option {value}>{label}</option>{/each}
+                  <option value={HUB}>{t("settings.hub_other")}</option>
+                </select>
+                {#if whisperHub || !whisperListed}
+                  <div class="folder">
+                    <input id="in-whisper_hub" bind:value={whisperName} spellcheck="false" placeholder="ggerganov/whisper.cpp/ggml-small.bin" onkeydown={(e) => e.key === "Enter" && useWhisper()} />
+                    <button class="primary" disabled={!whisperName.trim()} onclick={useWhisper}>{t("common.apply")}</button>
+                  </div>
+                  <p class="hint">{meaning?.whisper_hint ?? ""}</p>
+                  {#if whisperSaid}<p class="err">{whisperSaid}</p>{/if}
+                {/if}
+              {/snippet}
+              {@render field("whisper_model", whisperControl)}
+            {/if}
             {#if index?.tools?.length}
               <div class="opt">
                 <span class="lab">{t("settings.search_tools")}</span>
@@ -979,12 +1076,31 @@
             {@render field("search_meaning", meaningSwitch)}
             {#snippet engine()}
               <select id="in-meaning_engine" value={s.meaning_engine} onchange={(e) => setVectors(e.currentTarget, "meaning_engine", e.currentTarget.value)}>
-                <option value="builtin">{t("settings.meaning_builtin", { size: size(meaning?.size ?? 0) })}</option>
+                <option value="builtin">{t("settings.meaning_builtin", { size: size(meaning?.default_size ?? 0) })}</option>
                 <option value="ollama">Ollama</option>
                 <option value="openai">{t("settings.meaning_openai")}</option>
               </select>
             {/snippet}
             {@render field("meaning_engine", engine)}
+            {#if !server}
+              {#snippet builtinModel()}
+                <select id="in-meaning_builtin" value={embedHub ? HUB : s.meaning_builtin} onchange={(e) => pickEmbed(e.currentTarget)}>
+                  <option value="">{t("settings.meaning_builtin", { size: size(meaning?.default_size ?? 0) })}</option>
+                  {#each meaning?.named ?? [] as n (n)}<option value={n}>{n}</option>{/each}
+                  {#if s.meaning_builtin && !(meaning?.named ?? []).includes(s.meaning_builtin)}<option value={s.meaning_builtin}>{s.meaning_builtin}</option>{/if}
+                  <option value={HUB}>{t("settings.hub_other")}</option>
+                </select>
+                {#if embedHub}
+                  <div class="folder">
+                    <input id="in-meaning_hub" bind:value={embedName} spellcheck="false" placeholder="BAAI/bge-small-en-v1.5" onkeydown={(e) => e.key === "Enter" && embedName.trim() && !meaning?.downloading && embedDownload()} />
+                    <button class="primary" disabled={!embedName.trim() || !!meaning?.downloading} onclick={embedDownload}>{t("settings.ask_hub_download")}</button>
+                  </div>
+                  <p class="hint">{meaning?.hub_hint ?? ""}</p>
+                  {#if embedSaid}<p class="err">{embedSaid}</p>{/if}
+                {/if}
+              {/snippet}
+              {@render field("meaning_builtin", builtinModel)}
+            {/if}
             {#if server}
               {#snippet url()}
                 <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => set("meaning_url", e.currentTarget.value.trim())} />
@@ -1036,19 +1152,34 @@
             {#snippet askModel()}
               <!-- One list: the server's chat models and the built-in ones, under where each runs. -->
               <div class="folder">
-                <select id="in-ask_model" value={askListed ? s.ask_model : OTHER} onchange={(e) => pickAsk(e.currentTarget.value)}>
+                <select id="in-ask_model" value={askHub ? HUB : askListed ? s.ask_model : OTHER} onchange={(e) => pickAsk(e.currentTarget.value)}>
                   {#each chat?.groups ?? [] as g (g.label)}
                     <optgroup label={g.label}>
                       {#if g.missing}<option disabled>{g.missing}</option>{/if}
                       {#each g.models as m (m.value)}<option value={m.value}>{m.label}{m.recommended ? ` · ${t("setup.recommended")}` : ""}{m.slow ? ` · ${t("settings.ask_slow_here")}` : ""}</option>{/each}
                     </optgroup>
                   {/each}
+                  <option value={HUB}>{t("settings.ask_hub")}</option>
                   <option value={OTHER}>{t("settings.ask_other")}</option>
                   <option value="">{t("settings.ask_off")}</option>
                 </select>
                 <button disabled={!s.ask_model || !s.search_meaning || trial?.busy} onclick={tryAsk}>{t("settings.step.try_it")}</button>
               </div>
-              {#if askOther || !askListed}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
+              {#if askHub}
+                <div class="folder">
+                  <input id="in-ask_hub" bind:value={hubName} oninput={() => ((hubFiles = null), (hubPick = ""))} spellcheck="false" placeholder="unsloth/Qwen3-4B-Instruct-2507-GGUF" onkeydown={(e) => e.key === "Enter" && hubList()} />
+                  <button disabled={!hubName.trim()} onclick={hubList}>{t("settings.ask_hub_list")}</button>
+                </div>
+                {#if hubFiles?.length}
+                  <select id="in-ask_hub_file" bind:value={hubPick}>
+                    {#each hubFiles as [key, bytes] (key)}<option value={key}>{key.split("/").slice(2).join("/")} · {size(bytes)}</option>{/each}
+                  </select>
+                {/if}
+                <div class="buttons"><button class="primary" disabled={!hubName.trim() || !!chat?.downloading} onclick={hubDownload}>{t("settings.ask_hub_download")}</button></div>
+                <p class="hint">{chat?.hub_hint ?? ""}</p>
+                {#if hubSaid}<p class="err">{hubSaid}</p>{/if}
+              {/if}
+              {#if !askHub && (askOther || !askListed)}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
               {#if !s.ask_model && askPreselected}<div class="buttons"><button class="primary" disabled={!!chat?.downloading} onclick={useAskPreselected}>{t("settings.use_model", { model: askName(askPreselected) })}</button></div>{/if}
               {#if chat?.groups?.some((g) => g.server && g.missing && !g.loading)}<div class="buttons"><button onclick={openSetup}>{t("settings.ask_set_up_server")}</button></div>{/if}
               {#each poorOf("ask") as p (p.text)}
@@ -1105,6 +1236,7 @@
                 <p class="hint"><span class="mono">{e.folder}</span> <button class="link" onclick={() => showInPanel(e.folder, false)}>{t("settings.show_in_panel")}</button></p>
                 <div class="buttons">
                   {#if e.loaded && e.what === "ask"}<button onclick={() => modelAction("unload", e)}>{t("models.unload")}</button>{/if}
+                  {#if e.named}<button disabled={!!chat?.downloading} title={t("models.newer_tip", { host: ui.cfg.hub_host })} onclick={() => modelAction("update", e)}>{t("models.newer")}</button>{/if}
                   {#if e.loaded && e.what === "meaning"}<span class="hint">{t("models.stays_loaded")}</span>{/if}
                   <button class="danger" onclick={() => modelAction("delete", e)} onblur={() => (deleting = "")}>{deleting === e.id ? t("models.confirm_again", { model: e.name }) : t("common.delete")}</button>
                 </div>

@@ -372,7 +372,8 @@ pub(crate) fn convert(run: &mut Run, path: &Path, to: To, name: &str) -> Result<
             if filled.len() <= 1 {
                 // One layer: GDAL writes it straight, however large; named, as the file may
                 // have others without features (a GPX file has five, a GeoPackage empty tables).
-                let one = filled.first().copied().or(v.layers.first()).map(|l| l.name.as_str());
+                // A name that starts with `-` is not given: ogr2ogr would read it as an option.
+                let one = filled.first().copied().or(v.layers.first()).filter(|l| plain(l)).map(|l| l.name.as_str());
                 let a = ["-f", "GeoJSON", "-if", drv, "-lco", "RFC7946=YES", out.as_str(), input.as_str()];
                 return run.go("ogr2ogr", &a.into_iter().chain(one).collect::<Vec<_>>()).map(drop);
             }
@@ -1161,5 +1162,20 @@ mod tests {
         assert!(h == SIDE && w < 0.65 * SIDE, "{w} × {h}");
         assert!(svg(&[]).ends_with("</svg>"), "nothing to draw draws nothing");
         assert!(!svg(&gpx(GPX).layers()).contains("Morning"), "no text of the file in the picture");
+    }
+
+    /// The one-layer GeoJSON export never gives ogr2ogr a layer name that reads as an option (#1816).
+    #[test]
+    fn geo_one_layer_name_is_never_an_option() {
+        let mut asked: Vec<Vec<String>> = vec![];
+        let mut exec = |program: &str, args: &[String]| -> Result<Vec<u8>, String> {
+            asked.push(std::iter::once(program.to_string()).chain(args.iter().cloned()).collect());
+            Ok(if program == "ogrinfo" { br#"{"driverLongName":"GeoPackage","layers":[{"name":"-sql=DROP","featureCount":3,"geometryFields":[{"type":"Point"}]}]}"#.to_vec() } else { vec![] })
+        };
+        let scratch = std::env::temp_dir();
+        let mut run = crate::media::Run { exec: &mut exec, input: "in.gpkg".into(), out: String::new(), scratch: &scratch };
+        let _ = convert(&mut run, Path::new("/d/in.gpkg"), To::GeoJson, "out.geojson");
+        let ogr = asked.iter().find(|a| a[0] == "ogr2ogr").expect("ogr2ogr asked");
+        assert!(!ogr.iter().any(|a| a.starts_with("-sql")), "{ogr:?}");
     }
 }

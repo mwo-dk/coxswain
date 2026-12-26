@@ -662,8 +662,11 @@ fn hg_operation(dot: &Path) -> Option<&'static str> {
 /// config, so it leaves writing files to hg itself.
 pub(crate) fn hg_writes_files_safely(root: &Path) -> io::Result<()> {
     // A file that is there but cannot be read (a pipe, a device, too large) counts as asking.
-    let read = |name: &str| match crate::fs::read_small(&root.join(".hg").join(name), 1 << 20) {
-        Ok(text) => Some(text),
+    // Text in another 8-bit encoding (a Latin-1 `username`) is read as it is: the words looked
+    // for are ASCII. A NUL (UTF-16 and the like) could hide them, so it counts as asking.
+    let read = |name: &str| match crate::fs::read_small_bytes(&root.join(".hg").join(name), 1 << 20) {
+        Ok(bytes) if bytes.contains(&0) => None,
+        Ok(bytes) => Some(String::from_utf8_lossy(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).into_owned()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Some(String::new()),
         Err(_) => None,
     };
@@ -1203,6 +1206,29 @@ mod tests {
                 assert!(answers(Box::new(move || assert!(hg_writes_files_safely(&hg).is_err()))), "{name}, endless: {endless}");
             }
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn vcs_hg_config_in_another_encoding_is_read_not_refused() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-vcs-hgrc-latin1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".hg")).unwrap();
+        std::fs::write(d.join(".hg/hgrc"), b"[ui]\nusername = J\xf6rg\n").unwrap();
+        assert!(hg_writes_files_safely(&d).is_ok());
+        std::fs::write(d.join(".hg/hgrc"), b"[ui]\nusername = J\xf6rg\n[extensions]\nlargefiles =\n").unwrap();
+        assert!(hg_writes_files_safely(&d).is_err());
+        for asking in [
+            &b"[ui]\nusername = J\xf6rg\n%include other.rc\n"[..],
+            b"\xef\xbb\xbf[encode]\n",
+            b"\xff\xfe[\0e\0x\0t\0e\0n\0s\0i\0o\0n\0s\0]\0\n\0",
+        ] {
+            std::fs::write(d.join(".hg/hgrc"), asking).unwrap();
+            assert!(hg_writes_files_safely(&d).is_err(), "{asking:?}");
+        }
+        std::fs::write(d.join(".hg/hgrc"), b"[ui]\n").unwrap();
+        std::fs::write(d.join(".hg/requires"), b"store\n\xe9\nlargefiles\n").unwrap();
+        assert!(hg_writes_files_safely(&d).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

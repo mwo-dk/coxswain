@@ -75,7 +75,8 @@ about 64 rows and 200 columns), the
 terminal app draws each stone as a round disc of block characters on the lines, the last one
 with a red dot, and where the terminal shows pictures the desktop app's stones themselves
 ([Game pieces in the terminal](game-pieces.md)). The star points are
-drawn on 9×9, 13×13 and 19×19 boards (and other square ones from 7×7). Columns are lettered A to
+drawn on square boards from 7×7: four corner points on 7×7 and 11×11, those and the centre on 9×9
+and 13×13, and nine points on 19×19 and other boards larger than 13. Columns are lettered A to
 T without I, rows numbered from the bottom, as Go players write them (`Q16`); a board wider than
 25 columns numbers its columns too (`27-3`).
 

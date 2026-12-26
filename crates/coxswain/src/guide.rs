@@ -107,7 +107,7 @@ impl App {
     fn guide_change(&mut self, mut g: Box<Guide>, row: Row, back: bool) {
         let set = |name: &str, v: Value| Map::from_iter([(name.to_string(), v)]);
         let changes = match row {
-            Row::Level(l) => match cs::level_changes(l, &self.cfg.search, coxswain_core::meaning::installed()) {
+            Row::Level(l) => match cs::level_changes(l, &self.cfg.search, coxswain_core::meaning::installed_for(&self.cfg.search)) {
                 Some(c) => c,
                 // A model to choose first: the search setup guide, then back here.
                 None => {

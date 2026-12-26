@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
+import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -1587,6 +1587,8 @@ export async function openGames(path, inside) {
   }
   const f = chessFormat(basename(file));
   // Every games file is its preview in blocks, in a window: Go's own, the games preview for the rest.
+  // A backgammon match: `.mat` by name, an SGF file of backgammon games by the session (`go` routes it).
+  if (f === "mat") return void (ui.modal = { kind: "blocks", path: file, any: "backgammon", feature: "backgammon" });
   ui.modal = f === "sgf" ? { kind: "blocks", path: file, any: "go", feature: "go" } : { kind: "blocks", path: file, any: "chess", feature: { pdn: "draughts", shogi: "shogi", pbn: "bridge" }[f] ?? "chess" };
 }
 
@@ -1655,7 +1657,7 @@ export function subject(tb = tab()) {
     archives: files.filter((x) => isArchive(x.name) || ociIndex(tb, x) || (ui.cfg.settings.disk_images && (diskSure(x.name) || diskSeen.has(x.path)))).length,
     disk_images: ui.cfg.settings.disk_images ? 0 : files.filter((x) => diskSure(x.name) || diskSeen.has(x.path)).length,
     pdfs: files.filter((x) => /\.pdf$/i.test(x.name)).length,
-    chess: files.filter((x) => chessFormat(x.name) || x.path === ui.book).length,
+    chess: files.filter((x) => (chessFormat(x.name) && (chessFormat(x.name) !== "mat" || matchSeen.has(x.path))) || x.path === ui.book).length,
     media: files.filter((x) => isMedia(x.name)).length,
     pictures: files.filter((x) => isEditable(x.name)).length,
     // By name: a TIFF, geodata only when it is a GeoTIFF, offers it in its preview instead.

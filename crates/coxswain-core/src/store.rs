@@ -120,6 +120,10 @@ impl Away {
 /// Bumped when the tables change, and when the readers learn formats: files the store has
 /// marked as without text are only read again when they change.
 const VERSION: i32 = 6;
+/// The version of a store whose vectors were made by a model the user named from Hugging Face.
+/// It reads like `VERSION`, but an older Coxswain refuses it, so one that knows no such model
+/// never takes it for the default one and throws the vectors away.
+const NAMED: i32 = 7;
 /// A snippet marks the words it found with these; the apps turn them into a highlight.
 pub const MARK: (char, char) = ('\u{1}', '\u{2}');
 /// Seconds a file stays unchanged before it gets its vectors: one an app keeps saving
@@ -333,13 +337,13 @@ impl Store {
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?;
         // A newer Coxswain made this store: an older one never throws it away, it leaves it
         // alone, so going back to the newer version finds everything it had read.
-        if version > VERSION {
+        if version > NAMED {
             return Err(rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
-                Some(format!("made by a newer Coxswain (store version {version}, this one reads {VERSION}): kept as it is; update Coxswain to search inside files")),
+                Some(format!("made by a newer Coxswain (store version {version}, this one reads {NAMED}): kept as it is; update Coxswain to search inside files")),
             ));
         }
-        if version != VERSION {
+        if version != VERSION && version != NAMED {
             db.execute_batch("DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS text; DROP TABLE IF EXISTS skipped; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS roots; DROP TABLE IF EXISTS meta; DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS errors; DROP TABLE IF EXISTS positions; DROP TABLE IF EXISTS slow;")?;
             db.pragma_update(None, "user_version", VERSION)?;
         }
@@ -539,7 +543,9 @@ impl Store {
         self.cleared.store(true, Ordering::SeqCst);
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
-        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // The commits each repository had read go too, or a HEAD that has not moved would bring
+        // none of them back (#1818).
+        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; DELETE FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         // After the rows went and the store is let go (`away_files` takes the two the other way).
         drop(db);
         self.forget_away();
@@ -2073,40 +2079,44 @@ impl Store {
             return Ok(());
         }
         let tx = db.transaction()?;
-        // SQLite's GLOB knows `*` and `?` as `text_exclude` does; brackets mean the same too.
+        // SQLite's GLOB finds the candidates; it takes more than `text_exclude` does
+        // (`index::glob`, on the name only): its `*` and `?` cross folders and `[` starts a class.
         let named = "(path GLOB '*/' || ?1 OR path GLOB '*\\' || ?1)";
+        // Read again: all that GLOB takes, with `[` as itself and as a class, so what an older
+        // version dropped by a class (#1818) comes back too; the walk leaves out again whatever
+        // another pattern still covers.
         for gone in before
             .split('\n')
             .filter(|p| for_files(p) && !now.iter().any(|n| n == p))
         {
-            tx.execute(
-                &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
-                [gone],
-            )?;
+            for gone in [gone.replace('[', "[[]"), gone.to_string()] {
+                tx.execute(
+                    &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
+                    [gone],
+                )?;
+            }
         }
+        // Dropped: only the files whose name the pattern covers, as the walk sees it (#1818).
         for new in now
             .iter()
             .filter(|n| for_files(n) && !before.split('\n').any(|p| p == n.as_str()))
         {
-            tx.execute(&format!("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE has_text = 1 AND {named})"), [new])?;
-            tx.execute(
-                &format!("DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM positions WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!(
-                    "UPDATE files SET has_text = 0, embedded = NULL WHERE has_text = 1 AND {named}"
-                ),
-                [new],
-            )?;
+            let ids: Vec<i64> = {
+                let mut q = tx.prepare(&format!("SELECT id, path FROM files WHERE {named}"))?;
+                let rows = q.query_map([new.replace('[', "[[]")], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    .into_iter()
+                    .filter(|(_, path)| crate::history::from_key(path).is_none() && left_out_name(path, std::slice::from_ref(new)))
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            for id in ids {
+                tx.execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE id = ?1 AND has_text = 1)", [id])?;
+                tx.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM positions WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM plugin_files WHERE file = ?1", [id])?;
+                tx.execute("UPDATE files SET has_text = 0, embedded = NULL WHERE id = ?1 AND has_text = 1", [id])?;
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('exclude', ?1)",
@@ -2634,6 +2644,8 @@ impl Store {
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
             [id],
         )?;
+        // A named model's vectors mark the store so an older Coxswain leaves it alone.
+        db.pragma_update(None, "user_version", if crate::meaning::is_named_id(id) { NAMED } else { VERSION })?;
         // The digest is always the one of the model now in use: one left from a model before
         // would let a third model with that digest keep vectors that are not its own (#963).
         match digest {
@@ -4092,6 +4104,10 @@ fn scan_for(
     games("readers.sgf", "1", &[".sgf"])?;
     // PDN files: a line per draughts game (players, event, place, date, result), read once again.
     games("readers.pdn", "1", &[".pdn"])?;
+    // `.mat` files (3.2): a backgammon match a line per game (players, event, game, result),
+    // any other `.mat` as before; every `.mat` is read once again, nothing else. An SGF file of
+    // backgammon games already read keeps its text until it changes (no `.sgf` is read again).
+    games("readers.mat", "1", &[".mat"])?;
     // KIF and CSA files: a line per shogi game (players, event, place, date, result), read once again.
     games("readers.shogi", "1", &[".kif", ".kifu", ".csa"])?;
     // PBN files: a line per bridge deal (the pairs, event, place, date, contract and result), read once again.
@@ -5490,6 +5506,10 @@ fn history(
             continue;
         };
         store.put_commits(repo, &commits, HISTORY_MAX)?;
+        // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+        if store.cleared.load(Ordering::SeqCst) {
+            return Ok(true);
+        }
         set(&format!("history:{root}"), Some(&head))?;
         set(&format!("history_names:{root}"), Some("1"))?;
         store.rest(start, stop);
@@ -5521,6 +5541,10 @@ fn changes(store: &Store, cfg: &SearchConfig, repo: &Path, root: &str, head: &st
     };
     store.put_changes(repo, &rows)?;
     store.changes_left.store(0, Ordering::Relaxed);
+    // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+    if store.cleared.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [&k, head])?;
     store.rest(start, stop);
     Ok(())
@@ -6283,7 +6307,7 @@ mod tests {
             "INSERT INTO errors VALUES (0, NULL, 'old'); INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00');",
         )
         .unwrap();
-        old.pragma_update(None, "user_version", VERSION + 1)
+        old.pragma_update(None, "user_version", NAMED + 1)
             .unwrap();
         drop(old);
         let err = Store::open(&d.join("search.db")).err().expect("a newer store is refused");
@@ -6295,7 +6319,7 @@ mod tests {
                 newer.query_row("SELECT count(*) FROM errors", [], |r| r.get::<_, i64>(0)).unwrap(),
                 newer.query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap(),
             ),
-            (VERSION + 1, 1, 1),
+            (NAMED + 1, 1, 1),
             "the newer store keeps its version and its rows"
         );
 
@@ -6713,6 +6737,34 @@ mod tests {
         assert_eq!(at.target, home);
         assert!(crate::history::show(&home, at.commit.as_deref().unwrap()).is_ok());
         assert_eq!(store.search("engine.rs", None, 10).hits.len(), 1, "by a path it changed");
+        drop(store);
+        let _ = std::fs::remove_file(&db);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Forget forgets which commits were read: a repository whose HEAD has not moved has its
+    /// commits found again after the next scan (#1818).
+    #[test]
+    fn store_reads_the_commits_again_after_forget() {
+        use crate::history::tests::{add, commit_as, repo};
+        let Some(home) = repo("forget") else { return };
+        std::fs::write(home.join("engine.rs"), "fn main() {}\n").unwrap();
+        add(&home);
+        commit_as(&home, "Ada", 1_700_000_000, "Tune the rocket engine");
+        let cfg = SearchConfig { text_roots: vec![home.clone()], commit_changes: true, ..SearchConfig::default() };
+        let db = home.with_extension("db");
+        let (store, go) = (Store::open(&db).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1);
+        store.clear().unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 0, "which commits were read is forgotten too");
+        // As the service's loop does before each scan.
+        store.cleared.store(false, Ordering::SeqCst);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1, "the commit is found again");
+        let changes: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| r.get(0)).unwrap();
+        assert!(changes > 0, "and the text of its changes");
         drop(store);
         let _ = std::fs::remove_file(&db);
         std::fs::remove_dir_all(home).unwrap();
@@ -8036,6 +8088,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    /// A `[` in a `text_exclude` pattern is a plain character, as the walk takes it: a new
+    /// pattern drops the text of the files it names, not of those a character class would, nor of
+    /// files in a folder the pattern would name (#1818).
+    #[test]
+    fn store_takes_a_bracket_in_text_exclude_as_itself() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-exclude-bracket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home/[private] old")).unwrap();
+        for name in ["[private] plans.txt", "plans.txt", "routes.txt", "[private] old/notes.txt"] {
+            std::fs::write(d.join("home").join(name), "fuel").unwrap();
+        }
+        let mut cfg = SearchConfig { text_roots: vec![d.join("home")], history: false, ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let found = |store: &Store| {
+            let mut v: Vec<String> = store.search("fuel", None, 10).hits.iter().map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"]);
+        cfg.text_exclude = vec!["[private]*.txt".into()];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["notes.txt", "plans.txt", "routes.txt"], "the name counts, not a folder above it");
+        // As an older version left it: a file the class took lost its text.
+        store.db.lock().unwrap().execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE path LIKE '%routes.txt')", []).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 0 WHERE path LIKE '%routes.txt'", []).unwrap();
+        cfg.text_exclude = vec![];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"], "read again when the pattern goes, what an older version dropped too");
+        drop(store);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     /// Coxswain's own cache (the store itself, previews) is never read, wherever it is.
     #[test]
     fn store_never_reads_its_own_cache() {
@@ -8704,6 +8789,14 @@ mod tests {
             (1, 0),
             "another model: the vectors go"
         );
+        // A model named from Hugging Face marks the store so an older Coxswain leaves it alone;
+        // the default one's id takes the mark off again.
+        let version = || store.db.lock().unwrap().pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0)).unwrap();
+        store.model_is("builtin:org/bge@aaaaaaaa", None).unwrap();
+        assert_eq!(version(), NAMED);
+        store.model_is("builtin:multilingual-e5-small@614241f6", None).unwrap();
+        assert_eq!(version(), VERSION);
+        store.model_is("ollama:nomic-embed-text:latest", Some("sha256:2")).unwrap();
         // An Ollama model, then one without a digest (built in), then the first again: the
         // vectors made between are that model's, and go (#963).
         vectors();
