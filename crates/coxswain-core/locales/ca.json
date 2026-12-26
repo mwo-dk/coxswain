@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Baixa'l i usa'l",
  "tui.hub_files": "Els fitxers GGUF de {repo} a {host} que els models integrats poden llegir:",
  "tui.hub_pick": "Quin (1–{n})? Enter sol cancel·la.",
- "ask.hub_template": "La plantilla de xat de {file} no es pot executar: {why}. Trieu un altre fitxer, o executeu el model en un servidor de models (Ollama, LM Studio)."
+ "ask.hub_template": "La plantilla de xat de {file} no es pot executar: {why}. Trieu un altre fitxer, o executeu el model en un servidor de models (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} necessita uns {need} GB de memòria, més dels que té aquest ordinador ({have} GB). Trieu un fitxer més petit, com ara un de quantificat amb menys bits.",
+ "ask.too_long": "La pregunta i les seves fonts sumen {tokens} testimonis, més dels que admet el model ({most}). Feu una pregunta més curta o enganxeu-ne menys."
 }

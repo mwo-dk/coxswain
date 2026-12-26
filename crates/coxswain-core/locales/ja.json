@@ -5899,5 +5899,7 @@
  "settings.ask_hub_download": "ダウンロードして使う",
  "tui.hub_files": "内蔵モデルが読める、{host} 上の {repo} の GGUF ファイル:",
  "tui.hub_pick": "どれにしますか（1～{n}）？ Enter だけで取り消します。",
- "ask.hub_template": "{file} のチャットテンプレートは実行できません: {why}。別のファイルを選ぶか、モデルサーバー（Ollama、LM Studio）でモデルを実行してください。"
+ "ask.hub_template": "{file} のチャットテンプレートは実行できません: {why}。別のファイルを選ぶか、モデルサーバー（Ollama、LM Studio）でモデルを実行してください。",
+ "ask.hub_too_big": "{file} には約 {need} GB のメモリーが必要で、このコンピューターのメモリー（{have} GB）を超えています。より少ないビットで量子化されたものなど、小さいファイルを選んでください。",
+ "ask.too_long": "質問とソースは合わせて {tokens} トークンで、モデルが受け付ける量（{most}）を超えています。質問を短くするか、貼り付ける量を減らしてください。"
 }

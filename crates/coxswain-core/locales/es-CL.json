@@ -15,6 +15,8 @@
  "ask.hub_no_tokenizer": "{repo} no tiene tokenizer.json, ni tampoco el modelo del que se hizo ({base}), y los modelos incluidos necesitan uno. Elige un repositorio que lo tenga, o ejecuta el modelo en un servidor de modelos.",
  "ask.hub_split": "{file} es una parte de un modelo dividido en varios archivos; los modelos incluidos leen un modelo en un solo archivo. Elige otro archivo.",
  "ask.hub_template": "La plantilla de chat de {file} no se puede ejecutar: {why}. Elige otro archivo, o ejecuta el modelo en un servidor de modelos (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} necesita unos {need} GB de memoria, más de los que tiene este computador ({have} GB). Elige un archivo más chico, por ejemplo uno cuantizado con menos bits.",
+ "ask.too_long": "La pregunta y sus fuentes suman {tokens} tokens, más de los que admite el modelo ({most}). Haz una pregunta más corta o pega menos texto.",
  "attrs.bad_date": "Ni una fecha ni un archivo de acá: {date}. Escribe ahora, 2026-10-21 14:30 o el nombre de un archivo.",
  "attrs.bad_mode": "No es un permiso que tome chmod: {mode}. Escribe 644, u+x,go-w o a+X.",
  "attrs.nothing": "Escribe permisos, una fecha o ambos.",

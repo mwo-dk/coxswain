@@ -6181,5 +6181,7 @@
  "settings.ask_hub_download": "Pobierz i użyj",
  "tui.hub_files": "Pliki GGUF z {repo} na {host}, które wbudowane modele potrafią czytać:",
  "tui.hub_pick": "Który (1–{n})? Sam Enter anuluje.",
- "ask.hub_template": "Szablonu czatu w {file} nie można uruchomić: {why}. Wybierz inny plik albo uruchom model na serwerze modeli (Ollama, LM Studio)."
+ "ask.hub_template": "Szablonu czatu w {file} nie można uruchomić: {why}. Wybierz inny plik albo uruchom model na serwerze modeli (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} potrzebuje około {need} GB pamięci, więcej, niż ma ten komputer ({have} GB). Wybierz mniejszy plik, na przykład skwantyzowany do mniejszej liczby bitów.",
+ "ask.too_long": "Pytanie i jego źródła to {tokens} tokenów, więcej, niż model przyjmuje ({most}). Zadaj krótsze pytanie albo wklej mniej tekstu."
 }

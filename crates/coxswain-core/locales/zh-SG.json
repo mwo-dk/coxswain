@@ -5910,5 +5910,7 @@
  "settings.ask_hub_download": "下载并使用",
  "tui.hub_files": "{host} 上 {repo} 的 GGUF 文件中内置模型能读取的有：",
  "tui.hub_pick": "选哪一个（1–{n}）？只按 Enter 则取消。",
- "ask.hub_template": "{file} 中的聊天模板无法运行：{why}。请选另一个文件，或在模型服务器（Ollama、LM Studio）上运行该模型。"
+ "ask.hub_template": "{file} 中的聊天模板无法运行：{why}。请选另一个文件，或在模型服务器（Ollama、LM Studio）上运行该模型。",
+ "ask.hub_too_big": "{file} 需要约 {need} GB 内存，超过这台电脑的内存（{have} GB）。请选择较小的文件，例如量化位数更少的文件。",
+ "ask.too_long": "问题和来源共 {tokens} 个词元，超过模型能接受的数量（{most}）。请缩短问题，或少粘贴一些内容。"
 }

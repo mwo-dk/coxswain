@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Last ned og bruk han",
  "tui.hub_files": "GGUF-filene til {repo} på {host} som dei innebygde modellane kan lesa:",
  "tui.hub_pick": "Kva for ei (1–{n})? Enter åleine avbryt.",
- "ask.hub_template": "Chatmalen i {file} kan ikkje køyrast: {why}. Vel ei anna fil, eller køyr modellen på ein modellserver (Ollama, LM Studio)."
+ "ask.hub_template": "Chatmalen i {file} kan ikkje køyrast: {why}. Vel ei anna fil, eller køyr modellen på ein modellserver (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} treng om lag {need} GB minne, meir enn denne maskinen har ({have} GB). Vel ei mindre fil, til dømes ei som er kvantisert til færre bitar.",
+ "ask.too_long": "Spørsmålet og kjeldene utgjer {tokens} token, meir enn modellen tek imot ({most}). Still eit kortare spørsmål, eller lim inn mindre."
 }

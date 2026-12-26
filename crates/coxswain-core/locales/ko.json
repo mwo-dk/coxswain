@@ -5899,5 +5899,7 @@
  "settings.ask_hub_download": "다운로드해서 사용",
  "tui.hub_files": "내장 모델이 읽을 수 있는 {host}의 {repo} GGUF 파일:",
  "tui.hub_pick": "어느 것입니까(1–{n})? Enter만 누르면 취소됩니다.",
- "ask.hub_template": "{file}의 채팅 템플릿을 실행할 수 없습니다: {why}. 다른 파일을 고르거나 모델 서버(Ollama, LM Studio)에서 모델을 실행하세요."
+ "ask.hub_template": "{file}의 채팅 템플릿을 실행할 수 없습니다: {why}. 다른 파일을 고르거나 모델 서버(Ollama, LM Studio)에서 모델을 실행하세요.",
+ "ask.hub_too_big": "{file}에는 약 {need}GB의 메모리가 필요하며, 이 컴퓨터의 메모리({have}GB)보다 많습니다. 더 적은 비트로 양자화된 파일처럼 더 작은 파일을 고르세요.",
+ "ask.too_long": "질문과 출처를 합하면 {tokens}개 토큰으로, 모델이 받을 수 있는 양({most})보다 많습니다. 더 짧게 질문하거나 붙여 넣는 양을 줄이세요."
 }

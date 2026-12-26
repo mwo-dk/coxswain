@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Télécharger et l’utiliser",
  "tui.hub_files": "Les fichiers GGUF de {repo} sur {host} que les modèles intégrés savent lire :",
  "tui.hub_pick": "Lequel (1–{n}) ? Enter seul annule.",
- "ask.hub_template": "Le modèle de conversation de {file} ne peut pas être exécuté : {why}. Choisissez un autre fichier, ou exécutez le modèle sur un serveur de modèles (Ollama, LM Studio)."
+ "ask.hub_template": "Le modèle de conversation de {file} ne peut pas être exécuté : {why}. Choisissez un autre fichier, ou exécutez le modèle sur un serveur de modèles (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} a besoin d’environ {need} Go de mémoire, plus que cette machine n’en a ({have} Go). Choisissez un fichier plus petit, par exemple quantifié sur moins de bits.",
+ "ask.too_long": "La question et ses sources font {tokens} jetons, plus que ce que le modèle accepte ({most}). Posez une question plus courte ou collez moins de texte."
 }

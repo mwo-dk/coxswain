@@ -6004,5 +6004,7 @@
  "settings.ask_hub_download": "Download and use it",
  "tui.hub_files": "The GGUF files of {repo} on {host} that the built-in models can read:",
  "tui.hub_pick": "Which one (1–{n})? Enter alone cancels.",
- "ask.hub_template": "The chat template in {file} cannot be run: {why}. Pick another file, or run the model on a model server (Ollama, LM Studio)."
+ "ask.hub_template": "The chat template in {file} cannot be run: {why}. Pick another file, or run the model on a model server (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} needs about {need} GB of memory, more than this machine has ({have} GB). Pick a smaller file, such as one quantised to fewer bits.",
+ "ask.too_long": "The question and its sources come to {tokens} tokens, more than the model takes ({most}). Ask a shorter question, or paste less."
 }

@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Atsisiųsti ir naudoti",
  "tui.hub_files": "{repo} GGUF failai serveryje {host}, kuriuos įtaisyti modeliai gali skaityti:",
  "tui.hub_pick": "Kurį (1–{n})? Vien Enter atšaukia.",
- "ask.hub_template": "Pokalbių šablono faile {file} paleisti negalima: {why}. Pasirinkite kitą failą arba paleiskite modelį modelių serveryje (Ollama, LM Studio)."
+ "ask.hub_template": "Pokalbių šablono faile {file} paleisti negalima: {why}. Pasirinkite kitą failą arba paleiskite modelį modelių serveryje (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} reikia apie {need} GB atminties, daugiau, nei turi šis kompiuteris ({have} GB). Pasirinkite mažesnį failą, pavyzdžiui, kvantuotą mažesniu bitų skaičiumi.",
+ "ask.too_long": "Klausimas ir jo šaltiniai sudaro {tokens} žetonų, daugiau, nei modelis priima ({most}). Užduokite trumpesnį klausimą arba įklijuokite mažiau teksto."
 }

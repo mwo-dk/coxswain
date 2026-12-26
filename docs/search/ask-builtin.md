@@ -77,7 +77,10 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    architecture, its chat template and the model it was made from. An architecture the built-in
    models cannot run is refused here, before the download: *Mixtral-8x7B.gguf is a model of the
    … architecture, which the built-in models cannot run. They run qwen3, qwen2, llama, phi3,
-   gemma3, glm4. A model server (Ollama, LM Studio) can run it.*
+   gemma3, glm4. A model server (Ollama, LM Studio) can run it.* A header whose sizes or
+   tensors make no sense is refused too, and so is a model that would not fit in this machine's
+   memory with what it needs beside its weights: *… needs about 40 GB of memory, more than this
+   machine has (16 GB). Pick a smaller file, such as one quantised to fewer bits.*
 3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
    says it was made from (a GGUF repository by a third party seldom has one). With neither, it
    says so: *… has no tokenizer.json, nor has the model it was made from (…)*. A model behind a
@@ -475,6 +478,14 @@ memory, and reasons better still when it may think first.
 `ask_model` names a built-in model that is not on disk, set by hand or deleted. Pick it in the
 list under *Settings → Finding files → Details → Ask → Chat model*, which downloads it, or run
 `coxswain --meaning ask builtin:qwen3-1.7b`.
+
+#### It says the question and its sources are too long. Why?
+
+Every model takes a set number of tokens at once (on the processor at most a few thousand), and
+the answer needs room too. Ask leaves out older turns and the last sources until the prompt
+fits, but a question pasted at great length can be too long on its own. It is then said, with
+the count: *The question and its sources come to 9214 tokens, more than the model takes (3072).*
+Ask a shorter question, or paste less.
 
 #### How do I free the memory or the disk?
 

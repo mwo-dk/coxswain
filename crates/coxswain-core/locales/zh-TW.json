@@ -5910,5 +5910,7 @@
  "settings.ask_hub_download": "下載並使用",
  "tui.hub_files": "{host} 上 {repo} 的 GGUF 檔案中內建模型能讀取的有：",
  "tui.hub_pick": "選哪一個（1–{n}）？只按 Enter 則取消。",
- "ask.hub_template": "{file} 中的聊天範本無法執行：{why}。請選另一個檔案，或在模型伺服器（Ollama、LM Studio）上執行該模型。"
+ "ask.hub_template": "{file} 中的聊天範本無法執行：{why}。請選另一個檔案，或在模型伺服器（Ollama、LM Studio）上執行該模型。",
+ "ask.hub_too_big": "{file} 需要約 {need} GB 記憶體，超過這台電腦的記憶體（{have} GB）。請選擇較小的檔案，例如量化位元數較少的檔案。",
+ "ask.too_long": "問題和來源共 {tokens} 個詞元，超過模型能接受的數量（{most}）。請縮短問題，或少貼上一些內容。"
 }

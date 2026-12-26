@@ -243,6 +243,7 @@ pub(crate) fn read_header<R: Read + Seek>(r: &mut R, within: u64, file_len: u64)
         None => return Err(Unsafe::Bad("the header cannot be read".into())),
     };
     sane(&c).map_err(Unsafe::Bad)?;
+    shapes(&c).map_err(Unsafe::Bad)?;
     tensors_fit(&c, file_len).map_err(Unsafe::Bad)?;
     Ok(c)
 }
@@ -251,8 +252,8 @@ pub(crate) fn read_header<R: Read + Seek>(r: &mut R, within: u64, file_len: u64)
 /// keep, as `<architecture>.<name>`: candle divides by some, allocates by others and aborts
 /// past memory, which no guard can catch. Real models stay far inside.
 const SIZES: &[(&str, u64, u64)] = &[
-    ("attention.head_count", 1, 256),
-    ("attention.head_count_kv", 1, 256),
+    ("attention.head_count", 1, 128),
+    ("attention.head_count_kv", 1, 128),
     ("attention.key_length", 2, 512),
     ("attention.value_length", 2, 512),
     ("attention.sliding_window", 0, 1 << 20),
@@ -271,21 +272,79 @@ const FACTORS: &[&str] = &["rope.freq_base", "rope.local_freq_base", "rope.scali
 
 /// Whether the sizes and factors in a model's header are ones candle can build a model from
 /// without dividing by 0 or asking for more memory than there is: why not, in words.
+/// A whole number in a header, of any width.
+fn int(v: &gguf_file::Value) -> Option<i128> {
+    use gguf_file::Value as V;
+    Some(match v {
+        V::U8(n) => i128::from(*n),
+        V::I8(n) => i128::from(*n),
+        V::U16(n) => i128::from(*n),
+        V::I16(n) => i128::from(*n),
+        V::U32(n) => i128::from(*n),
+        V::I32(n) => i128::from(*n),
+        V::U64(n) => i128::from(*n),
+        V::I64(n) => i128::from(*n),
+        _ => return None,
+    })
+}
+
+/// The sizes a header gives under one architecture's name (Gemma's code looks under several).
+struct Sizes {
+    blocks: i128,
+    context: i128,
+    heads: i128,
+    kv: i128,
+    /// A head's width: its key length, else the embedding shared among the heads.
+    width: i128,
+    embedding: i128,
+    feed_forward: i128,
+    rope: i128,
+    experts: i128,
+}
+
+impl Sizes {
+    /// Every set of sizes in `c`, with the key its head count is under.
+    fn all(c: &gguf_file::Content) -> Vec<(String, Sizes)> {
+        let mut out = Vec::new();
+        for (k, v) in &c.metadata {
+            let Some(prefix) = k.strip_suffix(".attention.head_count") else { continue };
+            let get = |name: &str| c.metadata.get(&format!("{prefix}.{name}")).and_then(int).unwrap_or(0);
+            let heads = int(v).unwrap_or(1).max(1);
+            let embedding = get("embedding_length");
+            let keys = get("attention.key_length");
+            out.push((
+                k.clone(),
+                Sizes {
+                    blocks: get("block_count"),
+                    context: get("context_length"),
+                    heads,
+                    kv: get("attention.head_count_kv").max(1),
+                    width: if keys > 0 { keys } else { embedding / heads },
+                    embedding,
+                    feed_forward: get("feed_forward_length"),
+                    rope: get("rope.dimension_count"),
+                    experts: get("expert_count"),
+                },
+            ));
+        }
+        out
+    }
+}
+
+/// The architecture a header names.
+fn architecture(c: &gguf_file::Content) -> &str {
+    c.metadata.get("general.architecture").and_then(|v| v.to_string().ok()).map_or("", |a| a.as_str())
+}
+
+/// What candle allocates for `c` besides its weights, in values (the largest of its sets of
+/// sizes): see [`memory`].
+pub(crate) fn estimate(c: &gguf_file::Content) -> u64 {
+    let arch = architecture(c);
+    Sizes::all(c).iter().filter_map(|(_, s)| memory(arch, s)).max().unwrap_or(0).clamp(0, i128::from(u64::MAX)) as u64
+}
+
 pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
     use gguf_file::Value as V;
-    let int = |v: &V| -> Option<i128> {
-        Some(match v {
-            V::U8(n) => i128::from(*n),
-            V::I8(n) => i128::from(*n),
-            V::U16(n) => i128::from(*n),
-            V::I16(n) => i128::from(*n),
-            V::U32(n) => i128::from(*n),
-            V::I32(n) => i128::from(*n),
-            V::U64(n) => i128::from(*n),
-            V::I64(n) => i128::from(*n),
-            _ => return None,
-        })
-    };
     // By its name after the architecture, whichever that is: Gemma's code looks under several.
     let of = |name: &'static str| c.metadata.iter().filter(move |(k, _)| k.split_once('.').is_some_and(|(_, rest)| rest == name));
     for (name, lo, hi) in SIZES {
@@ -309,26 +368,18 @@ pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
             }
         }
     }
-    let arch = c.metadata.get("general.architecture").and_then(|v| v.to_string().ok()).map_or("", |a| a.as_str());
-    for (k, v) in of("attention.head_count") {
-        let prefix = k.split_once('.').map_or("", |(a, _)| a);
-        let get = |name: &str| c.metadata.get(&format!("{prefix}.{name}")).and_then(int).unwrap_or(0);
-        let heads = int(v).unwrap_or(1).max(1);
+    let arch = architecture(c);
+    for (k, z) in Sizes::all(c) {
         // The heads share the keys and values evenly.
-        let kv = get("attention.head_count_kv").max(1);
-        if heads % kv != 0 {
-            return Err(format!("{heads} heads cannot share {kv} key-value heads"));
+        if z.heads % z.kv != 0 {
+            return Err(format!("{} heads cannot share {} key-value heads", z.heads, z.kv));
         }
-        let (embedding, keys) = (get("embedding_length"), get("attention.key_length"));
-        let width = if keys > 0 { keys } else { embedding / heads };
         // candle turns half of a head's width each way, GLM a quarter.
         let even = if arch == "glm4" { 4 } else { 2 };
-        if width % even != 0 {
-            return Err(format!("{k}: a head {width} wide, not a multiple of {even}"));
+        if z.width % even != 0 {
+            return Err(format!("{k}: a head {} wide, not a multiple of {even}", z.width));
         }
-        if let Some(most) = memory(arch, get("block_count"), get("context_length"), kv, width)
-            && most > MOST_MEMORY
-        {
+        if memory(arch, &z).is_some_and(|most| most > MOST_MEMORY) {
             return Err(format!("{k}: its sizes together come to more than {MOST_MEMORY} values"));
         }
     }
@@ -341,21 +392,84 @@ pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
 /// makes for each layer on the CPU (4096 positions). A rough sum, above what candle uses, that
 /// real models clear easily. The weights are not counted: they are read from the file, and
 /// `tensors_fit` holds each to what the file has.
-fn memory(arch: &str, blocks: i128, context: i128, kv: i128, width: i128) -> Option<i128> {
-    let (positions, tables, cache) = match arch {
-        "qwen3" => (context, 1, 4096 * kv * width * 2),
-        "qwen2" | "phi3" | "glm4" => (context, 1, 0),
-        "llama" => (4096, 1, 0),
-        "gemma3" => (131_072, blocks, 0),
+fn memory(arch: &str, z: &Sizes) -> Option<i128> {
+    // Llama's and Phi-3's tables are as wide as the header's rope dimensions, as candle reads them.
+    let rope = if z.rope > 0 { z.rope } else { z.width };
+    let (positions, tables, width, cache) = match arch {
+        "qwen3" => (z.context, 1, z.width, 4096 * z.kv * z.width * 2),
+        "qwen2" | "glm4" => (z.context, 1, z.width, 0),
+        "phi3" => (z.context, 1, rope, 0),
+        "llama" => (4096, 1, rope, 0),
+        "gemma3" => (131_072, z.blocks, z.width, 0),
         _ => return None,
     };
-    Some(tables * positions * width + blocks * cache)
+    Some(tables * positions * width + z.blocks * cache)
 }
 
 /// The most values candle may allocate for a model besides its weights: 2^31, 8 GB of floats.
 /// Gemma 3 12B asks for 1.6 billion (a table for each of its 48 layers); a hostile file asked
 /// for 32 billion.
 const MOST_MEMORY: i128 = 1 << 31;
+
+/// Whether every tensor candle reads has the shape the header's sizes allow: a bias or a norm
+/// one row (candle adds a bias to every row of its matrix's output, so `[4096, 1, 1, 1]` would
+/// become billions of values), as long as its matrix has rows; a layer's other tensors a row
+/// or a matrix (experts a stack of them) no wider than the sizes make one; no dimension past
+/// 2^19.
+pub(crate) fn shapes(c: &gguf_file::Content) -> Result<(), String> {
+    let all = Sizes::all(c);
+    // The widest a layer's matrix may be: the embedding, the feed-forward twice (gate and up
+    // together), every head's query, key and value together. Without a feed-forward length the
+    // flat limit alone holds.
+    let widest = if all.iter().any(|(_, z)| z.feed_forward == 0) {
+        MOST_DIM
+    } else {
+        all.iter().map(|(_, z)| z.embedding.max(2 * z.feed_forward).max((z.heads + 2 * z.kv) * z.width)).max().unwrap_or(MOST_DIM).min(MOST_DIM)
+    };
+    let experts = all.iter().map(|(_, z)| z.experts).max().unwrap_or(0).max(1);
+    for (name, info) in &c.tensor_infos {
+        let dims = info.shape.dims();
+        if dims.iter().any(|&d| d as i128 > MOST_DIM) {
+            return Err(format!("tensor {name}: dimensions {dims:?}"));
+        }
+        if name.ends_with(".bias") || name.ends_with("norm.weight") {
+            if dims.len() != 1 {
+                return Err(format!("tensor {name} should be one row, is {dims:?}"));
+            }
+            let matrix = name.strip_suffix(".bias").and_then(|n| c.tensor_infos.get(&format!("{n}.weight")));
+            if let Some(m) = matrix
+                && m.shape.dims().first() != Some(&dims[0])
+            {
+                return Err(format!("tensor {name}: {} long, its matrix is {:?}", dims[0], m.shape.dims()));
+            }
+            continue;
+        }
+        let stacked = name.contains("_exps") && dims.len() == 3 && dims[0] as i128 <= experts;
+        let matrix = if stacked { &dims[1..] } else { dims };
+        if matrix.len() > 2 {
+            return Err(format!("tensor {name} should be a matrix, is {dims:?}"));
+        }
+        if name.starts_with("blk.") && matrix.iter().any(|&d| d as i128 > widest) {
+            return Err(format!("tensor {name}: {dims:?}, wider than the header's sizes allow ({widest})"));
+        }
+    }
+    Ok(())
+}
+
+/// The longest any dimension of a tensor may be: 2^19, twice the largest vocabulary.
+const MOST_DIM: i128 = 1 << 19;
+
+/// Whether a model of `file_len` bytes, for which candle allocates `values` more, fits in a
+/// machine of `ram_gb` GB (0: not known, so it may).
+pub(crate) fn fits_memory(file_len: u64, values: u64, ram_gb: u64) -> bool {
+    ram_gb == 0 || values.saturating_mul(4).saturating_add(file_len) <= ram_gb.saturating_mul(1 << 30)
+}
+
+/// What the user is told when `file` would not fit in this machine's memory.
+pub(crate) fn too_big(file: &str, file_len: u64, values: u64) -> String {
+    let need = values.saturating_mul(4).saturating_add(file_len).div_ceil(1 << 30);
+    t!("ask.hub_too_big", "file" => file, "need" => need.to_string(), "have" => crate::setup::ram_gb().to_string())
+}
 
 /// Whether every tensor `c` lists has a shape and fits in a file of `file_len` bytes from its
 /// offset, no two sharing a byte: candle multiplies the dimensions without checking, so
@@ -398,9 +512,20 @@ pub(crate) fn elements(info: &gguf_file::TensorInfo) -> Option<usize> {
     info.shape.dims().iter().try_fold(1usize, |n, &d| if d == 0 { None } else { n.checked_mul(d) })
 }
 
-/// Work under way whose panics are caught, in any thread: candle's workers panic in threads of
-/// their own (rayon's), and the panic comes back to the caller.
+/// Work under way whose panics are caught: in this thread, and in all (candle's workers panic
+/// in rayon's threads, unnamed, and the panic comes back to the caller).
 static CAUGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+thread_local! {
+    static CAUGHT_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a panic in this thread is not shown: caught here, or in a worker (an unnamed thread,
+/// or rayon's) while some work is caught. A named thread of the app's own is still shown.
+fn quiet_here() -> bool {
+    CAUGHT_HERE.get()
+        || (CAUGHT.load(std::sync::atomic::Ordering::SeqCst) > 0 && std::thread::current().name().is_none_or(|n| n.starts_with("rayon")))
+}
 
 /// `work`, a panic in it caught: `None` then. The panic hook is not called for it, since the
 /// terminal app's gives the terminal back as if the program ended (as `preview::parquet_rows`).
@@ -410,16 +535,16 @@ pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
     QUIET.call_once(|| {
         let loud = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
-            if CAUGHT.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            if !quiet_here() {
                 loud(panic);
             }
         }));
     });
-    // While any is under way, a panic elsewhere is not shown either: it is rarer than one in
-    // candle's workers, and the app goes on as before.
+    let was = CAUGHT_HERE.replace(true);
     CAUGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok();
     CAUGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    CAUGHT_HERE.set(was);
     got
 }
 
@@ -458,6 +583,10 @@ pub struct Facts {
     /// The repository of the model it was made from, when the header names one.
     #[serde(default)]
     pub base: Option<String>,
+    /// Values candle allocates for it besides its weights (`estimate`): `chat::Model`'s memory
+    /// counts them.
+    #[serde(default)]
+    pub memory: u64,
 }
 
 impl Facts {
@@ -490,7 +619,7 @@ impl Facts {
         }
         let hybrid = text("tokenizer.chat_template").is_some_and(|t| t.contains("enable_thinking"));
         let base = text("general.base_model.0.repo_url").and_then(|u| repo_of_url(&u));
-        Ok(Facts { architecture, context, layers, head, hybrid, base })
+        Ok(Facts { architecture, context, layers, head, hybrid, base, memory: estimate(c) })
     }
 
     /// Memory the machine should have for a model of `bytes`, in GB: twice its weights and
@@ -810,6 +939,10 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
         return Ok(dir);
     }
     let facts = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
+    // Nothing is downloaded that this machine could not hold.
+    if !fits_memory(gguf.size, facts.memory, crate::setup::ram_gb()) {
+        return Err(io::Error::other(too_big(file, gguf.size, facts.memory)));
+    }
     let (tok_repo, tok_rev, tok) = tokenizer(hub, repo, &revision, &files, facts.base.as_deref()).map_err(io::Error::other)?;
     let dir = models.join(format!("{}{}", prefix(repo, file), &revision[..8]));
     let wants = [
@@ -1148,9 +1281,9 @@ pub(crate) mod tests {
         let c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
         assert_eq!(sane(&c), Ok(()));
         for (key, value, says) in [
-            ("qwen3.attention.head_count", V::U32(0), "outside 1 to 256"),
-            ("qwen3.attention.head_count_kv", V::U32(0), "outside 1 to 256"),
-            ("qwen3.attention.head_count", V::U32(1024), "outside 1 to 256"),
+            ("qwen3.attention.head_count", V::U32(0), "outside 1 to 128"),
+            ("qwen3.attention.head_count_kv", V::U32(0), "outside 1 to 128"),
+            ("qwen3.attention.head_count", V::U32(1024), "outside 1 to 128"),
             ("qwen3.attention.key_length", V::U32(4096), "outside 2 to 512"),
             ("qwen3.attention.key_length", V::U32(63), "not a multiple of 2"),
             ("qwen3.block_count", V::U32(u32::MAX), "outside"),
@@ -1168,10 +1301,10 @@ pub(crate) mod tests {
             assert!(why.contains(says), "{key}: {why}");
         }
         // Every field in range, what candle allocates from them together past the budget:
-        // Qwen3's cache on the CPU (4096 positions by 256 heads by 512, for each of 4 layers);
+        // Qwen3's cache on the CPU (4096 positions by 128 heads by 512, for each of 5 layers);
         // Gemma 3's table of 131,072 positions by 512 for each of 64 layers.
         let over: [&[(&str, V)]; 2] = [
-            &[("qwen3.attention.head_count", V::U32(256)), ("qwen3.attention.head_count_kv", V::U32(256)), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.embedding_length", V::U32(64)), ("qwen3.block_count", V::U32(4))],
+            &[("qwen3.attention.head_count", V::U32(128)), ("qwen3.attention.head_count_kv", V::U32(128)), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.embedding_length", V::U32(64)), ("qwen3.block_count", V::U32(5))],
             &[("general.architecture", V::String("gemma3".into())), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.block_count", V::U32(64))],
         ];
         for fields in over {
@@ -1183,7 +1316,8 @@ pub(crate) mod tests {
         }
         // The suggestions' sizes, and Gemma 3 12B's, are far inside.
         for (arch, blocks, context, kv, width) in [("qwen3", 40, 40_960, 8, 128), ("gemma3", 48, 131_072, 8, 256), ("gemma3", 62, 131_072, 16, 128), ("llama", 80, 131_072, 8, 128)] {
-            assert!(memory(arch, blocks, context, kv, width).unwrap() < MOST_MEMORY, "{arch}");
+            let z = Sizes { blocks, context, heads: kv * 4, kv, width, embedding: kv * 4 * width, feed_forward: 0, rope: 0, experts: 0 };
+            assert!(memory(arch, &z).unwrap() < MOST_MEMORY, "{arch}");
         }
         // Written into a file, such a header is refused before candle reads it, and said.
         let mut c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
@@ -1231,6 +1365,56 @@ pub(crate) mod tests {
         assert!(tensors_fit(&many, many.tensor_data_offset + (1 << 20)).unwrap_err().contains("share bytes"));
         // As the download reads it: only the head, the file's length from the listing.
         assert!(matches!(read_header(&mut io::Cursor::new(&real), real.len() as u64, 100), Err(Unsafe::Bad(_))));
+    }
+
+    /// Every tensor candle reads has the shape the header allows: a bias `[4096, 1, 1, 1]` would
+    /// be added to every row of its matrix's output, billions of values from a small file.
+    #[test]
+    fn a_tensor_whose_shape_the_header_does_not_allow_is_refused() {
+        use gguf_file::Value as V;
+        let (real, _) = tiny_model("qwen3", CHATML);
+        let base = || {
+            let mut c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
+            c.metadata.insert("qwen3.feed_forward_length".into(), V::U32(16));
+            c
+        };
+        assert_eq!(shapes(&base()), Ok(()));
+        let info = |dims: Vec<usize>| gguf_file::TensorInfo { ggml_dtype: candle_core::quantized::GgmlDType::F32, shape: candle_core::Shape::from(dims), offset: 0 };
+        for (name, dims, says) in [
+            ("blk.0.attn_q.bias", vec![4096, 1, 1, 1], "one row"),
+            ("blk.0.attn_q.bias", vec![9], "its matrix"),
+            ("blk.0.attn_norm.weight", vec![8, 8], "one row"),
+            ("blk.0.attn_q.weight", vec![8, 8, 8], "a matrix"),
+            ("blk.0.ffn_up.weight", vec![33, 8], "wider"),
+            ("token_embd.weight", vec![1 << 20, 8], "dimensions"),
+        ] {
+            let mut c = base();
+            c.tensor_infos.insert(name.into(), info(dims.clone()));
+            let why = shapes(&c).unwrap_err();
+            assert!(why.contains(says), "{name} {dims:?}: {why}");
+        }
+        // A bias as long as its matrix's rows, and experts stacked, are what real models have.
+        let mut c = base();
+        c.tensor_infos.insert("blk.0.attn_q.bias".into(), info(vec![8]));
+        c.metadata.insert("qwen3.expert_count".into(), V::U32(4));
+        c.tensor_infos.insert("blk.0.ffn_up_exps.weight".into(), info(vec![4, 16, 8]));
+        assert_eq!(shapes(&c), Ok(()));
+    }
+
+    /// A model is refused when it and what candle allocates beside it would not fit in the
+    /// machine's memory, and the memory it is said to need counts both.
+    #[test]
+    fn a_model_past_the_machines_memory_is_refused() {
+        assert!(fits_memory(4 << 30, 1 << 28, 8));
+        assert!(!fits_memory(5 << 30, 1 << 30, 8), "5 GB of weights and 4 GB more do not fit in 8 GB");
+        assert!(fits_memory(u64::MAX, u64::MAX, 0), "memory not known: it may");
+        let said = too_big("m.gguf", 5 << 30, 1 << 30);
+        assert!(said.contains("m.gguf") && said.contains('9'), "{said}");
+        let (real, _) = tiny_model("qwen3", CHATML);
+        let c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
+        let facts = Facts::of(&c, "t.gguf").unwrap();
+        assert_eq!(facts.memory, estimate(&c));
+        assert!(facts.memory > 4096 * 2, "Qwen3's cache on the CPU is counted");
     }
 
     /// A key longer than any real one is refused before it is read.

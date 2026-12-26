@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Lataa ja käytä",
  "tui.hub_files": "Arkiston {repo} GGUF-tiedostot palvelimella {host}, jotka sisäänrakennetut mallit osaavat lukea:",
  "tui.hub_pick": "Mikä (1–{n})? Pelkkä Enter peruu.",
- "ask.hub_template": "Tiedoston {file} keskustelupohjaa ei voi ajaa: {why}. Valitse toinen tiedosto tai aja malli mallipalvelimella (Ollama, LM Studio)."
+ "ask.hub_template": "Tiedoston {file} keskustelupohjaa ei voi ajaa: {why}. Valitse toinen tiedosto tai aja malli mallipalvelimella (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} tarvitsee noin {need} Gt muistia, enemmän kuin tässä koneessa on ({have} Gt). Valitse pienempi tiedosto, esimerkiksi vähemmillä biteillä kvantisoitu.",
+ "ask.too_long": "Kysymys ja sen lähteet ovat yhteensä {tokens} tokenia, enemmän kuin malli ottaa vastaan ({most}). Kysy lyhyemmin tai liitä vähemmän tekstiä."
 }

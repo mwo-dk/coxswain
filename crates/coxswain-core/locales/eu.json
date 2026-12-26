@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Deskargatu eta erabili",
  "tui.hub_files": "{repo}-ren GGUF fitxategiak {host}-n, eredu integratuek irakur ditzaketenak:",
  "tui.hub_pick": "Zein (1–{n})? Enter bakarrik bada, bertan behera uzten da.",
- "ask.hub_template": "{file}-ko txat-txantiloia ezin da exekutatu: {why}. Aukeratu beste fitxategi bat, edo exekutatu eredua eredu-zerbitzari batean (Ollama, LM Studio)."
+ "ask.hub_template": "{file}-ko txat-txantiloia ezin da exekutatu: {why}. Aukeratu beste fitxategi bat, edo exekutatu eredua eredu-zerbitzari batean (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} fitxategiak {need} GB memoria behar ditu gutxi gorabehera, ordenagailu honek dituenak baino gehiago ({have} GB). Aukeratu fitxategi txikiago bat, adibidez bit gutxiagotara kuantizatutakoa.",
+ "ask.too_long": "Galderak eta haren iturriek {tokens} token dituzte, ereduak onartzen dituenak baino gehiago ({most}). Egin galdera laburrago bat edo itsatsi gutxiago."
 }

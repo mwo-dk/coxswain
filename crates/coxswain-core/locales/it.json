@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Scarica e usa",
  "tui.hub_files": "I file GGUF di {repo} su {host} che i modelli integrati sanno leggere:",
  "tui.hub_pick": "Quale (1–{n})? Enter da solo annulla.",
- "ask.hub_template": "Il template di chat in {file} non può essere eseguito: {why}. Scegli un altro file, oppure esegui il modello su un server di modelli (Ollama, LM Studio)."
+ "ask.hub_template": "Il template di chat in {file} non può essere eseguito: {why}. Scegli un altro file, oppure esegui il modello su un server di modelli (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} richiede circa {need} GB di memoria, più di quanta ne abbia questo computer ({have} GB). Scegli un file più piccolo, per esempio quantizzato con meno bit.",
+ "ask.too_long": "La domanda e le sue fonti arrivano a {tokens} token, più di quanti il modello ne accetti ({most}). Fai una domanda più breve o incolla meno testo."
 }

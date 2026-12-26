@@ -6090,5 +6090,7 @@
  "settings.ask_hub_download": "Stáhnout a použít",
  "tui.hub_files": "Soubory GGUF z {repo} na {host}, které vestavěné modely umějí číst:",
  "tui.hub_pick": "Který (1–{n})? Samotný Enter zruší.",
- "ask.hub_template": "Šablonu chatu v {file} nelze spustit: {why}. Vyberte jiný soubor nebo spusťte model na serveru modelů (Ollama, LM Studio)."
+ "ask.hub_template": "Šablonu chatu v {file} nelze spustit: {why}. Vyberte jiný soubor nebo spusťte model na serveru modelů (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} potřebuje asi {need} GB paměti, víc, než má tento počítač ({have} GB). Vyberte menší soubor, například kvantizovaný na méně bitů.",
+ "ask.too_long": "Otázka a její zdroje mají {tokens} tokenů, víc, než model pojme ({most}). Položte kratší otázku nebo vložte méně textu."
 }

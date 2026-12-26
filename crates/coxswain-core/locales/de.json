@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Herunterladen und verwenden",
  "tui.hub_files": "Die GGUF-Dateien von {repo} auf {host}, die die eingebauten Modelle lesen können:",
  "tui.hub_pick": "Welche (1–{n})? Enter allein bricht ab.",
- "ask.hub_template": "Die Chatvorlage in {file} lässt sich nicht ausführen: {why}. Wählen Sie eine andere Datei, oder führen Sie das Modell auf einem Modellserver (Ollama, LM Studio) aus."
+ "ask.hub_template": "Die Chatvorlage in {file} lässt sich nicht ausführen: {why}. Wählen Sie eine andere Datei, oder führen Sie das Modell auf einem Modellserver (Ollama, LM Studio) aus.",
+ "ask.hub_too_big": "{file} braucht etwa {need} GB Arbeitsspeicher, mehr als dieser Rechner hat ({have} GB). Wählen Sie eine kleinere Datei, etwa eine mit weniger Bits quantisierte.",
+ "ask.too_long": "Die Frage und ihre Quellen ergeben {tokens} Tokens, mehr als das Modell aufnimmt ({most}). Stellen Sie eine kürzere Frage, oder fügen Sie weniger ein."
 }

@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Laadi alla ja kasuta",
  "tui.hub_files": "Hoidla {repo} GGUF-failid serveris {host}, mida sisseehitatud mudelid oskavad lugeda:",
  "tui.hub_pick": "Milline (1–{n})? Ainult Enter tühistab.",
- "ask.hub_template": "Failis {file} olevat vestlusmalli ei saa käivitada: {why}. Vali mõni muu fail või käivita mudel mudeliserveris (Ollama, LM Studio)."
+ "ask.hub_template": "Failis {file} olevat vestlusmalli ei saa käivitada: {why}. Vali mõni muu fail või käivita mudel mudeliserveris (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} vajab umbes {need} GB mälu, rohkem kui sellel arvutil on ({have} GB). Vali väiksem fail, näiteks vähemate bittidega kvantitud.",
+ "ask.too_long": "Küsimus ja selle allikad on kokku {tokens} märki, rohkem kui mudel vastu võtab ({most}). Esita lühem küsimus või kleebi vähem teksti."
 }

@@ -5993,5 +5993,7 @@
  "settings.ask_hub_download": "Hent og brug den",
  "tui.hub_files": "GGUF-filerne i {repo} på {host}, som de indbyggede modeller kan læse:",
  "tui.hub_pick": "Hvilken (1–{n})? Enter alene annullerer.",
- "ask.hub_template": "Chatskabelonen i {file} kan ikke køres: {why}. Vælg en anden fil, eller kør modellen på en modelserver (Ollama, LM Studio)."
+ "ask.hub_template": "Chatskabelonen i {file} kan ikke køres: {why}. Vælg en anden fil, eller kør modellen på en modelserver (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} kræver omkring {need} GB hukommelse, mere end denne maskine har ({have} GB). Vælg en mindre fil, fx en kvantiseret til færre bit.",
+ "ask.too_long": "Spørgsmålet og dets kilder fylder {tokens} tokens, mere end modellen kan tage ({most}). Stil et kortere spørgsmål, eller indsæt mindre."
 }

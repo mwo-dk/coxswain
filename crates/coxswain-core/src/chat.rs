@@ -410,7 +410,8 @@ impl Model {
         Model {
             id: Cow::Owned(format!("{repo}/{file}")),
             name: Cow::Owned(format!("{stem} ({repo})")),
-            ram: have.as_ref().map_or(0, |(_, r)| crate::chat_hub::Facts::ram(r.gguf.len)),
+            // Its weights, and what candle allocates beside them.
+            ram: have.as_ref().map_or(0, |(_, r)| crate::chat_hub::Facts::ram(r.gguf.len.saturating_add(r.facts.memory.saturating_mul(4)))),
             hybrid: facts.hybrid,
             context,
             layers: facts.layers,
@@ -809,6 +810,11 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     if !crate::chat_hub::ARCHITECTURES.contains(&arch.as_str()) {
         return Err(Fail::Said(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", "))));
     }
+    // A file this machine cannot hold is said, not read until memory runs out.
+    let values = crate::chat_hub::estimate(&content);
+    if !crate::chat_hub::fits_memory(len, values, crate::setup::ram_gb()) {
+        return Err(Fail::Said(crate::chat_hub::too_big(&gguf, len, values)));
+    }
     let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
     // The tokenizer and the template first: what is wrong with them is said before the weights
@@ -891,7 +897,8 @@ pub fn ask(
 pub fn instruct(m: &Model, cpu_only: bool, system: &str, user: &str, piece: impl FnMut(&str) -> bool) -> Result<(), String> {
     run(m, cpu_only, piece, |l, piece| {
         let p = l.format.write(system, &[], user, m.hybrid).map_err(|why| Fail::Said(template_failed(m, why)))?;
-        Ok(generate(l, &p, ANSWER, false, piece)?)
+        let most = m.context(l.device.is_cpu()).saturating_sub(ANSWER).max(ANSWER);
+        generate(l, &p, ANSWER, most, false, piece)
     })
 }
 
@@ -1012,17 +1019,10 @@ fn answer(
     let count = |s: &str| tok.encode(s, false).map_or(usize::MAX, |e| e.len());
     let think = think && m.hybrid && !l.device.is_cpu();
     let room = answer_room(think);
-    let text = prompt(
-        &l.format,
-        m.hybrid && !think,
-        earlier,
-        question,
-        sources,
-        m.context(l.device.is_cpu()).saturating_sub(room).max(ANSWER),
-        count,
-    )
-    .map_err(|why| Fail::Said(template_failed(m, why)))?;
-    Ok(generate(l, &text, room, think, piece)?)
+    let most = m.context(l.device.is_cpu()).saturating_sub(room).max(ANSWER);
+    let text = prompt(&l.format, m.hybrid && !think, earlier, question, sources, most, count)
+        .map_err(|why| Fail::Said(template_failed(m, why)))?;
+    generate(l, &text, room, most, think, piece)
 }
 
 /// What the user is told when `m`'s own template fails on a question: the file and why.
@@ -1031,7 +1031,10 @@ fn template_failed(m: &Model, why: String) -> String {
 }
 
 /// The model's answer to the prompt `text`, at most `room` tokens, each piece to `piece`.
-fn generate(l: &mut Loaded, text: &str, room: usize, think: bool, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
+/// A prompt of more than `most` tokens is said, not read: the question and the shortest of the
+/// sources can still be too long, and Gemma's code reads the whole prompt at once, with a
+/// table of every token by every token for each layer.
+fn generate(l: &mut Loaded, text: &str, room: usize, most: usize, think: bool, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), Fail> {
     let err = |e: candle_core::Error| e.to_string();
     let tok = &l.tokenizer;
     let ids = tok
@@ -1039,6 +1042,9 @@ fn generate(l: &mut Loaded, text: &str, room: usize, think: bool, piece: &mut dy
         .map_err(|e| e.to_string())?
         .get_ids()
         .to_vec();
+    if ids.len() > most {
+        return Err(Fail::Said(crate::t!("ask.too_long", "tokens" => ids.len().to_string(), "most" => most.to_string())));
+    }
     let ends = l.ends.clone();
     let mut logits = None;
     let size = l.weights.chunk().min(ids.len().max(1));
@@ -1065,7 +1071,7 @@ fn generate(l: &mut Loaded, text: &str, room: usize, think: bool, piece: &mut dy
     // Each token's text once it ends in a whole character (a character can take more than one
     // token), without decoding the whole answer again.
     let mut stream = tok.decode_stream(true);
-    let mut logits = logits.ok_or("an empty question")?;
+    let mut logits = logits.ok_or_else(|| "an empty question".to_string())?;
     for n in 0..room {
         let last = logits.to_dtype(DType::F32).map_err(err)?;
         let from = out.len().saturating_sub(64);
@@ -1450,6 +1456,11 @@ mod tests {
         let err = run(&m, true, |_| true, |_, _| -> Result<(), Fail> { panic!("crafted") }).unwrap_err();
         assert!(err.contains("candle could not build the model") && err.contains("tiny-F32.gguf"), "{err}");
         assert!(loaded().is_none());
+        // A question longer than the model takes is said, not read.
+        let long = "what is the rocket called ? ".repeat(2000);
+        let err = ask(&m, true, false, &[], &long, &[], |_| true).unwrap_err();
+        assert!(err.contains("tokens") && err.contains(&m.context(true).saturating_sub(answer_room(false)).max(ANSWER).to_string()), "{err}");
+        assert!(loaded().is_some(), "the model stays");
         // It loads again for the next question.
         ask(&m, true, false, &[], "what ?", &sources, |_| false).unwrap();
         unload();

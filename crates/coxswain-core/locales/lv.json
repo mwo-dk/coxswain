@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Lejupielādēt un izmantot",
  "tui.hub_files": "{repo} GGUF faili serverī {host}, ko iebūvētie modeļi var lasīt:",
  "tui.hub_pick": "Kuru (1–{n})? Tikai Enter atceļ.",
- "ask.hub_template": "Tērzēšanas veidni failā {file} nevar palaist: {why}. Izvēlieties citu failu vai palaidiet modeli modeļu serverī (Ollama, LM Studio)."
+ "ask.hub_template": "Tērzēšanas veidni failā {file} nevar palaist: {why}. Izvēlieties citu failu vai palaidiet modeli modeļu serverī (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} vajag aptuveni {need} GB atmiņas, vairāk, nekā ir šim datoram ({have} GB). Izvēlieties mazāku failu, piemēram, kvantētu ar mazāk bitiem.",
+ "ask.too_long": "Jautājums un tā avoti kopā ir {tokens} marķieri, vairāk, nekā modelis pieņem ({most}). Uzdodiet īsāku jautājumu vai ielīmējiet mazāk teksta."
 }

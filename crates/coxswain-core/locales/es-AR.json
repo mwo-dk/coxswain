@@ -6087,5 +6087,7 @@
  "settings.ask_hub_download": "Descargar y usarlo",
  "tui.hub_files": "Los archivos GGUF de {repo} en {host} que los modelos incluidos pueden leer:",
  "tui.hub_pick": "¿Cuál (1–{n})? Enter solo cancela.",
- "ask.hub_template": "La plantilla de chat de {file} no se puede ejecutar: {why}. Elegí otro archivo, o ejecutá el modelo en un servidor de modelos (Ollama, LM Studio)."
+ "ask.hub_template": "La plantilla de chat de {file} no se puede ejecutar: {why}. Elegí otro archivo, o ejecutá el modelo en un servidor de modelos (Ollama, LM Studio).",
+ "ask.hub_too_big": "{file} necesita unos {need} GB de memoria, más de los que tiene esta computadora ({have} GB). Elegí un archivo más chico, por ejemplo uno cuantizado con menos bits.",
+ "ask.too_long": "La pregunta y sus fuentes suman {tokens} tokens, más de los que admite el modelo ({most}). Hacé una pregunta más corta o pegá menos texto."
 }
