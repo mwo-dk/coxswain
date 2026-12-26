@@ -47,8 +47,8 @@ pub(crate) const FILES_MAX: usize = 500_000;
 /// The most tar entries read from all layers together.
 const READ_MAX: usize = 2_000_000;
 /// What one layer may unpack to: 200 times its packed size, at least 1 GiB, at most 64 GiB.
-/// The whole image, its layers read to make the tree, may unpack to what its blobs may
-/// together, each counted once however often its manifest names it, and 64 GiB at most.
+/// The whole image too, its layers read to make the tree, each blob counted once however
+/// often its manifest names it: 200 times their packed sizes together, within the same bounds.
 const UNPACK_FLOOR: u64 = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 const UNPACK_RATIO: u64 = 200;
 const UNPACK_MAX: u64 = 64 << 30;
@@ -524,14 +524,14 @@ fn cap(packed: u64) -> u64 {
     packed.saturating_mul(UNPACK_RATIO).clamp(UNPACK_FLOOR, UNPACK_MAX)
 }
 
-/// What all of the image may unpack to while its tree is made: the `cap` of each of its
-/// blobs, each once by what it is (`Store::identity`), not by the name it is given, so a
-/// manifest naming one blob 256 times, spelled any way, gets no more than one; `UNPACK_MAX`
-/// at most.
+/// What all of the image may unpack to while its tree is made: `cap` of its blobs' packed
+/// sizes together, the floor once for the whole image (many tiny layers get no floor each),
+/// each blob once by what it is (`Store::identity`), not by the name it is given, so a
+/// manifest naming one blob 256 times, spelled any way, gets no more than one.
 fn image_cap(store: &Store, layers: &[(String, u64)]) -> u64 {
     let mut seen = std::collections::HashSet::new();
     let distinct = layers.iter().filter(|(name, _)| seen.insert(store.identity(name).unwrap_or_else(|| name.clone())));
-    distinct.fold(0u64, |a, (_, n)| a.saturating_add(cap(*n))).min(UNPACK_MAX)
+    cap(distinct.fold(0u64, |a, (_, n)| a.saturating_add(*n)))
 }
 
 /// A layer's tar from its start, its compression (gzip, zstd, none) found from its first
@@ -1440,6 +1440,20 @@ pub(crate) mod tests {
         crate::stop::TRIP.set(0);
         assert!(crate::stop::is(&e), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The floor is the image's, once: 64 tiny distinct layers get about it, not 64 floors;
+    /// large ones get 200 times their sizes together, 64 GiB at most.
+    #[test]
+    fn the_image_budget_has_one_floor() {
+        let tiny: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 100)).collect();
+        let at: HashMap<String, (u64, u64)> = tiny.iter().enumerate().map(|(i, (n, s))| (n.clone(), (i as u64 * 1024, *s))).collect();
+        let store = Store::Tar(PathBuf::new(), at);
+        assert_eq!(image_cap(&store, &tiny), UNPACK_FLOOR);
+        let big: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 1 << 20)).collect();
+        assert_eq!(image_cap(&store, &big), (64u64 << 20) * UNPACK_RATIO);
+        let huge: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 1 << 30)).collect();
+        assert_eq!(image_cap(&store, &huge), UNPACK_MAX);
     }
 
     #[test]
