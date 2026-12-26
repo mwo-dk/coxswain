@@ -5236,6 +5236,7 @@
  "pick.not_folder": "这里只能选择文件夹",
  "pick.not_wanted": "不是所要求类型的文件",
  "pick.one_only": "只能选择一个",
+ "pick.bad_name": "路径含有换行或非文本字符：提出请求的程序无法将其读作单一路径",
  "pick.ask_file": "选择文件",
  "pick.ask_files": "选择多个文件",
  "pick.ask_folder": "选择文件夹",

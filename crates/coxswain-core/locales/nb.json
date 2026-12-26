@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Her kan bare mapper velges",
  "pick.not_wanted": "Ikke en fil av ønsket slag",
  "pick.one_only": "Bare én kan velges",
+ "pick.bad_name": "Stien har et linjeskift eller tegn som ikke er tekst: programmet som spurte, kunne ikke lese den som én sti",
  "pick.ask_file": "Velg en fil",
  "pick.ask_files": "Velg filer",
  "pick.ask_folder": "Velg en mappe",

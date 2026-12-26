@@ -5327,6 +5327,7 @@
  "pick.not_folder": "Only folders can be chosen here",
  "pick.not_wanted": "Not a file of the kind asked for",
  "pick.one_only": "Only one can be chosen",
+ "pick.bad_name": "Its path has a line break or characters that are not text: the program that asked could not read it as one path",
  "pick.ask_file": "Choose a file",
  "pick.ask_files": "Choose files",
  "pick.ask_folder": "Choose a folder",

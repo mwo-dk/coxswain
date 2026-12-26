@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Qui si possono scegliere solo cartelle",
  "pick.not_wanted": "Non è un file del tipo richiesto",
  "pick.one_only": "Se ne può scegliere solo uno",
+ "pick.bad_name": "Il percorso contiene un a capo o caratteri che non sono testo: il programma che l’ha chiesto non potrebbe leggerlo come un solo percorso",
  "pick.ask_file": "Scegli un file",
  "pick.ask_files": "Scegli dei file",
  "pick.ask_folder": "Scegli una cartella",

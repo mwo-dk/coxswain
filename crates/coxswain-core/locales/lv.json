@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Šeit var izvēlēties tikai mapes",
  "pick.not_wanted": "Nav pieprasītā veida fails",
  "pick.one_only": "Var izvēlēties tikai vienu",
+ "pick.bad_name": "Ceļā ir rindas pārtraukums vai rakstzīmes, kas nav teksts: programma, kas jautāja, nevarētu to nolasīt kā vienu ceļu",
  "pick.ask_file": "Izvēlieties failu",
  "pick.ask_files": "Izvēlieties failus",
  "pick.ask_folder": "Izvēlieties mapi",

@@ -97,8 +97,8 @@ With `--save NAME` the program asks where to save a new file, and under which na
 When a file of that name is there already, *Replace the file?* asks first: *game.pgn is there
 already. Replace it? The program that asked writes over it.* **Enter** or **Y** (or *Replace*)
 chooses it, **Esc** or **N** goes back. Coxswain itself writes nothing: the program that asked
-does, once it has the path. A name with `/` or `\` in it, a name a folder has, and a folder
-inside an archive are refused, the status line saying why.
+does, once it has the path. A name with `/` or `\` in it or a line break, a name a folder has,
+and a folder inside an archive are refused, the status line saying why.
 
 ## Only some kinds of files
 
@@ -114,7 +114,11 @@ own kinds should check the path it gets.
 ## What comes back
 
 - Each chosen path is one line, UTF-8, in `FILE` or on standard output (nothing else is
-  printed there), and the exit status is `0`.
+  printed there), and the exit status is `0`. A path with a line break or any other control
+  character in it (a tab, `\x0b`, U+0085 and the like, and the line and paragraph separators
+  U+2028 and U+2029), or with a name that is not UTF-8 text, cannot be chosen: the program would read it as two paths, or as
+  another name. The status line says *Its path has a line break or characters that are not
+  text*; rename it in the normal Coxswain first.
 - Cancelling, or closing the terminal or the window, prints nothing and exits `1`; a `FILE` left by an earlier run is not touched, so read the exit status first.
 - A file chosen **inside an archive** is first unpacked into the cache folder (`picked/` in
   [the cache](where-things-are-kept.md)), and the path of that copy is what comes back, since the
@@ -141,6 +145,14 @@ Coxswain window.
 Read its standard output (`x=$(coxswain --pick)` or `x=$(coxswain-gui --pick)`), or give it
 `--pick=FILE` and read the file after Coxswain exits: one path per line, UTF-8. Exit status `0`
 means something was chosen, `1` that it was cancelled.
+
+#### Why can a file with a line break in its name not be chosen?
+
+The paths come back one per line, so a file named `a` and `.bashrc` on two lines would reach
+the program as two paths, the second in its own folder; other programs also split at other
+control characters (a tab, `\x0b`, U+0085) and at U+2028 and U+2029. A name that is not UTF-8
+would come back as another name. Coxswain refuses all of them, the status line saying *Its path has a line break or
+characters that are not text*; rename the file (**Shift+F6** in the normal Coxswain) and choose it then.
 
 #### Where are the panels drawn when standard output is a pipe?
 

@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Hier können nur Ordner gewählt werden",
  "pick.not_wanted": "Keine Datei der gewünschten Art",
  "pick.one_only": "Es kann nur eines gewählt werden",
+ "pick.bad_name": "Der Pfad enthält einen Zeilenumbruch oder Zeichen, die kein Text sind: Das fragende Programm könnte ihn nicht als einen Pfad lesen",
  "pick.ask_file": "Eine Datei wählen",
  "pick.ask_files": "Dateien wählen",
  "pick.ask_folder": "Einen Ordner wählen",

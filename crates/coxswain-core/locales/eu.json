@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Hemen karpetak soilik aukera daitezke",
  "pick.not_wanted": "Ez da eskatutako motako fitxategia",
  "pick.one_only": "Bakarra aukera daiteke",
+ "pick.bad_name": "Bideak lerro-jauzi bat edo testua ez diren karaktereak ditu: eskatu duen programak ezin luke bide bakar gisa irakurri",
  "pick.ask_file": "Aukeratu fitxategi bat",
  "pick.ask_files": "Aukeratu fitxategiak",
  "pick.ask_folder": "Aukeratu karpeta bat",

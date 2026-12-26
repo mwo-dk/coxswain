@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Seuls des dossiers peuvent être choisis ici",
  "pick.not_wanted": "Pas un fichier du genre demandé",
  "pick.one_only": "Un seul peut être choisi",
+ "pick.bad_name": "Son chemin contient un saut de ligne ou des caractères qui ne sont pas du texte : le programme qui l’a demandé ne pourrait pas le lire comme un seul chemin",
  "pick.ask_file": "Choisir un fichier",
  "pick.ask_files": "Choisir des fichiers",
  "pick.ask_folder": "Choisir un dossier",

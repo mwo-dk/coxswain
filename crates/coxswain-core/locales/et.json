@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Siin saab valida ainult kaustu",
  "pick.not_wanted": "Pole nõutud liiki fail",
  "pick.one_only": "Valida saab ainult ühe",
+ "pick.bad_name": "Teel on reavahetus või märgid, mis pole tekst: küsinud programm ei saaks seda lugeda ühe teena",
  "pick.ask_file": "Vali fail",
  "pick.ask_files": "Vali failid",
  "pick.ask_folder": "Vali kaust",
