@@ -57,12 +57,17 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
 /// file longer than `cap` bytes is an error (`InvalidData`) after `cap` and one more are read,
 /// never read to its end. Text that is not UTF-8 is an error too, as with `read_to_string`.
 pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
+    String::from_utf8(read_small_bytes(path, cap)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// `read_small`'s bytes, whatever their encoding.
+pub(crate) fn read_small_bytes(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
     if buf.len() as u64 > cap {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
     }
-    String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    Ok(buf)
 }
 
 /// A test's FIFO at `p`: opened for reading, it waits for a writer for ever.
