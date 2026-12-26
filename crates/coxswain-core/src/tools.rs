@@ -280,6 +280,8 @@ pub struct Name {
 /// shell: no name goes to them (#1816).
 const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "busybox", "runuser", "chroot", "systemd-run"];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
+/// Interpreters whose code options take code (see `judge_names`).
+const INTERPRETERS: &[&str] = &["perl", "ruby", "python", "pypy", "node", "nodejs", "bun", "deno", "php", "lua", "luajit", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "nawk", "sed", "gsed", "tclsh", "wish", "guile", "racket", "julia", "jq"];
 const TERMINALS_RUN: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
     "alacritty", "kitty", "foot", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term",
@@ -439,6 +441,33 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
     let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
     let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
+    // Wherever a shell or an interpreter stands on the command, whatever is before it, a code
+    // option after it takes no name (`strace -o x sh -c "%f"`, `flock l python3 -c %f`); fixed
+    // code in `'…'` aside (`sh -c 'vim "$1"' _ %f`).
+    let interpreter = |w: &RuleWord| {
+        let b = base(w);
+        let k = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
+        SHELLS_RUN.contains(&k) || INTERPRETERS.contains(&k)
+    };
+    if !all().is_empty()
+        && let Some(a) = words.iter().position(interpreter)
+    {
+        for (b, w) in words.iter().enumerate().skip(a + 1) {
+            let t = w.text.as_str();
+            let cluster = short(t).unwrap_or_default();
+            let option = matches!(t, "-c" | "-e" | "-E" | "-r" | "--command" | "--eval") || cluster.contains(['c', 'e']);
+            let joined = ["-c", "-e", "-E", "-r", "--command=", "--eval="].iter().any(|o| t.starts_with(o) && t.len() > o.len()) && short(t).is_none();
+            if joined && !w.names.is_empty() {
+                return (all(), false);
+            }
+            if option {
+                let fixed = words.get(b + 1).is_some_and(|c| c.names.is_empty() && c.raw.len() > 1 && c.raw.starts_with('\'') && c.raw.ends_with('\''));
+                if !fixed {
+                    return (all(), false);
+                }
+            }
+        }
+    }
     let mut i = 0;
     // Keywords, assignments and the wrappers that run the command after them.
     while let Some(w) = words.get(i) {
@@ -451,7 +480,6 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         let takes: &[&str] = match base(w).as_str() {
             "nohup" | "command" | "builtin" | "setsid" => &[],
             "exec" => &["-a"],
-            "strace" | "ltrace" => &["-o", "-e", "-p", "-s", "-u", "-E", "-P", "-a", "-b", "-I", "-X"],
             "nice" => &["-n"],
             "timeout" => &["-s", "-k", "--signal", "--kill-after"],
             "stdbuf" => &["-i", "-o", "-e"],
@@ -498,8 +526,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     let name = base(program);
     let args = &words[i + 1..];
     let kind = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
-    let command_option = args.iter().any(|a| matches!(a.text.as_str(), "-c" | "--command") || a.text.starts_with("--command="));
-    if REREADERS.contains(&name.as_str()) || (matches!(name.as_str(), "flock" | "script") && command_option) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
+    if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
         return (all(), runs);
     }
     // A terminal's one word after `-e` goes to a shell.

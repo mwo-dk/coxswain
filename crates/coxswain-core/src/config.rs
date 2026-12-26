@@ -3001,7 +3001,7 @@ mod tests {
             "awk %f x", "gawk -v a=1 %f x", "sed %f x", "sed -e %f x", "deno eval %f",
             "xargs vim %f", "watch ls %f", "ssh host cat %f", "su -c x %f", "sudo -s %f", "sudo -i vim %f", "sudo --login vim %f", "nohup xargs vim %f",
             "find . -name %f -exec rm {} \\;", "find %d -execdir x {} \\;", "env -S \"sh -c\" %f", "env --split-string=x %f", "at now %f", "batch %f",
-            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "bash script -c %f", "perl -w x -e %f", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "flock /tmp/l -c %f", "script -c %f /dev/null", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
+            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "bash script -c %f", "perl -w x -e %f", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "strace -f -o x sh -c \"%f\"", "flock /tmp/l sh -c \"%f\"", "flock -n l python3 -c \"%f\"", "nice -n 5 bash -c \"%f\"", "firejail perl -e %f", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
             assert_eq!(quoted(bad).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => p)), "{bad}");
@@ -3011,7 +3011,7 @@ mod tests {
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
             "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f", "xterm -e vim %f",
             "timeout 30 %f", "make -f %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
-            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "strace -o log vim %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
+            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "strace -o log vim %f", "flock l sh -c 'vim \"$1\"' _ %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }
