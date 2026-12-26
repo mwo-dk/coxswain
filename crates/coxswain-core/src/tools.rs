@@ -179,7 +179,7 @@ pub enum Place {
 /// `source` and `trap` run their words.
 const TAKES_NAMES: &[&str] = &[
     "let", "declare", "typeset", "local", "export", "readonly", "unset", "read", "mapfile", "readarray", "getopts", "eval",
-    "source", ".", "trap", "alias", "[[", "shift", "exit", "return", "break", "continue",
+    "source", ".", "trap", "alias", "[[", "shift", "exit", "return", "break", "continue", "integer", "float", "nameref",
 ];
 /// Words that leave the next word the command: reserved words, and programs that run the
 /// program their arguments name (`command let …` is `let`).
@@ -201,12 +201,6 @@ const RUNS_CODE: &[&str] = &["$", "awk", "gawk", "mawk", "nawk", "sed", "gsed", 
 /// Options that, for any program, take a command line: a name built into a longer word after
 /// one (`xterm -e "vim %f"`) is read as code once more.
 const COMMAND_LINE_OPTIONS: &[&str] = &["-c", "-e", "-E", "-x", "-r", "-p", "-ex", "--run", "--command", "--exec", "--eval", "--print"];
-/// Programs that run the program their arguments name: what comes after them may be one of
-/// `SHELLS` or `RUNS_CODE`.
-const WRAPPERS: &[&str] = &[
-    "env", "xargs", "sudo", "doas", "nohup", "nice", "ionice", "timeout", "command", "builtin", "exec", "stdbuf", "setsid", "time",
-    "chroot", "taskset", "unbuffer",
-];
 /// Programs that hand their words to a shell once more: any argument is code to them.
 const RESHELLS: &[&str] = &["watch", "ssh", "tmux", "script", "flock", "su", "runuser", "nix-shell"];
 /// An editor's options whose value it runs or reads as code (`vim -c`, `emacs --eval`).
@@ -220,8 +214,9 @@ const EDITOR_CODE_OPTIONS: &[&str] = &[
 /// is cannot be told.
 fn program(word: &str) -> &str {
     let base = word.rsplit('/').next().unwrap_or(word);
-    // `$X`, `/bin/$X`, `python$V`: which program cannot be told (`$HOME/bin/python3` can).
-    if base.contains('$') {
+    // `$X`, `/bin/$X`, `python$V`, `/bin/s[h]`: which program cannot be told
+    // (`$HOME/bin/python3` can).
+    if base.contains(['$', '*', '?']) || (base.contains('[') && base != "[" && base != "[[") {
         return "$";
     }
     let name = base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
@@ -263,8 +258,11 @@ fn commit_message(words: &[String], cur: &str, line: &str) -> bool {
         let t = t.trim_matches(|c| c == '"' || c == '\'');
         t.starts_with("--template") || t.starts_with("--file") || short_cluster(t).contains('F')
     });
-    // `-m "…"`, `--message "…"`, or joined: `-m"…"`, `--message="…"`.
-    let message = (words.len() >= 3 && matches!(words[words.len() - 1].as_str(), "-m" | "--message")) || cur.starts_with("-m") || cur.starts_with("--message=");
+    // `-m "…"`, `-am "…"`, `--message "…"`, or joined: `--message="…"`.
+    let last = &words[words.len() - 1];
+    let message = (words.len() >= 3 && (last == "--message" || (short_cluster(last).ends_with('m') && Some(short_cluster(last).as_str()) == last.get(1..))))
+        || cur.starts_with("-m")
+        || cur.starts_with("--message=");
     words.len() >= 2 && words[0] == "git" && words[1] == "commit" && !from_file && message
 }
 
@@ -444,12 +442,15 @@ fn reads_code(words: &[String], j: usize, name: &str, cur: &str) -> bool {
         return cur.starts_with(['-', '+']) || args.iter().any(|w| w.starts_with(['-', '+']));
     }
     if matches!(name, "vim" | "nvim" | "vi" | "ex" | "emacs") {
-        return cur.starts_with(['-', '+']) || words.last().is_some_and(|p| EDITOR_CODE_OPTIONS.contains(&p.as_str()) || p.starts_with('+'));
+        // `+10` (a line) runs nothing; `+cmd` does.
+        let line_number = |p: &str| p.len() > 1 && p[1..].chars().all(|c| c.is_ascii_digit());
+        return cur.starts_with(['-', '+']) || words.last().is_some_and(|p| EDITOR_CODE_OPTIONS.contains(&p.as_str()) || (p.starts_with('+') && !line_number(p)));
     }
     // Perl's `-n`, `-p` and `-i` open each name with its two-argument `open`, where `cmd|` runs
-    // and `>file` empties the file.
-    let loops = |a: &String| short_cluster(a).chars().take_while(|c| !"IMmeExFCl0".contains(*c)).any(|c| matches!(c, 'n' | 'p' | 'i'));
-    if name == "perl" && args.iter().any(loops) {
+    // and `>file` empties the file; so does `<>` in its code. (`-l` and `-0` take digits only:
+    // the letters after them are options still.)
+    let loops = |a: &String| short_cluster(a).chars().take_while(|c| !"IMmeExFC".contains(*c)).any(|c| matches!(c, 'n' | 'p' | 'i'));
+    if name == "perl" && (args.iter().any(loops) || args.iter().any(|a| a.contains('<'))) {
         return true;
     }
     let Some(o) = opts(name) else { return true };
@@ -530,12 +531,6 @@ fn text_format(format: &str) -> bool {
     true
 }
 
-/// Terminals: their `-e` takes a command line, which a name built into it would be part of.
-const TERMINALS: &[&str] = &[
-    "xterm", "uxterm", "urxvt", "rxvt", "st", "alacritty", "kitty", "foot", "footclient", "wezterm", "konsole", "gnome-terminal",
-    "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal", "terminator", "tilix", "ptyxis", "kgx", "ghostty",
-    "x-terminal-emulator", "sakura", "terminology", "cool-retro-term", "Eterm", "aterm", "termite",
-];
 /// Upper-case variables a name may go in before a command: programs read upper-case ones as
 /// options or commands (`TAR_OPTIONS`, `GIT_SSH_COMMAND`), so only these and the user's own.
 const DATA_VARIABLES: &[&str] = &[
@@ -681,7 +676,10 @@ pub fn places(line: &str) -> Vec<Place> {
         at
     };
     // A word that makes a variable work out sums (`declare -i`): no `NAME=%f` on such a line.
-    let declares = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|t| matches!(t, "declare" | "typeset" | "local" | "let" | "export" | "readonly"));
+    // (Read without quotes and backslashes, so `de\clare` counts; a path's `local` does not.)
+    let declares = line.replace(['"', '\'', '\\'], "").split(|c: char| c.is_whitespace() || ";&|(){}`".contains(c)).any(|t| {
+        matches!(t, "declare" | "typeset" | "local" | "let" | "export" | "readonly" | "integer" | "float" | "nameref")
+    });
     let refused = |words: &[String], command: Option<usize>, cur: &str, quoted: bool| {
         let Some(k) = command else { return true };
         let cmd = program(&words[k]);
@@ -709,7 +707,7 @@ pub fn places(line: &str) -> Vec<Place> {
         if piped && reads_code_from_stdin(words, command) {
             at[pipe_start..].fill(Place::Refused);
         }
-        let runs_code = command.is_none_or(|k| programs(words, k).any(|(_, p)| SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)));
+        let runs_code = command.is_none_or(|k| TAKES_NAMES.contains(&program(&words[k])) || programs(words, k).any(|(_, p)| SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)));
         for b in assigned.drain(..) {
             if runs_code {
                 at[b] = Place::Refused;
@@ -768,17 +766,20 @@ pub fn places(line: &str) -> Vec<Place> {
         }
         // `$(…)`, `${…}`, `` `…` ``, `<(…)`, `$'…'`: skipped whole, refused inside, a part of
         // the word.
+        // (`i` is already past `c`: the content starts at `i + 1`, after a backtick at `i`.)
         let opened = match (c, n1) {
-            ('$', Some('(')) if q != Q::Single => Some((i + 2, '(', ')')),
-            ('$', Some('{')) if q != Q::Single => Some((i + 2, '{', '}')),
-            ('$', Some('\'')) if q == Q::No => Some((i + 2, '\'', '\'')),
-            ('`', _) if q != Q::Single => Some((i + 1, '`', '`')),
-            ('<' | '>', Some('(')) if q == Q::No => Some((i + 2, '(', ')')),
+            ('$', Some('(')) if q != Q::Single => Some((i + 1, '(', ')')),
+            ('$', Some('{')) if q != Q::Single => Some((i + 1, '{', '}')),
+            ('$', Some('\'')) if q == Q::No => Some((i + 1, '\'', '\'')),
+            ('`', _) if q != Q::Single => Some((i, '`', '`')),
+            ('<' | '>', Some('(')) if q == Q::No => Some((i + 1, '(', ')')),
             _ => None,
         };
         if let Some((from, open, close)) = opened {
             match skip(&chars, from, open, close) {
-                Some(end) => {
+                // Only a plain one is followed (`$(date +%F)`): quotes, `\`, `#`, `;` or a
+                // nested `${` inside it may end it elsewhere than this reader thinks.
+                Some(end) if open != '\'' && chars[from..end.saturating_sub(1)].iter().all(|c| c.is_alphanumeric() || " _.,:+%/=-@$(){}".contains(*c)) => {
                     for ch in &chars[i..end] {
                         at.extend(std::iter::repeat_n(Place::Refused, ch.len_utf8()));
                     }
@@ -787,7 +788,7 @@ pub fn places(line: &str) -> Vec<Place> {
                     w.open = true;
                     w.quoted = true;
                 }
-                None => lost = true,
+                _ => lost = true,
             }
             continue;
         }
@@ -900,6 +901,34 @@ pub fn places(line: &str) -> Vec<Place> {
     // A pipe into what this reader lost (`| ${SHELL:-sh}`): the pipeline may feed a shell.
     if lost && piped {
         at[pipe_start..].fill(Place::Refused);
+    }
+    // Blunt checks on the raw line, failing closed where the reader above may be wrong.
+    let tokens = |s: &str| s.split(|c: char| c.is_whitespace() || ";&|<>(){}`\"'\\".contains(c)).filter(|t| !t.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let feeds_code = |t: &String| {
+        let p = program(t);
+        SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p) || matches!(p, "xargs" | "at" | "batch")
+    };
+    let all = tokens(line);
+    // An escaped `\|` or `\&` (read back as half of `||` or `|&`); a pipe on a line the reader
+    // lost track of; `env -S` splitting a word into a command; a here-string on a line that
+    // names a shell.
+    let escaped_operator = chars.windows(2).any(|p| p[0] == '\\' && "|&".contains(p[1]));
+    let env_split = all.iter().any(|t| program(t) == "env") && all.iter().any(|t| t.starts_with("-S") || t.starts_with("--split-string"));
+    let herestring = line.contains("<<<") && all.iter().any(feeds_code);
+    if escaped_operator || env_split || herestring || (lost && line.contains('|')) {
+        at.fill(Place::Refused);
+    }
+    // Text written into a pipe that anything after it may run as code (`| sh`, `| if …; then
+    // sh; fi`, `| xargs sh -c`, `| tee >(sh)`): everything before that pipe is refused.
+    let bytes = line.as_bytes();
+    for (b, _) in line.match_indices('|') {
+        // `||` is no pipe (an escaped `\|` refused the whole line above).
+        if bytes.get(b + 1) == Some(&b'|') || (b > 0 && bytes[b - 1] == b'|') {
+            continue;
+        }
+        if tokens(&line[b + 1..]).iter().any(feeds_code) || line[b..].contains(">(") {
+            at[..b].fill(Place::Refused);
+        }
     }
     at
 }
@@ -2055,6 +2084,34 @@ mod tests {
             ("grep -e \"foo @\" file", Double),
             ("notify-send \"Done: @\"", Double),
             ("ls '@ x'", Single),
+            ("perl -lne 'print' @", Refused),
+            ("perl -0777ne 'print' @", Refused),
+            ("perl -e 'print <>' @", Refused),
+            ("vim +10 @", Plain),
+            ("vim +/x @", Refused),
+            ("echo \"x @\" {a,b} | sh", Refused),
+            ("echo \"x @\" | # c\nsh", Refused),
+            ("echo \"x @\" | if true; then sh; fi", Refused),
+            ("{ cd .; sh; } <<< @", Refused),
+            ("echo \"x @\" | bash -o pipefail", Refused),
+            ("echo \"x @\"\\|| sh", Refused),
+            ("echo \"x @\" | tee >(sh)", Refused),
+            ("echo @ | xargs -I{} sh -c \"echo {}\"", Refused),
+            ("echo @ | at now", Refused),
+            ("echo $(\")\") @", Refused),
+            ("ls $(eval ${x#){} @)", Refused),
+            ("echo $'\\'' ; eval @ #'", Refused),
+            ("echo x\\|& sh -c @", Refused),
+            ("env -S \"sh -c\" @", Refused),
+            ("/bin/s[h] -c @", Refused),
+            ("integer n=@", Refused),
+            ("x=@ eval y", Refused),
+            ("git commit -am \"Update @\"", Double),
+            ("FILE=@ ~/.local/bin/tool", Plain),
+            ("FILE=@ ./x; de\\clare y", Refused),
+            ("ls @ | sort", Plain),
+            ("echo \"x @\" | less", Double),
+            ("tar czf b-$(date +%F).tgz @ && ls", Plain),
             ("watch \"sh \"@", Refused),
             ("watch 'sh '@", Refused),
             ("watch sh\\ @", Refused),

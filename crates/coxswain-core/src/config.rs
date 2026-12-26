@@ -1553,7 +1553,7 @@ impl UserCommand {
         let mut line = crate::tools::Line::default();
         let name = file.map(|f| {
             let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
-            if name.starts_with(['-', '+']) { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
+            if name.starts_with(['-', '+', '!', '(', ')']) || name.contains(':') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
         });
         // The variables the names go in: a template naming them could read a name as code.
         if !cfg!(windows) && self.command.contains("COXSWAIN_") {

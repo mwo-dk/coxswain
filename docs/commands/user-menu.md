@@ -161,8 +161,9 @@ is refused among a code-running program's options, or as the program such a prog
 On the BSDs, illumos, Linux and macOS a name reaches the shell as a value it only expands:
 `COXSWAIN_0='…'` is set at the start of the line, and `"${COXSWAIN_0}"` stands in the
 placeholder's place (`${COXSWAIN_0}` inside your own `"…"`, `'"${COXSWAIN_0}"'` inside your own
-`'…'`). A name that starts with `-` or `+` comes as `./-name`, so no program reads it as an
-option (vim would run `+cmd`). A placeholder may stand only where that value stays plain data.
+`'…'`). A name that starts with `-`, `+`, `!`, `(` or `)`, or holds a `:`, comes as `./name`, so no
+program reads it as an option, an expression or a remote place (vim would run `+cmd`, find takes
+`!` as an operator, tar and scp take `a:b` for another machine). A placeholder may stand only where that value stays plain data.
 It may be:
 
 - an argument of a command, a word of its own (`vim %f`), part of one (`--file=%f`, `%d/%f`), or
@@ -175,7 +176,9 @@ It may be:
   OUTPUT, IN, OUT, WINEPREFIX or one of your own with a lower-case letter, no `declare`,
   `typeset`, `local`, `let`, `export` or `readonly` is on the line, and the command runs no code;
 - inside a `( … )` subshell or a `{ …; }` group, by the same rules; and after a `$(…)`,
-  `` `…` ``, `${…}` or `<(…)` that holds no placeholder (`tar czf b-$(date +%F).tgz %s`).
+  `` `…` ``, `${…}` or `<(…)` that holds no placeholder and nothing but letters, digits, blanks
+  and `_ . , : + % / = -` (`tar czf b-$(date +%F).tgz %s`); after any other, nothing on the line
+  is accepted.
 
 It may not be:
 
@@ -194,16 +197,19 @@ It may not be:
   osascript …) that is the script or, after a shell's `-c`, the code; for awk and sed their
   program text. After it come data: `python3 tool.py %f`, `sh -c 'vim "$1"' _ %f`,
   `awk '{print $1}' %f` and `sed -n 1p %f` run; `python3 -c %f`, `python3 %f`, `sh %f`,
-  `node -p %f`, `awk %f x` and `sed -e %f x` do not. Perl with `-n`, `-p` or `-i` refuses
-  every name, since it opens each with an `open` that runs `cmd|`. An option Coxswain does not
+  `node -p %f`, `awk %f x` and `sed -e %f x` do not. Perl with `-n`, `-p` or `-i` (also
+  in `-lne`, `-0777pe`), or with `<` in its code, refuses every name, since it opens each with
+  an `open` that runs `cmd|`. An option Coxswain does not
   know may take the next word, so after one nothing is accepted until `--`. A shell's name
   anywhere on the command counts (`sudo -u bob bash -c %f`), unless the command runs none of its
   arguments (`grep sed %f`), and so does find's `-exec … ;`. A command named by a variable
   (`$EDITOR %f`) takes a file but no option before it. For vim, Neovim, vi and Emacs the file is
-  a positional argument (`vim %f`); among their options (`vim -c %f`, `vim +%f`,
+  a positional argument (`vim %f`, `vim +10 %f`); among their options (`vim -c %f`, `vim +%f`,
   `emacs --eval %f`) it is refused;
-- text for a shell's stdin (`bash <<< "x %f"`, `echo "x %f" | bash`, also through `|&`, a
-  subshell or `ssh`);
+- before a pipe when anything after it names a shell, a code runner, `ssh`, `xargs`, `at` or
+  `batch`, or holds a `>(…)` (`echo "x %f" | bash`, `… | if true; then sh; fi`, `… | tee >(sh)`),
+  or on a line with a here-string that names one (`bash <<< "x %f"`), an escaped `\|` or `\&`,
+  or `env -S`;
 - inside a quoted text of several words (`watch "sh %f"`, `tmux new "vim %f"`), unless the
   program runs none of its arguments (`echo "Done: %f"`, `grep -e "foo %f"`) or it is the message
   of `git commit -m` (with no `git -c` before `commit`, and no `-F` or `--template`);
