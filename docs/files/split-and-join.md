@@ -119,6 +119,14 @@ Yes: a split writes the parts next to the file, and a join writes the whole file
 parts, so the disk needs about the file's size free. Delete the original or the parts afterwards
 with **F8**.
 
+#### Who can read the parts?
+
+Whoever can read the file. The parts and `name.sha256` get the file's permission bits, so a
+private disk image or key archive split in a shared folder gives private parts, and a read-only
+file gives read-only parts. A join gives the joined file the permission bits of the first part.
+While they are written, parts and the joined file are readable by you alone. On Windows they
+get the access rights of their folder, as the system gives them.
+
 #### Does it read the whole file into memory?
 
 No. It reads and writes a megabyte at a time, so a 50 GB file takes as little memory as a small

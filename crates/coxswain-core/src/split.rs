@@ -89,6 +89,30 @@ fn copy(r: &mut impl Read, w: &mut impl Write, n: Option<u64>, h: &mut sha2::Sha
     Ok(done)
 }
 
+/// A new file at `p` for this user alone (`0600` on unix) while it is written, never one that is
+/// there: a private file's parts are never readable by others, even half made.
+fn new_file(p: &Path) -> io::Result<File> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(p)
+}
+
+/// `out`, once written, given the permission bits of `like` (not its set-user or set-group
+/// ones), as a copy has them. A disk that refuses (some FUSE and network disks) leaves it this
+/// user's alone, as it was made. On Windows nothing is set: the file keeps the ACLs the system
+/// gave it.
+fn same_mode(out: &File, like: &fs::Metadata) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = out.set_permissions(fs::Permissions::from_mode(like.permissions().mode() & 0o777));
+    }
+    #[cfg(not(unix))]
+    let _ = (out, like);
+}
+
 fn hex(h: sha2::Sha256) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -100,7 +124,8 @@ const MOST_PARTS: u64 = 100_000;
 /// when a part's name or the list's is taken, the file fits in one part, or it would take more
 /// than `MOST_PARTS`. A stopped or failed split removes what it made.
 pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> io::Result<Split> {
-    let len = fs::metadata(file)?.len();
+    let meta = fs::metadata(file)?;
+    let len = meta.len();
     if size == 0 || len <= size {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("split.too_small", "size" => crate::settings::human(len))));
     }
@@ -128,18 +153,21 @@ pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Prog
         for (i, path) in parts.iter().enumerate() {
             (p.at, p.name) = (i, path.file_name().unwrap_or_default().to_string_lossy().into_owned());
             at(&p);
-            let mut out = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+            let mut out = new_file(path)?;
             made.push(path.clone());
             copy(&mut src, &mut out, Some(size), &mut h, stop, &mut |k| {
                 p.done += k;
                 at(&p);
             })?;
+            // Each part, and the list, as open as the file and no more (#1789).
+            same_mode(&out, &meta);
             out.sync_all()?;
         }
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&sums)?;
+        let mut f = new_file(&sums)?;
         made.push(sums.clone());
         f.write_all(format!("{}  {name}\n", hex(h)).as_bytes())?;
+        same_mode(&f, &meta);
         f.sync_all()
     })();
     if let Err(e) = r {
@@ -184,10 +212,14 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
     let parts = parts_of(first);
     let total = parts.iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).sum();
     let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let tmp = target.with_file_name(format!(".{name}.coxswain-join-{}.tmp", std::process::id()));
+    let tmp = crate::fs::beside(&target);
     let mut h = sha2::Sha256::new();
+    // Removed when the join fails only once it was made here: something already at the passing
+    // name is not ours.
+    let mut ours = false;
     let r = (|| {
-        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut out = new_file(&tmp)?;
+        ours = true;
         let mut p = Progress { all: parts.len(), total, ..Default::default() };
         for (i, path) in parts.iter().enumerate() {
             (p.at, p.name) = (i, path.file_name().unwrap_or_default().to_string_lossy().into_owned());
@@ -197,6 +229,8 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
                 at(&p);
             })?;
         }
+        // As open as the first part and no more, before it has its name (#1789).
+        same_mode(&out, &fs::metadata(first)?);
         out.sync_all()?;
         if replace {
             fs::rename(&tmp, &target)
@@ -206,7 +240,9 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
         }
     })();
     if let Err(e) = r {
-        let _ = fs::remove_file(&tmp);
+        if ours {
+            let _ = fs::remove_file(&tmp);
+        }
         return Err(e);
     }
     // The whole file's sum, when `name.sha256` gives it.
@@ -288,6 +324,38 @@ mod tests {
         assert!(fs::read_dir(&*d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
         join(&s.parts[0], true, &no, |_| {}).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "0123456789");
+    }
+
+    /// A private file's parts and its list are as private as it (#1789), a read-only one's
+    /// read-only, and the joined file is as open as its first part and no more.
+    #[cfg(unix)]
+    #[test]
+    fn split_and_join_keep_the_file_s_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("split-modes");
+        fs::set_permissions(&*d, fs::Permissions::from_mode(0o755)).unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let no = AtomicBool::new(false);
+        for (name, bits) in [("key.bin", 0o600), ("ro.bin", 0o444), ("group.bin", 0o640)] {
+            let f = d.join(name);
+            fs::write(&f, "0123456789").unwrap();
+            fs::set_permissions(&f, fs::Permissions::from_mode(bits)).unwrap();
+            let s = split(&f, 4, &no, |_| {}).unwrap();
+            for p in s.parts.iter().chain([&s.sums]) {
+                assert_eq!(mode(p), bits, "{}", p.display());
+            }
+            fs::remove_file(&f).unwrap();
+            let j = join(&s.parts[0], false, &no, |_| {}).unwrap();
+            assert_eq!((mode(&j.path), j.matches), (bits, Some(true)), "{name}");
+            assert_eq!(fs::read_to_string(&j.path).unwrap(), "0123456789");
+        }
+        // The first part's mode: a private first part makes a private file.
+        let s = split(&d.join("group.bin"), 4, &no, |_| {}).unwrap_err();
+        assert_eq!(s.kind(), io::ErrorKind::AlreadyExists);
+        fs::set_permissions(d.join("group.bin.001"), fs::Permissions::from_mode(0o600)).unwrap();
+        let j = join(&d.join("group.bin.001"), true, &no, |_| {}).unwrap();
+        assert_eq!(mode(&j.path), 0o600);
+        assert!(fs::read_dir(&*d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
     }
 
     #[test]
