@@ -85,10 +85,19 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    beside them, and 4 GB for the rest); this refusal is the hard floor (its weights and that
    working memory together more than the machine has).
 3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
-   says it was made from (a GGUF repository by a third party seldom has one). With neither, it
-   says so: *… has no tokenizer.json, nor has the model it was made from (…)*. A model behind a
-   login on Hugging Face (Llama's, Gemma's) is not downloaded: *… asks for a login on Hugging
-   Face*; a copy by someone else that anyone may download works.
+   says it was made from (a GGUF repository by a third party seldom has one), else the one the
+   GGUF file carries itself: its `tokenizer.ggml.*` entries are built into a tokenizer, so a
+   Llama or Gemma file whose original sits behind a login still works, and nothing but the file
+   is downloaded. Two kinds are read: byte-level BPE (`gpt2`: GPT-2, Llama 3, Qwen, with the
+   pre-tokenizer named by `tokenizer.ggml.pre`: `default`, `llama-bpe`, `qwen2`) and
+   SentencePiece (`llama`: Llama 2, Gemma). The entries are checked before they are used: a
+   file whose tokens, scores or types do not match in number, whose ids point past its
+   vocabulary, whose merges name tokens that are not there or whose vocabulary is far beyond a
+   real model's is refused, with the reason (*… cannot be read as a GGUF model: …*). When the
+   file's own tokenizer cannot be built either, it says so: *… has no tokenizer.json, nor has the
+   model it was made from (…) (its own: …)*. A repository behind a login on Hugging Face is not
+   downloaded: *… asks for a login on Hugging Face*; a copy by someone else that anyone may
+   download works.
 4. **The download**, into a folder of its own in the built-in models' folder
    (`hf--owner--repository--file.gguf--` and the first eight characters of the revision), each
    file checked against the size and SHA-256 the listing gave. A small file kept in git rather
@@ -373,11 +382,20 @@ refused with the reason before anything is downloaded; a model server (Ollama, L
 
 #### Why does it say my model has no tokenizer.json?
 
-The built-in models need the model's `tokenizer.json`. Most GGUF repositories by a third party
-have none, so Coxswain takes the one of the model the file was made from, which the file's header
-names. When neither has one, or the original sits behind a login on Hugging Face (Llama, Gemma),
-pick a copy of the GGUF by someone whose repository has a `tokenizer.json`, or run the model on
-a model server.
+The built-in models need a tokenizer. Coxswain takes the repository's `tokenizer.json`, else that
+of the model the file was made from (named in the file's header), else builds one from the
+vocabulary inside the GGUF file. The message appears only when none of the three works: the file
+has no vocabulary, is of a kind Coxswain does not read (its `tokenizer.ggml.model` is neither
+`gpt2` nor `llama`, or its `tokenizer.ggml.pre` is one it does not know, as DeepSeek's), or its
+entries contradict each other; the part after *its own:* says which. Pick another copy of the
+GGUF, or run the model on a model server.
+
+#### Does a Llama or Gemma file work when the original needs a login?
+
+Yes, when the file carries its vocabulary, which nearly every GGUF does: Coxswain builds the
+tokenizer from it and downloads nothing but the weights. It follows the same rules as
+llama.cpp, so the text is cut into the same tokens. A model whose chat marks are listed as control
+tokens in the file (`<start_of_turn>`, `<|eot_id|>`) finds them in the text as one token each.
 
 #### Does Coxswain update a model I named?
 

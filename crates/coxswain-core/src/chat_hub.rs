@@ -274,7 +274,7 @@ const FACTORS: &[&str] = &["rope.freq_base", "rope.local_freq_base", "rope.scali
 /// Whether the sizes and factors in a model's header are ones candle can build a model from
 /// without dividing by 0 or asking for more memory than there is: why not, in words.
 /// A whole number in a header, of any width.
-fn int(v: &gguf_file::Value) -> Option<i128> {
+pub(crate) fn int(v: &gguf_file::Value) -> Option<i128> {
     use gguf_file::Value as V;
     Some(match v {
         V::U8(n) => i128::from(*n),
@@ -778,7 +778,8 @@ pub fn newest_in(models: &Path, repo: &str, file: &str) -> Option<(PathBuf, Reco
 pub fn whole(dir: &Path) -> Option<Record> {
     let r: Record = serde_json::from_slice(&std::fs::read(dir.join(RECORD)).ok()?).ok()?;
     let there = |f: &Fetched| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len);
-    (there(&r.gguf) && there(&r.tokenizer)).then_some(r)
+    // A tokenizer without a file is the weights file's own (`gguf_tokenizer`).
+    (there(&r.gguf) && (r.tokenizer.name.is_empty() || there(&r.tokenizer))).then_some(r)
 }
 
 /// Every whole download in `models`, with its folder: what the choices list beside the
@@ -897,7 +898,7 @@ pub(crate) fn gguf_files_from(hub: &str, repo: &str) -> Result<Vec<HubFile>, Str
 
 /// The start of `repo`'s `file` at `revision`, enough to read its header: what it says, and
 /// the values candle would keep beside it on the device this machine would run it on.
-fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<(Facts, u64), String> {
+fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<(Facts, u64, Result<(), String>), String> {
     let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
     let mut want = HEAD.min(size.max(1));
     loop {
@@ -917,7 +918,7 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .read_to_end(&mut head)
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
         match read_header(&mut io::Cursor::new(&head), head.len() as u64, size) {
-            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)))),
+            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)), crate::gguf_tokenizer::build(&c).map(|_| ()))),
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
             Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
             Err(e) => return Err(e.said(file)),
@@ -926,23 +927,33 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
 }
 
 /// Where the tokenizer comes from: the repository's own `tokenizer.json`, else that of the
-/// model the file was made from (its header's base model).
-fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Option<&str>) -> Result<(String, String, HubFile), String> {
+/// model the file was made from (its header's base model), else (`None`) the file's own header,
+/// when `own` says it can be built from it (`gguf_tokenizer`), which is then why not.
+fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Option<&str>, own: &Result<(), String>) -> Result<Option<(String, String, HubFile)>, String> {
     const NAME: &str = "tokenizer.json";
     if let Some(f) = files.iter().find(|f| f.name == NAME) {
-        return Ok((repo.to_string(), revision.to_string(), f.clone()));
+        return Ok(Some((repo.to_string(), revision.to_string(), f.clone())));
     }
-    let no = |why: Option<String>| {
-        let mut said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
-        if let Some(why) = why {
-            said = format!("{said} ({why})");
-        }
-        said
+    // A base behind a login or without one is no fault: the file's own tokenizer is next.
+    let from_base = || -> Result<(String, String, HubFile), Option<String>> {
+        let base = base.filter(|b| *b != repo).ok_or(None)?;
+        let (rev, files) = listing(hub, base).map_err(Some)?;
+        let f = files.into_iter().find(|f| f.name == NAME).ok_or(None)?;
+        Ok((base.to_string(), rev, f))
     };
-    let Some(base) = base.filter(|b| *b != repo) else { return Err(no(None)) };
-    let (rev, files) = listing(hub, base).map_err(|e| no(Some(e)))?;
-    let f = files.into_iter().find(|f| f.name == NAME).ok_or_else(|| no(None))?;
-    Ok((base.to_string(), rev, f))
+    match from_base() {
+        Ok(found) => Ok(Some(found)),
+        Err(_) if own.is_ok() => Ok(None),
+        Err(why) => {
+            let mut said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
+            let own = own.as_ref().err().map(|e| format!("its own: {e}"));
+            let why: Vec<String> = why.into_iter().chain(own).collect();
+            if !why.is_empty() {
+                said = format!("{said} ({})", why.join("; "));
+            }
+            Err(said)
+        }
+    }
 }
 
 /// What to type for a model from Hugging Face, where it comes from and where it goes, and the
@@ -983,21 +994,26 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
     if let Some((dir, _)) = have.filter(|(_, r)| gguf.sha256.as_deref() == Some(r.gguf.sha256.as_str())) {
         return Ok(dir);
     }
-    let (facts, values) = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
+    let (facts, values, own) = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
     // Nothing is downloaded that this machine could not hold.
     if !fits_memory(gguf.size, values, crate::setup::ram_gb()) {
         return Err(io::Error::other(too_big(file, gguf.size, values)));
     }
-    let (tok_repo, tok_rev, tok) = tokenizer(hub, repo, &revision, &files, facts.base.as_deref()).map_err(io::Error::other)?;
+    let tok = tokenizer(hub, repo, &revision, &files, facts.base.as_deref(), &own).map_err(io::Error::other)?;
     let dir = models.join(format!("{}{}", prefix(repo, file), &revision[..8]));
-    let wants = [
-        Pinned { repo, revision: &revision, name: file, sha: gguf.sha256.as_deref(), len: gguf.size },
-        Pinned { repo: &tok_repo, revision: &tok_rev, name: &tok.name, sha: tok.sha256.as_deref(), len: tok.size },
-    ];
+    let mut wants = vec![Pinned { repo, revision: &revision, name: file, sha: gguf.sha256.as_deref(), len: gguf.size }];
+    if let Some((tok_repo, tok_rev, tok)) = &tok {
+        wants.push(Pinned { repo: tok_repo, revision: tok_rev, name: &tok.name, sha: tok.sha256.as_deref(), len: tok.size });
+    }
     let shas = crate::meaning::fetch_from(hub, &dir, &wants, p)?;
+    // No name: the tokenizer is built from the weights file's header each time it is loaded.
+    let tokenizer = match tok {
+        Some((repo, revision, t)) => Fetched { repo, revision, name: t.name, sha256: shas[1].clone(), len: t.size },
+        None => Fetched { repo: String::new(), revision: String::new(), name: String::new(), sha256: String::new(), len: 0 },
+    };
     let record = Record {
         gguf: Fetched { repo: repo.into(), revision: revision.clone(), name: file.into(), sha256: shas[0].clone(), len: gguf.size },
-        tokenizer: Fetched { repo: tok_repo, revision: tok_rev, name: tok.name, sha256: shas[1].clone(), len: tok.size },
+        tokenizer,
         facts,
         downloaded: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
     };
@@ -1064,6 +1080,11 @@ pub(crate) mod tests {
     pub(crate) const TINY: Tiny = Tiny { vocab: 40, hidden: 8, heads: 2, kv: 1, dim: 4, ffn: 16 };
 
     pub(crate) fn tiny_model(arch: &str, template: &str) -> (Vec<u8>, Vec<u8>) {
+        tiny_model_with(arch, template, vec![])
+    }
+
+    /// The same with more entries in its header (its own tokenizer's, say).
+    pub(crate) fn tiny_model_with(arch: &str, template: &str, extra: Vec<(String, Value)>) -> (Vec<u8>, Vec<u8>) {
         let Tiny { vocab, hidden, heads, kv, dim, ffn } = TINY;
         let d = Device::Cpu;
         let t = |rows: usize, cols: usize, seed: f32| {
@@ -1089,7 +1110,7 @@ pub(crate) mod tests {
             ("blk.0.ffn_up.weight".into(), t(ffn, hidden, 2.1)),
             ("blk.0.ffn_down.weight".into(), t(hidden, ffn, 2.3)),
         ];
-        let md: Vec<(String, Value)> = vec![
+        let mut md: Vec<(String, Value)> = vec![
             ("general.architecture".into(), Value::String(arch.into())),
             ("general.base_model.0.repo_url".into(), Value::String("https://huggingface.co/org/base".into())),
             ("general.dtype".into(), Value::U32(0)),
@@ -1104,6 +1125,7 @@ pub(crate) mod tests {
             ("tokenizer.ggml.eos_token_id".into(), Value::U32(1)),
             ("tokenizer.chat_template".into(), Value::String(template.into())),
         ];
+        md.extend(extra);
         let mut gguf = io::Cursor::new(Vec::new());
         let md_ref: Vec<(&str, &Value)> = md.iter().map(|(k, v)| (k.as_str(), v)).collect();
         let t_ref: Vec<(&str, &QTensor)> = tensors.iter().map(|(k, v)| (k.as_str(), v)).collect();
@@ -1542,6 +1564,44 @@ pub(crate) mod tests {
         // A panic in a worker thread, as candle's, comes back to the caller and is caught.
         let worker = caught(|| std::thread::spawn(|| -> i32 { panic!("worker") }).join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
         assert_eq!(worker, None);
+    }
+
+    /// The header entries of a tokenizer of the tiny model's own: SentencePiece, a mark for each
+    /// turn, then the letters.
+    pub(crate) fn own_tokenizer() -> Vec<(String, gguf_file::Value)> {
+        use candle_core::quantized::gguf_file::Value as V;
+        let mut tokens: Vec<String> = ["<unk>", "<|im_end|>", "<|im_start|>", "\u{2581}"].map(String::from).into();
+        tokens.extend(('a'..='z').chain('0'..='9').map(|c| c.to_string()));
+        let types: Vec<V> = (0..tokens.len()).map(|i| V::I32(if i == 0 { 2 } else if i < 3 { 3 } else { 1 })).collect();
+        vec![
+            // A letter to a token, so the prompt is long: the model is given room for it.
+            ("qwen3.context_length".into(), V::U32(2048)),
+            ("tokenizer.ggml.model".into(), V::String("llama".into())),
+            ("tokenizer.ggml.add_space_prefix".into(), V::Bool(false)),
+            ("tokenizer.ggml.scores".into(), V::Array(tokens.iter().map(|_| V::F32(0.0)).collect())),
+            ("tokenizer.ggml.token_type".into(), V::Array(types)),
+            ("tokenizer.ggml.unknown_token_id".into(), V::U32(0)),
+            ("tokenizer.ggml.tokens".into(), V::Array(tokens.into_iter().map(V::String).collect())),
+        ]
+    }
+
+    /// No `tokenizer.json` in the repository, none in the base model's (behind a login: not on
+    /// this Hub): the tokenizer is the file's own, and only the weights are downloaded.
+    #[test]
+    fn a_file_without_a_tokenizer_json_is_taken_with_its_own_tokenizer() {
+        let (gguf, _) = tiny_model_with("qwen3", CHATML, own_tokenizer());
+        let (url, asked) = hub(vec![("org/own-GGUF", "aaaaaaaa11", vec![("own-Q8_0.gguf", gguf, true)])]);
+        let models = scratch("own");
+        let dir = download_from(&url, &models, "org/own-GGUF", "own-Q8_0.gguf", false, &Progress::default()).unwrap();
+        let r = whole(&dir).expect("whole without a tokenizer file");
+        assert!(r.tokenizer.name.is_empty() && r.tokenizer.len == 0);
+        assert!(!asked.try_iter().any(|p| p.ends_with("tokenizer.json") && p.contains("resolve")), "no tokenizer.json was fetched");
+        // A file whose header holds none either is refused, with both reasons.
+        let (gguf, _) = tiny_model_with("qwen3", CHATML, vec![("tokenizer.ggml.model".into(), Value::String("llama".into()))]);
+        let (url, _) = hub(vec![("org/bad-GGUF", "aaaaaaaa11", vec![("bad-Q8_0.gguf", gguf, true)])]);
+        let err = download_from(&url, &models, "org/bad-GGUF", "bad-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
+        assert!(err.contains("tokenizer.json") && err.contains("its own:"), "{err}");
+        let _ = std::fs::remove_dir_all(&models);
     }
 
     #[test]
