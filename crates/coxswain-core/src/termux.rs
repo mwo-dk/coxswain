@@ -71,7 +71,9 @@ pub fn copy(text: &str) -> bool {
     let Some(set) = program("termux-clipboard-set") else {
         return false;
     };
-    let Ok(mut child) = crate::tools::command(set)
+    let mut c = crate::tools::command(set);
+    // A group of its own, so a stop ends termux-api too, which holds the pipe's other end.
+    let Ok(mut child) = crate::tools::own_group(&mut c)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -84,9 +86,9 @@ pub fn copy(text: &str) -> bool {
     let stdin = child.stdin.take();
     let text = text.to_owned();
     let writer = std::thread::spawn(move || stdin.is_some_and(|mut i| i.write_all(text.as_bytes()).is_ok()));
-    // Once it is stopped, its end of the pipe is closed and the write ends.
     let done = crate::tools::wait(&mut child, Duration::from_secs(3)).is_ok_and(|s| s.success());
-    writer.join().unwrap_or(false) && done
+    // Stopped, the writer is left: its write ends with the pipe, and is not waited for.
+    done && writer.join().unwrap_or(false)
 }
 
 /// Whether the phone runs on its battery: `None` when Termux:API cannot tell.

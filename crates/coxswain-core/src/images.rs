@@ -182,7 +182,7 @@ pub fn stop(rt: &Path, name: &str) {
     for verb in [&["kill", name][..], &["rm", "-f", name]] {
         let mut c = crate::tools::command(rt);
         c.args(verb);
-        let _ = crate::tools::capture(c, crate::tools::ASK_RUNTIME, 4096);
+        let _ = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 4096);
     }
 }
 
@@ -468,7 +468,7 @@ pub(crate) fn rootless(rt: &Path) -> bool {
     let mut c = crate::tools::command(rt);
     c.args(["info", "--format", "{{.Host.Security.Rootless}}"]);
     // A podman stuck on a stale lock is asked again next time, not believed for good.
-    let Ok(o) = crate::tools::capture(c, crate::tools::ASK_RUNTIME, 4096) else { return true };
+    let Ok(o) = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 4096) else { return true };
     *ROOTLESS.get_or_init(|| String::from_utf8_lossy(&o.stdout).trim() != "false")
 }
 

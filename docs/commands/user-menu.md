@@ -157,8 +157,12 @@ names with spaces or quotes are safe; do not put your own quotes around a placeh
 that does (`vim "%f"` or `ls '%s'`) does not run: the status line says *%f is inside quotes in
 this command, where the shell could run a file’s name as code*. Inside quotes the shell would
 read the name Coxswain quoted as part of your quoted text, so a file named `$(touch x)` would run
-`touch x`. Take the quotes away and the entry runs. `%%` may stand inside quotes (`printf
-'%%s\n' %f`).
+`touch x`. Take the quotes away and the entry runs; for text around a name, close the quotes
+before the placeholder and open them after it (`git commit -m "Update "%f` or
+`notify-send "Done: "%s`). `%%` may stand inside quotes (`printf '%%s\n' %f`), and on Windows
+`%d`, which is `.` there, may too. On the BSDs, illumos, Linux and macOS a name is also handed to
+the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line, `"${COXSWAIN_0}"`
+in its place), so even inside `$(…)` or a here-document it is never read as code.
 
 ## Ready-made entries to copy
 

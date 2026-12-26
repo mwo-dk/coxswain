@@ -67,19 +67,39 @@ pub fn container_runtime(cfg: &crate::config::PreviewConfig) -> Option<(&'static
 
 /// The bytes of the container image named exactly `image`, when the runtime `rt` has it.
 pub fn image_size(rt: &Path, image: &str) -> Option<u64> {
+    image_size_within(rt, image, IMAGE_SIZE_LIMIT)
+}
+
+/// How long `image_size` waits. Long: podman holds its storage lock while it writes a large
+/// layer, and a size not known reads as an image not there (pulled again, forgotten). It only
+/// keeps a runtime stuck on a stale lock from holding the thread for ever.
+const IMAGE_SIZE_LIMIT: Duration = Duration::from_secs(300);
+
+fn image_size_within(rt: &Path, image: &str, limit: Duration) -> Option<u64> {
     let mut c = command(rt);
     c.args(["image", "inspect", "--format", "{{.Size}}", image]);
-    // A runtime stuck on a stale lock never answers: not asked for ever.
-    let out = capture(c, ASK_RUNTIME, 4096).ok()?;
+    let out = capture_aside(c, limit, 4096).ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().parse().ok())
         .flatten()
 }
 
-/// How long a quick question to podman or docker may take (an image's size, whether it runs
-/// rootless, stopping a container): one stuck on a stale lock would hold its thread for ever.
+/// How long a quick question to podman or docker may take (whether it runs rootless, stopping
+/// a container): one stuck on a stale lock would hold its thread for ever.
 pub const ASK_RUNTIME: Duration = Duration::from_secs(15);
+
+/// `capture` of a program that is not the file this thread reads: its time limit is not noted
+/// as that file taking too long (`took_too_long`), and what was noted before stays.
+pub fn capture_aside(c: Command, timeout: Duration, max: u64) -> std::io::Result<std::process::Output> {
+    let before = took_too_long();
+    let out = capture(c, timeout, max);
+    let _ = took_too_long();
+    if before {
+        note_too_long();
+    }
+    out
+}
 
 /// The app id when Coxswain runs in a Flatpak. The host's programs are then seen under
 /// `/run/host` (`--filesystem=host`), and run there with `flatpak-spawn --host`.
@@ -143,28 +163,83 @@ impl From<String> for Line {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quoted {
     No,
+    /// In `'…'`, or in bash's `$'…'`.
     Single,
     Double,
+    /// The character after an escaping `\` (sh) or `^` (cmd.exe).
+    Escaped,
 }
 
-/// For each byte of `line`, whether the shell reads it inside quotes: `'…'` and `"…"` as sh
-/// reads them (`single`), a `\` escaping the next character outside single quotes; or, for
-/// cmd.exe, only `"…"`, a `^` escaping the next character outside them. A quote itself counts
-/// as outside.
+/// For each byte of `line`, how the shell reads it. sh (`single`): `'…'`, `"…"`, bash's
+/// `$'…'`, a `\` escaping the next character outside single quotes, `$(…)` and `` `…` `` reading
+/// as a line of their own (so `"$(basename "%f")"` is outside quotes at `%f`), and a `#` that
+/// starts a word making the rest of its line a comment. cmd.exe: only `"…"`, a `^` escaping the
+/// next character outside them. A quote that closes counts as inside.
 pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Frame {
+        Plain,
+        Single,
+        Ansi,
+        Double,
+        Subst,
+        Tick,
+    }
     let mut at = Vec::with_capacity(line.len());
-    let (mut q, mut escaped) = (Quoted::No, false);
-    for c in line.chars() {
-        at.extend(std::iter::repeat_n(q, c.len_utf8()));
-        match (q, c) {
-            _ if escaped => escaped = false,
-            (Quoted::No | Quoted::Double, '\\') if single => escaped = true,
-            (Quoted::No, '^') if !single => escaped = true,
-            (Quoted::No, '\'') if single => q = Quoted::Single,
-            (Quoted::Single, '\'') => q = Quoted::No,
-            (Quoted::No, '"') => q = Quoted::Double,
-            (Quoted::Double, '"') => q = Quoted::No,
-            _ => {}
+    let mut stack = vec![Frame::Plain];
+    let (mut escaped, mut comment, mut prev) = (false, false, ' ');
+    let mut it = line.chars().peekable();
+    while let Some(c) = it.next() {
+        let f = *stack.last().unwrap_or(&Frame::Plain);
+        let shown = if escaped {
+            Quoted::Escaped
+        } else {
+            match f {
+                Frame::Single | Frame::Ansi => Quoted::Single,
+                Frame::Double => Quoted::Double,
+                _ => Quoted::No,
+            }
+        };
+        at.extend(std::iter::repeat_n(shown, c.len_utf8()));
+        let open = matches!(f, Frame::Plain | Frame::Subst | Frame::Tick);
+        if escaped {
+            escaped = false;
+        } else if comment {
+            comment = c != '\n';
+        } else if !single {
+            match (f, c) {
+                (Frame::Plain, '^') => escaped = true,
+                (Frame::Plain, '"') => stack.push(Frame::Double),
+                (Frame::Double, '"') => drop(stack.pop()),
+                _ => {}
+            }
+        } else {
+            match c {
+                '\\' if f != Frame::Single => escaped = true,
+                '\'' if open => stack.push(Frame::Single),
+                '\'' if matches!(f, Frame::Single | Frame::Ansi) => drop(stack.pop()),
+                '"' if open => stack.push(Frame::Double),
+                '"' if f == Frame::Double => drop(stack.pop()),
+                '$' if (open || f == Frame::Double) && it.peek() == Some(&'(') => {
+                    stack.push(Frame::Subst);
+                    at.push(shown);
+                    it.next();
+                }
+                '$' if open && it.peek() == Some(&'\'') => {
+                    stack.push(Frame::Ansi);
+                    at.push(shown);
+                    it.next();
+                }
+                ')' if f == Frame::Subst => drop(stack.pop()),
+                '`' if f == Frame::Tick => drop(stack.pop()),
+                '`' if open || f == Frame::Double => stack.push(Frame::Tick),
+                '#' if open && (prev.is_whitespace() || ";|&()".contains(prev)) => comment = true,
+                _ => {}
+            }
+        }
+        prev = c;
+        if stack.is_empty() {
+            stack.push(Frame::Plain);
         }
     }
     at
@@ -180,6 +255,8 @@ pub fn put(line: &str, placeholder: &str, word: &str) -> String {
         out += &line[last..i];
         match quoting[i] {
             Quoted::No => out += word,
+            // `\` and a line break are no character at all to sh: the `\` escapes no quote.
+            Quoted::Escaped => out += &format!("\n{word}"),
             Quoted::Single => out += &format!("'{word}'"),
             Quoted::Double => out += &format!("\"{word}\""),
         }
@@ -205,10 +282,26 @@ impl Line {
         }
     }
 
+    /// `s` as a word of a template the user wrote (F2's entries): on Unix a variable the line
+    /// sets before it (`COXSWAIN_n='…'`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
+    /// or comments the template has around it, sh only ever expands the value, never reads it
+    /// as code. On Windows `word`.
+    pub fn var(&mut self, s: &str) -> String {
+        if cfg!(windows) {
+            return self.word(s);
+        }
+        if crate::config::quote(s) == s {
+            return s.to_string();
+        }
+        let name = format!("COXSWAIN_{}", self.env.len());
+        self.env.push((name.clone(), s.into()));
+        format!("\"${{{name}}}\"")
+    }
+
     /// The line as it reads with its values in, for showing.
     pub fn shown(&self) -> String {
         self.env.iter().fold(self.cmd.clone(), |l, (k, v)| {
-            l.replace(&format!("%{k}%"), v)
+            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("%{k}%"), v)
         })
     }
 
@@ -231,8 +324,11 @@ impl Line {
         }
         #[cfg(not(windows))]
         {
+            // `var`'s values, set by the line itself: an environment would not reach a host
+            // program through flatpak-spawn.
+            let set: String = self.env.iter().map(|(k, v)| format!("{k}={}\n", crate::config::quote(v))).collect();
             let mut c = user_command("sh");
-            c.arg("-c").arg(&self.cmd);
+            c.arg("-c").arg(set + &self.cmd);
             c
         }
     }
@@ -760,15 +856,30 @@ pub fn this_app() -> std::io::Result<PathBuf> {
 /// Called first thing, before other threads run, since it changes the environment.
 pub fn login_path() {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut c = command(shell);
-    c.args(["-lc", "echo $PATH"]);
-    // A login shell that waits for something never holds up the start for long.
-    if let Ok(out) = capture(c, Duration::from_secs(10), 64 << 10) {
-        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() && !path.is_empty() {
-            // Safety: nothing else runs yet, so no other thread reads the environment.
-            unsafe { std::env::set_var("PATH", path) };
+    // Not in a process group of its own (`capture`): started from a terminal, a login shell
+    // that touches it would be stopped. One that waits for something is ended after 10 s.
+    let Ok(mut child) = command(shell).args(["-lc", "echo $PATH"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pipe = child.stdout.take();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut p) = pipe {
+            let _ = (&mut p).take(64 << 10).read_to_string(&mut s);
         }
+        let _ = tx.send(s);
+    });
+    let before = took_too_long();
+    let done = wait(&mut child, Duration::from_secs(10)).is_ok_and(|s| s.success());
+    let _ = took_too_long();
+    if before {
+        note_too_long();
+    }
+    // A program the rc files left running could hold the pipe open: not waited for long.
+    let path = if done { rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default() } else { String::new() };
+    let path = path.trim();
+    if !path.is_empty() {
+        // Safety: nothing else runs yet, so no other thread reads the environment.
+        unsafe { std::env::set_var("PATH", path) };
     }
 }
 
@@ -1051,21 +1162,22 @@ mod tests {
     use super::*;
 
     /// A runtime that never answers (stuck on a stale lock) does not hold the asking thread for
-    /// ever: its image size is unknown once `ASK_RUNTIME` has passed (#1816).
+    /// ever: its image size is unknown once the limit has passed (#1816).
     #[cfg(unix)]
     #[test]
     fn a_stuck_runtime_is_not_waited_for_for_ever() {
         use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-stuck-rt-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        let rt = d.join("podman");
-        std::fs::write(&rt, "#!/bin/sh\nexec sleep 600\n").unwrap();
+        let (rt, started) = (d.join("podman"), d.join("started"));
+        std::fs::write(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display())).unwrap();
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = rt.clone();
-        std::thread::spawn(move || tx.send(image_size(&asked, "x")).unwrap());
+        std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(1))).unwrap());
         // Only a guard against a hang: the answer itself proves it.
-        assert_eq!(rx.recv_timeout(crate::test_limit(ASK_RUNTIME * 4)).expect("image_size waited for ever"), None);
+        assert_eq!(rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("image_size waited for ever"), None);
+        assert!(started.exists(), "the runtime was asked");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1079,6 +1191,19 @@ mod tests {
         assert_eq!((q[3], q[6], q[11]), (No, Double, No));
     }
 
+    #[test]
+    fn quoting_sees_substitutions_ansi_quotes_and_comments() {
+        use Quoted::*;
+        let at = |line: &str, needle: &str| quoting(line, true)[line.find(needle).unwrap()];
+        assert_eq!(at(r#"a "$(b "@")""#, "@"), Double);
+        assert_eq!(at(r#"a "$(b @)""#, "@"), No);
+        assert_eq!(at("a \"`b @`\"", "@"), No);
+        assert_eq!(at(r"a $'it\'s' '@'", "@"), Single);
+        assert_eq!(at(r"a \@", "@"), Escaped);
+        assert_eq!(at("# it's\n'@'", "@"), Single);
+        assert_eq!(at("a#'b' @", "@"), No, "a # inside a word starts no comment");
+    }
+
     /// A placeholder inside the line's own quotes gets a word that sh reads as that word,
     /// never as code (#1816).
     #[cfg(unix)]
@@ -1086,7 +1211,7 @@ mod tests {
     fn put_keeps_a_word_one_word_inside_quotes() {
         let evil = "$(echo INJECTED) x'y";
         let w = crate::config::quote(evil);
-        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\""] {
+        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\"", "printf '%s\\n' \"$(printf '%s' @)\"", "printf '%s\\n' \\@"] {
             let out = std::process::Command::new("sh").arg("-c").arg(put(line, "@", &w)).output().unwrap();
             let want = if line.contains('[') { format!("[{evil}]\n") } else { format!("{evil}\n") };
             assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{line}");
