@@ -159,6 +159,10 @@ impl Request {
     /// Write the paths, one per line, UTF-8, to the file, or to `stdout` (the program's own
     /// standard output, kept apart from the terminal the panels are drawn on).
     pub fn write(&self, paths: &[PathBuf], stdout: &mut dyn Write) -> io::Result<()> {
+        // Whatever the caller did before (a copy out of an archive lands in the cache folder).
+        if let Some(p) = paths.iter().find(|p| !one_line(p)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {}", t!("pick.bad_name"), p.display())));
+        }
         let text: String = paths.iter().map(|p| format!("{}\n", p.to_string_lossy())).collect();
         match &self.out {
             Some(f) => std::fs::write(f, text),
@@ -169,9 +173,11 @@ impl Request {
 
 /// Whether `path` goes to the caller as the one line it is: UTF-8, with no line break. A file
 /// named `a\n.bashrc` would be two paths to it, the second in its own folder; a name that is
-/// not UTF-8 would be a different name.
+/// not UTF-8 would be a different name. Any control character counts as a break (a tab too)
+/// (some readers split at `\x0b`, `\x0c` or U+0085), and so do U+2028 and U+2029; U+FFFD too,
+/// which is what a name that is not UTF-8 becomes on its way from the desktop app's page.
 fn one_line(path: &Path) -> bool {
-    path.to_str().is_some_and(|s| !s.contains(['\n', '\r']))
+    path.to_str().is_some_and(|s| !s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fffd}')))
 }
 
 /// Standard output is kept for the paths alone: it becomes `to` (the terminal, or the null
@@ -338,6 +344,11 @@ mod tests {
         // A path the caller would read as two, or as another name, is never given (#1816).
         assert_eq!(files.judge(&[], Some(file("/d/a\n.bashrc")), false), Verdict::Refuse("pick.bad_name"));
         assert_eq!(files.judge(&[], Some(file("/d\r/a")), false), Verdict::Refuse("pick.bad_name"));
+        for odd in ["/d/a\u{2028}b", "/d/a\x0bb", "/d/a\u{85}b", "/d/caf\u{fffd}"] {
+            assert_eq!(files.judge(&[], Some(file(odd)), false), Verdict::Refuse("pick.bad_name"), "{odd:?}");
+        }
+        assert_eq!(files.judge(&[], Some(file("/d/a\tb")), false), Verdict::Refuse("pick.bad_name"));
+        assert!(files.write(&["/d/a\nb".into()], &mut Vec::new()).is_err(), "write refuses it too");
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStrExt;

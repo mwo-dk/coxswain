@@ -114,8 +114,9 @@ own kinds should check the path it gets.
 ## What comes back
 
 - Each chosen path is one line, UTF-8, in `FILE` or on standard output (nothing else is
-  printed there), and the exit status is `0`. A path with a line break in it, or with a name
-  that is not UTF-8 text, cannot be chosen: the program would read it as two paths, or as
+  printed there), and the exit status is `0`. A path with a line break or any other control
+  character in it (a tab, `\x0b`, U+0085 and the like, and the line and paragraph separators
+  U+2028 and U+2029), or with a name that is not UTF-8 text, cannot be chosen: the program would read it as two paths, or as
   another name. The status line says *Its path has a line break or characters that are not
   text*; rename it in the normal Coxswain first.
 - Cancelling, or closing the terminal or the window, prints nothing and exits `1`; a `FILE` left by an earlier run is not touched, so read the exit status first.
