@@ -80,7 +80,10 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    gemma3, glm4. A model server (Ollama, LM Studio) can run it.* A header whose sizes or
    tensors make no sense is refused too, and so is a model that would not fit in this machine's
    memory with what it needs beside its weights: *… needs about 40 GB of memory, more than this
-   machine has (16 GB). Pick a smaller file, such as one quantised to fewer bits.*
+   machine has (16 GB). Pick a smaller file, such as one quantised to fewer bits.* The memory a
+   model is said to need in the list of models is advice (twice its weights, what candle keeps
+   beside them, and 4 GB for the rest); this refusal is the hard floor (its weights and that
+   working memory together more than the machine has).
 3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
    says it was made from (a GGUF repository by a third party seldom has one). With neither, it
    says so: *… has no tokenizer.json, nor has the model it was made from (…)*. A model behind a

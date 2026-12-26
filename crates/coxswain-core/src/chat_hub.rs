@@ -343,11 +343,11 @@ fn architecture(c: &gguf_file::Content) -> &str {
     c.metadata.get("general.architecture").and_then(|v| v.to_string().ok()).map_or("", |a| a.as_str())
 }
 
-/// What candle allocates for `c` besides its weights, in values (the largest of its sets of
-/// sizes): see [`memory`].
-pub(crate) fn estimate(c: &gguf_file::Content) -> u64 {
+/// What candle allocates for `c` besides its weights, in values, when the model is given
+/// `context` tokens (the largest of its sets of sizes): see [`memory`].
+pub(crate) fn estimate(c: &gguf_file::Content, context: usize) -> u64 {
     let (arch, widest) = (architecture(c), widest_in(c));
-    Sizes::all(c).iter().filter_map(|(_, s)| memory(arch, s, widest)).max().unwrap_or(0).clamp(0, i128::from(u64::MAX)) as u64
+    Sizes::all(c).iter().filter_map(|(_, s)| memory(arch, s, widest, context as i128)).max().unwrap_or(0).clamp(0, i128::from(u64::MAX)) as u64
 }
 
 /// The longest dimension of a layer's tensor in `c`.
@@ -357,7 +357,7 @@ fn widest_in(c: &gguf_file::Content) -> i128 {
 
 /// Values candle keeps for `c` beyond the file's own bytes: what [`estimate`] counts, and the
 /// matrices it makes 32-bit (an F16 or BF16 matrix takes twice its bytes in memory).
-pub(crate) fn beside(c: &gguf_file::Content) -> u64 {
+pub(crate) fn beside(c: &gguf_file::Content, context: usize) -> u64 {
     use candle_core::quantized::GgmlDType as T;
     let widened: u64 = c
         .tensor_infos
@@ -365,7 +365,7 @@ pub(crate) fn beside(c: &gguf_file::Content) -> u64 {
         .filter(|i| matches!(i.ggml_dtype, T::F16 | T::BF16))
         .map(|i| elements(i).unwrap_or(0) as u64 / 2)
         .fold(0u64, u64::saturating_add);
-    estimate(c).saturating_add(widened)
+    estimate(c, context).saturating_add(widened)
 }
 
 pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
@@ -404,7 +404,8 @@ pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
         if z.width % even != 0 {
             return Err(format!("{k}: a head {} wide, not a multiple of {even}", z.width));
         }
-        if memory(arch, &z, widest).is_some_and(|most| most > MOST_MEMORY) {
+        // At the most the app gives any model.
+        if memory(arch, &z, widest, crate::chat::CONTEXT as i128).is_some_and(|most| most > MOST_MEMORY) {
             return Err(format!("{k}: its sizes together come to more than {MOST_MEMORY} values"));
         }
     }
@@ -417,11 +418,11 @@ pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
 /// makes for each layer on the CPU (4096 positions). A rough sum, above what candle uses, that
 /// real models clear easily. The weights are not counted: they are read from the file, and
 /// `tensors_fit` holds each to what the file has.
-fn memory(arch: &str, z: &Sizes, widest: i128) -> Option<i128> {
+fn memory(arch: &str, z: &Sizes, widest: i128, given: i128) -> Option<i128> {
     // Llama's and Phi-3's tables are as wide as the header's rope dimensions, as candle reads them.
     let rope = if z.rope > 0 { z.rope } else { z.width };
-    // The context candle is given: no more than the app uses.
-    let context = z.context.min(crate::chat::CONTEXT as i128);
+    // The context candle is given: what the app gives on this device, no more than the header's.
+    let context = z.context.min(given);
     let (positions, tables, width, cache) = match arch {
         "qwen3" => (context, 1, z.width, 4096 * z.kv * z.width * 2),
         "qwen2" | "glm4" => (context, 1, z.width, 0),
@@ -500,9 +501,12 @@ pub(crate) fn fits_memory(file_len: u64, values: u64, ram_gb: u64) -> bool {
 
 /// What the user is told when `file` would not fit in this machine's memory.
 pub(crate) fn too_big(file: &str, file_len: u64, values: u64) -> String {
-    let have = crate::setup::ram_gb();
-    // Rounded up, and above what the machine has, so the two never read the same.
-    let need = values.saturating_mul(4).saturating_add(file_len).div_ceil(1 << 30).max(have + 1);
+    too_big_in(file, file_len, values, crate::setup::ram_gb())
+}
+
+/// The same for a machine of `have` GB. Rounded up: as `fits_memory` refused, it reads above.
+fn too_big_in(file: &str, file_len: u64, values: u64, have: u64) -> String {
+    let need = values.saturating_mul(4).saturating_add(file_len).div_ceil(1 << 30);
     t!("ask.hub_too_big", "file" => file, "need" => need.to_string(), "have" => have.to_string())
 }
 
@@ -618,8 +622,8 @@ pub struct Facts {
     /// The repository of the model it was made from, when the header names one.
     #[serde(default)]
     pub base: Option<String>,
-    /// Values candle keeps for it beyond the file's bytes (`beside`): `chat::Model`'s memory
-    /// counts them.
+    /// Values candle keeps for it beyond the file's bytes (`beside`), with the context it is
+    /// given on the processor: `chat::Model`'s memory counts them.
     #[serde(default)]
     pub memory: u64,
 }
@@ -654,7 +658,7 @@ impl Facts {
         }
         let hybrid = text("tokenizer.chat_template").is_some_and(|t| t.contains("enable_thinking"));
         let base = text("general.base_model.0.repo_url").and_then(|u| repo_of_url(&u));
-        Ok(Facts { architecture, context, layers, head, hybrid, base, memory: beside(c) })
+        Ok(Facts { architecture, context, layers, head, hybrid, base, memory: beside(c, crate::chat::context_on(true)) })
     }
 
     /// Memory the machine should have for a model of `bytes`, in GB: twice its weights and
@@ -891,8 +895,9 @@ pub(crate) fn gguf_files_from(hub: &str, repo: &str) -> Result<Vec<HubFile>, Str
     Ok(ggufs)
 }
 
-/// The start of `repo`'s `file` at `revision`, enough to read its header.
-fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<Facts, String> {
+/// The start of `repo`'s `file` at `revision`, enough to read its header: what it says, and
+/// the values candle would keep beside it on the device this machine would run it on.
+fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<(Facts, u64), String> {
     let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
     let mut want = HEAD.min(size.max(1));
     loop {
@@ -912,7 +917,7 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .read_to_end(&mut head)
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
         match read_header(&mut io::Cursor::new(&head), head.len() as u64, size) {
-            Ok(c) => return Facts::of(&c, file),
+            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)))),
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
             Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
             Err(e) => return Err(e.said(file)),
@@ -978,10 +983,10 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
     if let Some((dir, _)) = have.filter(|(_, r)| gguf.sha256.as_deref() == Some(r.gguf.sha256.as_str())) {
         return Ok(dir);
     }
-    let facts = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
+    let (facts, values) = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
     // Nothing is downloaded that this machine could not hold.
-    if !fits_memory(gguf.size, facts.memory, crate::setup::ram_gb()) {
-        return Err(io::Error::other(too_big(file, gguf.size, facts.memory)));
+    if !fits_memory(gguf.size, values, crate::setup::ram_gb()) {
+        return Err(io::Error::other(too_big(file, gguf.size, values)));
     }
     let (tok_repo, tok_rev, tok) = tokenizer(hub, repo, &revision, &files, facts.base.as_deref()).map_err(io::Error::other)?;
     let dir = models.join(format!("{}{}", prefix(repo, file), &revision[..8]));
@@ -1046,8 +1051,20 @@ pub(crate) mod tests {
 
     /// A tiny Qwen3 (one layer, eight numbers wide) in a GGUF file, its tokenizer, and its
     /// template: a model that runs, written here, so no test downloads one.
+    /// The sizes of [`tiny_model`].
+    pub(crate) struct Tiny {
+        pub vocab: usize,
+        pub hidden: usize,
+        pub heads: u32,
+        pub kv: u32,
+        pub dim: u32,
+        pub ffn: usize,
+    }
+
+    pub(crate) const TINY: Tiny = Tiny { vocab: 40, hidden: 8, heads: 2, kv: 1, dim: 4, ffn: 16 };
+
     pub(crate) fn tiny_model(arch: &str, template: &str) -> (Vec<u8>, Vec<u8>) {
-        let (vocab, hidden, heads, kv, dim, ffn) = (40usize, 8usize, 2u32, 1u32, 4u32, 16usize);
+        let Tiny { vocab, hidden, heads, kv, dim, ffn } = TINY;
         let d = Device::Cpu;
         let t = |rows: usize, cols: usize, seed: f32| {
             let v: Vec<f32> = (0..rows * cols).map(|i| ((i as f32 * 0.37 + seed).sin()) * 0.2).collect();
@@ -1359,25 +1376,32 @@ pub(crate) mod tests {
         // widest matrix (the feed-forward) counted for the prompt.
         for (arch, blocks, context, kv, width, widest) in [("qwen3", 40, 40_960, 8, 128, 17_408), ("gemma3", 48, 131_072, 8, 256, 15_360), ("gemma3", 62, 131_072, 16, 128, 21_504), ("llama", 80, 131_072, 8, 128, 28_672)] {
             let z = Sizes { blocks, context, heads: kv * 4, kv, width, embedding: kv * 4 * width, feed_forward: 0, rope: 0, experts: 0 };
-            assert!(memory(arch, &z, widest).unwrap() < MOST_MEMORY, "{arch}");
+            assert!(memory(arch, &z, widest, crate::chat::CONTEXT as i128).unwrap() < MOST_MEMORY, "{arch}");
         }
+        // Estimated with the context the model is given on its device: a Gemma 3 4B (34 layers,
+        // heads 256 wide, a feed-forward of 10,240) on the processor (2048 tokens) fits in an
+        // 8 GB machine with its 2.5 GB file, where the GPU's context would bring it near the edge.
+        let gemma4b = Sizes { blocks: 34, context: 131_072, heads: 8, kv: 4, width: 256, embedding: 2560, feed_forward: 10_240, rope: 0, experts: 0 };
+        let (cpu, gpu) = (memory("gemma3", &gemma4b, 10_240, 2048).unwrap(), memory("gemma3", &gemma4b, 10_240, 8192).unwrap());
+        assert_eq!(gpu - cpu, (8192 - 2048) * 10_240 * 4);
+        assert!(fits_memory(2_500_000_000, cpu as u64, 8));
         // The ceiling itself: 2^32 values pass, one prompt's worth more does not.
         let z = Sizes { blocks: 64, context: 0, heads: 8, kv: 8, width: 512, embedding: 4096, feed_forward: 0, rope: 0, experts: 0 };
-        assert_eq!(memory("gemma3", &z, 0), Some(MOST_MEMORY));
+        assert_eq!(memory("gemma3", &z, 0, 8192), Some(MOST_MEMORY));
         let z = Sizes { context: 1, ..z };
-        assert!(memory("gemma3", &z, 1).unwrap() > MOST_MEMORY);
+        assert!(memory("gemma3", &z, 1, 8192).unwrap() > MOST_MEMORY);
         // A context of any length is taken, since the model is given only the app's.
         let mut long = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
         long.metadata.insert("qwen3.context_length".into(), V::U32(u32::MAX));
         assert_eq!(sane(&long), Ok(()));
-        assert!(estimate(&long) < 1 << 26, "estimated with the app's context: {}", estimate(&long));
+        assert!(estimate(&long, crate::chat::CONTEXT) < 1 << 26, "estimated with the app's context: {}", estimate(&long, crate::chat::CONTEXT));
         // The head's width as candle takes it: Qwen2's code shares the embedding among the
         // heads, whatever key length the header gives.
         let mut qwen2 = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
         for (k, v) in [("general.architecture", V::String("qwen2".into())), ("qwen3.embedding_length", V::U32(65_536)), ("qwen3.attention.head_count", V::U32(1)), ("qwen3.attention.head_count_kv", V::U32(1)), ("qwen3.attention.key_length", V::U32(2)), ("qwen3.context_length", V::U32(1 << 20))] {
             qwen2.metadata.insert(k.into(), v);
         }
-        assert!(estimate(&qwen2) >= crate::chat::CONTEXT as u64 * 65_536, "{}", estimate(&qwen2));
+        assert!(estimate(&qwen2, crate::chat::CONTEXT) >= crate::chat::CONTEXT as u64 * 65_536, "{}", estimate(&qwen2, crate::chat::CONTEXT));
         qwen2.metadata.insert("qwen3.embedding_length".into(), V::U32(65_535));
         assert!(sane(&qwen2).unwrap_err().contains("not a multiple of 2"));
         // Written into a file, such a header is refused before candle reads it, and said.
@@ -1469,26 +1493,29 @@ pub(crate) mod tests {
         assert!(fits_memory(4 << 30, 1 << 28, 8));
         assert!(!fits_memory(5 << 30, 1 << 30, 8), "5 GB of weights and 4 GB more do not fit in 8 GB");
         assert!(fits_memory(u64::MAX, u64::MAX, 0), "memory not known: it may");
-        let said = too_big("m.gguf", 5 << 30, 1 << 30);
-        let need = 9.max(crate::setup::ram_gb() + 1);
-        assert!(said.contains("m.gguf") && said.contains(&need.to_string()), "{said}");
+        let said = too_big_in("m.gguf", 5 << 30, 1 << 30, 8);
+        assert!(said.contains("m.gguf") && said.contains("9 GB") && said.contains("8 GB"), "{said}");
+        // Rounded up: a refused model never reads as needing what the machine has.
+        let said = too_big_in("m.gguf", (8 << 30) + 1, 0, 8);
+        assert!(said.contains("9 GB") && said.contains("8 GB"), "{said}");
         let (real, _) = tiny_model("qwen3", CHATML);
         let c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
         let facts = Facts::of(&c, "t.gguf").unwrap();
-        assert_eq!(facts.memory, beside(&c));
-        assert_eq!(facts.memory, estimate(&c), "all F32: nothing made wider");
+        let cpu = crate::chat::context_on(true);
+        assert_eq!(facts.memory, beside(&c, cpu), "with the processor's context");
+        assert_eq!(facts.memory, estimate(&c, cpu), "all F32: nothing made wider");
         // An F16 matrix takes twice its bytes once candle makes it 32-bit.
         let mut half = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
-        half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap().ggml_dtype = candle_core::quantized::GgmlDType::F16;
-        assert_eq!(beside(&half), estimate(&half) + 16 * 8 / 2);
+        let up = half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap();
+        up.ggml_dtype = candle_core::quantized::GgmlDType::F16;
+        let (ffn, hidden) = (TINY.ffn, TINY.hidden);
+        assert_eq!(up.shape.dims(), [ffn, hidden]);
+        assert_eq!(beside(&half, cpu), estimate(&half, cpu) + (ffn * hidden / 2) as u64);
         // The memory a model wants: its weights twice, then what candle keeps beside, once.
         assert_eq!(Facts::ram_with(2_000_000_000, 0), 8);
         assert_eq!(Facts::ram_with(2_000_000_000, 5_000_000_000), 16, "2 × 2 + 5 + 4 = 13");
         assert_eq!(Facts::ram_with(2_000_000_000, 9_000_000_000), 32, "2 × 2 + 9 + 4 = 17");
-        // The two numbers said never read the same.
-        let have = crate::setup::ram_gb();
-        let said = too_big("m.gguf", have << 30, 1);
-        assert!(said.contains(&format!("{} GB", have + 1)), "{said}");
+
         assert!(facts.memory > 4096 * 2, "Qwen3's cache on the CPU is counted");
     }
 

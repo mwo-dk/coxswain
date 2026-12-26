@@ -158,6 +158,11 @@ pub(crate) fn metal(cpu_only: bool) -> bool {
     cfg!(target_os = "macos") && !cpu_only
 }
 
+/// The most tokens a named model is given on the device it runs on, `cpu_only` or not.
+pub(crate) fn context_on(cpu_only: bool) -> usize {
+    if metal(cpu_only) { CONTEXT } else { CPU_CONTEXT }
+}
+
 /// The models offered on a machine with `ram` GB: those it has the memory for, the small one
 /// always.
 pub fn fitting(ram: u64) -> impl Iterator<Item = &'static Model> {
@@ -811,7 +816,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
         return Err(Fail::Said(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", "))));
     }
     // A file this machine cannot hold is said, not read until memory runs out.
-    let values = crate::chat_hub::beside(&content);
+    let values = crate::chat_hub::beside(&content, m.context(device.is_cpu()));
     if !crate::chat_hub::fits_memory(len, values, crate::setup::ram_gb()) {
         return Err(Fail::Said(crate::chat_hub::too_big(&gguf, len, values)));
     }
