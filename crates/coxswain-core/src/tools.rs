@@ -289,6 +289,8 @@ const TERMINALS_RUN: &[&str] = &[
 /// placeholders in it (indices into `names`' list).
 #[derive(Clone, Default)]
 struct RuleWord {
+    /// Whether it holds an unquoted `<` or `>`: a redirection.
+    redir: bool,
     text: String,
     raw: String,
     names: Vec<usize>,
@@ -315,10 +317,11 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         }
         *open = false;
     };
-    let (mut plain_dollar, mut substitution) = (false, false);
+    let (mut plain_dollar, mut substitution, mut last_op) = (false, false, false);
     let mut k = 0;
     while k < chars.len() {
         let dollar_before = std::mem::take(&mut plain_dollar);
+        let op_before = std::mem::take(&mut last_op);
         let (at, c) = chars[k];
         let next = chars.get(k + 1).map(|n| n.1);
         if c == '%' {
@@ -367,6 +370,11 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         }
         if c == '$' && !double {
             plain_dollar = true;
+        }
+        // An unquoted `<` or `>` (not `<(`, `>(`) makes the word a redirection.
+        if matches!(c, '<' | '>') && !double && stack.is_empty() && next != Some('(') {
+            last_op = true;
+            word.redir = true;
         }
         match c {
             '\\' => esc = true,
@@ -450,8 +458,8 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 word.text.push(c);
             }
             // `>&`, `<&`, `>|` and `&>` are a redirection's, not a command's end.
-            '&' if word.text.ends_with(['>', '<']) || next == Some('>') => word.text.push(c),
-            '|' if word.text.ends_with('>') => word.text.push(c),
+            '&' if op_before || (next == Some('>') && !double) => word.text.push(c),
+            '|' if op_before && word.text.ends_with('>') => word.text.push(c),
             c if c.is_whitespace() || ";&|()".contains(c) => {
                 word.raw.pop();
                 end(&mut words, &mut word, &mut open);
@@ -497,7 +505,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         if std::mem::take(&mut skip) {
             continue;
         }
-        if op.starts_with(['<', '>']) || op.starts_with("&>") {
+        if w.redir && (op.starts_with(['<', '>']) || op.starts_with("&>")) {
             skip = op.trim_start_matches(['<', '>', '&', '|']).is_empty();
             continue;
         }
@@ -518,12 +526,6 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         let assign = t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()));
         if assign || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "}") {
             i += 1;
-            continue;
-        }
-        // A redirection before the program (`>log %f`), with its target when apart.
-        let op = t.trim_start_matches(|c: char| c.is_ascii_digit());
-        if op.starts_with(['<', '>']) {
-            i += if op.trim_start_matches(['<', '>', '&', '|']).is_empty() { 2 } else { 1 };
             continue;
         }
         let takes: &[&str] = match base(w).as_str() {
