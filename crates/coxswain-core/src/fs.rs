@@ -974,6 +974,7 @@ fn own_dir() -> fs::DirBuilder {
 
 /// A folder a copy or a move made: where, its original's metadata, and (unix) which folder it is
 /// on its disk, so a link or another folder put at its name meanwhile is never set instead.
+#[cfg_attr(not(unix), allow(dead_code))]
 struct MadeDir {
     path: PathBuf,
     meta: fs::Metadata,
@@ -985,8 +986,19 @@ impl MadeDir {
     fn new(path: &Path, meta: fs::Metadata) -> Self {
         #[cfg(unix)]
         let id = {
-            use std::os::unix::fs::MetadataExt;
-            fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+            // Opened without following a link, and only a folder of this user's: one another
+            // user put at the name in the moment since it was made is never noted as it.
+            // SAFETY: geteuid cannot fail.
+            let me = unsafe { libc::geteuid() };
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                .open(path)
+                .and_then(|f| f.metadata())
+                .ok()
+                .filter(|m| m.uid() == me)
+                .map(|m| (m.dev(), m.ino()))
         };
         MadeDir {
             path: path.to_path_buf(),
@@ -998,7 +1010,10 @@ impl MadeDir {
 
     /// Its original's date and the bits of its mode in `mask`, or with `mask` `None` this
     /// user's alone (`0700`) again; set through a handle opened without following a link and
-    /// found to be the folder made, never by its name.
+    /// found to be the folder made, never by its name. A set-group bit the folder took from the
+    /// one it was made in is kept when `mask` leaves the original's out: files made in it later
+    /// still get the team's group. A date the disk refuses (some network and FUSE disks) leaves
+    /// the mode to be set still.
     #[cfg(unix)]
     fn set(&self, mask: Option<u32>) -> io::Result<()> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -1007,14 +1022,15 @@ impl MadeDir {
         if self.id != Some((m.dev(), m.ino())) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "not the folder made"));
         }
+        let inherited = m.permissions().mode() & 0o2000;
         let mode = match mask {
             Some(mask) => {
                 if let Ok(t) = self.meta.modified() {
-                    f.set_modified(t)?;
+                    let _ = f.set_modified(t);
                 }
-                self.meta.permissions().mode() & mask
+                self.meta.permissions().mode() & mask | inherited & !mask
             }
-            None => 0o700,
+            None => 0o700 | inherited,
         };
         f.set_permissions(fs::Permissions::from_mode(mode))
     }
@@ -1026,11 +1042,14 @@ impl MadeDir {
 /// so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
 /// made them.
 fn settle(dirs: &[MadeDir], own: bool) {
+    // Permission bits and the sticky one (a shared folder whose files only their owners may
+    // remove stays so), not set-user or set-group ones. Given back, the outermost first: a
+    // folder its original kept from its owner can then be opened again.
     #[cfg(unix)]
-    for d in dirs.iter().rev() {
-        // Permission bits and the sticky one (a shared folder whose files only their owners
-        // may remove stays so), not set-user or set-group ones.
-        let _ = d.set(own.then_some(0o1777));
+    if own {
+        dirs.iter().rev().for_each(|d| drop(d.set(Some(0o1777))));
+    } else {
+        dirs.iter().for_each(|d| drop(d.set(None)));
     }
     #[cfg(not(unix))]
     let _ = (dirs, own);
@@ -1067,7 +1086,8 @@ fn copy_entry(src: &Path, to: &Path, dirs: &mut Vec<MadeDir>) -> io::Result<()> 
     if ft.is_dir() {
         match own_dir().create(to) {
             Ok(()) => dirs.push(MadeDir::new(to, meta)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && to.is_dir() => {}
+            // Merged into (as `create_dir_all` takes it: a mount point may say so otherwise).
+            Err(_) if to.is_dir() => {}
             Err(e) => return Err(e),
         }
         for de in fs::read_dir(src)? {
@@ -3898,6 +3918,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     thread_local! {
         /// A test's folder being copied into, and the folders under it seen open to others while
         /// the copy was under way.
@@ -3939,7 +3960,7 @@ mod tests {
         struct Open(PathBuf);
         impl Drop for Open {
             fn drop(&mut self) {
-                for p in ["private/ro", "shared/private/ro", "merge/private/ro", "across/ro", "moved/ro"] {
+                for p in ["private/ro", "shared/private/ro", "merge/private/ro", "across/ro", "moved/ro", "moved-root/m/ro", "team/private/ro"] {
                     let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
                 }
             }
@@ -3988,6 +4009,16 @@ mod tests {
         super::copy(&src, &merge).unwrap();
         assert_eq!(mode(&merge.join("private")), 0o755);
         assert_eq!([mode(&merge.join("private/inner")), mode(&merge.join("private/ro"))], [0o750, 0o555]);
+        // Into a team folder whose set-group bit its new folders take: they keep it, so files
+        // made in them later get the team's group (where the system passes the bit on).
+        let team = d.join("team");
+        std::fs::create_dir(&team).unwrap();
+        let _ = std::fs::set_permissions(&team, std::fs::Permissions::from_mode(0o2775));
+        std::fs::create_dir(team.join("probe")).unwrap();
+        let passed = mode(&team.join("probe")) & 0o2000;
+        std::fs::remove_dir(team.join("probe")).unwrap();
+        let copied = super::copy(&src, &team).unwrap();
+        assert_eq!([mode(&copied), mode(&copied.join("inner")), mode(&copied.join("drop"))], [0o700 | passed, 0o750 | passed, 0o1777 | passed]);
         // A move across disks: private while it is filled, its own mode once whole.
         let across = super::copy(&src, &d.join("across")).unwrap();
         check(&across);

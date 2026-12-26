@@ -100,17 +100,17 @@ fn new_file(p: &Path) -> io::Result<File> {
 }
 
 /// `out`, once written, given the permission bits of `like` (not its set-user or set-group
-/// ones), as a copy has them. On Windows nothing is set: the file keeps the ACLs the system
+/// ones), as a copy has them. A disk that refuses (some FUSE and network disks) leaves it this
+/// user's alone, as it was made. On Windows nothing is set: the file keeps the ACLs the system
 /// gave it.
-fn same_mode(out: &File, like: &fs::Metadata) -> io::Result<()> {
+fn same_mode(out: &File, like: &fs::Metadata) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        out.set_permissions(fs::Permissions::from_mode(like.permissions().mode() & 0o777))?;
+        let _ = out.set_permissions(fs::Permissions::from_mode(like.permissions().mode() & 0o777));
     }
     #[cfg(not(unix))]
     let _ = (out, like);
-    Ok(())
 }
 
 fn hex(h: sha2::Sha256) -> String {
@@ -160,14 +160,14 @@ pub fn split(file: &Path, size: u64, stop: &AtomicBool, mut at: impl FnMut(&Prog
                 at(&p);
             })?;
             // Each part, and the list, as open as the file and no more (#1789).
-            same_mode(&out, &meta)?;
+            same_mode(&out, &meta);
             out.sync_all()?;
         }
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let mut f = new_file(&sums)?;
         made.push(sums.clone());
         f.write_all(format!("{}  {name}\n", hex(h)).as_bytes())?;
-        same_mode(&f, &meta)?;
+        same_mode(&f, &meta);
         f.sync_all()
     })();
     if let Err(e) = r {
@@ -230,7 +230,7 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
             })?;
         }
         // As open as the first part and no more, before it has its name (#1789).
-        same_mode(&out, &fs::metadata(first)?)?;
+        same_mode(&out, &fs::metadata(first)?);
         out.sync_all()?;
         if replace {
             fs::rename(&tmp, &target)
