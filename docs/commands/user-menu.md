@@ -230,6 +230,9 @@ could be the program it runs, and Coxswain does not guess:
 |---|---|---|
 | `rsync -av -e ssh %s host:` | `ssh` hands its words to a shell once more | `rsync -av %s host:` (rsync uses ssh by itself) |
 | `python3 tool.py sh %f` | `sh` might be the program that runs `%f` | a script of your own: `./tool.sh %f` |
+| `python3 -m json.tool --indent 2 %f` | after `-m` gave the program, Coxswain cannot tell its options from Python's | `python3 -m json.tool %f`, or a script of your own: `./pretty.sh %f` |
+| `gpg -c "%f"` (also `gcc -c "%f"`, `qemu-system-x86_64 -cdrom "%f"`) | a quoted name after an option with `c` or `e` may be a command line | the name without quotes: `gpg -c %f` |
+| `ls %d \| grep sh` | a word naming a shell after a pipe may read the text before it as code | a script of your own: `./list.sh %d` |
 | `git grep sed %f` | `sed` might be the program that runs `%f` | `grep -r sed %f` (grep runs none of its arguments) |
 
 Such an entry stays in the menu but does not run: choosing it shows on the status line

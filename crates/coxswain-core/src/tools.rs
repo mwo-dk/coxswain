@@ -226,7 +226,7 @@ fn program(word: &str) -> &str {
 /// Programs known to run none of their arguments: a shell's or interpreter's name among
 /// them is data (`grep sed %f`).
 const RUNS_NO_ARGUMENT: &[&str] = &[
-    "grep", "egrep", "fgrep", "rg", "ag", "echo", "printf", "cat", "bat", "less", "more", "head", "tail", "wc", "ls", "cp", "mv", "rm",
+    "cd", "pushd", "lp", "lpr", "grep", "egrep", "fgrep", "rg", "ag", "echo", "printf", "cat", "bat", "less", "more", "head", "tail", "wc", "ls", "cp", "mv", "rm",
     "mkdir", "rmdir", "touch", "ln", "chmod", "chown", "file", "stat", "du", "sort", "uniq", "cut", "tr", "diff", "cmp", "man", "zip",
     "unzip", "tar", "gzip", "xz", "bzip2", "zstd", "xdg-open", "open", "notify-send", "code", "gimp", "sha256sum", "sha256", "shasum",
     "cksum", "digest",
@@ -2084,6 +2084,15 @@ mod tests {
             ("grep -e \"foo @\" file", Double),
             ("notify-send \"Done: @\"", Double),
             ("ls '@ x'", Single),
+            ("cd \"@/My Files\"", Double),
+            ("lp -d $PRINTER -n 2 @", Plain),
+            ("python3 -m json.tool --indent 2 @", Refused),
+            ("python3 -m json.tool @", Plain),
+            ("gpg -c \"@\"", Refused),
+            ("gpg -c @", Plain),
+            ("gcc -c \"@\"", Refused),
+            ("qemu-system-x86_64 -cdrom \"@\"", Refused),
+            ("ls @ | grep sh", Refused),
             ("perl -lne 'print' @", Refused),
             ("perl -0777ne 'print' @", Refused),
             ("perl -e 'print <>' @", Refused),
