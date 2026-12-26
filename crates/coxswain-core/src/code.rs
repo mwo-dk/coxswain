@@ -1905,6 +1905,8 @@ mod tests {
             .join()
             .expect("no stack overflow");
         assert!(p.iter().all(|(p, _)| p.text.len() <= MOST));
+        let lines = p.iter().flat_map(|(p, _)| p.text.lines()).filter(|l| l.starts_with("fn f")).count();
+        assert_eq!(lines, 20_000, "no line is lost");
         let (small, large) = (deep(2_000), deep(16_000));
         crate::assert_costs_at_most(
             8.0 * 3.0,
@@ -1918,7 +1920,8 @@ mod tests {
     }
 
     /// The limit on depth bites only on crafted files: every file of code in this repository is
-    /// cut into the same passages as with no limit, so no store embeds a file again.
+    /// cut into the same passages with an eighth of it as with no limit, so no store embeds a
+    /// file again.
     #[test]
     fn the_depth_limit_leaves_real_code_as_it_was() {
         fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
@@ -1930,9 +1933,10 @@ mod tests {
                 if name.starts_with('.') || ["target", "node_modules", "dist"].contains(&&*name) {
                     continue;
                 }
-                if p.is_dir() {
+                let Ok(kind) = e.file_type() else { continue };
+                if kind.is_dir() {
                     walk(&p, files);
-                } else if lang(&name).is_some() {
+                } else if kind.is_file() && lang(&name).is_some() {
                     files.push(p);
                 }
             }
@@ -1948,7 +1952,7 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
             let path = f.to_string_lossy();
             assert_eq!(
-                pairs(passages(&text, &path)),
+                pairs(passages_within(&text, &path, DEEPEST / 8)),
                 pairs(passages_within(&text, &path, usize::MAX)),
                 "{path}"
             );
