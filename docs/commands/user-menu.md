@@ -208,6 +208,8 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | any `$…` on a line with a name used where a name may not go (`cd %d; sh -c "$PWD"`, `read x <<< %f; $x`); `$EDITOR` and `$VISUAL` as the program aside | Coxswain does not follow variables, so every one counts as a name |
 | a name in a variable before `make` (`FILE=%f make`), and a program word holding `=` (`x+=/ls`) | make reads it as its own code; bash reads it as an assignment |
 | a terminal's own option before the command it runs (`foot -T title vim %f`) | the option may take the next word, so what runs cannot be told |
+| a shell or re-reader anywhere on a command that also has an option running a command of its own (tar's `-I`, `-F`, `--to-command`, `--info-script`, `--new-volume-script`, `--checkpoint-action=exec=`, zip's `-TT`, `--unzip-command`, also abbreviated) | that option runs it |
+| a name after vim's `--remote…` options, or after kitty's own commands (`kitty +runpy`, `kitty @ launch`) | they run it as editor or kitty code |
 | a name run as the program in any other form than alone, `./%f` or `%d/%f` (`""%f`, `x%f`), or behind a wrapper option Coxswain does not know (`sudo --bogus %f`) | which program runs cannot be told; alone it is given as `./name` |
 | a name before a pipe into anything that names a shell (`… \| grep sh` too) | the text may be read as code |
 

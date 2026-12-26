@@ -270,6 +270,9 @@ const TERMINAL_PROGRAMS: &[&str] = &[
 const TERMINAL_LAUNCH: &[(&str, &[&str])] =
     &[("xterm", &["-e"]), ("alacritty", &["-e"]), ("konsole", &["-e"]), ("foot", &["", "--"]), ("kitty", &["", "--"]), ("wezterm", &["--"])];
 const FOLDER_OPTIONS: &[&str] = &["--working-directory", "--workdir", "--directory", "--cwd", "-cd", "-D"];
+/// Options that run a command of their own (tar's scripts and checkpoints, zip's test
+/// command): with one on the line every word of the command is checked.
+const RUNNER_OPTIONS: &[&str] = &["--info-script", "--new-volume-script", "--checkpoint-action", "--unzip-command", "--to-command", "--use-compress-program"];
 /// Options that hand their value to a shell or run it with words split, for any program.
 const REREADING_OPTIONS: &[&str] = &["--to-command", "--use-compress-program", "--pre", "--compress-program", "--pager", "--rsh"];
 /// What `git` may do with a name anywhere: none of these runs it.
@@ -643,14 +646,17 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     // …unless one of its options runs a command (`tar -I sh`, `zip -TT sh`): then every word counts.
     let runner = args.iter().any(|a| {
         let t = a.text.as_str();
-        REREADING_OPTIONS.iter().any(|o| t.starts_with(o) || (t.len() >= 4 && t.starts_with("--") && o.starts_with(t)))
+        let long = t.split_once('=').map_or(t, |(o, _)| o);
+        REREADING_OPTIONS.iter().chain(RUNNER_OPTIONS).any(|o| long == *o || (long.len() >= 4 && long.starts_with("--") && o.starts_with(long)))
             || t.starts_with("-TT")
+            || t.contains("exec=")
             || (base0 == "tar" && short_cluster(t).contains(['I', 'F']))
-            || t.starts_with("--info-script")
     });
     let safe = !runner && (SAFE_PROGRAMS.contains(&base0) || (base0 == "git" && args.first().is_some_and(|s| SAFE_GIT.contains(&s.text.as_str()))));
-    let program_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = program(&w.text); p == "perl" || DANGERS.contains(&p) };
-    let shell_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && SHELLS.contains(&program(&w.text));
+    // (An option's joined value counts too: `--new-volume-script=sh`, `exec=sh`.)
+    let value = |w: &str| w.rsplit('=').next().unwrap_or(w).to_string();
+    let program_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = value(&w.text); let p = program(&p); p == "perl" || DANGERS.contains(&p) };
+    let shell_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && { let p = value(&w.text); SHELLS.contains(&program(&p)) };
     if words[..=i].iter().any(program_like) || (!safe && !TERMINAL_PROGRAMS.contains(&base0) && (args.iter().any(program_like) || args.iter().any(shell_like))) {
         return false;
     }
@@ -706,6 +712,10 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
             || (base == "scp" && short_cluster(prev).ends_with('S'))
             || w.contains("ProxyCommand")
     };
+    // kitty's `+runpy`, `+kitten`, `@ launch`: its own commands, which run what they are given.
+    if base == "kitty" && args.first().is_some_and(|a| a.text.starts_with(['+', '@'])) {
+        return !args.iter().any(|a| placeholder(&a.raw));
+    }
     if TERMINAL_PROGRAMS.contains(&base) {
         // Where its command starts: after its run option, or its first word that is no option.
         let mut j = usize::from(base == "wezterm" && args.first().is_some_and(|a| a.text == "start"));
@@ -765,7 +775,8 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
             // (Their short options are their own: `wc -c %f`, `gzip -c %f`; an editor's code
             // options are not: `vim -c %f`, `emacs -eval %f`.)
             let editor_code = matches!(base, "vim" | "nvim" | "emacs")
-                && (EDITOR_CODE_OPTIONS.contains(&prev) || (base != "emacs" && short_cluster(prev).contains(['c', 'S', 's', 'u', 'U', 'i', 'T', 't', 'w', 'W', 'x', 'q'])));
+                && (EDITOR_CODE_OPTIONS.contains(&prev)
+                    || (base != "emacs" && prev.starts_with("--remote")) || (base != "emacs" && short_cluster(prev).contains(['c', 'S', 's', 'u', 'U', 'i', 'T', 't', 'w', 'W', 'x', 'q'])));
             !placeholder(&a.raw) || message || (!a.text.starts_with(['-', '+']) && !rereads(prev, &a.text) && !editor_code)
         });
     }
