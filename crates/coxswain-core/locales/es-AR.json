@@ -4793,6 +4793,7 @@
  "viruses.unread": "No se pudieron leer ({n}):",
  "viruses.quarantine_at": "Carpeta de cuarentena: {path}",
  "viruses.root": "Analizar en busca de virus no se ejecuta como root: sus contenedores también se ejecutarían como root. Ejecutá Coxswain con tu propio usuario.",
+ "images.root": "Coxswain se ejecuta como root, así que no inicia ningún contenedor: también se ejecutaría como root. Ejecutá Coxswain con tu propio usuario.",
  "viruses.sealed": "ClamAV se ejecuta en {runtime} sin acceso a la red y lee los archivos sin poder cambiarlos.",
  "viruses.stopped": "Detenido: no se cambió nada",
  "viruses.title": "Encontrado por ClamAV",

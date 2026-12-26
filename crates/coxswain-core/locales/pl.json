@@ -4877,6 +4877,7 @@
  "viruses.unread": "Nie udało się odczytać ({n}):",
  "viruses.quarantine_at": "Folder kwarantanny: {path}",
  "viruses.root": "„Skanuj w poszukiwaniu wirusów” nie działa jako root: jego kontenery też działałyby jako root. Uruchom Coxswain jako własny użytkownik.",
+ "images.root": "Coxswain działa jako root, więc nie uruchamia kontenera: kontener też działałby jako root. Uruchom Coxswain jako własny użytkownik.",
  "viruses.sealed": "ClamAV działa w {runtime} bez dostępu do sieci i czyta pliki bez możliwości ich zmiany.",
  "viruses.stopped": "Zatrzymano: nic nie zostało zmienione",
  "viruses.title": "Znalezione przez ClamAV",

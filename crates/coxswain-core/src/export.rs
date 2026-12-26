@@ -392,7 +392,7 @@ fn adoc_command(how: &How, file: &Path, scratch: &Path) -> Result<(Command, Opti
         }
         How::Container { rt, path, image } => {
             let name = container_name();
-            let mut c = crate::images::sealed(rt, path, &name, dir, None);
+            let mut c = crate::images::sealed(rt, path, &name, dir, None)?;
             c.args(["-w", "/src", image.as_str(), "asciidoctor-pdf"]).args(args).args(["/src", "-o", "-", "-"]);
             (c, Some(name))
         }
@@ -462,7 +462,7 @@ fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Resul
         How::Container { rt, path, image } => {
             let src = input.parent().ok_or_else(|| t!("err.no_folder"))?;
             let name = container_name();
-            let mut c = crate::images::sealed(rt, path, &name, src, Some(out));
+            let mut c = crate::images::sealed(rt, path, &name, src, Some(out))?;
             // The arguments reach draw.io as the script's own ("$@"), never as part of its text.
             let script = "Xvfb :42 -nolisten unix >/dev/null 2>&1 & export DISPLAY=:42; exec /opt/drawio/drawio --no-sandbox \"$@\"";
             // Its settings go to a home in the container's /tmp: the root is read-only.
@@ -928,7 +928,7 @@ pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String
         return Err(t!("convert.first_run_pulls", "image" => crate::images::short(image)));
     }
     let empty = Scratch::new()?;
-    let mut c = crate::images::sealed(rt, &path, &container_name(), &empty.0, None);
+    let mut c = crate::images::sealed(rt, &path, &container_name(), &empty.0, None)?;
     if kind == "plantuml" {
         c.args(["-e", "PLANTUML_SECURITY_PROFILE=SANDBOX", image.as_str()]).args(&argv[1..]);
     } else {

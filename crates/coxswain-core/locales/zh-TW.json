@@ -4636,6 +4636,7 @@
  "viruses.unread": "無法讀取（{n}）：",
  "viruses.quarantine_at": "隔離資料夾：{path}",
  "viruses.root": "病毒掃描不能以 root 執行：否則它的容器也會以 root 執行。請以你自己的使用者身分執行 Coxswain。",
+ "images.root": "Coxswain 以 root 身分執行，因此不會啟動容器：容器也會以 root 身分執行。請以您自己的使用者執行 Coxswain。",
  "viruses.sealed": "ClamAV 在 {runtime} 中執行，無法存取網路，只能讀取檔案而無法變更。",
  "viruses.stopped": "已停止：未變更任何內容",
  "viruses.title": "ClamAV 發現的項目",

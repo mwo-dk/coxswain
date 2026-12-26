@@ -4793,6 +4793,7 @@
  "viruses.unread": "Illisibles ({n}) :",
  "viruses.quarantine_at": "Dossier de quarantaine : {path}",
  "viruses.root": "Détecter les virus ne fonctionne pas en root : ses conteneurs tourneraient eux aussi en root. Lancez Coxswain avec votre propre utilisateur.",
+ "images.root": "Coxswain tourne en tant que root et ne démarre donc aucun conteneur : il tournerait lui aussi en tant que root. Lancez Coxswain avec votre propre utilisateur.",
  "viruses.sealed": "ClamAV s’exécute dans {runtime} sans accès au réseau et lit les fichiers sans pouvoir les modifier.",
  "viruses.stopped": "Arrêté : rien n’a été modifié",
  "viruses.title": "Trouvé par ClamAV",

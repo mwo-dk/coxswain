@@ -4709,6 +4709,7 @@
  "viruses.unread": "Kunne ikkje lesast ({n}):",
  "viruses.quarantine_at": "Karantenemappe: {path}",
  "viruses.root": "Skann etter virus køyrer ikkje som root: containerane ville då òg køyre som root. Køyr Coxswain som din eigen brukar.",
+ "images.root": "Coxswain køyrer som root og startar difor ingen container: han ville òg køyre som root. Køyr Coxswain som din eigen brukar.",
  "viruses.sealed": "ClamAV køyrer i {runtime} utan nettverkstilgang og les filene utan å kunne endre dei.",
  "viruses.stopped": "Stoppa: ingenting vart endra",
  "viruses.title": "Funne av ClamAV",

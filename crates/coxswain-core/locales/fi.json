@@ -4709,6 +4709,7 @@
  "viruses.unread": "Ei voitu lukea ({n}):",
  "viruses.quarantine_at": "Karanteenikansio: {path}",
  "viruses.root": "Tarkista virukset ei toimi rootina: sen kontit toimisivat silloin myös rootina. Aja Coxswain omana käyttäjänäsi.",
+ "images.root": "Coxswain toimii pääkäyttäjänä (root), joten se ei käynnistä säilöä: säilö toimisi myös pääkäyttäjänä. Käynnistä Coxswain omana käyttäjänäsi.",
  "viruses.sealed": "ClamAV toimii ympäristössä {runtime} ilman verkkoyhteyttä ja lukee tiedostot voimatta muuttaa niitä.",
  "viruses.stopped": "Pysäytetty: mitään ei muutettu",
  "viruses.title": "ClamAV löysi",

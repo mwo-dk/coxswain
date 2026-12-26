@@ -4709,6 +4709,7 @@
  "viruses.unread": "Ezin izan dira irakurri ({n}):",
  "viruses.quarantine_at": "Berrogeialdiko karpeta: {path}",
  "viruses.root": "Eskaneatu birusen bila ez da root gisa exekutatzen: haren edukiontziak ere root gisa exekutatuko lirateke. Exekutatu Coxswain zure erabiltzaile propioarekin.",
+ "images.root": "Coxswain root gisa exekutatzen ari da, eta ez du edukiontzirik abiarazten: hura ere root gisa exekutatuko litzateke. Exekutatu Coxswain zure erabiltzailearekin.",
  "viruses.sealed": "ClamAV {runtime}-en exekutatzen da sarbiderik gabe sarera, eta fitxategiak irakurtzen ditu aldatu ezin dituela.",
  "viruses.stopped": "Geldituta: ez da ezer aldatu",
  "viruses.title": "ClamAV-k aurkitua",

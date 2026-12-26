@@ -4793,6 +4793,7 @@
  "viruses.unread": "Nevarēja nolasīt ({n}):",
  "viruses.quarantine_at": "Karantīnas mape: {path}",
  "viruses.root": "Pārbaudīt, vai nav vīrusu, nedarbojas kā root: arī tā konteineri darbotos kā root. Palaidiet Coxswain ar savu lietotāju.",
+ "images.root": "Coxswain darbojas kā root, tāpēc tas nepalaiž konteineru: arī konteiners darbotos kā root. Palaidiet Coxswain kā savu lietotāju.",
  "viruses.sealed": "ClamAV darbojas {runtime} bez piekļuves tīklam un lasa failus, nespējot tos mainīt.",
  "viruses.stopped": "Apturēts: nekas netika mainīts",
  "viruses.title": "ClamAV atrada",
