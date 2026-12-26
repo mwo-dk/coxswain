@@ -4404,8 +4404,8 @@ mod tests {
         super::ACROSS.set(false);
         r.unwrap();
         assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
-        // Looked at where the move put it: renamed into another folder, a folder gets a new
-        // date on UFS (its `..` is written again), whoever renames it.
+        // Looked at where the move put it: moved into another folder by a rename, a folder
+        // gets a new date on UFS (its `..` is written again).
         check(&moved_in);
     }
 
