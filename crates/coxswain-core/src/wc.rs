@@ -1159,7 +1159,8 @@ const CVS_MAX_ENTRIES: usize = 500_000;
 /// The most of `CVS/Entries` or `CVS/Entries.Log` read in one folder (`fs::read_small`): far
 /// more than any real folder's, never a device's endless bytes.
 const CVS_ENTRIES_BYTES: u64 = 16 << 20;
-/// The most of a `.cvsignore` read, and the most patterns a folder's names are matched against.
+/// The most of a `.cvsignore` read, and the most patterns from `.cvsignore` files a folder's
+/// names are matched against (beside CVS's own list).
 const CVS_IGNORE_BYTES: u64 = 1 << 20;
 const CVS_MAX_PATTERNS: usize = 256;
 
@@ -1177,6 +1178,8 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
     let home_ignores = crate::dirs::home_dir()
         .and_then(|h| crate::fs::read_small(&h.join(".cvsignore"), CVS_IGNORE_BYTES).ok())
         .unwrap_or_default();
+    // Split once, not again in every folder of the walk.
+    let home_ignores: Vec<&str> = home_ignores.split_whitespace().collect();
     // A working copy may be someone else's: names are single folder names, a link to a folder
     // is never followed, each folder is read once, and the walk is bounded.
     let mut stack = vec![(root.to_path_buf(), 0usize)];
@@ -1231,13 +1234,16 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
             }
         }
         let mut patterns: Vec<String> = CVS_IGNORES.iter().map(|s| s.to_string()).collect();
-        for text in [home_ignores.clone(), crate::fs::read_small(&dir.join(".cvsignore"), CVS_IGNORE_BYTES).unwrap_or_default()] {
-            for p in text.split_whitespace() {
-                if p == "!" {
-                    patterns.clear();
-                } else if patterns.len() < CVS_MAX_PATTERNS {
-                    patterns.push(p.to_string());
-                }
+        let own = crate::fs::read_small(&dir.join(".cvsignore"), CVS_IGNORE_BYTES).unwrap_or_default();
+        // CVS's own list, then at most `CVS_MAX_PATTERNS` from the files.
+        let mut room = CVS_MAX_PATTERNS;
+        for p in home_ignores.iter().copied().chain(own.split_whitespace()) {
+            if p == "!" {
+                patterns.clear();
+                room = CVS_MAX_PATTERNS;
+            } else if room > 0 {
+                patterns.push(p.to_string());
+                room -= 1;
             }
         }
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
@@ -1275,7 +1281,8 @@ pub(crate) fn cvs_dir(path: &Path) -> Option<PathBuf> {
 /// another method, options after the method (`:ext;CVS_RSH=…:`), or a host or user that is
 /// no name (one starting with `-` would be an option to ssh).
 pub fn cvs_root_of(dir: &Path) -> Option<(String, String)> {
-    let f = std::fs::File::open(dir.join("CVS/Root")).ok()?;
+    // Never waiting on a pipe planted there.
+    let f = crate::fs::open_regular(&dir.join("CVS/Root")).ok()?;
     let mut line = String::new();
     io::BufRead::read_line(&mut io::BufReader::new(io::Read::take(f, 4096)), &mut line).ok()?;
     parse_cvs_root(line.trim_end_matches(['\n', '\r']))
@@ -2153,10 +2160,10 @@ more</msg></logentry>
     #[test]
     fn wc_cvs_pipes_and_endless_files_never_hang() {
         // Pipes first: before the fix they block (and the test fails), never fill the memory.
-        for (i, (name, endless)) in ["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Entries"]
+        for (i, (name, endless)) in ["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Root", "CVS/Entries"]
             .into_iter()
             .map(|n| (n, false))
-            .chain(["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Entries"].into_iter().map(|n| (n, true)))
+            .chain(["CVS/Entries.Log", "CVS/Tag", ".cvsignore", "CVS/Root", "CVS/Entries"].into_iter().map(|n| (n, true)))
             .enumerate()
         {
             let d = top(&format!("cvs-planted-{i}"));
@@ -2179,6 +2186,12 @@ more</msg></logentry>
             });
             let got = rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10)));
             assert_eq!(got, Ok(Some("HEAD".to_string())), "{name}, endless: {endless}");
+            let (tx, rx) = std::sync::mpsc::channel();
+            let root = d.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(cvs_root_of(&root));
+            });
+            assert_eq!(rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))), Ok(None), "{name}");
             std::fs::remove_dir_all(d).unwrap();
         }
     }

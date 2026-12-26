@@ -163,8 +163,9 @@ server. A folder with `CVS/Update.prog` (a program
 #### Which files are left out as ignored?
 
 CVS's own list (`*.o`, `*~`, `core` and the like), then `~/.cvsignore` and each folder's
-`.cvsignore`; a `!` in one clears the list. A folder is matched against at most 256 patterns,
-and a `.cvsignore` over 1 MB, or one that is no plain file, is not read.
+`.cvsignore`; a `!` in one clears the list. Beside CVS's own list, a folder is matched
+against at most 256 patterns from the `.cvsignore` files, and one over 1 MB, or one that is no
+plain file, is not read.
 
 #### Where is the top of the working copy?
 
