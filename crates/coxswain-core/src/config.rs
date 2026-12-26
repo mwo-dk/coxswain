@@ -1543,7 +1543,12 @@ impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (shell-quoted) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
-    pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> crate::tools::Line {
+    /// A command that uses `%f` or `%s` with no file to put there (the cursor on `..`, an
+    /// empty panel, nothing marked) is refused with the message to show: `rm -rf %d/%f` would
+    /// otherwise remove the folder itself. `..`, the folder or its parent as `file` is no file
+    /// (a FreeBSD package's own row in its `@package` listing too, where no command can run).
+    pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
+        let file = file.filter(|f| f.file_name().is_some() && *f != dir && Some(*f) != dir.parent());
         let mut line = crate::tools::Line::default();
         let file_q = file
             .map(|f| {
@@ -1558,6 +1563,8 @@ impl UserCommand {
         let mut it = self.command.chars().peekable();
         while let Some(c) = it.next() {
             match (c, it.peek()) {
+                ('%', Some('f')) if file.is_none() => return Err(crate::t!("usermenu.needs_file")),
+                ('%', Some('s')) if file.is_none() && selected.is_empty() => return Err(crate::t!("usermenu.needs_file")),
                 ('%', Some('f')) => out += &file_q,
                 ('%', Some('d')) => out += &dir_q,
                 ('%', Some('s')) => out += &sel,
@@ -1570,7 +1577,7 @@ impl UserCommand {
             it.next();
         }
         line.cmd = out;
-        line
+        Ok(line)
     }
 }
 
@@ -2945,16 +2952,50 @@ mod tests {
     fn config_user_command_expand() {
         let u = UserCommand { key: "x".into(), label: "x".into(), command: "vim %f %s 100%%".into(), wait: false, when: None };
         let dir = std::path::Path::new("/a b");
-        let out = u.expand(dir, Some(&dir.join("it's.txt")), &[]);
+        let out = u.expand(dir, Some(&dir.join("it's.txt")), &[]).unwrap();
         if cfg!(unix) {
             assert_eq!(out.cmd, "vim 'it'\\''s.txt' 'it'\\''s.txt' 100%");
         }
         // A name that starts with `-` is no option to the program.
-        let out = u.expand(dir, Some(&dir.join("-rf")), &[]);
+        let out = u.expand(dir, Some(&dir.join("-rf")), &[]).unwrap();
         let sep = std::path::MAIN_SEPARATOR;
         // (Windows quotes it, for the `\`.)
         let shown = out.shown().replace('"', "");
         assert_eq!(shown, format!("vim .{sep}-rf .{sep}-rf 100%"));
+    }
+
+    /// `rm -rf %d/%f` on `..` or in an empty panel would remove the folder itself: refused,
+    /// and the folder is still there. `%d` alone and a literal `%%f` still run.
+    #[test]
+    fn config_user_command_refuses_without_a_file() {
+        let user = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+        let root = std::env::temp_dir().join(format!("coxswain-needs-file-{}", std::process::id()));
+        let dir = root.join("panel");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("marker"), "").unwrap();
+        let rm = user(if cfg!(windows) { "rmdir /s /q %d\\%f" } else { "rm -rf %d/%f" });
+        // No file, `..` by name, and the parent entry by its path, as a listing gives it.
+        for file in [None, Some(dir.join("..")), Some(root.clone()), Some(dir.clone())] {
+            match rm.expand(&dir, file.as_deref(), &[]) {
+                Err(e) => assert_eq!(e, crate::t!("usermenu.needs_file")),
+                Ok(line) => {
+                    let _ = line.command().current_dir(&dir).output();
+                    panic!("ran {:?} for {file:?}", line.cmd);
+                }
+            }
+        }
+        assert!(dir.join("marker").exists());
+        // `%s` with nothing marked and no file; with marked files it has them.
+        assert!(user("echo %s").expand(&dir, None, &[]).is_err());
+        assert!(user("echo %s").expand(&dir, None, &[dir.join("marker")]).is_ok());
+        assert!(user("echo %f").expand(&dir, None, &[dir.join("marker")]).is_err());
+        // Only `%d`, or a literal `%%f` / `%%s`: no file needed.
+        assert!(user("ls %d").expand(&dir, None, &[]).is_ok());
+        let lit = user("printf 100%%f%%s").expand(&dir, None, &[]).unwrap();
+        assert_eq!(lit.cmd, "printf 100%f%s");
+        // A real file still runs.
+        assert!(rm.expand(&dir, Some(&dir.join("marker")), &[]).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The line runs in sh whatever `$SHELL` is: in fish `\'` inside single quotes would end
@@ -2965,7 +3006,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let run = |command: &str, file: &str, sel: &[PathBuf]| {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
-            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).command();
+            let mut c = u.expand(&dir, Some(&dir.join(file)), sel).unwrap().command();
             assert_eq!(c.get_program(), "sh");
             let out = c.env("SHELL", "fish").output().unwrap();
             String::from_utf8(out.stdout).unwrap()
@@ -3010,7 +3051,7 @@ mod tests {
     fn config_user_command_names_stay_names() {
         let dir = std::env::temp_dir();
         let u = UserCommand { key: "x".into(), label: "x".into(), command: "echo \"a b\" %f".into(), wait: false, when: None };
-        let out = u.expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[]).command().output().unwrap();
+        let out = u.expand(&dir, Some(&dir.join("%PATH%x & echo INJECTED.txt")), &[]).unwrap().command().output().unwrap();
         let got = String::from_utf8_lossy(&out.stdout).trim().to_string();
         assert_eq!(got, "\"a b\" \"%PATH%x & echo INJECTED.txt\"");
     }

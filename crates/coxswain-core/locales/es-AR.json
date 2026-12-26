@@ -4350,6 +4350,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Agregar un comando propio…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "No se ejecutó: este comando usa %f o %s y no hay ningún archivo bajo el cursor ni marcado.",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

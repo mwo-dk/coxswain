@@ -4350,6 +4350,7 @@
  "unit.TB": "To",
  "usermenu.add": "Ajouter votre propre commande…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Non exécutée : cette commande utilise %f ou %s, et aucun fichier n'est sous le curseur ni marqué.",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

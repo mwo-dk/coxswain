@@ -4205,6 +4205,7 @@
  "unit.TB": "TB",
  "usermenu.add": "添加自定义命令…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "未运行：此命令使用 %f 或 %s，但光标处没有文件，也没有标记的文件。",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

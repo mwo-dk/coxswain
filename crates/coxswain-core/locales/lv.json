@@ -4350,6 +4350,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Pievienot savu komandu…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Netika palaists: šī komanda izmanto %f vai %s, bet zem kursora vai atzīmēta faila nav.",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

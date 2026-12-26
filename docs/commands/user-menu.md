@@ -143,10 +143,16 @@ In `command`:
 
 | Placeholder | Becomes |
 |---|---|
-| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-` comes as `./-name` (`.\-name` on Windows), so the program does not take it for an option. Empty on `..` |
+| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-` comes as `./-name` (`.\-name` on Windows), so the program does not take it for an option |
 | `%d` | The panel's folder, as a full path; on Windows `.`, the same folder, as the command runs there |
 | `%s` | The marked files as full paths, separated by spaces; when nothing is marked, the name under the cursor |
 | `%%` | A single `%` |
+
+An entry that uses `%f` or `%s` needs a file to put there. On `..`, in an empty panel, or for
+`%s` with nothing marked and no file under the cursor, it does not run: the terminal app's
+status line and the desktop app's status bar say *Not run: this command uses %f or %s, and
+there is no file under the cursor or marked.* So `rm -rf %d/%f` on `..` never becomes
+`rm -rf` of the folder itself. An entry with only `%d` (or a literal `%%f`) runs anywhere.
 
 Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs, illumos, Linux and macOS.
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
@@ -318,6 +324,13 @@ path, or `%s`, which gives full paths of the marked files.
 
 The name under the cursor, as `%f` does. With files marked it gives their full paths, whatever
 the cursor is on.
+
+#### Why does my entry say *Not run* on `..`?
+
+It uses `%f` or `%s`, and `..` is no file to put there; an empty panel is the same, and `%s`
+also needs a marked file or a file under the cursor. Before, the placeholder became nothing,
+so `rm -rf %d/%f` removed the folder itself. Move the cursor onto a file, mark some, or use
+`%d` for the folder.
 
 #### Should I put quotes around %f?
 

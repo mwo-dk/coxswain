@@ -4272,6 +4272,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Nicht ausgeführt: Dieser Befehl verwendet %f oder %s, und unter dem Cursor steht keine Datei, markiert ist auch keine.",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

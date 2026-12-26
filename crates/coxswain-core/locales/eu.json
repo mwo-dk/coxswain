@@ -4272,6 +4272,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Gehitu zure komandoa…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Ez da exekutatu: komando honek %f edo %s erabiltzen du, eta ez dago fitxategirik kurtsorearen azpian ezta markatuta ere.",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",

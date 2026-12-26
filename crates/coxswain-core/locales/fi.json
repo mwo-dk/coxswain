@@ -4272,6 +4272,7 @@
  "unit.TB": "Tt",
  "usermenu.add": "Lisää oma komento…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Ei suoritettu: komento käyttää %f- tai %s-merkintää, eikä kohdistimen kohdalla tai merkittynä ole tiedostoa.",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

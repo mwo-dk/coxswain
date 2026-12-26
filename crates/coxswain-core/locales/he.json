@@ -4350,6 +4350,7 @@
  "unit.TB": "TB",
  "usermenu.add": "הוספת פקודה משלך…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "לא הופעל: הפקודה משתמשת ב־%f או ב־%s, ואין קובץ מתחת לסמן או מסומן.",
  "usermenu.scripts_folder": "פתיחת תיקיית הסקריפטים",
  "usermenu.sha256": "SHA-256 של הקובץ",
  "usermenu.terminal": "פתיחת מסוף כאן",

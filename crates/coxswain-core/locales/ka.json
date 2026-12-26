@@ -4226,6 +4226,7 @@
  "unit.TB": "TB",
  "usermenu.add": "საკუთარი ბრძანების დამატება…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "არ გაეშვა: ეს ბრძანება იყენებს %f-ს ან %s-ს, კურსორის ქვეშ ან მონიშნული ფაილი კი არ არის.",
  "usermenu.scripts_folder": "სკრიპტების საქაღალდის გახსნა",
  "usermenu.sha256": "ფაილის SHA-256",
  "usermenu.terminal": "ტერმინალის გახსნა აქ",

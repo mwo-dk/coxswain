@@ -4272,6 +4272,7 @@
  "unit.TB": "TB",
  "usermenu.add": "Legg til din eigen kommando…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "Ikkje køyrd: kommandoen brukar %f eller %s, og det er inga fil under markøren eller merkt.",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

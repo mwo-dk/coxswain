@@ -4226,6 +4226,7 @@
  "unit.TB": "TB",
  "usermenu.add": "افزودن فرمان خودتان…",
  "usermenu.git_status": "git status",
+ "usermenu.needs_file": "اجرا نشد: این فرمان از %f یا %s استفاده می‌کند و هیچ پرونده‌ای زیر مکان‌نما یا علامت‌خورده نیست.",
  "usermenu.scripts_folder": "باز کردن پوشه‌ی اسکریپت‌ها",
  "usermenu.sha256": "SHA-256 فایل",
  "usermenu.terminal": "باز کردن ترمینال در اینجا",
