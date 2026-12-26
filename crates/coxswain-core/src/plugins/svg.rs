@@ -206,12 +206,10 @@ pub(super) fn render(svg: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> 
         return Err(format!("an SVG of more than {} MiB", MAX_SVG >> 20));
     }
     let (w, h) = size(w, h);
-    let opt = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) },
-        resources_dir: None,
-        ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_data(svg, &opt).map_err(|e| format!("not an SVG that can be drawn: {e}"))?;
+    let opt = usvg::Options { resources_dir: None, ..usvg::Options::default() };
+    let mut resolvers = usvg::Resolvers::default();
+    resolvers.image_href = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _, _| None), resolve_string: Box::new(|_, _, _| None) };
+    let tree = usvg::Tree::from_data(svg, &opt, &resolvers).map_err(|e| format!("not an SVG that can be drawn: {e}"))?;
     let (tw, th) = (tree.size().width(), tree.size().height());
     let s = (w as f32 / tw).min(h as f32 / th);
     if !s.is_finite() || s <= 0.0 {
