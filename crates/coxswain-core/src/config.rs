@@ -2649,9 +2649,18 @@ pub(crate) fn update_config<T>(
         if crate::pick::choosing() {
             return Err(crate::t!("pick.refused"));
         }
-        crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| format!("{}: {e}", path.display()))?;
+        // A mirror's login in it: readable by the user alone, whatever the file was (#1814).
+        crate::fs::replace(&path, new.as_bytes(), holds_login(&new)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(out)
+}
+
+/// Whether `text` sets `model_mirror` to an address with a login in it (`https://user:token@host`).
+fn holds_login(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim_start();
+        l.starts_with("model_mirror") && l.split("://").nth(1).is_some_and(|rest| rest.split(['/', '"', '\'']).next().unwrap_or("").contains('@'))
+    })
 }
 
 /// The file whose lock `update_config` holds across processes: `config.toml.lock` beside it.
@@ -2721,6 +2730,32 @@ mod tests {
         writer.join().unwrap().unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A config the user made private stays private when it is saved, and a new one is
+    /// readable by the user alone: it may hold a mirror's login (#1814). Its other bits are kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_config_keeps_its_mode_and_a_new_one_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("config-mode");
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let fresh = d.join("new/config.toml");
+        update_config(&fresh, |_| Ok((Some("a = 1\n".into()), ()))).unwrap();
+        assert_eq!(mode(&fresh), 0o600, "a new config");
+        let path = d.join("config.toml");
+        for m in [0o600, 0o640, 0o644, 0o444] {
+            std::fs::write(&path, "a = 1\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+            update_config(&path, |t| Ok((Some(format!("{t}b = 2\n")), ()))).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
+            assert_eq!(mode(&path), m, "{m:o}");
+        }
+        // A mirror's login makes even a shared one private.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        update_config(&path, |t| Ok((Some(format!("{t}[search]\nmodel_mirror = \"https://me:token@mirror.example\"\n")), ()))).unwrap();
+        assert_eq!(mode(&path), 0o600, "with a login");
+        assert!(!holds_login("model_mirror = \"https://mirror.example/a@b\"\n# https://me:t@x\n"));
     }
 
     #[test]
