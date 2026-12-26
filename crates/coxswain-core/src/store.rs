@@ -2052,42 +2052,41 @@ impl Store {
             return Ok(());
         }
         let tx = db.transaction()?;
-        // SQLite's GLOB knows `*` and `?` as `text_exclude` does (`index::glob`); a `[` is a
-        // character class there and a plain character here, so it goes in as `[[]` (#1818).
+        // SQLite's GLOB finds the candidates; it takes more than `text_exclude` does
+        // (`index::glob`, on the name only): its `*` and `?` cross folders and `[` starts a class.
         let named = "(path GLOB '*/' || ?1 OR path GLOB '*\\' || ?1)";
+        // Read again: all that GLOB takes, so what an older version dropped by a class (#1818)
+        // comes back too; the walk leaves out again whatever another pattern still covers.
         for gone in before
             .split('\n')
             .filter(|p| for_files(p) && !now.iter().any(|n| n == p))
         {
             tx.execute(
                 &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
-                [gone.replace('[', "[[]")],
+                [gone],
             )?;
         }
+        // Dropped: only the files whose name the pattern covers, as the walk sees it (#1818).
         for new in now
             .iter()
             .filter(|n| for_files(n) && !before.split('\n').any(|p| p == n.as_str()))
         {
-            let new = &new.replace('[', "[[]");
-            tx.execute(&format!("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE has_text = 1 AND {named})"), [new])?;
-            tx.execute(
-                &format!("DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM positions WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!(
-                    "UPDATE files SET has_text = 0, embedded = NULL WHERE has_text = 1 AND {named}"
-                ),
-                [new],
-            )?;
+            let ids: Vec<i64> = {
+                let mut q = tx.prepare(&format!("SELECT id, path FROM files WHERE {named}"))?;
+                let rows = q.query_map([new.replace('[', "[[]")], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    .into_iter()
+                    .filter(|(_, path)| crate::history::from_key(path).is_none() && left_out_name(path, std::slice::from_ref(new)))
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            for id in ids {
+                tx.execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE id = ?1 AND has_text = 1)", [id])?;
+                tx.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM positions WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM plugin_files WHERE file = ?1", [id])?;
+                tx.execute("UPDATE files SET has_text = 0, embedded = NULL WHERE id = ?1 AND has_text = 1", [id])?;
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('exclude', ?1)",
@@ -5467,6 +5466,10 @@ fn history(
             continue;
         };
         store.put_commits(repo, &commits, HISTORY_MAX)?;
+        // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+        if store.cleared.load(Ordering::SeqCst) {
+            return Ok(true);
+        }
         set(&format!("history:{root}"), Some(&head))?;
         set(&format!("history_names:{root}"), Some("1"))?;
         store.rest(start, stop);
@@ -5498,6 +5501,10 @@ fn changes(store: &Store, cfg: &SearchConfig, repo: &Path, root: &str, head: &st
     };
     store.put_changes(repo, &rows)?;
     store.changes_left.store(0, Ordering::Relaxed);
+    // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+    if store.cleared.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [&k, head])?;
     store.rest(start, stop);
     Ok(())
@@ -6716,6 +6723,8 @@ mod tests {
         store.cleared.store(false, Ordering::SeqCst);
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.search("rocket", None, 10).hits.len(), 1, "the commit is found again");
+        let changes: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| r.get(0)).unwrap();
+        assert!(changes > 0, "and the text of its changes");
         drop(store);
         let _ = std::fs::remove_file(&db);
         std::fs::remove_dir_all(home).unwrap();
@@ -7996,13 +8005,14 @@ mod tests {
     }
 
     /// A `[` in a `text_exclude` pattern is a plain character, as the walk takes it: a new
-    /// pattern drops the text of the files it names, not of those a character class would (#1818).
+    /// pattern drops the text of the files it names, not of those a character class would, nor of
+    /// files in a folder the pattern would name (#1818).
     #[test]
     fn store_takes_a_bracket_in_text_exclude_as_itself() {
         let d = std::env::temp_dir().join(format!("coxswain-store-exclude-bracket-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("home")).unwrap();
-        for name in ["[private] plans.txt", "plans.txt", "routes.txt"] {
+        std::fs::create_dir_all(d.join("home/[private] old")).unwrap();
+        for name in ["[private] plans.txt", "plans.txt", "routes.txt", "[private] old/notes.txt"] {
             std::fs::write(d.join("home").join(name), "fuel").unwrap();
         }
         let mut cfg = SearchConfig { text_roots: vec![d.join("home")], history: false, ..SearchConfig::default() };
@@ -8013,13 +8023,16 @@ mod tests {
             v
         };
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(found(&store), ["[private] plans.txt", "plans.txt", "routes.txt"]);
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"]);
         cfg.text_exclude = vec!["[private]*.txt".into()];
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(found(&store), ["plans.txt", "routes.txt"]);
+        assert_eq!(found(&store), ["notes.txt", "plans.txt", "routes.txt"], "the name counts, not a folder above it");
+        // As an older version left it: a file the class took lost its text.
+        store.db.lock().unwrap().execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE path LIKE '%routes.txt')", []).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 0 WHERE path LIKE '%routes.txt'", []).unwrap();
         cfg.text_exclude = vec![];
         scan(&store, &cfg, &go).unwrap();
-        assert_eq!(found(&store), ["[private] plans.txt", "plans.txt", "routes.txt"], "read again when the pattern goes");
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"], "read again when the pattern goes, what an older version dropped too");
         drop(store);
         let _ = std::fs::remove_dir_all(d);
     }
