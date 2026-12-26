@@ -1021,7 +1021,8 @@ mod tests {
     #[test]
     fn an_engine_asked() {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("coxswain-uci-{}", std::process::id()));
+        // A folder no earlier run had: the engine's path is part of the remembered positions' key.
+        let d = std::env::temp_dir().join(format!("coxswain-uci-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("engine");
         std::fs::write(
@@ -1120,7 +1121,8 @@ mod tests {
     #[test]
     fn an_engine_set_up_and_limited() {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("coxswain-uci-opts-{}", std::process::id()));
+        // A folder no earlier run had: the engine's path is part of the remembered positions' key.
+        let d = std::env::temp_dir().join(format!("coxswain-uci-opts-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let log = d.join("sent");
         let p = d.join("engine");

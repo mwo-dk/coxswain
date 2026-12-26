@@ -354,7 +354,8 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn the_analysis_cache_keeps_its_newest() {
-        let d = std::env::temp_dir().join(format!("coxswain-review-kept-{}", std::process::id()));
+        // A folder no earlier run had: the engine's path is part of the remembered positions' key.
+        let d = std::env::temp_dir().join(format!("coxswain-review-kept-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         for (i, days) in [(0, 3), (1, 2), (2, 1)] {
@@ -421,7 +422,8 @@ mod tests {
     #[test]
     fn a_game_reviewed_and_cached() {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("coxswain-review-{}", std::process::id()));
+        // A folder no earlier run had: the engine's path is part of the remembered positions' key.
+        let d = std::env::temp_dir().join(format!("coxswain-review-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("engine");
         std::fs::write(
