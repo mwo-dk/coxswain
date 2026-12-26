@@ -101,6 +101,7 @@ jobs:
             # Open files too: root's login class (daemon) allows 128, which the core's tests in
             # parallel outgrew ("Too many open files"); a user's allows 512.
             ulimit -n "$(ulimit -H -n)"
+            echo "open files: $(ulimit -n)"
             uname -a
             rustc -V
             sh packaging/target-cache.sh check

@@ -1119,7 +1119,8 @@ mod tests {
     use super::*;
 
     /// Held by each test that loads the one built-in model: another's `unload` or load in the
-    /// middle would change what `loaded` tells.
+    /// middle would change what `loaded` tells. A new test that calls `ask`, `run` or `unload`
+    /// takes it too.
     static ONE_MODEL: Mutex<()> = Mutex::new(());
 
     #[test]
