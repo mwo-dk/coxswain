@@ -78,10 +78,30 @@ recommended one *recommended*, and one that would take more than half as long as
 *slow here*. When none is quick here, the tiny one is chosen; until the processor's speed is
 measured, base.
 
-The models are whisper.cpp's own, from its repository on Hugging Face (`ggerganov/whisper.cpp`,
-MIT licence), at a fixed revision, and each download is checked against its SHA-256 before it is
-used. They are kept in the cache folder, `coxswain/models/whisper`, and
+The four above are suggestions: whisper.cpp's own models, from its repository on Hugging Face
+(`ggerganov/whisper.cpp`, MIT licence), at a fixed revision, each download checked against its
+SHA-256 before it is used. They are kept in the cache folder, `coxswain/models/whisper`, and
 [Disk use](../reference/disk-use.md) shows them.
+
+**Any other whisper.cpp model** works too: *Whisper model* → *A model from Hugging Face…* (desktop
+app), the same entry in the terminal app's Settings, or `[search] whisper_model =
+"owner/repository/file.bin"`. A page's or a file's address works as well. Nothing is asked of the
+Hub until transcribing is on and needs the model. Then the Hub's listing gives the newest revision
+and the file's SHA-256 (a file without one is refused), the start of the file is read, and the
+download goes ahead only when:
+
+- it begins with whisper.cpp's `ggml` magic and its eleven sizes (the vocabulary, the layers, the
+  widths, the heads, the mel bands, the type) are ones a real model has, whole numbers of heads;
+- it fits in this machine's memory (the file's size and a half again, and 512 MB).
+
+A file that fails says why and nothing is downloaded. It goes into a folder of its own,
+`models/hfw--owner--repository--file.bin--` and eight characters of its revision, with
+`coxswain-model.json`; the newest download is used. A **newer version** is downloaded only when you
+ask (*Download a newer version* under [Built-in models](models.md), or `coxswain --models update
+NAME`) and the older one stays until you delete it. Whisper runs in whisper.cpp, a program of its
+own (or its container, which has no network), so what a hostile file could do is bounded by that
+program as well. How fast a named model runs here is estimated from the sizes in its header against
+the tiny model's, and shown once it is downloaded; until then the plan says only its download.
 
 ## What it needs and costs
 
@@ -166,7 +186,7 @@ that runs past three times its length (at least half an hour) is stopped.
 | Settings → Finding files → Details → What is read | config.toml | Default |
 |---|---|---|
 | *Transcribe speech with Whisper* | `[search] whisper` | `false` |
-| *Whisper model* (while it is on) | `[search] whisper_model` | `""`: chosen for this machine; or `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"` |
+| *Whisper model* (while it is on) | `[search] whisper_model` | `""`: chosen for this machine; `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"`; or `"owner/repository/file.bin"` for a model from Hugging Face |
 | *Preview tools* → *Transcripts (Whisper)* (Pull, Remove) | `[preview.images] whisper` | `"ghcr.io/ggml-org/whisper.cpp:main"` |
 | *Preview tools* → *Transcripts (Whisper)*, else *How previews are made* | `[preview.tools] transcripts`, `[preview] prefer` | `"auto"`: whisper.cpp installed first; `"container"` takes the image first |
 

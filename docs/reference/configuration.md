@@ -244,13 +244,14 @@ flags start a new one.
 | `cloud` | string | `"local-only"` | Files only in OneDrive, Dropbox, Google Drive, Proton Drive, iCloud or a cloud mount: `"local-only"` finds them by name and never reads (downloads) them; `"all"` reads them ([Cloud files](../search/cloud-files.md)) |
 | `cloud_read` | list of paths | `[]` | Cloud folders whose online-only files are read anyway |
 | `whisper` | bool | `false` | Transcribe the speech of recordings and videos you choose with Whisper, in the background; the model is downloaded from Hugging Face, or your `model_mirror`, when turned on ([Transcripts of speech](../search/transcripts.md)) |
-| `whisper_model` | string | `""` | The Whisper model: `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"`; empty: the one this machine runs well |
+| `whisper_model` | string | `""` | The Whisper model: `"tiny"`, `"base"`, `"small"`, `"large-v3-turbo"`; empty: the one this machine runs well; or `"owner/repository/file.bin"`, a whisper.cpp file on Hugging Face ([Transcripts](../search/transcripts.md#the-model)) |
 | `tika` | bool | `false` | Read OneNote, XPS, CHM, Outlook data files and other formats no reader here knows with Apache Tika, in a container without network; pulls `images.tika` (about 190 MB) when turned on ([Other formats with Apache Tika](../search/tika.md)) |
 | `text_max_size` | number (bytes) | `20971520` (20 MB) | Larger files are not read, except plain text, code, CSV and logs, which are read line by line up to 4 MB of text whatever their size (up to 256 MB with `long_files = "everything"`) ([Documents it reads](../search/documents.md)); a PGN, PDN, KIF, CSA or PBN file is, up to 4 MB of lines of its games ([Chess games](../previews/chess.md#finding-games), [Draughts games](../previews/draughts.md#finding-games)); an SGF file only within this limit ([Go games](../previews/go.md#finding-games)) |
 | `archives` | bool | `true` | Look inside the zip, 7z and tar archives in the folders read, less caches and build output: their files are found by name and by their text ([Inside archives](../search/archives.md)) |
 | `archives_everywhere` | bool | `false` | Look inside every archive the name index sees, caches and programs' folders too, for their names ([Which archives](../search/archives.md#which-archives)) |
 | `meaning` | bool | `false` | Search by meaning ([Search by meaning](../search/meaning.md)) |
 | `meaning_engine` | string | `"builtin"` | `"builtin"` (the downloaded model, on this machine: a Mac's GPU through Metal when it can, the CPU elsewhere), `"ollama"` (an Ollama server's `/api/embed`) or `"openai"` (any `/v1/embeddings`: Lemonade, LM Studio, llama.cpp, vLLM) ([on a server](../search/servers.md)) |
+| `meaning_builtin` | string | `""` | The built-in model that makes the vectors, when it is not the one the search began with: `"owner/repository@revision"`, a model from Hugging Face downloaded in Settings or with `coxswain --meaning builtin owner/repository`. Another model makes every file's vectors again, so Settings and the command ask first; a newer download of the same repository changes nothing until it is named here ([Another model, by name](../search/meaning.md#another-model-by-name)) |
 | `meaning_url` | string | `""` | The server. Empty for Ollama on this machine (`http://localhost:11434`); for `"openai"` the base URL, for example `http://localhost:8000/api/v1` |
 | `meaning_model` | string | `""` | The server's embedding model, for example `bge-m3` (the Ollama suggestion) |
 | `meaning_key_env` | string | `""` | The name of the environment variable that holds the server's API key. The key itself is never in this file |
@@ -449,6 +450,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Read other formats with Apache Tika (container)* | `search_tika` | `[search] tika` |
 | | *Transcribe speech with Whisper* | `search_whisper` | `[search] whisper` |
 | | *Whisper model* | `whisper_model` | `[search] whisper_model` |
+| | *Built-in model for the vectors* | `meaning_builtin` | `[search] meaning_builtin` |
 | | *Largest file read (MB)* | `text_max_size` | `[search] text_max_size` |
 | | *Most hits* | `max_results` | `[search] max_results` |
 | | *Programs that read more* | | none: each missing program with the line that installs it and **Copy** ([Scans and pictures](../search/scans.md#installing-what-is-missing)) |

@@ -1717,6 +1717,12 @@ pub struct SearchConfig {
     /// Where the built-in model runs: "auto" (Apple's GPU through Metal on a Mac that has one,
     /// the CPU elsewhere) or "cpu".
     pub meaning_device: String,
+    /// The built-in model that makes the vectors, when it is not the one Coxswain started with:
+    /// a model from Hugging Face downloaded in Settings, as `owner/repository@revision`. Empty:
+    /// the model the search began with. Changing it reads every file again, so Settings says
+    /// first what is redone; a newer download of the same repository changes nothing until it
+    /// is named here.
+    pub meaning_builtin: String,
     /// Where the built-in models (search by meaning, Ask, Whisper) are downloaded from: the
     /// address of your organisation's Hugging Face mirror or proxy (Artifactory, Nexus). Empty: the
     /// `HF_ENDPOINT` variable, else huggingface.co. Every file is checked against its SHA-256
@@ -1817,6 +1823,7 @@ impl Default for SearchConfig {
             meaning_model: String::new(),
             meaning_key_env: String::new(),
             meaning_device: "auto".into(),
+            meaning_builtin: String::new(),
             model_mirror: String::new(),
             ask_model: String::new(),
             ask_url: String::new(),

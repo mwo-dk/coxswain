@@ -53,7 +53,10 @@ Search by meaning and Ask need a model. Three steps:
    finds the model servers on your machine (Ollama, Lemonade, LM Studio, llama.cpp) and says
    what suits it; with none, the built-in models need no server, and the built-in chat model
    can be [any GGUF model from Hugging Face](docs/search/ask-builtin.md#any-model-from-hugging-face)
-   (Qwen3 is suggested for the machine).
+   (Qwen3 is suggested for the machine). The model that makes the vectors and the Whisper model
+   can be named from Hugging Face too ([another model for meaning](docs/search/meaning.md#another-model-by-name),
+   [Whisper models](docs/search/transcripts.md#the-model)); a new vectors' model asks first, as it
+   reads every file again.
 2. **Use the graphics card or NPU** if you have one: the guide checks that the server does, and
    a tip names the server to install when one would be much faster.
 3. **Let it read in the background:** *Start with my session* keeps the index current between

@@ -157,13 +157,75 @@ pub fn recommended(local: bool, wait: bool) -> &'static Model {
         .map_or(&MODELS[0], |(m, _)| m)
 }
 
-/// The model `whisper_model` names, else the recommended one.
-pub fn chosen(cfg: &Config) -> &'static Model {
+/// The model `whisper_model` names, else the recommended one: one of the suggestions, or a file
+/// the user named in a repository (`owner/repository/file.bin`).
+#[derive(Clone)]
+pub enum Pick {
+    Suggested(&'static Model),
+    Named { repo: String, file: String },
+}
+
+impl Pick {
+    pub fn name(&self) -> String {
+        match self {
+            Pick::Suggested(m) => m.name.to_string(),
+            Pick::Named { repo, file } => format!("{repo}/{file}"),
+        }
+    }
+
+    /// The download of a model the user named: the newest there is.
+    fn download(&self) -> Option<(PathBuf, crate::hub_models::Record)> {
+        match self {
+            Pick::Named { repo, file } => crate::hub_models::whisper_in(&crate::models::folder()?, repo, file),
+            Pick::Suggested(_) => None,
+        }
+    }
+
+    /// Bytes the download takes: not known for a named model before it is downloaded.
+    pub fn size(&self) -> u64 {
+        match self {
+            Pick::Suggested(m) => m.size(),
+            Pick::Named { .. } => self.download().map_or(0, |(_, r)| r.weights().len),
+        }
+    }
+
+    pub fn installed(&self) -> bool {
+        match self {
+            Pick::Suggested(m) => m.installed(),
+            Pick::Named { .. } => self.download().is_some(),
+        }
+    }
+
+    fn path(&self) -> Option<PathBuf> {
+        match self {
+            Pick::Suggested(m) => m.path(),
+            Pick::Named { file, .. } => Some(self.download()?.0.join(file)),
+        }
+    }
+
+    /// Seconds of work a second of sound takes here; not known for a named model before it is
+    /// downloaded (its header says how large it is).
+    pub fn rate(&self, metal: bool, wait: bool) -> Option<f64> {
+        match self {
+            Pick::Suggested(m) => m.rate(metal, wait),
+            Pick::Named { .. } => {
+                let cost = self.download()?.1.cost;
+                if metal { Some(METAL * cost) } else { crate::chat::cpu_ns(wait).map(|ns| CPU * ns * cost) }
+            }
+        }
+    }
+}
+
+pub fn chosen(cfg: &Config) -> Pick {
     let local = matches!(engine(cfg), Ok(Engine::Local { .. }));
+    let named = &cfg.search.whisper_model;
+    if let Ok((repo, file)) = crate::hub_models::whisper_name(named) {
+        return Pick::Named { repo, file };
+    }
     MODELS
         .iter()
-        .find(|m| m.id == cfg.search.whisper_model)
-        .unwrap_or_else(|| recommended(local, false))
+        .find(|m| m.id == *named)
+        .map_or_else(|| Pick::Suggested(recommended(local, false)), Pick::Suggested)
 }
 
 /// The choices of `whisper_model`, for both apps: the one chosen by the machine, then each
@@ -498,12 +560,12 @@ pub fn plan_text(cfg: &Config, s: &Survey, measured: Option<f64>) -> String {
         parts.push(t!("whisper.plan_unknown", "n" => crate::settings::count(s.unknown)));
     }
     if let Some(work) = estimate(cfg, s.seconds, measured) {
-        parts.push(t!("whisper.plan_time", "time" => span(work.max(1)), "model" => chosen(cfg).name));
+        parts.push(t!("whisper.plan_time", "time" => span(work.max(1)), "model" => chosen(cfg).name()));
     }
     parts.push(t!("whisper.plan_background"));
     let m = chosen(cfg);
     if !m.installed() {
-        parts.push(t!("whisper.plan_model", "host" => crate::meaning::hub_host_of(&cfg.search), "model" => m.name, "size" => crate::settings::human(m.size())));
+        parts.push(t!("whisper.plan_model", "host" => crate::meaning::hub_host_of(&cfg.search), "model" => m.name(), "size" => crate::settings::human(m.size())));
     }
     if let Ok(Engine::Container { path, image, .. }) = engine(cfg)
         && crate::tools::image_size(&path, &image).is_none()
@@ -701,7 +763,12 @@ fn prepare(store: &Store, cfg: &Config, stop: &AtomicBool) -> Result<(Engine, Pa
                 std::thread::sleep(Duration::from_millis(500));
             }
         });
-        let r = crate::meaning::fetch_from(&hub, &folder().ok_or("no cache folder")?, std::slice::from_ref(&m.file), &p);
+        // A model the user named is checked against its header and the machine's memory first
+        // and goes into a folder of its own; a suggestion into the Whisper folder.
+        let r = match &m {
+            Pick::Suggested(m) => crate::meaning::fetch_from(&hub, &folder().ok_or("no cache folder")?, std::slice::from_ref(&m.file), &p).map(|_| ()),
+            Pick::Named { repo, file } => crate::hub_models::download_whisper_from(&hub, &crate::models::folder().ok_or("no cache folder")?, repo, file, false, &p).map(|_| ()),
+        };
         done.store(true, Ordering::Relaxed);
         r.map_err(|e| e.to_string())?;
         if stop.load(Ordering::Relaxed) {
