@@ -2711,6 +2711,27 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A config the user made private stays private when it is saved, and a new one is
+    /// readable by the user alone: it may hold a mirror's login (#1814). Its other bits are kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_config_keeps_its_mode_and_a_new_one_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::fs::Scratch::named("config-mode");
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let fresh = d.join("new/config.toml");
+        update_config(&fresh, |_| Ok((Some("a = 1\n".into()), ()))).unwrap();
+        assert_eq!(mode(&fresh), 0o600, "a new config");
+        let path = d.join("config.toml");
+        for m in [0o600, 0o640] {
+            std::fs::write(&path, "a = 1\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+            update_config(&path, |t| Ok((Some(format!("{t}b = 2\n")), ()))).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
+            assert_eq!(mode(&path), m, "{m:o}");
+        }
+    }
+
     #[test]
     fn config_keys_given_twice_and_as_written() {
         // A key the user gives an action leaves the action it is a default of.

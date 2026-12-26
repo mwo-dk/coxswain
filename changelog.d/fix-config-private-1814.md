@@ -1,0 +1,1 @@
+| **`config.toml` is no longer made readable by everyone.** A new one is readable by you alone, and a save from Settings or the start-up rewrite of an old config keeps the permissions it had, so a mirror's login in it stays private; that rewrite also no longer loses a setting the other app saves at that moment. | [Built-in models](search/models.md#where-models-come-from) |

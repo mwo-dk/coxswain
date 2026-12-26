@@ -296,15 +296,31 @@ pub fn on_start() -> Result<(), String> {
     };
     // Through a link (a config kept with dotfiles) to the file itself.
     let path = std::fs::canonicalize(&path).unwrap_or(path);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    if std::fs::read_to_string(&path).is_err() {
         return Ok(());
-    };
-    let Some((new, said)) = rewrite(&text)? else {
-        return Ok(());
-    };
-    crate::fs::replace(&path, new.as_bytes(), false).map_err(|e| {
-        crate::t!("notice.migrate_failed", "path" => path.display(), "why" => e, "changes" => said.join(", "))
+    }
+    // Under the config's lock, read again there: a setting the other app saves meanwhile is
+    // kept (#1814).
+    let mut changes = Vec::new();
+    let said = crate::config::update_config(&path, |text| {
+        Ok(match rewrite(text)? {
+            Some((new, said)) => {
+                changes.clone_from(&said);
+                (Some(new), said)
+            }
+            None => (None, Vec::new()),
+        })
+    })
+    .map_err(|e| {
+        if changes.is_empty() {
+            return e;
+        }
+        let why = e.strip_prefix(&format!("{}: ", path.display())).unwrap_or(&e).to_string();
+        crate::t!("notice.migrate_failed", "path" => path.display(), "why" => why, "changes" => changes.join(", "))
     })?;
+    if said.is_empty() {
+        return Ok(());
+    }
     // The last rewrite only: an earlier one's notice was shown then.
     crate::state::AppState::edit(|st| st.migrated = said).1.map_err(|e| e.to_string())
 }

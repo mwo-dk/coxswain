@@ -137,19 +137,32 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 
 /// `bytes` as the new content of `path`, through a file beside it, so a failed write never
 /// leaves a half-written `path` (and the file beside it is removed); with `own`, readable by the
-/// user alone, as `private` makes it.
+/// user alone, as `private` makes it. Without, `path` keeps its permission bits, and a new one is
+/// readable by the user alone too: the config may hold a mirror's login (#1814). On Windows a new
+/// file has its folder's access list, which in the user's profile is theirs alone.
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
+    #[cfg(unix)]
+    let mode = fs::metadata(path).map_or(0o600, |m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
     let done = (|| {
         if own {
             private(dir, None)?;
         } else {
             fs::create_dir_all(dir)?;
         }
-        // On the disk before it takes the name: a crash never leaves an empty file there.
-        let mut f = fs::File::create(&tmp)?;
+        // On the disk before it takes the name: a crash never leaves an empty file there. For
+        // this user alone from the start, never readable by others for a moment.
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let mut f = new.open(&tmp)?;
         io::Write::write_all(&mut f, bytes)?;
+        #[cfg(unix)]
+        if !own {
+            f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        }
         f.sync_all()?;
         drop(f);
         if own {
