@@ -501,6 +501,7 @@ impl Zip {
     ///
     /// Some writers call a part by a name with other capitals than they gave it, and some
     /// name the parts with the backslashes of Windows.
+    #[cfg(test)]
     fn part(&mut self, name: &str) -> Option<Vec<u8>> {
         let mut bytes = vec![];
         self.stream(name, |part| drop(part.read_to_end(&mut bytes)))?;
@@ -567,17 +568,16 @@ fn relations(xml: impl Read, folder: &str) -> Vec<[String; 3]> {
 /// relations of the file say where the workbook lies, the workbook names its sheets, and its
 /// own relations say in which part each of them lies.
 fn excel(zip: &mut Zip, out: &mut Text) -> Option<()> {
-    let whole = relations(&zip.part("_rels/.rels").unwrap_or_default()[..], "");
+    // Streamed, as every part is: through `walk`, one event held to its limit.
+    let mut whole = vec![];
+    zip.stream("_rels/.rels", |xml| whole = relations(xml, ""));
     let name = whole
         .iter()
         .find(|r| r[1].ends_with("/officeDocument"))
         .map_or("xl/workbook.xml", |r| &r[2]);
     let (folder, file) = name.split_at(name.rfind('/').map_or(0, |at| at + 1));
-    let parts = relations(
-        &zip.part(&format!("{folder}_rels/{file}.rels"))
-            .unwrap_or_default()[..],
-        folder,
-    );
+    let mut parts = vec![];
+    zip.stream(&format!("{folder}_rels/{file}.rels"), |xml| parts = relations(xml, folder));
     let records = name.ends_with(".bin");
     let mut listed = None;
     zip.stream(name, |workbook| {
