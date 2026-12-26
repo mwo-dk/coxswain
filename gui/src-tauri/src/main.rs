@@ -1575,7 +1575,7 @@ async fn meaning_models(engine: String, url: String, chat: Option<bool>, ctx: ta
     use coxswain_core::meaning;
     // The key goes only to the server it is saved for.
     let search = ctx.cfg().search.clone();
-    let key = coxswain_core::setup::key_for(&url, &search);
+    let key = coxswain_core::setup::key_for(&url, &if chat == Some(true) { meaning::chat_view(&search) } else { search });
     let list = if chat == Some(true) { meaning::chat_models } else { meaning::server_models };
     tauri::async_runtime::spawn_blocking(move || list(engine == "openai", &url, key.as_deref())).await.map_err(|e| e.to_string())?
 }
