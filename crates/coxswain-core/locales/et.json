@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Lõpeta võrdlemine",
  "compare.stopped": "Peatatud",
  "compare.too_deep": "kaustu sügavamal kui {n} taset ei võrreldud (märgitud erinevaks)",
+ "compare.unreadable": "kaustu, mida ei saanud lugeda: {n}, esimene {path} (märgitud erinevaks)",
  "compare.stopped_comparing": "Kaustu enam ei võrrelda",
  "compare.to_left": "Kopeeri vasakule",
  "compare.to_right": "Kopeeri paremale",

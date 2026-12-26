@@ -717,6 +717,7 @@
  "compare.stop_comparing": "比較を終了",
  "compare.stopped": "停止しました",
  "compare.too_deep": "{n} 階層より深いフォルダーは比較していません (違うとして印付け)",
+ "compare.unreadable": "読めなかったフォルダー: {n}、最初は {path} (違うとして印付け)",
  "compare.stopped_comparing": "フォルダーの比較を終了しました",
  "compare.to_left": "左へコピー",
  "compare.to_right": "右へコピー",

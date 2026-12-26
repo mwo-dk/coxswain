@@ -741,6 +741,7 @@
  "compare.stop_comparing": "توقف مقایسه",
  "compare.stopped": "متوقف شد",
  "compare.too_deep": "پوشه‌های عمیق‌تر از {n} سطح مقایسه نشدند (متفاوت علامت خوردند)",
+ "compare.unreadable": "پوشه‌هایی که خوانده نشدند: {n}، نخستین {path} (متفاوت علامت خوردند)",
  "compare.stopped_comparing": "پوشه‌ها دیگر مقایسه نمی‌شوند",
  "compare.to_left": "کپی به چپ",
  "compare.to_right": "کپی به راست",

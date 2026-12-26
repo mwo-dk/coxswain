@@ -711,6 +711,7 @@
  "compare.stop_comparing": "Stop comparing",
  "compare.stopped": "Stopped",
  "compare.too_deep": "folders deeper than {n} levels not compared (marked different)",
+ "compare.unreadable": "folders that could not be read: {n}, the first {path} (marked different)",
  "compare.stopped_comparing": "No longer comparing the folders",
  "compare.to_left": "Copy to the left",
  "compare.to_right": "Copy to the right",

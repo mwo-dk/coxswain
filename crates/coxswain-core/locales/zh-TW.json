@@ -688,6 +688,7 @@
  "compare.stop_comparing": "停止比較",
  "compare.stopped": "已停止",
  "compare.too_deep": "超過 {n} 層的資料夾未比較（標為不同）",
+ "compare.unreadable": "無法讀取的資料夾：{n} 個，第一個 {path}（標為不同）",
  "compare.stopped_comparing": "已停止比較資料夾",
  "compare.to_left": "複製到左側",
  "compare.to_right": "複製到右側",

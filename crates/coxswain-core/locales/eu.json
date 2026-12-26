@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Utzi konparatzeari",
  "compare.stopped": "Geldituta",
  "compare.too_deep": "{n} mailatik beherako karpetak ez dira alderatu (desberdin gisa markatuta)",
+ "compare.unreadable": "irakurri ezin izan diren karpetak: {n}, lehena {path} (desberdin gisa markatuta)",
  "compare.stopped_comparing": "Karpetak ez dira jada konparatzen",
  "compare.to_left": "Kopiatu ezkerrera",
  "compare.to_right": "Kopiatu eskuinera",

@@ -765,6 +765,7 @@
  "compare.stop_comparing": "הפסקת ההשוואה",
  "compare.stopped": "נעצר",
  "compare.too_deep": "תיקיות עמוקות מ־{n} רמות לא הושוו (סומנו כשונות)",
+ "compare.unreadable": "תיקיות שלא ניתן היה לקרוא: {n}, הראשונה {path} (סומנו כשונות)",
  "compare.stopped_comparing": "התיקיות כבר לא מושוות",
  "compare.to_left": "העתקה שמאלה",
  "compare.to_right": "העתקה ימינה",

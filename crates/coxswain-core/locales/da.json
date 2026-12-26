@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Stop sammenligning",
  "compare.stopped": "Stoppet",
  "compare.too_deep": "mapper dybere end {n} niveauer ikke sammenlignet (markeret forskellige)",
+ "compare.unreadable": "mapper der ikke kunne læses: {n}, den første {path} (markeret forskellige)",
  "compare.stopped_comparing": "Mapperne sammenlignes ikke længere",
  "compare.to_left": "Kopiér til venstre",
  "compare.to_right": "Kopiér til højre",

@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Sluta jämföra",
  "compare.stopped": "Stoppad",
  "compare.too_deep": "mappar djupare än {n} nivåer inte jämförda (markerade olika)",
+ "compare.unreadable": "mappar som inte kunde läsas: {n}, den första {path} (markerade olika)",
  "compare.stopped_comparing": "Mapparna jämförs inte längre",
  "compare.to_left": "Kopiera åt vänster",
  "compare.to_right": "Kopiera åt höger",

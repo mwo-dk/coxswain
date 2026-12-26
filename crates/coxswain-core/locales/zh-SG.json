@@ -688,6 +688,7 @@
  "compare.stop_comparing": "停止比较",
  "compare.stopped": "已停止",
  "compare.too_deep": "超过 {n} 层的文件夹未比较（标为不同）",
+ "compare.unreadable": "无法读取的文件夹：{n} 个，第一个 {path}（标为不同）",
  "compare.stopped_comparing": "已停止比较文件夹",
  "compare.to_left": "复制到左侧",
  "compare.to_right": "复制到右侧",

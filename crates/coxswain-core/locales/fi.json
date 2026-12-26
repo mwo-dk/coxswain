@@ -741,6 +741,7 @@
  "compare.stop_comparing": "Lopeta vertailu",
  "compare.stopped": "Pysäytetty",
  "compare.too_deep": "yli {n} tason syvyiset kansiot jätetty vertaamatta (merkitty erilaisiksi)",
+ "compare.unreadable": "kansioita, joita ei voitu lukea: {n}, ensimmäinen {path} (merkitty erilaisiksi)",
  "compare.stopped_comparing": "Kansioita ei enää verrata",
  "compare.to_left": "Kopioi vasemmalle",
  "compare.to_right": "Kopioi oikealle",
