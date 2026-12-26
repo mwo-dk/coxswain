@@ -660,6 +660,10 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     let value = |w: &str| w.rsplit('=').next().unwrap_or(w).to_string();
     let program_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = value(&w.text); let p = program(&p); p == "perl" || DANGERS.contains(&p) };
     let shell_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && { let p = value(&w.text); SHELLS.contains(&program(&p)) };
+    // On a line with an option that runs a command, no name at all (`tar --info-script %f`).
+    if runner && args.iter().any(|a| placeholder(&a.raw)) {
+        return false;
+    }
     if words[..=i].iter().any(program_like) || (!safe && !TERMINAL_PROGRAMS.contains(&base0) && (args.iter().any(program_like) || args.iter().any(shell_like))) {
         return false;
     }
@@ -710,8 +714,9 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     let rereads = |prev: &str, w: &str| {
         // GNU takes any unambiguous start of a long option (`--to-comm`).
         let abbreviates = |full: &&str| prev.len() >= 4 && prev.starts_with("--") && full.starts_with(prev);
-        REREADING_OPTIONS.iter().any(abbreviates)
-            || (base == "tar" && short_cluster(prev).ends_with('I'))
+        REREADING_OPTIONS.iter().chain(RUNNER_OPTIONS).any(abbreviates)
+            || prev == "-TT"
+            || (base == "tar" && short_cluster(prev).ends_with(['I', 'F']))
             || (base == "scp" && short_cluster(prev).ends_with('S'))
             || w.contains("ProxyCommand")
     };
