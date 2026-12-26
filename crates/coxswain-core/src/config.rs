@@ -3039,7 +3039,7 @@ mod tests {
         ] {
             assert_eq!(run(good, &evil, &[]), want, "{good}");
         }
-        for bad in ["if((%f)); then echo y; fi", "for((i=%f;i<1;i++)); do :; done", "let x=%f", "a=%f", "declare -i n=%f", "printf -v %f x", "[[ %f ]]", "echo $(( %f ))", "echo \"$(basename \"%f\")\"", "echo \\%f", "echo '%f'", "cat <<EOF\n%f\nEOF", "echo ${a[%f]}", "%f", "sh -c %f"] {
+        for bad in ["if((%f)); then echo y; fi", "for((i=%f;i<1;i++)); do :; done", "let x=%f", "a=%f", "declare -i n=%f", "printf -v %f x", "[[ %f ]]", "echo $(( %f ))", "echo \"$(basename \"%f\")\"", "echo \\%f", "echo '%f'", "cat <<EOF\n%f\nEOF", "echo ${a[%f]}", "%f", "sh -c %f", "printf '%%d' %f", "[ %f -eq 1 ]", "awk %f /dev/null", "sed -e %f /dev/null"] {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: bad.into(), wait: false, when: None };
             assert_eq!(u.expand(&dir, Some(&dir.join(&evil)), &[]).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")), "{bad}");
         }

@@ -183,19 +183,101 @@ const BEFORE_COMMAND: &[&str] = &[
     "if", "then", "else", "elif", "do", "while", "until", "!", "time", "coproc", "function", "command", "builtin", "exec", "env",
     "nohup", "sudo", "doas", "nice", "setsid", "stdbuf", "xargs",
 ];
-/// Shells, and programs that hand their arguments to one (`watch`, `ssh`, `tmux`): a name
-/// they get after `-c`, or at all, is read as shell code once more.
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "mksh", "oksh", "ash", "yash", "busybox", "fish", "csh", "tcsh", "su"];
+/// Programs that run code they are given as an argument: shells and interpreters (a version
+/// may follow the name: `python3.12`), `sed`, `awk`, `find`. A name never stands where they
+/// read their code (`code_place`).
+const RUNS_CODE: &[&str] = &[
+    "sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "ash", "yash", "busybox", "fish", "csh", "tcsh", "pwsh", "powershell", "nu",
+    "elvish", "xonsh", "rc", "python", "perl", "ruby", "node", "nodejs", "deno", "bun", "php", "lua", "tclsh", "osascript", "cmd",
+    "awk", "gawk", "mawk", "nawk", "sed", "gsed", "find",
+];
+/// Options whose value is code, for any of `RUNS_CODE` (`--eval=…` joined too).
+const CODE_OPTIONS: &[&str] = &[
+    "--eval", "--print", "--command", "--expression", "--source", "--exec", "-exec", "-execdir", "-ok", "-okdir", "-Command",
+    "-EncodedCommand", "/c", "/k", "/C", "/K", "eval",
+];
+/// Programs that hand their words to a shell once more: any argument is code to them.
 const RESHELLS: &[&str] = &["watch", "ssh", "tmux", "script"];
-/// Interpreters whose `-c` or `-e` takes code.
-const INTERPRETERS: &[&str] = &["python", "python3", "perl", "ruby", "node", "php", "lua", "tclsh", "osascript", "awk", "gawk", "mawk", "nawk"];
+
+/// The name of a program as `RUNS_CODE` lists it: `/usr/bin/python3.12` is `python`.
+fn program(word: &str) -> &str {
+    let base = word.rsplit('/').next().unwrap_or(word);
+    let name = base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
+    if RUNS_CODE.contains(&name) { name } else { base }
+}
+
+/// Whether a placeholder after the words `words` of a simple command, in a word that so far
+/// reads `cur`, is where a program of `RUNS_CODE` reads its code: after `-c`, `-e`, `-E` and
+/// their joined forms (`-lc`, `-c%f`), after a `CODE_OPTIONS` option (`--eval=%f`), as awk's or
+/// sed's program (their first word that is no option, when no `-f` or `-e` gave it), and for
+/// `env`'s `-S`. When it cannot tell, it says yes.
+fn code_place(words: &[String], cur: &str) -> bool {
+    let Some(j) = words.iter().rposition(|w| RUNS_CODE.contains(&program(w))) else {
+        return words.iter().any(|w| program(w) == "env") && (words.last().is_some_and(|p| p == "-S" || p == "--split-string") || cur.starts_with("-S"));
+    };
+    let name = program(&words[j]);
+    let prev = words.last().map(String::as_str).unwrap_or("");
+    // A cluster of short options with a code one in it: `-c`, `-lc`, `-ne` (not find's `-name`).
+    let cluster = |w: &str| {
+        name != "find" && w.starts_with('-') && !w.starts_with("--") && w.len() > 1 && w[1..].chars().all(|c| c.is_ascii_alphabetic()) && w.contains(['c', 'e', 'E'])
+    };
+    let code_option = |w: &str| CODE_OPTIONS.iter().any(|o| w == *o || w.starts_with(&format!("{o}=")));
+    if cluster(prev) || code_option(prev) || (cur.starts_with('-') && (cluster(cur) || code_option(cur))) {
+        return true;
+    }
+    if matches!(name, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed") {
+        // The program: the first word that is no option, unless `-f` or `-e` gave it.
+        let mut args = words[j + 1..].iter();
+        while let Some(a) = args.next() {
+            match a.as_str() {
+                "-f" | "--file" | "-e" | "--expression" | "--source" => return false,
+                a if a.starts_with("-f") || a.starts_with("--file=") || a.starts_with("--expression=") => return false,
+                "-F" | "-v" if !name.contains("sed") => drop(args.next()),
+                "--" => return args.next().is_none(),
+                a if a.starts_with('-') => {}
+                _ => return false,
+            }
+        }
+        return true;
+    }
+    false
+}
+
+/// Whether `test`'s or `[`'s operators compare numbers (ksh works the sides out as sums).
+fn compares_numbers(words: &[String], command: Option<usize>) -> bool {
+    command.is_some_and(|k| matches!(program(&words[k]), "test" | "[") && words[k + 1..].iter().any(|w| matches!(w.as_str(), "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge")))
+}
+
+/// Whether a `printf` format (as the template writes it, `%%` for `%`) converts an integer,
+/// which bash and ksh work out as a sum.
+fn integer_format(format: &str) -> bool {
+    let f = format.replace("%%", "%");
+    let mut it = f.chars().peekable();
+    while let Some(c) = it.next() {
+        if c != '%' {
+            continue;
+        }
+        if it.peek() == Some(&'%') {
+            it.next();
+            continue;
+        }
+        while it.peek().is_some_and(|c| "-+ #0'.*".contains(*c) || c.is_ascii_digit()) {
+            it.next();
+        }
+        if it.next().is_some_and(|c| "diouxXc".contains(c)) {
+            return true;
+        }
+    }
+    false
+}
 
 /// For each byte of `line`, a line sh reads, whether a placeholder starting there is data
 /// (an allow-list, #1816): an argument of an ordinary command, as a word of its own, part of
 /// one or inside `"…"`. Refused: the command word itself and an assignment (`a=%f`); inside
 /// `'…'`, after a `\`; the arguments of a builtin that takes names or sums (`let`, `declare`,
-/// `read`, `printf -v`, `test -v` …); the code after a shell's or interpreter's `-c` or `-e`,
-/// and any argument of `watch`, `ssh`, `tmux`; and everything after what this reader does not
+/// `read`, `printf -v`, `test -v` …); where a program reads code (`code_place`), and any
+/// argument of `watch`, `ssh`, `tmux`; a `printf` whose format converts an integer, a `test`
+/// that compares numbers (the whole command); and everything after what this reader does not
 /// follow: `$(`, `` ` ``, `${`, `$[`, `$'`, `(`, `)`, `{`, `}` (but `{}`), `<<`, `<(` and `>(`.
 /// After a `#` comment only its line.
 pub fn places(line: &str) -> Vec<Place> {
@@ -243,26 +325,29 @@ pub fn places(line: &str) -> Vec<Place> {
     let mut words: Vec<String> = Vec::new();
     let mut command: Option<usize> = None;
     let mut w = Word::default();
-    let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_string();
-    let refused = |words: &[String], command: Option<usize>| {
+    let refused = |words: &[String], command: Option<usize>, cur: &str| {
         let Some(k) = command else { return true };
-        let cmd = base(&words[k]);
+        let cmd = program(&words[k]);
         let args = &words[k + 1..];
-        let prev = words.last().map(String::as_str).unwrap_or("");
-        let shellish = words.iter().any(|w| SHELLS.contains(&base(w).as_str()));
-        TAKES_NAMES.contains(&cmd.as_str())
-            || (matches!(cmd.as_str(), "printf" | "test" | "[" | "wait") && args.iter().any(|a| a.starts_with("-v") || a.starts_with("-p")))
-            || (shellish && prev.starts_with('-') && !prev.starts_with("--") && prev.contains('c'))
-            || words.iter().any(|w| RESHELLS.contains(&base(w).as_str()))
-            || (words.iter().any(|w| INTERPRETERS.contains(&base(w).as_str())) && prev.starts_with('-') && !prev.starts_with("--") && prev.contains(['c', 'e', 'E']))
-            // awk's first word that is no option is its program.
-            || (cmd.ends_with("awk") && !args.iter().any(|a| !a.starts_with('-')))
+        TAKES_NAMES.contains(&cmd)
+            || (matches!(cmd, "printf" | "test" | "[" | "wait") && args.iter().any(|a| a.starts_with("-v") || a.starts_with("-p")))
+            || (cmd == "printf" && args.iter().find(|a| !a.starts_with('-')).is_none_or(|f| integer_format(f)))
+            || words.iter().any(|w| RESHELLS.contains(&program(w)))
+            || code_place(words, cur)
+    };
+    // Where this simple command starts in `at`: refused whole when `test` compares numbers.
+    let mut start = 0;
+    let finish = |at: &mut Vec<Place>, start: &mut usize, words: &[String], command: Option<usize>| {
+        if compares_numbers(words, command) {
+            at[*start..].fill(Place::Refused);
+        }
+        *start = at.len();
     };
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         let (n1, n2) = (chars.get(i + 1).copied(), chars.get(i + 2).copied());
-        let place = if lost || comment || escaped || q == Q::Single || command.is_none() || refused(&words, command) {
+        let place = if lost || comment || escaped || q == Q::Single || command.is_none() || refused(&words, command, &w.text) {
             Place::Refused
         } else if q == Q::Double {
             Place::Double
@@ -277,6 +362,7 @@ pub fn places(line: &str) -> Vec<Place> {
         if comment {
             if c == '\n' {
                 comment = false;
+                finish(&mut at, &mut start, &words, command);
                 words.clear();
                 command = None;
             }
@@ -301,6 +387,7 @@ pub fn places(line: &str) -> Vec<Place> {
                 ' ' | '\t' => w.end(&mut words, &mut command),
                 '\n' | ';' | '&' | '|' => {
                     w.end(&mut words, &mut command);
+                    finish(&mut at, &mut start, &words, command);
                     words.clear();
                     command = None;
                     w.redirect = false;
@@ -352,6 +439,8 @@ pub fn places(line: &str) -> Vec<Place> {
             },
         }
     }
+    w.end(&mut words, &mut command);
+    finish(&mut at, &mut start, &words, command);
     at
 }
 
@@ -1325,10 +1414,11 @@ mod tests {
             ("vim \"@\"", Double),
             ("git commit -m \"Update @\"", Double),
             ("zip -r out.zip @ && echo done", Plain),
-            ("cmd --file=@.pdf", Plain),
+            ("convert --file=@.pdf", Plain),
+            ("python3 tool.py --out=@", Plain),
             ("cat @ > out.txt", Plain),
             ("cat < @", Plain),
-            ("cmd 2>&1 @", Plain),
+            ("make 2>&1 @", Plain),
             ("sh -c 'vim \"$1\"' _ @", Plain),
             ("fish -c 'for f in $argv; echo $f; end' -- @", Plain),
             ("find . -exec x {} + @", Plain),
@@ -1365,10 +1455,48 @@ mod tests {
             ("read @", Refused),
             ("eval x @", Refused),
             (". @", Refused),
+            ("python3 tool.py @", Plain),
+            ("sed -n 1p @", Plain),
+            ("sed -e 's/a/b/' @", Plain),
+            ("awk '{print $1}' @", Plain),
+            ("awk -F: '{print $1}' @", Plain),
+            ("awk -f prog.awk @", Plain),
+            ("env LANG=C sort @", Plain),
+            ("perl script.pl @", Plain),
+            ("node tool.js @", Plain),
+            ("find @ -name x", Plain),
+            ("find . -name @", Plain),
+            ("sh script.sh @", Plain),
+            ("printf '%s %s\\n' a @", Plain),
+            ("[ -n @ ]", Plain),
             ("sh -c @", Refused),
+            ("bash -c \"x @\"", Refused),
             ("bash -lc \"vim \"@", Refused),
+            ("bash -c@", Refused),
             ("python3 -c @", Refused),
+            ("python3.12 -c @", Refused),
+            ("perl -e @", Refused),
+            ("perl -ne @", Refused),
+            ("node --eval=@", Refused),
+            ("node --eval @", Refused),
+            ("deno eval @", Refused),
             ("awk @ f", Refused),
+            ("awk -F: @ f", Refused),
+            ("sed @ f", Refused),
+            ("sed -n @ f", Refused),
+            ("sed -e @ f", Refused),
+            ("find . -exec @ \\;", Refused),
+            ("source @", Refused),
+            ("env sh -c @", Refused),
+            ("env -S @", Refused),
+            ("xargs sh -c @", Refused),
+            ("sudo bash -c @", Refused),
+            ("nohup python3 -c @", Refused),
+            ("printf @", Refused),
+            ("printf '%d\\n' @", Refused),
+            ("printf '%5.2x' @", Refused),
+            ("[ @ -eq 1 ]", Refused),
+            ("test 1 -lt @ && echo y", Refused),
             ("watch ls @", Refused),
             ("ssh host cat @", Refused),
             ("echo $(ls) @", Refused),
