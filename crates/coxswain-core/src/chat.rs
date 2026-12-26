@@ -824,7 +824,11 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
     // The tokenizer and the template first: what is wrong with them is said before the weights
     // are read, which takes long.
-    let tokenizer = tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| Fail::Said(e.to_string()))?;
+    let tokenizer = if tokenizer.is_empty() {
+        crate::gguf_tokenizer::build(&content).map_err(|why| Fail::Said(crate::t!("ask.hub_unreadable", "file" => gguf.as_str(), "why" => why)))?
+    } else {
+        tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| Fail::Said(e.to_string()))?
+    };
     let word = |id: Option<u32>| id.and_then(|i| tokenizer.id_to_token(i)).unwrap_or_default();
     let format = match own {
         Some(source) => {
@@ -1429,6 +1433,28 @@ mod tests {
             assert!(out.starts_with('[') && out.ends_with(']'), "{bad}: {out}");
         }
         assert_eq!(run("{{ strftime_now('%%') }}").unwrap(), "%");
+    }
+
+    /// A named model whose repository has no tokenizer.json loads with the one in its header.
+    #[test]
+    fn a_named_model_without_a_tokenizer_json_answers_with_its_own() {
+        let (gguf, _) = crate::chat_hub::tests::tiny_model_with("qwen3", crate::chat_hub::tests::CHATML, crate::chat_hub::tests::own_tokenizer());
+        let (url, _) = crate::chat_hub::tests::hub(vec![("org/own-GGUF", "aaaaaaaa11", vec![("own-F32.gguf", gguf, true)])]);
+        let models = std::env::temp_dir().join(format!("coxswain-own-chat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&models);
+        crate::chat_hub::download_from(&url, &models, "org/own-GGUF", "own-F32.gguf", false, &Progress::default()).unwrap();
+        let have = crate::chat_hub::newest_in(&models, "org/own-GGUF", "own-F32.gguf");
+        let m = Model::named_with("org/own-GGUF".into(), "own-F32.gguf".into(), have);
+        assert!(m.installed());
+        let mut pieces = 0;
+        ask(&m, true, false, &[], "what is the rocket called ?", &[], |_| {
+            pieces += 1;
+            pieces < 20
+        })
+        .unwrap();
+        assert!(pieces > 1, "it wrote");
+        unload();
+        let _ = std::fs::remove_dir_all(&models);
     }
 
     /// A model named by the user, downloaded from a Hub on this machine (a tiny Qwen3 written
