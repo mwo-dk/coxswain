@@ -300,53 +300,83 @@ pub fn menu_line(line: &str) -> bool {
 /// `splits`: the shell splits an unquoted variable (fish does not).
 fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool) -> bool {
     let commands = commands(line);
-    // A variable that took a name (`for f in %s`, `set -- %s`, `x=%f`) is not followed: then
-    // every `$` expansion on the line counts as a name, and a variable used unquoted would
-    // split it.
+    let named = commands.iter().any(|(c, _)| c.iter().any(|w| placeholder(&w.raw)));
+    if !named {
+        return commands.iter().all(|(c, _)| menu_command(c, placeholder));
+    }
+    let keyword = |w: &&MenuWord| matches!(w.text.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "done" | "fi");
+    // A variable that took a name (`for f in %s`, `set -- %s`, `x=%f`) used unquoted would split
+    // it, and a `$(…)` on such a line is not followed.
     let takes = commands.iter().any(|(c, _)| {
-        let loops = c.first().is_some_and(|w| matches!(w.text.as_str(), "for" | "select" | "set"));
+        let first = c.iter().find(|w| !keyword(w));
+        let loops = first.is_some_and(|w| matches!(w.text.as_str(), "for" | "select" | "set"));
         let assigns = c.iter().any(|w| w.text.split_once('=').is_some_and(|(n, v)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && placeholder(v)));
         (loops && c.iter().any(|w| placeholder(&w.raw))) || assigns
     });
-    if takes && splits && !dollars_quoted(line) {
+    if takes && ((splits && !dollars_quoted(line)) || line.contains("$(") || line.contains('`')) {
         return false;
     }
-    let tainted = |w: &str| placeholder(w) || (takes && w.contains('$'));
+    // A here-document or here-string on a line with a name.
+    if line.contains("<<") {
+        return false;
+    }
+    // A line that writes a name to a file reads files only into programs that run nothing
+    // (`echo %f > list; sh < list`).
+    let redirect = |w: &MenuWord, sign: char| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(sign);
+    let writes = commands.iter().any(|(c, _)| c.iter().any(|w| redirect(w, '>')));
+    if writes {
+        for (c, _) in &commands {
+            if c.iter().any(|w| redirect(w, '<')) && program_of(c).is_none_or(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
+                return false;
+            }
+        }
+    }
+    // Every `$` expansion on a line with a name counts as one (`cd %d; sh -c "$PWD"`, `read x
+    // <<< %f; $x`): variables are not followed. Not inside `'…'`, where `$` is no expansion.
+    let tainted = |w: &str| placeholder(w) || expands(w);
     let placeholder: &dyn Fn(&str) -> bool = &tainted;
     pipes_keep_names(&commands, placeholder) && commands.iter().all(|(c, _)| menu_command(c, placeholder))
 }
 
-/// A name echoed into a pipe goes only to programs that run nothing they read (not
-/// `echo ".import %f t" | sqlite3 db`), also out of a group (`(echo %f) | sh`).
+/// Whether a word's raw text holds a `$` outside `'…'`.
+fn expands(raw: &str) -> bool {
+    let mut single = false;
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if !single => {
+                chars.next();
+            }
+            '\'' => single = !single,
+            '$' if !single => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A command's program, as `program_at` reads it: `Some("")` when that cannot be told.
+fn program_of(c: &[MenuWord]) -> Option<String> {
+    let words = command_words(c);
+    match program_at(&words) {
+        Program::At(i) => Some(program(&words[i].text).to_string()),
+        Program::None => None,
+        Program::Unsure => Some(String::new()),
+    }
+}
+
+/// A name written into a pipe goes only to programs that run nothing they read (not
+/// `echo ".import %f t" | sqlite3 db`, `ls %d | sh`), also out of a group or a loop.
 fn pipes_keep_names(commands: &[(Vec<MenuWord>, bool)], placeholder: &dyn Fn(&str) -> bool) -> bool {
-    let program_of = |c: &[MenuWord]| {
-        let words = command_words(c);
-        match program_at(&words) {
-            Program::At(i) => Some(program(&words[i].text).to_string()),
-            Program::None => None,
-            Program::Unsure => Some(String::new()),
+    // From the first command that holds a name on, every command after a pipe (also after a
+    // loop's `done` or a group's end) reads it: only programs that run nothing they read.
+    let Some(k) = commands.iter().position(|(c, _)| c.iter().any(|w| placeholder(&w.raw))) else { return true };
+    let mut after_pipe = false;
+    for (c, pipe) in &commands[k..] {
+        if !c.is_empty() && after_pipe && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
+            return false;
         }
-    };
-    for (k, (c, pipe)) in commands.iter().enumerate() {
-        let echoes = program_of(c).is_some_and(|p| matches!(p.as_str(), "echo" | "printf" | "cat")) && c.iter().any(|w| placeholder(&w.raw));
-        if !echoes {
-            continue;
-        }
-        // A group's closing words come as empty commands: a pipe after them still takes the text.
-        let mut pending = *pipe;
-        for (n, next_pipe) in &commands[k + 1..] {
-            if n.is_empty() {
-                pending |= *next_pipe;
-                continue;
-            }
-            if !pending {
-                break;
-            }
-            if program_of(n).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
-                return false;
-            }
-            pending = *next_pipe;
-        }
+        after_pipe = *pipe || (c.is_empty() && after_pipe);
     }
     true
 }
@@ -376,7 +406,15 @@ fn dollars_quoted(code: &str) -> bool {
 pub fn placeholder_runs(line: &str) -> bool {
     commands(line).iter().any(|(words, _)| {
         let words = command_words(words);
-        matches!(program_at(&words), Program::At(i) if RUN_AS_PROGRAM.contains(&words[i].raw.as_str()))
+        match program_at(&words) {
+            // Run as the program, or handed to a program off the safe list, which may run it
+            // (`strace %f`, `foot nice %f`): a path, never a bare name.
+            Program::At(i) => {
+                let base = words[i].text.rsplit('/').next().unwrap_or(&words[i].text);
+                RUN_AS_PROGRAM.contains(&words[i].raw.as_str()) || (!SAFE_PROGRAMS.contains(&base) && words[i + 1..].iter().any(|w| RUN_AS_PROGRAM.contains(&w.raw.as_str())))
+            }
+            _ => false,
+        }
     })
 }
 
@@ -621,13 +659,18 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
         return true;
     }
     let base = first.rsplit('/').next().unwrap_or(first);
+    // `x+=/ls` is an assignment to bash, not the program `ls`; make reads assigned names as
+    // its own code (`FILE=%f make`).
+    if first.contains('=') || (matches!(base, "make" | "gmake" | "bmake") && words[..i].iter().any(|w| placeholder(&w.raw))) {
+        return false;
+    }
     if first.contains('$') || base.contains(['*', '?']) || (base.contains('[') && base != "[" && base != "[[") {
         return false;
     }
     // The file itself run, by exec as one word (`timeout 30 %f`): `expand` makes it a path
     // (`placeholder_runs`, which reads the line through the same `program_at`), so no program
     // of the same name on PATH runs instead. Only alone, or as `./%f` and `%d/%f`, already paths.
-    if placeholder(first) {
+    if placeholder(&words[i].raw) {
         return RUN_AS_PROGRAM.contains(&words[i].raw.as_str()) || matches!(words[i].raw.as_str(), "./%f" | "%d/%f" | "\"%d\"/%f" | "\"%d/%f\"");
     }
     let name = program(first);
@@ -638,13 +681,13 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
         // `sh -c 'code' name…`: fixed code, the names its positional parameters.
         let positional = POSITIONAL_SHELLS.contains(&name)
             && args.first().is_some_and(|a| a.text == "-c")
-            && args.get(1).is_some_and(|code| code.raw.starts_with('\'') && code.raw.ends_with('\'') && code.raw.len() > 1 && !code.raw[1..code.raw.len() - 1].contains('\'') && !placeholder(&code.text))
+            && args.get(1).is_some_and(|code| code.raw.starts_with('\'') && code.raw.ends_with('\'') && code.raw.len() > 1 && !code.raw[1..code.raw.len() - 1].contains('\'') && !placeholder(&code.raw))
             // Plain code: its variables in `"…"`, where sh does not split them (fish never does),
             // no `$(…)`, `[[`, `((` or `for`, and every command in it passes this rule with the
             // parameters as the names.
             && args.get(1).is_some_and(|code| code_keeps_names(&code.text, name == "fish"));
         // `python3 tool.py %f`: a script, no option before it.
-        let script = name != "perl" && args.first().is_some_and(|a| !a.text.starts_with(['-', '+']) && !placeholder(&a.text));
+        let script = name != "perl" && args.first().is_some_and(|a| !a.text.starts_with(['-', '+']) && !placeholder(&a.raw));
         return positional || script;
     }
     let code_option = |o: &str| {
@@ -666,7 +709,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     if TERMINAL_PROGRAMS.contains(&base) {
         // Where its command starts: after its run option, or its first word that is no option.
         let mut j = usize::from(base == "wezterm" && args.first().is_some_and(|a| a.text == "start"));
-        let mut inner = None;
+        let (mut inner, mut unknown) = (None, false);
         while j < args.len() {
             let a = args[j].text.as_str();
             if matches!(a, "-e" | "-x" | "--" | "--command") {
@@ -681,11 +724,13 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
                 inner = Some(("", j));
                 break;
             }
+            // An option of its own may take the next word (`-T title`): what runs is unsure.
+            unknown |= !FOLDER_OPTIONS.iter().any(|o| a.strip_prefix(o).is_some_and(|v| v.starts_with('=')));
             j += 1;
         }
         let before = inner.map_or(args.len(), |(_, k)| k.min(args.len()));
         let opening = args[..before].iter().enumerate().all(|(j, a)| {
-            !placeholder(&a.text)
+            !placeholder(&a.raw)
                 || FOLDER_OPTIONS.iter().any(|o| a.text.strip_prefix(o).is_some_and(|v| v.starts_with('=')))
                 || (j > 0 && FOLDER_OPTIONS.contains(&args[j - 1].text.as_str()) && !a.text.starts_with('-'))
         });
@@ -695,7 +740,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
                 let command = &args[k.min(args.len())..];
                 // Only a terminal that hands its command on as it is, in its own form, with a
                 // program and at least one word (one word after `-e` goes to a shell).
-                let kept = TERMINAL_LAUNCH.iter().any(|(t, forms)| *t == base && forms.contains(&how));
+                let kept = !unknown && TERMINAL_LAUNCH.iter().any(|(t, forms)| *t == base && forms.contains(&how));
                 if !kept {
                     !command.iter().any(|w| placeholder(&w.raw))
                 } else {
@@ -719,8 +764,9 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
             let message = git_message && (matches!(prev, "-m" | "--message") || (short_cluster(prev).ends_with('m') && Some(short_cluster(prev).as_str()) == prev.get(1..)));
             // (Their short options are their own: `wc -c %f`, `gzip -c %f`; an editor's code
             // options are not: `vim -c %f`, `emacs -eval %f`.)
-            let editor_code = matches!(base, "vim" | "nvim" | "emacs") && EDITOR_CODE_OPTIONS.contains(&prev);
-            !placeholder(&a.text) || message || (!a.text.starts_with(['-', '+']) && !rereads(prev, &a.text) && !editor_code)
+            let editor_code = matches!(base, "vim" | "nvim" | "emacs")
+                && (EDITOR_CODE_OPTIONS.contains(&prev) || (base != "emacs" && short_cluster(prev).contains(['c', 'S', 's', 'u', 'U', 'i', 'T', 't', 'w', 'W', 'x', 'q'])));
+            !placeholder(&a.raw) || message || (!a.text.starts_with(['-', '+']) && !rereads(prev, &a.text) && !editor_code)
         });
     }
     // Any other program: a name only as a whole argument (`mpv %f`, `"%f"`, `ffmpeg -i %f`),
@@ -728,7 +774,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     // `-xc`, `--exec`, `--run-script`) or re-reads its value.
     args.iter().enumerate().all(|(j, a)| {
         let prev = if j > 0 { args[j - 1].text.as_str() } else { "" };
-        !placeholder(&a.text) || (matches!(a.raw.as_str(), "%f" | "%d" | "%s" | "\"%f\"" | "\"%d\"" | "\"%s\"") && !code_option(prev) && !rereads(prev, &a.text))
+        !placeholder(&a.raw) || (matches!(a.raw.as_str(), "%f" | "%d" | "%s" | "\"%f\"" | "\"%d\"" | "\"%s\"") && !code_option(prev) && !rereads(prev, &a.text))
     })
 }
 

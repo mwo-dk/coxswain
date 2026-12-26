@@ -203,7 +203,11 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a shell's `-c` code with an unquoted `$1` (`sh -c 'vim $1' _ %f`) | sh splits the name into words |
 | a `for` list or `set` taking a name when a variable on the line stands unquoted (`for f in %s; do tar tf $f; done`) | the variable splits the name; write `"$f"` |
 | after a `for` list, `set` or a variable that took a name (`x=%f`), any `$…` on the line used where a name may not go: as the program (`for f in %s; do "$f"; done`), in code (`x=%f; sh -c "$x"`), into a pipe to a program that reads commands | Coxswain does not follow variables, so every one counts as a name |
-| `echo` or `printf` of a name into a pipe to a program that may read it as commands (`echo ".import %f t" \| sqlite3 db`) | a line break in the name starts a command |
+| a name written into a pipe, by any command, also out of a group or a loop, to a program not known to run nothing (`echo ".import %f t" \| sqlite3 db`, `ls %d \| sh`, `basename %f \| xargs rm`); `ls %d \| sort`, `\| grep`, `\| head`, `\| wc` are fine | a line break in the name starts a command |
+| a here-document or here-string on a line with a name; a file read with `<` into a program not known to run nothing on a line that writes a name with `>` (`echo %f > list; sh < list`) | the text is read as commands |
+| any `$…` on a line with a name used where a name may not go (`cd %d; sh -c "$PWD"`, `read x <<< %f; $x`); `$EDITOR` and `$VISUAL` as the program aside | Coxswain does not follow variables, so every one counts as a name |
+| a name in a variable before `make` (`FILE=%f make`), and a program word holding `=` (`x+=/ls`) | make reads it as its own code; bash reads it as an assignment |
+| a terminal's own option before the command it runs (`foot -T title vim %f`) | the option may take the next word, so what runs cannot be told |
 | a name run as the program in any other form than alone, `./%f` or `%d/%f` (`""%f`, `x%f`), or behind a wrapper option Coxswain does not know (`sudo --bogus %f`) | which program runs cannot be told; alone it is given as `./name` |
 | a name before a pipe into anything that names a shell (`… \| grep sh` too) | the text may be read as code |
 
