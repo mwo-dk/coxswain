@@ -1093,7 +1093,11 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
         if let Some(plant) = PASSING_FILE.take() {
             plant(&tmp);
         }
-        let r = copy_whole(src, &tmp, &meta, sync).and_then(|()| put(&tmp, to));
+        // Something already at the passing name is not ours: refused, and left where it is.
+        let r = match copy_whole(src, &tmp, &meta, sync) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
+            made => made.and_then(|()| put(&tmp, to)),
+        };
         if r.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -1117,7 +1121,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
     #[cfg(windows)]
     {
         let _ = (meta, sync);
-        let (from, into) = (wide_verbatim(src)?, wide_verbatim(tmp)?);
+        let (from, into) = (wide_path(src)?, wide_path(tmp)?);
         if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -1154,32 +1158,16 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
         // `copy_file_range` on Linux, a clone where the disk can.
         #[cfg(not(target_vendor = "apple"))]
         io::copy(&mut &from, &mut &out)?;
-        if sync {
-            sync_file(&out)?;
-        }
         #[cfg(unix)]
         out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
             std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777,
         ))?;
+        // Its mode on the disk too: a move deletes the original next.
+        if sync {
+            sync_file(&out)?;
+        }
         Ok(())
     }
-}
-
-/// `p` whole, as Windows' calls take it: `\\?\` before it, so a path past 260 characters works.
-#[cfg(windows)]
-fn wide_verbatim(p: &Path) -> io::Result<Vec<u16>> {
-    use std::os::windows::ffi::OsStrExt;
-    let w: Vec<u16> = std::path::absolute(p)?.as_os_str().encode_wide().collect();
-    let slash = u16::from(b'\\');
-    let mut out: Vec<u16> = if w.starts_with(&[slash, slash, u16::from(b'?'), slash]) || w.starts_with(&[slash, slash, u16::from(b'.'), slash]) {
-        w
-    } else if w.starts_with(&[slash, slash]) {
-        r"\\?\UNC".encode_utf16().chain(w[1..].iter().copied()).collect()
-    } else {
-        r"\\?\".encode_utf16().chain(w).collect()
-    };
-    out.push(0);
-    Ok(out)
 }
 
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
@@ -3757,16 +3745,24 @@ mod tests {
         std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
         let meta = std::fs::metadata(&src).unwrap();
         let link: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("victim"), at).unwrap();
+        let dangling: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("nowhere"), at).unwrap();
+        let file: fn(&Path) = |at| std::fs::write(at, "theirs").unwrap();
         for sync in [false, true] {
             let victim = d.join("victim");
             std::fs::write(&victim, "mine").unwrap();
-            let to = d.join(format!("to-{sync}"));
-            super::PASSING_FILE.set(Some(link));
-            let r = super::copy_file(&src, &to, sync);
-            assert!(super::PASSING_FILE.take().is_none(), "{sync}: planted");
-            assert!(r.is_err(), "{sync}: copied through the link");
-            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine", "{sync}");
-            assert!(!to.exists(), "{sync}");
+            for (kind, plant) in [("link", link), ("dangling", dangling), ("file", file)] {
+                let to = d.join(format!("to-{sync}-{kind}"));
+                super::PASSING_FILE.set(Some(plant));
+                let r = super::copy_file(&src, &to, sync);
+                assert!(super::PASSING_FILE.take().is_none(), "{sync} {kind}: planted");
+                assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{sync} {kind}");
+                assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine", "{sync} {kind}");
+                assert!(!d.join("nowhere").exists(), "{sync} {kind}: made through the link");
+                assert!(!to.exists(), "{sync} {kind}");
+                // What was planted is left where it is.
+                let planted = std::fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(&format!(".to-{sync}-{kind}.coxswain-tmp-"))).count();
+                assert_eq!(planted, 1, "{sync} {kind}");
+            }
             super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync).unwrap();
             let plain = d.join(format!("plain-{sync}"));
             assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new bytes", "{sync}");
