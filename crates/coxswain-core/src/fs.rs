@@ -1087,6 +1087,9 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's other user, called once with the passing name of a small file's copy, before
+    /// it is made.
+    static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
@@ -1111,13 +1114,15 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     // which are.
     if meta.len() <= STEP && !(sync && cfg!(windows)) {
         let tmp = beside(to);
-        let r = fs::copy(src, &tmp).and_then(|_| {
-            #[cfg(unix)]
-            if sync {
-                sync_file(&fs::File::open(&tmp)?)?;
-            }
-            put(&tmp, to)
-        });
+        #[cfg(test)]
+        if let Some(plant) = PASSING_FILE.take() {
+            plant(&tmp);
+        }
+        // Something already at the passing name is not ours: refused, and left where it is.
+        let r = match copy_whole(src, &tmp, &meta, sync) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
+            made => made.and_then(|()| put(&tmp, to)),
+        };
         if r.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -1130,6 +1135,64 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     #[cfg(unix)]
     let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     Ok(())
+}
+
+/// A small file `src` whole to its passing name `tmp`, made anew: anything already there, a link
+/// another user planted at the name included, fails the copy and is never written through
+/// (#1787). For this user alone while it is written, then `src`'s mode, as `copy_in_steps` does.
+fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<()> {
+    // Windows' own copy, which keeps a file's streams (where it came from) and attributes, told
+    // to fail on anything at the name. A move does not come here.
+    #[cfg(windows)]
+    {
+        let _ = (meta, sync);
+        let (from, into) = (wide_path(src)?, wide_path(tmp)?);
+        if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let from = fs::File::open(src)?;
+        // A clone where the disk can (APFS), which makes the name anew too.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            let name = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(tmp.as_os_str()))?;
+            if unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, name.as_ptr(), 0) } == 0 {
+                if sync {
+                    sync_file(&fs::File::open(tmp)?)?;
+                }
+                return Ok(());
+            }
+        }
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let out = new.open(tmp)?;
+        // The data and, as the system's own copy does, extended attributes and ACLs.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_METADATA | libc::COPYFILE_DATA) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        // `copy_file_range` on Linux, a clone where the disk can.
+        #[cfg(not(target_vendor = "apple"))]
+        io::copy(&mut &from, &mut &out)?;
+        #[cfg(unix)]
+        out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
+            std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777,
+        ))?;
+        // Its mode on the disk too: a move deletes the original next.
+        if sync {
+            sync_file(&out)?;
+        }
+        Ok(())
+    }
 }
 
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
@@ -3692,6 +3755,45 @@ mod tests {
         let name = tmp.file_name().unwrap().to_str().unwrap();
         assert!(name.len() <= 255, "{}", name.len());
         assert!(name.starts_with(&format!(".{}", "é".repeat(90))));
+    }
+
+    /// A link another user planted at a small file's passing name is never written through: the
+    /// copy fails and the link's target keeps its bytes, for a copy and for a move's copy alike
+    /// (#1787). Without a plant the copy has the original's bytes and mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_small_copy_never_writes_through_a_link_at_its_passing_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("small-planted");
+        let src = d.join("a.txt");
+        std::fs::write(&src, "new bytes").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let meta = std::fs::metadata(&src).unwrap();
+        let link: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("victim"), at).unwrap();
+        let dangling: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("nowhere"), at).unwrap();
+        let file: fn(&Path) = |at| std::fs::write(at, "theirs").unwrap();
+        for sync in [false, true] {
+            let victim = d.join("victim");
+            std::fs::write(&victim, "mine").unwrap();
+            for (kind, plant) in [("link", link), ("dangling", dangling), ("file", file)] {
+                let to = d.join(format!("to-{sync}-{kind}"));
+                super::PASSING_FILE.set(Some(plant));
+                let r = super::copy_file(&src, &to, sync);
+                assert!(super::PASSING_FILE.take().is_none(), "{sync} {kind}: planted");
+                assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{sync} {kind}");
+                assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine", "{sync} {kind}");
+                assert!(!d.join("nowhere").exists(), "{sync} {kind}: made through the link");
+                assert!(!to.exists(), "{sync} {kind}");
+                // What was planted is left where it is.
+                let planted = std::fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(&format!(".to-{sync}-{kind}.coxswain-tmp-"))).count();
+                assert_eq!(planted, 1, "{sync} {kind}");
+            }
+            super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync).unwrap();
+            let plain = d.join(format!("plain-{sync}"));
+            assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new bytes", "{sync}");
+            assert_eq!(std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777, 0o640, "{sync}");
+            std::fs::remove_file(&victim).unwrap();
+        }
     }
 
     /// A disk's top folder the user cannot write (another disk mounted at a folder root
