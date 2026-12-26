@@ -4350,7 +4350,7 @@
  "usermenu.add": "Pridėti savo komandą…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} šioje komandoje yra kabutėse, kur apvalkalas galėtų vykdyti failo pavadinimą kaip kodą: pašalinkite kabutes, Coxswain jas uždeda pats",
- "usermenu.unsure": "{placeholder} yra ten, kur failo vardas gali nelikti paprastais duomenimis: dėkite jį kaip komandos argumentą, vieną arba tarp \"…\", ne kaip pačią komandą, ne tarp '…', ne po $(, `, (( ar [[ ir ne po let, read, eval ar sh -c",
+ "usermenu.unsure": "{placeholder} yra ten, kur failo vardas gali nelikti paprastais duomenimis, todėl šis įrašas nevykdomas. Dėkite jį kaip komandos argumentą, vieną arba kabutėse: ne kaip pačią komandą, ne tarp sh, python, awk, sed ir panašių parinkčių ar kaip jų programą, ne po let, read, eval, printf %d ar test -eq. Norėdami paleisti patį failą, rašykite ./%f",
  "usermenu.scripts_folder": "Atverti scenarijų aplanką",
  "usermenu.sha256": "Failo SHA-256",
  "usermenu.terminal": "Atverti terminalą čia",

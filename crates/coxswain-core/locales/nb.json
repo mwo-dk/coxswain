@@ -4272,7 +4272,7 @@
  "usermenu.add": "Legg til din egen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står i anførselstegn i denne kommandoen, der skallet kunne kjøre et filnavn som kode: fjern anførselstegnene, Coxswain setter dem selv",
- "usermenu.unsure": "{placeholder} står der et filnavn kanskje ikke forblir rene data: sett det som argument til en kommando, alene eller i \"…\", ikke som selve kommandoen, i '…', etter $(, `, (( eller [[, eller etter let, read, eval eller sh -c",
+ "usermenu.unsure": "{placeholder} står der et filnavn kanskje ikke forblir rene data, så denne oppføringen kjører ikke. Sett det som argument til en kommando, alene eller i anførselstegn: ikke som selve kommandoen, ikke blant valgene eller som programmet til sh, python, awk, sed og lignende, ikke etter let, read, eval, printf %d eller test -eq. Skriv ./%f for å kjøre selve filen",
  "usermenu.scripts_folder": "Åpne skriptmappen",
  "usermenu.sha256": "SHA-256 av filen",
  "usermenu.terminal": "Åpne en terminal her",

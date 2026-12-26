@@ -167,6 +167,9 @@ pub enum Place {
     Plain,
     /// An argument of a command, inside `"…"`: its value goes in as `${COXSWAIN_n}`.
     Double,
+    /// An argument of a command, inside `'…'`: the quote is closed around its value
+    /// (`'"${COXSWAIN_n}"'`).
+    Single,
     /// Anywhere else.
     Refused,
 }
@@ -213,9 +216,9 @@ const EDITOR_CODE_OPTIONS: &[&str] = &[
 ];
 
 /// The name of a program as the lists above have it: `/usr/bin/python3.12` is `python`, and a
-/// word with a `$` in it (`$SHELL`, `$EDITOR`) is `$`: which program it is cannot be told.
+/// word that starts with `$` (`$SHELL`, `$EDITOR`, `$(…)`) is `$`: which program it is cannot be told.
 fn program(word: &str) -> &str {
-    if word.contains('$') {
+    if word.starts_with('$') {
         return "$";
     }
     let base = word.rsplit('/').next().unwrap_or(word);
@@ -223,11 +226,29 @@ fn program(word: &str) -> &str {
     if SHELLS.contains(&name) || RUNS_CODE.contains(&name) { name } else { base }
 }
 
-/// The words of a simple command that may be the program it runs: its command word, and when
-/// that is one of `WRAPPERS` every word after it (which of them is the program it cannot tell).
+/// Programs known to run none of their arguments: a shell's or interpreter's name among
+/// them is data (`grep sed %f`).
+const RUNS_NO_ARGUMENT: &[&str] = &[
+    "grep", "egrep", "fgrep", "rg", "ag", "echo", "printf", "cat", "bat", "less", "more", "head", "tail", "wc", "ls", "cp", "mv", "rm",
+    "mkdir", "rmdir", "touch", "ln", "chmod", "chown", "file", "stat", "du", "sort", "uniq", "cut", "tr", "diff", "cmp", "man", "zip",
+    "unzip", "tar", "gzip", "xz", "bzip2", "zstd", "xdg-open", "open", "notify-send", "code", "gimp", "sha256sum", "sha256", "shasum",
+    "cksum", "digest",
+];
+
+/// The words of a simple command that may be the program it runs: its command word, and every
+/// later word that names a shell, a code runner, a re-reader or a variable (`foo bash -c`,
+/// `sudo -u x sh`), unless the command word is known to run none of its arguments.
 fn programs(words: &[String], k: usize) -> impl Iterator<Item = (usize, &str)> {
-    let wrapped = WRAPPERS.contains(&program(&words[k]));
-    words.iter().enumerate().skip(k).take(if wrapped { usize::MAX } else { 1 }).map(|(i, w)| (i, program(w)))
+    let plain = RUNS_NO_ARGUMENT.contains(&program(&words[k]));
+    words.iter().enumerate().skip(k).filter(move |(i, w)| {
+        let p = program(w);
+        *i == k || (!plain && (SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)))
+    }).map(|(i, w)| (i, program(w)))
+}
+
+/// The letters of a cluster of short options (`-lc` is `lc`; `--x` and words none).
+fn short_cluster(w: &str) -> String {
+    w.strip_prefix('-').filter(|r| !r.starts_with('-')).unwrap_or("").chars().take_while(char::is_ascii_alphanumeric).collect()
 }
 
 /// What an option of a code-running program is.
@@ -253,6 +274,8 @@ struct Opts {
     program: &'static str,
     value: &'static str,
     joined: &'static str,
+    /// Letters whose value is joined, or else (it cannot tell) the next word.
+    joined_or_next: &'static str,
     long_program: &'static [&'static str],
     long_value: &'static [&'static str],
     long_flags: bool,
@@ -261,7 +284,7 @@ struct Opts {
 }
 
 fn opts(name: &str) -> Option<Opts> {
-    let o = |flags, program, value, joined, long_program, long_value, long_flags| Opts { flags, program, value, joined, long_program, long_value, long_flags, subcommand: false };
+    let o = |flags, program, value, joined, long_program, long_value, long_flags| Opts { flags, program, value, joined, joined_or_next: "", long_program, long_value, long_flags, subcommand: false };
     Some(match name {
         // A shell's `-c` makes its first positional argument code: a flag here.
         "sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh" | "oksh" | "ash" | "yash" | "csh" | "tcsh" | "rc" | "elvish" | "xonsh" => {
@@ -271,7 +294,7 @@ fn opts(name: &str) -> Option<Opts> {
         "fish" => o("ilnpPvhNo", "c", "Cd", "", &["--command", "--init-command"], &["--debug", "--profile"], true),
         "nu" => o("ilhn", "ce", "", "", &["--commands", "--execute"], &["--config", "--env-config"], true),
         "python" | "pypy" => o("bBdEhiIOqsSuvVxPR", "cm", "WXQ", "", &[], &[], false),
-        "perl" => o("naslpwtTcuUvVdDS", "eE", "", "0ilFCxIMm", &[], &[], false),
+        "perl" => Opts { joined_or_next: "IMm", ..o("naslpwtTcuUvVdDS", "eE", "", "0ilFCx", &[], &[], false) },
         "ruby" => o("naslpwvdychU", "e", "rICEF", "0KWx", &[], &[], false),
         "node" | "nodejs" => o("ichv", "ep", "r", "", &["--eval", "--print"], &["--require", "--import", "--loader", "--experimental-loader"], true),
         "deno" | "bun" => Opts { subcommand: true, ..o("hqA", "ep", "r", "", &["--eval", "--print"], &["--require", "--import"], true) },
@@ -327,6 +350,9 @@ fn opt(name: &str, o: &Opts, w: &str) -> Opt {
         if o.joined.contains(*c) {
             return Opt::Flag;
         }
+        if o.joined_or_next.contains(*c) {
+            return if rest { Opt::Flag } else { Opt::Unknown };
+        }
         let program = o.program.contains(*c);
         if program || o.value.contains(*c) {
             return if rest { Opt::Joined(program) } else { Opt::Takes(program) };
@@ -349,39 +375,41 @@ fn code_place(words: &[String], k: usize, cur: &str) -> bool {
     if program(&words[k]) == "env" && (words.last().is_some_and(|p| env_s(p)) || env_s(cur)) {
         return true;
     }
-    let Some((j, name)) = programs(words, k).filter(|(_, p)| SHELLS.contains(p) || RUNS_CODE.contains(p)).last() else {
-        return false;
-    };
+    // Each word that may be the program is judged; any one that reads code refuses.
+    programs(words, k).filter(|(_, p)| SHELLS.contains(p) || RUNS_CODE.contains(p)).any(|(j, name)| reads_code(words, j, name, cur))
+}
+
+/// `code_place` for the program `name` at `words[j]`.
+fn reads_code(words: &[String], j: usize, name: &str, cur: &str) -> bool {
     let args = &words[j + 1..];
     if name == "find" {
         // Inside `-exec … ;` the words are a command of their own.
         let Some(e) = args.iter().rposition(|w| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")) else { return false };
         let inner = &args[e + 1..];
-        return !inner.iter().any(|w| w == ";" || w == "+") && (inner.is_empty() || code_place(inner, 0, cur));
+        return !inner.iter().any(|w| w == ";" || w == "+")
+            && (inner.is_empty() || programs(inner, 0).any(|(_, p)| RESHELLS.contains(&p)) || code_place(inner, 0, cur));
     }
     if name == "$" {
-        // `$EDITOR %f` and `$SHELL script %f` run; after a `-c` or `-e` (`$SHELL -c`) the first
-        // positional argument is code.
-        let mut code = false;
-        for w in args {
-            if let Some(o) = w.strip_prefix('-') {
-                code |= o.chars().take_while(|c| c.is_ascii_alphanumeric()).any(|c| matches!(c, 'c' | 'e' | 'E'));
-            } else {
-                return false;
-            }
-        }
-        return code || cur.starts_with('-');
+        // Which program it is cannot be told: read as an editor, a name as a positional
+        // argument (`$EDITOR %f`), never after an option (`$SHELL -c %f`, `$X -l %f`).
+        return cur.starts_with(['-', '+']) || args.iter().any(|w| w.starts_with(['-', '+']));
     }
     if matches!(name, "vim" | "nvim" | "vi" | "ex" | "emacs") {
         return cur.starts_with(['-', '+']) || words.last().is_some_and(|p| EDITOR_CODE_OPTIONS.contains(&p.as_str()) || p.starts_with('+'));
     }
+    // Perl's `-n`, `-p` and `-i` open each name with its two-argument `open`, where `cmd|` runs
+    // and `>file` empties the file.
+    let loops = |a: &String| short_cluster(a).chars().take_while(|c| !"IMmeExFCl0".contains(*c)).any(|c| matches!(c, 'n' | 'p' | 'i'));
+    if name == "perl" && args.iter().any(loops) {
+        return true;
+    }
     let Some(o) = opts(name) else { return true };
-    let (mut takes, mut unsure, mut dashes, mut sub) = (None, false, false, o.subcommand);
+    // `given`: an option's value gave the program (`-e code`, `-f file`); options go on to the
+    // first positional argument or `--`, and a name as any code option's value is refused.
+    let (mut takes, mut unsure, mut dashes, mut sub, mut given) = (None, false, false, o.subcommand, false);
     for w in args {
         if let Some(program) = takes.take() {
-            if program {
-                return false;
-            }
+            given |= program;
             continue;
         }
         let option = !dashes && w.len() > 1 && (w.starts_with('-') || (name == "cmd" && w.starts_with('/')) || (SHELLS.contains(&name) && w.starts_with('+')));
@@ -400,20 +428,21 @@ fn code_place(words: &[String], k: usize, cur: &str) -> bool {
                 }
                 continue;
             }
-            // The program; what follows it is data.
+            // The program, or data after a program given: what follows it is data.
             return false;
         }
         unsure = false;
         match opt(name, &o, w) {
-            Opt::Flag => {}
+            Opt::Flag | Opt::Joined(false) => {}
             Opt::Takes(program) => takes = Some(program),
-            Opt::Joined(true) => return false,
-            Opt::Joined(false) => {}
+            Opt::Joined(true) => given = true,
             Opt::Rest => return true,
             Opt::Unknown => unsure = true,
         }
     }
-    true
+    // The placeholder: an option's value, an option, after an unknown option, or the first
+    // positional argument, which is data only when an option gave the program.
+    takes.is_some() || unsure || cur.starts_with('-') || !given
 }
 
 /// Whether `test`'s or `[`'s operators compare numbers (ksh works the sides out as sums).
@@ -423,7 +452,10 @@ fn compares_numbers(words: &[String], command: Option<usize>) -> bool {
 
 /// Whether a shell or interpreter would read its code from stdin: no operand after it.
 fn reads_code_from_stdin(words: &[String], command: Option<usize>) -> bool {
-    command.is_some_and(|k| programs(words, k).any(|(i, p)| (SHELLS.contains(&p) || p == "$") && words[i + 1..].iter().all(|w| w.starts_with('-'))))
+    let stdin = |rest: &[String]| {
+        rest.iter().all(|w| w.starts_with('-')) || rest.iter().any(|w| w == "-s") || rest.iter().find(|w| !w.starts_with('-') || w.as_str() == "-").is_some_and(|w| w == "-" || w == "/dev/stdin")
+    };
+    command.is_some_and(|k| programs(words, k).any(|(i, p)| RESHELLS.contains(&p) || ((SHELLS.contains(&p) || p == "$") && stdin(&words[i + 1..]))))
 }
 
 /// Whether a `printf` format (as the template writes it, `%%` for `%`) converts only text:
@@ -449,15 +481,91 @@ fn text_format(format: &str) -> bool {
     true
 }
 
+/// Terminals: their `-e` takes a command line, which a name built into it would be part of.
+const TERMINALS: &[&str] = &[
+    "xterm", "uxterm", "urxvt", "rxvt", "st", "alacritty", "kitty", "foot", "footclient", "wezterm", "konsole", "gnome-terminal",
+    "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal", "terminator", "tilix", "ptyxis", "kgx", "ghostty",
+    "x-terminal-emulator", "sakura", "terminology", "cool-retro-term", "Eterm", "aterm", "termite",
+];
+/// Upper-case variables a name may go in before a command: programs read upper-case ones as
+/// options or commands (`TAR_OPTIONS`, `GIT_SSH_COMMAND`), so only these and the user's own.
+const DATA_VARIABLES: &[&str] = &[
+    "FILE", "FILES", "FILENAME", "NAME", "DIR", "FOLDER", "TARGET", "SRC", "SOURCE", "DEST", "INPUT", "OUTPUT", "IN", "OUT", "WINEPREFIX",
+];
+
+/// Whether a name may be given to the variable `name` before a command (`FILE=%f ./x.sh`):
+/// one of `DATA_VARIABLES`, or one of the user's own, with a lower-case letter (no program's;
+/// the `*_proxy` ones aside).
+fn data_variable(name: &str) -> bool {
+    DATA_VARIABLES.contains(&name) || (name.chars().any(|c| c.is_ascii_lowercase()) && !name.to_ascii_lowercase().ends_with("_proxy"))
+}
+
+/// The end (one past) of the `$(…)`, `<(…)`, `${…}`, `$'…'` or `` `…` `` whose first
+/// character after its opening is at `i` (`close` the closing character), so the line goes on
+/// after it; None when it does not close, or holds what this reader cannot follow (a `case`,
+/// whose patterns end in `)`, a comment, a here-document).
+fn skip(chars: &[char], mut i: usize, open: char, close: char) -> Option<usize> {
+    let mut depth = 1;
+    let mut word = String::new();
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_ascii_alphanumeric() || c == '_' {
+            word.push(c);
+        } else {
+            if matches!(word.as_str(), "case" | "esac") {
+                return None;
+            }
+            word.clear();
+        }
+        match c {
+            '\\' if close != '\'' => i += 1,
+            '\'' if close == '\'' => return Some(i + 1),
+            '\'' if close != '`' => i = chars[i + 1..].iter().position(|&c| c == '\'')? + i + 1,
+            '"' if close != '\'' => {
+                i += 1;
+                while chars.get(i)? != &'"' {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    } else if chars[i] == '$' && matches!(chars.get(i + 1), Some('(' | '{')) {
+                        let (o, c) = if chars[i + 1] == '(' { ('(', ')') } else { ('{', '}') };
+                        i = skip(chars, i + 2, o, c)? - 1;
+                    } else if chars[i] == '`' {
+                        i = skip(chars, i + 1, '`', '`')? - 1;
+                    }
+                    i += 1;
+                }
+            }
+            '`' if close == '`' => return Some(i + 1),
+            '`' => i = skip(chars, i + 1, '`', '`')? - 1,
+            '#' if close != '\'' && (i == 0 || chars[i - 1].is_whitespace()) => return None,
+            '<' if close != '\'' && chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') => return None,
+            c if c == open && open != close => depth += 1,
+            c if c == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 /// For each byte of `line`, a line sh reads, whether a placeholder starting there is data
 /// (an allow-list, #1816): an argument of an ordinary command, as a word of its own, part of
-/// one or inside `"…"`. Refused: the command word itself and an assignment (`a=%f`); inside
-/// `'…'`, after a `\`; the arguments of a builtin that takes names or sums (`let`, `declare`,
-/// `read`, `printf -v`, `test -v` …); where a program reads code (`code_place`), and any
-/// argument of `watch`, `ssh`, `tmux`; a `printf` whose format converts an integer, a `test`
-/// that compares numbers (the whole command); and everything after what this reader does not
-/// follow: `$(`, `` ` ``, `${`, `$[`, `$'`, `(`, `)`, `{`, `}` (but `{}`), `<<`, `<(` and `>(`.
-/// After a `#` comment only its line.
+/// one, inside `"…"` or `'…'`; a path to run (`./%f`); the value of a variable set before a
+/// command (`FILE=%f ./x.sh`) when no `declare`-like word is on the line, the variable is no
+/// command one (`EDITOR`, `PATH` …) and the command runs no code. Refused: the command word and
+/// a lone assignment; after a `\`; the arguments of a builtin that takes names or sums (`let`,
+/// `declare`, `read`, `printf -v`, `test -v` …); where a program reads code (`code_place`);
+/// any argument of `watch`, `ssh`, `tmux` …; a name built into a terminal's `-e` command
+/// line; a `printf` whose format converts anything but text and a `test` that compares
+/// numbers (the whole command); inside `$(…)`, `` `…` ``, `${…}`, `<(…)`, `$'…'` (the line
+/// goes on after them); everything after what this reader does not follow: `((`, `[[`, `<<`,
+/// a `case` inside `$(…)`, braces in a word. A `( … )` subshell and a `{ …; }` group are read
+/// like the line. After a `#` comment only its line.
 pub fn places(line: &str) -> Vec<Place> {
     /// The word being read.
     #[derive(Default)]
@@ -503,45 +611,86 @@ pub fn places(line: &str) -> Vec<Place> {
     let mut words: Vec<String> = Vec::new();
     let mut command: Option<usize> = None;
     let mut w = Word::default();
-    let refused = |words: &[String], command: Option<usize>, cur: &str, double: bool| {
+    // The `(` and `{` of the subshells and groups the line is in.
+    let mut groups: Vec<(char, usize)> = Vec::new();
+    // The first `case`: its patterns end in `)`, which this reader cannot follow.
+    let case_at = {
+        let mut at = None;
+        let mut word = String::new();
+        for (n, c) in chars.iter().enumerate().chain(std::iter::once((chars.len(), &' '))) {
+            if c.is_ascii_alphanumeric() || *c == '_' {
+                word.push(*c);
+            } else {
+                if word == "case" {
+                    at = Some(n - 4);
+                    break;
+                }
+                word.clear();
+            }
+        }
+        at
+    };
+    // A word that makes a variable work out sums (`declare -i`): no `NAME=%f` on such a line.
+    let declares = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|t| matches!(t, "declare" | "typeset" | "local" | "let" | "export" | "readonly"));
+    let refused = |words: &[String], command: Option<usize>, cur: &str, quoted: bool| {
         let Some(k) = command else { return true };
         let cmd = program(&words[k]);
         let args = &words[k + 1..];
         let prev = words.last().map(String::as_str).unwrap_or("");
+        let command_line = |o: &str| COMMAND_LINE_OPTIONS.contains(&o) || short_cluster(o).contains(['c', 'e']);
         TAKES_NAMES.contains(&cmd)
             || (matches!(cmd, "printf" | "test" | "[") && args.iter().any(|a| a.starts_with("-v")))
             || (cmd == "wait" && args.iter().any(|a| a.starts_with("-p")))
             || (cmd == "printf" && args.iter().find(|a| !a.starts_with('-')).is_none_or(|f| !text_format(f)))
             || programs(words, k).any(|(_, p)| RESHELLS.contains(&p))
-            || ((double || !cur.is_empty()) && (COMMAND_LINE_OPTIONS.contains(&prev) || COMMAND_LINE_OPTIONS.iter().any(|o| cur.starts_with(o))))
+            || (!RUNS_NO_ARGUMENT.contains(&cmd) && (quoted || !cur.is_empty()) && (command_line(prev) || command_line(cur)))
             || code_place(words, k, cur)
     };
-    // Where this simple command and its pipeline start in `at`: refused whole when `test`
-    // compares numbers, when a shell reads a here-string, or when a pipe feeds a shell's code.
+    // Where this simple command and its pipeline start in `at`, and the bytes given to a
+    // variable before its command: refused when the command turns out to run code, when
+    // `test` compares numbers, when a shell reads a here-string or a pipe feeds its code.
     let (mut start, mut pipe_start, mut piped, mut herestring) = (0, 0, false, false);
-    let finish = |at: &mut Vec<Place>, start: &mut usize, pipe_start: usize, piped: bool, herestring: bool, words: &[String], command: Option<usize>| {
+    let mut assigned: Vec<usize> = Vec::new();
+    #[allow(clippy::too_many_arguments)]
+    fn finish(at: &mut [Place], start: &mut usize, assigned: &mut Vec<usize>, pipe_start: usize, piped: bool, herestring: bool, words: &[String], command: Option<usize>) {
         if compares_numbers(words, command) || (herestring && reads_code_from_stdin(words, command)) {
             at[*start..].fill(Place::Refused);
         }
         if piped && reads_code_from_stdin(words, command) {
             at[pipe_start..].fill(Place::Refused);
         }
+        let runs_code = command.is_none_or(|k| programs(words, k).any(|(_, p)| SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)));
+        for b in assigned.drain(..) {
+            if runs_code {
+                at[b] = Place::Refused;
+            }
+        }
         *start = at.len();
-    };
+    }
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         let (n1, n2) = (chars.get(i + 1).copied(), chars.get(i + 2).copied());
         // The command word may be a path to run (`./%f`), not a name: a keyword or a program.
         let path_to_run = command.is_none() && w.text.contains('/') && !w.assign && !w.redirect;
-        let unread = lost || comment || escaped || q == Q::Single || (i > 0 && chars[i - 1] == '$');
-        let place = if unread || (!path_to_run && refused(&words, command, &w.text, q == Q::Double)) {
+        // A variable's value before the command (`FILE=%f`): judged when the command is known.
+        let value = command.is_none() && w.assign && !declares && w.text.split_once('=').is_some_and(|(n, _)| data_variable(n));
+        if case_at == Some(i) && !comment {
+            lost = true;
+        }
+        let unread = lost || comment || escaped || (i > 0 && chars[i - 1] == '$');
+        let place = if unread || (!path_to_run && !value && refused(&words, command, &w.text, q != Q::No)) {
             Place::Refused
-        } else if q == Q::Double {
-            Place::Double
         } else {
-            Place::Plain
+            match q {
+                Q::No => Place::Plain,
+                Q::Single => Place::Single,
+                Q::Double => Place::Double,
+            }
         };
+        if value && place != Place::Refused {
+            assigned.extend(at.len()..at.len() + c.len_utf8());
+        }
         at.extend(std::iter::repeat_n(place, c.len_utf8()));
         i += 1;
         if lost {
@@ -550,7 +699,7 @@ pub fn places(line: &str) -> Vec<Place> {
         if comment {
             if c == '\n' {
                 comment = false;
-                finish(&mut at, &mut start, pipe_start, piped, herestring, &words, command);
+                finish(&mut at, &mut start, &mut assigned, pipe_start, piped, herestring, &words, command);
                 words.clear();
                 command = None;
                 (piped, herestring, pipe_start) = (false, false, at.len());
@@ -560,6 +709,31 @@ pub fn places(line: &str) -> Vec<Place> {
         if escaped {
             escaped = false;
             w.text.push(c);
+            continue;
+        }
+        // `$(…)`, `${…}`, `` `…` ``, `<(…)`, `$'…'`: skipped whole, refused inside, a part of
+        // the word.
+        let opened = match (c, n1) {
+            ('$', Some('(')) if q != Q::Single => Some((i + 2, '(', ')')),
+            ('$', Some('{')) if q != Q::Single => Some((i + 2, '{', '}')),
+            ('$', Some('\'')) if q == Q::No => Some((i + 2, '\'', '\'')),
+            ('`', _) if q != Q::Single => Some((i + 1, '`', '`')),
+            ('<' | '>', Some('(')) if q == Q::No => Some((i + 2, '(', ')')),
+            _ => None,
+        };
+        if let Some((from, open, close)) = opened {
+            match skip(&chars, from, open, close) {
+                Some(end) => {
+                    for ch in &chars[i..end] {
+                        at.extend(std::iter::repeat_n(Place::Refused, ch.len_utf8()));
+                    }
+                    i = end;
+                    w.text.push_str("$(…)");
+                    w.open = true;
+                    w.quoted = true;
+                }
+                None => lost = true,
+            }
             continue;
         }
         match q {
@@ -573,8 +747,7 @@ pub fn places(line: &str) -> Vec<Place> {
                     i += 1;
                 }
                 '\\' => escaped = true,
-                '`' => lost = true,
-                '$' if matches!(n1, Some('(' | '{' | '[')) => lost = true,
+                '$' if n1 == Some('[') => lost = true,
                 _ => w.text.push(c),
             },
             Q::No => match c {
@@ -583,9 +756,12 @@ pub fn places(line: &str) -> Vec<Place> {
                     at.push(Place::Refused);
                     i += 1;
                 }
+                // `|&` is a pipe too; a line break right after a pipe goes on with it.
+                '&' if i >= 2 && chars[i - 2] == '|' => {}
+                '\n' if piped && words.is_empty() && !w.open => {}
                 '\n' | ';' | '&' | '|' => {
                     w.end(&mut words, &mut command);
-                    finish(&mut at, &mut start, pipe_start, piped, herestring, &words, command);
+                    finish(&mut at, &mut start, &mut assigned, pipe_start, piped, herestring, &words, command);
                     words.clear();
                     command = None;
                     w.redirect = false;
@@ -596,8 +772,22 @@ pub fn places(line: &str) -> Vec<Place> {
                         pipe_start = at.len();
                     }
                 }
+                // A subshell or a group, where a command starts: read like the line.
+                '(' if !w.open && command.is_none() && words.is_empty() && n1 != Some('(') => groups.push(('(', pipe_start)),
+                '{' if !w.open && command.is_none() && words.is_empty() && n1.is_some_and(char::is_whitespace) => groups.push(('{', pipe_start)),
+                // The group is one command of its pipeline: a pipe after it reaches back to it.
+                ')' if groups.last().is_some_and(|g| g.0 == '(') => {
+                    w.end(&mut words, &mut command);
+                    let (_, from) = groups.pop().unwrap_or_default();
+                    finish(&mut at, &mut start, &mut assigned, pipe_start, piped, herestring, &words, command);
+                    (words, command, piped, herestring, pipe_start) = (vec![")".into()], Some(0), false, false, from);
+                }
+                '}' if !w.open && command.is_none() && groups.last().is_some_and(|g| g.0 == '{') => {
+                    let (_, from) = groups.pop().unwrap_or_default();
+                    (words, command, piped, herestring, pipe_start) = (vec!["}".into()], Some(0), false, false, from);
+                }
                 '<' | '>' => {
-                    if n1 == Some('(') || (c == '<' && n1 == Some('<') && n2 != Some('<')) {
+                    if c == '<' && n1 == Some('<') && n2 != Some('<') {
                         lost = true;
                         continue;
                     }
@@ -630,9 +820,9 @@ pub fn places(line: &str) -> Vec<Place> {
                     at.push(Place::Refused);
                     i += 1;
                 }
-                '`' | '(' | ')' | '{' | '}' => lost = true,
+                '(' | ')' | '{' | '}' => lost = true,
+                '$' if matches!(n1, Some('[' | '"')) => lost = true,
                 '[' if !w.open && n1 == Some('[') => lost = true,
-                '$' if matches!(n1, Some('(' | '{' | '[' | '\'' | '"')) => lost = true,
                 '#' if !w.open => comment = true,
                 '=' if w.open && command.is_none() && !w.quoted && !w.text.starts_with(|d: char| d.is_ascii_digit()) && w.text.chars().all(|d| d.is_ascii_alphanumeric() || d == '_') => {
                     w.assign = true;
@@ -646,7 +836,11 @@ pub fn places(line: &str) -> Vec<Place> {
         }
     }
     w.end(&mut words, &mut command);
-    finish(&mut at, &mut start, pipe_start, piped, herestring, &words, command);
+    finish(&mut at, &mut start, &mut assigned, pipe_start, piped, herestring, &words, command);
+    // A pipe into what this reader lost (`| ${SHELL:-sh}`): the pipeline may feed a shell.
+    if lost && piped {
+        at[pipe_start..].fill(Place::Refused);
+    }
     at
 }
 
@@ -668,7 +862,8 @@ pub fn cmd_quoted(line: &str) -> Vec<bool> {
 
 /// `line` (read by sh) with each `placeholder` replaced by `word`, a word quoted by
 /// `config::quote`: inside `"…"` the quotes are closed before it and opened again after, so
-/// it stays the one word it is. None when a placeholder stands where `places` refuses it.
+/// it stays the one word it is (inside `'…'` too). None when a placeholder stands where
+/// `places` refuses it.
 pub fn put(line: &str, placeholder: &str, word: &str) -> Option<String> {
     // Judged with the placeholder as a plain word (`{dir}`'s braces are not the line's).
     let places = places(&line.replace(placeholder, &"_".repeat(placeholder.len())));
@@ -678,6 +873,8 @@ pub fn put(line: &str, placeholder: &str, word: &str) -> Option<String> {
         match places[i] {
             Place::Plain => out += word,
             Place::Double => out += &format!("\"{word}\""),
+            // `'` ends the template's quote, `word` is quoted on its own, `'` opens it again.
+            Place::Single => out += &format!("'{word}'"),
             Place::Refused => return None,
         }
         last = i + placeholder.len();
@@ -710,14 +907,13 @@ impl Line {
         if cfg!(windows) {
             return self.word(s);
         }
-        // (A name of digits alone would be a redirection's number before `>`.)
-        if crate::config::quote(s) == s && !s.chars().all(|c| c.is_ascii_digit()) {
-            return s.to_string();
-        }
+        // Always a variable: a bare name would join what stands before it (`$x%f`, `~%f`,
+        // `2>` from a name `2`).
         let name = format!("COXSWAIN_{}", self.env.len());
         self.env.push((name.clone(), s.into()));
         match place {
             Place::Double => format!("${{{name}}}"),
+            Place::Single => format!("'\"${{{name}}}\"'"),
             _ => format!("\"${{{name}}}\""),
         }
     }
@@ -1647,7 +1843,8 @@ mod tests {
             ("command @", Refused),
             ("a=@", Refused),
             ("x=@ vim", Refused),
-            ("vim '@'", Refused),
+            ("vim '@'", Single),
+            ("ls 'x @ y'", Single),
             ("vim \\@", Refused),
             ("if((@)); then x; fi", Refused),
             ("for((i=@;;)); do x; done", Refused),
@@ -1739,8 +1936,45 @@ mod tests {
             ("./@", Plain),
             ("sudo ./@", Plain),
             ("[ -p @ ]", Plain),
-            ("rsync -av -e ssh @ host:", Plain),
+            ("rsync -av -e ssh @ host:", Refused),
+            ("perl -ne 'print' @", Refused),
+            ("perl -pe 's/a/b/' @", Refused),
+            ("cp -r \"@\" /backup/", Double),
+            ("mkdir -p \"@/new\"", Double),
+            ("gnuplot -e \"plot '@'\"", Refused),
+            ("psql -c \"x '@'\"", Refused),
+            ("TAR_OPTIONS=@ tar xf a.tar", Refused),
+            ("file=@ ./x.sh", Plain),
+            ("(echo \"x @\") | sh", Refused),
+            ("{ echo \"x @\"; } | sh", Refused),
+            ("( case $x in a) eval @;; esac )", Refused),
+            ("echo \"echo @\" |\nbash", Refused),
+            ("echo \"echo @\" |& bash", Refused),
+            ("echo \"echo @\" | bash -s -- x", Refused),
+            ("echo \"echo @\" | python3 - x", Refused),
+            ("echo \"echo @\" | ssh host", Refused),
+            ("echo \"echo @\" | ${SHELL:-sh}", Refused),
             ("cd watch && ls @", Plain),
+            ("FILE=@ ./x.sh", Plain),
+            ("WINEPREFIX=@ wine x", Plain),
+            ("FILE=@ sh x.sh", Refused),
+            ("FILE=@ ./x.sh; declare -i y", Refused),
+            ("FILE=@ \\let x", Refused),
+            ("EDITOR=@ git commit", Refused),
+            ("GIT_SSH_COMMAND=@ git fetch", Refused),
+            ("grep -e \"foo @\" x", Double),
+            ("grep -e @ x", Plain),
+            ("foo bash -c @", Refused),
+            ("foo bash -lc x @", Plain),
+            ("foo bash -lc @", Refused),
+            ("perl -e 'x' -e @", Refused),
+            ("perl -e 'x' @", Plain),
+            ("perl -I @ x.pl", Refused),
+            ("perl -Ilib x.pl @", Plain),
+            ("sed -e x -e @ f", Refused),
+            ("find . -exec ssh h @ \\;", Refused),
+            ("find . -exec $X @ \\;", Plain),
+            ("xterm -xe \"vim @\"", Refused),
             // A code-running program: refused among its options and as its program (#1816).
             ("python3 -xc @", Refused),
             ("python3 -X dev tool.py @", Plain),
@@ -1771,7 +2005,8 @@ mod tests {
             ("Rscript tool.R @", Plain),
             ("guile -c @", Refused),
             ("sbcl --script @", Refused),
-            ("$SHELL -c x @", Plain),
+            ("$SHELL -c x @", Refused),
+            ("$EDITOR -O @", Refused),
             ("$SHELL @", Plain),
             ("vim @", Plain),
             ("vim \"@\"", Double),
@@ -1787,14 +2022,22 @@ mod tests {
             ("test 1 -lt @ && echo y", Refused),
             ("watch ls @", Refused),
             ("ssh host cat @", Refused),
-            ("echo $(ls) @", Refused),
-            ("echo `ls` @", Refused),
-            ("echo \"$(ls) @\"", Refused),
+            ("echo $(ls) @", Plain),
+            ("tar czf b-$(date +%F).tgz @", Plain),
+            ("echo $(echo @)", Refused),
+            ("echo $(case x in a) echo;; esac) @", Refused),
+            ("echo `ls` @", Plain),
+            ("echo \"$(ls) @\"", Double),
+            ("echo \"$(basename \"@\")\"", Refused),
             ("echo ${x:-@}", Refused),
-            ("(cd x; vim @)", Refused),
-            ("{ vim @; }", Refused),
+            ("(cd x; vim @)", Plain),
+            ("(cd x; sh @)", Refused),
+            ("((x)); vim @", Refused),
+            ("{ vim @; }", Plain),
+            ("{ vim x; } | sort @", Plain),
             ("cat <<EOF\n@\nEOF", Refused),
-            ("diff <(ls) @", Refused),
+            ("diff <(ls) @", Plain),
+            ("diff <(sort @) x", Refused),
             ("vim x # @", Refused),
         ] {
             assert_eq!(at(line), want, "{line}");
@@ -1813,7 +2056,8 @@ mod tests {
             let want = if line.contains('[') { format!("[{evil}]\n") } else { format!("{evil}\n") };
             assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{line}");
         }
-        assert_eq!(put("printf '%s\\n' '@'", "@", &w), None);
+        let out = std::process::Command::new("sh").arg("-c").arg(put("printf '%s\\n' 'a @ b'", "@", &w).unwrap()).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("a {evil} b\n"));
         // Two plain `{dir}` are fine; one built into a command line for another shell is not.
         assert_eq!(put("echo --a={dir} --b={dir}", "{dir}", "/w").as_deref(), Some("echo --a=/w --b=/w"));
         assert_eq!(put("xterm -e \"cd {dir} && pwd\"", "{dir}", "/w"), None);

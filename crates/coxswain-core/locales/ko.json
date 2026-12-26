@@ -4194,7 +4194,7 @@
  "usermenu.add": "나만의 명령 추가…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "이 명령에서 {placeholder}이(가) 따옴표 안에 있어 셸이 파일 이름을 코드로 실행할 수 있습니다. 따옴표를 빼세요. Coxswain이 직접 따옴표를 붙입니다",
- "usermenu.unsure": "{placeholder}이(가) 파일 이름이 단순한 데이터로 남지 않을 수 있는 곳에 있습니다: 명령의 인수로, 단독으로 또는 \"…\" 안에 두세요. 명령 자체, '…' 안, $(, `, ((, [[ 뒤, let, read, eval, sh -c 뒤에는 둘 수 없습니다",
+ "usermenu.unsure": "{placeholder}이(가) 파일 이름이 단순한 데이터로 남지 않을 수 있는 곳에 있어 이 항목은 실행되지 않습니다. 명령의 인수로, 단독으로 또는 따옴표 안에 두세요. 명령 자체, sh·python·awk·sed 등의 옵션 사이나 그 프로그램, let·read·eval·printf %d·test -eq 뒤에는 둘 수 없습니다. 파일 자체를 실행하려면 ./%f 라고 쓰세요",
  "usermenu.scripts_folder": "스크립트 폴더 열기",
  "usermenu.sha256": "파일의 SHA-256",
  "usermenu.terminal": "여기서 터미널 열기",

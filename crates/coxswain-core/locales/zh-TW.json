@@ -4205,7 +4205,7 @@
  "usermenu.add": "新增自訂指令…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "此命令中的 {placeholder} 位於引號內，殼層可能把檔名當成程式碼執行：請移除引號，Coxswain 會自行加上",
- "usermenu.unsure": "{placeholder} 位於檔案名稱可能無法保持為單純資料之處:請把它放在命令的參數位置,單獨或在 \"…\" 之內;不可作為命令本身,不可在 '…' 之內,不可在 $(、`、((、[[ 之後,也不可在 let、read、eval 或 sh -c 之後",
+ "usermenu.unsure": "{placeholder} 位於檔案名稱可能無法保持為單純資料之處,因此此項目不會執行。請把它放在命令的參數位置,單獨或在引號內;不可作為命令本身,不可放在 sh、python、awk、sed 等的選項之間或作為其程式,也不可在 let、read、eval、printf %d 或 test -eq 之後。要執行檔案本身,請寫 ./%f",
  "usermenu.scripts_folder": "開啟指令碼資料夾",
  "usermenu.sha256": "檔案的 SHA-256",
  "usermenu.terminal": "在此開啟終端機",

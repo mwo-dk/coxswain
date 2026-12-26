@@ -4272,7 +4272,7 @@
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
- "usermenu.unsure": "{placeholder} steht dort, wo ein Dateiname vielleicht nicht bloße Daten bleibt: Setzen Sie ihn als Argument eines Befehls, allein oder in \"…\", nicht als Befehl selbst, nicht in '…', nach $(, `, (( oder [[ oder nach let, read, eval oder sh -c",
+ "usermenu.unsure": "{placeholder} steht dort, wo ein Dateiname vielleicht nicht bloße Daten bleibt, daher läuft dieser Eintrag nicht. Setzen Sie ihn als Argument eines Befehls, allein oder in Anführungszeichen: nicht als Befehl selbst, nicht zwischen die Optionen oder als Programm von sh, python, awk, sed und Ähnlichem, nicht nach let, read, eval, printf %d oder test -eq. Um die Datei selbst auszuführen, schreiben Sie ./%f",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

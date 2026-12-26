@@ -256,6 +256,18 @@ fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[Pa
 mod tests {
     use super::*;
 
+    /// An entry the allow-list refuses stays in the menu, and choosing it says why (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_entry_is_listed_and_says_why() {
+        let cfg = Config::parse("[[user_menu]]\nkey = \"p\"\nlabel = \"Run it\"\ncommand = \"python3 %f\"\n").unwrap();
+        let dir = std::env::temp_dir();
+        let list = entries(&cfg, &dir, None);
+        let entry = list.iter().find(|u| u.label == "Run it").expect("still listed");
+        assert_eq!(entry.expand(&dir, Some(&dir.join("x.py")), &[]).map(|l| l.cmd), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")));
+        assert!(crate::t!("usermenu.unsure", "placeholder" => "%f").contains("./%f"), "it names the safe form");
+    }
+
     #[cfg(unix)]
     #[test]
     fn only_scripts_from_the_folder_run() {

@@ -4350,7 +4350,7 @@
  "usermenu.add": "Aggiungi un tuo comando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} è tra virgolette in questo comando, dove la shell potrebbe eseguire il nome di un file come codice: togli le virgolette, Coxswain le mette da sé",
- "usermenu.unsure": "{placeholder} si trova dove il nome di un file potrebbe non restare un semplice dato: mettilo come argomento di un comando, da solo o tra \"…\", non come comando stesso, tra '…', dopo $(, `, (( o [[, né dopo let, read, eval o sh -c",
+ "usermenu.unsure": "{placeholder} si trova dove il nome di un file potrebbe non restare un semplice dato, quindi questa voce non viene eseguita. Mettilo come argomento di un comando, da solo o tra virgolette: non come comando stesso, non tra le opzioni o come programma di sh, python, awk, sed e simili, non dopo let, read, eval, printf %d o test -eq. Per eseguire il file stesso, scrivi ./%f",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

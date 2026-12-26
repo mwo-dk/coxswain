@@ -4350,7 +4350,7 @@
  "usermenu.add": "Agregar un comando propio…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} está entre comillas en este comando, donde el shell podría ejecutar el nombre de un archivo como código: sacá las comillas, Coxswain las pone solo",
- "usermenu.unsure": "{placeholder} está donde un nombre de archivo podría no quedar como simple dato: ponelo como argumento de un comando, solo o entre \"…\", no como el comando mismo, entre '…', después de $(, `, (( o [[, ni después de let, read, eval o sh -c",
+ "usermenu.unsure": "{placeholder} está donde un nombre de archivo podría no quedar como simple dato, así que esta entrada no se ejecuta. Ponelo como argumento de un comando, solo o entre comillas: no como el comando mismo, ni entre las opciones o como programa de sh, python, awk, sed y similares, ni después de let, read, eval, printf %d o test -eq. Para ejecutar el archivo mismo, escribí ./%f",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

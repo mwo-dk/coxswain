@@ -4205,7 +4205,7 @@
  "usermenu.add": "添加自定义命令…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "此命令中的 {placeholder} 位于引号内，shell 可能把文件名当作代码执行：请去掉引号，Coxswain 会自行加上",
- "usermenu.unsure": "{placeholder} 位于文件名可能无法保持为单纯数据之处:请把它放在命令的参数位置,单独或在 \"…\" 之内;不可作为命令本身,不可在 '…' 之内,不可在 $(、`、((、[[ 之后,也不可在 let、read、eval 或 sh -c 之后",
+ "usermenu.unsure": "{placeholder} 位于文件名可能无法保持为单纯数据之处,因此此项目不会运行。请把它放在命令的参数位置,单独或在引号内;不可作为命令本身,不可放在 sh、python、awk、sed 等的选项之间或作为其程序,也不可在 let、read、eval、printf %d 或 test -eq 之后。要运行文件本身,请写 ./%f",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

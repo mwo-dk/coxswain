@@ -1108,7 +1108,7 @@
  "undo.no_restore_hint": "{key} no lo puede recuperar acá: restáuralo desde la papelera del sistema",
  "undo.waits_hint": "Para seguir: cambia, mueve o renombra el archivo",
  "usermenu.quoted": "{placeholder} está entre comillas en este comando, donde el shell podría ejecutar el nombre de un archivo como código: saca las comillas, Coxswain las pone solo",
- "usermenu.unsure": "{placeholder} está donde un nombre de archivo podría no quedar como simple dato: ponlo como argumento de un comando, solo o entre \"…\", no como el comando mismo, entre '…', después de $(, `, (( o [[, ni después de let, read, eval o sh -c",
+ "usermenu.unsure": "{placeholder} está donde un nombre de archivo podría no quedar como simple dato, así que esta entrada no se ejecuta. Ponlo como argumento de un comando, solo o entre comillas: no como el comando mismo, ni entre las opciones o como programa de sh, python, awk, sed y similares, ni después de let, read, eval, printf %d o test -eq. Para ejecutar el archivo mismo, escribe ./%f",
  "vcs.hg_has_filters": "La configuración de Mercurial propia de este repositorio activa extensiones o filtros, que Coxswain nunca lee: cambia con hg mismo",
  "vcs.jj_read_only": "Coxswain no mueve marcadores en repositorios de Jujutsu: pasa a uno con jj new o jj edit.",
  "vcs.server_not_asked": "El historial está en el servidor {server}, que Coxswain consulta solo después de tu sí: abre el historial de nuevo para que te pregunte.",

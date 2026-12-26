@@ -4428,7 +4428,7 @@
  "usermenu.add": "Dodaj własne polecenie…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} jest w cudzysłowie w tym poleceniu, gdzie powłoka mogłaby wykonać nazwę pliku jako kod: usuń cudzysłów, Coxswain dodaje go sam",
- "usermenu.unsure": "{placeholder} stoi tam, gdzie nazwa pliku może nie pozostać zwykłymi danymi: umieść go jako argument polecenia, sam lub w \"…\", nie jako samo polecenie, nie w '…', nie po $(, `, (( lub [[ ani po let, read, eval czy sh -c",
+ "usermenu.unsure": "{placeholder} stoi tam, gdzie nazwa pliku może nie pozostać zwykłymi danymi, więc ta pozycja się nie uruchomi. Umieść go jako argument polecenia, sam lub w cudzysłowie: nie jako samo polecenie, nie wśród opcji ani jako program sh, python, awk, sed i podobnych, nie po let, read, eval, printf %d ani test -eq. Aby uruchomić sam plik, napisz ./%f",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

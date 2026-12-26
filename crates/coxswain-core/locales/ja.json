@@ -4194,7 +4194,7 @@
  "usermenu.add": "自分のコマンドを追加…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "このコマンドでは {placeholder} が引用符の中にあり、シェルがファイル名をコードとして実行するおそれがあります。引用符を外してください。Coxswain が自分で引用符を付けます",
- "usermenu.unsure": "{placeholder} は、ファイル名が単なるデータのままでいられないかもしれない場所にあります。コマンドの引数として、単独か \"…\" の中に置いてください。コマンドそのもの、'…' の中、$(、`、((、[[ の後、let、read、eval、sh -c の後には置けません",
+ "usermenu.unsure": "{placeholder} は、ファイル名が単なるデータのままでいられないかもしれない場所にあるため、この項目は実行されません。コマンドの引数として、単独か引用符の中に置いてください。コマンドそのもの、sh・python・awk・sed などのオプションの中やそのプログラム、let・read・eval・printf %d・test -eq の後には置けません。ファイル自体を実行するには ./%f と書いてください",
  "usermenu.scripts_folder": "スクリプトのフォルダーを開く",
  "usermenu.sha256": "ファイルの SHA-256",
  "usermenu.terminal": "ここで端末を開く",

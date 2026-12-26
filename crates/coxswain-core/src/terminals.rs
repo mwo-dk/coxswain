@@ -336,7 +336,14 @@ pub fn open(choice: &str, dir: &str, inner: &[String], s: &Sys) -> Option<How> {
 pub fn line(choice: &str, s: &Sys) -> Option<String> {
     // `%` is F2's placeholder sign: a command's own is doubled.
     let choice = if pick(choice, s).is_some_and(|p| matches!(p, Pick::Command(_))) { choice.replace('%', "%%") } else { choice.to_string() };
-    let how = open(&choice, DIR, &[], s)?;
+    let Some(how) = open(&choice, DIR, &[], s) else {
+        // A command of one's own with `{dir}` where it might not stay data (`tools::places`):
+        // still listed, and choosing it says why it does not run (`UserCommand::expand`).
+        return match pick(&choice, s) {
+            Some(Pick::Command(c)) if s.os != "windows" && c.contains("{dir}") => Some(format!("nohup {} >/dev/null 2>&1 &", c.replace("{dir}", "%d"))),
+            _ => None,
+        };
+    };
     let word = |w: &str| if w.contains(DIR) { w.replace(DIR, "%d") } else if s.os == "windows" { w.to_string() } else { quote(w) };
     Some(match (s.os, how) {
         ("windows", How::Spawn(p, a)) => {

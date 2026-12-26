@@ -1541,7 +1541,8 @@ pub struct UserCommand {
 
 impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (`Line::var`) and `%%`, for `Line::command`. A name that
-    /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
+    /// starts with `-` or `+` comes as `./-name`, so a program does not take it for an option (vim
+    /// runs `+cmd`). On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
     /// A placeholder stands only where its value is data, else the entry is refused, the error
     /// naming it: on Unix where `tools::places` allows it (an argument of an ordinary command,
@@ -1552,8 +1553,12 @@ impl UserCommand {
         let mut line = crate::tools::Line::default();
         let name = file.map(|f| {
             let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
-            if name.starts_with('-') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
+            if name.starts_with(['-', '+']) { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
         });
+        // The variables the names go in: a template naming them could read a name as code.
+        if !cfg!(windows) && self.command.contains("COXSWAIN_") {
+            return Err(crate::t!("usermenu.unsure", "placeholder" => "COXSWAIN_"));
+        }
         let places: Vec<Place> = if cfg!(windows) {
             crate::tools::cmd_quoted(&self.command).into_iter().map(|q| if q { Place::Refused } else { Place::Plain }).collect()
         } else {
@@ -2972,7 +2977,8 @@ mod tests {
         assert!(made("printf '%%s\\n' %f \"done\"").is_ok());
         if cfg!(unix) {
             let unsure = |p: &str| Err(crate::t!("usermenu.unsure", "placeholder" => p));
-            assert_eq!(made("ls '%s'").map(|l| l.shown()), unsure("%s"));
+            assert_eq!(made("ls '%s'").unwrap().shown(), "ls '''$(touch x)'''");
+            assert_eq!(made("echo COXSWAIN_0 %f").map(|l| l.shown()), unsure("COXSWAIN_"));
             assert_eq!(made("%f").map(|l| l.shown()), unsure("%f"));
             assert_eq!(made("vim \"%f\"").unwrap().shown(), "vim '$(touch x)'");
             assert_eq!(made("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C '/a b' .");
@@ -3032,6 +3038,11 @@ mod tests {
             ("printf '%%s\\n' %f", format!("{evil}\n")),
             ("printf '%%s\\n' \"%f\"", format!("{evil}\n")),
             ("printf '%%s\\n' \"[%f]\"", format!("[{evil}]\n")),
+            ("printf '%%s\\n' '[%f]'", format!("[{evil}]\n")),
+            ("(printf '%%s\\n' %f)", format!("{evil}\n")),
+            ("{ printf '%%s\\n' %f; }", format!("{evil}\n")),
+            ("printf '%%s\\n' \"$(echo x)\" %f", format!("x\n{evil}\n")),
+            ("FILE=%f printenv FILE", format!("{evil}\n")),
             ("printf '%%s\\n' --x=%f", format!("--x={evil}\n")),
             ("# it's mine\nprintf '%%s\\n' %f", format!("{evil}\n")),
             ("[ -n %f ] && printf '%%s\\n' %f", format!("{evil}\n")),
@@ -3039,7 +3050,7 @@ mod tests {
         ] {
             assert_eq!(run(good, &evil, &[]), want, "{good}");
         }
-        for bad in ["if((%f)); then echo y; fi", "for((i=%f;i<1;i++)); do :; done", "let x=%f", "a=%f", "declare -i n=%f", "printf -v %f x", "[[ %f ]]", "echo $(( %f ))", "echo \"$(basename \"%f\")\"", "echo \\%f", "echo '%f'", "cat <<EOF\n%f\nEOF", "echo ${a[%f]}", "%f", "sh -c %f", "printf '%%d' %f", "[ %f -eq 1 ]", "awk %f /dev/null", "sed -e %f /dev/null"] {
+        for bad in ["if((%f)); then echo y; fi", "for((i=%f;i<1;i++)); do :; done", "let x=%f", "a=%f", "declare -i n=%f", "printf -v %f x", "[[ %f ]]", "echo $(( %f ))", "echo \"$(basename \"%f\")\"", "echo \\%f", "python3 %f", "sh %f", "bash %f", "perl %f", "node %f", "ssh host cat %f", "watch ls %f", "tmux new-window vim %f", "su -c %f", "flock x -c %f", "xterm -e \"vim %f\"", "printf '%%d' %f", "[[ -f %f ]]", "echo $(echo %f)", "FILE=%f sh -c x", "cat <<EOF\n%f\nEOF", "echo ${a[%f]}", "%f", "sh -c %f", "printf '%%d' %f", "[ %f -eq 1 ]", "awk %f /dev/null", "sed -e %f /dev/null"] {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: bad.into(), wait: false, when: None };
             assert_eq!(u.expand(&dir, Some(&dir.join(&evil)), &[]).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")), "{bad}");
         }
