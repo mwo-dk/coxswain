@@ -170,7 +170,7 @@ window is open. Otherwise reading happens only while an app runs and ten minutes
 No. The port is on loopback only, and a connection must bring the token, which is in a file only
 you can read. A program that connects without it is dropped after 5 seconds at most, and when
 16 such connections wait, the oldest is closed for a new one, so none can use up the helper's
-files, keep it running, or keep your apps out. The helper cannot tell which user a loopback
+files, keep it running, or keep your apps out by holding connections open. The helper cannot tell which user a loopback
 connection comes from; the token is what keeps other users out. The other way round, a program of theirs that listens on the port cannot pose as
 your helper: an app dials only while your helper runs, and takes only an answer that brings the
 second token from that file. Before 2.37.1 an app dialled the port of an address a killed helper

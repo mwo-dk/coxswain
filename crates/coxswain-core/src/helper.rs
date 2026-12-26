@@ -2520,8 +2520,11 @@ mod tests {
         assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
         strangers[0].set_read_timeout(Some(crate::test_limit(Duration::from_secs(5)))).unwrap();
         let mut buf = [0u8; 1];
+        // Closed, not timed out: a time running out would prove nothing.
+        let read = (&strangers[0]).read(&mut buf);
         assert!(
-            matches!((&strangers[0]).read(&mut buf), Ok(0) | Err(_)),
+            matches!(&read, Ok(0))
+                || matches!(&read, Err(e) if matches!(e.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted)),
             "the stranger waiting longest is closed"
         );
         // An app that said hello holds no place: the next one closes no stranger.
