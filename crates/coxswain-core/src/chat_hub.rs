@@ -358,21 +358,37 @@ fn memory(arch: &str, blocks: i128, context: i128, kv: i128, width: i128) -> Opt
 const MOST_MEMORY: i128 = 1 << 31;
 
 /// Whether every tensor `c` lists has a shape and fits in a file of `file_len` bytes from its
-/// offset: candle multiplies the dimensions without checking, and `[2^32, 2^32]` wraps to 0.
+/// offset, no two sharing a byte: candle multiplies the dimensions without checking, so
+/// `[2^32, 2^32]` wraps to 0; and a thousand tensors over the same megabyte would have it read
+/// and keep a thousand megabytes from a small file.
 pub(crate) fn tensors_fit(c: &gguf_file::Content, file_len: u64) -> Result<(), String> {
+    let mut ranges = Vec::with_capacity(c.tensor_infos.len());
     for (name, info) in &c.tensor_infos {
         let elems = elements(info).ok_or_else(|| format!("tensor {name}: dimensions {:?}", info.shape.dims()))?;
         let block = info.ggml_dtype.block_size();
         if elems % block != 0 {
             return Err(format!("tensor {name}: {elems} values, not whole blocks of {block}"));
         }
-        let fits = (elems / block)
+        let range = (elems / block)
             .checked_mul(info.ggml_dtype.type_size())
-            .and_then(|bytes| c.tensor_data_offset.checked_add(info.offset)?.checked_add(bytes as u64))
-            .is_some_and(|end| end <= file_len);
-        if !fits {
-            return Err(format!("tensor {name} goes past the end of the file"));
+            .and_then(|bytes| Some((info.offset, info.offset.checked_add(bytes as u64)?)))
+            .filter(|(_, end)| c.tensor_data_offset.checked_add(*end).is_some_and(|end| end <= file_len));
+        match range {
+            Some(r) => ranges.push((r, name)),
+            None => return Err(format!("tensor {name} goes past the end of the file")),
         }
+    }
+    ranges.sort_unstable();
+    for pair in ranges.windows(2) {
+        let (((_, end), a), ((start, _), b)) = (pair[0], pair[1]);
+        if start < end {
+            return Err(format!("tensors {a} and {b} share bytes"));
+        }
+    }
+    // Apart and each in the file, so together within it; said in case one day they are not.
+    let all = ranges.iter().try_fold(0u64, |n, ((start, end), _)| n.checked_add(end - start));
+    if all.is_none_or(|all| all > file_len.saturating_sub(c.tensor_data_offset)) {
+        return Err("the tensors together are larger than the file".into());
     }
     Ok(())
 }
@@ -1196,6 +1212,23 @@ pub(crate) mod tests {
             bad.tensor_infos.get_mut(&some).unwrap().shape = candle_core::Shape::from(dims.clone());
             assert!(tensors_fit(&bad, real.len() as u64).unwrap_err().contains(says), "{dims:?}");
         }
+        // Tensors that share bytes: two over one range, and a thousand over the same megabyte.
+        let info = |offset: u64, n: usize| gguf_file::TensorInfo { ggml_dtype: candle_core::quantized::GgmlDType::F32, shape: candle_core::Shape::from(vec![n]), offset };
+        let mut two = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
+        two.tensor_infos.clear();
+        two.tensor_infos.insert("a".into(), info(0, 64));
+        two.tensor_infos.insert("b".into(), info(256, 64));
+        assert_eq!(tensors_fit(&two, two.tensor_data_offset + 512), Ok(()), "apart, they fit");
+        two.tensor_infos.insert("b".into(), info(0, 64));
+        assert!(tensors_fit(&two, two.tensor_data_offset + 512).unwrap_err().contains("share bytes"));
+        two.tensor_infos.insert("b".into(), info(252, 64));
+        assert!(tensors_fit(&two, two.tensor_data_offset + 512).unwrap_err().contains("share bytes"), "four bytes over");
+        let mut many = two;
+        many.tensor_infos.clear();
+        for i in 0..1000 {
+            many.tensor_infos.insert(format!("t{i}"), info(0, 1 << 18));
+        }
+        assert!(tensors_fit(&many, many.tensor_data_offset + (1 << 20)).unwrap_err().contains("share bytes"));
         // As the download reads it: only the head, the file's length from the listing.
         assert!(matches!(read_header(&mut io::Cursor::new(&real), real.len() as u64, 100), Err(Unsafe::Bad(_))));
     }
