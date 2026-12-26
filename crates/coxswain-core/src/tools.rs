@@ -358,7 +358,8 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
     let writes = |c: &[MenuWord]| {
         c.iter().enumerate().any(|(j, w)| {
             let t = w.text.trim_start_matches(|c: char| c.is_ascii_digit());
-            let Some(rest) = t.strip_prefix('>') else {
+            // `<>list` opens it for writing too.
+            let Some(rest) = t.strip_prefix('>').or_else(|| t.strip_prefix("<>")) else {
                 return false;
             };
             let target = rest.trim_start_matches(['>', '|']);
@@ -682,7 +683,15 @@ fn commands(line: &str) -> Vec<(Vec<MenuWord>, bool)> {
                 esc = true;
                 raw.push(c);
             }
-            '#' if text.is_empty() && !open => comment = true,
+            // Only at a word's start (not `$(date)#`, where it goes on the word).
+            '#' if text.is_empty() && !open && (before.is_whitespace() || ";&|".contains(before)) => comment = true,
+            // A redirection ends the word before it (`%f>list`, `sh<l`), but not its own
+            // number (`2>&1`) or its second sign (`>>`, `<>`).
+            '<' | '>' if (!text.is_empty() || open) && !text.chars().all(|c| c.is_ascii_digit()) && !text.ends_with(['<', '>', '&']) => {
+                end(&mut words, &mut text, &mut raw, &mut open);
+                text.push(c);
+                raw.push(c);
+            }
             // `2>&1`: the `&` is the redirection's.
             '&' if before == '>' || before == '<' => {
                 text.push(c);
@@ -736,7 +745,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
     };
     // A program under the home folder (`$HOME/bin/tool`, `~/bin/tool`) is judged by its name;
     // only in that place, and only with nothing else to expand.
-    let home = ["$HOME/", "${HOME}/", "~/"].iter().find_map(|h| words[i].raw.strip_prefix(h)).filter(|rest| !rest.is_empty() && !rest.contains(['$', '*', '?', '[', '"', '\'', '\\', '=', '`']) && !rest.contains(char::is_whitespace));
+    let home = ["$HOME/", "${HOME}/", "~/"].iter().find_map(|h| words[i].raw.strip_prefix(h)).filter(|rest| !rest.is_empty() && !rest.contains(['$', '%', '*', '?', '[', '"', '\'', '\\', '=', '`']) && !rest.contains(char::is_whitespace));
     let first = &home.map_or_else(|| words[i].text.clone(), |rest| format!("/~/{rest}"));
     let args = &words[i + 1..];
     // Every word, not only the program's: a shell, perl or a re-reader anywhere on the command
@@ -749,6 +758,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
         let t = a.text.as_str();
         let long = t.split_once('=').map_or(t, |(o, _)| o);
         REREADING_OPTIONS.iter().chain(RUNNER_OPTIONS).any(|o| long == *o || (long.len() >= 4 && long.starts_with("--") && o.starts_with(long)))
+            || (base0 == "zip" && t.starts_with('-') && !t.starts_with("--") && t.contains("TT"))
             || t.starts_with("-TT")
             || t.contains("exec=")
             || (base0 == "tar" && short_cluster(t).contains(['I', 'F']))
@@ -926,7 +936,7 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
 
 /// Whether the fixed code of `sh -c 'code' _ names…` keeps the names data.
 fn code_keeps_names(code: &str, fish: bool) -> bool {
-    let parameter = |w: &str| ["$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$@", "$*", "$argv", "${"].iter().any(|p| w.contains(p));
+    let parameter = |w: &str| ["$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$@", "$*", "$argv", "${"].iter().any(|p| w.contains(p));
     let plain = !["$(", "`", "[[", "((", "<(", ">(", "<<"].iter().any(|t| code.contains(t));
     let loops = commands(code).iter().any(|(c, _)| c.first().is_some_and(|w| w.text == "for" || w.text == "select") && !fish);
     plain && !loops && (fish || dollars_quoted(code)) && names_stay_data(code, &parameter, !fish)
