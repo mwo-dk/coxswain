@@ -2055,16 +2055,19 @@ impl Store {
         // SQLite's GLOB finds the candidates; it takes more than `text_exclude` does
         // (`index::glob`, on the name only): its `*` and `?` cross folders and `[` starts a class.
         let named = "(path GLOB '*/' || ?1 OR path GLOB '*\\' || ?1)";
-        // Read again: all that GLOB takes, so what an older version dropped by a class (#1818)
-        // comes back too; the walk leaves out again whatever another pattern still covers.
+        // Read again: all that GLOB takes, with `[` as itself and as a class, so what an older
+        // version dropped by a class (#1818) comes back too; the walk leaves out again whatever
+        // another pattern still covers.
         for gone in before
             .split('\n')
             .filter(|p| for_files(p) && !now.iter().any(|n| n == p))
         {
-            tx.execute(
-                &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
-                [gone],
-            )?;
+            for gone in [gone.replace('[', "[[]"), gone.to_string()] {
+                tx.execute(
+                    &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
+                    [gone],
+                )?;
+            }
         }
         // Dropped: only the files whose name the pattern covers, as the walk sees it (#1818).
         for new in now
