@@ -280,8 +280,6 @@ pub struct Name {
 /// shell: no name goes to them (#1816).
 const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "let", "busybox", "runuser", "chroot", "systemd-run"];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
-/// Interpreters whose code options take code (see `judge_names`).
-const INTERPRETERS: &[&str] = &["perl", "ruby", "python", "pypy", "node", "nodejs", "bun", "deno", "php", "lua", "luajit", "Rscript", "osascript", "pwsh", "powershell", "awk", "gawk", "mawk", "nawk", "sed", "gsed", "tclsh", "wish", "guile", "racket", "julia"];
 const TERMINALS_RUN: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
     "alacritty", "kitty", "foot", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term",
@@ -482,40 +480,9 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
     let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
     let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
-    // Wherever a shell or an interpreter stands on the command, whatever is before it, a code
-    // option after it takes no name (`strace -o x sh -c "%f"`, `flock l python3 -c %f`); fixed
-    // code in `'…'` aside (`sh -c 'vim "$1"' _ %f`).
-    let interpreter = |w: &RuleWord| {
-        let b = base(w);
-        let k = b.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
-        SHELLS_RUN.contains(&k) || INTERPRETERS.contains(&k)
-    };
     // bash evaluates what stands in `[[ … ]]` and `(( … ))` (`a[$(…)]`).
     if words.iter().any(|w| w.text == "[[" || w.text.starts_with("((")) {
         return (all(), false);
-    }
-    // A word named by `$`, a substitution or a pattern may be a shell too (`xterm -e $SHELL -c`).
-    let unknown = |w: &RuleWord| w.text.contains(['$', '`', '*', '?']) && w.names.is_empty();
-    if !all().is_empty()
-        && let Some(a) = words.iter().position(|w| interpreter(w) || unknown(w))
-    {
-        for (b, w) in words.iter().enumerate().skip(a + 1) {
-            let t = w.text.as_str();
-            let cluster = short(t).unwrap_or_default();
-            let option = matches!(t, "-c" | "-e" | "-E" | "-r" | "--command" | "--eval") || cluster.contains(['c', 'e']);
-            // Joined: `-c%f`, `-le"print %f"`, `--eval=%f`.
-            let letters: String = t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect()).unwrap_or_default();
-            let joined = (letters.contains(['c', 'e', 'E', 'r']) && letters.len() + 1 < t.len()) || t.starts_with("--command=") || t.starts_with("--eval=");
-            if joined && !w.names.is_empty() {
-                return (all(), false);
-            }
-            if option {
-                let fixed = words.get(b + 1).is_some_and(|c| c.names.is_empty() && c.raw.len() > 1 && c.raw.starts_with('\'') && c.raw.ends_with('\''));
-                if !fixed {
-                    return (all(), false);
-                }
-            }
-        }
     }
     let mut i = 0;
     // Keywords, assignments and the wrappers that run the command after them.
@@ -582,8 +549,8 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
         return (all(), false);
     }
     // Every word judged as if it were the program, so nothing in front of a program hides it
-    // (`strace -o x xargs vim %f`, `flock l -c %f`); `grep sh %f` hands the file to sh as a
-    // script, the user's choice.
+    // (`strace -o x xargs vim %f`, `flock l -c %f`); a word refuses only through its own rule,
+    // and `grep sh %f` hands the file to sh as a script, the user's choice.
     let mut refused: Vec<usize> = (0..words.len()).flat_map(|j| program_rule(words, j)).collect();
     refused.dedup();
     (refused, runs)
@@ -597,7 +564,8 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     let program = &words[i];
     let name = base(program);
     let args = &words[i + 1..];
-    let kind = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
+    // A word named by `$`, a substitution or a pattern may be a shell (`xterm -e $SHELL -c`).
+    let kind = if program.text.contains(['$', '`', '*', '?']) && program.names.is_empty() { "unknown" } else { name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-') };
     if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
         return all();
     }
@@ -634,6 +602,7 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     // Code options, and whether a short cluster ending in one of these letters takes code.
     let (options, letters): (&[&str], &str) = match kind {
         k if SHELLS_RUN.contains(&k) => (&["-c", "--command", "-C", "--init-command"], "c"),
+        "unknown" => (&["-c", "--command"], "c"),
         "perl" => (&["-e", "-E"], "eE"),
         "ruby" => (&["-e"], "e"),
         "python" | "pypy" => (&["-c"], "c"),
@@ -645,16 +614,21 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         "sed" | "gsed" => (&["-e", "--expression"], ""),
         _ => return vec![],
     };
+    let text_tools = matches!(kind, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed");
+    let fixed = |w: Option<&RuleWord>| w.is_some_and(|c| c.names.is_empty() && c.raw.len() > 1 && c.raw.starts_with('\'') && c.raw.ends_with('\''));
     let mut refused = vec![];
     let mut script = false;
     let mut first_free = None;
     let mut j = 0;
     while j < args.len() {
         let t = args[j].text.as_str();
-        if !t.starts_with('-') || t == "-" {
-            // A script, an option's value or an argument: the code options after it count too
-            // (`sh -o x -c %f`).
+        if !t.starts_with(['-', '+']) || t == "-" {
+            // The first argument: a shell's or interpreter's script, then its arguments. A code
+            // option counts only before it (`python3 tool.py -c %f` gives tool.py `-c`).
             first_free.get_or_insert(j);
+            if !text_tools {
+                break;
+            }
             j += 1;
             continue;
         }
@@ -664,28 +638,49 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         }
         let cluster = short(t).filter(|c| c.len() > 1).unwrap_or_default();
         let code = options.contains(&t) || cluster.ends_with(|l| letters.contains(l));
-        if code {
-            refused.extend(args.get(j + 1).map(|a| a.names.clone()).unwrap_or_default());
-            script = true;
-            j += 2;
+        // Joined: `-c%f`, `-le"print %f"`, `--eval=%f`.
+        let prefix: String = t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect()).unwrap_or_default();
+        let joined = !code && (options.iter().any(|o| t.starts_with(o) && t.len() > o.len()) || (!letters.is_empty() && prefix.contains(|l| letters.contains(l)) && prefix.len() + 1 < t.len()));
+        if text_tools {
+            if code {
+                refused.extend(args.get(j + 1).map(|a| a.names.clone()).unwrap_or_default());
+                script = true;
+                j += 2;
+                continue;
+            }
+            if joined {
+                refused.extend(args[j].names.iter().copied());
+                script = true;
+            }
+            if matches!(t, "-f" | "--file") || t.starts_with("--file=") {
+                script = true;
+            }
+            if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F") {
+                j += 1;
+            }
+            j += 1;
             continue;
         }
-        // Joined: `-e%f`, `--eval=%f`.
-        if options.iter().any(|o| t.starts_with(o)) {
-            refused.extend(args[j].names.iter().copied());
-            script = true;
+        // A shell's or interpreter's code: no name, unless the code is fixed in `'…'`
+        // (`sh -c 'vim "$1"' _ %f`).
+        if joined && !args[j].names.is_empty() {
+            return all();
         }
-        if matches!(t, "-f" | "--file") || t.starts_with("--file=") {
-            script = true;
+        if code {
+            return if fixed(args.get(j + 1)) { vec![] } else { all() };
         }
-        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F") {
+        // Options that take a value: sh's `-o`, python's `-W` and `-X`; python's `-m` runs a module.
+        if matches!(t, "-o" | "+o" | "-W" | "-X") {
             j += 1;
+        }
+        if t == "-m" {
+            break;
         }
         j += 1;
     }
     // awk's and sed's first word is their script, without `-e` or `-f`.
     if !script
-        && matches!(kind, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed")
+        && text_tools
         && let Some(f) = first_free.and_then(|f| args.get(f))
     {
         refused.extend(f.names.iter().copied());
