@@ -622,24 +622,33 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         // (`sh -c 'vim "$1"' _ %f`) or it belongs to a script that comes before it, with only
         // options known to take no value before that (`python3 tool.py -c %f`). Otherwise the
         // program is unclear: an option may take the next word (`bash -O x -c`).
-        let no_value = |t: &str| {
-            let known = if matches!(kind, "python" | "pypy") { "xvuOBEsqwlnpaifht" } else { "xvuBEsqwlnpaifht" };
-            matches!(t, "--norc" | "--noprofile" | "--login" | "--posix" | "--verbose") || short(t).is_some_and(|c| c.chars().all(|l| known.contains(l) && !letters.contains(l)))
+        // Options known to take no value: only for python and the POSIX shells; for any other
+        // program every option may take one.
+        let known = match kind {
+            "python" | "pypy" => "xvuOBEsqIbdRSW",
+            "sh" | "bash" | "dash" | "zsh" => "xvuefnhaBCEHmPTb",
+            _ => "",
         };
+        let known = known.chars().filter(|l| !letters.contains(*l) && *l != 'W').collect::<String>();
+        let no_value = |t: &str| !known.is_empty() && (matches!(t, "--norc" | "--noprofile" | "--login" | "--posix" | "--verbose") || short(t).is_some_and(|c| c.chars().all(|l| known.contains(l))));
         let is_code = |t: &str| options.contains(&t) || short(t).is_some_and(|c| c.contains(|l| letters.contains(l)));
         let is_joined = |t: &str| {
             let prefix: String = t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect()).unwrap_or_default();
             !is_code(t) && (options.iter().any(|o| t.starts_with(o) && t.len() > o.len()) || (!letters.is_empty() && prefix.contains(|l| letters.contains(l)) && prefix.len() + 1 < t.len()))
         };
-        let Some(c) = args.iter().position(|a| is_code(&a.text) || is_joined(&a.text)) else { return vec![] };
-        let free = args.iter().position(|a| !a.text.starts_with(['-', '+']) || a.text == "-");
-        if free.is_some_and(|f| f < c && args[..f].iter().all(|a| no_value(&a.text))) {
+        let codes: Vec<usize> = args.iter().enumerate().filter(|(_, a)| is_code(&a.text) || is_joined(&a.text)).map(|(k, _)| k).collect();
+        if codes.is_empty() {
             return vec![];
         }
-        if is_joined(&args[c].text) {
-            return if args[c].names.is_empty() && all().is_empty() { vec![] } else { all() };
+        let free = args.iter().position(|a| !a.text.starts_with(['-', '+']) || a.text == "-");
+        if free.is_some_and(|f| f < codes[0] && args[..f].iter().all(|a| no_value(&a.text))) {
+            return vec![];
         }
-        return if fixed(args.get(c + 1)) { vec![] } else { all() };
+        // Each code option: alone (or in a cluster whose other letters take no value), with
+        // fixed code in `'…'` after it.
+        let plain = |t: &str| options.contains(&t) || short(t).is_some_and(|c| c.chars().all(|l| letters.contains(l) || known.contains(l)));
+        let ok = codes.iter().all(|&k| !is_joined(&args[k].text) && plain(&args[k].text) && fixed(args.get(k + 1)));
+        return if ok { vec![] } else { all() };
     }
     // awk and sed: names in their script (after `-e`, joined, or their first word without
     // `-e` or `-f`) are refused.
