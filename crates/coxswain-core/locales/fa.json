@@ -4226,6 +4226,7 @@
  "usermenu.add": "افزودن فرمان خودتان…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} در این فرمان داخل گیومه است، جایی که پوسته می‌تواند نام یک فایل را به‌صورت کد اجرا کند: گیومه‌ها را بردارید، Coxswain خودش آن‌ها را می‌گذارد",
+ "usermenu.unsure": "{placeholder} جایی است که نام یک پرونده به‌عنوان کد خوانده می‌شود، پس این مورد اجرا نمی‌شود: درون '…'، $(…)، نقل‌قول وارونه یا here-document، به‌عنوان کد برای sh -c، eval یا یک مفسر (perl -e، python -c)، یا برای xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel یا ‎-e یک پایانه. نام را به‌عنوان آرگومان به یک برنامه بدهید (vim %f)، یا یک اسکریپت بنویسید و آن را به‌صورت ./script.sh %f اجرا کنید",
  "usermenu.scripts_folder": "باز کردن پوشه‌ی اسکریپت‌ها",
  "usermenu.sha256": "SHA-256 فایل",
  "usermenu.terminal": "باز کردن ترمینال در اینجا",

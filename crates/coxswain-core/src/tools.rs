@@ -265,6 +265,308 @@ pub fn put(line: &str, placeholder: &str, word: &str) -> String {
     out + &line[last..]
 }
 
+/// A placeholder (`%f`, `%d`, `%s`) of an F2 entry on Unix, as `names` finds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Name {
+    /// Its byte offset in the template.
+    pub at: usize,
+    /// Inside the template's own `"…"`: there it goes in as `${COXSWAIN_n}`, already quoted.
+    pub double: bool,
+    /// Where the shell, or the program the entry names, would read a file's name as code.
+    pub refused: bool,
+}
+
+/// Programs that read what they are given as a command line of their own, or run it through a
+/// shell: no name goes to them (#1816).
+const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval"];
+const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
+const TERMINALS_RUN: &[&str] = &[
+    "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
+    "alacritty", "kitty", "foot", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term",
+];
+
+/// One word of a command of the template: its text without quotes, as written, and the
+/// placeholders in it (indices into `names`' list).
+#[derive(Default)]
+struct RuleWord {
+    text: String,
+    raw: String,
+    names: Vec<usize>,
+}
+
+/// The placeholders of the F2 entry `line` (Unix), and whether one of them is a command's
+/// program (`%f`, `timeout 30 %f`), where `expand` makes it a path. A name is refused inside
+/// `'…'` or after `\`; inside `$(…)`, `` `…` ``, `<(…)` or `>(…)`; in or after a here-document
+/// or here-string; as code for a shell (`sh -c "…%f…"`), `eval` or an interpreter (`perl -e`,
+/// `python -c`, `node -e`, an awk or sed script); anywhere on a command of `xargs`, `watch`,
+/// `ssh`, `su`, `sudo -s`/`-i`, `find -exec`, `env -S`, `at`, `batch` or `parallel`; and as a
+/// terminal's one word after `-e`. Elsewhere it runs: the program gets it as one word, and one
+/// that runs its arguments runs it.
+pub fn names(line: &str) -> (Vec<Name>, bool) {
+    let chars: Vec<(usize, char)> = line.char_indices().collect();
+    let mut names = Vec::new();
+    let (mut single, mut ansi, mut double, mut esc, mut heredoc) = (false, false, false, false, false);
+    // Open substitutions (`(` or `` ` ``), each with whether it opened inside `"…"`.
+    let mut stack: Vec<(char, bool)> = Vec::new();
+    let (mut commands, mut words, mut word, mut open): (Vec<Vec<RuleWord>>, Vec<RuleWord>, RuleWord, bool) = (vec![], vec![], RuleWord::default(), false);
+    let end = |words: &mut Vec<RuleWord>, word: &mut RuleWord, open: &mut bool| {
+        if *open || !word.raw.is_empty() {
+            words.push(std::mem::take(word));
+        }
+        *open = false;
+    };
+    let mut k = 0;
+    while k < chars.len() {
+        let (at, c) = chars[k];
+        let next = chars.get(k + 1).map(|n| n.1);
+        if c == '%' {
+            match next {
+                Some('%') => {
+                    word.text.push_str("%%");
+                    word.raw.push_str("%%");
+                    esc = false;
+                    k += 2;
+                    continue;
+                }
+                Some(p @ ('f' | 'd' | 's')) => {
+                    word.names.push(names.len());
+                    names.push(Name { at, double: double && stack.is_empty(), refused: single || esc || heredoc || !stack.is_empty() });
+                    word.text.push('%');
+                    word.text.push(p);
+                    word.raw.push('%');
+                    word.raw.push(p);
+                    esc = false;
+                    k += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        word.raw.push(c);
+        k += 1;
+        if esc {
+            esc = false;
+            word.text.push(c);
+            continue;
+        }
+        if single {
+            match c {
+                '\\' if ansi => esc = true,
+                '\'' => (single, ansi) = (false, false),
+                _ => word.text.push(c),
+            }
+            continue;
+        }
+        match c {
+            '\\' => esc = true,
+            '"' => double = !double,
+            '\'' if !double => {
+                single = true;
+                // bash's `$'…'` reads `\'` as a quote.
+                ansi = word.text.ends_with('$');
+                if ansi {
+                    word.text.pop();
+                }
+            }
+            '$' | '<' | '>' if next == Some('(') => {
+                stack.push(('(', double));
+                double = false;
+                word.text.push(c);
+                word.text.push('(');
+                word.raw.push('(');
+                k += 1;
+            }
+            '`' => {
+                if let Some(&('`', d)) = stack.last() {
+                    stack.pop();
+                    double = d;
+                } else {
+                    stack.push(('`', double));
+                    double = false;
+                }
+                word.text.push(c);
+            }
+            '(' if !double && !stack.is_empty() => {
+                stack.push(('(', false));
+                word.text.push(c);
+            }
+            ')' if !double && stack.last().is_some_and(|s| s.0 == '(') => {
+                double = stack.pop().is_some_and(|s| s.1);
+                word.text.push(c);
+            }
+            _ if double || !stack.is_empty() => word.text.push(c),
+            '#' if word.raw.len() == 1 && !open => {
+                // A comment, to the line's end.
+                word.raw.clear();
+                while k < chars.len() && chars[k].1 != '\n' {
+                    k += 1;
+                }
+            }
+            '<' if next == Some('<') => {
+                heredoc = true;
+                word.text.push(c);
+            }
+            c if c.is_whitespace() || ";&|()".contains(c) => {
+                word.raw.pop();
+                end(&mut words, &mut word, &mut open);
+                if !c.is_whitespace() || c == '\n' {
+                    commands.push(std::mem::take(&mut words));
+                }
+            }
+            _ => word.text.push(c),
+        }
+        if c == '"' || c == '\'' {
+            open = true;
+        }
+    }
+    end(&mut words, &mut word, &mut open);
+    commands.push(words);
+    let mut runs = false;
+    for command in &commands {
+        let (refused, program) = judge_names(command);
+        runs |= program;
+        for w in command {
+            for &n in &w.names {
+                names[n].refused |= refused.contains(&n);
+            }
+        }
+    }
+    (names, runs)
+}
+
+/// The placeholders of one command that are refused, and whether a placeholder is its program.
+fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
+    let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
+    let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
+    let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
+    let mut i = 0;
+    // Keywords, assignments and the wrappers that run the command after them.
+    while let Some(w) = words.get(i) {
+        let t = w.text.as_str();
+        let assign = t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()));
+        if assign || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "}" | "time") {
+            i += 1;
+            continue;
+        }
+        let takes: &[&str] = match base(w).as_str() {
+            "nohup" | "exec" | "command" | "builtin" | "setsid" => &[],
+            "nice" => &["-n"],
+            "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+            "stdbuf" => &["-i", "-o", "-e"],
+            "ionice" => &["-c", "-n", "-p"],
+            "env" => &["-u", "-C", "--unset", "--chdir"],
+            "sudo" | "doas" => &["-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "--user", "--group"],
+            _ => break,
+        };
+        let wrapper = base(w);
+        i += 1;
+        while let Some(o) = words.get(i) {
+            let t = o.text.as_str();
+            if wrapper == "env" && (t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'))) {
+                i += 1;
+                continue;
+            }
+            if !t.starts_with('-') || t == "-" {
+                break;
+            }
+            if t == "--" {
+                i += 1;
+                break;
+            }
+            let cluster = short(t).unwrap_or_default();
+            if (wrapper == "env" && (t.starts_with("--split-string") || cluster.contains('S')))
+                || (matches!(wrapper.as_str(), "sudo" | "doas") && (matches!(t, "--shell" | "--login") || cluster.contains(['s', 'i'])))
+            {
+                return (all(), false);
+            }
+            i += if takes.contains(&t) { 2 } else { 1 };
+        }
+        // timeout's duration.
+        if wrapper == "timeout" {
+            i += 1;
+        }
+    }
+    let Some(program) = words.get(i) else { return (vec![], false) };
+    let runs = matches!(program.raw.as_str(), "%f" | "\"%f\"" | "%s" | "\"%s\"" | "%d" | "\"%d\"");
+    let name = base(program);
+    let args = &words[i + 1..];
+    let kind = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
+    if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
+        return (all(), runs);
+    }
+    // A terminal's one word after `-e` goes to a shell.
+    if TERMINALS_RUN.contains(&name.as_str()) {
+        if let Some(j) = args.iter().position(|a| a.text == "-e")
+            && j + 2 == args.len()
+        {
+            return (args[j + 1].names.clone(), runs);
+        }
+        return (vec![], runs);
+    }
+    // Code options, and whether a short cluster ending in one of these letters takes code.
+    let (options, letters): (&[&str], &str) = match kind {
+        k if SHELLS_RUN.contains(&k) => (&["-c", "--command"], "c"),
+        "perl" => (&["-e", "-E"], "eE"),
+        "ruby" => (&["-e"], "e"),
+        "python" | "pypy" => (&["-c"], "c"),
+        "node" | "nodejs" | "bun" => (&["-e", "-p", "--eval", "--print"], ""),
+        "php" => (&["-r"], ""),
+        "lua" | "luajit" | "Rscript" | "osascript" => (&["-e"], ""),
+        "pwsh" | "powershell" => (&["-c", "-Command", "-command", "-EncodedCommand", "-e"], ""),
+        "awk" | "gawk" | "mawk" | "nawk" => (&["-e", "--source"], ""),
+        "sed" | "gsed" => (&["-e", "--expression"], ""),
+        _ => return (vec![], runs),
+    };
+    let mut refused = vec![];
+    let mut script = false;
+    let mut first_free = None;
+    let mut j = 0;
+    while j < args.len() {
+        let t = args[j].text.as_str();
+        if !t.starts_with('-') || t == "-" {
+            first_free.get_or_insert(j);
+            // A shell's or interpreter's script, then its arguments: data.
+            if !matches!(kind, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed") {
+                break;
+            }
+            j += 1;
+            continue;
+        }
+        if t == "--" {
+            first_free.get_or_insert(j + 1);
+            break;
+        }
+        let cluster = short(t).filter(|c| c.len() > 1).unwrap_or_default();
+        let code = options.contains(&t) || cluster.ends_with(|l| letters.contains(l));
+        if code {
+            refused.extend(args.get(j + 1).map(|a| a.names.clone()).unwrap_or_default());
+            script = true;
+            j += 2;
+            continue;
+        }
+        // Joined: `-e%f`, `--eval=%f`.
+        if options.iter().any(|o| t.starts_with(o)) {
+            refused.extend(args[j].names.iter().copied());
+            script = true;
+        }
+        if matches!(t, "-f" | "--file") || t.starts_with("--file=") {
+            script = true;
+        }
+        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F") {
+            j += 1;
+        }
+        j += 1;
+    }
+    // awk's and sed's first word is their script, without `-e` or `-f`.
+    if !script
+        && matches!(kind, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed")
+        && let Some(f) = first_free.and_then(|f| args.get(f))
+    {
+        refused.extend(f.names.iter().copied());
+    }
+    (refused, runs)
+}
+
 impl Line {
     /// `s` as one word of the line: quoted for sh, as `config::quote` does. On Windows a
     /// variable instead, which cmd.exe replaces with `s` as it is: it would expand a `%PATH%`
@@ -301,7 +603,7 @@ impl Line {
     /// The line as it reads with its values in, for showing.
     pub fn shown(&self) -> String {
         self.env.iter().fold(self.cmd.clone(), |l, (k, v)| {
-            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("%{k}%"), v)
+            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("${{{k}}}"), v).replace(&format!("%{k}%"), v)
         })
     }
 

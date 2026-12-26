@@ -143,7 +143,7 @@ In `command`:
 
 | Placeholder | Becomes |
 |---|---|
-| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-` comes as `./-name` (`.\-name` on Windows), so the program does not take it for an option. Empty on `..` |
+| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~` comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does a name run as the program itself (`%f`, `timeout 30 %f`), so no program of that name on your PATH runs instead. Empty on `..` |
 | `%d` | The panel's folder, as a full path; on Windows `.`, the same folder, as the command runs there |
 | `%s` | The marked files as full paths, separated by spaces; when nothing is marked, the name under the cursor |
 | `%%` | A single `%` |
@@ -152,17 +152,31 @@ Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs,
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
 quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
-terminal app shows the line with the names in. So
-names with spaces or quotes are safe; do not put your own quotes around a placeholder. An entry
-that does (`vim "%f"` or `ls '%s'`) does not run: the status line says *%f is inside quotes in
-this command, where the shell could run a file’s name as code*. Inside quotes the shell would
-read the name Coxswain quoted as part of your quoted text, so a file named `$(touch x)` would run
-`touch x`. Take the quotes away and the entry runs; for text around a name, close the quotes
-before the placeholder and open them after it (`git commit -m "Update "%f` or
-`notify-send "Done: "%s`). `%%` may stand inside quotes (`printf '%%s\n' %f`), and on Windows
-`%d`, which is `.` there, may too. On the BSDs, illumos, Linux and macOS a name is also handed to
-the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line, `"${COXSWAIN_0}"`
-in its place), so even inside `$(…)` or a here-document it is never read as code.
+terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
+handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
+`"${COXSWAIN_0}"` in its place), so names with spaces, quotes or `$(…)` in them stay one word.
+Inside your own `"…"` the name goes in as part of that word (`git commit -m "Update %f"`).
+
+**An entry hands the name to the program as one word, and a program that runs its arguments
+will run it.** `python3 %f` runs the file; `vim %f` opens it. Where the shell, or a program
+named on the line, would read the name as code, Coxswain does not run the entry. It stays in
+the menu, and choosing it shows on the status line which placeholder stands there and the safe
+form.
+
+| Refused | Why | Write instead |
+|---|---|---|
+| A placeholder inside `'…'` (also bash's `$'…'`) or after `\` (`ls '%s'`) | the name would be part of your quoted text | `ls %s` |
+| Inside `$(…)`, backquotes, `<(…)` or `>(…)` (`echo $(basename %f)`) | the shell reads the substitution as a line of its own | `basename %f`, or a script |
+| In or after a here-document or here-string (`cat <<< %f`) | the text may go to a program that reads commands | `cat %f`, or a script |
+| As the code of a shell (`sh -c "vim %f"`, `sh -c %f`), of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |
+| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `at`, `batch` or `parallel` | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
+| A terminal's one word after `-e` (`xterm -e %f`, `xterm -e "vim %f"`) | the terminal hands that word to a shell | `xterm -e vim %f` |
+
+Fixed code after `sh -c '…'`, with the names after it, is fine: `sh -c 'vim "$1"' _ %f` hands
+the name to the code as `$1`. The safe form for anything else is a script of your own, run as
+`./script.sh %f`. `%%` may stand anywhere (`printf '%%s\n' %f`). On Windows an entry with a
+placeholder inside its own `"…"` does not run (cmd.exe would expand a `%PATH%` in the name
+there), except `%d`, which is `.`.
 
 ## Ready-made entries to copy
 
@@ -330,10 +344,19 @@ the cursor is on.
 
 #### Should I put quotes around %f?
 
-No. Coxswain already quotes each name when it needs it, and an entry with a placeholder inside
-its own quotes does not run: the status line says *%f is inside quotes in this command, where the
-shell could run a file’s name as code*, since inside your quotes the shell would read a name such
-as `$(touch x)` as a command. Write `git diff -- %f`, not `git diff -- "%f"`.
+There is no need: Coxswain quotes each name itself. Double quotes are fine (`git commit -m
+"Update %f"` keeps the name in that one word); single quotes are not, and an entry with a
+placeholder inside `'…'` does not run: the status line says *%f stands where a file’s name would
+be read as code*, with the safe form. Write `git diff -- %f`, not `git diff -- '%f'`.
+
+#### Why does my entry say a name would be read as code?
+
+The placeholder stands where the shell, or a program the entry names, would run the name: inside
+`'…'`, `$(…)` or a here-document, as code for `sh -c`, `eval` or an interpreter, or on a command
+of `xargs`, `watch`, `ssh`, `su`, `sudo -s`, `find -exec`, `env -S`, `at`, `batch`, `parallel` or a
+terminal's `-e`. A file named `$(touch x)` would run `touch x` there. Hand the name to the program
+as an argument (`vim %f`), to fixed code as `sh -c 'vim "$1"' _ %f`, or write a script and run it
+as `./script.sh %f`. See the table under [Your own entries](#your-own-entries).
 
 #### My entry uses fish (or zsh) syntax and fails.
 

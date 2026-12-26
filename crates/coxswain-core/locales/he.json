@@ -4350,6 +4350,7 @@
  "usermenu.add": "הוספת פקודה משלך…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} נמצא בתוך מירכאות בפקודה זו, שם המעטפת עלולה להריץ שם קובץ כקוד: הסירו את המירכאות, Coxswain מוסיף אותן בעצמו",
+ "usermenu.unsure": "{placeholder} נמצא במקום שבו שם קובץ ייקרא כקוד, ולכן הפריט הזה לא יורץ: בתוך '…', $(…), גרשיים הפוכים או here-document, כקוד עבור sh -c, eval או מפרש (perl -e, python -c), או עבור xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel או ה־-e של מסוף. העבירו את השם לתוכנית כארגומנט (vim %f), או כתבו סקריפט והריצו אותו כ־./script.sh %f",
  "usermenu.scripts_folder": "פתיחת תיקיית הסקריפטים",
  "usermenu.sha256": "SHA-256 של הקובץ",
  "usermenu.terminal": "פתיחת מסוף כאן",

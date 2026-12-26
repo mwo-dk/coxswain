@@ -4350,6 +4350,7 @@
  "usermenu.add": "Pievienot savu komandu…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} šajā komandā ir pēdiņās, kur čaula varētu izpildīt faila nosaukumu kā kodu: noņemiet pēdiņas, Coxswain tās pievieno pats",
+ "usermenu.unsure": "{placeholder} atrodas vietā, kur faila nosaukums tiktu nolasīts kā kods, tāpēc šis ieraksts netiek palaists: '…', $(…), apgriezto pēdiņu vai here dokumenta iekšpusē, kā kods sh -c, eval vai interpretatoram (perl -e, python -c) vai xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel vai termināļa -e. Nododiet nosaukumu programmai kā argumentu (vim %f) vai uzrakstiet skriptu un palaidiet to kā ./script.sh %f",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

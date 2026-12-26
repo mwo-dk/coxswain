@@ -1547,25 +1547,36 @@ impl UserCommand {
     /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
         let mut line = crate::tools::Line::default();
+        // Unix: where a name would be read as code, the entry does not run (#1816).
+        let (names, runs) = if cfg!(windows) { (vec![], false) } else { crate::tools::names(&self.command) };
+        if let Some(n) = names.iter().find(|n| n.refused) {
+            return Err(crate::t!("usermenu.unsure", "placeholder" => self.command[n.at..n.at + 2].to_string()));
+        }
         let file_q = file
             .map(|f| {
                 let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
-                let name = if name.starts_with('-') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
+                // A name that starts like an option or an operator is no option to the program,
+                // and one run as the program is no program of the same name on PATH.
+                let name = if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
                 line.var(&name)
             })
             .unwrap_or_default();
         let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
+        // Inside the template's own `"…"` a value goes in as `${COXSWAIN_n}`, already quoted.
+        let bare = |q: &str| q.replace("\"${", "${").replace("}\"", "}");
+        let double = |i: usize| names.iter().any(|n| n.at == i && n.double);
         let quoting = crate::tools::quoting(&self.command, !cfg!(windows));
         let mut out = String::new();
-        let mut it = self.command.char_indices().map(|(i, c)| (c, quoting[i])).peekable();
-        while let Some((c, q)) = it.next() {
-            match (c, it.peek().map(|n| n.0)) {
-                // On Windows `%d` is `.`, nothing to be read as code.
-                ('%', Some(p @ ('f' | 'd' | 's'))) if q != crate::tools::Quoted::No && !(cfg!(windows) && p == 'd') => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
-                ('%', Some('f')) => out += &file_q,
-                ('%', Some('d')) => out += &dir_q,
-                ('%', Some('s')) => out += &sel,
+        let mut it = self.command.char_indices().map(|(i, c)| (i, c, quoting[i])).peekable();
+        while let Some((i, c, q)) = it.next() {
+            let word = |w: &str| if double(i) { bare(w) } else { w.to_string() };
+            match (c, it.peek().map(|n| n.1)) {
+                // cmd.exe: in quotes `%PATH%` would expand; on Windows `%d` is `.`.
+                ('%', Some(p @ ('f' | 'd' | 's'))) if cfg!(windows) && q != crate::tools::Quoted::No && p != 'd' => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
+                ('%', Some('f')) => out += &word(&file_q),
+                ('%', Some('d')) => out += &word(&dir_q),
+                ('%', Some('s')) => out += &word(&sel),
                 ('%', Some('%')) => out.push('%'),
                 _ => {
                     out.push(c);
@@ -2960,15 +2971,66 @@ mod tests {
         // (Windows quotes it, for the `\`.)
         let shown = out.shown().replace('"', "");
         assert_eq!(shown, format!("vim .{sep}-rf .{sep}-rf 100%"));
-        // A placeholder in the command's own quotes is refused, named (#1816); `%%` there is fine.
-        let quoted = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join("$(touch x)")), &[]);
-        assert_eq!(quoted("vim \"%f\"").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%f"));
-        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%d"));
+        let made = |command: &str, file: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join(file)), &[]);
+        let quoted = |command: &str| made(command, "$(touch x)");
         assert!(quoted("printf '%%s\\n' %f \"done\"").is_ok());
-        if cfg!(unix) {
-            assert_eq!(quoted("ls '%s'").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%s"));
-            // An escaped quote opens nothing.
-            assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
+        if cfg!(windows) {
+            // cmd.exe would expand a `%PATH%` in a name inside quotes.
+            assert_eq!(quoted("vim \"%f\"").unwrap_err(), crate::t!("usermenu.quoted", "placeholder" => "%f"));
+            return;
+        }
+        // In the template's `"…"` the name is the one word it is already.
+        assert_eq!(quoted("vim \"%f\"").unwrap().cmd, "vim \"${COXSWAIN_0}\"");
+        assert_eq!(quoted("vim \"%f\"").unwrap().shown(), "vim '$(touch x)'");
+        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C '/a b' .");
+        // An escaped quote opens nothing.
+        assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
+        // Run as the program, a name is a path, never a program of that name on PATH; given
+        // to a program, it is the name.
+        assert_eq!(made("timeout 30 %f", "sh").unwrap().shown(), format!("timeout 30 .{sep}sh"));
+        assert_eq!(made("%f", "sh").unwrap().shown(), format!(".{sep}sh"));
+        assert_eq!(made("ls %f", "sh").unwrap().shown(), "ls sh");
+        assert_eq!(made("vim %f", "(x").unwrap().shown(), format!("vim './(x'"));
+        // Where the shell, or the program named, would read a name as code: refused, named (#1816).
+        for bad in [
+            "ls '%s'", "echo \\%f", "echo $'it\\'s %f'", "echo $'it\\'s' '%f'", "echo $(basename %f)", "echo \"$(basename \"%f\")\"", "echo `ls %f`", "echo \"`ls %f`\"",
+            "diff <(cat %f) x", "cat <<EOF\n%f\nEOF", "cat <<< %f", "cat <<EOF\nx\nEOF\nvim %f",
+            "sh -c \"vim %f\"", "sh -c %f", "bash -lc %f", "timeout 5 sh -c %f", "dash -c 'x'%f", "fish -c %f",
+            "eval vim %f", "perl -e %f", "perl -ne %f x", "python3 -c %f", "python3.12 -c %f", "node -e %f", "node --eval=%f", "ruby -e %f", "php -r %f",
+            "awk %f x", "gawk -v a=1 %f x", "sed %f x", "sed -e %f x", "deno eval %f",
+            "xargs vim %f", "watch ls %f", "ssh host cat %f", "su -c x %f", "sudo -s %f", "sudo -i vim %f", "sudo --login vim %f", "nohup xargs vim %f",
+            "find . -name %f -exec rm {} \\;", "find %d -execdir x {} \\;", "env -S \"sh -c\" %f", "env --split-string=x %f", "at now %f", "batch %f",
+            "parallel echo ::: %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
+        ] {
+            let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
+            assert_eq!(quoted(bad).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => p)), "{bad}");
+        }
+        // Everything else runs: the program gets the name as one word.
+        for good in [
+            "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
+            "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f", "xterm -e vim %f",
+            "timeout 30 %f", "make -f %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
+            "mpv --sub-file=%f x", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
+        ] {
+            assert!(quoted(good).is_ok(), "{good}");
+        }
+    }
+
+    /// The documentation's examples, the built-in entries and the terminal lines Coxswain makes
+    /// all run (#1816).
+    #[test]
+    fn config_user_command_examples_still_run() {
+        let dir = std::path::Path::new("/w/my dir");
+        for command in [
+            "bat %f", "code %d", "~/.config/coxswain/scripts/'Make thumbnails' %s", "fish -c 'for f in $argv; echo $f; end' -- %s",
+            "for f in %s; do xdg-open \"$f\"; done", "gimp %s", "gnome-terminal --working-directory=%d", "scid %s", "xdg-open %f",
+            "zip -r marked.zip %s", "git diff -- %f", "git commit -m \"Update \"%f", "notify-send \"Done: \"%s", "printf '%%s\\n' %f",
+            "vim %d/%f", "sha256 -- %f", "sha256sum -- %f", "cksum -a sha256 -- %f", "digest -v -a sha256 -- %f", "shasum -a 256 -- %f",
+            "open -a Terminal %d", "nohup foot --working-directory=\"\"%d\"\" >/dev/null 2>&1 &", "nohup footclient -D %d >/dev/null 2>&1 &",
+            "test -d %d && echo yes",
+        ] {
+            let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+            assert!(u.expand(dir, Some(&dir.join("a b")), &[]).is_ok(), "{command}");
         }
     }
 
@@ -2992,17 +3054,12 @@ mod tests {
         let got = run("printf '%%s\\n' %s", evil, &[a.clone(), b.clone()]);
         assert_eq!(got, format!("{}\n{}\n", a.display(), b.display()));
         assert!(!got.lines().any(|l| l == "INJECTED"), "{got}");
-        // A value sh only expands, never reads: inside `$(…)`, after a comment with a quote
-        // in it, in a here-document (#1816).
-        let code = "$(echo INJECTED)";
-        assert_eq!(run("printf '%%s\\n' \"$(printf '%%s' %f)\"", code, &[]), format!("{code}\n"));
+        // A value sh only expands, never reads: after a comment with a quote in it, and in the
+        // template's own `"…"`, where it stays one word (#1816).
+        let code = "a  b;$(echo INJECTED)`echo INJECTED`";
         assert_eq!(run("# it's mine\nprintf '%%s\\n' %f", code, &[]), format!("{code}\n"));
-        assert_eq!(run("cat <<EOF\n%f\nEOF", code, &[]), format!("\"{code}\"\n"));
-        // Quotes the tracker must see through, refused (each would put the name in quotes).
-        let refused = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(&dir, Some(&dir.join(code)), &[]).is_err();
-        for bad in ["echo \"$(basename \"%f\")\"", "echo \\%f", "echo $'it\\'s' '%f'", "echo \"`ls \"%f\"`\""] {
-            assert!(refused(bad), "{bad}");
-        }
+        assert_eq!(run("printf '%%s\\n' \"[%f]\"", code, &[]), format!("[{code}]\n"));
+        assert_eq!(run("printf '%%s\\n' \"[%s]\"", code, &[a.clone()]), format!("[{}]\n", a.display()));
     }
 
     /// A name pasted into the command line reaches fish as it is, and sh still gets `quote`'s.

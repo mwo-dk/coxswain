@@ -4272,6 +4272,7 @@
  "usermenu.add": "Legg til din egen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står i anførselstegn i denne kommandoen, der skallet kunne kjøre et filnavn som kode: fjern anførselstegnene, Coxswain setter dem selv",
+ "usermenu.unsure": "{placeholder} står der et filnavn ville blitt lest som kode, så denne oppføringen kjøres ikke: inne i '…', $(…), bakoverfnutter eller et here-dokument, som kode for sh -c, eval eller en tolk (perl -e, python -c) eller for xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel eller en terminals -e. Gi navnet til et program som argument (vim %f), eller skriv et skript og kjør det som ./script.sh %f",
  "usermenu.scripts_folder": "Åpne skriptmappen",
  "usermenu.sha256": "SHA-256 av filen",
  "usermenu.terminal": "Åpne en terminal her",

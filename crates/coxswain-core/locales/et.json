@@ -4272,6 +4272,7 @@
  "usermenu.add": "Lisa oma käsk…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} on selles käsus jutumärkides, kus kest võiks failinime koodina käivitada: eemaldage jutumärgid, Coxswain lisab need ise",
+ "usermenu.unsure": "{placeholder} on kohas, kus failinime loetaks koodina, seega seda kirjet ei käivitata: '…', $(…), tagurpidi jutumärkide või here-dokumendi sees, koodina käsule sh -c, eval või interpretaatorile (perl -e, python -c) või käskudele xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel või terminali -e-le. Anna nimi programmile argumendina (vim %f) või kirjuta skript ja käivita see kujul ./script.sh %f",
  "usermenu.scripts_folder": "Ava skriptide kaust",
  "usermenu.sha256": "Faili SHA-256",
  "usermenu.terminal": "Ava siin terminal",

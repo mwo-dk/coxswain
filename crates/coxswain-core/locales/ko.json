@@ -4194,6 +4194,7 @@
  "usermenu.add": "나만의 명령 추가…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "이 명령에서 {placeholder}이(가) 따옴표 안에 있어 셸이 파일 이름을 코드로 실행할 수 있습니다. 따옴표를 빼세요. Coxswain이 직접 따옴표를 붙입니다",
+ "usermenu.unsure": "{placeholder}이(가) 파일 이름이 코드로 읽힐 자리에 있어 이 항목은 실행되지 않습니다: '…', $(…), 백쿼트, here 문서 안, sh -c, eval, 인터프리터(perl -e, python -c)의 코드, 또는 xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel나 터미널의 -e에 전달되는 자리입니다. 이름을 프로그램의 인수로 넘기거나(vim %f), 스크립트를 작성해 ./script.sh %f 로 실행하세요",
  "usermenu.scripts_folder": "스크립트 폴더 열기",
  "usermenu.sha256": "파일의 SHA-256",
  "usermenu.terminal": "여기서 터미널 열기",

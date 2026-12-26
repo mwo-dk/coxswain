@@ -4226,6 +4226,7 @@
  "usermenu.add": "Ավելացնել ձեր հրամանը…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder}-ը այս հրամանում չակերտների մեջ է, որտեղ shell-ը կարող էր ֆայլի անունը կատարել որպես կոդ. հանեք չակերտները, Coxswain-ը դրանք ինքն է դնում",
+ "usermenu.unsure": "{placeholder}-ը գտնվում է այնտեղ, որտեղ ֆայլի անունը կկարդացվեր որպես կոդ, ուստի այս տարրը չի գործարկվում՝ '…'-ի, $(…)-ի, հակառակ չակերտների կամ here-փաստաթղթի ներսում, որպես կոդ sh -c-ի, eval-ի կամ թարգմանիչի համար (perl -e, python -c), կամ xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel-ի կամ տերմինալի -e-ի համար։ Անունը տվեք ծրագրին որպես արգումենտ (vim %f) կամ գրեք սկրիպտ և գործարկեք այն որպես ./script.sh %f",
  "usermenu.scripts_folder": "Բացել սկրիպտների թղթապանակը",
  "usermenu.sha256": "Ֆայլի SHA-256",
  "usermenu.terminal": "Բացել տերմինալ այստեղ",

@@ -4272,6 +4272,7 @@
  "usermenu.add": "Lisää oma komento…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} on lainausmerkeissä tässä komennossa, jolloin komentotulkki voisi suorittaa tiedoston nimen koodina: poista lainausmerkit, Coxswain lisää ne itse",
+ "usermenu.unsure": "{placeholder} on kohdassa, jossa tiedoston nimi luettaisiin koodina, joten tätä kohtaa ei suoriteta: '…':n, $(…):n, takahipsujen tai here-dokumentin sisällä, koodina komennoille sh -c, eval tai tulkille (perl -e, python -c) tai komennoille xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel tai päätteen -e-valitsimelle. Anna nimi ohjelmalle argumenttina (vim %f) tai kirjoita skripti ja suorita se muodossa ./script.sh %f",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

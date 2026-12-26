@@ -4428,6 +4428,7 @@
  "usermenu.add": "Dodaj własne polecenie…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} jest w cudzysłowie w tym poleceniu, gdzie powłoka mogłaby wykonać nazwę pliku jako kod: usuń cudzysłów, Coxswain dodaje go sam",
+ "usermenu.unsure": "{placeholder} stoi tam, gdzie nazwa pliku zostałaby odczytana jako kod, więc ten wpis nie zostanie uruchomiony: wewnątrz '…', $(…), odwrotnych apostrofów lub dokumentu here, jako kod dla sh -c, eval lub interpretera (perl -e, python -c) albo dla xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel lub opcji -e terminala. Przekaż nazwę programowi jako argument (vim %f) albo napisz skrypt i uruchom go jako ./script.sh %f",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

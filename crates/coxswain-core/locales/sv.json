@@ -4272,6 +4272,7 @@
  "usermenu.add": "Lägg till ett eget kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står inom citattecken i det här kommandot, där skalet kunde köra ett filnamn som kod: ta bort citattecknen, Coxswain sätter dem själv",
+ "usermenu.unsure": "{placeholder} står där ett filnamn skulle läsas som kod, så posten körs inte: inom '…', $(…), bakåtfnuttar eller ett here-dokument, som kod för sh -c, eval eller en tolk (perl -e, python -c) eller för xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel eller en terminals -e. Ge namnet till ett program som argument (vim %f), eller skriv ett skript och kör det som ./script.sh %f",
  "usermenu.scripts_folder": "Öppna skriptmappen",
  "usermenu.sha256": "Filens SHA-256",
  "usermenu.terminal": "Öppna en terminal här",
