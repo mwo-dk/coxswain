@@ -1290,11 +1290,14 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let out = new.open(tmp)?;
-        // The data and, as the system's own copy does, extended attributes and ACLs.
+        // The data and, as the system's own copy does, extended attributes and ACLs. Not
+        // `COPYFILE_STAT`: it would give root's copy the original's owner and copy flags such as
+        // locked; the date and mode are set below, as for a large file.
         #[cfg(target_vendor = "apple")]
         {
             use std::os::fd::AsRawFd;
-            if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_METADATA | libc::COPYFILE_DATA) } != 0 {
+            let what = libc::COPYFILE_DATA | libc::COPYFILE_XATTR | libc::COPYFILE_ACL;
+            if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), what) } != 0 {
                 return Err(io::Error::last_os_error());
             }
         }
@@ -1321,9 +1324,9 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
 /// passing name beside it (`.name.coxswain-tmp-…`) until it is whole: a copy cut short, even
 /// by a crash, never stands under the real name.
-// ponytail: the system's clone, and on macOS and Windows a file's extended attributes and
-// streams, are given up for Stop; copyfile(3) and CopyFileExW with their progress callbacks
-// would keep them.
+// ponytail: Linux's clone (`copy_file_range`), and on macOS and Windows a file's extended
+// attributes and streams, are given up for Stop; copyfile(3) and CopyFileExW with their
+// progress callbacks would keep them.
 fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<Id> {
     use std::io::{Read, Seek, Write};
     let tmp = beside(to);
