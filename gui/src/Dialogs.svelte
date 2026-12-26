@@ -283,7 +283,9 @@
       }
     }
     // A game in an SGF file: the same, looked for by the session on a thread of its own.
-    if (games && h.snippet && chessFormat(basename(h.path)) === "sgf") {
+    // A backgammon match (`.mat`) too, once its bytes say it is one (not MATLAB's).
+    const f = chessFormat(basename(h.path));
+    if (games && h.snippet && (f === "sgf" || (f === "mat" && (await invoke("viewer_detect", { path: h.path }).catch(() => "")) === "backgammon"))) {
       ui.chessAt = { path: h.path, hit: h.snippet };
       ui.showPreview = true;
     }

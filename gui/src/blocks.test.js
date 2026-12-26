@@ -156,6 +156,7 @@ test("the games' pieces are the app's own pictures, only for codes it knows", ()
   assert.equal(boardOf([["xiangqi:bK", 0, null]]), "xiangqi");
   assert.equal(boardOf([["text:♠A", 0, null], ["", 0, null]]), "cards");
   assert.equal(boardOf([["go:b", 0, null]]), "go");
+  assert.equal(boardOf([["text:13", 0, null], ["backgammon:w", 0, null]]), "backgammon");
   // A Go board with no stone yet is still a Go board: it is on points.
   assert.equal(boardOf([["", 0, null], ["go:+", 0, null]], true), "go");
   assert.equal(boardOf([["", 0, null]], true), "go");

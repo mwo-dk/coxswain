@@ -15,6 +15,8 @@ mod converted;
 mod document;
 mod files;
 #[cfg(feature = "games")]
+pub mod backgammon;
+#[cfg(feature = "games")]
 pub mod games;
 #[cfg(feature = "games")]
 pub mod go;
@@ -452,6 +454,9 @@ pub enum Session {
     /// Go games in SGF (`go`, #1351).
     #[cfg(feature = "games")]
     Go(Box<go::Go>),
+    /// Backgammon matches: `.mat`, and SGF files of backgammon games (`backgammon`, #1323).
+    #[cfg(feature = "games")]
+    Backgammon(Box<backgammon::Backgammon>),
     /// Workbooks, CSV and TSV, SQLite, dBase, and Parquet in the terminal app (`tables`, #1355).
     #[cfg(feature = "data")]
     Tables(Box<tables::Tables>),
@@ -506,6 +511,16 @@ impl Preview for Session {
         {
             let (s, k) = games::Games::open(files, kind, offer, state)?;
             return Ok((Session::Games(Box::new(s)), k));
+        }
+        // A match file: a `.mat` (told from MATLAB's by its bytes) or an SGF file of backgammon
+        // games (told from Go's), on the disk or inside an archive.
+        #[cfg(feature = "games")]
+        if matches!(kind, "backgammon" | "go" | "text")
+            && crate::modules::on("games")
+            && files.source(0).is_some_and(|s| matches!(s, Source::Path(p) if backgammon::Backgammon::reads(&p)))
+        {
+            let (s, k) = backgammon::Backgammon::open(files, kind, offer, state)?;
+            return Ok((Session::Backgammon(Box::new(s)), k));
         }
         #[cfg(feature = "games")]
         if kind == "go"
@@ -634,6 +649,8 @@ impl Preview for Session {
             Session::Games(s) => s.event(event),
             #[cfg(feature = "games")]
             Session::Go(s) => s.event(event),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.event(event),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.event(event),
             Session::Text(s) => s.event(event),
@@ -660,6 +677,8 @@ impl Preview for Session {
             Session::Games(s) => s.view(out),
             #[cfg(feature = "games")]
             Session::Go(s) => s.view(out),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.view(out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.view(out),
             Session::Text(s) => s.view(out),
@@ -686,6 +705,8 @@ impl Preview for Session {
             Session::Games(s) => s.fetch(block, revision, want),
             #[cfg(feature = "games")]
             Session::Go(s) => s.fetch(block, revision, want),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.fetch(block, revision, want),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.fetch(block, revision, want),
             Session::Text(s) => s.fetch(block, revision, want),
@@ -712,6 +733,8 @@ impl Preview for Session {
             Session::Games(s) => s.chunk(out),
             #[cfg(feature = "games")]
             Session::Go(s) => s.chunk(out),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.chunk(out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.chunk(out),
             Session::Text(s) => s.chunk(out),
@@ -738,6 +761,8 @@ impl Preview for Session {
             Session::Games(s) => s.text(cursor, out),
             #[cfg(feature = "games")]
             Session::Go(s) => s.text(cursor, out),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.text(cursor, out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.text(cursor, out),
             Session::Text(s) => s.text(cursor, out),
@@ -764,6 +789,8 @@ impl Preview for Session {
             Session::Games(s) => s.proposed(offset, out),
             #[cfg(feature = "games")]
             Session::Go(s) => s.proposed(offset, out),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.proposed(offset, out),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.proposed(offset, out),
             Session::Text(s) => s.proposed(offset, out),
@@ -790,6 +817,8 @@ impl Preview for Session {
             Session::Games(s) => s.decided(saved),
             #[cfg(feature = "games")]
             Session::Go(s) => s.decided(saved),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.decided(saved),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.decided(saved),
             Session::Text(s) => s.decided(saved),
@@ -816,6 +845,8 @@ impl Preview for Session {
             Session::Games(s) => s.idles(),
             #[cfg(feature = "games")]
             Session::Go(s) => s.idles(),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.idles(),
             #[cfg(feature = "data")]
             Session::Tables(s) => s.idles(),
             Session::Text(s) => s.idles(),
@@ -841,6 +872,8 @@ impl Preview for Session {
             Session::Games(s) => s.locked(),
             #[cfg(feature = "games")]
             Session::Go(s) => s.locked(),
+            #[cfg(feature = "games")]
+            Session::Backgammon(s) => s.locked(),
             _ => None,
         }
     }
@@ -851,7 +884,7 @@ impl Preview for Session {
             #[cfg(feature = "documents")]
             Session::Pdf(_) => true,
             #[cfg(feature = "games")]
-            Session::Games(_) | Session::Go(_) => true,
+            Session::Games(_) | Session::Go(_) | Session::Backgammon(_) => true,
             #[cfg(feature = "data")]
             Session::Tables(_) => true,
             #[cfg(feature = "bom")]

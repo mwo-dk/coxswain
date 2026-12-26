@@ -4,6 +4,8 @@ pub mod archive;
 mod archive_cab;
 mod archive_quantum;
 mod archive_ro;
+#[cfg(feature = "games")]
+pub mod backgammon;
 pub mod attrs;
 pub mod bin;
 pub mod answer;

@@ -282,6 +282,9 @@ pub fn detect_any(path: &Path) -> &'static str {
         "graphviz" if lower.ends_with(".dot") && binary(path) => "office",
         "data" | "jsonl" | "text" if ends(&[".json", ".jsonl", ".ndjson"]) && crate::provenance::sniff(path) => "provenance",
         "data" | "text" if ends(&[".json", ".xml"]) && crate::bom::sniff(path) => "bom",
+        // A backgammon match: a `.mat` whose text is one (not MATLAB's), an SGF file of
+        // backgammon games (not Go's).
+        "text" | "go" if crate::modules::on("games") && is_backgammon(path) => "backgammon",
         "text" if crate::chess::sniff(path).is_some() => "chess",
         "text" if lower.ends_with(".h5") && crate::neural::read(path).is_some() => "netron",
         "text" if crate::ebook::ending(path) == Some("pdb") => "ebook",
@@ -290,6 +293,16 @@ pub fn detect_any(path: &Path) -> &'static str {
         "tracker" if crate::music::read(path).is_none() => "text",
         k => k,
     }
+}
+
+#[cfg(feature = "games")]
+fn is_backgammon(path: &Path) -> bool {
+    crate::backgammon::sniff(path)
+}
+
+#[cfg(not(feature = "games"))]
+fn is_backgammon(_: &Path) -> bool {
+    false
 }
 
 /// Whether a file's first 8 KB are no text, as `view::decode` tells it: a zero byte, outside

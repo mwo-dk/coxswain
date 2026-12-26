@@ -118,6 +118,11 @@ fn reader(path: &Path) -> Option<Reader> {
         return Some(|_, _| None);
     }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    // A `.mat` that is no backgammon match (MATLAB's, Octave's text): plain text, as before.
+    #[cfg(feature = "games")]
+    if ext == "mat" && !crate::backgammon::sniff(path) {
+        return None;
+    }
     if chess_companion(path, &ext) {
         return Some(|_, _| None);
     }
@@ -134,7 +139,11 @@ fn reader(path: &Path) -> Option<Reader> {
         "msg" => msg::text,
         "dbf" => crate::dbf::search_text,
         #[cfg(feature = "games")]
-        "sgf" => |path, _| crate::go::search_text(path, MAX_TEXT),
+        "sgf" => |path, _| crate::backgammon::search_text(path, MAX_TEXT).or_else(|| crate::go::search_text(path, MAX_TEXT)),
+        // A backgammon match a line per game; any other `.mat` (Octave's text) is read as plain
+        // text, line by line, as before (above).
+        #[cfg(feature = "games")]
+        "mat" => |path, _| crate::backgammon::search_text(path, MAX_TEXT),
         "rtf" => rtf::text,
         // Diagrams as text: their words, and a sentence per arrow.
         "mmd" | "mermaid" => |path, max| plain::text(path, max).map(diagram::mermaid),
