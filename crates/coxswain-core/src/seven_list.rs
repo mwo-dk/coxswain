@@ -597,7 +597,7 @@ fn read_keeping<R: Read + Seek>(
             let mut h = Hdr {
                 r: BufReader::with_capacity(
                     1 << 16,
-                    crate::stop::Reader(unpack(packed, codec, block.unpacked)?.take(block.unpacked)),
+                    crate::stop::Halting(unpack(packed, codec, block.unpacked)?.take(block.unpacked)),
                 ),
             };
             if h.byte()? != 0x01 {

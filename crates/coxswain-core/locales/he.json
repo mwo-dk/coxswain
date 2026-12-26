@@ -353,6 +353,7 @@
  "archive.format_tar_zst": "tar.zst: מהיר וקטן, בלי סיסמה",
  "archive.format_zip": "Zip: נפתח בכל מקום, סיסמה נועלת את התוכן",
  "archive.header_too_big": "רשימת התוכן של 7z זה נפרסת ל־{mb} MB, יותר מ־{max} MB ש־Coxswain פותח: ייתכן שנבנה כדי למלא את הזיכרון",
+ "archive.too_much_memory": "הפריסה דורשת יותר מ־{max} MB הזיכרון ש־Coxswain נותן לה: ייתכן שנבנה כדי למלא את הזיכרון",
  "archive.inside_tip": "אתם בתוך ארכיון: F5 מעתיק החוצה, F6 מעביר החוצה, F8 מוציא; מה שמועתק פנימה נוסף",
  "archive.locked_again": "הסיסמה לא פתחה אותו. נסו שוב:",
  "archive.locked_label": "הסיסמה שלו (נשמרת בזיכרון כל עוד היישום פועל, לעולם לא בדיסק):",

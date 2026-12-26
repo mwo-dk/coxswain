@@ -345,6 +345,7 @@
  "archive.format_tar_zst": "tar.zst: 速くて小さい。パスワードなし",
  "archive.format_zip": "Zip: どこでも開けます。パスワードで内容をロックします",
  "archive.header_too_big": "この 7z の内容一覧は展開すると {mb} MB になり、Coxswain が開ける {max} MB を超えます。メモリを使い切らせる細工の可能性があります",
+ "archive.too_much_memory": "展開には Coxswain が割り当てる {max} MB を超えるメモリが必要です。メモリを使い切らせる細工の可能性があります",
  "archive.inside_tip": "アーカイブの中にいます。F5 で取り出してコピー、F6 で取り出して移動、F8 で取り除きます。ここへのコピーは追加されます",
  "archive.locked_again": "そのパスワードでは開けませんでした。もう一度入力してください:",
  "archive.locked_label": "パスワード (アプリの実行中だけメモリに保持し、保存しません):",

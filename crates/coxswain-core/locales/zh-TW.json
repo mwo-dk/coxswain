@@ -316,6 +316,7 @@
  "archive.format_tar_zst": "tar.zst：快又小，無密碼",
  "archive.format_zip": "Zip：到處都能開，密碼可鎖住內容",
  "archive.header_too_big": "這個 7z 的內容清單解開後有 {mb} MB，超過 Coxswain 可開啟的 {max} MB：它可能是故意做來塞滿記憶體的",
+ "archive.too_much_memory": "解開它需要的記憶體超過 Coxswain 給的 {max} MB：它可能是故意做來塞滿記憶體的",
  "archive.inside_tip": "你在壓縮檔裡：F5 複製出來、F6 移出、F8 取出；複製進來的檔案會加入其中",
  "archive.locked_again": "密碼不對，請再試一次：",
  "archive.locked_label": "密碼（App 執行期間保存在記憶體中，絕不儲存）：",

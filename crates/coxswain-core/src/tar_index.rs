@@ -321,7 +321,7 @@ fn xz_from(path: &Path, at: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
         .chain(blocks)
         .chain(io::Cursor::new(index));
     Ok(Some((
-        Box::new(lzma_rust2::XzReader::new(stream, false)),
+        crate::archive::xz(stream, false),
         at - before,
     )))
 }

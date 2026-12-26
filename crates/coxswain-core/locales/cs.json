@@ -353,6 +353,7 @@
  "archive.format_tar_zst": "tar.zst: rychlý a malý, bez hesla",
  "archive.format_zip": "Zip: otevře se všude, heslo zamkne obsah",
  "archive.header_too_big": "Seznam obsahu tohoto 7z se rozbalí na {mb} MB, víc než {max} MB, které Coxswain otevře: mohl by být vytvořen tak, aby zaplnil paměť",
+ "archive.too_much_memory": "Rozbalení potřebuje víc než {max} MB paměti, které mu Coxswain dá: mohlo by být vytvořeno tak, aby zaplnilo paměť",
  "archive.inside_tip": "Jste uvnitř archivu: F5 z něj kopíruje, F6 přesouvá ven, F8 vyjímá; co do něj zkopírujete, se přidá",
  "archive.locked_again": "Toto heslo archiv neotevřelo. Zkuste to znovu:",
  "archive.locked_label": "Jeho heslo (drží se v paměti, dokud aplikace běží, nikdy se neukládá):",

@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: snel en klein, geen wachtwoord",
  "archive.format_zip": "Zip: opent overal, een wachtwoord vergrendelt de inhoud",
  "archive.header_too_big": "De inhoudslijst van deze 7z pakt uit tot {mb} MB, meer dan de {max} MB die Coxswain opent: hij kan gemaakt zijn om het geheugen te vullen",
+ "archive.too_much_memory": "Uitpakken vraagt meer dan de {max} MB geheugen die Coxswain ervoor geeft: het kan gemaakt zijn om het geheugen te vullen",
  "archive.inside_tip": "Je bent in een archief: F5 kopieert eruit, F6 verplaatst eruit, F8 haalt eruit; wat erin gekopieerd wordt, komt erbij",
  "archive.locked_again": "Dat wachtwoord opende het niet. Probeer opnieuw:",
  "archive.locked_label": "Het wachtwoord (blijft in het geheugen zolang de app draait, nooit bewaard):",

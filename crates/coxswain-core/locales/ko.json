@@ -345,6 +345,7 @@
  "archive.format_tar_zst": "tar.zst: 빠르고 작음, 암호 없음",
  "archive.format_zip": "Zip: 어디서나 열림, 암호로 내용을 잠급니다",
  "archive.header_too_big": "이 7z의 내용 목록은 풀면 {mb} MB로, Coxswain이 여는 한도 {max} MB보다 큽니다. 메모리를 가득 채우도록 만들어진 파일일 수 있습니다",
+ "archive.too_much_memory": "압축을 풀려면 Coxswain이 주는 {max} MB보다 많은 메모리가 필요합니다. 메모리를 가득 채우도록 만들어진 파일일 수 있습니다",
  "archive.inside_tip": "압축 파일 안에 있습니다: F5는 밖으로 복사, F6은 밖으로 이동, F8은 꺼내어 지웁니다. 안으로 복사하면 추가됩니다",
  "archive.locked_again": "그 암호로는 열리지 않았습니다. 다시 입력하세요:",
  "archive.locked_label": "암호 (앱이 실행되는 동안 메모리에만 보관되며 저장되지 않음):",

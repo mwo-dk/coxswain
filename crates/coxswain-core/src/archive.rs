@@ -636,9 +636,39 @@ pub(crate) fn unpacked(path: &Path, pack: Pack, note: Option<crate::tar_index::P
         Pack::Gz => Box::new(crate::tar_index::Gz::new(f, note)),
         Pack::Bz2 if note.is_some() => Box::new(crate::tar_index::Bz::new(f, note)),
         Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(f)),
-        Pack::Xz => Box::new(lzma_rust2::XzReader::new(f, true)),
+        Pack::Xz => xz(f, true),
         Pack::Zst => Box::new(crate::tar_index::Zst::new(f, note)),
     })
+}
+
+/// The most memory (KiB) an xz or plain lzma stream may ask for to be unpacked: `xz -9` needs
+/// 64 MiB, while a crafted header may ask for 4 GiB, grown into as the output comes.
+pub(crate) const UNPACK_MEMORY_KB: u32 = 256 << 10;
+
+/// The xz stream `r` (with `multiple`, the streams that follow it too), unpacked as it is
+/// read; a block asking for more memory than `UNPACK_MEMORY_KB` is an error that says so.
+pub(crate) fn xz<'a, R: Read + 'a>(r: R, multiple: bool) -> Box<dyn Read + 'a> {
+    Box::new(MemoryCapped(lzma_rust2::XzReader::new_mem_limit(r, multiple, UNPACK_MEMORY_KB)))
+}
+
+/// A reader whose "out of memory" (a stream asking past `UNPACK_MEMORY_KB`) is told in words.
+struct MemoryCapped<R>(R);
+
+impl<R: Read> Read for MemoryCapped<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf).map_err(too_much_memory)
+    }
+}
+
+/// `e`, said in words when it is a stream asking for more memory than it is given.
+pub(crate) fn too_much_memory(e: io::Error) -> io::Error {
+    if e.kind() != io::ErrorKind::OutOfMemory {
+        return e;
+    }
+    io::Error::new(
+        io::ErrorKind::OutOfMemory,
+        crate::t!("archive.too_much_memory", "max" => UNPACK_MEMORY_KB >> 10),
+    )
 }
 
 /// What is unpacked at most after a tar's end, to reach the end of its bzip2 stream.
