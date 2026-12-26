@@ -541,8 +541,12 @@ fn commands(line: &str) -> Vec<(Vec<MenuWord>, bool)> {
 }
 
 fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
-    let words = command_words(words);
-    let i = match program_at(&words) {
+    judge(&command_words(words), placeholder)
+}
+
+/// `menu_command` for a command's words (also a terminal's inner command).
+fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
+    let i = match program_at(words) {
         Program::At(i) => i,
         Program::None => return true,
         Program::Unsure => return false,
@@ -552,8 +556,12 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     // Every word, not only the program's: a shell, perl or a re-reader anywhere on the command
     // may be what runs (`firejail perl …`, `strace sh …`). Texts of several words aside.
     // (`.` as an argument is a folder.)
-    let program_like = |w: &MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = program(&w.text); p == "perl" || DANGERS.contains(&p) };
-    if words.iter().any(|w| program_like(w)) || args.iter().any(|w| !w.text.contains(char::is_whitespace) && SHELLS.contains(&program(&w.text))) {
+    // A program on the safe list runs none of its arguments: there `grep sh %f` is data.
+    let base0 = first.rsplit('/').next().unwrap_or(first);
+    let safe = SAFE_PROGRAMS.contains(&base0) || (base0 == "git" && args.first().is_some_and(|s| SAFE_GIT.contains(&s.text.as_str())));
+    let program_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && w.text != "." && { let p = program(&w.text); p == "perl" || DANGERS.contains(&p) };
+    let shell_like = |w: &&MenuWord| !w.text.contains(char::is_whitespace) && SHELLS.contains(&program(&w.text));
+    if words[..=i].iter().any(program_like) || (!safe && !TERMINAL_PROGRAMS.contains(&base0) && (args.iter().any(program_like) || args.iter().any(shell_like))) {
         return false;
     }
 
@@ -604,11 +612,38 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
             || w.contains("ProxyCommand")
     };
     if TERMINAL_PROGRAMS.contains(&base) {
-        return args.iter().enumerate().all(|(j, a)| {
+        // The command it runs: after `-e`, `-x` or `--`, or its first word that is no option
+        // (`foot vim %f`); judged on its own, and never a name alone (`xterm -e %f`).
+        let mut j = 0;
+        let mut inner = None;
+        while j < args.len() {
+            let a = args[j].text.as_str();
+            if matches!(a, "-e" | "-x" | "--" | "--command") {
+                inner = Some(j + 1);
+                break;
+            }
+            if FOLDER_OPTIONS.contains(&a) {
+                j += 2;
+                continue;
+            }
+            if !a.starts_with('-') {
+                inner = Some(j);
+                break;
+            }
+            j += 1;
+        }
+        let before = inner.unwrap_or(args.len()).min(args.len());
+        let opening = args[..before].iter().enumerate().all(|(j, a)| {
             !placeholder(&a.text)
                 || FOLDER_OPTIONS.iter().any(|o| a.text.strip_prefix(o).is_some_and(|v| v.starts_with('=')))
                 || (j > 0 && FOLDER_OPTIONS.contains(&args[j - 1].text.as_str()) && !a.text.starts_with('-'))
         });
+        let runs = match inner {
+            Some(k) if k < args.len() => !placeholder(&args[k].text) && !args[k].text.contains(char::is_whitespace) && judge(&args[k..], placeholder),
+            Some(_) => false,
+            None => true,
+        };
+        return opening && runs;
     }
     let git_message = base == "git" && args.first().is_some_and(|s| s.text == "commit");
     if SAFE_PROGRAMS.contains(&base) || (base == "git" && args.first().is_some_and(|s| SAFE_GIT.contains(&s.text.as_str()))) {
@@ -622,7 +657,8 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
         return args.iter().enumerate().all(|(j, a)| {
             let prev = if j > 0 { args[j - 1].text.as_str() } else { "" };
             let message = git_message && (matches!(prev, "-m" | "--message") || (short_cluster(prev).ends_with('m') && Some(short_cluster(prev).as_str()) == prev.get(1..)));
-            !placeholder(&a.text) || message || (!a.text.starts_with(['-', '+']) && !code_option(prev) && !rereads(prev, &a.text))
+            // (Their short options are their own: `wc -c %f`, `gzip -c %f`.)
+            !placeholder(&a.text) || message || (!a.text.starts_with(['-', '+']) && !rereads(prev, &a.text))
         });
     }
     // Any other program: a name only as a whole argument (`mpv %f`, `"%f"`, `ffmpeg -i %f`),

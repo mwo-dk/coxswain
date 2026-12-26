@@ -173,8 +173,8 @@ Coxswain then checks the whole line. A placeholder is accepted:
 
 | Where | Example |
 |---|---|
-| An argument of a program that runs none of its arguments, whole, in a word or in `"…"`, but not joined to an option or after one that may take code or re-reads its value (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"`, `cp -r %f x` |
-| The folder a terminal opens in (`--working-directory`, `--workdir`, `--directory`, `--cwd`, `-cd`, `-D`) | `foot --working-directory=%d`, `kitty --directory %d` |
+| An argument of a program that runs none of its arguments, whole, in a word or in `"…"`, after any of their options but not joined to one or after one that re-reads its value (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"`, `cp -r %f x`, `wc -c %f`, `grep sh %f` |
+| The folder a terminal opens in (`--working-directory`, `--workdir`, `--directory`, `--cwd`, `-cd`, `-D`), and the command it runs when that command passes these rules on its own | `foot --working-directory=%d`, `kitty --directory %d`, `xterm -e vim %f`, `foot vim %f` |
 | A whole argument of any other program, also an option's value, but not joined to an option or after one that may take code | `mpv %f`, `ffmpeg -i %f out.mp4`, `pandoc -o out.pdf %f`, `nohup mpv "%f" &` |
 | `git add`, `blame`, `commit`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`, and the message of `git commit -m` | `git diff -- %f`, `git commit -m "Update %f"` |
 | After a script given to a shell or interpreter, with no option before the script | `python3 tool.py %f`, `sh script.sh %f`, `node x.js %f` |
@@ -197,7 +197,8 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
 | a name after `let`, `declare`, `read`, `printf -v`, `test -v`, in a `printf` that converts numbers or in `test -eq` | bash works it out as a sum |
 | a quoted text of several words holding a name, for a program that may run it (`watch "sh %f"`, `xterm -e "vim %f"`) | it is a command line |
-| a name a terminal would run (`xterm -e %f`, `terminator -x %f`) | xterm hands it to `sh -c` |
+| a name a terminal would run as its command, alone or in one quoted word (`xterm -e %f`, `xterm -e "vim %f"`, `terminator -x %f`) | xterm hands it to `sh -c` |
+| also refused, though they may be safe: `ffmpeg -i %f %f.mp3` and `foo %f > %f.out` (a name with more in the word, for a program Coxswain does not know), `${EDITOR} %f`, `python3 -m tool %f`, `sh -c 'f=$1; …' _ %f`, `timeout 30 sh -c '…' _ %f` | Coxswain cannot tell; write a script of your own: `./script.sh %f` |
 | a name after an option that re-reads its value: `--to-command`, `--use-compress-program`, `--pre`, `--compress-program`, `--pager`, `--rsh`, tar's `-I`, scp's `-S`, `-o ProxyCommand`, rsync's `-e`, or joined to `+` (`less +!%f`) | the value is split or handed to a shell |
 | a shell's `-c` code with an unquoted `$1` (`sh -c 'vim $1' _ %f`) | sh splits the name into words |
 | a `for` list or `set` taking a name when a variable on the line stands unquoted (`for f in %s; do tar tf $f; done`) | the variable splits the name; write `"$f"` |
