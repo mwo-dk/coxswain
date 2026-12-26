@@ -189,8 +189,14 @@ struct Book {
     /// page: numbers no object of the document has.
     tree: ObjectId,
     above: ObjectId,
+    /// The resources the pages made for looks share (`on_top`).
+    shared: Shared,
     costs: Costs,
 }
+
+/// Resources the looks of annotations share, each at a number of its own, by where they are
+/// written: the look's stream, or `None` for the form's. And the next number free for one.
+type Shared = (HashMap<Option<ObjectId>, ObjectId>, u32);
 
 impl Book {
     /// The document of `bytes`, its pages listed. `None`: no document to be loaded from it.
@@ -244,6 +250,7 @@ impl Book {
             pages,
             tree,
             above,
+            shared: (HashMap::new(), free.checked_add(1)?),
             costs: HashMap::new(),
         })
     }
@@ -263,7 +270,13 @@ impl Book {
         };
         let doc = &mut self.doc;
         let mut text = String::new();
-        for on_top in std::iter::once(None).chain(on_top(doc, page).into_iter().map(Some)) {
+        let objects = doc.objects.len();
+        let looks = on_top(doc, page, &mut self.shared);
+        // Resources put at numbers of their own may have moved what was weighed before.
+        if doc.objects.len() != objects {
+            self.costs.clear();
+        }
+        for on_top in std::iter::once(None).chain(looks.into_iter().map(Some)) {
             if super::now() > until || *given > MAX_TEXT {
                 return false;
             }
@@ -654,41 +667,76 @@ fn rebuilt(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// What lies on top of a page, the fields of a form, notes, stamps: every annotation that has
 /// a look of its own has it as a stream of content, and is given as a page with that content.
-fn on_top(doc: &Document, page: ObjectId) -> Vec<Dictionary> {
-    let annotations = doc
-        .get_dictionary(page)
-        .ok()
-        .and_then(|page| held(doc, page, b"Annots"))
-        .and_then(|o| o.as_array().ok());
-    // The fields of a form may count on the fonts that the form as a whole names.
-    let shared = doc
-        .catalog()
-        .ok()
-        .and_then(|c| dict_at(doc, c, b"AcroForm"))
-        .and_then(|form| form.get(b"DR").ok());
-    let looks = annotations
+/// Resources written into the look, or the form's that it falls back on, are not copied into
+/// each such page: one annotation named a thousand times, or a thousand looks, would hold a
+/// thousand copies of them at once. Each is put once at a number of its own (`shared`), which
+/// the pages refer to.
+fn on_top(doc: &mut Document, page: ObjectId, shared: &mut Shared) -> Vec<Dictionary> {
+    // The look of each annotation, and where its resources are: the reference written, or
+    // the place of resources written in (the look's stream, `None` for the form's).
+    let looks: Vec<(ObjectId, Result<Object, Option<ObjectId>>)> = {
+        let doc = &*doc;
+        let annotations = doc
+            .get_dictionary(page)
+            .ok()
+            .and_then(|page| held(doc, page, b"Annots"))
+            .and_then(|o| o.as_array().ok());
+        // The fields of a form may count on the fonts that the form as a whole names.
+        let form = doc
+            .catalog()
+            .ok()
+            .and_then(|c| dict_at(doc, c, b"AcroForm"))
+            .and_then(|form| form.get(b"DR").ok())
+            .map(|dr| (dr, None));
+        annotations
+            .into_iter()
+            .flatten()
+            .take(MAX_ON_TOP)
+            .filter_map(|annotation| {
+                let annotation = doc.dereference(annotation).ok()?.1.as_dict().ok()?;
+                let (id, look) = stream_at(doc, dict_at(doc, annotation, b"AP")?.get(b"N").ok()?)?;
+                let resources = match look.dict.get(b"Resources").ok().map(|r| (r, Some(id))).or(form) {
+                    Some((reference @ Object::Reference(_), _)) => Ok(reference.clone()),
+                    Some((_, place)) => Err(place),
+                    None => Ok(Dictionary::new().into()),
+                };
+                Some((id, resources))
+            })
+            .collect()
+    };
+    let (placed, next) = shared;
+    looks
         .into_iter()
-        .flatten()
-        .take(MAX_ON_TOP)
-        .filter_map(|annotation| {
-            let annotation = doc.dereference(annotation).ok()?.1.as_dict().ok()?;
-            let (id, look) = stream_at(doc, dict_at(doc, annotation, b"AP")?.get(b"N").ok()?)?;
+        .filter_map(|(id, resources)| {
+            let resources = match resources {
+                Ok(object) => object,
+                Err(place) => {
+                    let at = match placed.get(&place) {
+                        Some(&at) => at,
+                        None => {
+                            let written = match place {
+                                Some(look) => doc.get_object(look).ok()?.as_stream().ok()?.dict.get(b"Resources").ok()?,
+                                None => doc.catalog().ok().and_then(|c| dict_at(doc, c, b"AcroForm"))?.get(b"DR").ok()?,
+                            }
+                            .clone();
+                            let at = (*next, 0);
+                            *next = next.checked_add(1)?;
+                            doc.objects.insert(at, written);
+                            placed.insert(place, at);
+                            at
+                        }
+                    };
+                    Object::Reference(at)
+                }
+            };
             let mut page = Dictionary::new();
             page.set("Type", "Page");
             page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
-            page.set(
-                "Resources",
-                look.dict
-                    .get(b"Resources")
-                    .ok()
-                    .or(shared)
-                    .cloned()
-                    .unwrap_or(Dictionary::new().into()),
-            );
+            page.set("Resources", resources);
             page.set("Contents", id);
             Some(page)
-        });
-    looks.collect()
+        })
+        .collect()
 }
 
 /// What a dictionary has under a key, a reference followed.
@@ -3770,6 +3818,52 @@ mod tests {
             read("form", &pdf(&objects.map(<[u8]>::to_vec))).as_deref(),
             Some("Name:\nAda Lovelace")
         );
+    }
+
+    #[test]
+    fn pdf_looks_share_the_resources_of_the_form_and_are_not_copied_into_each() {
+        // One annotation named `times` times, with a font of an encoding of `names` names in
+        // the resources written into its look (`own`), or else into the form's in the catalog.
+        let file = |times: usize, names: usize, own: bool| {
+            let font = format!(
+                "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 {}] >> >> >>",
+                "/a ".repeat(names)
+            );
+            let (form, look) = if own { (String::new(), format!("/Resources << {font} >>")) } else { (format!("/AcroForm << /DR << {font} >> >>"), String::new()) };
+            let page = format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [{}] >>",
+                "6 0 R ".repeat(times)
+            );
+            let objects = [
+                format!("<< /Type /Catalog /Pages 2 0 R {form} >>").into_bytes(),
+                b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_vec(),
+                HELVETICA.to_vec(),
+                page.into_bytes(),
+                stream("", b"BT /F1 12 Tf 72 700 Td (Name:) Tj ET"),
+                b"<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [100 690 300 710] /AP << /N 7 0 R >> >>".to_vec(),
+                stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 200 20] {look}"), b"BT /F1 12 Tf 2 5 Td (Ada) Tj ET"),
+            ];
+            pdf(&objects)
+        };
+        for own in [false, true] {
+            // What a thousand looks hold together, the resources counted where they are put.
+            let names = 20_000;
+            let mut doc = Document::load_mem(&file(MAX_ON_TOP, names, own)).unwrap();
+            let page = doc.page_iter().next().unwrap();
+            let weight = |doc: &Document| doc.objects.values().map(weighs).sum::<u64>();
+            let before = weight(&doc);
+            let mut shared = (HashMap::new(), 100);
+            let looks = on_top(&mut doc, page, &mut shared);
+            let held = weight(&doc) - before + looks.iter().map(|l| weighs(&l.clone().into())).sum::<u64>();
+            assert_eq!(looks.len(), MAX_ON_TOP);
+            assert!(held < names as u64 + 100 * MAX_ON_TOP as u64, "one copy of the resources, not one for each look: {held}");
+            // The page read again puts nothing more.
+            let objects = doc.objects.len();
+            assert_eq!(on_top(&mut doc, page, &mut shared).len(), MAX_ON_TOP);
+            assert_eq!(doc.objects.len(), objects);
+            // A few looks read as before, each with its font.
+            assert_eq!(read("shared-form", &file(3, 3, own)).as_deref(), Some("Name:\nAda\nAda\nAda"));
+        }
     }
 
     #[test]
