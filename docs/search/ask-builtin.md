@@ -89,7 +89,7 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    GGUF file carries itself: its `tokenizer.ggml.*` entries are built into a tokenizer, so a
    Llama or Gemma file whose original sits behind a login still works, and nothing but the file
    is downloaded. Two kinds are read: byte-level BPE (`gpt2`: GPT-2, Llama 3, Qwen, with the
-   pre-tokenizer named by `tokenizer.ggml.pre`: `default`, `llama-bpe`, `qwen2`) and
+   pre-tokenizer named by `tokenizer.ggml.pre`: `gpt-2`, `llama-bpe`, `llama-v3`, `qwen2`; a file that says `default` or nothing is refused rather than guessed) and
    SentencePiece (`llama`: Llama 2, Gemma). The entries are checked before they are used: a
    file whose tokens, scores or types do not match in number, whose ids point past its
    vocabulary, whose merges name tokens that are not there or whose vocabulary is far beyond a
@@ -386,15 +386,14 @@ The built-in models need a tokenizer. Coxswain takes the repository's `tokenizer
 of the model the file was made from (named in the file's header), else builds one from the
 vocabulary inside the GGUF file. The message appears only when none of the three works: the file
 has no vocabulary, is of a kind Coxswain does not read (its `tokenizer.ggml.model` is neither
-`gpt2` nor `llama`, or its `tokenizer.ggml.pre` is one it does not know, as DeepSeek's), or its
+`gpt2` nor `llama`, or its `tokenizer.ggml.pre` is one it does not know, as DeepSeek's, or `default`), or its
 entries contradict each other; the part after *its own:* says which. Pick another copy of the
 GGUF, or run the model on a model server.
 
 #### Does a Llama or Gemma file work when the original needs a login?
 
 Yes, when the file carries its vocabulary, which nearly every GGUF does: Coxswain builds the
-tokenizer from it and downloads nothing but the weights. It follows the same rules as
-llama.cpp, so the text is cut into the same tokens. A model whose chat marks are listed as control
+tokenizer from it and downloads nothing but the weights. The text is cut as Hugging Face's own `tokenizer.json` for these models cuts it. A model whose chat marks are listed as control
 tokens in the file (`<start_of_turn>`, `<|eot_id|>`) finds them in the text as one token each.
 
 #### Does Coxswain update a model I named?

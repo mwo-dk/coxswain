@@ -898,7 +898,7 @@ pub(crate) fn gguf_files_from(hub: &str, repo: &str) -> Result<Vec<HubFile>, Str
 
 /// The start of `repo`'s `file` at `revision`, enough to read its header: what it says, and
 /// the values candle would keep beside it on the device this machine would run it on.
-fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<(Facts, u64, Result<(), String>), String> {
+fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Result<(Facts, u64, gguf_file::Content), String> {
     let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
     let mut want = HEAD.min(size.max(1));
     loop {
@@ -918,7 +918,7 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .read_to_end(&mut head)
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
         match read_header(&mut io::Cursor::new(&head), head.len() as u64, size) {
-            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)), crate::gguf_tokenizer::build(&c).map(|_| ()))),
+            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)), c)),
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
             Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
             Err(e) => return Err(e.said(file)),
@@ -928,30 +928,35 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
 
 /// Where the tokenizer comes from: the repository's own `tokenizer.json`, else that of the
 /// model the file was made from (its header's base model), else (`None`) the file's own header,
-/// when `own` says it can be built from it (`gguf_tokenizer`), which is then why not.
-fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Option<&str>, own: &Result<(), String>) -> Result<Option<(String, String, HubFile)>, String> {
+/// built from `own`, its header (`gguf_tokenizer`): why not, when it cannot be.
+fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Option<&str>, own: &gguf_file::Content) -> Result<Option<(String, String, HubFile)>, String> {
     const NAME: &str = "tokenizer.json";
     if let Some(f) = files.iter().find(|f| f.name == NAME) {
         return Ok(Some((repo.to_string(), revision.to_string(), f.clone())));
     }
-    // A base behind a login or without one is no fault: the file's own tokenizer is next.
-    let from_base = || -> Result<(String, String, HubFile), Option<String>> {
-        let base = base.filter(|b| *b != repo).ok_or(None)?;
-        let (rev, files) = listing(hub, base).map_err(Some)?;
-        let f = files.into_iter().find(|f| f.name == NAME).ok_or(None)?;
+    // A base behind a login, not there or without one is no fault: the file's own tokenizer is
+    // next. A fault of the network is one.
+    // `Err(why, fault)`: the base gave none; a fault is the network's, which stops the download.
+    let from_base = || -> Result<(String, String, HubFile), (Option<String>, bool)> {
+        let base = base.filter(|b| *b != repo).ok_or((None, false))?;
+        let (rev, files) = listing(hub, base).map_err(|e| {
+            let gone = e == t!("ask.hub_login", "repo" => base) || e == t!("ask.hub_not_found", "repo" => base, "host" => crate::meaning::hub_shown(hub));
+            (Some(e), !gone)
+        })?;
+        let f = files.into_iter().find(|f| f.name == NAME).ok_or((None, false))?;
         Ok((base.to_string(), rev, f))
     };
-    match from_base() {
-        Ok(found) => Ok(Some(found)),
-        Err(_) if own.is_ok() => Ok(None),
-        Err(why) => {
-            let mut said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
-            let own = own.as_ref().err().map(|e| format!("its own: {e}"));
-            let why: Vec<String> = why.into_iter().chain(own).collect();
-            if !why.is_empty() {
-                said = format!("{said} ({})", why.join("; "));
-            }
-            Err(said)
+    let why = match from_base() {
+        Ok(found) => return Ok(Some(found)),
+        Err((Some(e), true)) => return Err(e),
+        Err((why, _)) => why,
+    };
+    match crate::gguf_tokenizer::build(own) {
+        Ok(_) => Ok(None),
+        Err(own) => {
+            let said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
+            let why: Vec<String> = why.into_iter().chain([format!("its own: {own}")]).collect();
+            Err(format!("{said} ({})", why.join("; ")))
         }
     }
 }
@@ -994,12 +999,12 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
     if let Some((dir, _)) = have.filter(|(_, r)| gguf.sha256.as_deref() == Some(r.gguf.sha256.as_str())) {
         return Ok(dir);
     }
-    let (facts, values, own) = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
+    let (facts, values, header_of) = header(hub, repo, &revision, file, gguf.size).map_err(io::Error::other)?;
     // Nothing is downloaded that this machine could not hold.
     if !fits_memory(gguf.size, values, crate::setup::ram_gb()) {
         return Err(io::Error::other(too_big(file, gguf.size, values)));
     }
-    let tok = tokenizer(hub, repo, &revision, &files, facts.base.as_deref(), &own).map_err(io::Error::other)?;
+    let tok = tokenizer(hub, repo, &revision, &files, facts.base.as_deref(), &header_of).map_err(io::Error::other)?;
     let dir = models.join(format!("{}{}", prefix(repo, file), &revision[..8]));
     let mut wants = vec![Pinned { repo, revision: &revision, name: file, sha: gguf.sha256.as_deref(), len: gguf.size }];
     if let Some((tok_repo, tok_rev, tok)) = &tok {

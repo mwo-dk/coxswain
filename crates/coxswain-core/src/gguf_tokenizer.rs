@@ -21,8 +21,13 @@ use tokenizers::{AddedToken, DecoderWrapper, NormalizerWrapper, PreTokenizerWrap
 /// stay far below these (Gemma 3's 262,144 tokens are the most), and the header's own limits
 /// (`chat_hub::header_bounded`) hold the sizes of the arrays before they get here.
 const MOST_TOKENS: usize = 1 << 20;
-const MOST_MERGES: usize = 1 << 20;
-const MOST_ADDED: usize = 1 << 16;
+const MOST_MERGES: usize = 1 << 21;
+/// Marked tokens (control and user defined: found in text as one token): their number, the
+/// longest, and all their bytes together, since each is a pattern in an automaton. Gemma 3 has
+/// about 6,400 short ones.
+const MOST_ADDED: usize = 1 << 14;
+const MOST_MARK: usize = 128;
+const MOST_MARKS_BYTES: usize = 1 << 20;
 const MOST_TOKEN: usize = 512;
 /// Bytes hashed to find the merges a SentencePiece vocabulary implies; a crafted vocabulary of
 /// long tokens would cost the square of their lengths.
@@ -32,6 +37,7 @@ const MOST_WORK: u64 = 1 << 27;
 const SPACE: &str = "\u{2581}";
 
 /// Token types, as `tokenizer.ggml.token_type` gives them.
+const UNKNOWN: i128 = 2;
 const CONTROL: i128 = 3;
 const USER: i128 = 4;
 const BYTE: i128 = 6;
@@ -42,15 +48,25 @@ const GPT2: &str = r"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]
 const LLAMA3: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 const QWEN2: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
-/// The `tokenizer.ggml.pre` values read, with the split of each and whether the BPE skips its
-/// merges for a word that is a token already (as Llama 3's `tokenizer.json` says).
-fn pre(name: &str) -> Option<(&'static str, bool)> {
-    Some(match name {
-        "" | "default" | "gpt-2" | "gpt2" => (GPT2, false),
-        "llama-bpe" | "llama3" | "llama-3" => (LLAMA3, true),
-        "qwen2" | "qwen3" | "qwen35" => (QWEN2, false),
+/// What a `tokenizer.ggml.pre` says: the split of text before the merges, whether the BPE skips
+/// its merges for a word that is a token already (as Llama 3's `tokenizer.json` says), and
+/// whether the text is put in Unicode normal form C first (as Qwen's does).
+struct Pre {
+    regex: &'static str,
+    ignore_merges: bool,
+    nfc: bool,
+}
+
+/// The values read. `default` and no value are refused: converters write them for a tokenizer
+/// they did not recognise, and a guessed split would give the wrong ids without a word.
+fn pre(name: &str) -> Option<Pre> {
+    let (regex, ignore_merges, nfc) = match name {
+        "gpt-2" | "gpt2" => (GPT2, false, false),
+        "llama-bpe" | "llama3" | "llama-v3" => (LLAMA3, true, false),
+        "qwen2" => (QWEN2, false, true),
         _ => return None,
-    })
+    };
+    Some(Pre { regex, ignore_merges, nfc })
 }
 
 /// What `c`'s header says its tokenizer is, built: why not, in words. A panic in the builders
@@ -92,9 +108,12 @@ fn make(c: &gguf_file::Content) -> Result<Tokenizer, String> {
         usize::try_from(i).ok().filter(|&i| i < n).map(|i| Some(i as u32)).ok_or_else(|| format!("{k} is {i}, past the {n} tokens"))
     };
     let unknown = id("tokenizer.ggml.unknown_token_id")?;
+    // The tokens the header names are marks too, whatever type it gives them.
+    let mut named = vec![];
     for k in ["tokenizer.ggml.bos_token_id", "tokenizer.ggml.eos_token_id", "tokenizer.ggml.padding_token_id", "tokenizer.ggml.eot_token_id", "tokenizer.ggml.eom_token_id"] {
-        id(k)?;
+        named.extend(id(k)?);
     }
+    named.extend(unknown);
     let mut vocab: HashMap<String, u32> = HashMap::with_capacity(n);
     for (i, t) in tokens.iter().enumerate() {
         if vocab.insert(t.clone(), i as u32).is_some() {
@@ -102,28 +121,26 @@ fn make(c: &gguf_file::Content) -> Result<Tokenizer, String> {
         }
     }
     let mut tok = match kind {
-        "gpt2" => byte_level(m, text("tokenizer.ggml.pre").unwrap_or(""), &vocab)?,
-        "llama" => sentence_piece(m, &tokens, &vocab, unknown)?,
+        "gpt2" => byte_level(m, text("tokenizer.ggml.pre"), &vocab)?,
+        "llama" => sentence_piece(m, &tokens, &types, &vocab, unknown)?,
         other => return Err(format!("a tokenizer of the kind {other:?}")),
     };
     // The marks of a chat (`<|im_start|>`, `<start_of_turn>`) are found in text as one token.
-    let mut special = Vec::new();
-    let mut user = Vec::new();
-    for (t, kind) in tokens.iter().zip(&types) {
-        if t.is_empty() {
+    let mut marked = Vec::new();
+    let mut bytes = 0usize;
+    for (i, (t, kind)) in tokens.iter().zip(&types).enumerate() {
+        let special = matches!(*kind, CONTROL | UNKNOWN) || named.contains(&(i as u32));
+        if t.is_empty() || !(special || *kind == USER) {
             continue;
         }
-        match *kind {
-            CONTROL => special.push(AddedToken::from(t.as_str(), true)),
-            USER => user.push(AddedToken::from(t.as_str(), false).normalized(false)),
-            _ => {}
+        bytes += t.len();
+        if t.len() > MOST_MARK || bytes > MOST_MARKS_BYTES || marked.len() >= MOST_ADDED {
+            return Err("more marked tokens than a model has, or longer".to_string());
         }
+        marked.push(AddedToken::from(t.as_str(), special).normalized(false));
     }
-    if special.len() + user.len() > MOST_ADDED {
-        return Err(format!("{} marked tokens", special.len() + user.len()));
-    }
-    tok.add_special_tokens(special);
-    tok.add_tokens(user);
+    // One call: the automaton that finds them in text is built once.
+    tok.add_tokens(marked);
     // Every token still has the id the file gave it: an added token never moves one.
     if tok.get_vocab_size(true) != n || tokens.iter().enumerate().any(|(i, t)| tok.token_to_id(t) != Some(i as u32)) {
         return Err("the tokens do not keep their numbers".into());
@@ -146,9 +163,9 @@ fn strings(v: Option<&Value>) -> Result<Vec<String>, String> {
 
 /// A byte-level BPE (GPT-2, Llama 3, Qwen): `merges` as "left right" lines, each side and the
 /// result a token.
-fn byte_level(m: &HashMap<String, Value>, pre_name: &str, vocab: &HashMap<String, u32>) -> Result<Tokenizer, String> {
-    let (regex, ignore_merges) = pre(pre_name).ok_or_else(|| format!("a pre-tokenizer {pre_name:?}, which is not read"))?;
-    let lines = strings(m.get("tokenizer.ggml.merges"))?;
+fn byte_level(m: &HashMap<String, Value>, pre_name: Option<&str>, vocab: &HashMap<String, u32>) -> Result<Tokenizer, String> {
+    let pre = pre_name.and_then(pre).ok_or_else(|| format!("a pre-tokenizer {pre_name:?}, which is not read"))?;
+    let lines = strings(Some(m.get("tokenizer.ggml.merges").ok_or("the file has no merges")?))?;
     if lines.len() > MOST_MERGES {
         return Err(format!("{} merges", lines.len()));
     }
@@ -161,20 +178,28 @@ fn byte_level(m: &HashMap<String, Value>, pre_name: &str, vocab: &HashMap<String
         }
         merges.push((a.to_string(), b.to_string()));
     }
-    let bpe = BPE::builder().vocab_and_merges(own(vocab), merges).ignore_merges(ignore_merges).build().map_err(|e| e.to_string())?;
-    let split = Split::new(SplitPattern::Regex(regex.into()), SplitDelimiterBehavior::Isolated, false).map_err(|e| e.to_string())?;
+    let bpe = BPE::builder().vocab_and_merges(own(vocab), merges).ignore_merges(pre.ignore_merges).build().map_err(|e| e.to_string())?;
+    let split = Split::new(SplitPattern::Regex(pre.regex.into()), SplitDelimiterBehavior::Isolated, false).map_err(|e| e.to_string())?;
     let mut t = Tokenizer::new(bpe);
     t.with_pre_tokenizer(Some(PreTokenizerWrapper::Sequence(tokenizers::pre_tokenizers::sequence::Sequence::new(vec![
         split.into(),
         ByteLevel::new(false, true, false).into(),
     ]))));
+    if pre.nfc {
+        t.with_normalizer(Some(tokenizers::normalizers::NFC)).map_err(|e| e.to_string())?;
+    }
     t.with_decoder(Some(tokenizers::decoders::byte_level::ByteLevel::default()));
     Ok(t)
 }
 
 /// A SentencePiece model (Llama 2, Gemma): the merges are the splits of each token into two
 /// tokens, the highest score first, as SentencePiece and llama.cpp join the pieces of a word.
-fn sentence_piece(m: &HashMap<String, Value>, tokens: &[String], vocab: &HashMap<String, u32>, unknown: Option<u32>) -> Result<Tokenizer, String> {
+fn sentence_piece(m: &HashMap<String, Value>, tokens: &[String], types: &[i128], vocab: &HashMap<String, u32>, unknown: Option<u32>) -> Result<Tokenizer, String> {
+    // A character the vocabulary lacks becomes the unknown token, which the file must have.
+    let unknown = unknown.or_else(|| types.iter().position(|t| *t == UNKNOWN).map(|i| i as u32));
+    if unknown.is_none() {
+        return Err("the file has no unknown token".into());
+    }
     let scores = array(m.get("tokenizer.ggml.scores").ok_or("the file has no token scores")?, "the scores")?;
     if scores.len() != tokens.len() {
         return Err(format!("{} tokens but {} scores", tokens.len(), scores.len()));
@@ -194,7 +219,9 @@ fn sentence_piece(m: &HashMap<String, Value>, tokens: &[String], vocab: &HashMap
         Some(_) => return Err("add_space_prefix is no flag".into()),
     };
     let mut work = 0u64;
-    let mut found: Vec<(f32, u32, String, String)> = Vec::new();
+    // Candidates are kept as (score, token, where it is cut) until the list is final, and
+    // counted as they are found: a crafted vocabulary is refused at the limit, not after it.
+    let mut found: Vec<(f32, u32, usize)> = Vec::new();
     for (i, t) in tokens.iter().enumerate() {
         let cuts: Vec<usize> = t.char_indices().map(|(at, _)| at).skip(1).collect();
         work = work.saturating_add((cuts.len() as u64 + 1).saturating_mul(t.len() as u64));
@@ -204,16 +231,22 @@ fn sentence_piece(m: &HashMap<String, Value>, tokens: &[String], vocab: &HashMap
         for at in cuts {
             let (a, b) = t.split_at(at);
             if vocab.contains_key(a) && vocab.contains_key(b) {
-                found.push((scores[i], i as u32, a.to_string(), b.to_string()));
+                if found.len() >= MOST_MERGES {
+                    return Err(format!("more than {MOST_MERGES} merges"));
+                }
+                found.push((scores[i], i as u32, at));
             }
         }
     }
-    if found.len() > MOST_MERGES * 8 {
-        return Err(format!("{} merges", found.len()));
-    }
     // Highest score first; of equal scores, the token first in the file.
-    found.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
-    let merges: Vec<(String, String)> = found.into_iter().map(|(_, _, a, b)| (a, b)).collect();
+    found.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+    let merges: Vec<(String, String)> = found
+        .into_iter()
+        .map(|(_, i, at)| {
+            let (a, b) = tokens[i as usize].split_at(at);
+            (a.to_string(), b.to_string())
+        })
+        .collect();
     let mut bpe = BPE::builder().vocab_and_merges(own(vocab), merges).byte_fallback(true);
     if let Some(u) = unknown {
         bpe = bpe.unk_token(tokens[u as usize].clone());
@@ -331,7 +364,7 @@ mod tests {
     #[test]
     fn a_byte_level_bpe_gives_the_ids_of_the_tokenizer_json_made_from_it() {
         let (tokens, merges) = bpe_tokens();
-        for (pre, regex) in [("gpt2", GPT2), ("", GPT2), ("llama-bpe", LLAMA3), ("qwen2", QWEN2)] {
+        for (pre, regex) in [("gpt2", GPT2), ("gpt-2", GPT2), ("llama-bpe", LLAMA3), ("llama-v3", LLAMA3), ("qwen2", QWEN2)] {
             let own = build(&content(bpe_entries(&tokens, &merges, pre))).unwrap();
             let json = reference(&tokens, &merges, regex);
             for text in SAMPLES {
@@ -434,7 +467,24 @@ mod tests {
         let mut long = tokens.clone();
         long[0] = "x".repeat(MOST_TOKEN + 1);
         refused(bpe_entries(&long, &merges, "gpt2"), "a token of");
-        refused(bpe_entries(&tokens, &merges, "deepseek-llm"), "not read");
+        for pre in ["deepseek-llm", "default", "", "qwen3"] {
+            refused(bpe_entries(&tokens, &merges, pre), "not read");
+        }
+        let mut e = base();
+        e.retain(|(k, _)| *k != "tokenizer.ggml.pre");
+        refused(e, "not read");
+        let mut e = base();
+        e.retain(|(k, _)| *k != "tokenizer.ggml.merges");
+        refused(e, "no merges");
+        // A mark too long to be one, and a mark by the header's own ids when no type says so.
+        let mut long = tokens.clone();
+        *long.last_mut().unwrap() = "<".repeat(MOST_MARK + 1);
+        refused(bpe_entries(&long, &[], "gpt2"), "marked tokens");
+        let mut e = base();
+        e.retain(|(k, _)| *k != "tokenizer.ggml.token_type");
+        let t = build(&content(e)).unwrap();
+        assert_eq!(t.encode("<|im_start|>", false).unwrap().get_ids(), &[n - 1], "named by the eos id");
+        assert!(t.encode("<|im_start|>x", false).unwrap().get_ids().len() == 2);
         let mut e = base();
         set(&mut e, "tokenizer.ggml.model", Value::String("rwkv".into()));
         refused(e, "kind");
@@ -454,6 +504,10 @@ mod tests {
 
     #[test]
     fn crafted_sentence_piece_entries_are_refused() {
+        let mut e = sp_entries();
+        e.retain(|(k, _)| *k != "tokenizer.ggml.unknown_token_id");
+        set(&mut e, "tokenizer.ggml.token_type", numbers(&[1; 16]));
+        refused(e, "no unknown token");
         let mut e = sp_entries();
         e.retain(|(k, _)| *k != "tokenizer.ggml.scores");
         refused(e, "no token scores");
@@ -483,15 +537,33 @@ mod tests {
         let e = vec![
             ("tokenizer.ggml.model", Value::String("llama".into())),
             ("tokenizer.ggml.tokens", texts(&long)),
+            ("tokenizer.ggml.unknown_token_id", Value::U32(0)),
             ("tokenizer.ggml.scores", Value::Array(vec![Value::F32(0.0); long.len()])),
         ];
         refused(e, "too long");
+        // More merges than any model has: refused as they are found.
+        let mut many = vec![String::new()];
+        for _ in 0..9 {
+            many = many.iter().flat_map(|w| ["a", "b", "c", "d"].map(|c| format!("{w}{c}"))).collect::<Vec<_>>().into_iter().chain(many).collect();
+        }
+        many.retain(|w| !w.is_empty());
+        many.sort();
+        many.dedup();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let e = vec![
+            ("tokenizer.ggml.model", Value::String("llama".into())),
+            ("tokenizer.ggml.tokens", texts(&many)),
+            ("tokenizer.ggml.unknown_token_id", Value::U32(0)),
+            ("tokenizer.ggml.scores", Value::Array(vec![Value::F32(0.0); many.len()])),
+        ];
+        refused(e, "merges");
         // More added tokens than any model has.
         let marks: Vec<String> = (0..=MOST_ADDED).map(|i| format!("<m{i}>")).collect();
         let marks: Vec<&str> = marks.iter().map(String::as_str).collect();
         let e = vec![
             ("tokenizer.ggml.model", Value::String("gpt2".into())),
             ("tokenizer.ggml.tokens", texts(&marks)),
+            ("tokenizer.ggml.pre", Value::String("gpt2".into())),
             ("tokenizer.ggml.token_type", numbers(&vec![3; marks.len()])),
             ("tokenizer.ggml.merges", texts(&[])),
         ];
