@@ -3,6 +3,8 @@
 //! must not hold a copy of the long nested name for every statement. Measured by the bytes
 //! allocated at most at once, with this program's own allocator, each allocation counted as
 //! glibc's allocator takes it: at least 32 bytes, with its header, rounded to 16.
+//! One test only in this file: the counts are the whole program's, and a second test would run
+//! beside it.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

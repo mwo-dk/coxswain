@@ -1137,6 +1137,12 @@ impl Names {
         if self.all[a].2 != self.all[b].2 {
             return false;
         }
+        // Both end with their own names: one of those ends the other, or they differ. Most do
+        // here, without a chain made.
+        let (x, y) = (&self.all[a].1, &self.all[b].1);
+        if !(x.ends_with(y.as_str()) || y.ends_with(x.as_str())) {
+            return false;
+        }
         let (a, b, k) = self.chains(a, b);
         self.bytes(&a, k).eq(self.bytes(&b, k))
     }
