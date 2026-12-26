@@ -1178,7 +1178,7 @@ mod tests {
     }
 
     /// A shape with a label of megabytes on every arrow: each arrow's sentence holds the start
-    /// of it, `LONGEST` bytes, not all of it.
+    /// of it, 16 KiB, not all of it.
     #[test]
     fn diagram_a_huge_label_is_short_in_its_arrows_sentences() {
         let long = "w".repeat(1 << 20);
@@ -1192,6 +1192,6 @@ mod tests {
         labels(&xml, &mut out, None);
         let said: Vec<&str> = out.lines().filter(|l| l.ends_with(" to Tank.")).collect();
         assert_eq!(said.len(), 50);
-        assert!(said.iter().all(|l| l.len() <= 4096 + 16), "{}", said[0].len());
+        assert!(said.iter().all(|l| l.len() <= (16 << 10) + 16), "{}", said[0].len());
     }
 }

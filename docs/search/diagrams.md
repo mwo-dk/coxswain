@@ -110,7 +110,7 @@ start of the passage in italics. To see the diagram itself, **Enter** to go to i
 - The patterns follow common lines, not the full grammars. A line they do not know adds no
   sentence; the diagram's text is always kept, so its words are still found.
 - At most 2,000 sentences per diagram: a generated graph can have thousands of arrows.
-- A name or label is said in a sentence up to its first 4,096 bytes (about 600 words); its whole
+- A name or label is said in a sentence up to its first 16,384 bytes (about 2,500 words); its whole
   text is still kept with the diagram's words.
 - In draw.io, an arrow whose ends are not both shapes with labels gives no sentence.
 - Search by meaning gives vectors to the whole text, up to 256 passages of about 120 words (every passage with

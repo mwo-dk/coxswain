@@ -988,33 +988,57 @@ impl<R: Read> std::io::BufRead for Utf8<R> {
     }
 }
 
-/// The longest run of XML between two of `<` and `>` that `Bounded` hands on: more than any
-/// reader keeps of a document's text, so no real document loses a word by it.
-const LONGEST_RUN: usize = MAX_TEXT;
+/// The most bytes of one XML event (a text node, a tag, a comment, a CDATA section) that
+/// `Bounded` hands on: as much as one part of a file is read at all for the text kept
+/// (`MAX_ENTRY`), so that text never changes by it, and a picture in an attribute is whole.
+const LONGEST_EVENT: usize = MAX_ENTRY as usize;
 
-/// XML from `inner` with every run of bytes between two of `<` and `>` cut at `most` bytes, the
-/// rest of the run skipped. An XML reader holds a text node or a tag whole, and a part of a few
-/// megabytes packed can unpack to one text node of gigabytes.
+/// XML from `inner` for a quick-xml reader, at most `most` bytes for one event: an XML reader
+/// holds an event whole, and a part of a few megabytes packed can unpack to one text node,
+/// attribute or comment of gigabytes. Past `most` the XML ends there (`cut`). The reader calls
+/// `next_event` after each event it read.
 pub(crate) struct Bounded<B> {
     inner: B,
     most: usize,
-    /// The bytes since the last `<` or `>`, and whether the rest of a run is being skipped.
-    run: usize,
-    skipping: bool,
+    /// The bytes taken since the last event ended.
+    taken: usize,
+    pub cut: bool,
 }
 
 impl<B: std::io::BufRead> Bounded<B> {
     pub fn new(inner: B) -> Bounded<B> {
-        Bounded::within(inner, LONGEST_RUN)
+        Bounded::within(inner, LONGEST_EVENT)
     }
 
     fn within(inner: B, most: usize) -> Bounded<B> {
-        Bounded { inner, most, run: 0, skipping: false }
+        Bounded { inner, most, taken: 0, cut: false }
+    }
+
+    /// An event was read: the next may take `most` bytes again.
+    pub fn next_event(&mut self) {
+        self.taken = 0;
     }
 }
 
-fn mark(b: u8) -> bool {
-    b == b'<' || b == b'>'
+impl<B: std::io::BufRead> std::io::BufRead for Bounded<B> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        let room = self.most.saturating_sub(self.taken);
+        let have = self.inner.fill_buf()?;
+        let mut n = have.len().min(room);
+        // Whole characters: the event's text ends where the XML does.
+        while n > 0 && n < have.len() && have[n] & 0xC0 == 0x80 {
+            n -= 1;
+        }
+        if n == 0 && !have.is_empty() {
+            self.cut = true;
+        }
+        Ok(&have[..n])
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.taken += n;
+        self.inner.consume(n);
+    }
 }
 
 impl<B: std::io::BufRead> Read for Bounded<B> {
@@ -1027,66 +1051,6 @@ impl<B: std::io::BufRead> Read for Bounded<B> {
         };
         std::io::BufRead::consume(self, n);
         Ok(n)
-    }
-}
-
-impl<B: std::io::BufRead> std::io::BufRead for Bounded<B> {
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        let give = loop {
-            let have = self.inner.fill_buf()?;
-            if have.is_empty() {
-                break 0;
-            }
-            if self.skipping {
-                match have.iter().position(|&b| mark(b)) {
-                    Some(p) => {
-                        self.inner.consume(p);
-                        (self.skipping, self.run) = (false, 0);
-                    }
-                    None => {
-                        let n = have.len();
-                        self.inner.consume(n);
-                    }
-                }
-                continue;
-            }
-            // A piece at a time: a reader over bytes in memory has all of them ready, and an XML
-            // reader asks again after every few bytes it takes.
-            let have = &have[..have.len().min(8 << 10)];
-            // All of it while the run cannot pass `most` in it (nearly always: it is not looked
-            // through then); else as far as the run stays within `most`, and to the end of a
-            // character begun.
-            if self.run.saturating_add(have.len()) <= self.most {
-                break have.len();
-            }
-            let (mut run, mut k) = (self.run, 0);
-            for &b in have {
-                if mark(b) {
-                    run = 0;
-                } else if run >= self.most && b & 0xC0 != 0x80 {
-                    break;
-                } else {
-                    run += 1;
-                }
-                k += 1;
-            }
-            if k > 0 {
-                break k;
-            }
-            self.skipping = true;
-        };
-        Ok(&self.inner.fill_buf()?[..give])
-    }
-
-    fn consume(&mut self, n: usize) {
-        if let Ok(have) = self.inner.fill_buf() {
-            let seen = &have[..n.min(have.len())];
-            self.run = match seen.iter().rposition(|&b| mark(b)) {
-                Some(p) => seen.len() - p - 1,
-                None => self.run + seen.len(),
-            };
-        }
-        self.inner.consume(n);
     }
 }
 
@@ -1149,6 +1113,7 @@ fn tags_dropped(xml: impl std::io::BufRead, lines: &[&str], skip: &[&str], opens
     let named = |name: &str, among: &[&str]| among.iter().any(|one| one.eq_ignore_ascii_case(name));
     while out.len() < MAX_TEXT {
         buf.clear();
+        reader.get_mut().next_event();
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) if skipping > 0 || named(e.local_name().as_ref(), skip) => {
                 skipping += 1
@@ -1446,54 +1411,76 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    /// XML read through `Bounded` with each run between `<` and `>` cut at `most` bytes, in
-    /// pieces of `step` bytes.
-    fn bounded(xml: &str, most: usize, step: usize) -> String {
-        let mut got = String::new();
-        Bounded::within(std::io::BufReader::with_capacity(step, xml.as_bytes()), most)
-            .read_to_string(&mut got)
-            .unwrap();
-        got
+    /// The events of `xml` read through `Bounded` with `most` bytes an event, in pieces of
+    /// `step` bytes, with the most bytes one event took and whether the XML was cut.
+    fn bounded(xml: &[u8], most: usize, step: usize) -> (Vec<String>, usize, bool) {
+        use quick_xml::events::Event;
+        let mut reader =
+            quick_xml::Reader::from_reader(Bounded::within(std::io::BufReader::with_capacity(step, xml), most));
+        let (mut buf, mut events, mut largest) = (vec![], vec![], 0);
+        loop {
+            buf.clear();
+            reader.get_mut().next_event();
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Eof) | Err(_) => break,
+                Ok(e) => events.push(format!("{e:?}")),
+            }
+            largest = largest.max(buf.len());
+        }
+        (events, largest, reader.get_ref().cut)
     }
 
-    /// A document with no run longer than the limit goes through as it is, byte for byte: no
+    /// A document with no event longer than the limit gives the same events, in any pieces: no
     /// real document's text changes, so no store reads one again.
     #[test]
     fn bounded_xml_leaves_real_documents_as_they_are() {
-        let xml = "<?xml version=\"1.0\"?><w:document><w:p><w:r><w:t xml:space=\"preserve\">Café 火箭 a &lt; b &amp; c > d</w:t></w:r></w:p><![CDATA[x < y]]><!-- note --></w:document>";
+        let xml = "<?xml version=\"1.0\"?><w:document><w:p><w:r><w:t xml:space=\"preserve\">Café 火箭 a &lt; b &amp; c > d</w:t></w:r></w:p><![CDATA[x < y]]><!-- note --></w:document>".as_bytes();
+        let (whole, largest, _) = bounded(xml, usize::MAX, 1 << 16);
+        assert!(whole.len() > 10 && largest < 60, "{largest}");
         for step in 1..16 {
-            assert_eq!(bounded(xml, 40, step), xml, "in pieces of {step}");
+            assert_eq!(bounded(xml, 60, step), (whole.clone(), largest, false), "in pieces of {step}");
         }
-        assert_eq!(bounded(xml, LONGEST_RUN, 8 << 10), xml);
+        assert_eq!(bounded(xml, LONGEST_EVENT, 8 << 10).0, whole);
     }
 
-    /// A text node of one letter for many times the limit: the reader gets the start of it and
-    /// then the rest of the document, never more than the limit in one event.
+    /// One event of many times the limit, whatever kind: a text node, an attribute full of `>`,
+    /// a comment, a CDATA section, an instruction. No event takes more than the limit, and the
+    /// XML ends there.
     #[test]
-    fn bounded_xml_cuts_a_run_without_end() {
-        assert_eq!(bounded("<t>aaaaaaaaaa</t><u>b</u>", 4, 3), "<t>aaaa</t><u>b</u>");
-        for step in 1..8 {
-            assert_eq!(bounded("<t>ééééé</t>", 5, step), "<t>ééé</t>", "whole characters, in pieces of {step}");
+    fn bounded_xml_cuts_an_event_without_end() {
+        let long = |c: &str| c.repeat(3000);
+        for xml in [
+            format!("<t>{}</t><u>after</u>", long("a")),
+            format!("<t a=\"{}\">x</t><u>after</u>", long(">")),
+            format!("<!--{}--><u>after</u>", long("<>")),
+            format!("<![CDATA[{}]]><u>after</u>", long("<>")),
+            format!("<?pi {}?><u>after</u>", long(">")),
+            format!("<t>{}</t>", long("é")),
+        ] {
+            for step in [1, 7, 4096] {
+                let (events, largest, cut) = bounded(xml.as_bytes(), 1000, step);
+                assert!(largest <= 1000, "{largest} in {}", &xml[..12]);
+                assert!(cut, "{}", &xml[..12]);
+                assert!(!events.iter().any(|e| e.contains("after")), "{}", &xml[..12]);
+            }
         }
-        assert_eq!(bounded("<t a='xxxxxxxx'>y</t>", 4, 3), "<t a=>y</t>", "a tag is cut too");
 
-        use quick_xml::events::Event;
+        // With the real limit, a text node longer than it never held whole.
         let huge = std::io::Read::chain(
-            std::io::Read::chain(&b"<w:t>"[..], std::io::Read::take(std::io::repeat(b'a'), 3 * LONGEST_RUN as u64)),
-            &b"</w:t><w:t>after</w:t>"[..],
+            std::io::Read::chain(&b"<w:t>"[..], std::io::Read::take(std::io::repeat(b'a'), LONGEST_EVENT as u64 + (1 << 20))),
+            &b"</w:t>"[..],
         );
         let mut reader = quick_xml::Reader::from_reader(Bounded::new(std::io::BufReader::new(huge)));
-        let (mut buf, mut longest, mut texts) = (vec![], 0, vec![]);
+        let (mut buf, mut largest) = (vec![], 0);
         loop {
             buf.clear();
+            reader.get_mut().next_event();
             match reader.read_event_into(&mut buf) {
-                Ok(Event::Eof) | Err(_) => break,
-                Ok(Event::Text(t)) => texts.push(t.len()),
+                Ok(quick_xml::events::Event::Eof) | Err(_) => break,
                 Ok(_) => {}
             }
-            longest = longest.max(buf.capacity());
+            largest = largest.max(buf.len());
         }
-        assert_eq!(texts, [LONGEST_RUN, 5]);
-        assert!(longest <= 2 * LONGEST_RUN, "{longest}");
+        assert!(largest <= LONGEST_EVENT && reader.get_ref().cut, "{largest}");
     }
 }

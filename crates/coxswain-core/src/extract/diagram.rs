@@ -16,7 +16,7 @@ const MOST: usize = 2000;
 
 /// The most bytes of a name or a label in a sentence: a box says a few words, and a crafted one
 /// of megabytes, named on every arrow, would be copied into every sentence.
-const LONGEST: usize = 4096;
+const LONGEST: usize = 16 << 10;
 
 /// The start of `name`, `LONGEST` bytes at most.
 pub(super) fn short(name: &str) -> &str {
@@ -223,7 +223,10 @@ pub fn plantuml(text: String) -> String {
         .filter_map(|l| UML_ALIAS.captures(l))
         .map(|c| (c[2].to_string(), clean(&c[1])))
         .collect();
-    let name = |id: &str| short(&names.get(id).cloned().unwrap_or_else(|| clean(id))).to_string();
+    let name = |id: &str| match names.get(id) {
+        Some(n) => short(n).to_string(),
+        None => short(&clean(id)).to_string(),
+    };
     let sentences = text
         .lines()
         .filter_map(|l| UML.captures(l))
@@ -349,7 +352,7 @@ mod tests {
     /// than `MOST` sentences are made, none holding more than `LONGEST` bytes of a name.
     #[test]
     fn diagram_a_huge_label_on_countless_arrows_builds_few_short_sentences() {
-        let label = "w".repeat(100 * LONGEST);
+        let label = "w".repeat(4 * LONGEST);
         let arrows = "A-->A\n".repeat(3 * MOST);
         let flow = format!("flowchart LR\nA[{label}]\n{arrows}");
         let made = mermaid_sentences(&flow);
@@ -361,7 +364,7 @@ mod tests {
         for text in [
             markdown(format!("```mermaid\n{flow}```\n```mermaid\n{flow}```\n")),
             graphviz(format!("digraph {{ a [label=\"{label}\"]\n{} }}", "a -> a\n".repeat(3 * MOST))),
-            plantuml(format!("participant \"{label}\" as A\n{}", "A -> A : {label}\n".repeat(3 * MOST))),
+            plantuml(format!("participant \"{label}\" as A\n{}", format!("A -> A : {label}\n").repeat(3 * MOST))),
         ] {
             let said = sentences(text);
             assert_eq!(said.len(), MOST);
