@@ -5410,6 +5410,7 @@
  "pick.not_folder": "Zde lze vybrat jen složky",
  "pick.not_wanted": "Není to soubor požadovaného druhu",
  "pick.one_only": "Lze vybrat jen jeden",
+ "pick.bad_name": "Cesta obsahuje zalomení řádku nebo znaky, které nejsou text: program, který se ptal, by ji nepřečetl jako jednu cestu",
  "pick.ask_file": "Vyberte soubor",
  "pick.ask_files": "Vyberte soubory",
  "pick.ask_folder": "Vyberte složku",

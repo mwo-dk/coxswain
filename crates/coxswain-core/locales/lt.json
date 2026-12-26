@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Čia galima rinktis tik aplankus",
  "pick.not_wanted": "Ne prašomo tipo failas",
  "pick.one_only": "Galima pasirinkti tik vieną",
+ "pick.bad_name": "Kelyje yra eilutės lūžis arba simbolių, kurie nėra tekstas: paklaususi programa negalėtų jo perskaityti kaip vieno kelio",
  "pick.ask_file": "Pasirinkite failą",
  "pick.ask_files": "Pasirinkite failus",
  "pick.ask_folder": "Pasirinkite aplanką",

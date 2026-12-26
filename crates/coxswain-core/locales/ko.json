@@ -5225,6 +5225,7 @@
  "pick.not_folder": "여기서는 폴더만 고를 수 있습니다",
  "pick.not_wanted": "요청한 종류의 파일이 아닙니다",
  "pick.one_only": "하나만 고를 수 있습니다",
+ "pick.bad_name": "경로에 줄바꿈이나 텍스트가 아닌 문자가 있습니다. 요청한 프로그램이 하나의 경로로 읽을 수 없습니다",
  "pick.ask_file": "파일 고르기",
  "pick.ask_files": "파일 고르기(여러 개)",
  "pick.ask_folder": "폴더 고르기",

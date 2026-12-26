@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Aquí només es poden triar carpetes",
  "pick.not_wanted": "No és un fitxer del tipus demanat",
  "pick.one_only": "Només se'n pot triar un",
+ "pick.bad_name": "El camí té un salt de línia o caràcters que no són text: el programa que l’ha demanat no el podria llegir com un sol camí",
  "pick.ask_file": "Trieu un fitxer",
  "pick.ask_files": "Trieu fitxers",
  "pick.ask_folder": "Trieu una carpeta",

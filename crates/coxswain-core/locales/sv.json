@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Här kan bara mappar väljas",
  "pick.not_wanted": "Inte en fil av önskat slag",
  "pick.one_only": "Bara en kan väljas",
+ "pick.bad_name": "Sökvägen har en radbrytning eller tecken som inte är text: programmet som frågade kunde inte läsa den som en sökväg",
  "pick.ask_file": "Välj en fil",
  "pick.ask_files": "Välj filer",
  "pick.ask_folder": "Välj en mapp",

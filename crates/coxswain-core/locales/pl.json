@@ -5498,6 +5498,7 @@
  "pick.not_folder": "Tu można wybrać tylko foldery",
  "pick.not_wanted": "To nie plik żądanego rodzaju",
  "pick.one_only": "Można wybrać tylko jeden",
+ "pick.bad_name": "Ścieżka zawiera podział wiersza lub znaki, które nie są tekstem: program, który pytał, nie odczytałby jej jako jednej ścieżki",
  "pick.ask_file": "Wybierz plik",
  "pick.ask_files": "Wybierz pliki",
  "pick.ask_folder": "Wybierz folder",

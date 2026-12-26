@@ -5225,6 +5225,7 @@
  "pick.not_folder": "ここではフォルダだけ選べます",
  "pick.not_wanted": "求められた種類のファイルではありません",
  "pick.one_only": "選べるのは1つだけです",
+ "pick.bad_name": "パスに改行か、テキストではない文字が含まれています。要求したプログラムは 1 つのパスとして読めません",
  "pick.ask_file": "ファイルを選ぶ",
  "pick.ask_files": "ファイルを選ぶ(複数可)",
  "pick.ask_folder": "フォルダを選ぶ",

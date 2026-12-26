@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Tässä voi valita vain kansioita",
  "pick.not_wanted": "Ei pyydettyä tiedostolajia",
  "pick.one_only": "Vain yksi voidaan valita",
+ "pick.bad_name": "Polussa on rivinvaihto tai merkkejä, jotka eivät ole tekstiä: kysynyt ohjelma ei voisi lukea sitä yhtenä polkuna",
  "pick.ask_file": "Valitse tiedosto",
  "pick.ask_files": "Valitse tiedostoja",
  "pick.ask_folder": "Valitse kansio",

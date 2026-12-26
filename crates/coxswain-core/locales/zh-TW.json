@@ -5236,6 +5236,7 @@
  "pick.not_folder": "這裡只能選擇資料夾",
  "pick.not_wanted": "不是所要求類型的檔案",
  "pick.one_only": "只能選擇一個",
+ "pick.bad_name": "路徑含有換行或非文字字元：提出要求的程式無法將其讀成單一路徑",
  "pick.ask_file": "選擇檔案",
  "pick.ask_files": "選擇多個檔案",
  "pick.ask_folder": "選擇資料夾",

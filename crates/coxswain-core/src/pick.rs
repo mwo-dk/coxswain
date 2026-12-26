@@ -109,6 +109,9 @@ impl Request {
         if name == "." || name == ".." || name.contains(['/', '\\']) {
             return Save::Refuse("pick.save_bad_name");
         }
+        if !one_line(&dir.join(name)) {
+            return Save::Refuse("pick.bad_name");
+        }
         // The program that asked writes the file: inside an archive there is no place for it.
         if crate::archive::split(dir).is_some() || !dir.is_dir() {
             return Save::Refuse("pick.save_not_here");
@@ -143,6 +146,9 @@ impl Request {
         if chosen.len() > 1 && !self.multiple {
             return Verdict::Refuse("pick.one_only");
         }
+        if !chosen.iter().all(|p| one_line(p)) {
+            return Verdict::Refuse("pick.bad_name");
+        }
         // A folder inside an archive has no place on the disk to give.
         if self.folder && chosen.iter().any(|p| crate::archive::split(p).is_some()) {
             return Verdict::Refuse("pick.nothing");
@@ -159,6 +165,13 @@ impl Request {
             None => stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush()),
         }
     }
+}
+
+/// Whether `path` goes to the caller as the one line it is: UTF-8, with no line break. A file
+/// named `a\n.bashrc` would be two paths to it, the second in its own folder; a name that is
+/// not UTF-8 would be a different name.
+fn one_line(path: &Path) -> bool {
+    path.to_str().is_some_and(|s| !s.contains(['\n', '\r']))
 }
 
 /// Standard output is kept for the paths alone: it becomes `to` (the terminal, or the null
@@ -297,6 +310,10 @@ mod tests {
             assert_eq!(r.save_to(&dir, bad, false), Save::Refuse("pick.save_bad_name"), "{bad}");
         }
         assert_eq!(r.save_to(&dir.join("nowhere"), "a", false), Save::Refuse("pick.save_not_here"));
+        // A line break in the name or the folder: two paths to the caller (#1816).
+        for bad in ["a\n.bashrc", "a\rb"] {
+            assert_eq!(r.save_to(&dir, bad, false), Save::Refuse("pick.bad_name"), "{bad:?}");
+        }
         assert_eq!(std::fs::read_to_string(dir.join("old.pgn")).unwrap(), "x", "nothing is written");
         assert!(!dir.join("new.pgn").exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -318,6 +335,15 @@ mod tests {
         assert_eq!(files.judge(&[], Some(file("/z.zip")), true), Verdict::Enter);
         assert_eq!(files.judge(&[file("/a"), file("/b")], None, false), Verdict::Refuse("pick.one_only"));
         assert_eq!(files.judge(&[], None, false), Verdict::Refuse("pick.nothing"));
+        // A path the caller would read as two, or as another name, is never given (#1816).
+        assert_eq!(files.judge(&[], Some(file("/d/a\n.bashrc")), false), Verdict::Refuse("pick.bad_name"));
+        assert_eq!(files.judge(&[], Some(file("/d\r/a")), false), Verdict::Refuse("pick.bad_name"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/d/caf\xe9"));
+            assert_eq!(files.judge(&[], Some((latin1, false)), false), Verdict::Refuse("pick.bad_name"));
+        }
         let many = Request { multiple: true, ..Request::default() };
         assert_eq!(many.judge(&[file("/a"), file("/b")], Some(dir("/d")), false), Verdict::Choose(vec!["/a".into(), "/b".into()]));
         assert_eq!(many.judge(&[file("/a"), dir("/d")], None, false), Verdict::Refuse("pick.not_wanted"));

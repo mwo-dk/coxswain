@@ -5316,6 +5316,7 @@
  "pick.not_folder": "Hier kunnen alleen mappen gekozen worden",
  "pick.not_wanted": "Geen bestand van het gevraagde soort",
  "pick.one_only": "Er kan er maar één gekozen worden",
+ "pick.bad_name": "Het pad bevat een regeleinde of tekens die geen tekst zijn: het programma dat erom vroeg, zou het niet als één pad kunnen lezen",
  "pick.ask_file": "Kies een bestand",
  "pick.ask_files": "Kies bestanden",
  "pick.ask_folder": "Kies een map",

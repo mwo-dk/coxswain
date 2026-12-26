@@ -5407,6 +5407,7 @@
  "pick.not_folder": "Acá solo se pueden elegir carpetas",
  "pick.not_wanted": "No es un archivo del tipo pedido",
  "pick.one_only": "Solo se puede elegir uno",
+ "pick.bad_name": "Su ruta tiene un salto de línea o caracteres que no son texto: el programa que la pidió no podría leerla como una sola ruta",
  "pick.ask_file": "Elegí un archivo",
  "pick.ask_files": "Elegí archivos",
  "pick.ask_folder": "Elegí una carpeta",
