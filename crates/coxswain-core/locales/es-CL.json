@@ -938,6 +938,7 @@
  "image.what.asciidoctor": "Arma documentos AsciiDoc (.adoc) en PDF cuando lo pides (Crear PDF de AsciiDoc), con Asciidoctor PDF. La vista previa no necesita imagen: se dibuja en la aplicación.",
  "image.what.clamav": "Analiza archivos en busca de virus (Analizar en busca de virus, una vez activado en Configuración): solo los archivos que eliges, solo cuando lo pides.",
  "image.what.whisper": "Transcribe el habla de grabaciones y videos que eliges (Transcribir el habla), con whisper.cpp y ffmpeg, cuando whisper.cpp no está instalado.",
+ "images.root": "Coxswain se ejecuta como root, así que no inicia ningún contenedor: también se ejecutaría como root. Ejecuta Coxswain con tu propio usuario.",
  "install.copy_tui": "Instálalo con: {command} · Space copia la línea; Coxswain nunca la ejecuta.",
  "install.get": "{program} no tiene paquete acá: bájalo de su sitio web y ponlo en el PATH.",
  "install.with": "Instálalo:",

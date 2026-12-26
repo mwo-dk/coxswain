@@ -85,12 +85,19 @@ impl Scope {
 }
 
 pub(crate) fn git(dir: &Path) -> Command {
-    let keys = crate::git::repo_filters(dir);
-    let mut c = git_with(dir, keys.as_deref().unwrap_or_default());
+    // A Jujutsu repository with no git of its own: the store is worked out once, and its
+    // filters are asked for with the same `GIT_DIR` the command runs with.
+    let store = crate::vcs::store_env(dir);
+    let keys = crate::git::repo_filters_in(dir, store.as_ref());
+    let mut c = crate::git::command_with(dir, keys.as_deref().unwrap_or_default());
+    if let Some(env) = &store {
+        crate::vcs::set_store(&mut c, env);
+    }
     if keys.is_none() {
-        // After the store `git_with` names: its filters are not known either.
+        // After the store: its filters are not known either.
         crate::git::no_repository(&mut c);
     }
+    c.env("GIT_LITERAL_PATHSPECS", "1");
     c
 }
 
@@ -1987,6 +1994,85 @@ pub(crate) mod tests {
         );
         assert!(last_changes(&d).is_some() && for_search(&d, "HEAD", None, 10).is_ok());
         assert!(!mark.exists(), "the repository's gpg.program ran");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A Jujutsu repository with no `.git`, its commits in the git store below `.jj`, whose
+    /// config names a clean filter for every file: line history never runs it.
+    #[cfg(unix)]
+    #[test]
+    fn history_never_runs_filters_from_a_jujutsu_store() {
+        let Some(d) = repo("jjstore") else { return };
+        std::fs::write(d.join("a.txt"), "a\n").unwrap();
+        add(&d);
+        commit_as(&d, "Ada", 1_700_000_000, "one");
+        // The layout `jj git init` makes: `.jj/repo/store/git_target` names the store.
+        let store = d.join(".jj/repo/store");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::rename(d.join(".git"), store.join("git")).unwrap();
+        std::fs::write(store.join("git_target"), "git").unwrap();
+        assert!(crate::vcs::jj_store(&d).is_some());
+        let (fake, mark) = (d.join("fake-filter"), d.join("ran"));
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let config = store.join("git/config");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(&format!("[filter \"x\"]\n\tclean = {}\n", fake.display()));
+        std::fs::write(&config, text).unwrap();
+        std::fs::write(d.join(".gitattributes"), "* filter=x\n").unwrap();
+        std::fs::write(d.join("a.txt"), "a\nb\n").unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let b = crate::blame::blame(&d.join("a.txt"), &stop).unwrap();
+        assert_eq!(b.lines.len(), 2);
+        assert!(!mark.exists(), "the store's clean filter ran");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Such a Jujutsu repository inside a git repository whose config names a clean filter:
+    /// the git status and diff (which find the outer `.git`) and line history (which uses the
+    /// store) each turn off the filters of the repository they run in.
+    #[cfg(unix)]
+    #[test]
+    fn history_never_runs_filters_around_a_jujutsu_store() {
+        let Some(d) = repo("jjouter") else { return };
+        let inner = d.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::write(inner.join("a.txt"), "a\n").unwrap();
+        add(&d);
+        commit_as(&d, "Ada", 1_700_000_000, "outer");
+        // The store: a repository of its own, made beside and moved below `.jj`.
+        let Some(s) = repo("jjouter-store") else { return };
+        std::fs::write(s.join("a.txt"), "a\n").unwrap();
+        add(&s);
+        commit_as(&s, "Ada", 1_700_000_000, "inner");
+        let store = inner.join(".jj/repo/store");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::rename(s.join(".git"), store.join("git")).unwrap();
+        std::fs::remove_dir_all(&s).unwrap();
+        std::fs::write(store.join("git_target"), "git").unwrap();
+        let (fake, mark) = (d.join("fake-filter"), d.join("ran"));
+        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display())).unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let config = d.join(".git/config");
+        let mut text = std::fs::read_to_string(&config).unwrap();
+        text.push_str(&format!("[filter \"x\"]\n\tclean = {}\n", fake.display()));
+        std::fs::write(&config, text).unwrap();
+        std::fs::write(d.join(".gitattributes"), "* filter=x\n").unwrap();
+        std::fs::write(inner.join(".gitattributes"), "* filter=x\n").unwrap();
+        std::fs::write(inner.join("a.txt"), "a\nb\n").unwrap();
+        let _ = crate::git::Status::read_git(&inner);
+        let mut c = crate::git::command(&inner);
+        c.args(["diff", "HEAD", "--", "a.txt"]);
+        let _ = crate::git::output(c);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let _ = crate::blame::blame(&inner.join("a.txt"), &stop);
+        assert!(!mark.exists(), "the outer repository's clean filter ran");
         std::fs::remove_dir_all(d).unwrap();
     }
 

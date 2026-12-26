@@ -92,8 +92,10 @@ shows an *archive* badge (*archive, locked* for one with a password); the termin
 `[archive]` after the path in the top border. See [Archives as folders](../files/archives.md).
 
 **A name with a control character** in it (a newline, a tab, an escape, which some programs
-leave in names): the terminal app shows each as `?`, as `ls` does, in the panel, the info line
-and the dialogs, so the columns stay straight and nothing in a name can talk to the terminal.
+leave in names): the terminal app shows each as `?`, as `ls` does, in the panel, the info line,
+the dialogs and the `folder> command` line it prints before it runs a program on a file (**F4**
+with an editor set, **Enter** on a program, the **F2** user menu), so the columns stay straight
+and nothing in a name can talk to the terminal.
 The file keeps its real name; **Shift+F6** renames it.
 
 **A folder that cannot be read** (it was deleted, or you may not open it): the panel goes up

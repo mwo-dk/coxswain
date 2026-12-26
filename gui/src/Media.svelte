@@ -80,7 +80,7 @@
 {#if !own}
   <p class="more">{t("preview.media_not_here")}</p>
 {:else if big}
-  <p class="more">{t("preview.media_too_big", { max: sizeText(most) })}{#if path}{" "}<button class="link" onclick={() => invoke("open_path", { path })}>{t("preview.media_open")}</button>{/if}</p>
+  <p class="more">{t("preview.media_too_big", { max: sizeText(most) })}{#if path}{" "}<button class="link" onclick={() => invoke("open_path", { path }).catch((err) => (ui.status = String(err)))}>{t("preview.media_open")}</button>{/if}</p>
 {:else if !src}
   <p class="more">{t("preview.reading")}</p>
 {:else if video}

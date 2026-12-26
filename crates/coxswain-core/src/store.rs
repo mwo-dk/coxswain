@@ -2036,6 +2036,29 @@ impl Store {
         tx.commit()
     }
 
+    /// The reading of a `.tar.gz` changed (`tag` in the meta table at `key`): each is listed again
+    /// by the next walk, its members of the same size and time kept as they are.
+    fn gzip_tars_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let before: String = db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .unwrap_or_default();
+        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
+        if before == tag || newer {
+            return Ok(());
+        }
+        let tx = db.transaction()?;
+        if on {
+            // Not what is on disk: the next walk lists it again.
+            tx.execute(
+                "UPDATE files SET modified = -1 WHERE inside IS NULL AND (path LIKE '%.tar.gz' OR path LIKE '%.tgz')",
+                [],
+            )?;
+        }
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
+        tx.commit()
+    }
+
     /// `text_exclude` changed: files a new pattern leaves out lose their text and vectors, and
     /// files a pattern no longer leaves out are read again. Folders follow from the walk.
     fn exclude_changed(&self, now: &[String]) -> rusqlite::Result<()> {
@@ -4150,7 +4173,8 @@ fn scan_for(
     store.archives_changed(cfg.archives)?;
     // Container images (2.35): search knows the files of their merged layers. Every image tar
     // search knew before is listed again, once, so they are found; nothing else is redone.
-    store.image_reader_changed("readers.image", "1", cfg.archives)?;
+    // 2: a gzip layer of many members (eStargz) could be listed short (#1812).
+    store.image_reader_changed("readers.image", "2", cfg.archives)?;
     // Archives too large to list until opened, once opened; images that were away, once back.
     store.waiting_ready(cfg.archives)?;
     // Files inside archives (2.35): text, code, CSV and logs read as they are unpacked, whatever
@@ -4158,6 +4182,9 @@ fn scan_for(
     // every file inside an archive is read again and gets its vectors again, once, and every
     // archive is listed again. Nothing else.
     store.archive_reader_changed("readers.archive", "1", cfg.archives)?;
+    // A `.tar.gz` of many gzip members could be listed short (#1812): each is listed again, once,
+    // and only the files it was missing are read. Nothing else.
+    store.gzip_tars_changed("readers.gzip-tar", "1", cfg.archives)?;
     store.exclude_changed(&cfg.text_exclude)?;
     let mut known = store.known()?;
     let Some(found) = walk(store, roots.clone(), cfg, &mut known, stop) else {
@@ -7130,6 +7157,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A store made before a `.tar.gz` of many gzip members was read whole (#1812) lists each
+    /// `.tar.gz` once more, and no other archive.
+    #[test]
+    fn store_made_before_the_gzip_fix_lists_its_tar_gz_again_and_nothing_else() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-gzip-tar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (home, src) = (d.join("home"), d.join("src"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("notes.txt"), "the launch window opens in march").unwrap();
+        let (gz, tar) = (home.join("packed.tar.gz"), home.join("plain.tar"));
+        crate::archive::create(&gz, &[src.join("notes.txt")]).unwrap();
+        crate::archive::create(&tar, &[src.join("notes.txt")]).unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        let (in_gz, in_tar) = (s(gz.join("notes.txt")), s(tar.join("notes.txt")));
+        let has_text = |p: &str| -> Option<i64> {
+            store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| r.get(0)).ok()
+        };
+        assert_eq!((has_text(&in_gz), has_text(&in_tar)), (Some(1), Some(1)));
+        // As a short list left it: a member missing from each, and no tag.
+        let as_before = |tag: Option<&str>| {
+            let db = store.db.lock().unwrap();
+            for p in [&in_gz, &in_tar] {
+                db.execute("DELETE FROM files WHERE path = ?1", [p]).unwrap();
+            }
+            match tag {
+                Some(t) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.gzip-tar', ?1)", [t]).unwrap(),
+                None => db.execute("DELETE FROM meta WHERE key = 'readers.gzip-tar'", []).unwrap(),
+            };
+        };
+        as_before(None);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), Some(1), "the .tar.gz is listed again");
+        assert_eq!(has_text(&in_tar), None, "a plain tar is not");
+        as_before(Some("1"));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), None, "listed once, not every scan");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A store made before search looked into container images lists its image tars once
     /// more, so the files of their layers are found, and redoes nothing else; a store a newer
     /// reader made is left as it is.
@@ -7174,11 +7245,11 @@ mod tests {
         assert_eq!(has_text(&member), None, "a plain tar is not listed again");
         assert_eq!(has_text(&plain), Some(0), "a file on disk is not read again");
         // Once: the next scan lists nothing again.
-        as_before(Some("1"));
+        as_before(Some("2"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "listed once, not every scan");
         // A newer reader's store: an older one leaves it be.
-        as_before(Some("2"));
+        as_before(Some("3"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "a newer reader's work stays");
         drop(store);

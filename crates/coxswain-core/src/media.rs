@@ -768,7 +768,7 @@ fn make(
         How::Container { program, rt, path: rt_path, image } => {
             let container = container_name();
             let at = format!("/src/{name}");
-            let mut c = crate::images::sealed_file(rt, rt_path, &container, path, &at, Some(scratch));
+            let mut c = crate::images::sealed_file(rt, rt_path, &container, path, &at, Some(scratch))?;
             match program {
                 Program::Ffmpeg => {
                     c.args(["--entrypoint", "/ffmpeg", image.as_str()]);
@@ -884,9 +884,9 @@ pub(crate) fn in_folder<R>(
             How::Container { rt, path: rt_path, image, .. } => {
                 let name = container_name();
                 let mut c = if whole {
-                    crate::images::sealed(rt, rt_path, &name, &dir, Some(scratch))
+                    crate::images::sealed(rt, rt_path, &name, &dir, Some(scratch))?
                 } else {
-                    crate::images::sealed_file(rt, rt_path, &name, &abs, &alone, Some(scratch))
+                    crate::images::sealed_file(rt, rt_path, &name, &abs, &alone, Some(scratch))?
                 };
                 for (k, v) in env {
                     c.arg("-e").arg(format!("{k}={v}"));
@@ -1070,7 +1070,7 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
             crate::tools::image_size(&rt_path, image)?;
             let name = crate::images::name("probe");
             let at = format!("/src/{}", inner_name(path));
-            let mut c = crate::images::sealed_file(rt, &rt_path, &name, path, &at, None);
+            let mut c = crate::images::sealed_file(rt, &rt_path, &name, path, &at, None).ok()?;
             c.args(["--entrypoint", "/ffprobe", image.as_str()]).args(base).arg(format!("file:{at}"));
             (c, Some((rt_path, name)))
         }

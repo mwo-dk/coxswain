@@ -1545,7 +1545,12 @@ impl UserCommand {
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
     /// A placeholder inside the command's own quotes (`vim "%f"`) is refused, the error naming
     /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it).
+    /// A command that uses `%f` or `%s` with no file to put there (the cursor on `..`, an
+    /// empty panel, nothing marked) is refused with the message to show: `rm -rf %d/%f` would
+    /// otherwise remove the folder itself. `..`, the folder or its parent as `file` is no file
+    /// (a FreeBSD package's own row in its `@package` listing too, where no command can run).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
+        let file = file.filter(|f| f.file_name().is_some() && *f != dir && Some(*f) != dir.parent());
         let mut line = crate::tools::Line::default();
         // Unix: where a name would be read as code, the entry does not run (#1816).
         let (names, runs) = if cfg!(windows) { (vec![], false) } else { crate::tools::names(&self.command) };
@@ -1573,6 +1578,8 @@ impl UserCommand {
         while let Some((i, c, q)) = it.next() {
             let word = |w: &str| if double(i) { bare(w) } else { w.to_string() };
             match (c, it.peek().map(|n| n.1)) {
+                ('%', Some('f')) if file.is_none() => return Err(crate::t!("usermenu.needs_file")),
+                ('%', Some('s')) if file.is_none() && selected.is_empty() => return Err(crate::t!("usermenu.needs_file")),
                 // cmd.exe: in quotes `%PATH%` would expand; on Windows `%d` is `.`.
                 ('%', Some(p @ ('f' | 'd' | 's'))) if cfg!(windows) && q != crate::tools::Quoted::No && p != 'd' => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
                 ('%', Some('f')) => out += &word(&file_q),
@@ -3047,6 +3054,40 @@ mod tests {
             let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
             assert!(u.expand(dir, Some(&dir.join("a b")), &[]).is_ok(), "{command}");
         }
+    }
+
+    /// `rm -rf %d/%f` on `..` or in an empty panel would remove the folder itself: refused,
+    /// and the folder is still there. `%d` alone and a literal `%%f` still run.
+    #[test]
+    fn config_user_command_refuses_without_a_file() {
+        let user = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+        let root = std::env::temp_dir().join(format!("coxswain-needs-file-{}", std::process::id()));
+        let dir = root.join("panel");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("marker"), "").unwrap();
+        let rm = user(if cfg!(windows) { "rmdir /s /q %d\\%f" } else { "rm -rf %d/%f" });
+        // No file, `..` by name, and the parent entry by its path, as a listing gives it.
+        for file in [None, Some(dir.join("..")), Some(root.clone()), Some(dir.clone())] {
+            match rm.expand(&dir, file.as_deref(), &[]) {
+                Err(e) => assert_eq!(e, crate::t!("usermenu.needs_file")),
+                Ok(line) => {
+                    let _ = line.command().current_dir(&dir).output();
+                    panic!("ran {:?} for {file:?}", line.cmd);
+                }
+            }
+        }
+        assert!(dir.join("marker").exists());
+        // `%s` with nothing marked and no file; with marked files it has them.
+        assert!(user("echo %s").expand(&dir, None, &[]).is_err());
+        assert!(user("echo %s").expand(&dir, None, &[dir.join("marker")]).is_ok());
+        assert!(user("echo %f").expand(&dir, None, &[dir.join("marker")]).is_err());
+        // Only `%d`, or a literal `%%f` / `%%s`: no file needed.
+        assert!(user("ls %d").expand(&dir, None, &[]).is_ok());
+        let lit = user("printf 100%%f%%s").expand(&dir, None, &[]).unwrap();
+        assert_eq!(lit.cmd, "printf 100%f%s");
+        // A real file still runs.
+        assert!(rm.expand(&dir, Some(&dir.join("marker")), &[]).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The line runs in sh whatever `$SHELL` is: in fish `\'` inside single quotes would end
