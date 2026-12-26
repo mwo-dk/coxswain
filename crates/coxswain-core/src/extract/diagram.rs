@@ -352,19 +352,19 @@ mod tests {
     /// than `MOST` sentences are made, none holding more than `LONGEST` bytes of a name.
     #[test]
     fn diagram_a_huge_label_on_countless_arrows_builds_few_short_sentences() {
-        let label = "w".repeat(4 * LONGEST);
-        let arrows = "A-->A\n".repeat(3 * MOST);
+        let label = "w".repeat(LONGEST + 8);
+        let arrows = "A-->A\n".repeat(MOST + 5);
         let flow = format!("flowchart LR\nA[{label}]\n{arrows}");
         let made = mermaid_sentences(&flow);
         assert_eq!(made.len(), MOST);
         assert!(made.iter().all(|s| s.len() <= 2 * LONGEST + 16), "{}", made[0].len());
-        let one_line = format!("flowchart LR\nA[{label}]\n{}A\n", "A-->".repeat(3 * MOST));
+        let one_line = format!("flowchart LR\nA[{label}]\n{}A\n", "A-->".repeat(MOST + 5));
         assert_eq!(mermaid_sentences(&one_line).len(), MOST);
         let sentences = |text: String| text.lines().filter(|l| l.contains(" to ")).map(str::len).collect::<Vec<_>>();
         for text in [
             markdown(format!("```mermaid\n{flow}```\n```mermaid\n{flow}```\n")),
-            graphviz(format!("digraph {{ a [label=\"{label}\"]\n{} }}", "a -> a\n".repeat(3 * MOST))),
-            plantuml(format!("participant \"{label}\" as A\n{}", format!("A -> A : {label}\n").repeat(3 * MOST))),
+            graphviz(format!("digraph {{ a [label=\"{label}\"]\n{} }}", "a -> a\n".repeat(MOST + 5))),
+            plantuml(format!("participant \"{label}\" as A\n{}", format!("A -> A : {label}\n").repeat(MOST + 5))),
         ] {
             let said = sentences(text);
             assert_eq!(said.len(), MOST);

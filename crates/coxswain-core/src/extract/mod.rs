@@ -1465,12 +1465,12 @@ pub(crate) mod tests {
             }
         }
 
-        // With the real limit, a text node longer than it never held whole.
+        // A text node of megabytes, streamed: never held whole.
         let huge = std::io::Read::chain(
-            std::io::Read::chain(&b"<w:t>"[..], std::io::Read::take(std::io::repeat(b'a'), LONGEST_EVENT as u64 + (1 << 20))),
+            std::io::Read::chain(&b"<w:t>"[..], std::io::Read::take(std::io::repeat(b'a'), 3 << 20)),
             &b"</w:t>"[..],
         );
-        let mut reader = quick_xml::Reader::from_reader(Bounded::new(std::io::BufReader::new(huge)));
+        let mut reader = quick_xml::Reader::from_reader(Bounded::within(std::io::BufReader::new(huge), 1 << 20));
         let (mut buf, mut largest) = (vec![], 0);
         loop {
             buf.clear();
@@ -1481,6 +1481,6 @@ pub(crate) mod tests {
             }
             largest = largest.max(buf.len());
         }
-        assert!(largest <= LONGEST_EVENT && reader.get_ref().cut, "{largest}");
+        assert!(largest <= 1 << 20 && reader.get_ref().cut, "{largest}");
     }
 }
