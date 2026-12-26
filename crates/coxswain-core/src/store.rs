@@ -539,7 +539,9 @@ impl Store {
         self.cleared.store(true, Ordering::SeqCst);
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
-        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // The commits each repository had read go too, or a HEAD that has not moved would bring
+        // none of them back (#1818).
+        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; DELETE FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         // After the rows went and the store is let go (`away_files` takes the two the other way).
         drop(db);
         self.forget_away();
@@ -2050,7 +2052,8 @@ impl Store {
             return Ok(());
         }
         let tx = db.transaction()?;
-        // SQLite's GLOB knows `*` and `?` as `text_exclude` does; brackets mean the same too.
+        // SQLite's GLOB knows `*` and `?` as `text_exclude` does (`index::glob`); a `[` is a
+        // character class there and a plain character here, so it goes in as `[[]` (#1818).
         let named = "(path GLOB '*/' || ?1 OR path GLOB '*\\' || ?1)";
         for gone in before
             .split('\n')
@@ -2058,13 +2061,14 @@ impl Store {
         {
             tx.execute(
                 &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
-                [gone],
+                [gone.replace('[', "[[]")],
             )?;
         }
         for new in now
             .iter()
             .filter(|n| for_files(n) && !before.split('\n').any(|p| p == n.as_str()))
         {
+            let new = &new.replace('[', "[[]");
             tx.execute(&format!("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE has_text = 1 AND {named})"), [new])?;
             tx.execute(
                 &format!("DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE {named})"),
@@ -6691,6 +6695,32 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    /// Forget forgets which commits were read: a repository whose HEAD has not moved has its
+    /// commits found again after the next scan (#1818).
+    #[test]
+    fn store_reads_the_commits_again_after_forget() {
+        use crate::history::tests::{add, commit_as, repo};
+        let Some(home) = repo("forget") else { return };
+        std::fs::write(home.join("engine.rs"), "fn main() {}\n").unwrap();
+        add(&home);
+        commit_as(&home, "Ada", 1_700_000_000, "Tune the rocket engine");
+        let cfg = SearchConfig { text_roots: vec![home.clone()], commit_changes: true, ..SearchConfig::default() };
+        let db = home.with_extension("db");
+        let (store, go) = (Store::open(&db).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1);
+        store.clear().unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 0, "which commits were read is forgotten too");
+        // As the service's loop does before each scan.
+        store.cleared.store(false, Ordering::SeqCst);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1, "the commit is found again");
+        drop(store);
+        let _ = std::fs::remove_file(&db);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn store_keeps_the_history_of_repositories() {
         use crate::history::tests::{add, commit_as, repo};
@@ -7961,6 +7991,35 @@ mod tests {
         cfg.text_exclude = vec!["notes.*".into()];
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(found(&store), ["a.txt", "app.log", "build"]);
+        drop(store);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A `[` in a `text_exclude` pattern is a plain character, as the walk takes it: a new
+    /// pattern drops the text of the files it names, not of those a character class would (#1818).
+    #[test]
+    fn store_takes_a_bracket_in_text_exclude_as_itself() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-exclude-bracket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        for name in ["[private] plans.txt", "plans.txt", "routes.txt"] {
+            std::fs::write(d.join("home").join(name), "fuel").unwrap();
+        }
+        let mut cfg = SearchConfig { text_roots: vec![d.join("home")], history: false, ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let found = |store: &Store| {
+            let mut v: Vec<String> = store.search("fuel", None, 10).hits.iter().map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "plans.txt", "routes.txt"]);
+        cfg.text_exclude = vec!["[private]*.txt".into()];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["plans.txt", "routes.txt"]);
+        cfg.text_exclude = vec![];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "plans.txt", "routes.txt"], "read again when the pattern goes");
         drop(store);
         let _ = std::fs::remove_dir_all(d);
     }
