@@ -1106,6 +1106,7 @@
  "undo.no_restore": "acá la papelera no les devuelve nada a las apps: restáuralo desde la papelera del sistema",
  "undo.no_restore_hint": "{key} no lo puede recuperar acá: restáuralo desde la papelera del sistema",
  "undo.waits_hint": "Para seguir: cambia, mueve o renombra el archivo",
+ "usermenu.unsure": "{placeholder} está donde la shell podría ejecutar un nombre de archivo como código o donde Coxswain no puede saber cómo se lee (en $(( )), (( )), [[ ]] o después de un comentario # o <<): sácalo de ahí",
  "vcs.hg_has_filters": "La configuración de Mercurial propia de este repositorio activa extensiones o filtros, que Coxswain nunca lee: cambia con hg mismo",
  "vcs.jj_read_only": "Coxswain no mueve marcadores en repositorios de Jujutsu: pasa a uno con jj new o jj edit.",
  "vcs.server_not_asked": "El historial está en el servidor {server}, que Coxswain consulta solo después de tu sí: abre el historial de nuevo para que te pregunte.",

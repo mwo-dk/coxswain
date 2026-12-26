@@ -4350,6 +4350,7 @@
  "usermenu.add": "Pievienot savu komandu…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} šajā komandā ir pēdiņās, kur čaula varētu izpildīt faila nosaukumu kā kodu: noņemiet pēdiņas, Coxswain tās pievieno pats",
+ "usermenu.unsure": "{placeholder} atrodas vietā, kur čaula varētu izpildīt faila nosaukumu kā kodu vai kur Coxswain nevar zināt, kā to nolasīs ($(( )), (( )), [[ ]] iekšā vai aiz # komentāra vai <<): pārvietojiet to no turienes",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

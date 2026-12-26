@@ -266,6 +266,8 @@ enum Missing {
     Nothing,
     /// The tool found runs in a terminal, and there is no terminal to open it in.
     NoTerminal(String),
+    /// The command of one's own has `%d` where the shell could read the path as code.
+    Unsure,
 }
 
 impl Missing {
@@ -275,6 +277,7 @@ impl Missing {
             Missing::NotFound(name) => t!("gittool.not_found", "name" => name),
             Missing::Nothing => t!("gittool.nothing"),
             Missing::NoTerminal(name) => t!("gittool.no_terminal", "name" => name),
+            Missing::Unsure => t!("usermenu.unsure", "placeholder" => "%d"),
         }
     }
 }
@@ -372,7 +375,7 @@ fn plan(
         // goes into it: `%d` is `.`, the repository the command runs in.
         // In the command's own quotes (`"%d"`) sh would read the quoted path as code: there the
         // quotes are closed around it (`tools::put`).
-        let cmd = if os == "windows" { tool.replace("%d", ".") } else { crate::tools::put(tool, "%d", &quote(&root.to_string_lossy())) };
+        let cmd = if os == "windows" { tool.replace("%d", ".") } else { crate::tools::put(tool, "%d", &quote(&root.to_string_lossy())).ok_or(Missing::Unsure)? };
         let first = cmd
             .split_whitespace()
             .next()

@@ -1540,11 +1540,13 @@ pub struct UserCommand {
 }
 
 impl UserCommand {
-    /// Substitute `%f`, `%d`, `%s` (shell-quoted) and `%%`, for `Line::command`. A name that
+    /// Substitute `%f`, `%d`, `%s` (`Line::var`) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
     /// A placeholder inside the command's own quotes (`vim "%f"`) is refused, the error naming
-    /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it).
+    /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it). So is
+    /// one inside `$((…))`, `((…))`, `$[…]`, `${…}` or `[[…]]` (bash evaluates a value there, `x[$(cmd)]` runs),
+    /// or after a `#` comment or a `<<` here-document starts (`tools::quoting`).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
         let mut line = crate::tools::Line::default();
         let file_q = file
@@ -1562,6 +1564,7 @@ impl UserCommand {
         while let Some((c, q)) = it.next() {
             match (c, it.peek().map(|n| n.0)) {
                 // On Windows `%d` is `.`, nothing to be read as code.
+                ('%', Some(p @ ('f' | 'd' | 's'))) if matches!(q, crate::tools::Quoted::Evaluated | crate::tools::Quoted::Unsure) => return Err(crate::t!("usermenu.unsure", "placeholder" => format!("%{p}"))),
                 ('%', Some(p @ ('f' | 'd' | 's'))) if q != crate::tools::Quoted::No && !(cfg!(windows) && p == 'd') => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
                 ('%', Some('f')) => out += &file_q,
                 ('%', Some('d')) => out += &dir_q,
@@ -2996,13 +2999,27 @@ mod tests {
         // in it, in a here-document (#1816).
         let code = "$(echo INJECTED)";
         assert_eq!(run("printf '%%s\\n' \"$(printf '%%s' %f)\"", code, &[]), format!("{code}\n"));
-        assert_eq!(run("# it's mine\nprintf '%%s\\n' %f", code, &[]), format!("{code}\n"));
-        assert_eq!(run("cat <<EOF\n%f\nEOF", code, &[]), format!("\"{code}\"\n"));
         // Quotes the tracker must see through, refused (each would put the name in quotes).
         let refused = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(&dir, Some(&dir.join(code)), &[]).is_err();
         for bad in ["echo \"$(basename \"%f\")\"", "echo \\%f", "echo $'it\\'s' '%f'", "echo \"`ls \"%f\"`\""] {
             assert!(refused(bad), "{bad}");
         }
+        // Where bash evaluates a value (`x[$(…)]` runs), or after a comment or `<<`: refused,
+        // with its own text.
+        // A name holds no `/`: the marker is made where the command runs (here).
+        let marker_name = format!("coxswain-pwned-{}", std::process::id());
+        let marker = std::env::current_dir().unwrap().join(&marker_name);
+        let _ = std::fs::remove_file(&marker);
+        let evil = format!("x[$(touch {marker_name})]");
+        for bad in ["echo $(( %f ))", "(( %f )) && echo y", "[[ %f -eq 1 ]] && echo y", "echo $((1 + $(echo %f)))", "# it's mine\necho %f", "cat <<EOF\n%f\nEOF", "echo `# x` %f", "echo ${a[%f]}", "echo $[%f]"] {
+            let u = UserCommand { key: "x".into(), label: "x".into(), command: bad.into(), wait: false, when: None };
+            assert_eq!(u.expand(&dir, Some(&dir.join(&evil)), &[]).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")), "{bad}");
+        }
+        // What still runs: arithmetic and tests that hold no placeholder, `$(…)` beside one.
+        assert_eq!(run("[[ 1 -eq 1 ]] && echo $((2 + 3)) && printf '%%s\\n' %f", &evil, &[]), format!("5\n{evil}\n"));
+        let ran = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        assert!(!ran, "a name was run as code");
     }
 
     /// A name pasted into the command line reaches fish as it is, and sh still gets `quote`'s.

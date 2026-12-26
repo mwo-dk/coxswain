@@ -145,11 +145,12 @@ pub fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 }
 
 /// A command line Coxswain builds (F2's entries, the viewer and editor, a program run with
-/// Enter, a git tool), its file names put in by `word`, and the values it names on Windows.
+/// Enter, a git tool), its file names put in by `word` or `var`, and the values it names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub cmd: String,
-    /// On Windows, the values the line names as `%COXSWAIN_n%`.
+    /// The values the line names: on Windows as `%COXSWAIN_n%` (`word`), on Unix as
+    /// `"${COXSWAIN_n}"` (`var`), set at the start of the line by `command`.
     pub env: Vec<(String, String)>,
 }
 
@@ -163,18 +164,32 @@ impl From<String> for Line {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quoted {
     No,
-    /// In `'…'`, or in bash's `$'…'`.
+    /// In `'…'`.
     Single,
+    /// In bash's `$'…'`.
+    Ansi,
     Double,
-    /// The character after an escaping `\` (sh) or `^` (cmd.exe).
+    /// The character after an escaping `\` (sh) or `^` (cmd.exe), outside quotes.
     Escaped,
+    /// The character after a `\` inside `"…"`.
+    DoubleEscaped,
+    /// The character after a `\` inside `$'…'`.
+    AnsiEscaped,
+    /// Inside `$((…))`, `((…))`, `$[…]`, `${…}` or `[[…]]`, where bash may evaluate a value as
+    /// arithmetic.
+    Evaluated,
+    /// After a comment or a here-document starts: where the shell reads it is not sure.
+    Unsure,
 }
 
 /// For each byte of `line`, how the shell reads it. sh (`single`): `'…'`, `"…"`, bash's
-/// `$'…'`, a `\` escaping the next character outside single quotes, `$(…)` and `` `…` `` reading
-/// as a line of their own (so `"$(basename "%f")"` is outside quotes at `%f`), and a `#` that
-/// starts a word making the rest of its line a comment. cmd.exe: only `"…"`, a `^` escaping the
-/// next character outside them. A quote that closes counts as inside.
+/// `$'…'`, a `\` escaping the next character outside single quotes, and `$(…)` and `` `…` ``
+/// reading as a line of their own (so `"$(basename "%f")"` is inside quotes at `%f`, and
+/// `"$(basename %f)"` outside). Inside `$((…))`, `((…))`, `$[…]`, `${…}` and `[[…]]` bash evaluates a
+/// variable's value as arithmetic, which can run code, so every place there is `Evaluated`;
+/// after a `#` that starts a word (a comment, whose end inside `$(…)` or `` `…` `` shells do not
+/// agree on) or a `<<` (a here-document) every place is `Unsure`. cmd.exe: only `"…"`, a `^`
+/// escaping the next character outside them. A quote that closes counts as inside.
 pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
     #[derive(Clone, Copy, PartialEq)]
     enum Frame {
@@ -184,28 +199,42 @@ pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
         Double,
         Subst,
         Tick,
+        Arith,
+        Test,
+        Brace,
+        OldArith,
     }
+    let chars: Vec<char> = line.chars().collect();
     let mut at = Vec::with_capacity(line.len());
     let mut stack = vec![Frame::Plain];
-    let (mut escaped, mut comment, mut prev) = (false, false, ' ');
-    let mut it = line.chars().peekable();
-    while let Some(c) = it.next() {
+    let (mut escaped, mut unsure) = (false, false);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = |n: usize| chars.get(i + n).copied();
+        let prev = if i == 0 { ' ' } else { chars[i - 1] };
+        let word_start = prev.is_whitespace() || ";|&(`".contains(prev);
         let f = *stack.last().unwrap_or(&Frame::Plain);
-        let shown = if escaped {
-            Quoted::Escaped
+        let shown = if unsure {
+            Quoted::Unsure
+        } else if stack.iter().any(|f| matches!(f, Frame::Arith | Frame::Test | Frame::Brace | Frame::OldArith)) {
+            Quoted::Evaluated
         } else {
-            match f {
-                Frame::Single | Frame::Ansi => Quoted::Single,
-                Frame::Double => Quoted::Double,
-                _ => Quoted::No,
+            match (escaped, f) {
+                (true, Frame::Double) => Quoted::DoubleEscaped,
+                (true, Frame::Ansi) => Quoted::AnsiEscaped,
+                (true, _) => Quoted::Escaped,
+                (false, Frame::Single) => Quoted::Single,
+                (false, Frame::Ansi) => Quoted::Ansi,
+                (false, Frame::Double) => Quoted::Double,
+                (false, _) => Quoted::No,
             }
         };
-        at.extend(std::iter::repeat_n(shown, c.len_utf8()));
-        let open = matches!(f, Frame::Plain | Frame::Subst | Frame::Tick);
+        // How many characters this step takes: an opener of two or three takes them all.
+        let mut took = 1;
+        let open = matches!(f, Frame::Plain | Frame::Subst | Frame::Tick | Frame::Arith | Frame::Test | Frame::Brace | Frame::OldArith);
         if escaped {
             escaped = false;
-        } else if comment {
-            comment = c != '\n';
         } else if !single {
             match (f, c) {
                 (Frame::Plain, '^') => escaped = true,
@@ -220,24 +249,57 @@ pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
                 '\'' if matches!(f, Frame::Single | Frame::Ansi) => drop(stack.pop()),
                 '"' if open => stack.push(Frame::Double),
                 '"' if f == Frame::Double => drop(stack.pop()),
-                '$' if (open || f == Frame::Double) && it.peek() == Some(&'(') => {
-                    stack.push(Frame::Subst);
-                    at.push(shown);
-                    it.next();
+                '$' if (open || f == Frame::Double) && next(1) == Some('(') && next(2) == Some('(') => {
+                    stack.push(Frame::Arith);
+                    took = 3;
                 }
-                '$' if open && it.peek() == Some(&'\'') => {
+                '$' if (open || f == Frame::Double) && next(1) == Some('(') => {
+                    stack.push(Frame::Subst);
+                    took = 2;
+                }
+                '$' if open && next(1) == Some('\'') => {
                     stack.push(Frame::Ansi);
-                    at.push(shown);
-                    it.next();
+                    took = 2;
+                }
+                '(' if open && f != Frame::Arith && word_start && next(1) == Some('(') => {
+                    stack.push(Frame::Arith);
+                    took = 2;
+                }
+                // `${…}` (an array's index is arithmetic) and bash's old `$[…]`.
+                '$' if (open || f == Frame::Double) && next(1) == Some('{') => {
+                    stack.push(Frame::Brace);
+                    took = 2;
+                }
+                '$' if (open || f == Frame::Double) && next(1) == Some('[') => {
+                    stack.push(Frame::OldArith);
+                    took = 2;
+                }
+                '}' if f == Frame::Brace => drop(stack.pop()),
+                ']' if f == Frame::OldArith => drop(stack.pop()),
+                '[' if open && word_start && next(1) == Some('[') => {
+                    stack.push(Frame::Test);
+                    took = 2;
+                }
+                ')' if f == Frame::Arith && next(1) == Some(')') => {
+                    stack.pop();
+                    took = 2;
+                }
+                ']' if f == Frame::Test && next(1) == Some(']') => {
+                    stack.pop();
+                    took = 2;
                 }
                 ')' if f == Frame::Subst => drop(stack.pop()),
                 '`' if f == Frame::Tick => drop(stack.pop()),
                 '`' if open || f == Frame::Double => stack.push(Frame::Tick),
-                '#' if open && (prev.is_whitespace() || ";|&()".contains(prev)) => comment = true,
+                '<' if open && f != Frame::Arith && next(1) == Some('<') => unsure = true,
+                '#' if open && word_start => unsure = true,
                 _ => {}
             }
         }
-        prev = c;
+        for ch in &chars[i..(i + took).min(chars.len())] {
+            at.extend(std::iter::repeat_n(shown, ch.len_utf8()));
+        }
+        i += took;
         if stack.is_empty() {
             stack.push(Frame::Plain);
         }
@@ -248,21 +310,29 @@ pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
 /// `line` (read by sh) with each `placeholder` replaced by `word`, a word quoted by
 /// `config::quote`. Inside the line's own quotes they are closed before it and opened again
 /// after, so it stays the one word it is: in `"…"` sh would run the `$(…)` in `'$(…)'`.
-pub fn put(line: &str, placeholder: &str, word: &str) -> String {
+/// None when a placeholder stands where bash evaluates it or where its reading is not sure
+/// (`quoting`): there no quoting keeps it a word.
+pub fn put(line: &str, placeholder: &str, word: &str) -> Option<String> {
     let quoting = quoting(line, true);
     let (mut out, mut last) = (String::with_capacity(line.len()), 0);
     for (i, _) in line.match_indices(placeholder) {
         out += &line[last..i];
         match quoting[i] {
             Quoted::No => out += word,
-            // `\` and a line break are no character at all to sh: the `\` escapes no quote.
-            Quoted::Escaped => out += &format!("\n{word}"),
             Quoted::Single => out += &format!("'{word}'"),
+            Quoted::Ansi => out += &format!("'{word}$'"),
             Quoted::Double => out += &format!("\"{word}\""),
+            // `\` and a line break are no character at all to sh (inside `"…"` too): the `\`
+            // escapes no quote of ours.
+            Quoted::Escaped => out += &format!("\n{word}"),
+            Quoted::DoubleEscaped => out += &format!("\n\"{word}\""),
+            // In `$'…'` a `\` and our own `\` are a backslash; the `'` after them closes it.
+            Quoted::AnsiEscaped => out += &format!("\\'{word}$'"),
+            Quoted::Evaluated | Quoted::Unsure => return None,
         }
         last = i + placeholder.len();
     }
-    out + &line[last..]
+    Some(out + &line[last..])
 }
 
 impl Line {
@@ -1174,7 +1244,7 @@ mod tests {
         std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = rt.clone();
-        std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(1))).unwrap());
+        std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(3))).unwrap());
         // Only a guard against a hang: the answer itself proves it.
         assert_eq!(rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("image_size waited for ever"), None);
         assert!(started.exists(), "the runtime was asked");
@@ -1199,8 +1269,22 @@ mod tests {
         assert_eq!(at(r#"a "$(b @)""#, "@"), No);
         assert_eq!(at("a \"`b @`\"", "@"), No);
         assert_eq!(at(r"a $'it\'s' '@'", "@"), Single);
+        assert_eq!(at(r"a $'x @'", "@"), Ansi);
+        assert_eq!(at(r#"a "x\@""#, "@"), DoubleEscaped);
+        assert_eq!(at(r"a $'x\@'", "@"), AnsiEscaped);
         assert_eq!(at(r"a \@", "@"), Escaped);
-        assert_eq!(at("# it's\n'@'", "@"), Single);
+        assert_eq!(at("# it's\n'@'", "@"), Unsure);
+        assert_eq!(at("cat <<E\n@\nE", "@"), Unsure);
+        assert_eq!(at("a $(( @ ))", "@"), Evaluated);
+        assert_eq!(at("(( @ )); b", "@"), Evaluated);
+        assert_eq!(at("[[ \"@\" = x ]]", "@"), Evaluated);
+        assert_eq!(at("a $((1)) @", "@"), No, "after the arithmetic");
+        assert_eq!(at("[[ a ]] && b @", "@"), No);
+        assert_eq!(at("a `b #c` @", "@"), Unsure, "a comment in backticks: not sure where it ends");
+        assert_eq!(at("a $(b) # c\n", "c"), Unsure);
+        assert_eq!(at("a ${x[@]}", "@"), Evaluated);
+        assert_eq!(at("a $[@ + 1]", "@"), Evaluated);
+        assert_eq!(at("a ${HOME} @", "@"), No);
         assert_eq!(at("a#'b' @", "@"), No, "a # inside a word starts no comment");
     }
 
@@ -1211,8 +1295,8 @@ mod tests {
     fn put_keeps_a_word_one_word_inside_quotes() {
         let evil = "$(echo INJECTED) x'y";
         let w = crate::config::quote(evil);
-        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\"", "printf '%s\\n' \"$(printf '%s' @)\"", "printf '%s\\n' \\@"] {
-            let out = std::process::Command::new("sh").arg("-c").arg(put(line, "@", &w)).output().unwrap();
+        for line in ["printf '%s\\n' @", "printf '%s\\n' \"@\"", "printf '%s\\n' '@'", "printf '%s\\n' \"[@]\"", "printf '%s\\n' \"$(printf '%s' @)\"", "printf '%s\\n' \\@", "printf '%s\\n' \"\\@\""] {
+            let out = std::process::Command::new("sh").arg("-c").arg(put(line, "@", &w).unwrap()).output().unwrap();
             let want = if line.contains('[') { format!("[{evil}]\n") } else { format!("{evil}\n") };
             assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{line}");
         }

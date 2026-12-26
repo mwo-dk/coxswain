@@ -4350,6 +4350,7 @@
  "usermenu.add": "הוספת פקודה משלך…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} נמצא בתוך מירכאות בפקודה זו, שם המעטפת עלולה להריץ שם קובץ כקוד: הסירו את המירכאות, Coxswain מוסיף אותן בעצמו",
+ "usermenu.unsure": "{placeholder} נמצא במקום שבו המעטפת עלולה להריץ שם קובץ כקוד, או שבו Coxswain לא יכול לדעת איך הוא נקרא (בתוך $(( )), (( )), [[ ]] או אחרי הערת # או <<): הוציאו אותו משם",
  "usermenu.scripts_folder": "פתיחת תיקיית הסקריפטים",
  "usermenu.sha256": "SHA-256 של הקובץ",
  "usermenu.terminal": "פתיחת מסוף כאן",

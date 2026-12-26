@@ -4272,6 +4272,7 @@
  "usermenu.add": "Lisää oma komento…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} on lainausmerkeissä tässä komennossa, jolloin komentotulkki voisi suorittaa tiedoston nimen koodina: poista lainausmerkit, Coxswain lisää ne itse",
+ "usermenu.unsure": "{placeholder} on kohdassa, jossa komentotulkki voisi suorittaa tiedostonimen koodina tai jonka tulkintaa Coxswain ei voi tietää ($(( )), (( )), [[ ]] tai #-kommentin tai <<:n jälkeen): siirrä se pois sieltä",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

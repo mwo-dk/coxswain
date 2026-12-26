@@ -4350,6 +4350,7 @@
  "usermenu.add": "Ajouter votre propre commande…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} est entre guillemets dans cette commande, où le shell pourrait exécuter un nom de fichier comme du code : retirez les guillemets, Coxswain les met lui-même",
+ "usermenu.unsure": "{placeholder} se trouve là où le shell pourrait exécuter un nom de fichier comme du code, ou là où Coxswain ne peut savoir comment il est lu (dans $(( )), (( )), [[ ]] ou après un commentaire # ou <<) : sortez-le de là",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

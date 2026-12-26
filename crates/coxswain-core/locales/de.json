@@ -4272,6 +4272,7 @@
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
+ "usermenu.unsure": "{placeholder} steht dort, wo die Shell einen Dateinamen als Code ausführen könnte oder wo Coxswain nicht erkennen kann, wie er gelesen wird (in $(( )), (( )), [[ ]] oder nach einem #-Kommentar oder <<): Verschieben Sie ihn von dort",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

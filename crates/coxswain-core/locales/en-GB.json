@@ -4283,6 +4283,7 @@
  "usermenu.add": "Add your own command…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} is inside quotes in this command, where the shell could run a file’s name as code: take the quotes away, Coxswain quotes it itself",
+ "usermenu.unsure": "{placeholder} stands where the shell could run a file’s name as code or where Coxswain cannot tell how it is read (in $(( )), (( )), [[ ]], or after a # comment or <<): move it out of there",
  "usermenu.scripts_folder": "Open the scripts folder",
  "usermenu.sha256": "SHA-256 of the file",
  "usermenu.terminal": "Open a terminal here",

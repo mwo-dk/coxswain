@@ -4205,6 +4205,7 @@
  "usermenu.add": "添加自定义命令…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "此命令中的 {placeholder} 位于引号内，shell 可能把文件名当作代码执行：请去掉引号，Coxswain 会自行加上",
+ "usermenu.unsure": "{placeholder} 位于 shell 可能把文件名当作代码运行、或 Coxswain 无法判断其读法之处($(( ))、(( ))、[[ ]] 之内,或 # 注释或 << 之后):请把它移出该处",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

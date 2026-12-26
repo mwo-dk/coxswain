@@ -4272,6 +4272,7 @@
  "usermenu.add": "Eigen opdracht toevoegen…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} staat tussen aanhalingstekens in deze opdracht, waar de shell een bestandsnaam als code zou kunnen uitvoeren: haal de aanhalingstekens weg, Coxswain zet ze zelf",
+ "usermenu.unsure": "{placeholder} staat waar de shell een bestandsnaam als code kan uitvoeren of waar Coxswain niet kan zien hoe hij gelezen wordt (in $(( )), (( )), [[ ]] of na een #-commentaar of <<): haal hem daar weg",
  "usermenu.scripts_folder": "Scriptmap openen",
  "usermenu.sha256": "SHA-256 van het bestand",
  "usermenu.terminal": "Hier een terminal openen",

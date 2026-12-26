@@ -4428,6 +4428,7 @@
  "usermenu.add": "Dodaj własne polecenie…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} jest w cudzysłowie w tym poleceniu, gdzie powłoka mogłaby wykonać nazwę pliku jako kod: usuń cudzysłów, Coxswain dodaje go sam",
+ "usermenu.unsure": "{placeholder} stoi tam, gdzie powłoka mogłaby wykonać nazwę pliku jako kod, lub gdzie Coxswain nie wie, jak zostanie odczytany (w $(( )), (( )), [[ ]] albo po komentarzu # lub <<): przenieś go stamtąd",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

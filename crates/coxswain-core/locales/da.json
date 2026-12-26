@@ -4272,6 +4272,7 @@
  "usermenu.add": "Tilføj din egen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står i anførselstegn i denne kommando, hvor skallen kunne køre et filnavn som kode: fjern anførselstegnene, Coxswain sætter dem selv",
+ "usermenu.unsure": "{placeholder} står hvor skallen kunne køre et filnavn som kode, eller hvor Coxswain ikke kan se hvordan det læses (i $(( )), (( )), [[ ]], eller efter en #-kommentar eller <<): flyt den ud derfra",
  "usermenu.scripts_folder": "Åbn scriptmappen",
  "usermenu.sha256": "SHA-256 af filen",
  "usermenu.terminal": "Åbn en terminal her",

@@ -279,8 +279,9 @@ pub fn open(choice: &str, dir: &str, inner: &[String], s: &Sys) -> Option<How> {
     Some(match pick(choice, s)? {
         Pick::Command(c) => {
             // In the command's own quotes (`--working-directory="{dir}"`) sh would read the
-            // quoted folder as code: there the quotes are closed around it (`tools::put`).
-            let mut line = if windows { c.replace("{dir}", ".") } else { crate::tools::put(&c, "{dir}", &quote(dir)) };
+            // quoted folder as code: there the quotes are closed around it (`tools::put`). Where
+            // bash would evaluate it, or after a comment or `<<`, no terminal is opened.
+            let mut line = if windows { c.replace("{dir}", ".") } else { crate::tools::put(&c, "{dir}", &quote(dir))? };
             if !inner.is_empty() {
                 let first = line.split_whitespace().next().unwrap_or_default().to_string();
                 let words: Vec<String> = flags(&first, dir).1.into_iter().chain(inner.iter().map(|a| quote(a))).collect();

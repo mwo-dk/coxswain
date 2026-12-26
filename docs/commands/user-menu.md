@@ -162,7 +162,14 @@ before the placeholder and open them after it (`git commit -m "Update "%f` or
 `notify-send "Done: "%s`). `%%` may stand inside quotes (`printf '%%s\n' %f`), and on Windows
 `%d`, which is `.` there, may too. On the BSDs, illumos, Linux and macOS a name is also handed to
 the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line, `"${COXSWAIN_0}"`
-in its place), so even inside `$(…)` or a here-document it is never read as code.
+in its place), so even inside `$(…)` it is never read as code.
+
+A few places are refused outright, because there bash works a value out as a sum (and a name
+like `x[$(touch y)]` would run) or Coxswain cannot tell for sure how the shell reads the
+placeholder: inside `$(( … ))`, `(( … ))`, `$[ … ]`, `${ … }` and `[[ … ]]`, and anywhere after
+a `#` comment or a `<<` here-document starts. The status line then says *%f stands where the
+shell could run a file's name as code…* and nothing runs. Arithmetic, tests, comments and
+here-documents that hold no placeholder still work: `[[ -d %d ]]` is refused, `test -d %d` runs.
 
 ## Ready-made entries to copy
 
