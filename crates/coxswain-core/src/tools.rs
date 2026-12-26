@@ -288,6 +288,30 @@ pub fn menu_line(line: &str) -> bool {
     commands(line).iter().all(|c| menu_command(c, &placeholder))
 }
 
+/// Whether some command of `line` runs a placeholder on its own as its program (`%f`,
+/// `timeout 30 %f`, `nice -n 10 "%f"`): there a bare name would be looked up on PATH, so
+/// `expand` gives `./name`. Generous on purpose: wrappers, their options and numbers are
+/// skipped.
+pub fn placeholder_runs(line: &str) -> bool {
+    commands(line).iter().any(|words| {
+        let mut value = false;
+        for w in words {
+            let t = w.text.as_str();
+            let skip = std::mem::take(&mut value)
+                || t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "nohup" | "command" | "exec" | "time" | "setsid" | "builtin" | "stdbuf" | "ionice" | "nice" | "timeout" | "env" | "sudo" | "doas")
+                || t.starts_with('-')
+                || (!t.is_empty() && t.trim_end_matches(['s', 'm', 'h', 'd']).chars().all(|c| c.is_ascii_digit() || c == '.'));
+            if skip {
+                value = matches!(t, "-n" | "-u" | "-g" | "-s" | "-k" | "-c" | "-C" | "--signal" | "--kill-after" | "--user" | "--group");
+                continue;
+            }
+            return matches!(w.raw.as_str(), "%f" | "%s" | "\"%f\"" | "\"%s\"");
+        }
+        false
+    })
+}
+
 /// One word of a command: its text without quotes, and whether it was all one `'…'`.
 struct MenuWord {
     text: String,
@@ -427,16 +451,18 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     if words.iter().any(|w| program_like(w)) || args.iter().any(|w| !w.text.contains(char::is_whitespace) && SHELLS.contains(&program(&w.text))) {
         return false;
     }
-    // The file itself run, by exec as one word (`./%f`, `timeout 30 %f`).
-    if placeholder(first) {
-        return true;
-    }
+
     if matches!(first.as_str(), "$EDITOR" | "${EDITOR}" | "$VISUAL" | "${VISUAL}") {
         return true;
     }
     let base = first.rsplit('/').next().unwrap_or(first);
     if first.contains('$') || base.contains(['*', '?']) || (base.contains('[') && base != "[" && base != "[[") {
         return false;
+    }
+    // The file itself run, by exec as one word (`./%f`, `timeout 30 %f`): `expand` gives it as a
+    // path (`placeholder_runs`), so no program of the same name on PATH runs instead.
+    if placeholder(first) {
+        return true;
     }
     let name = program(first);
     if DANGERS.contains(&name) || (name == "find" && args.iter().any(|a| a.text.starts_with("-exec") || a.text.starts_with("-ok"))) {

@@ -1551,9 +1551,11 @@ impl UserCommand {
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
         use crate::tools::Place;
         let mut line = crate::tools::Line::default();
+        // A name run as the program is a path, never looked up on PATH (`%f` named `sh`).
+        let runs = !cfg!(windows) && crate::tools::placeholder_runs(&self.command);
         let name = file.map(|f| {
             let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
-            if name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains(':') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
+            if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains(':') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() }
         });
         // The variables the names go in: a template naming them could read a name as code.
         if !cfg!(windows) && self.command.contains("COXSWAIN_") {
@@ -2983,6 +2985,13 @@ mod tests {
             assert!(made("python3 tool.py %f").is_ok());
             assert!(made("ls %d | sort").is_ok());
             assert!(made("mpv %f").is_ok());
+            let named = |command: &str, name: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join(name)), &[]).unwrap().shown();
+            assert_eq!(named("timeout 30 %f", "sh"), "timeout 30 ./sh");
+            assert_eq!(named("nice -n 10 \"%f\"", "sh"), "nice -n 10 ./sh");
+            assert_eq!(named("./%f", "sh"), "./sh");
+            assert_eq!(named("ls %f", "sh"), "ls sh");
+            let all = UserCommand { key: "x".into(), label: "x".into(), command: "timeout 30 %s".into(), wait: false, when: None }.expand(dir, None, &[dir.join("sub").join("x")]).unwrap().shown();
+            assert_eq!(all, "timeout 30 '/a b/sub/x'");
             for good in ["sh script.sh %f", "node x.js %f", "sh -c 'vim \"$1\"' _ %f", "tar czf b-$(date +%F).tgz %s", "cd \"%d/My Files\"", "lp -d $PRINTER -n 2 %f", "git commit -m \"Update %f\"", "FILE=%f ./x.sh", "(cd %d && ls)", "convert %f out.png", "nohup mpv \"%f\" >/dev/null 2>&1 &", "$EDITOR %f", "ffmpeg -i %f out.mp4", "pandoc -o out.pdf %f", "convert -resize 50% %f", "mpv --sub-file %s", "make -f %f", "timeout 30 %f", "nice -n 10 %f", "sudo -u bob %f", "foot --working-directory=%d", "kitty --directory %d", "sh -c 'vim \"$@\"' _ %s", "less %f", "cp -r %f x", "[ -e %f ]"] {
                 assert!(made(good).is_ok(), "{good}");
             }
