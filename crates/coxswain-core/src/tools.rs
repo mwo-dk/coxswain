@@ -371,14 +371,32 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         if c == '$' && !double {
             plain_dollar = true;
         }
-        // An unquoted `<` or `>` (not `<(`, `>(`) makes the word a redirection.
+        // An unquoted `<` or `>` (not `<(`, `>(`) makes the word a redirection. It ends the
+        // word before it (`sh>log`), but for a descriptor's number or bash's `{fd}`.
         if matches!(c, '<' | '>') && !double && stack.is_empty() && next != Some('(') {
+            let before = &word.text;
+            let descriptor = before.chars().all(|c| c.is_ascii_digit()) || (before.starts_with('{') && before.ends_with('}') && before[1..before.len() - 1].chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+            if !word.redir && !descriptor && !(before == "&") {
+                let raw_c = word.raw.pop();
+                end(&mut words, &mut word, &mut open);
+                word.raw.extend(raw_c);
+            }
             last_op = true;
             word.redir = true;
         }
         match c {
             '\\' => esc = true,
             '"' => double = !double,
+            // A quote inside `"${…}"` is read by rules this reader does not follow.
+            '\'' if !double && stack.last().is_some_and(|s| s.0 == '{' && s.1) => {
+                lost = true;
+                word.text.push(c);
+            }
+            // A bracket or brace inside `$[…]` or `${…}`: not followed.
+            '[' | '{' if !double && stack.last().is_some_and(|s| s.0 == c) => {
+                lost = true;
+                word.text.push(c);
+            }
             '\'' if !double => {
                 single = true;
                 // bash's `$'…'` reads `\'` as a quote; not after `\$`.
@@ -458,7 +476,14 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 word.text.push(c);
             }
             // `>&`, `<&`, `>|` and `&>` are a redirection's, not a command's end.
-            '&' if op_before || (next == Some('>') && !double) => word.text.push(c),
+            '&' if op_before => word.text.push(c),
+            // `&>`: a redirection of its own (`sh&>log`).
+            '&' if next == Some('>') && !double => {
+                word.raw.pop();
+                end(&mut words, &mut word, &mut open);
+                word.raw.push(c);
+                word.text.push(c);
+            }
             '|' if op_before && word.text.ends_with('>') => word.text.push(c),
             c if c.is_whitespace() || ";&|()".contains(c) => {
                 word.raw.pop();
@@ -502,6 +527,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     let mut skip = false;
     for w in words {
         let op = w.text.trim_start_matches(|c: char| c.is_ascii_digit());
+        let op = if op.starts_with('{') { op.split_once('}').map_or(op, |(_, r)| r) } else { op };
         if std::mem::take(&mut skip) {
             continue;
         }
@@ -603,13 +629,29 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         return all();
     }
     // flock and script run their `-c` through a shell; sudo's `-s` and `-i`, env's `-S` too.
-    let own = args.iter().take_while(|a| a.text.starts_with('-'));
+    // Its own options, before its command: sudo's values skipped (`sudo --chdir /x -s`).
+    let own: Vec<&RuleWord> = {
+        let mut v = vec![];
+        let mut k = 0;
+        while let Some(a) = args.get(k) {
+            let t = a.text.as_str();
+            if !t.starts_with('-') || t == "--" {
+                break;
+            }
+            v.push(a);
+            let value = matches!(name.as_str(), "sudo" | "doas") && matches!(t, "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-U" | "-r" | "-t" | "-T" | "-R" | "--user" | "--group" | "--chdir" | "--chroot" | "--host" | "--prompt" | "--other-user" | "--role" | "--type" | "--close-from");
+            k += if value { 2 } else { 1 };
+        }
+        v
+    };
+    // A short option's letters, also with a value joined (`-qc"…"`, `-iS"sh -c"`).
+    let letters_of = |t: &str| t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect::<String>()).unwrap_or_default();
     let shell_option = |t: &str| {
         let cluster = short(t).unwrap_or_default();
         match name.as_str() {
-            "flock" | "script" => matches!(t, "-c" | "--command") || t.starts_with("--command=") || cluster.contains('c'),
+            "flock" | "script" => matches!(t, "-c" | "--command") || t.starts_with("--command=") || letters_of(t).contains('c'),
             "sudo" | "doas" => matches!(t, "--shell" | "--login") || cluster.contains(['s', 'i']),
-            "env" => t.starts_with("--split-string") || t.starts_with("-S") || cluster.contains('S'),
+            "env" => t.starts_with("--split-string") || letters_of(t).contains('S'),
             _ => false,
         }
     };
@@ -618,7 +660,7 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         let (mut free, mut k, mut at) = (0, 0, args.len());
         while k < args.len() {
             let t = args[k].text.as_str();
-            if matches!(t, "-w" | "-E" | "--timeout" | "--conflict-exit-code" | "--wait") {
+            if matches!(t, "--timeout" | "--conflict-exit-code" | "--wait") || short(t).is_some_and(|c| c.ends_with(['w', 'E'])) {
                 k += 2;
                 continue;
             }
@@ -636,7 +678,7 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     let mine = match name.as_str() {
         "script" => args.iter().any(|a| shell_option(&a.text)),
         "flock" => args[..second].iter().any(|a| shell_option(&a.text)),
-        _ => own.clone().any(|a| shell_option(&a.text)),
+        _ => own.iter().any(|a| shell_option(&a.text)),
     };
     if mine {
         return all();
@@ -658,9 +700,9 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         "ruby" => (&["-e"], "e"),
         "python" | "pypy" => (&["-c"], "c"),
         "node" | "nodejs" | "bun" => (&["-e", "-p", "--eval", "--print"], ""),
-        "php" => (&["-r"], ""),
+        "php" => (&["-r", "-R", "-B", "-E"], ""),
         "lua" | "luajit" | "Rscript" | "osascript" => (&["-e"], ""),
-        "pwsh" | "powershell" => (&["-c", "-Command", "-command", "-EncodedCommand", "-e"], ""),
+        "pwsh" | "powershell" => (&["-c", "-C", "-Command", "-command", "-EncodedCommand", "-e", "-E", "-ec", "-EC"], ""),
         "awk" | "gawk" | "mawk" | "nawk" => (&["-e", "--source"], ""),
         "sed" | "gsed" => (&["-e", "--expression"], ""),
         _ => return vec![],
@@ -682,7 +724,12 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         };
         let known = known.chars().filter(|l| !letters.contains(*l) && *l != 'W').collect::<String>();
         let no_value = |t: &str| !known.is_empty() && (matches!(t, "--norc" | "--noprofile" | "--login" | "--posix" | "--verbose") || short(t).is_some_and(|c| c.chars().all(|l| known.contains(l))));
-        let is_code = |t: &str| options.contains(&t) || short(t).is_some_and(|c| c.contains(|l| letters.contains(l)));
+        // (PowerShell takes any start of a parameter's name, in any case: `-C`, `-Comm`.)
+        let pwsh = |t: &str| {
+            let l = t.to_ascii_lowercase();
+            matches!(kind, "pwsh" | "powershell") && l.len() >= 2 && ["-command", "-commandwithargs", "-encodedcommand"].iter().any(|o| o.starts_with(&l))
+        };
+        let is_code = |t: &str| options.contains(&t) || pwsh(t) || short(t).is_some_and(|c| c.contains(|l| letters.contains(l)));
         let is_joined = |t: &str| {
             let prefix: String = t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect()).unwrap_or_default();
             !is_code(t) && (options.iter().any(|o| t.starts_with(o) && t.len() > o.len()) || (!letters.is_empty() && prefix.contains(|l| letters.contains(l)) && prefix.len() + 1 < t.len()))
@@ -731,12 +778,18 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         if matches!(t, "-f" | "--file") || t.starts_with("--file=") {
             script = true;
         }
-        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F" | "-i" | "--include" | "-l" | "--load") {
+        if matches!(kind, "awk" | "gawk" | "mawk" | "nawk") && matches!(t, "-v" | "-F" | "-i" | "--include" | "-l" | "--load" | "--assign" | "--field-separator") {
             j += 1;
         }
-        // BSD sed's `-i ''`: its suffix, empty.
-        if t == "-i" && matches!(kind, "sed" | "gsed") && args.get(j + 1).is_some_and(|a| a.text.is_empty()) {
-            j += 1;
+        // GNU sed's `-l` takes a value; BSD sed's `-i` and `-I` do (`sed -i '' …`).
+        if matches!(kind, "sed" | "gsed") {
+            let gnu = kind == "gsed" || cfg!(any(target_os = "linux", target_os = "android"));
+            // (An empty word after `-i` is a suffix in either: `sed -i '' …`.)
+            let empty = t == "-i" && args.get(j + 1).is_some_and(|a| a.text.is_empty() && a.raw != a.text);
+            if (gnu && t == "-l") || (!gnu && matches!(t, "-i" | "-I")) || empty {
+                j += 2;
+                continue;
+            }
         }
         j += 1;
     }
