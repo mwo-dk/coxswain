@@ -899,29 +899,38 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     let mut dirs = vec![];
     if !folder || fs::symlink_metadata(to).is_ok() {
         let r = copy_entry(src, to, &mut dirs);
-        // Also when it failed half way: what was made stays, and keeps its own mode.
-        settle(&dirs, to, to);
+        // Also when it failed half way: what was made stays, and keeps its own mode. These
+        // folders are in a place others may write: each is set only through a handle that is
+        // still the folder made (`settle`).
+        settle(&dirs, true);
         r?;
         // A file or a link is only ever made new.
         *made = (!folder).then(|| to.to_path_buf());
         return Ok(());
     }
     let tmp = passing_dir(to)?;
-    dirs.push((tmp.clone(), meta));
-    let r = (|| {
+    dirs.push(MadeDir::new(&tmp, meta));
+    let filled = (|| {
         for de in fs::read_dir(src)? {
             let de = de?;
             copy_entry(&de.path(), &tmp.join(de.file_name()), &mut dirs)?;
         }
-        put(&tmp, to)
+        Ok(())
     })();
-    if r.is_ok() || (crate::stop::asked() && put(&tmp, to).is_ok()) {
+    // Settled while still under the passing name, inside which no one else can change anything,
+    // then named. Stopped, it is named with what was copied so far.
+    let named = (filled.is_ok() || crate::stop::asked()).then(|| {
+        settle(&dirs, true);
+        put(&tmp, to)
+    });
+    if matches!(named, Some(Ok(()))) {
         *made = Some(to.to_path_buf());
-        settle(&dirs, &tmp, to);
     } else {
+        // This user's alone again, so all of it can go.
+        settle(&dirs, false);
         let _ = fs::remove_dir_all(&tmp);
     }
-    r
+    filled.and(named.unwrap_or(Ok(())))
 }
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
@@ -963,30 +972,73 @@ fn own_dir() -> fs::DirBuilder {
     b
 }
 
-/// The folders a copy made (`dirs`, each with its original's metadata) given their originals'
-/// dates and permission bits, not their set-user or set-group ones, the innermost first, once
-/// all is in: a read-only one would have kept its files out, and each file made in one changed
-/// its date. They were made under `from` (a passing name, or `to` itself) and are under `to` now.
-/// On Windows nothing is set: a folder's ACLs are left as the system made them.
-fn settle(dirs: &[(PathBuf, fs::Metadata)], from: &Path, to: &Path) {
+/// A folder a copy or a move made: where, its original's metadata, and (unix) which folder it is
+/// on its disk, so a link or another folder put at its name meanwhile is never set instead.
+struct MadeDir {
+    path: PathBuf,
+    meta: fs::Metadata,
     #[cfg(unix)]
-    for (p, meta) in dirs.iter().rev() {
-        use std::os::unix::fs::PermissionsExt;
-        let p = match p.strip_prefix(from) {
-            Ok(rel) if rel.as_os_str().is_empty() => to.to_path_buf(),
-            Ok(rel) => to.join(rel),
-            Err(_) => p.clone(),
+    id: Option<(u64, u64)>,
+}
+
+impl MadeDir {
+    fn new(path: &Path, meta: fs::Metadata) -> Self {
+        #[cfg(unix)]
+        let id = {
+            use std::os::unix::fs::MetadataExt;
+            fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
         };
-        let _ = meta.modified().and_then(|t| fs::File::open(&p)?.set_modified(t));
-        let _ = fs::set_permissions(&p, fs::Permissions::from_mode(meta.permissions().mode() & 0o777));
+        MadeDir {
+            path: path.to_path_buf(),
+            meta,
+            #[cfg(unix)]
+            id,
+        }
+    }
+
+    /// Its original's date and the bits of its mode in `mask`, or with `mask` `None` this
+    /// user's alone (`0700`) again; set through a handle opened without following a link and
+    /// found to be the folder made, never by its name.
+    #[cfg(unix)]
+    fn set(&self, mask: Option<u32>) -> io::Result<()> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&self.path)?;
+        let m = f.metadata()?;
+        if self.id != Some((m.dev(), m.ino())) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "not the folder made"));
+        }
+        let mode = match mask {
+            Some(mask) => {
+                if let Ok(t) = self.meta.modified() {
+                    f.set_modified(t)?;
+                }
+                self.meta.permissions().mode() & mask
+            }
+            None => 0o700,
+        };
+        f.set_permissions(fs::Permissions::from_mode(mode))
+    }
+}
+
+/// The folders a copy made given their originals' dates and permission bits (the sticky one too), the innermost
+/// first, once all is in (#1789): a read-only one would have kept its files out, and each file
+/// made in one changed its date; with `own` false, this user's alone again (a failed copy's,
+/// so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
+/// made them.
+fn settle(dirs: &[MadeDir], own: bool) {
+    #[cfg(unix)]
+    for d in dirs.iter().rev() {
+        // Permission bits and the sticky one (a shared folder whose files only their owners
+        // may remove stays so), not set-user or set-group ones.
+        let _ = d.set(own.then_some(0o1777));
     }
     #[cfg(not(unix))]
-    let _ = (dirs, from, to);
+    let _ = (dirs, own);
 }
 
 /// `src` to `to`. A folder made here is noted in `dirs` for `settle`; one that is there is
 /// merged into and keeps its own mode.
-fn copy_entry(src: &Path, to: &Path, dirs: &mut Vec<(PathBuf, fs::Metadata)>) -> io::Result<()> {
+fn copy_entry(src: &Path, to: &Path, dirs: &mut Vec<MadeDir>) -> io::Result<()> {
     crate::stop::check()?;
     let meta = fs::symlink_metadata(src)?;
     let ft = meta.file_type();
@@ -1014,7 +1066,7 @@ fn copy_entry(src: &Path, to: &Path, dirs: &mut Vec<(PathBuf, fs::Metadata)>) ->
     }
     if ft.is_dir() {
         match own_dir().create(to) {
-            Ok(()) => dirs.push((to.to_path_buf(), meta)),
+            Ok(()) => dirs.push(MadeDir::new(to, meta)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && to.is_dir() => {}
             Err(e) => return Err(e),
         }
@@ -1606,6 +1658,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     }
     // For this user alone until its files are in and it has its own mode, below.
     own_dir().create(to)?;
+    let made = MadeDir::new(to, meta.clone());
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
     let inside: Vec<_> = fs::read_dir(src)?.collect::<io::Result<_>>()?;
@@ -1614,10 +1667,12 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     }
     keep(&meta, src, to);
     // Its own permissions and date once the files are in: a read-only folder would have kept
-    // them out, and each file made in it changed its date.
+    // them out, and each file made in it changed its date. Its whole mode, as a rename keeps
+    // it; through a handle that is still the folder made, not by its name (#1789).
     #[cfg(unix)]
-    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
-    let _ = fs::set_permissions(to, meta.permissions());
+    let _ = made.set(Some(0o7777));
+    #[cfg(not(unix))]
+    let _ = (made, fs::set_permissions(to, meta.permissions()));
     fs::remove_dir(src)?;
     // Gone over whole: one item, the folder, instead of what is in it.
     log.done.truncate(mark);
@@ -3880,7 +3935,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let d = super::Scratch::named("copy-modes");
         let set = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
-        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777;
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
         struct Open(PathBuf);
         impl Drop for Open {
             fn drop(&mut self) {
@@ -3893,6 +3948,7 @@ mod tests {
         let src = d.join("private");
         std::fs::create_dir_all(src.join("inner")).unwrap();
         std::fs::create_dir_all(src.join("ro")).unwrap();
+        std::fs::create_dir_all(src.join("drop")).unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
         std::fs::write(src.join("inner/b.txt"), "b").unwrap();
         std::fs::write(src.join("ro/c.txt"), "c").unwrap();
@@ -3900,13 +3956,15 @@ mod tests {
         set(&src.join("inner/b.txt"), 0o600);
         set(&src.join("inner"), 0o750);
         set(&src.join("ro"), 0o555);
+        // A shared drop folder keeps its sticky bit: only a file's owner may remove it there.
+        set(&src.join("drop"), 0o1777);
         set(&src, 0o700);
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         for p in ["ro", "inner", ""] {
             std::fs::File::open(src.join(p)).unwrap().set_modified(old).unwrap();
         }
         let check = |to: &Path| {
-            assert_eq!([mode(to), mode(&to.join("inner")), mode(&to.join("ro"))], [0o700, 0o750, 0o555], "{}", to.display());
+            assert_eq!([mode(to), mode(&to.join("inner")), mode(&to.join("ro")), mode(&to.join("drop"))], [0o700, 0o750, 0o555, 0o1777], "{}", to.display());
             assert_eq!([mode(&to.join("a.txt")), mode(&to.join("inner/b.txt"))], [0o644, 0o600]);
             for p in ["ro", "inner", ""] {
                 assert_eq!(std::fs::metadata(to.join(p)).unwrap().modified().unwrap(), old, "{p}");
@@ -3947,6 +4005,46 @@ mod tests {
         assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
         std::fs::rename(&moved_in, &moved).unwrap();
         check(&moved);
+    }
+
+    /// A folder a copy made into a folder that was there, then swapped meanwhile for a link to
+    /// another folder, is never given its mode or date through the link (#1789): the other
+    /// folder stays as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_put_at_a_copied_folder_s_name_is_never_followed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("copy-swap");
+        let set = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        let src = d.join("private");
+        std::fs::create_dir_all(src.join("inner")).unwrap();
+        std::fs::write(src.join("inner/b.txt"), "b").unwrap();
+        set(&src.join("inner"), 0o777);
+        let victim = d.join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        set(&victim, 0o700);
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::open(src.join("inner")).unwrap().set_modified(old).unwrap();
+        let merge = d.join("merge");
+        std::fs::create_dir_all(merge.join("private")).unwrap();
+        INTO.set((d.to_path_buf(), vec![]));
+        // Before the file in `inner` gets its name: `inner` moved away, a link to `victim` put
+        // in its place.
+        super::MEANWHILE.set(Some(|to| {
+            let inner = to.parent().unwrap();
+            if inner.file_name() == Some("inner".as_ref()) && !inner.is_symlink() {
+                let root = INTO.with_borrow(|(r, _)| r.clone());
+                std::fs::rename(inner, root.join("moved-away")).unwrap();
+                std::os::unix::fs::symlink(root.join("victim"), inner).unwrap();
+            }
+        }));
+        let r = super::copy(&src, &merge);
+        super::MEANWHILE.set(None);
+        assert!(r.is_err());
+        assert!(merge.join("private/inner").is_symlink());
+        let v = std::fs::metadata(&victim).unwrap();
+        assert_eq!(v.permissions().mode() & 0o7777, 0o700);
+        assert_ne!(v.modified().unwrap(), old);
     }
 
     /// A disk's top folder the user cannot write (another disk mounted at a folder root
