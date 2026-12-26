@@ -313,6 +313,9 @@ export const diskName = (name) => !!endingOf(disk.all, name);
 export const diskSure = (name) => diskName(name) && !/\.(vhd|img)$/i.test(name);
 /** The `.vhd` and `.img` files the preview found to be disk images (`preview::archive`, through the preview door). */
 export const diskSeen = new Set();
+/** The `.mat` files the preview found to be backgammon matches (`viewers::detect`): only those
+ *  offer Open games, not MATLAB's. */
+export const matchSeen = new Set();
 /** `name` with its archive ending (.tar.gz whole) swapped for `ending`, or `ending` added. */
 export const withEnding = (name, ending) => name.slice(0, name.length - (endingOf(archive.all, name)?.length ?? 0)) + ending;
 /** The pack format (of `formats`, from the core) whose ending `name` has, if any. */
@@ -402,7 +405,8 @@ export function isLogName(name) {
 }
 
 /** A games file by its name: "pgn" (also packed, a SCID database's .si4 or .si5 and a ChessBase database's .cbh), "epd" (EPD and FEN), "sgf" (Go), "pdn"
- *  (draughts), "shogi" (KIF, CSA), "pbn" (bridge), or ""
+ *  (draughts), "shogi" (KIF, CSA), "pbn" (bridge), "mat" (backgammon, or
+ *  MATLAB's: the session tells them by their bytes), or ""
  *  (`chess::format`). A Polyglot book (.bin) is known by its bytes: `chess_is_book`. */
 export function chessFormat(name) {
   const n = name.toLowerCase();
@@ -412,6 +416,7 @@ export function chessFormat(name) {
   if (n.endsWith(".pdn")) return "pdn";
   if (/\.(kif|kifu|csa)$/.test(n)) return "shogi";
   if (n.endsWith(".pbn")) return "pbn";
+  if (n.endsWith(".mat")) return "mat";
   return "";
 }
 

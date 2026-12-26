@@ -40,7 +40,7 @@ media = ["dep:lofty"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
-games = ["dep:bragd-gamefiles", "dep:bragd-boards", "dep:rules-chess"]
+games = ["dep:bragd-gamefiles", "dep:bragd-boards", "dep:rules-chess", "dep:rules-backgammon"]
 bom = []
 provenance = ["dep:x509-parser"]
 disk_images = []
@@ -146,6 +146,9 @@ bragd-gamefiles = { version = "=0.3.1", optional = true }
 bragd-boards = { version = "=0.2.1", optional = true }
 # Chess positions and moves for playing on and the engines (#1350; cozy-chess before).
 rules-chess = { version = "=0.1.2", optional = true }
+# Backgammon positions, dice and the cube, as bragd-gamefiles' match reader plays them (#1323): the
+# board the preview draws. The version bragd-gamefiles uses.
+rules-backgammon = { version = "=0.2.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }

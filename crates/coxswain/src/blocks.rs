@@ -3100,6 +3100,8 @@ pub fn symbol(s: &str) -> String {
         ("chess", Some('w' | 'b'), Some(p)) => chess(p).to_string(),
         ("go", Some('b'), None) => "●".into(),
         ("go", Some('w'), None) => "○".into(),
+        // Backgammon's checkers: both a disc, told apart by their colour (`side`).
+        ("backgammon", Some('w' | 'b'), None) => "●".into(),
         ("draughts", Some('w'), Some('K')) => "⛁".into(),
         ("draughts", Some('b'), Some('K')) => "⛃".into(),
         ("draughts", Some('w'), _) => "⛀".into(),
@@ -3119,13 +3121,16 @@ fn symbol_label(o: &str) -> String {
 /// White's pieces light, Black's dark, whatever the square.
 fn side(s: &str) -> Option<bool> {
     let (family, code) = s.split_once(':')?;
-    matches!(family, "chess" | "draughts" | "go").then(|| code.starts_with('w'))
+    matches!(family, "chess" | "draughts" | "go" | "backgammon").then(|| code.starts_with('w'))
 }
 
 fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) {
     // Row labels as wide as they need (a bridge seat with its player), up to a fifth of the room.
     let label_w = g.rows.iter().map(|r| r.width()).max().unwrap_or(0).min(usize::from(area.width / 5).max(4)) as u16;
     let board = g.cells.iter().any(|(s, _, _)| s.starts_with("chess:") || s.starts_with("draughts:"));
+    // A backgammon board (`preview::backgammon`): the points in stripes of the board's two
+    // colours, the bar and the trays in the dark one, so both colours of checker show.
+    let backgammon = g.cells.iter().any(|(s, _, _)| s.starts_with("backgammon:"));
     let x0 = area.x + label_w + u16::from(label_w > 0);
     let y0 = area.y + u16::from(!g.columns.is_empty());
     // What each cell shows: its symbol drawn, an empty point its crossing.
@@ -3172,7 +3177,13 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 break;
             }
             let (sym, marks, tint) = g.cells.get((r * g.w + c) as usize).cloned().unwrap_or_default();
-            let square = if board { if (r + c) % 2 == 0 { pen.light } else { pen.dark } } else { pen.base.bg.unwrap_or(Color::Reset) };
+            let square = if backgammon {
+                if c == 6 || c == 13 || r == 0 || r + 1 == g.h { pen.dark } else if c % 2 == 0 { pen.light } else { mix(pen.dark, pen.light) }
+            } else if board {
+                if (r + c) % 2 == 0 { pen.light } else { pen.dark }
+            } else {
+                pen.base.bg.unwrap_or(Color::Reset)
+            };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
             let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
             if marks.contains(Marks::LAST) {
@@ -3192,6 +3203,10 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if marks.contains(Marks::PICKABLE) {
                 let (r, gr, bl) = boards::PICKABLE;
                 st = st.bg(mix(Color::Rgb(r, gr, bl), st.bg.unwrap_or(square)));
+            }
+            // A backgammon board's numbers, dice and cube: dark on the light stripes, light on the dark.
+            if backgammon && sym.starts_with("text:") {
+                st = st.fg(if square == pen.dark { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);
             }
             if let Some(white) = side(&sym) {
                 st = st.fg(if white { Color::Rgb(0xf4, 0xf1, 0xea) } else { Color::Rgb(0x16, 0x16, 0x16) }).add_modifier(Modifier::BOLD);

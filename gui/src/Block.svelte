@@ -830,6 +830,20 @@
             {#each b.column_labels as l, j (j)}<span class="glabel" style:grid-row={b.rows + 1 + gy} style:grid-column={j + 1 + gx}>{l}</span>{/each}
           {/if}
         {/if}
+        {#if board === "backgammon"}
+          <!-- Under the checkers: the points as triangles from each edge, in the board's two
+               colours by turns; the bar and the trays in the dark one (`preview::backgammon`). -->
+          <svg class="bgl" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
+            style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
+            {#each [6, 13] as x (x)}<rect class="frame" x={x} y="0" width="1" height={b.rows} />{/each}
+            {#each Array.from({ length: b.columns }) as _, x (x)}
+              {#if x !== 6 && x !== 13}
+                <polygon class:alt={x % 2 === 1} points="{x},1 {x + 1},1 {x + 0.5},{(b.rows - 1) / 2}" />
+                <polygon class:alt={x % 2 === 0} points="{x},{b.rows - 1} {x + 1},{b.rows - 1} {x + 0.5},{(b.rows + 1) / 2}" />
+              {/if}
+            {/each}
+          </svg>
+        {/if}
         {#each Array.from({ length: b.rows }) as _, r (r)}
           {#if b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column="1">{b.row_labels[r]}</span>{/if}
           {#if goBoard && b.row_labels.length}<span class="glabel" style:grid-row={r + 1 + gy} style:grid-column={b.columns + 1 + gx}>{b.row_labels[r]}</span>{/if}
@@ -1011,6 +1025,15 @@
   .grid.go .code { color: #b00000; font-weight: bold; background: var(--light); border-radius: 50%; padding: 0 0.25em; }
   .grid.go .gcell.last::after { content: ""; position: absolute; width: 36%; height: 36%; border-radius: 50%; box-sizing: border-box; border: calc(var(--cell) * 0.06) solid #f4f4f0; mix-blend-mode: difference; pointer-events: none; }
   .xq text { stroke: none; font-size: 0.5px; }
+  /* A backgammon board: felt of the light square, points of the dark one and a shade between,
+     the checkers' pictures, their counts and the dice as plain numbers. */
+  .grid.backgammon { background: var(--light); color: var(--dark); --cell: clamp(1em, calc((100cqi - 2em) / var(--cols)), 3em); }
+  .grid.backgammon .gcell { background: none; }
+  .bgl { pointer-events: none; width: 100%; height: 100%; fill: var(--dark); }
+  .bgl .alt { fill: color-mix(in srgb, var(--dark) 55%, var(--light)); }
+  .bgl .frame { fill: color-mix(in srgb, var(--dark) 80%, black); }
+  .grid.backgammon .art { width: 88%; height: 88%; }
+  .grid.backgammon .code { font-weight: bold; color: #111; background: rgb(255 255 255 / 0.7); border-radius: 0.25em; padding: 0 0.2em; }
   .art { position: relative; width: 100%; height: 100%; display: block; }
   .grid.xiangqi .art { width: 92%; height: 92%; }
   .art.turn { transform: rotate(180deg); }

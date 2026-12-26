@@ -234,7 +234,7 @@ const XQ = { K: "帥", A: "仕", B: "相", N: "傌", R: "俥", C: "炮", P: "兵
  *  and for the games' pieces the app's own picture (`src`, a fixed path built only from a code
  *  the patterns allow, so a plugin's symbol can name no other file), whether it is turned round
  *  (`turn`: Gote's shogi pieces) and its tooltip (`tip`). Families the app draws: chess,
- *  draughts, shogi, xiangqi and go (pictures), and a Go board's star point (`go:+`); `text:`
+ *  draughts, shogi, xiangqi, go and backgammon (pictures), and a Go board's star point (`go:+`); `text:`
  *  and any other family show their code. */
 export function symbol(s) {
   if (!s) return { text: "", cls: "" };
@@ -260,11 +260,13 @@ export function symbol(s) {
   }
   if (family === "go" && (code === "b" || code === "w")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}`, src: `vendor/game-pieces/go-${code}.svg` };
   if (family === "go" && code === "+") return { text: "", cls: "star" };
+  // Backgammon's checkers (`preview::backgammon`): a white and a black disc.
+  if (family === "backgammon" && (code === "w" || code === "b")) return { text: code === "b" ? "●" : "○", cls: `stone ${code}`, src: `vendor/game-pieces/go-${code}.svg` };
   return { text: code, cls: "code" };
 }
 
-/** What a grid is drawn as, by its cells: the board of `chess`, `draughts`, `shogi`, `xiangqi`
- *  or `go` (the family of its first piece), `cards` when every cell is text (a bridge table,
+/** What a grid is drawn as, by its cells: the board of `chess`, `draughts`, `shogi`, `xiangqi`,
+ *  `go` or `backgammon` (the family of its first piece), `cards` when every cell is text (a bridge table,
  *  an auction), `go` for any other grid on `points` (a Go board with no stone yet), or "" for
  *  any other grid. */
 export function boardOf(cells, points = false) {
@@ -273,7 +275,7 @@ export function boardOf(cells, points = false) {
     const s = c?.[0];
     if (!s || s.startsWith("text:")) continue;
     const f = /^([a-z]+):/.exec(s)?.[1];
-    if (["chess", "draughts", "shogi", "xiangqi", "go"].includes(f)) return f;
+    if (["chess", "draughts", "shogi", "xiangqi", "go", "backgammon"].includes(f)) return f;
     text = false;
   }
   if (points) return "go";

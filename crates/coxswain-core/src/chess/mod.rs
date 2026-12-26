@@ -64,7 +64,9 @@ pub fn format(path: &Path) -> Option<Format> {
 /// The games file `path` is: `format`, for a `.bin` file whether its bytes are a Polyglot
 /// book's, and for any other whether they are a DhtmlXQ xiangqi game's (read as PGN). It reads the file, so it is for one file the user is on, not a listing.
 pub fn sniff(path: &Path) -> Option<Format> {
-    format(path).or_else(|| polyglot::is_book(path).then_some(Format::Book)).or_else(|| games::is_dhtml(path).then_some(Format::Pgn))
+    format(path)
+        // A `.mat` is a backgammon match only by its text: MATLAB's are binary.
+        .or_else(|| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mat")).then_some(()).filter(|_| crate::backgammon::sniff(path)).map(|_| Format::Backgammon)).or_else(|| polyglot::is_book(path).then_some(Format::Book)).or_else(|| games::is_dhtml(path).then_some(Format::Pgn))
 }
 
 

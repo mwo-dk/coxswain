@@ -2,7 +2,7 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, matchSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginPage from "./PluginPage.svelte";
@@ -139,12 +139,16 @@
    *  or model. */
   const geoSource = $derived(!!e && !e.is_dir && ui.previewSource === true && (isGeoText(e.name) || isScad(e.name)));
   // What a file's bytes say where its name is not enough (`viewers::detect`): a .h5 holding a
-  // Keras model is drawn by Netron, a .dot that is a Word template goes to the Office preview.
+  // Keras model is drawn by Netron, a .dot that is a Word template goes to the Office preview, a
+  // .mat or .sgf that is a backgammon match to its board.
   // Inside an archive only once there is a copy: nothing is unpacked for this.
   $effect(() => {
     const cur = e;
-    if (!cur || cur.is_dir || cur.online || !/\.(h5|dot)$/i.test(cur.name) || sniffed.path === cur.path || (inside && cur === raw)) return;
-    invoke("viewer_detect", { path: cur.path }).then((k) => e?.path === cur.path && k !== previewKind(cur) && (sniffed = { path: cur.path, kind: k }), () => {});
+    if (!cur || cur.is_dir || cur.online || !/\.(h5|dot|mat|sgf)$/i.test(cur.name) || sniffed.path === cur.path || (inside && cur === raw)) return;
+    invoke("viewer_detect", { path: cur.path }).then((k) => {
+      if (k === "backgammon") matchSeen.add(cur.path);
+      if (e?.path === cur.path && k !== previewKind(cur)) sniffed = { path: cur.path, kind: k };
+    }, () => {});
   });
   // A file a plugin shows (#1199): one Coxswain shows as text, or of a type the user gave a
   // plugin in Settings → Plugins. Asked of every file on the disk the cursor comes to; the core
@@ -229,8 +233,8 @@
       (err) => {
         if (stale || paneGone || e?.path !== path || kindAny !== k) return;
         // A plugin that could not open says why where its preview would be.
-        if ((k === "chess" || k === "go") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
-        if ((k === "chess" || k === "go") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
+        if ((k === "chess" || k === "go" || k === "backgammon") && String(err).includes(LOCKED)) return void (lockedAt = untrack(() => raw.path));
+        if ((k === "chess" || k === "go" || k === "backgammon") && untrack(() => inside)) return void needsCopy(untrack(() => raw.path));
         opened = k === "plugin" ? { path, kind: k, arm: "here", error: String(err?.message ?? err) } : { path, kind: k, arm: "here" };
       },
     );
@@ -831,12 +835,12 @@
         </div>
       {/if}
       <!-- A games file in a window of its own, as Open games (Alt+K) opens it. -->
-      {#if arm === "blocks" && (kind === "chess" || kind === "go")}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: kind, feature: kind })}>{"\u{f065}"}</button>{/if}
+      {#if arm === "blocks" && (kind === "chess" || kind === "go" || kind === "backgammon")}<button class="icon-btn" title={t("chess.window")} onclick={() => (ui.modal = { kind: "blocks", path: e.path, any: kind, feature: kind })}>{"\u{f065}"}</button>{/if}
       {@render closer()}
     </header>
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "provenance") && !source && !diffing} class:logs={session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "backgammon" || kind === "provenance") && !source && !diffing} class:logs={session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       <!-- Coxswain's own index or store: what it holds, not its bytes. -->
       {#if session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
