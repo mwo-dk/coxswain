@@ -1563,8 +1563,9 @@ impl UserCommand {
             .unwrap_or_default();
         let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
-        // Inside the template's own `"…"` a value goes in as `${COXSWAIN_n}`, already quoted.
-        let bare = |q: &str| q.replace("\"${", "${").replace("}\"", "}");
+        // Inside the template's own `"…"` they are closed before a value and opened again after
+        // it, so the value keeps its own quotes (`"Update ""${COXSWAIN_0}"""`).
+        let bare = |q: &str| format!("\"{q}\"");
         let double = |i: usize| names.iter().any(|n| n.at == i && n.double);
         let quoting = crate::tools::quoting(&self.command, !cfg!(windows));
         let mut out = String::new();
@@ -2980,9 +2981,9 @@ mod tests {
             return;
         }
         // In the template's `"…"` the name is the one word it is already.
-        assert_eq!(quoted("vim \"%f\"").unwrap().cmd, "vim \"${COXSWAIN_0}\"");
-        assert_eq!(quoted("vim \"%f\"").unwrap().shown(), "vim '$(touch x)'");
-        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C '/a b' .");
+        assert_eq!(quoted("vim \"%f\"").unwrap().cmd, "vim \"\"\"${COXSWAIN_0}\"\"\"");
+        assert_eq!(quoted("vim \"%f\"").unwrap().shown(), "vim \"\"'$(touch x)'\"\"");
+        assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C \"\"'/a b'\"\" .");
         // An escaped quote opens nothing.
         assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
         // Run as the program, a name is a path, never a program of that name on PATH; given
@@ -3000,7 +3001,7 @@ mod tests {
             "awk %f x", "gawk -v a=1 %f x", "sed %f x", "sed -e %f x", "deno eval %f",
             "xargs vim %f", "watch ls %f", "ssh host cat %f", "su -c x %f", "sudo -s %f", "sudo -i vim %f", "sudo --login vim %f", "nohup xargs vim %f",
             "find . -name %f -exec rm {} \\;", "find %d -execdir x {} \\;", "env -S \"sh -c\" %f", "env --split-string=x %f", "at now %f", "batch %f",
-            "parallel echo ::: %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
+            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "bash script -c %f", "perl -w x -e %f", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "flock /tmp/l -c %f", "script -c %f /dev/null", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
             assert_eq!(quoted(bad).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => p)), "{bad}");
@@ -3010,7 +3011,7 @@ mod tests {
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
             "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f", "xterm -e vim %f",
             "timeout 30 %f", "make -f %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
-            "mpv --sub-file=%f x", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
+            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "strace -o log vim %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }

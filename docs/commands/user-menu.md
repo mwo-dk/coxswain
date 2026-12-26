@@ -155,7 +155,7 @@ inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become anothe
 terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
 handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
 `"${COXSWAIN_0}"` in its place), so names with spaces, quotes or `$(…)` in them stay one word.
-Inside your own `"…"` the name goes in as part of that word (`git commit -m "Update %f"`).
+Inside your own `"…"` Coxswain closes them before the name and opens them again after it, so the name stays part of that word (`git commit -m "Update %f"`).
 
 **An entry hands the name to the program as one word, and a program that runs its arguments
 will run it.** `python3 %f` runs the file; `vim %f` opens it. Where the shell, or a program
@@ -168,8 +168,9 @@ form.
 | A placeholder inside `'…'` (also bash's `$'…'`) or after `\` (`ls '%s'`) | the name would be part of your quoted text | `ls %s` |
 | Inside `$(…)`, backquotes, `<(…)` or `>(…)` (`echo $(basename %f)`) | the shell reads the substitution as a line of its own | `basename %f`, or a script |
 | In or after a here-document or here-string (`cat <<< %f`) | the text may go to a program that reads commands | `cat %f`, or a script |
-| As the code of a shell (`sh -c "vim %f"`, `sh -c %f`), of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |
-| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `at`, `batch` or `parallel` | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
+| As the code of a shell, wherever its `-c` stands (`sh -c "vim %f"`, `sh -o x -c %f`), of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |
+| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `runuser`, `chroot`, `systemd-run`, `busybox`, `trap`, `alias`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `flock -c`, `script -c`, `at`, `batch` or `parallel`, also behind `nice`, `nohup`, `timeout`, `strace`, `env` or `sudo` | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
+| On a command whose program is named by a variable, a substitution or a pattern (`$X %f`, `/bin/s* %f`) | which program runs cannot be told | the program's own name |
 | A terminal's one word after `-e` (`xterm -e %f`, `xterm -e "vim %f"`) | the terminal hands that word to a shell | `xterm -e vim %f` |
 
 Fixed code after `sh -c '…'`, with the names after it, is fine: `sh -c 'vim "$1"' _ %f` hands

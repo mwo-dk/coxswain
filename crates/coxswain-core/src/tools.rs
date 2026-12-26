@@ -278,7 +278,7 @@ pub struct Name {
 
 /// Programs that read what they are given as a command line of their own, or run it through a
 /// shell: no name goes to them (#1816).
-const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval"];
+const REREADERS: &[&str] = &["xargs", "watch", "ssh", "su", "at", "batch", "parallel", "eval", "trap", "alias", "busybox", "runuser", "chroot", "systemd-run"];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
 const TERMINALS_RUN: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole",
@@ -449,7 +449,9 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
             continue;
         }
         let takes: &[&str] = match base(w).as_str() {
-            "nohup" | "exec" | "command" | "builtin" | "setsid" => &[],
+            "nohup" | "command" | "builtin" | "setsid" => &[],
+            "exec" => &["-a"],
+            "strace" | "ltrace" => &["-o", "-e", "-p", "-s", "-u", "-E", "-P", "-a", "-b", "-I", "-X"],
             "nice" => &["-n"],
             "timeout" => &["-s", "-k", "--signal", "--kill-after"],
             "stdbuf" => &["-i", "-o", "-e"],
@@ -488,10 +490,16 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     }
     let Some(program) = words.get(i) else { return (vec![], false) };
     let runs = matches!(program.raw.as_str(), "%f" | "\"%f\"" | "%s" | "\"%s\"" | "%d" | "\"%d\"");
+    // A program named by a variable, a substitution or a pattern (`$X`, `/bin/s*`): which one
+    // runs cannot be told.
+    if !runs && program.text.contains(['$', '`', '*', '?', '[']) && program.text != "[" && program.text != "[[" {
+        return (all(), false);
+    }
     let name = base(program);
     let args = &words[i + 1..];
     let kind = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
-    if REREADERS.contains(&name.as_str()) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
+    let command_option = args.iter().any(|a| matches!(a.text.as_str(), "-c" | "--command") || a.text.starts_with("--command="));
+    if REREADERS.contains(&name.as_str()) || (matches!(name.as_str(), "flock" | "script") && command_option) || (name == "find" && args.iter().any(|a| matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))) || (name == "deno" && args.first().is_some_and(|a| a.text == "eval")) {
         return (all(), runs);
     }
     // A terminal's one word after `-e` goes to a shell.
@@ -524,11 +532,9 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     while j < args.len() {
         let t = args[j].text.as_str();
         if !t.starts_with('-') || t == "-" {
+            // A script, an option's value or an argument: the code options after it count too
+            // (`sh -o x -c %f`).
             first_free.get_or_insert(j);
-            // A shell's or interpreter's script, then its arguments: data.
-            if !matches!(kind, "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed") {
-                break;
-            }
             j += 1;
             continue;
         }
