@@ -411,7 +411,7 @@ impl Model {
             id: Cow::Owned(format!("{repo}/{file}")),
             name: Cow::Owned(format!("{stem} ({repo})")),
             // Its weights, and what candle allocates beside them.
-            ram: have.as_ref().map_or(0, |(_, r)| crate::chat_hub::Facts::ram(r.gguf.len.saturating_add(r.facts.memory.saturating_mul(4)))),
+            ram: have.as_ref().map_or(0, |(_, r)| crate::chat_hub::Facts::ram_with(r.gguf.len, r.facts.memory.saturating_mul(4))),
             hybrid: facts.hybrid,
             context,
             layers: facts.layers,
@@ -547,7 +547,7 @@ impl Model {
 /// as fast as it writes, 10 to 40 tokens a second, so there the prompt gets about a thousand
 /// tokens: the rules and the closest three or four passages.
 // ponytail: fixed sizes; a quicker CPU prefill (a matrix kernel for many rows) would let the CPU have more.
-const CONTEXT: usize = 8192;
+pub(crate) const CONTEXT: usize = 8192;
 const CPU_CONTEXT: usize = 2048;
 /// Tokens an answer takes at most, here and on a server; with the thinking before it, `THINK`.
 const ANSWER: usize = 1024;
@@ -811,7 +811,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
         return Err(Fail::Said(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", "))));
     }
     // A file this machine cannot hold is said, not read until memory runs out.
-    let values = crate::chat_hub::estimate(&content);
+    let values = crate::chat_hub::beside(&content);
     if !crate::chat_hub::fits_memory(len, values, crate::setup::ram_gb()) {
         return Err(Fail::Said(crate::chat_hub::too_big(&gguf, len, values)));
     }
