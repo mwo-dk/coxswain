@@ -244,10 +244,36 @@ fn programs(words: &[String], k: usize) -> impl Iterator<Item = (usize, &str)> {
     let plain = RUNS_NO_ARGUMENT.contains(&program(&words[k]));
     words.iter().enumerate().skip(k).filter(move |(i, w)| {
         let p = program(w);
-        // A later word with a blank in it is text (`fish -c 'for f in $argv; …'`), not a program.
-        let text = p == "$" && w.contains(char::is_whitespace);
+        // A `$` word with a blank in it is text only as the code right after a shell's `-c`
+        // (`fish -c 'for f in $argv; …'`); anywhere else it may be a program.
+        let text = p == "$"
+            && w.contains(char::is_whitespace)
+            && *i >= k + 2
+            && matches!(words[i - 1].as_str(), "-c" | "--command")
+            && words[k..i - 1].iter().any(|v| SHELLS.contains(&program(v)));
         *i == k || (!plain && !text && (SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)))
     }).map(|(i, w)| (i, program(w)))
+}
+
+/// Whether the quoted part that `rest` starts in (`"…"` when `double`, else `'…'`) or a later
+/// quoted part of the same word holds a blank.
+fn blank_ahead(rest: &[char], double: bool) -> bool {
+    let mut q = Some(if double { '"' } else { '\'' });
+    let mut i = 0;
+    while i < rest.len() {
+        let c = rest[i];
+        match q {
+            Some(e) if c == e => q = None,
+            Some('"') if c == '\\' => i += 1,
+            Some(_) if c.is_whitespace() => return true,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => q = Some(c),
+            None if c.is_whitespace() || ";&|<>()".contains(c) => return false,
+            None => {}
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The letters of a cluster of short options (`-lc` is `lc`; `--x` and words none).
@@ -684,7 +710,12 @@ pub fn places(line: &str) -> Vec<Place> {
             lost = true;
         }
         let unread = lost || comment || escaped || (i > 0 && chars[i - 1] == '$');
-        let place = if unread || (!path_to_run && !value && refused(&words, command, &w.text, q != Q::No)) {
+        // A quoted text of several words is a command line some programs read again (`watch
+        // "sh %f"`, `tmux new "vim %f"`): only a program that runs none of its arguments gets one.
+        let text_of_words = q != Q::No
+            && command.is_some_and(|k| !RUNS_NO_ARGUMENT.contains(&program(&words[k])))
+            && (w.text.contains(char::is_whitespace) || blank_ahead(&chars[i..], q == Q::Double));
+        let place = if unread || text_of_words || (!path_to_run && !value && refused(&words, command, &w.text, q != Q::No)) {
             Place::Refused
         } else {
             match q {
@@ -1826,7 +1857,7 @@ mod tests {
             ("vim @", Plain),
             ("vim -- @", Plain),
             ("vim \"@\"", Double),
-            ("git commit -m \"Update @\"", Double),
+            ("git commit -m \"Update @\"", Refused),
             ("zip -r out.zip @ && echo done", Plain),
             ("convert --file=@.pdf", Plain),
             ("python3 tool.py --out=@", Plain),
@@ -1977,6 +2008,24 @@ mod tests {
             ("$EDITOR @", Plain),
             ("$VISUAL @", Plain),
             ("\"/opt/a $X\" -c @", Refused),
+            ("watch \"sh @\"", Refused),
+            ("watch \"cat @\"", Refused),
+            ("ssh host \"cat @\"", Refused),
+            ("su -c \"cat @\" user", Refused),
+            ("timeout 5 sh -c \"cat @\"", Refused),
+            ("xargs -I{} sh -c \"cat @\"", Refused),
+            ("env \"sh\" -c @", Refused),
+            // No program is named `sh -c` with its blank: nothing runs the name.
+            ("nohup \"sh -c\" @", Plain),
+            ("timeout 5 \"/opt/a b/$X\" -c @", Refused),
+            ("ssh host \"sh @\"", Refused),
+            ("su -c \"x @\"", Refused),
+            ("tmux new \"vim @\"", Refused),
+            ("echo \"x @\"", Double),
+            ("grep -e \"foo @\" file", Double),
+            ("notify-send \"Done: @\"", Double),
+            ("ls '@ x'", Single),
+            ("sudo \"$X y\" -c @", Refused),
             ("cd watch && ls @", Plain),
             ("FILE=@ ./x.sh", Plain),
             ("WINEPREFIX=@ wine x", Plain),
