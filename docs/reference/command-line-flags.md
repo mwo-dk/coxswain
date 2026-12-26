@@ -76,12 +76,16 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
                            of ask_url (Ollama here with the built-in
                            model) that answers questions from your files, or one
-                           built in: builtin:qwen3-1.7b, builtin:qwen3-4b or
-                           builtin:qwen3-14b (downloaded once);
+                           built in, downloaded once: any GGUF file on Hugging Face as
+                           builtin:OWNER/REPO/FILE.gguf (builtin:OWNER/REPO lists its
+                           files to pick from), or a suggestion: builtin:qwen3-1.7b,
+                           builtin:qwen3-4b or builtin:qwen3-14b;
                            delete: the built-in ones deleted
   --models                 the built-in models on the disk: what each is for, its size and
                            folder, whether it is in use and loaded, when it was last used
   --models delete NAME|unused  delete one (by the name --models shows), or all not in use
+  --models update NAME     a newer version of a model named from Hugging Face, downloaded
+                           beside the one there, which stays until deleted
   --disk                   every place Coxswain keeps things: its size, where it is, what
                            clearing it costs; what it caused outside its folder too
   --disk clear NAME|rebuildable  clear one (by the name --disk shows: store, index, previews,
@@ -107,6 +111,7 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
 | `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
 | `--models` | Lists the [built-in models](../search/models.md) on the disk, leftovers too: for each its folder's name, its name, *for Ask · 8.4 GB · in use · loaded on the CPU, about 8.4 GB of memory · last used 2026-10-08*, and its folder; then *Delete all not in use (…): coxswain --models delete unused* when there is something to free |
 | `--models delete NAME` | Deletes one, named by its folder's name, its id (`qwen3-14b`) or its name; the one in use asks *[y/N]* first and says what comes instead (*Ask now uses qwen3:8b.*). No such model: exit status 1 |
+| `--models update NAME` | For a model you named from Hugging Face (by its folder's name, `owner/repository/file.gguf` or its name): asks the Hub for a newer revision of its file and downloads it beside the one there, which stays, listed as an older version. Prints *A newer version of … is downloaded and used; …* or *… is the newest version already: nothing was downloaded.* A suggestion: *… is no model from Hugging Face: its files are fixed.* ([Any model from Hugging Face](../search/ask-builtin.md#any-model-from-hugging-face)) |
 | `--models delete unused` | Deletes every model not in use, unfinished downloads and older versions included: *Deleted 2 not in use: 9.4 GB freed.* |
 | `--disk` | Every place Coxswain keeps things ([Disk use](disk-use.md)): under *In Coxswain's cache folder*, *Built-in models* and *Outside Coxswain's folder, caused by it*, each with the name to clear it by, its size, its file name, path, what it holds and what clearing costs; then *Built again on their own: 12.9 MB, coxswain --disk clear rebuildable* |
 | `--disk clear NAME` | Clears one: `store` (through the search helper while it runs), `index`, `previews`, `peek`, `inside`, `libreoffice`, `log`, `clamav`, `work`, `chess`, `picked` (when there are some), `plugins` (compiled plugins, when there are some), a model by its folder's name (as `--models delete`), `tectonic`, `images` or one image by its name. What is outside Coxswain's folder is listed first and asks *[y/N]*. Prints *previews/ cleared: 12.4 MB freed.* An unknown name: the names it takes, exit status 2 |
@@ -155,7 +160,8 @@ new search helper with the new settings. See [Search by meaning](../search/meani
 | `--meaning builtin` | Back to the built-in model: sets `meaning_engine = "builtin"`, then does `--meaning on` |
 | `--meaning bench [URL MODEL]` | Times the configured model on 64 passages and prints how many it does a second, and how long the files still to go would take at that speed. With `URL MODEL` it tries that OpenAI-API server instead, without changing `config.toml` ([How fast is it here?](../search/meaning.md#how-fast-is-it-here-and-would-another-model-be-faster)) |
 | `--meaning ask MODEL` | [Ask](../search/ask.md)'s chat model, on the *Chat server* (`ask_url`) when one is set, else the vectors' server (Ollama here with the built-in model). On Ollama a missing model is pulled first; an OpenAI-style server must list it. Sets `ask_model`. `--meaning ask off` empties it |
-| `--meaning ask builtin:qwen3-1.7b` | [The built-in chat model](../search/ask-builtin.md) instead, with no server: downloads it from huggingface.co (or your [model mirror](../search/models.md#where-models-come-from)) once (1.0 GB; `builtin:qwen3-4b` is 2.3 GB, `builtin:qwen3-14b` 8.4 GB), showing `Downloading: 42 %`, then sets `ask_model`. `--meaning ask delete` deletes the built-in chat models, and empties `ask_model` when it named one |
+| `--meaning ask builtin:qwen3-1.7b` | [The built-in chat model](../search/ask-builtin.md) instead, with no server: downloads it from huggingface.co (or your [model mirror](../search/models.md#where-models-come-from)) once (1.0 GB; `builtin:qwen3-4b` is 2.3 GB, `builtin:qwen3-14b` 8.4 GB), showing `Downloading: 42 %`, then sets `ask_model`. `--meaning ask delete` deletes the built-in chat models (the named ones too), and empties `ask_model` when it named one |
+| `--meaning ask builtin:OWNER/REPO/FILE.gguf` | Any GGUF file on Hugging Face (or your model mirror) whose architecture the built-in models run (qwen3, qwen2, llama, phi3, gemma3, glm4): its repository listed, its header read (another architecture is refused here), its file and a `tokenizer.json` (its own, or the one of the model it was made from) downloaded and checked, then `ask_model` set. `builtin:OWNER/REPO` lists the repository's GGUF files with their sizes first and asks *Which one (1–9)? Enter alone cancels.* A page's or a file's address after `builtin:` works too ([Any model from Hugging Face](../search/ask-builtin.md#any-model-from-hugging-face)) |
 
 `--meaning server` without both a URL and a model prints
 `usage: coxswain --meaning server URL MODEL, e.g. http://localhost:8000/api/v1 nomic-embed-text-v1-GGUF`.

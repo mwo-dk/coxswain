@@ -46,6 +46,9 @@ pub struct Entry {
     pub loaded: Option<(String, u64)>,
     /// `line()`, for the desktop app.
     pub summary: String,
+    /// A download of a model the user named from Hugging Face: a newer version can be asked for.
+    #[serde(default)]
+    pub named: bool,
 }
 
 impl Entry {
@@ -123,6 +126,10 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return vec![];
     };
+    // Every setting that names a chat model, as its model's own key: a file's address typed by
+    // hand names the same model.
+    let in_use_keys = [model_key(&cfg.ask_model), model_key(&cfg.ask_code_model)];
+    let in_use = |key: String| in_use_keys.iter().flatten().any(|k| *k == key);
     let where_ = |metal: bool| {
         if metal {
             t!("meaning.on_metal")
@@ -152,6 +159,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 in_use: false,
                 loaded: None,
                 summary: String::new(),
+                named: false,
             };
             if id == crate::transcribe::FOLDER {
                 entry.name = "Whisper".into();
@@ -170,17 +178,39 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                     entry.note = Some(t!("models.unfinished"));
                 }
             } else if let Some(m) = crate::chat::MODELS.iter().find(|m| m.folder_name() == id) {
-                entry.name = m.name.into();
+                entry.name = m.name.to_string();
                 if m.installed_in(&path) {
                     entry.what = For::Ask;
-                    entry.in_use = cfg.ask_model == m.key();
+                    entry.in_use = in_use(m.key());
                     entry.loaded = loaded
                         .chat
                         .as_ref()
-                        .filter(|(id, _)| id == m.id)
+                        .filter(|(id, _)| *id == m.id)
                         .map(|(_, metal)| (where_(*metal), m.size()));
                 } else {
                     entry.note = Some(t!("models.unfinished"));
+                }
+            } else if id.starts_with(crate::chat_hub::FOLDER) {
+                // A model the user named: the newest download is the one used, an older one
+                // stays until it is deleted.
+                match crate::chat_hub::whole(&path) {
+                    Some(r) => {
+                        entry.named = true;
+                        let m = crate::chat::Model::named(r.gguf.repo, r.gguf.name);
+                        entry.name = m.name.to_string();
+                        if m.folder().as_deref() == Some(path.as_path()) {
+                            entry.what = For::Ask;
+                            entry.in_use = in_use(m.key());
+                            entry.loaded = loaded
+                                .chat
+                                .as_ref()
+                                .filter(|(id, _)| *id == m.id)
+                                .map(|(_, metal)| (where_(*metal), m.size()));
+                        } else {
+                            entry.note = Some(t!("models.older"));
+                        }
+                    }
+                    None => entry.note = Some(t!("models.unfinished")),
                 }
             } else {
                 // A folder of another revision is named as its model, with eight other characters.
@@ -188,7 +218,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 let older = crate::chat::MODELS
                     .iter()
                     .find(|m| m.id == stem)
-                    .map(|m| m.name)
+                    .map(|m| m.name.as_ref())
                     .or((stem == crate::meaning::MODEL).then_some(crate::meaning::MODEL));
                 entry.note = Some(match older {
                     Some(name) => {
@@ -204,6 +234,20 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
         .collect();
     out.sort_by_key(|e| (!e.in_use, e.what == For::Leftover, e.name.clone()));
     out
+}
+
+/// The key of the model a setting names, as the model's own (`None` when it names none).
+fn model_key(setting: &str) -> Option<String> {
+    (!setting.is_empty()).then(|| crate::chat::of(setting).map_or_else(|| setting.to_string(), |m| m.key()))
+}
+
+/// The key of the built-in chat model whose download `entry` is.
+fn entry_key(entry: &Entry) -> Option<String> {
+    crate::chat::MODELS
+        .iter()
+        .find(|m| m.name == entry.name)
+        .map(|m| m.key())
+        .or_else(|| named_of(entry).map(|m| m.key()))
 }
 
 /// Bytes the models not in use take: what "Delete all not in use" frees.
@@ -224,6 +268,15 @@ pub fn instead(
     let mut changes = serde_json::Map::new();
     match entry.what {
         For::Ask => {
+            // The model for code goes back to Ask's own when it is this one.
+            let key = entry_key(entry);
+            if key.is_some() && key == model_key(&cfg.ask_code_model) {
+                changes.insert("ask_code_model".into(), String::new().into());
+                if key != model_key(&cfg.ask_model) {
+                    let said = t!("models.deleted_ask_now", "model" => entry.name.as_str(), "next" => crate::chat::shown(&cfg.ask_model));
+                    return Some((changes, said));
+                }
+            }
             // The recommended one, if it is at hand: a server's, or another built-in one downloaded.
             let next = crate::setup::recommend_ask(cfg, look);
             let next = match crate::chat::of(&next) {
@@ -281,11 +334,13 @@ pub fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
         .trim()
         .trim_start_matches(crate::chat::PREFIX)
         .to_lowercase();
+    // A suggestion by its id, a named model by `owner/repo/file.gguf`.
     let id_of = |e: &Entry| {
         crate::chat::MODELS
             .iter()
             .find(|m| m.name == e.name)
-            .map(|m| m.id)
+            .map(|m| m.id.to_lowercase())
+            .or_else(|| crate::chat_hub::whole(&e.folder).map(|r| format!("{}/{}", r.gguf.repo, r.gguf.name).to_lowercase()))
     };
     entries
         .iter()
@@ -293,9 +348,26 @@ pub fn find<'a>(entries: &'a [Entry], name: &str) -> Option<&'a Entry> {
         .or_else(|| {
             entries.iter().find(|e| {
                 e.what != For::Leftover
-                    && (e.name.to_lowercase() == n || id_of(e) == Some(n.as_str()))
+                    && (e.name.to_lowercase() == n || id_of(e).as_deref() == Some(n.as_str()))
             })
         })
+}
+
+/// The model a user named whose download `entry` is (the one in use or an older one).
+pub fn named_of(entry: &Entry) -> Option<crate::chat::Model> {
+    let r = crate::chat_hub::whole(&entry.folder)?;
+    Some(crate::chat::Model::named(r.gguf.repo, r.gguf.name))
+}
+
+/// Download a newer version of the named model whose download `entry` is, beside the ones
+/// there: what was done, in words. Only when the user asks: nothing is checked by itself.
+pub fn update(entry: &Entry, p: &crate::meaning::Progress) -> Result<String, String> {
+    let m = named_of(entry).ok_or_else(|| t!("models.no_newer_kind", "model" => entry.name.as_str()))?;
+    match m.download_newer(p) {
+        Ok(true) => Ok(t!("models.updated", "model" => m.name)),
+        Ok(false) => Ok(t!("models.newest", "model" => m.name)),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Delete a model's folder; a chat model is let go of first, here and in the helper.
@@ -355,6 +427,36 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A built-in model set as Ask's model for code is in use too: "delete all not in use"
+    /// keeps it, and deleting it by hand gives code questions back to Ask's own model.
+    #[test]
+    fn the_model_for_code_is_in_use() {
+        let dir = std::env::temp_dir().join(format!("coxswain-models-code-{}", std::process::id()));
+        let (small, other) = (&crate::chat::MODELS[0], &crate::chat::MODELS[1]);
+        let folder = dir.join(small.folder_name());
+        std::fs::create_dir_all(&folder).unwrap();
+        // Its files at their sizes, sparse: nothing is written.
+        for f in small.pins() {
+            std::fs::File::create(folder.join(f.name)).unwrap().set_len(f.len).unwrap();
+        }
+        let cfg = SearchConfig {
+            ask_model: other.key(),
+            ask_code_model: small.key(),
+            ..SearchConfig::default()
+        };
+        let all = list_in(&dir, &cfg, &Loaded::default());
+        let e = all.iter().find(|e| e.folder == folder).unwrap();
+        assert_eq!((e.what, e.in_use), (For::Ask, true), "{all:?}");
+        assert_eq!(unused_bytes(&all), 0);
+        let (changes, said) = instead(&cfg, e, None).unwrap();
+        assert_eq!(changes.get("ask_code_model").and_then(|v| v.as_str()), Some(""));
+        assert!(!changes.contains_key("ask_model") && said.contains(e.name.as_str()), "{changes:?} {said}");
+        // Neither setting names it: not in use.
+        let cfg = SearchConfig { ask_model: other.key(), ..SearchConfig::default() };
+        assert!(!list_in(&dir, &cfg, &Loaded::default()).iter().any(|e| e.in_use));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Deleting the chat model in use turns Ask to another one downloaded, or off.
     #[test]
     fn deleting_the_model_in_use_says_what_comes_instead() {
@@ -369,6 +471,7 @@ mod tests {
             in_use: true,
             loaded: None,
             summary: String::new(),
+            named: false,
         };
         let cfg = SearchConfig {
             ask_model: "builtin:qwen3-14b".into(),

@@ -5778,6 +5778,11 @@ impl App {
                         _ => self.dialog = back.map(|b| *b),
                     }
                 }
+                // A picker runs no program: the viewer stays, the status line says why.
+                viewer::Outcome::Pager(_) if self.pick.is_some() => {
+                    self.status = Some(t!("pick.refused"));
+                    self.dialog = Some(Dialog::View { v, back });
+                }
                 // Shown from inside an archive: the pager gets a copy.
                 viewer::Outcome::Pager(file) if !file.exists() && coxswain_core::archive::split(&file).is_some() => {
                     match coxswain_core::archive::peek(&file) {
@@ -5842,7 +5847,11 @@ impl App {
                 space::Outcome::Close => {}
                 space::Outcome::Go(path) => self.reveal(&path),
                 space::Outcome::Hand(a, path) => {
-                    if a == Action::Delete {
+                    // A picker only chooses: Space's Delete and Edit are refused there too.
+                    if self.pick.is_some() && coxswain_core::pick::changes_files(a) {
+                        self.status = Some(t!("pick.refused"));
+                        self.dialog = Some(Dialog::Space(v));
+                    } else if a == Action::Delete {
                         // That file, by its path: not whatever the panel's cursor is on (a hidden
                         // file is not in the list).
                         self.space_back = Some((v, path.clone()));
@@ -5863,8 +5872,10 @@ impl App {
         let p = self.panel();
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
-        let line = u.expand(&p.dir, file.as_deref(), &marked);
-        self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait });
+        match u.expand(&p.dir, file.as_deref(), &marked) {
+            Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
+            Err(e) => self.status = Some(e),
+        }
     }
 
     /// A script from F2's scripts folder, on the marked files or else the file under the cursor,
@@ -6388,12 +6399,18 @@ fn suspended(term: &mut DefaultTerminal, f: impl FnOnce()) -> std::io::Result<()
 }
 
 fn run_shell(line: &Line, typed: bool, dir: &Path, wait: bool) {
-    println!("{}> {}", dir.display(), line.shown());
+    println!("{}", shell_banner(line, dir));
     let c = if typed { coxswain_core::tools::typed_line(&line.cmd) } else { line.command() };
     let sh = c.get_program().to_string_lossy().into_owned();
     if let Err(e) = run_in(c, dir, wait) {
-        println!("coxswain: {sh}: {e}");
+        println!("coxswain: {}: {}", ui::printable(&sh), ui::printable(&e.to_string()));
     }
+}
+
+/// The `folder> line` printed before a command runs, its control characters as `?`: a file
+/// or folder named with an escape sequence would otherwise talk to the terminal (#1813).
+fn shell_banner(line: &Line, dir: &Path) -> String {
+    format!("{}> {}", ui::printable(&dir.display().to_string()), ui::printable(&line.shown()))
 }
 
 /// `c` (a shell and its line), on the plain terminal. Ctrl+C there interrupts the whole
@@ -6537,12 +6554,16 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
                            of ask_url (Ollama here with the built-in
                            model) that answers questions from your files, or one
-                           built in: builtin:qwen3-1.7b, builtin:qwen3-4b or
-                           builtin:qwen3-14b (downloaded once);
+                           built in, downloaded once: any GGUF file on Hugging Face as
+                           builtin:OWNER/REPO/FILE.gguf (builtin:OWNER/REPO lists its
+                           files to pick from), or a suggestion: builtin:qwen3-1.7b,
+                           builtin:qwen3-4b or builtin:qwen3-14b;
                            delete: the built-in ones deleted
   --models                 the built-in models on the disk: what each is for, its size and
                            folder, whether it is in use and loaded, when it was last used
   --models delete NAME|unused  delete one (by the name --models shows), or all not in use
+  --models update NAME     a newer version of a model named from Hugging Face, downloaded
+                           beside the one there, which stays until deleted
   --disk                   every place Coxswain keeps things: its size, where it is, what
                            clearing it costs; what it caused outside its folder too
   --disk clear NAME|rebuildable  clear one (by the name --disk shows: store, index, previews,
@@ -6784,32 +6805,34 @@ fn plugin(rest: &[String]) {
     }
 }
 
+/// A download, with how far it is on one line.
+fn download<T>(get: &dyn Fn(&coxswain_core::meaning::Progress) -> T) -> T {
+    let p = std::sync::Arc::new(coxswain_core::meaning::Progress::default());
+    let q = p.clone();
+    let shown = std::thread::spawn(move || {
+        use std::sync::atomic::Ordering;
+        while q.total.load(Ordering::Relaxed) == 0 || q.done.load(Ordering::Relaxed) < q.total.load(Ordering::Relaxed) {
+            let (done, total) = (q.done.load(Ordering::Relaxed), q.total.load(Ordering::Relaxed).max(1));
+            eprint!("\r{}", t!("setup.downloading", "percent" => done * 100 / total));
+            if q.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        eprintln!();
+    });
+    let done = get(&p);
+    p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = shown.join();
+    done
+}
+
 /// `--meaning on|off|delete`: search by meaning, as Settings in the desktop app does it.
 fn meaning(what: Option<&str>, rest: &[String]) {
     use coxswain_core::meaning;
     let fail = |e: String| -> ! { fail(e, 1) };
     let save = |key: &str, value: &str| drop(Config::save_value(&["search", key], value.into()).unwrap_or_else(|e| fail(e)));
-    // A download, with how far it is on one line.
-    let download = |get: &dyn Fn(&meaning::Progress) -> std::io::Result<()>| {
-        let p = std::sync::Arc::new(meaning::Progress::default());
-        let q = p.clone();
-        let shown = std::thread::spawn(move || {
-            use std::sync::atomic::Ordering;
-            while q.total.load(Ordering::Relaxed) == 0 || q.done.load(Ordering::Relaxed) < q.total.load(Ordering::Relaxed) {
-                let (done, total) = (q.done.load(Ordering::Relaxed), q.total.load(Ordering::Relaxed).max(1));
-                eprint!("\r{}", t!("setup.downloading", "percent" => done * 100 / total));
-                if q.cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            eprintln!();
-        });
-        let done = get(&p);
-        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-        let _ = shown.join();
-        done
-    };
+    let download = |get: &dyn Fn(&meaning::Progress) -> std::io::Result<()>| download(get);
     // Another model for the vectors reads every file's meaning again: said, and asked, first.
     let confirm = |change: &dyn Fn(&mut coxswain_core::config::SearchConfig)| {
         let old = Config::load_search();
@@ -6894,17 +6917,27 @@ fn meaning(what: Option<&str>, rest: &[String]) {
                     save("ask_model", "");
                 }
                 let helper = Client::start(&Config::load_search());
-                for m in coxswain_core::chat::MODELS {
+                for m in coxswain_core::chat::MODELS.iter().cloned().chain(coxswain_core::chat::named()) {
                     m.remove(&helper).unwrap_or_else(|e| fail(e.to_string()));
                 }
                 return;
             }
+            // A Hugging Face repository without a file: its GGUF files listed, one picked.
+            let picked;
+            let model = match coxswain_core::chat_hub::Name::parse(model) {
+                Ok(n) if n.file.is_none() && model.starts_with(coxswain_core::chat::PREFIX) => {
+                    picked = pick_gguf(&n.repo);
+                    &picked
+                }
+                Err(why) if model.starts_with(coxswain_core::chat::PREFIX) && coxswain_core::chat::of(model).is_none() => fail(why),
+                _ => model,
+            };
             // A built-in one is downloaded here, once.
             if let Some(m) = coxswain_core::chat::of(model) {
                 if !m.installed() {
                     download(&|p| m.download(p)).unwrap_or_else(|e| fail(e.to_string()));
                 }
-                return save("ask_model", model);
+                return save("ask_model", &m.key());
             }
             let search = Config::load_search();
             // The chat server: `ask_url`'s when one is set, else the one that makes the vectors.
@@ -6939,6 +6972,22 @@ fn meaning(what: Option<&str>, rest: &[String]) {
     Client::start(&Config::load_search()).restart();
 }
 
+/// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
+/// with their sizes; the one picked by its number, as `ask_model`.
+fn pick_gguf(repo: &str) -> String {
+    let files = coxswain_core::chat_hub::gguf_files(repo).unwrap_or_else(|e| fail(e, 1));
+    println!("{}", t!("tui.hub_files", "repo" => repo, "host" => coxswain_core::meaning::hub_host_of(&Config::load_search())));
+    for (i, f) in files.iter().enumerate() {
+        println!("{:>3}  {}  {}", i + 1, f.name, coxswain_core::settings::human(f.size));
+    }
+    print!("{} ", t!("tui.hub_pick", "n" => files.len()));
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().read_line(&mut answer);
+    let Some(f) = answer.trim().parse::<usize>().ok().and_then(|n| files.get(n.wrapping_sub(1))) else { std::process::exit(1) };
+    format!("{}{repo}/{}", coxswain_core::chat::PREFIX, f.name)
+}
+
 /// The options, and the values each takes after it (none: it takes none, or any words).
 const OPTIONS: &[(&str, &[&str])] = &[
     ("--help", &[]),
@@ -6954,7 +7003,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--index-service", &["on", "off"]),
     ("--setup-search", &[]),
     ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
-    ("--models", &["delete"]),
+    ("--models", &["delete", "update"]),
     ("--disk", &["clear"]),
     ("--settings", &[]),
     ("--pick", &[]),
@@ -7018,8 +7067,9 @@ fn check_args(args: &[String], cwd: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `--models [delete NAME|unused]`: the built-in models on the disk, or one deleted (asked
-/// first when it is in use: what comes instead is said), or all not in use.
+/// `--models [delete NAME|unused|update NAME]`: the built-in models on the disk, or one deleted
+/// (asked first when it is in use: what comes instead is said), or all not in use, or a newer
+/// version of a named one downloaded.
 fn models(rest: &[String]) {
     use coxswain_core::models::{self, For};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
@@ -7069,7 +7119,13 @@ fn models(rest: &[String]) {
                 client.restart();
             }
         }
-        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused"), 2),
+        (Some("update"), Some(name)) => {
+            let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
+            let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
+            println!("{said}");
+            client.restart();
+        }
+        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
 }
 
@@ -7413,6 +7469,23 @@ mod tests {
         app.cmdline = "touch made".into();
         app.run_cmdline();
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
+        // Space's Delete (F8 on its biggest file) is refused too, Space staying open.
+        let mut v = space::Viewer::new(d.clone(), ["F3", "F4", "F8", "Ctrl+R"].map(String::from));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        loop {
+            term.draw(|f| v.draw(f, &coxswain_core::config::Theme::default())).unwrap();
+            if term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains("keep.txt") {
+                break;
+            }
+            assert!(Instant::now() < end, "Space never read the folder");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.dialog = Some(Dialog::Space(Box::new(v)));
+        app.status = None;
+        app.dialog_key(Key::new(KeyCode::F(8), false, false, false));
+        assert_eq!(app.status, Some(t!("pick.refused")));
+        assert!(matches!(app.dialog, Some(Dialog::Space(_))) && d.join("keep.txt").exists());
     }
 
     /// The question whether icons show is asked where it is seen, and counts as seen only once
@@ -8695,6 +8768,28 @@ mod panel_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A user-menu entry with `%f` on `..` runs nothing (`rm -rf %d/%f` would remove the
+    /// folder) and says why in the status line; on a file it runs.
+    #[test]
+    fn a_user_command_with_f_on_the_parent_entry_runs_nothing() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-user-parent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("panel")).unwrap();
+        std::fs::write(d.join("panel/marker"), "").unwrap();
+        let mut app = App::new(Config::default(), d.join("panel"), d.clone()).unwrap();
+        let u = config::UserCommand { key: "x".into(), label: "x".into(), command: "rm -rf %d/%f".into(), wait: false, when: None };
+        app.panel_mut().cursor = 0;
+        assert!(app.panel().entries[0].is_parent());
+        app.run_user(&u);
+        assert!(app.run.is_none());
+        assert_eq!(app.status.as_deref(), Some(t!("usermenu.needs_file").as_str()));
+        assert!(d.join("panel/marker").exists());
+        app.panel_mut().cursor = 1;
+        app.run_user(&u);
+        assert!(matches!(&app.run, Some(Run::Shell { .. })));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// With typing set to jump, a letter starts a quick search and the command line is on its own key.
     #[test]
     fn typing_letters_jumps_and_the_command_line_has_its_key() {
@@ -8931,6 +9026,14 @@ mod wide_letters {
         assert!(s.iter().any(|r| r.concat().contains("\"new?line.txt\"")));
         assert!(s.iter().flatten().all(|c| !c.chars().any(char::is_control)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_command_line_printed_before_it_runs_has_no_control_characters() {
+        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new() };
+        let s = shell_banner(&line, Path::new("/tmp/a\u{1b}]2;x\u{7}b"));
+        assert!(!s.chars().any(char::is_control), "{s:?}");
+        assert_eq!(s, "/tmp/a?]2;x?b> $EDITOR 'notes?]52;c;ZWNobyBoaQ==?.txt'");
     }
 
     #[test]

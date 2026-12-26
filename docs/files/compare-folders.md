@@ -21,6 +21,7 @@ different, **=** the same. The status line sums it up.*
 - [Links](#links)
 - [Archives, container images, snapshots and histories](#archives-container-images-snapshots-and-histories)
 - [Big trees](#big-trees)
+- [Folders that cannot be read](#folders-that-cannot-be-read)
 - [In the terminal app](#in-the-terminal-app)
 - [Questions](#questions)
 
@@ -208,6 +209,22 @@ however big the files. The walk goes 1,024 folders deep at most: a folder deeper
 marked **≠** without being looked into, and the summary ends with *folders deeper than 1024
 levels not compared (marked different)*.
 
+## Folders that cannot be read
+
+A folder that cannot be listed (another user's private folder, a disk or share that drops out
+half way, a folder whose names can be read but not what they are, a read error) is never taken
+for an empty one. The pair is marked **≠** in both panels (when it is one of the two folders
+compared, only the summary can say it), nothing in it is marked *only here*, and the summary
+ends with *folders that could not be read: 2, the first /media/backup/photos (marked
+different)*, naming the first such folder in full. So the status line never says *The folders
+are the same* about a tree that was read only in part.
+
+A file works the same way when comparing byte by byte (*Compare again, byte by byte*, **3**). A file on this computer that can no longer
+be looked at by the time its bytes are compared (its share dropped out, its folder lost its
+permission, it was deleted or replaced by a folder after its folder was listed) is marked **≠**,
+or **>** and **<** when its time says which is newer. It is never matched by its size and time
+instead: *byte by byte* says *the same* only about bytes it read.
+
 ## In the terminal app
 
 ![The terminal app in Classic blue comparing Backups/rocket on the left with projects/rocket on the right: a red ≠ beside src in both panels, > beside Cargo.toml on the left and < on the right, + beside notes.txt on the left and beside docs, target and README.md on the right, and the summary on the status line](../screenshots/compare-folders-tui.png)
@@ -301,6 +318,13 @@ compared and copied from with **F5**, not made alike.
 
 No. A link is compared by where it points (**=** when both point to the same place, **≠**
 otherwise) and is never walked into, so nothing outside the two folders is read.
+
+#### Why does the summary say some folders could not be read?
+
+Coxswain could not list them: no permission, a disk or share that went away, or a read error.
+They are marked **≠**, not walked into, and never counted as the same; the summary names the
+first one. Fix the access (or plug the disk back in), pick *Stop comparing* (**4** in the menu)
+and press **Ctrl+F2** again.
 
 #### Can I compare against a zip file or a snapshot?
 

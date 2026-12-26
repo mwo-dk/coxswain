@@ -364,11 +364,39 @@
   // The list of chat models: a pick sets Ask's model in one step; "Another model…" types one.
   const OTHER = "\u0001other";
   let askOther = $state(false);
-  const askListed = $derived(!askOther && (!s.ask_model || (chat?.groups ?? []).some((g) => g.models.some((m) => m.value === s.ask_model))));
+  // A model from Hugging Face: a repository (its GGUF files then listed to pick from) or a file
+  // typed; nothing is asked of the Hub before List or Download.
+  const HUB = "\u0001hub";
+  let askHub = $state(false);
+  let hubName = $state("");
+  let hubFiles = $state(null);
+  let hubPick = $state("");
+  let hubSaid = $state("");
+  const askListed = $derived(!askOther && !askHub && (!s.ask_model || (chat?.groups ?? []).some((g) => g.models.some((m) => m.value === s.ask_model))));
+  async function hubList() {
+    hubSaid = "";
+    hubFiles = null;
+    try {
+      hubFiles = await invoke("hub_files", { repo: hubName.trim() });
+      hubPick = hubFiles[0]?.[0] ?? "";
+    } catch (e) {
+      hubSaid = String(e);
+    }
+  }
+  function hubDownload() {
+    // A file typed is taken as it is; else the one picked from the list.
+    const typed = hubName.trim();
+    const key = /\.gguf(\?.*)?$/i.test(typed) ? (typed.startsWith("builtin:") ? typed : `builtin:${typed}`) : hubPick;
+    if (!key) return hubList();
+    askHub = false;
+    hubFiles = null;
+    chatAction("download", key);
+  }
   const askName = (value) => (chat?.models ?? []).find((m) => m.key === value)?.name ?? value;
   function pickAsk(value) {
     askOther = value === OTHER;
-    if (askOther) return;
+    askHub = value === HUB;
+    if (askOther || askHub) return;
     const m = chat?.models.find((x) => x.key === value);
     if (m && !m.installed) chatAction("download", m.key);
     else setAskModel(value);
@@ -1036,19 +1064,34 @@
             {#snippet askModel()}
               <!-- One list: the server's chat models and the built-in ones, under where each runs. -->
               <div class="folder">
-                <select id="in-ask_model" value={askListed ? s.ask_model : OTHER} onchange={(e) => pickAsk(e.currentTarget.value)}>
+                <select id="in-ask_model" value={askHub ? HUB : askListed ? s.ask_model : OTHER} onchange={(e) => pickAsk(e.currentTarget.value)}>
                   {#each chat?.groups ?? [] as g (g.label)}
                     <optgroup label={g.label}>
                       {#if g.missing}<option disabled>{g.missing}</option>{/if}
                       {#each g.models as m (m.value)}<option value={m.value}>{m.label}{m.recommended ? ` · ${t("setup.recommended")}` : ""}{m.slow ? ` · ${t("settings.ask_slow_here")}` : ""}</option>{/each}
                     </optgroup>
                   {/each}
+                  <option value={HUB}>{t("settings.ask_hub")}</option>
                   <option value={OTHER}>{t("settings.ask_other")}</option>
                   <option value="">{t("settings.ask_off")}</option>
                 </select>
                 <button disabled={!s.ask_model || !s.search_meaning || trial?.busy} onclick={tryAsk}>{t("settings.step.try_it")}</button>
               </div>
-              {#if askOther || !askListed}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
+              {#if askHub}
+                <div class="folder">
+                  <input id="in-ask_hub" bind:value={hubName} oninput={() => ((hubFiles = null), (hubPick = ""))} spellcheck="false" placeholder="unsloth/Qwen3-4B-Instruct-2507-GGUF" onkeydown={(e) => e.key === "Enter" && hubList()} />
+                  <button disabled={!hubName.trim()} onclick={hubList}>{t("settings.ask_hub_list")}</button>
+                </div>
+                {#if hubFiles?.length}
+                  <select id="in-ask_hub_file" bind:value={hubPick}>
+                    {#each hubFiles as [key, bytes] (key)}<option value={key}>{key.split("/").slice(2).join("/")} · {size(bytes)}</option>{/each}
+                  </select>
+                {/if}
+                <div class="buttons"><button class="primary" disabled={!hubName.trim() || !!chat?.downloading} onclick={hubDownload}>{t("settings.ask_hub_download")}</button></div>
+                <p class="hint">{chat?.hub_hint ?? ""}</p>
+                {#if hubSaid}<p class="err">{hubSaid}</p>{/if}
+              {/if}
+              {#if !askHub && (askOther || !askListed)}<input id="in-ask_other" value={s.ask_model} spellcheck="false" placeholder="qwen3:8b" onchange={(e) => setAskModel(e.currentTarget.value.trim())} />{/if}
               {#if !s.ask_model && askPreselected}<div class="buttons"><button class="primary" disabled={!!chat?.downloading} onclick={useAskPreselected}>{t("settings.use_model", { model: askName(askPreselected) })}</button></div>{/if}
               {#if chat?.groups?.some((g) => g.server && g.missing && !g.loading)}<div class="buttons"><button onclick={openSetup}>{t("settings.ask_set_up_server")}</button></div>{/if}
               {#each poorOf("ask") as p (p.text)}
@@ -1105,6 +1148,7 @@
                 <p class="hint"><span class="mono">{e.folder}</span> <button class="link" onclick={() => showInPanel(e.folder, false)}>{t("settings.show_in_panel")}</button></p>
                 <div class="buttons">
                   {#if e.loaded && e.what === "ask"}<button onclick={() => modelAction("unload", e)}>{t("models.unload")}</button>{/if}
+                  {#if e.named}<button disabled={!!chat?.downloading} title={t("models.newer_tip", { host: ui.cfg.hub_host })} onclick={() => modelAction("update", e)}>{t("models.newer")}</button>{/if}
                   {#if e.loaded && e.what === "meaning"}<span class="hint">{t("models.stays_loaded")}</span>{/if}
                   <button class="danger" onclick={() => modelAction("delete", e)} onblur={() => (deleting = "")}>{deleting === e.id ? t("models.confirm_again", { model: e.name }) : t("common.delete")}</button>
                 </div>

@@ -1,0 +1,1 @@
+| **A copied or moved file is never written through a link another user planted at its passing name.** A small file was written through such a link, into the file it led to, in a folder others can write; now the copy fails as *exists* and that file is left as it was. | [Copy](files/copy.md#what-if-another-program-makes-a-file-of-that-name-while-the-copy-runs) |

@@ -539,7 +539,9 @@ impl Store {
         self.cleared.store(true, Ordering::SeqCst);
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
-        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        // The commits each repository had read go too, or a HEAD that has not moved would bring
+        // none of them back (#1818).
+        let done = db.execute_batch("DELETE FROM text; DELETE FROM files; DELETE FROM skipped; DELETE FROM hashes; DELETE FROM chunks; DELETE FROM positions; DELETE FROM plugin_files; DELETE FROM errors; DELETE FROM slow; DELETE FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         // After the rows went and the store is let go (`away_files` takes the two the other way).
         drop(db);
         self.forget_away();
@@ -2036,6 +2038,29 @@ impl Store {
         tx.commit()
     }
 
+    /// The reading of a `.tar.gz` changed (`tag` in the meta table at `key`): each is listed again
+    /// by the next walk, its members of the same size and time kept as they are.
+    fn gzip_tars_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let before: String = db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .unwrap_or_default();
+        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
+        if before == tag || newer {
+            return Ok(());
+        }
+        let tx = db.transaction()?;
+        if on {
+            // Not what is on disk: the next walk lists it again.
+            tx.execute(
+                "UPDATE files SET modified = -1 WHERE inside IS NULL AND (path LIKE '%.tar.gz' OR path LIKE '%.tgz')",
+                [],
+            )?;
+        }
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
+        tx.commit()
+    }
+
     /// `text_exclude` changed: files a new pattern leaves out lose their text and vectors, and
     /// files a pattern no longer leaves out are read again. Folders follow from the walk.
     fn exclude_changed(&self, now: &[String]) -> rusqlite::Result<()> {
@@ -2050,40 +2075,44 @@ impl Store {
             return Ok(());
         }
         let tx = db.transaction()?;
-        // SQLite's GLOB knows `*` and `?` as `text_exclude` does; brackets mean the same too.
+        // SQLite's GLOB finds the candidates; it takes more than `text_exclude` does
+        // (`index::glob`, on the name only): its `*` and `?` cross folders and `[` starts a class.
         let named = "(path GLOB '*/' || ?1 OR path GLOB '*\\' || ?1)";
+        // Read again: all that GLOB takes, with `[` as itself and as a class, so what an older
+        // version dropped by a class (#1818) comes back too; the walk leaves out again whatever
+        // another pattern still covers.
         for gone in before
             .split('\n')
             .filter(|p| for_files(p) && !now.iter().any(|n| n == p))
         {
-            tx.execute(
-                &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
-                [gone],
-            )?;
+            for gone in [gone.replace('[', "[[]"), gone.to_string()] {
+                tx.execute(
+                    &format!("UPDATE files SET has_text = NULL WHERE has_text = 0 AND {named}"),
+                    [gone],
+                )?;
+            }
         }
+        // Dropped: only the files whose name the pattern covers, as the walk sees it (#1818).
         for new in now
             .iter()
             .filter(|n| for_files(n) && !before.split('\n').any(|p| p == n.as_str()))
         {
-            tx.execute(&format!("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE has_text = 1 AND {named})"), [new])?;
-            tx.execute(
-                &format!("DELETE FROM chunks WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM positions WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!("DELETE FROM plugin_files WHERE file IN (SELECT id FROM files WHERE {named})"),
-                [new],
-            )?;
-            tx.execute(
-                &format!(
-                    "UPDATE files SET has_text = 0, embedded = NULL WHERE has_text = 1 AND {named}"
-                ),
-                [new],
-            )?;
+            let ids: Vec<i64> = {
+                let mut q = tx.prepare(&format!("SELECT id, path FROM files WHERE {named}"))?;
+                let rows = q.query_map([new.replace('[', "[[]")], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    .into_iter()
+                    .filter(|(_, path)| crate::history::from_key(path).is_none() && left_out_name(path, std::slice::from_ref(new)))
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            for id in ids {
+                tx.execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE id = ?1 AND has_text = 1)", [id])?;
+                tx.execute("DELETE FROM chunks WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM positions WHERE file = ?1", [id])?;
+                tx.execute("DELETE FROM plugin_files WHERE file = ?1", [id])?;
+                tx.execute("UPDATE files SET has_text = 0, embedded = NULL WHERE id = ?1 AND has_text = 1", [id])?;
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('exclude', ?1)",
@@ -4150,7 +4179,8 @@ fn scan_for(
     store.archives_changed(cfg.archives)?;
     // Container images (2.35): search knows the files of their merged layers. Every image tar
     // search knew before is listed again, once, so they are found; nothing else is redone.
-    store.image_reader_changed("readers.image", "1", cfg.archives)?;
+    // 2: a gzip layer of many members (eStargz) could be listed short (#1812).
+    store.image_reader_changed("readers.image", "2", cfg.archives)?;
     // Archives too large to list until opened, once opened; images that were away, once back.
     store.waiting_ready(cfg.archives)?;
     // Files inside archives (2.35): text, code, CSV and logs read as they are unpacked, whatever
@@ -4158,6 +4188,9 @@ fn scan_for(
     // every file inside an archive is read again and gets its vectors again, once, and every
     // archive is listed again. Nothing else.
     store.archive_reader_changed("readers.archive", "1", cfg.archives)?;
+    // A `.tar.gz` of many gzip members could be listed short (#1812): each is listed again, once,
+    // and only the files it was missing are read. Nothing else.
+    store.gzip_tars_changed("readers.gzip-tar", "1", cfg.archives)?;
     store.exclude_changed(&cfg.text_exclude)?;
     let mut known = store.known()?;
     let Some(found) = walk(store, roots.clone(), cfg, &mut known, stop) else {
@@ -5463,6 +5496,10 @@ fn history(
             continue;
         };
         store.put_commits(repo, &commits, HISTORY_MAX)?;
+        // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+        if store.cleared.load(Ordering::SeqCst) {
+            return Ok(true);
+        }
         set(&format!("history:{root}"), Some(&head))?;
         set(&format!("history_names:{root}"), Some("1"))?;
         store.rest(start, stop);
@@ -5494,6 +5531,10 @@ fn changes(store: &Store, cfg: &SearchConfig, repo: &Path, root: &str, head: &st
     };
     store.put_changes(repo, &rows)?;
     store.changes_left.store(0, Ordering::Relaxed);
+    // Forgotten meanwhile: not marked as read, so the next scan reads them all (#1818).
+    if store.cleared.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [&k, head])?;
     store.rest(start, stop);
     Ok(())
@@ -6691,6 +6732,34 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    /// Forget forgets which commits were read: a repository whose HEAD has not moved has its
+    /// commits found again after the next scan (#1818).
+    #[test]
+    fn store_reads_the_commits_again_after_forget() {
+        use crate::history::tests::{add, commit_as, repo};
+        let Some(home) = repo("forget") else { return };
+        std::fs::write(home.join("engine.rs"), "fn main() {}\n").unwrap();
+        add(&home);
+        commit_as(&home, "Ada", 1_700_000_000, "Tune the rocket engine");
+        let cfg = SearchConfig { text_roots: vec![home.clone()], commit_changes: true, ..SearchConfig::default() };
+        let db = home.with_extension("db");
+        let (store, go) = (Store::open(&db).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1);
+        store.clear().unwrap();
+        let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM meta WHERE key GLOB 'history:*' OR key GLOB 'history_names:*' OR key GLOB 'changes:*'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 0, "which commits were read is forgotten too");
+        // As the service's loop does before each scan.
+        store.cleared.store(false, Ordering::SeqCst);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("rocket", None, 10).hits.len(), 1, "the commit is found again");
+        let changes: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text = 2", [], |r| r.get(0)).unwrap();
+        assert!(changes > 0, "and the text of its changes");
+        drop(store);
+        let _ = std::fs::remove_file(&db);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn store_keeps_the_history_of_repositories() {
         use crate::history::tests::{add, commit_as, repo};
@@ -7130,6 +7199,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A store made before a `.tar.gz` of many gzip members was read whole (#1812) lists each
+    /// `.tar.gz` once more, and no other archive.
+    #[test]
+    fn store_made_before_the_gzip_fix_lists_its_tar_gz_again_and_nothing_else() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-gzip-tar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (home, src) = (d.join("home"), d.join("src"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("notes.txt"), "the launch window opens in march").unwrap();
+        let (gz, tar) = (home.join("packed.tar.gz"), home.join("plain.tar"));
+        crate::archive::create(&gz, &[src.join("notes.txt")]).unwrap();
+        crate::archive::create(&tar, &[src.join("notes.txt")]).unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        let (in_gz, in_tar) = (s(gz.join("notes.txt")), s(tar.join("notes.txt")));
+        let has_text = |p: &str| -> Option<i64> {
+            store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| r.get(0)).ok()
+        };
+        assert_eq!((has_text(&in_gz), has_text(&in_tar)), (Some(1), Some(1)));
+        // As a short list left it: a member missing from each, and no tag.
+        let as_before = |tag: Option<&str>| {
+            let db = store.db.lock().unwrap();
+            for p in [&in_gz, &in_tar] {
+                db.execute("DELETE FROM files WHERE path = ?1", [p]).unwrap();
+            }
+            match tag {
+                Some(t) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.gzip-tar', ?1)", [t]).unwrap(),
+                None => db.execute("DELETE FROM meta WHERE key = 'readers.gzip-tar'", []).unwrap(),
+            };
+        };
+        as_before(None);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), Some(1), "the .tar.gz is listed again");
+        assert_eq!(has_text(&in_tar), None, "a plain tar is not");
+        as_before(Some("1"));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), None, "listed once, not every scan");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A store made before search looked into container images lists its image tars once
     /// more, so the files of their layers are found, and redoes nothing else; a store a newer
     /// reader made is left as it is.
@@ -7174,11 +7287,11 @@ mod tests {
         assert_eq!(has_text(&member), None, "a plain tar is not listed again");
         assert_eq!(has_text(&plain), Some(0), "a file on disk is not read again");
         // Once: the next scan lists nothing again.
-        as_before(Some("1"));
+        as_before(Some("2"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "listed once, not every scan");
         // A newer reader's store: an older one leaves it be.
-        as_before(Some("2"));
+        as_before(Some("3"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "a newer reader's work stays");
         drop(store);
@@ -7961,6 +8074,39 @@ mod tests {
         cfg.text_exclude = vec!["notes.*".into()];
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(found(&store), ["a.txt", "app.log", "build"]);
+        drop(store);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A `[` in a `text_exclude` pattern is a plain character, as the walk takes it: a new
+    /// pattern drops the text of the files it names, not of those a character class would, nor of
+    /// files in a folder the pattern would name (#1818).
+    #[test]
+    fn store_takes_a_bracket_in_text_exclude_as_itself() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-exclude-bracket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home/[private] old")).unwrap();
+        for name in ["[private] plans.txt", "plans.txt", "routes.txt", "[private] old/notes.txt"] {
+            std::fs::write(d.join("home").join(name), "fuel").unwrap();
+        }
+        let mut cfg = SearchConfig { text_roots: vec![d.join("home")], history: false, ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let found = |store: &Store| {
+            let mut v: Vec<String> = store.search("fuel", None, 10).hits.iter().map(|h| h.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"]);
+        cfg.text_exclude = vec!["[private]*.txt".into()];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["notes.txt", "plans.txt", "routes.txt"], "the name counts, not a folder above it");
+        // As an older version left it: a file the class took lost its text.
+        store.db.lock().unwrap().execute("DELETE FROM text WHERE rowid IN (SELECT id FROM files WHERE path LIKE '%routes.txt')", []).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET has_text = 0 WHERE path LIKE '%routes.txt'", []).unwrap();
+        cfg.text_exclude = vec![];
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(found(&store), ["[private] plans.txt", "notes.txt", "plans.txt", "routes.txt"], "read again when the pattern goes, what an older version dropped too");
         drop(store);
         let _ = std::fs::remove_dir_all(d);
     }

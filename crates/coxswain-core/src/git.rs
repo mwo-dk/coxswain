@@ -96,7 +96,14 @@ pub(crate) fn command_with(dir: &Path, keys: &[(String, &str)]) -> Command {
 /// when they cannot be found out (git ended past its limit, or the repository is not
 /// `readable`), and then no git may run there, since one could run the repository's filters.
 pub(crate) fn repo_filters(dir: &Path) -> Option<Vec<(String, &'static str)>> {
-    if !readable(dir) {
+    repo_filters_in(dir, None)
+}
+
+/// `repo_filters` for a command that runs with `store` as its `GIT_DIR` and `GIT_WORK_TREE`
+/// (`vcs::store_env`, a Jujutsu repository's git store): its filters are asked for the same
+/// way. `None` when the store is not `readable` either.
+pub(crate) fn repo_filters_in(dir: &Path, store: Option<&(PathBuf, PathBuf)>) -> Option<Vec<(String, &'static str)>> {
+    if !readable(dir) || store.is_some_and(|(git_dir, _)| !readable(git_dir)) {
         return None;
     }
     let mut c = crate::tools::command("git");
@@ -110,6 +117,9 @@ pub(crate) fn repo_filters(dir: &Path) -> Option<Vec<(String, &'static str)>> {
             r"^filter\.",
         ])
         .env("GIT_CONFIG_COUNT", "0");
+    if let Some((git_dir, work_tree)) = store {
+        c.env("GIT_DIR", git_dir).env("GIT_WORK_TREE", work_tree);
+    }
     let out = output(c)?;
     let mut drivers: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()

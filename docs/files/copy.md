@@ -165,6 +165,11 @@ the two would be replaced:
 | FreeBSD 15.1 and later, Linux, Android 11 and later, macOS | The same, only on a disk that has no rename that refuses to replace (some network disks) |
 | Windows | Nothing |
 
+The passing name itself is never written through. A file, or a link to one, that another user
+put at a file's passing name (in a folder others can write) makes that file's copy fail with
+*exists*, and what the link leads to is left as it was; a folder's copy takes another passing
+name.
+
 An extract has the same rule, a whole disk image's too. A move or a rename has it as well, with one difference
 ([Move and rename](move-and-rename.md#what-if-another-program-makes-a-file-of-that-name-meanwhile)).
 

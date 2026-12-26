@@ -184,6 +184,11 @@ impl Viewer {
 
     /// Save; `force` over a side changed on the disk since.
     fn save(&mut self, force: bool) -> bool {
+        // A picker only chooses: nothing is written.
+        if coxswain_core::pick::choosing() {
+            self.said = Some(t!("pick.refused"));
+            return false;
+        }
         let mut done = self.s.done();
         let Some(Done::Text(c)) = &mut *done else { return false };
         if !c.summary().dirty.iter().any(|&d| d) {

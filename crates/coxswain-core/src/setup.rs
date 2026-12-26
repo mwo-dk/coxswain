@@ -142,8 +142,21 @@ pub fn probe_at(places: &[(Kind, String)], key: Option<&str>) -> Vec<Found> {
     out
 }
 
-/// A server someone named (one on another machine): what answers there, of any kind.
-pub fn probe_url(url: &str, key: Option<&str>) -> Option<Found> {
+/// A server someone named (one on another machine): what answers there, of any kind. The key
+/// saved in `cfg` goes along only when `url` is `cfg`'s own server (#1792).
+pub fn probe_url(url: &str, cfg: &crate::config::SearchConfig) -> Option<Found> {
+    probe_url_with(url, key_for(url, cfg).as_deref())
+}
+
+/// The key `cfg` saves for its server, when `url` is that server: the same scheme, host and
+/// port. Any other address, a mistyped one or one on plain http for an https server, gets none.
+pub fn key_for(url: &str, cfg: &crate::config::SearchConfig) -> Option<String> {
+    let origin = |u: &str| url::Url::parse(u.trim()).ok().map(|u| u.origin()).filter(|o| o.is_tuple());
+    let same = origin(url).is_some_and(|o| Some(o) == origin(&cfg.meaning_url));
+    same.then(|| crate::meaning::key_of(cfg)).flatten()
+}
+
+fn probe_url_with(url: &str, key: Option<&str>) -> Option<Found> {
     let url = url.trim().trim_end_matches('/');
     let base = url.trim_end_matches("/v1").trim_end_matches("/api");
     let places = [
@@ -161,8 +174,7 @@ pub fn ask_found(cfg: &crate::config::SearchConfig) -> Option<Found> {
     if cfg.ask_url.is_empty() {
         return None;
     }
-    let view = crate::meaning::chat_view(cfg);
-    probe_url(&cfg.ask_url, crate::meaning::key_of(&view).as_deref())
+    probe_url(&cfg.ask_url, &crate::meaning::chat_view(cfg))
 }
 
 /// How long a server that answered is given to list or try its models.
@@ -1426,7 +1438,7 @@ pub fn better_ask<'a>(
 /// of experts that is, else the smallest larger one. Its size as the server says, else as its
 /// name says, else, for the model the hardware advice names (`hint`), the advice's.
 fn larger(f: &Found, m: &crate::chat::Model, hint: &str) -> Option<(String, bool)> {
-    let mine = size(m.id).0?;
+    let mine = size(&m.id).0?;
     let hint = hint.to_lowercase();
     f.models
         .iter()
@@ -1567,13 +1579,13 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
     let mut out = vec![];
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
         let hint = advise(&look.machine, &look.found).chat;
-        let slow = match first(m) {
+        let slow = match first(&m) {
             Some(s) => t!("ask.poor_cpu", "model" => m.name, "seconds" => seconds(s)),
             None => t!("ask.poor_cpu_unknown", "model" => m.name),
         };
         let short = t!("find.ask_slow", "model" => m.name);
         let mut changes = serde_json::Map::new();
-        match better_ask(m, metal, first, &ask_servers(cfg, look), &hint) {
+        match better_ask(&m, metal, first, &ask_servers(cfg, look), &hint) {
             None => {}
             Some(Better::Server { found, model, sure }) => {
                 let key = if sure {
@@ -1662,7 +1674,7 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
     if !cfg.ask_code_model.is_empty() && cfg.ask_code_model != cfg.ask_model {
         let advice = code_advice_at(cfg, look, metal);
         let builtin_slow = crate::chat::of(&cfg.ask_code_model)
-            .is_some_and(|m| !metal && first(m).is_none_or(|s| s >= crate::chat::QUICK));
+            .is_some_and(|m| !metal && first(&m).is_none_or(|s| s >= crate::chat::QUICK));
         if advice.slow.contains(&cfg.ask_code_model) || builtin_slow {
             let text = if builtin_slow {
                 t!("setup.code_poor_cpu", "model" => crate::chat::shown(&cfg.ask_code_model))
@@ -2073,10 +2085,21 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
     };
     let quicker = card && !models.is_empty();
     let cpu_only = cfg.meaning_device == "cpu";
+    // The suggestions for this machine, then the models the user named that are downloaded,
+    // and the one Ask is set to when it is named but not downloaded (yet).
+    let mut mine: Vec<crate::chat::Model> = crate::chat::named();
+    if let Some(m) = crate::chat::of(&cfg.ask_model).filter(|m| m.is_named() && !mine.iter().any(|x| x.id == m.id)) {
+        mine.push(m.into_owned());
+    }
     let builtin = crate::chat::fitting(ram_gb())
+        .map(std::borrow::Cow::Borrowed)
+        .chain(mine.into_iter().map(std::borrow::Cow::Owned))
         .map(|m| {
-            let first = crate::chat::estimate(m, cpu_only, false).map(|e| e.first);
-            let mut label = format!("{} · {}", m.name, crate::settings::human(m.size()));
+            let first = crate::chat::estimate(&m, cpu_only, false).map(|e| e.first);
+            let mut label = m.name.to_string();
+            if m.size() > 0 {
+                label = format!("{label} · {}", crate::settings::human(m.size()));
+            }
             if let Some(s) = first {
                 label = format!(
                     "{label} · {}",
@@ -2315,9 +2338,29 @@ mod tests {
             "tried both ways: it makes vectors only"
         );
         assert_eq!(
-            probe_url(&format!("{lmstudio}/v1/"), None).map(|f| f.kind),
+            probe_url_with(&format!("{lmstudio}/v1/"), None).map(|f| f.kind),
             Some(Kind::LmStudio)
         );
+    }
+
+    /// The saved key goes only to the saved server: another address typed in the setup, or the
+    /// same one on another scheme, is asked without it (#1792).
+    #[test]
+    fn the_saved_key_goes_only_to_its_own_server() {
+        // Answers only a request that carries the key.
+        let server = fake(vec![("Bearer sk-1792", r#"{"models":[]}"#)]);
+        unsafe { std::env::set_var("COXSWAIN_TEST_KEY_1792", "sk-1792") };
+        let cfg = |url: &str| crate::config::SearchConfig {
+            meaning_url: url.into(),
+            meaning_key_env: "COXSWAIN_TEST_KEY_1792".into(),
+            ..Default::default()
+        };
+        assert!(probe_url(&server, &cfg(&format!("{server}/v1/"))).is_some(), "its own server gets it");
+        assert!(probe_url(&server, &cfg("http://127.0.0.1:9")).is_none(), "another port does not");
+        assert!(probe_url(&server, &cfg("http://192.168.1.20:11434")).is_none(), "nor another host");
+        assert!(probe_url(&server, &cfg(&server.replace("http:", "https:"))).is_none(), "nor plain http for https");
+        assert!(probe_url(&server, &cfg("")).is_none(), "nor any with no server saved");
+        assert_eq!(key_for("localhost:11434", &cfg("localhost:11434")), None, "no scheme: no key");
     }
 
     /// With no server on the machine (nothing listens, or something listens and never answers)
@@ -2339,7 +2382,7 @@ mod tests {
         // Given up by the quick agent: sooner than the slow one would have. The time is waiting
         // on a socket, not work, so a slow machine adds little to it.
         assert!(start.elapsed() < SLOW_ANSWER, "{:?}", start.elapsed());
-        assert!(probe_url(&silent, None).is_none());
+        assert!(probe_url_with(&silent, None).is_none());
         drop(mute);
     }
 
@@ -3178,7 +3221,7 @@ mod tests {
         let ollama = ollama();
         let (small, large) = (&MODELS[0], &MODELS[2]);
         let first = |m: &crate::chat::Model| {
-            Some(match m.id {
+            Some(match m.id.as_ref() {
                 "qwen3-14b" => 110.0,
                 "qwen3-4b" => 30.0,
                 _ => 8.0,

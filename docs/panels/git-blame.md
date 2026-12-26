@@ -61,7 +61,7 @@ at all (*Save first*).
 | | |
 |---|---|
 | git | Yes, through Coxswain's own git command: no hooks, no filters and no text conversion the repository names |
-| [Jujutsu](jujutsu.md) | Yes, through git and the commits jj keeps in it (best with `.git` beside `.jj`) |
+| [Jujutsu](jujutsu.md) | Yes, through git and the commits jj keeps in it (best with `.git` beside `.jj`), with the same guards: none of the filters its git store names run |
 | [Mercurial](mercurial.md) | Yes, through `hg annotate` (needs `hg` 5.4 or later); commit, author and date, no subject |
 | [Subversion](subversion.md), [CVS](cvs.md) | No: *Who changed each line is for files in a git, Jujutsu or Mercurial repository* |
 

@@ -1,10 +1,11 @@
 name: GHCR cleanup
 
 # Deletes the superseded untagged versions of our own images, ghcr.io/mwo-dk/coxswain-*
-# (tools/ghcr-cleanup.py): never a tagged one, a digest pinned on master or in the last three
-# releases, what those hold (each processor's manifest, attestations, signatures), or the newest
-# five images. It lists every version as kept or to delete first, and a pin it cannot read stops
-# it before any deletion.
+# (tools/ghcr-cleanup.py): never a tagged one, a digest pinned on master or by any published
+# release tag (vX.Y.Z), what those hold (each processor's manifest, attestations, signatures), a
+# version younger than 90 days, or the newest five images. It lists every version as kept or to
+# delete first, and a pin it cannot read (a release tag it cannot fetch among them) stops it
+# before any deletion.
 #
 # Runs after each image workflow's push from master (workflow_call), weekly by itself after the
 # Saturday rebuilds, and by hand. Only master deletes, and then only:

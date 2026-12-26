@@ -52,6 +52,19 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// The text of the small file at `path` (a state file a repository or a working copy keeps),
+/// read through `open_regular`: a FIFO or a device is an error at once, never a wait, and a
+/// file longer than `cap` bytes is an error (`InvalidData`) after `cap` and one more are read,
+/// never read to its end. Text that is not UTF-8 is an error too, as with `read_to_string`.
+pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
+    let mut buf = Vec::new();
+    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    if buf.len() as u64 > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+    }
+    String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }
@@ -137,19 +150,42 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 
 /// `bytes` as the new content of `path`, through a file beside it, so a failed write never
 /// leaves a half-written `path` (and the file beside it is removed); with `own`, readable by the
-/// user alone, as `private` makes it.
+/// user alone, as `private` makes it. Without, `path` keeps its permission bits, and a new one is
+/// readable by the user alone too: the config may hold a mirror's login (#1814). On Windows a new
+/// file has its folder's access list, which in the user's profile is theirs alone.
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
+    #[cfg(unix)]
+    let old = fs::metadata(path).ok();
     let done = (|| {
         if own {
             private(dir, None)?;
         } else {
             fs::create_dir_all(dir)?;
         }
-        // On the disk before it takes the name: a crash never leaves an empty file there.
-        let mut f = fs::File::create(&tmp)?;
+        // On the disk before it takes the name: a crash never leaves an empty file there. For
+        // this user alone from the start, never readable by others for a moment.
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let mut f = new.open(&tmp)?;
         io::Write::write_all(&mut f, bytes)?;
+        // The old file's bits, and its group where this user may give it; where not, nothing
+        // for the group. Made 0600 already, so a new file needs no change (nor a disk that
+        // takes none).
+        #[cfg(unix)]
+        if let Some(old) = old.filter(|_| !own) {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mut mode = old.permissions().mode() & 0o777;
+            if old.gid() != f.metadata()?.gid() && std::os::unix::fs::fchown(&f, None, Some(old.gid())).is_err() {
+                mode &= 0o707;
+            }
+            if mode != 0o600 {
+                f.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
+        }
         f.sync_all()?;
         drop(f);
         if own {
@@ -260,6 +296,13 @@ pub fn list_with_archive(
     list_inner(dir, show_hidden, false)
 }
 
+/// `list`, but an entry of a folder on disk that cannot be looked at (no search permission on
+/// the folder, a disk that dropped out after its names were read) fails the whole listing
+/// instead of being left out: for Compare folders, where a folder read in part is not the same.
+pub fn list_strict(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
+    list_full(dir, show_hidden, false, true).map(|(entries, _)| entries)
+}
+
 /// `list_with_archive` as a panel holds it: an entry's path is left out (empty) where it is
 /// `dir` joined with its name, as it is for nearly all, so a folder of millions holds each name
 /// once and not its whole path too. `Entry::path_in` gives it back.
@@ -277,7 +320,7 @@ fn lean(dir: &Path, entries: &mut [Entry]) {
 }
 
 fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
-    let (mut all, inside) = list_full(dir, show_hidden, lean_paths)?;
+    let (mut all, inside) = list_full(dir, show_hidden, lean_paths, false)?;
     if lean_paths {
         lean(dir, &mut all);
     }
@@ -285,8 +328,9 @@ fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Ve
 }
 
 /// `lean_paths`: the two that can be millions (a folder on disk, one in an archive) leave the
-/// paths out as they are made, so they are never all held at once.
-fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+/// paths out as they are made, so they are never all held at once. `strict`: an entry that
+/// cannot be looked at fails the listing rather than being skipped.
+fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool, strict: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     if !dir.is_dir()
         && let Some(at) = crate::history::split(dir)
     {
@@ -342,7 +386,11 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
         // Entries can vanish between readdir and stat; skip them.
         // A name that is not UTF-8 is shown changed: its own path is kept, joined it would be another.
         let lossless = lean_paths && de.file_name().to_str().is_some();
-        if let Ok(mut e) = Entry::from_path(de.path(), name, de.metadata())
+        let e = Entry::from_path(de.path(), name, de.metadata());
+        if strict && let Err(err) = e {
+            return Err(err);
+        }
+        if let Ok(mut e) = e
             && (show_hidden || !e.hidden)
         {
             if lossless {
@@ -1062,6 +1110,9 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's other user, called once with the passing name of a small file's copy, before
+    /// it is made.
+    static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
@@ -1086,13 +1137,15 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     // which are.
     if meta.len() <= STEP && !(sync && cfg!(windows)) {
         let tmp = beside(to);
-        let r = fs::copy(src, &tmp).and_then(|_| {
-            #[cfg(unix)]
-            if sync {
-                sync_file(&fs::File::open(&tmp)?)?;
-            }
-            put(&tmp, to)
-        });
+        #[cfg(test)]
+        if let Some(plant) = PASSING_FILE.take() {
+            plant(&tmp);
+        }
+        // Something already at the passing name is not ours: refused, and left where it is.
+        let r = match copy_whole(src, &tmp, &meta, sync) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
+            made => made.and_then(|()| put(&tmp, to)),
+        };
         if r.is_err() {
             let _ = fs::remove_file(&tmp);
         }
@@ -1105,6 +1158,64 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     #[cfg(unix)]
     let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
     Ok(())
+}
+
+/// A small file `src` whole to its passing name `tmp`, made anew: anything already there, a link
+/// another user planted at the name included, fails the copy and is never written through
+/// (#1787). For this user alone while it is written, then `src`'s mode, as `copy_in_steps` does.
+fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<()> {
+    // Windows' own copy, which keeps a file's streams (where it came from) and attributes, told
+    // to fail on anything at the name. A move does not come here.
+    #[cfg(windows)]
+    {
+        let _ = (meta, sync);
+        let (from, into) = (wide_path(src)?, wide_path(tmp)?);
+        if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let from = fs::File::open(src)?;
+        // A clone where the disk can (APFS), which makes the name anew too.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            let name = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(tmp.as_os_str()))?;
+            if unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, name.as_ptr(), 0) } == 0 {
+                if sync {
+                    sync_file(&fs::File::open(tmp)?)?;
+                }
+                return Ok(());
+            }
+        }
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let out = new.open(tmp)?;
+        // The data and, as the system's own copy does, extended attributes and ACLs.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_METADATA | libc::COPYFILE_DATA) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        // `copy_file_range` on Linux, a clone where the disk can.
+        #[cfg(not(target_vendor = "apple"))]
+        io::copy(&mut &from, &mut &out)?;
+        #[cfg(unix)]
+        out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
+            std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777,
+        ))?;
+        // Its mode on the disk too: a move deletes the original next.
+        if sync {
+            sync_file(&out)?;
+        }
+        Ok(())
+    }
 }
 
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
@@ -3669,6 +3780,45 @@ mod tests {
         assert!(name.starts_with(&format!(".{}", "é".repeat(90))));
     }
 
+    /// A link another user planted at a small file's passing name is never written through: the
+    /// copy fails and the link's target keeps its bytes, for a copy and for a move's copy alike
+    /// (#1787). Without a plant the copy has the original's bytes and mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_small_copy_never_writes_through_a_link_at_its_passing_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("small-planted");
+        let src = d.join("a.txt");
+        std::fs::write(&src, "new bytes").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let meta = std::fs::metadata(&src).unwrap();
+        let link: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("victim"), at).unwrap();
+        let dangling: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("nowhere"), at).unwrap();
+        let file: fn(&Path) = |at| std::fs::write(at, "theirs").unwrap();
+        for sync in [false, true] {
+            let victim = d.join("victim");
+            std::fs::write(&victim, "mine").unwrap();
+            for (kind, plant) in [("link", link), ("dangling", dangling), ("file", file)] {
+                let to = d.join(format!("to-{sync}-{kind}"));
+                super::PASSING_FILE.set(Some(plant));
+                let r = super::copy_file(&src, &to, sync);
+                assert!(super::PASSING_FILE.take().is_none(), "{sync} {kind}: planted");
+                assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{sync} {kind}");
+                assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine", "{sync} {kind}");
+                assert!(!d.join("nowhere").exists(), "{sync} {kind}: made through the link");
+                assert!(!to.exists(), "{sync} {kind}");
+                // What was planted is left where it is.
+                let planted = std::fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(&format!(".to-{sync}-{kind}.coxswain-tmp-"))).count();
+                assert_eq!(planted, 1, "{sync} {kind}");
+            }
+            super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync).unwrap();
+            let plain = d.join(format!("plain-{sync}"));
+            assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new bytes", "{sync}");
+            assert_eq!(std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777, 0o640, "{sync}");
+            std::fs::remove_file(&victim).unwrap();
+        }
+    }
+
     /// A disk's top folder the user cannot write (another disk mounted at a folder root
     /// owns) has no bin of the user's: what would go there goes to the home bin. A bin another
     /// user could lead elsewhere is never used (the spec's checks): a `.Trash` that is a link or
@@ -5037,6 +5187,25 @@ mod tests {
         fs::remove_dir(&there).unwrap();
         super::put(&folder, &there).unwrap();
         assert!(there.is_dir() && !folder.exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A small file is read whole; one past the cap, a pipe, a folder or an endless device is
+    /// an error at once.
+    #[cfg(unix)]
+    #[test]
+    fn fs_read_small_reads_only_small_plain_files() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tmp("small");
+        fs::write(d.join("four"), "four").unwrap();
+        assert_eq!(read_small(&d.join("four"), 4).unwrap(), "four");
+        assert_eq!(read_small(&d.join("four"), 3).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let pipe = std::ffi::CString::new(d.join("pipe").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        assert!(read_small(&d.join("pipe"), 4).is_err());
+        assert!(read_small(&d, 4).is_err());
+        assert!(read_small(Path::new("/dev/zero"), 4).is_err());
+        assert_eq!(read_small(&d.join("none"), 4).unwrap_err().kind(), io::ErrorKind::NotFound);
         fs::remove_dir_all(d).unwrap();
     }
 
