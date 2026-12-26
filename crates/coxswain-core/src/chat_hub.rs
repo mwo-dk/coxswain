@@ -307,18 +307,30 @@ pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
             }
         }
     }
-    // The heads share the keys and values evenly.
     for (k, v) in of("attention.head_count") {
         let arch = k.split_once('.').map_or("", |(a, _)| a);
-        let kv = c.metadata.get(&format!("{arch}.attention.head_count_kv")).and_then(int);
-        if let (Some(heads), Some(kv)) = (int(v), kv)
-            && heads % kv != 0
-        {
+        let get = |name: &str| c.metadata.get(&format!("{arch}.{name}")).and_then(int).unwrap_or(0);
+        let heads = int(v).unwrap_or(1).max(1);
+        // The heads share the keys and values evenly.
+        let kv = get("attention.head_count_kv");
+        if kv > 0 && heads % kv != 0 {
             return Err(format!("{heads} heads cannot share {kv} key-value heads"));
+        }
+        // What candle makes of them together: a table of every position by a head's width, and
+        // the query weights. Each field may be in range and their product past memory.
+        let (embedding, keys) = (get("embedding_length"), get("attention.key_length"));
+        let width = keys.max(get("attention.value_length")).max(get("rope.dimension_count")).max(embedding / heads);
+        let positions = get("context_length") * width;
+        let query = heads * keys.max(embedding / heads) * embedding;
+        if positions > MOST_PRODUCT || query > MOST_PRODUCT {
+            return Err(format!("{k}: its sizes together come to more than {MOST_PRODUCT} values"));
         }
     }
     Ok(())
 }
+
+/// The most values a product of a header's sizes may come to: 2^28, a gigabyte of floats.
+const MOST_PRODUCT: i128 = 1 << 28;
 
 thread_local! {
     static CAUGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1082,6 +1094,19 @@ pub(crate) mod tests {
             bad.metadata.insert(key.into(), value);
             let why = sane(&bad).unwrap_err();
             assert!(why.contains(says), "{key}: {why}");
+        }
+        // Every field in range, their products past the budget: a million positions by 4096
+        // wide; 1024 heads of 4096 by 65536 for the query weights.
+        let over: [&[(&str, u32)]; 2] = [
+            &[("qwen3.context_length", 1 << 20), ("qwen3.attention.key_length", 4096)],
+            &[("qwen3.attention.head_count", 1024), ("qwen3.attention.head_count_kv", 1024), ("qwen3.attention.key_length", 4096), ("qwen3.embedding_length", 1 << 16), ("qwen3.context_length", 1)],
+        ];
+        for fields in over {
+            let mut wide = read_header(&mut io::Cursor::new(&real), real.len() as u64).unwrap();
+            for (k, v) in fields {
+                wide.metadata.insert((*k).into(), V::U32(*v));
+            }
+            assert!(sane(&wide).unwrap_err().contains("together"), "{fields:?}");
         }
         // Written into a file, such a header is refused before candle reads it, and said.
         let mut c = read_header(&mut io::Cursor::new(&real), real.len() as u64).unwrap();

@@ -810,6 +810,13 @@ fn load(m: &Model, device: Device) -> Result<Loaded, String> {
     }
     let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
+    // candle makes a table of every position the header allows: as many as this app uses.
+    let mut content = content;
+    let key = format!("{arch}.context_length");
+    if let Some(n) = content.metadata.get(&key).and_then(|v| v.to_u64().ok()) {
+        let most = m.context(device.is_cpu()) as u64;
+        content.metadata.insert(key, gguf_file::Value::U32(n.min(most).max(1) as u32));
+    }
     // The header's sizes were checked in `read_header`; should candle still panic on a file,
     // it is refused rather than the app ended.
     let weights = crate::chat_hub::caught(|| Weights::read(&arch, content, &mut file, &device))
