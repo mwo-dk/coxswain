@@ -1109,8 +1109,8 @@ fn make_junction(data: &[u8], to: &Path) -> io::Result<()> {
     set
 }
 
-/// Files up to this size are copied by the system in one go (a clone where the disk can), in
-/// well under a second; larger ones in steps, with Stop looked at between them.
+/// Files up to this size are copied by the system in one go, in well under a second; larger
+/// ones in steps, with Stop looked at between them.
 const STEP: u64 = 8 << 20;
 
 #[cfg(test)]
@@ -1283,31 +1283,8 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
     #[cfg(not(windows))]
     {
         let from = fs::File::open(src)?;
-        // A clone where the disk can (APFS), which makes the name anew too.
-        #[cfg(target_vendor = "apple")]
-        {
-            use std::os::fd::AsRawFd;
-            let name = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(tmp.as_os_str()))?;
-            // Owned by this user even when run as root (`CLONE_NOOWNERCOPY`).
-            if unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, name.as_ptr(), 0x0002) } == 0 {
-                // A clone has the original's date already; never through a link at its name.
-                use std::os::unix::fs::OpenOptionsExt;
-                let clone = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(tmp)?;
-                // Read by its name, so only taken as the clone when it can be nothing else: a
-                // plain file of this user's with no other name, as long as the original.
-                use std::os::unix::fs::MetadataExt;
-                let m = clone.metadata()?;
-                // As long as the original now: a file that grows (a log) has grown meanwhile.
-                // SAFETY: geteuid cannot fail.
-                if !m.is_file() || m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } || m.len() != from.metadata()?.len() {
-                    return Err(exists(tmp));
-                }
-                if sync {
-                    sync_file(&clone)?;
-                }
-                return id_of(&clone);
-            }
-        }
+        // Made anew by `O_EXCL`, which fails on anything at the name, a link to nowhere too. Not
+        // the APFS clone: on macOS `fclonefileat` succeeds with a link planted at the name (#1787).
         let mut new = fs::OpenOptions::new();
         new.write(true).create_new(true);
         #[cfg(unix)]
