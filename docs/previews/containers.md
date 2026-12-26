@@ -128,7 +128,7 @@ Every run is `podman run` (or `docker run`) with:
 | `--mount type=bind,source=<folder>,target=/src,readonly` | The file's folder, read-only: nothing in it can be changed. A folder whose name has a `:` (*Meeting 10:30*) mounts too, which `-v` could not do. For LaTeX, the whole [project](latex.md#what-coxswain-works-out), so chapters, pictures and the bibliography are found. ffmpeg and ImageMagick get the one file only (`--mount type=bind,source=<file>,target=/src/in.<ending>,readonly`); GDAL too, as `/src/<name>` (a name with other signs than letters, digits, `.`, `_` and `-` made plain, with an `f` before it), but a shapefile's whole folder, since a shapefile is several files side by side; OpenSCAD the model's folder, since a model includes others beside it; KiCad the schematic's or board's folder, for its sheets and project |
 | `--mount type=bind,source=<cache>,target=/out` | A fresh folder in the preview cache, the only place it can write; for the conversions a fresh folder under `~/.cache/coxswain/media/`; ffprobe's run has none |
 | `--security-opt label=disable` | No SELinux relabelling, so your folders' labels are never changed |
-| `--user <you>` (docker, and podman run as root, on Linux and macOS) | Rootful docker or podman would leave root-owned files in the cache |
+| `--user <you>` (docker, and podman run as root, on Linux and macOS) | Your own user and group ids (your other groups too, with `--group-add`), never those of the file read: rootful docker or podman would otherwise run the container as root, or leave root-owned files in the cache. Coxswain itself run as root starts no container, which would be root too: it says *Coxswain runs as root, so it starts no container* |
 | `-e HOME=/tmp` | The image cannot be written to, and your user has no home in it, so programs that keep a profile or a cache (LibreOffice, TeX Live, Java) keep it in the container's `/tmp`, which goes with the container |
 | `--user 0:0` (rootless podman) | In rootless podman the container's root is you, so an image whose own user is another one (Gotenberg's, OCRmyPDF's) can write its result to `/out`. Whether podman runs rootless is asked once, with `podman info` |
 | `--name coxswain-<tool>-<pid>-<start>-<n>` | So a run that is stopped or past the timeout can be removed by name (`coxswain-preview-…`, `coxswain-media-…` and `coxswain-probe-…` for ffmpeg's, ImageMagick's, GDAL's, OpenSCAD's and KiCad's runs, `coxswain-stockfish-…` for the chess engine's), and a later run can tell its own leftovers ([Leftovers of a run that was killed](#leftovers-of-a-run-that-was-killed)) |
@@ -356,10 +356,8 @@ day; texts and Settings show the name without the digest.
   code; the tests run on them.
 - **The builds older versions pin stay.** Coxswain's own images (`ghcr.io/mwo-dk/coxswain-*`)
   are rebuilt every week. A build that a newer one replaced is deleted from GHCR once it is 90
-  days old, unless the current code or any release of the last three minor versions pins it
-  (coxswain X.Y.0 and all its patch releases count as one), or it is among the newest five
-  builds. So an older Coxswain can pull what it pins for at least 90 days after that build was made, and for as long as
-  its minor version is one of the last three.
+  days old, unless the current code or any published release pins it, or it is among the
+  newest five builds. So any released version of Coxswain can still pull the builds it pins.
 - **An update takes the new pin.** With *Keep images up to date* on, the next round pulls the
   new pin of each image whose old one Coxswain ran in, and removes the copy of the old one by
   its name. A pull that fails keeps the old copy for the next round. Without it, the next
@@ -475,6 +473,15 @@ set them from there; with *Check weekly, then ask me* (or monthly) it looks for 
 images (`coxswain --disk`) say what each one gives, its size and cost, as the desktop app does.
 
 ## Questions
+
+#### Why does Coxswain run as root start no container?
+
+With docker, or podman run as root, a container runs as the user it is given, and Coxswain gives
+your own. Run as root, that would be root, so nothing is started and the preview or conversion
+says *Coxswain runs as root, so it starts no container* (a video's or a sound's facts in the
+preview just stay empty). Start Coxswain as your own user. podman run as root is never rootless,
+so this holds for it too; for your own user, rootless podman is not affected: there the
+container's root is you.
 
 #### Is it safe to build someone else's LaTeX document in a container?
 

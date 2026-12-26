@@ -107,6 +107,19 @@ The last comment on the tracking issue lists each channel and what was seen ther
 and fixes with their pull requests, and what is next (WinGet on Monday, a Bugzilla update to
 watch, a fix still open). Remove any scratch folder and worktree made for this.
 
+## Run by a scheduled cloud agent
+
+Scheduled agents (`.claude/scheduled/saturday.md`, `sunday.md`) run this skill with no machine
+of ours: a fresh clone, `gh` through a token, no notes, no VMs, no display. They do steps 1 to 5
+as written, with these limits:
+
+- They cannot take pictures or run VMs. A fault that needs either is reported on the tracking
+  issue and left; never guessed at.
+- They fix a fault of ours only in a pull request (reviewed, watched to merge), never on
+  `master`, and never use `--unreleased-ok` or `--open-issues-ok`.
+- Secrets and the owner's decisions are reported, not worked around.
+- The last comment on the tracking issue says what the run saw and what is next.
+
 ## Checks
 
 - The run ended green, or its failure is fixed and a new run started and watched.

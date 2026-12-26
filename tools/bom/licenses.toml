@@ -10,6 +10,8 @@
 # THIRD-PARTY-NOTICES.md does.
 also_allow = [
   "EPL-2.0", # elkjs, mermaid's graph layout: https://github.com/kieler/elkjs
+  # Owner's decision 25 Dec 2026: permissive, BSD-like, no copyleft; needed by argparse 3 via mammoth.
+  "PSF-2.0", # argparse 3, read by mammoth (Word previews)
 ]
 
 # Packages whose package.json does not say their licence correctly. Each was read in its

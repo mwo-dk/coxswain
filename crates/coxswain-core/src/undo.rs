@@ -722,26 +722,12 @@ impl Record {
     /// is free.
     fn undo_renames(&self) -> (usize, Vec<String>) {
         let mut refused = vec![];
-        let mut ok: Vec<&Item> = self
+        let ok: Vec<&Item> = self
             .items
             .iter()
             .filter(|i| self.unchanged(i).map_err(|e| refused.push(e)).is_ok())
             .collect();
-        // Until none is dropped: a name is free only while the item leaving it still goes.
-        loop {
-            let leaving: Vec<PathBuf> = ok.iter().map(|i| i.to.clone()).collect();
-            let before = ok.len();
-            ok.retain(|i| {
-                let free = Self::free_for(i).is_ok() || leaving.contains(&i.from);
-                if !free {
-                    refused.push(format!("{}: {}", i.from.display(), t!("undo.taken")));
-                }
-                free
-            });
-            if ok.len() == before {
-                break;
-            }
-        }
+        let ok = still_free(ok, |i| Self::free_for(i).is_ok(), &mut refused);
         let Some(dir) = ok.first().and_then(|i| i.to.parent()) else {
             return (0, refused);
         };
@@ -761,6 +747,59 @@ impl Record {
             }
         }
     }
+}
+
+/// Of a batch rename's items, those whose old names are free to go back to, the others refused:
+/// a name is free when `free` says so, or while an item leaving it still goes, so a dropped item
+/// can drop those waiting for its name, round after round. `free` is asked once for each item
+/// and each item is dropped at most once, so a cascade through all of them is linear too. The
+/// refused are named round by round, each round in the items' order.
+fn still_free<'a>(ok: Vec<&'a Item>, mut free: impl FnMut(&Item) -> bool, refused: &mut Vec<String>) -> Vec<&'a Item> {
+    let free: Vec<bool> = ok.iter().map(|i| free(i)).collect();
+    // How many items still going leave each name, and which items wait for it.
+    let mut leaving: HashMap<&Path, usize> = HashMap::with_capacity(ok.len());
+    let mut waiting: HashMap<&Path, Vec<usize>> = HashMap::with_capacity(ok.len());
+    for (n, i) in ok.iter().enumerate() {
+        *leaving.entry(i.to.as_path()).or_default() += 1;
+        waiting.entry(i.from.as_path()).or_default().push(n);
+    }
+    let held = |n: usize, leaving: &HashMap<&Path, usize>| free[n] || leaving.get(ok[n].from.as_path()).is_some_and(|&c| c > 0);
+    let mut round: Vec<usize> = (0..ok.len()).filter(|&n| !held(n, &leaving)).collect();
+    let mut going = vec![true; ok.len()];
+    for &n in &round {
+        going[n] = false;
+    }
+    while !round.is_empty() {
+        let mut next = vec![];
+        for &n in &round {
+            refused.push(format!("{}: {}", ok[n].from.display(), t!("undo.taken")));
+        }
+        for &n in &round {
+            let to = ok[n].to.as_path();
+            if let Some(c) = leaving.get_mut(to) {
+                *c -= 1;
+            }
+            for &w in waiting.get(to).into_iter().flatten() {
+                if going[w] && !held(w, &leaving) {
+                    going[w] = false;
+                    next.push(w);
+                }
+            }
+        }
+        next.sort_unstable();
+        round = next;
+    }
+    ok.into_iter().zip(going).filter_map(|(i, g)| g.then_some(i)).collect()
+}
+
+/// What a one-pass copy wrote, by the name each file was asked for: the name it took. Made once,
+/// so every item finds its own in one look-up; the first a name was written under counts.
+fn written(wrote: &[(PathBuf, PathBuf)]) -> HashMap<&Path, &PathBuf> {
+    let mut by = HashMap::with_capacity(wrote.len());
+    for (asked, took) in wrote {
+        by.entry(asked.as_path()).or_insert(took);
+    }
+    by
 }
 
 /// Files that are no longer what a replace or a preview's change wrote. Their copies go with this,
@@ -935,11 +974,12 @@ fn run_items(
     {
         at(0);
         let (wrote, r) = crate::archive::copy_out_files(&archive, &names, dst, password);
+        let by = written(&wrote);
         let mut done = 0;
         for p in items {
             let to = cfs::target(p, dst);
             // What the pass wrote, never a file that came meanwhile; under the name it took.
-            if let Some((_, took)) = wrote.iter().find(|(asked, _)| *asked == to) {
+            if let Some(took) = by.get(to.as_path()) {
                 rec.done(p, took);
                 done += 1;
             } else if let Err(e) = &r {
@@ -3164,4 +3204,75 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A batch rename of `n` files undone, every old name taken by another of the batch (a ring:
+    /// each goes back to the name the next one leaves), and one more whose old name nobody
+    /// leaves.
+    fn ring(n: usize) -> Vec<Item> {
+        let p = |i: usize| PathBuf::from(format!("/r/{i:08}"));
+        let item = |from, to| Item { from, to, stamp: None, was: None, pin: None, took: None, there: true };
+        (0..n).map(|i| item(p(i), p((i + 1) % n))).chain(Some(item(PathBuf::from("/r/kept"), PathBuf::from("/r/new")))).collect()
+    }
+
+    #[test]
+    fn undoing_a_batch_rename_costs_work_linear_in_its_files() {
+        let check = |items: &[Item]| {
+            let mut refused = vec![];
+            let ok = still_free(items.iter().collect(), |_| false, &mut refused);
+            assert_eq!(ok.len(), items.len() - 1);
+            assert_eq!(refused.len(), 1);
+            assert!(refused[0].starts_with("/r/kept"), "{refused:?}");
+        };
+        let (small, large) = (ring(2_000), ring(16_000));
+        // 8 times the files: about 8 times the work, never 64.
+        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+    }
+
+    #[test]
+    fn a_cascade_of_taken_names_asks_each_file_once() {
+        // a0 → a1 … each going back to the name the one before leaves, and a0 taken since: each
+        // drops the next, round after round, as before, but each file is asked about once.
+        let chain = |n: usize| -> Vec<Item> {
+            let p = |i: usize| PathBuf::from(format!("/c/{i:08}"));
+            (0..n).map(|i| Item { from: p(i), to: p(i + 1), stamp: None, was: None, pin: None, took: None, there: true }).collect()
+        };
+        let check = |items: &[Item]| {
+            let (mut asked, mut refused) = (0, vec![]);
+            let ok = still_free(
+                items.iter().collect(),
+                |_| {
+                    asked += 1;
+                    false
+                },
+                &mut refused,
+            );
+            assert!(ok.is_empty());
+            assert_eq!(asked, items.len());
+            // Named in the order they dropped: the first, then the one waiting for its name …
+            assert!(refused.iter().zip(items).all(|(r, i)| r.starts_with(&*i.from.to_string_lossy())));
+        };
+        let (small, large) = (chain(2_000), chain(16_000));
+        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+        // One that is free holds the rest of the chain behind it.
+        let items = chain(5);
+        let mut refused = vec![];
+        let ok = still_free(items.iter().collect(), |i| i.from == Path::new("/c/00000002"), &mut refused);
+        assert_eq!(ok.len(), 3);
+        assert_eq!(refused.len(), 2);
+    }
+
+    #[test]
+    fn a_one_pass_copy_finds_each_file_it_wrote_in_one_look_up() {
+        let pairs = |n: usize| -> Vec<(PathBuf, PathBuf)> {
+            (0..n).map(|i| (PathBuf::from(format!("/d/{i:08}")), PathBuf::from(format!("/d/{i:08} (2)")))).collect()
+        };
+        let check = |wrote: &[(PathBuf, PathBuf)]| {
+            let by = written(wrote);
+            assert!(wrote.iter().all(|(asked, took)| by.get(asked.as_path()) == Some(&took)));
+        };
+        let (small, large) = (pairs(5_000), pairs(40_000));
+        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+        // A name written twice: the first counts, as before.
+        let twice = vec![(PathBuf::from("/d/a"), PathBuf::from("/d/a")), (PathBuf::from("/d/a"), PathBuf::from("/d/a (2)"))];
+        assert_eq!(written(&twice).get(Path::new("/d/a")), Some(&&PathBuf::from("/d/a")));
+    }
 }

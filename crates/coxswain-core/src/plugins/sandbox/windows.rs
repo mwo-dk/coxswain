@@ -211,7 +211,7 @@ fn profile(name: &str, make: bool) -> io::Result<(Sid, PathBuf, bool)> {
         .parent()
         .filter(|top| ac.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AC")) && top.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
         .map(Path::to_path_buf)
-        .ok_or_else(|| io::Error::other(format!("{}: not the folder of the AppContainer {name}", ac.display())))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{}: not the folder of the AppContainer {name}", ac.display())))?;
     Ok((sid, top, made))
 }
 
@@ -492,15 +492,32 @@ pub(crate) fn forget(dir: &Path) -> Result<(), (PathBuf, io::Error)> {
     let Ok(name) = name_of(dir) else { return Ok(()) };
     let top = match profile(&name, false) {
         Ok((_, top, _)) => top,
-        // No folder to be found for it: its profile, if it has one, deleted all the same.
-        Err(e) => {
+        // A folder Windows names that is not an AppContainer's: its sessions stopped, but the
+        // folder and the profile (whose deletion would take that folder) kept, and said.
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
             stop_all(&name);
-            return delete(&name).map_err(|d| (PathBuf::from(&name), io::Error::new(d.kind(), format!("{d} (its folder: {e})"))));
+            return Err((PathBuf::from(&name), e));
+        }
+        // No folder to be found for it: most often no profile at all (a plugin with no
+        // program, a file). Its profile, should it have one, deleted all the same, so none is
+        // left behind; what Windows answers for one that never was does not matter.
+        Err(_) => {
+            stop_all(&name);
+            let _ = delete(&name);
+            return Ok(());
         }
     };
-    if std::fs::symlink_metadata(&top).is_err() {
-        stop_all(&name);
-        return delete(&name).map_err(|e| (top, e));
+    match std::fs::symlink_metadata(&top) {
+        Ok(_) => {}
+        // Its folder gone already: nothing is left on the disk, and a profile entry Windows
+        // will not delete holds nothing.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            stop_all(&name);
+            let _ = delete(&name);
+            return Ok(());
+        }
+        // There but not to be looked at: kept, profile and all, and said.
+        Err(e) => return Err((top, e)),
     }
     // A link where its folder should be is refused, and what it points to never touched.
     refuse_link(&top)?;
@@ -835,23 +852,104 @@ mod tests {
         assert!(!d.exists());
     }
 
+    /// An AppContainer of the test's own, for the folder `dir`: deleted, its folder too, when the
+    /// test ends however it ends.
+    struct Own(String);
+
+    impl Own {
+        fn new(dir: &Path) -> (Own, PathBuf) {
+            // The guard first, so a failure below (or a profile left by an earlier run) is
+            // cleaned up all the same.
+            let own = Own(name_of(dir).unwrap());
+            let (_, top, made) = profile(&own.0, true).unwrap();
+            assert!(made, "a new profile");
+            assert!(registered(&own.0), "a new profile is found where Windows keeps them");
+            (own, top)
+        }
+    }
+
+    /// Whether Windows holds a profile for the AppContainer `name`: its entry under the
+    /// current user's AppContainer mappings, looked at without making or changing anything.
+    fn registered(name: &str) -> bool {
+        let Ok((sid, _, _)) = profile(name, false) else { return false };
+        // SAFETY: the SID's text is read to its end and freed once.
+        let text = unsafe {
+            let mut t: windows_sys::core::PWSTR = std::ptr::null_mut();
+            assert_ne!(windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW(sid.0, &mut t), 0);
+            let len = (0..).take_while(|&i| *t.add(i) != 0).count();
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(t, len));
+            LocalFree(t.cast());
+            s
+        };
+        let key = format!(r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings\{text}");
+        std::process::Command::new("reg").args(["query", &key]).output().unwrap().status.success()
+    }
+
+    impl Drop for Own {
+        fn drop(&mut self) {
+            if let Ok((_, top, _)) = profile(&self.0, false) {
+                let _ = remove(&top);
+            }
+            let _ = delete(&self.0);
+        }
+    }
+
     /// An AppContainer whose folder cannot be removed is kept, with the file that refused
     /// named, so the next try finds both; that try removes them.
     #[test]
     fn an_appcontainer_whose_folder_stays_is_kept() {
         let dir = scratch("kept");
-        let name = name_of(&dir).unwrap();
-        let (_, top, _) = profile(&name, true).unwrap();
+        let (own, top) = Own::new(&dir);
         std::fs::create_dir_all(top.join("AC")).unwrap();
         let stuck = top.join("AC").join("stuck");
         std::fs::write(&stuck, "x").unwrap();
         let f = std::fs::OpenOptions::new().read(true).share_mode(0).open(&stuck).unwrap();
         let (left, e) = forget(&dir).unwrap_err();
         assert_eq!(left, stuck, "{e}");
-        assert!(profile(&name, false).is_ok() && top.exists(), "kept");
+        assert!(top.exists(), "its folder is kept");
+        assert!(registered(&own.0), "its profile is kept");
         drop(f);
         forget(&dir).unwrap();
         assert!(!top.exists());
+        assert!(!registered(&own.0), "its profile is gone");
+        drop(own);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A junction where an AppContainer's folder is: forget refuses it and keeps the profile,
+    /// and what the junction points to is untouched.
+    #[test]
+    fn forget_refuses_a_link_at_the_appcontainers_folder() {
+        let dir = scratch("toplink");
+        let target = scratch("toplink-target");
+        std::fs::write(target.join("keep"), "mine").unwrap();
+        let (own, top) = Own::new(&dir);
+        remove(&top).unwrap();
+        junction(&top, &target);
+        let (left, _) = forget(&dir).unwrap_err();
+        assert_eq!(left, top);
+        assert_eq!(std::fs::read_to_string(target.join("keep")).unwrap(), "mine", "the target is untouched");
+        assert!(registered(&own.0), "its profile is kept");
+        // The link alone goes (`Own`), then the test's folders.
+        drop(own);
+        assert_eq!(std::fs::read_to_string(target.join("keep")).unwrap(), "mine");
+        std::fs::remove_dir_all(&target).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A plugin with no program (a WebAssembly one) has no AppContainer: forgetting its folder
+    /// and its entry file succeeds, and makes none.
+    #[test]
+    fn a_plugin_with_no_program_is_forgotten_at_once() {
+        let dir = scratch("noprogram");
+        let version = dir.join("1.0.0");
+        std::fs::create_dir_all(&version).unwrap();
+        std::fs::write(version.join("plugin.wasm"), "\0asm").unwrap();
+        for d in [&dir, &version, &version.join("plugin.wasm")] {
+            forget(d).unwrap();
+            let name = name_of(d).unwrap();
+            assert!(profile(&name, false).map_or(true, |(_, top, _)| !top.exists()), "{} has no AppContainer", d.display());
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

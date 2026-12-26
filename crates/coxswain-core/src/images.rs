@@ -43,12 +43,13 @@ pub fn key(tool: &str) -> &str {
 /// you: in rootless podman the container's root is you, so `--user 0:0`, where an image's own
 /// user (Gotenberg's, OCRmyPDF's) could not write to /out; rootful docker or podman get your own
 /// uid and gid, so no root-owned file is left. `HOME=/tmp`, as the root is read-only and that
-/// user has no home in the image.
-pub fn sealed(rt: &str, rt_path: &Path, name: &str, src: &Path, out: Option<&Path>) -> Command {
+/// user has no home in the image. Coxswain run as root starts none (`user`).
+pub fn sealed(rt: &str, rt_path: &Path, name: &str, src: &Path, out: Option<&Path>) -> Result<Command, String> {
     sealed_at(rt, rt_path, name, src, "/src", out)
 }
 
-fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Option<&Path>) -> Command {
+fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Option<&Path>) -> Result<Command, String> {
+    let user = user(rt == "podman" && rootless(rt_path))?;
     sweep(rt_path);
     let mut c = crate::tools::command(rt_path);
     c.args(["run", "--rm", "-i", "--network=none", "--security-opt", "label=disable", "--name", name]);
@@ -57,9 +58,9 @@ fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Op
     if let Some(out) = out {
         c.arg("--mount").arg(bind(out, "/out", false));
     }
-    c.args(user(rt == "podman" && rootless(rt_path), out.unwrap_or(src)));
+    c.args(user);
     c.args(["-e", "HOME=/tmp"]);
-    c
+    Ok(c)
 }
 
 /// `--mount` of the folder `host` at `at`: not `-v`, which splits at every `:`, so a folder
@@ -153,7 +154,7 @@ pub fn sealed_bare(_rt: &str, rt_path: &Path, name: &str) -> Command {
 /// `sealed`, seeing one file only: `file`, read-only at `at` (`/src/in.heic`), instead of a
 /// folder at /src. Nothing else of its folder is there to be read, and `out` is the only place
 /// it can write.
-pub fn sealed_file(rt: &str, rt_path: &Path, name: &str, file: &Path, at: &str, out: Option<&Path>) -> Command {
+pub fn sealed_file(rt: &str, rt_path: &Path, name: &str, file: &Path, at: &str, out: Option<&Path>) -> Result<Command, String> {
     sealed_at(rt, rt_path, name, file, at, out)
 }
 
@@ -440,20 +441,51 @@ fn started(_pid: u32) -> Option<Option<u64>> {
     Some(None)
 }
 
-/// The `--user` option of `sealed`.
-pub(crate) fn user(rootless_podman: bool, owner: &Path) -> Vec<String> {
-    if rootless_podman {
-        return vec!["--user".into(), "0:0".into()];
-    }
+/// The `--user` option of `sealed`: always this run's own user, never a file's owner (a
+/// root-owned file would make the container root).
+pub(crate) fn user(rootless_podman: bool) -> Result<Vec<String>, String> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(m) = std::fs::metadata(owner) {
-            return vec!["--user".into(), format!("{}:{}", m.uid(), m.gid())];
-        }
+        // SAFETY: getuid and getgid cannot fail and touch no memory; getgroups writes at most
+        // `n` ids into a buffer of `n`.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        let groups = unsafe {
+            let n = libc::getgroups(0, std::ptr::null_mut());
+            let mut v = vec![0 as libc::gid_t; n.max(0) as usize];
+            let got = libc::getgroups(n.max(0), v.as_mut_ptr());
+            v.truncate(got.max(0) as usize);
+            v
+        };
+        user_of(rootless_podman, uid, gid, &groups)
     }
-    let _ = owner;
-    vec![]
+    #[cfg(not(unix))]
+    {
+        let _ = rootless_podman;
+        Ok(vec![])
+    }
+}
+
+/// `user` for the uid `uid`, group `gid` and other groups `groups`. Run as root, none: Coxswain
+/// as root starts no container, which would be root too (podman run as root is never
+/// rootless, whatever `rootless` guessed). In rootless podman the container's root is you, so
+/// `0:0`; rootful docker or podman get `uid:gid`, with your other groups (`--group-add`), so a
+/// file you read through one of them is read in the container too.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn user_of(rootless_podman: bool, uid: u32, gid: u32, groups: &[u32]) -> Result<Vec<String>, String> {
+    if uid == 0 {
+        return Err(t!("images.root"));
+    }
+    if rootless_podman {
+        return Ok(vec!["--user".into(), "0:0".into()]);
+    }
+    let mut a = vec!["--user".into(), format!("{uid}:{gid}")];
+    let mut more: Vec<u32> = groups.iter().copied().filter(|&g| g != gid && g != 0).collect();
+    more.sort_unstable();
+    more.dedup();
+    for g in more {
+        a.extend(["--group-add".into(), g.to_string()]);
+    }
+    Ok(a)
 }
 
 /// Does podman run rootless here? Asked once (`podman info`); when it cannot say, rootless,
@@ -1967,7 +1999,21 @@ exec sleep 60
         assert_eq!(key("d2"), "kroki");
         assert_eq!(key("latex"), "latex");
         assert_eq!((key("waveform"), key("heif"), key("raw")), ("ffmpeg", "imagemagick", "imagemagick"));
-        let one = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/home/me/-x.heic"), "/src/in.heic", None);
+        assert_eq!(user_of(true, 1000, 1000, &[1000]).unwrap(), ["--user", "0:0"], "rootless podman: you are its root");
+        // Rootful: your own ids and groups, whoever owns the file read (#1816), and never root.
+        assert_eq!(user_of(false, 1000, 100, &[100, 0, 44, 27, 44]).unwrap(), ["--user", "1000:100", "--group-add", "27", "--group-add", "44"]);
+        assert!(user_of(false, 0, 0, &[]).is_err());
+        assert!(user_of(true, 0, 0, &[]).is_err(), "podman run as root is not rootless");
+        // Run as root (as some test machines are), no container command is made at all.
+        #[cfg(unix)]
+        // SAFETY: as in `user`.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        #[cfg(unix)]
+        if uid == 0 {
+            assert!(sealed("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a"), None).is_err());
+            return;
+        }
+        let one = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/home/me/-x.heic"), "/src/in.heic", None).unwrap();
         let args: Vec<String> = one.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args.iter().any(|a| a == "type=bind,\"source=/home/me/-x.heic\",target=/src/in.heic,readonly") && args.contains(&"--network=none".to_string()), "{args:?}");
         assert!(!args.iter().any(|a| a.contains("target=/src,")), "only the one file");
@@ -1975,7 +2021,7 @@ exec sleep 60
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
         }
         assert_eq!(args.iter().filter(|a| a.starts_with("type=bind") && !a.ends_with(",readonly")).count(), 0, "no writable mount without an output folder");
-        let c = sealed("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a"), Some(Path::new("/b")));
+        let c = sealed("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a"), Some(Path::new("/b"))).unwrap();
         let args: Vec<String> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         for want in ["--network=none", "type=bind,\"source=/a\",target=/src,readonly", "type=bind,\"source=/b\",target=/out", "--read-only", "--cap-drop=ALL", "no-new-privileges", "HOME=/tmp"] {
             assert!(args.iter().any(|a| a == want), "{want}: {args:?}");
@@ -1984,15 +2030,15 @@ exec sleep 60
         for one in ["--tmpfs", "--read-only", "--cap-drop=ALL"] {
             assert_eq!(args.iter().filter(|a| *a == one).count(), 1, "{one}: {args:?}");
         }
-        let file = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a/x"), "/src/x", None);
+        let file = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/a/x"), "/src/x", None).unwrap();
         assert_eq!(file.get_args().filter(|a| *a == "--tmpfs").count(), 1);
-        assert_eq!(user(true, Path::new("/")), ["--user", "0:0"], "rootless podman: you are its root");
+        // A file of root's, as /etc/passwd is: the container still runs as you.
         #[cfg(unix)]
         {
-            use std::os::unix::fs::MetadataExt;
-            let tmp = std::env::temp_dir();
-            let m = std::fs::metadata(&tmp).unwrap();
-            assert_eq!(user(false, &tmp), ["--user".to_string(), format!("{}:{}", m.uid(), m.gid())], "rootful: the folder's owner");
+            let probe = sealed_file("docker", Path::new("/nonexistent/docker"), "n", Path::new("/etc/passwd"), "/src/x", None).unwrap();
+            let args: Vec<String> = probe.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            let at = args.iter().position(|a| a == "--user").unwrap();
+            assert_eq!(args[at + 1], format!("{uid}:{gid}"));
         }
     }
 

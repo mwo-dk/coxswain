@@ -5778,6 +5778,11 @@ impl App {
                         _ => self.dialog = back.map(|b| *b),
                     }
                 }
+                // A picker runs no program: the viewer stays, the status line says why.
+                viewer::Outcome::Pager(_) if self.pick.is_some() => {
+                    self.status = Some(t!("pick.refused"));
+                    self.dialog = Some(Dialog::View { v, back });
+                }
                 // Shown from inside an archive: the pager gets a copy.
                 viewer::Outcome::Pager(file) if !file.exists() && coxswain_core::archive::split(&file).is_some() => {
                     match coxswain_core::archive::peek(&file) {
@@ -5842,7 +5847,11 @@ impl App {
                 space::Outcome::Close => {}
                 space::Outcome::Go(path) => self.reveal(&path),
                 space::Outcome::Hand(a, path) => {
-                    if a == Action::Delete {
+                    // A picker only chooses: Space's Delete and Edit are refused there too.
+                    if self.pick.is_some() && coxswain_core::pick::changes_files(a) {
+                        self.status = Some(t!("pick.refused"));
+                        self.dialog = Some(Dialog::Space(v));
+                    } else if a == Action::Delete {
                         // That file, by its path: not whatever the panel's cursor is on (a hidden
                         // file is not in the list).
                         self.space_back = Some((v, path.clone()));
@@ -5863,8 +5872,10 @@ impl App {
         let p = self.panel();
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
-        let line = u.expand(&p.dir, file.as_deref(), &marked);
-        self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait });
+        match u.expand(&p.dir, file.as_deref(), &marked) {
+            Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
+            Err(e) => self.status = Some(e),
+        }
     }
 
     /// A script from F2's scripts folder, on the marked files or else the file under the cursor,
@@ -6388,12 +6399,18 @@ fn suspended(term: &mut DefaultTerminal, f: impl FnOnce()) -> std::io::Result<()
 }
 
 fn run_shell(line: &Line, typed: bool, dir: &Path, wait: bool) {
-    println!("{}> {}", dir.display(), line.shown());
+    println!("{}", shell_banner(line, dir));
     let c = if typed { coxswain_core::tools::typed_line(&line.cmd) } else { line.command() };
     let sh = c.get_program().to_string_lossy().into_owned();
     if let Err(e) = run_in(c, dir, wait) {
-        println!("coxswain: {sh}: {e}");
+        println!("coxswain: {}: {}", ui::printable(&sh), ui::printable(&e.to_string()));
     }
+}
+
+/// The `folder> line` printed before a command runs, its control characters as `?`: a file
+/// or folder named with an escape sequence would otherwise talk to the terminal (#1813).
+fn shell_banner(line: &Line, dir: &Path) -> String {
+    format!("{}> {}", ui::printable(&dir.display().to_string()), ui::printable(&line.shown()))
 }
 
 /// `c` (a shell and its line), on the plain terminal. Ctrl+C there interrupts the whole
@@ -7267,8 +7284,6 @@ pub fn main() {
         _ => {}
     }
     coxswain_core::fs::lock_down();
-    // What a write of an archive cut short by a crash left beside it.
-    std::thread::spawn(coxswain_core::spill::at_start);
     // A config.toml of 1.x gets the names of 2.0, once.
     if let Err(e) = coxswain_core::migrate::on_start() {
         eprintln!("coxswain: {e}");
@@ -7277,6 +7292,10 @@ pub fn main() {
         eprintln!("coxswain: {e}");
         std::process::exit(2)
     });
+    // After the settings, whose load reads and (on macOS) wipes the secrets they name by a
+    // variable before Coxswain starts a thread of its own: what a write of an archive cut short by a crash
+    // left beside it.
+    std::thread::spawn(coxswain_core::spill::at_start);
     coxswain_core::i18n::set_language(coxswain_core::i18n::resolve(&cfg.language));
     coxswain_core::disk_image::set_open(cfg.archive.disk_images);
     coxswain_core::storage::configure(&cfg.storage);
@@ -7450,6 +7469,23 @@ mod tests {
         app.cmdline = "touch made".into();
         app.run_cmdline();
         assert!(d.join("keep.txt").exists() && !d.join("made").exists() && app.run.is_none());
+        // Space's Delete (F8 on its biggest file) is refused too, Space staying open.
+        let mut v = space::Viewer::new(d.clone(), ["F3", "F4", "F8", "Ctrl+R"].map(String::from));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        loop {
+            term.draw(|f| v.draw(f, &coxswain_core::config::Theme::default())).unwrap();
+            if term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>().contains("keep.txt") {
+                break;
+            }
+            assert!(Instant::now() < end, "Space never read the folder");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.dialog = Some(Dialog::Space(Box::new(v)));
+        app.status = None;
+        app.dialog_key(Key::new(KeyCode::F(8), false, false, false));
+        assert_eq!(app.status, Some(t!("pick.refused")));
+        assert!(matches!(app.dialog, Some(Dialog::Space(_))) && d.join("keep.txt").exists());
     }
 
     /// The question whether icons show is asked where it is seen, and counts as seen only once
@@ -8732,6 +8768,28 @@ mod panel_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A user-menu entry with `%f` on `..` runs nothing (`rm -rf %d/%f` would remove the
+    /// folder) and says why in the status line; on a file it runs.
+    #[test]
+    fn a_user_command_with_f_on_the_parent_entry_runs_nothing() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-user-parent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("panel")).unwrap();
+        std::fs::write(d.join("panel/marker"), "").unwrap();
+        let mut app = App::new(Config::default(), d.join("panel"), d.clone()).unwrap();
+        let u = config::UserCommand { key: "x".into(), label: "x".into(), command: "rm -rf %d/%f".into(), wait: false, when: None };
+        app.panel_mut().cursor = 0;
+        assert!(app.panel().entries[0].is_parent());
+        app.run_user(&u);
+        assert!(app.run.is_none());
+        assert_eq!(app.status.as_deref(), Some(t!("usermenu.needs_file").as_str()));
+        assert!(d.join("panel/marker").exists());
+        app.panel_mut().cursor = 1;
+        app.run_user(&u);
+        assert!(matches!(&app.run, Some(Run::Shell { .. })));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// With typing set to jump, a letter starts a quick search and the command line is on its own key.
     #[test]
     fn typing_letters_jumps_and_the_command_line_has_its_key() {
@@ -8968,6 +9026,14 @@ mod wide_letters {
         assert!(s.iter().any(|r| r.concat().contains("\"new?line.txt\"")));
         assert!(s.iter().flatten().all(|c| !c.chars().any(char::is_control)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_command_line_printed_before_it_runs_has_no_control_characters() {
+        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new() };
+        let s = shell_banner(&line, Path::new("/tmp/a\u{1b}]2;x\u{7}b"));
+        assert!(!s.chars().any(char::is_control), "{s:?}");
+        assert_eq!(s, "/tmp/a?]2;x?b> $EDITOR 'notes?]52;c;ZWNobyBoaQ==?.txt'");
     }
 
     #[test]

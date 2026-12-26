@@ -31,6 +31,8 @@ Tick each line or write what was missing.
       Node and `npm` for the desktop app, `python3`, `uv`, `shellcheck`, `podman` for pictures,
       the test VMs (`tools/vms/`, in the folder `COXSWAIN_VMS` points to) for BSD or illumos
       code.
+- [ ] `tools/notes-sync.sh status` runs: the notes are found and in sync, or `notes not set up`
+      is recorded as missing (the drill still goes on from GitHub alone).
 - [ ] The `resume` skill gives a report that matches GitHub: every open issue of the milestone,
       its owner, its last step and what is next. Anything it got wrong is missing.
 - [ ] The tracking issue (`Tracking X.Y.Z`) exists and its last comment says what is next.

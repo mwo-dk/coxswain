@@ -792,6 +792,17 @@ jobs:
           cargo build -p coxswain-core --features plugins --example plugin_program --locked
           cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
+      # What a sandboxed program found of a dummy secret in a `*_env` variable (#1745), shown in
+      # the log even when it passes: the test above requires it.
+      - name: macOS sandbox and secrets, shown
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p coxswain-core --features plugins --lib --locked a_sandboxed_program_cannot_read_a_secret_named_by_an_env_key -- --nocapture 2>&1 | tee "$RUNNER_TEMP/secret.log" | grep -E '#1745|test result'
+          # The line the test prints, and the one test run: a filter that ran none passes neither.
+          grep -q '#1745' "$RUNNER_TEMP/secret.log"
+          grep -qE '^test result: ok\. 1 passed' "$RUNNER_TEMP/secret.log"
       # The same tests on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
       # Linux, where every sample is built: the engines must hold plugins to the same limits.
       - name: Tests with plugins on, on wasmi

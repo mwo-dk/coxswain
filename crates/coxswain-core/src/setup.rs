@@ -142,8 +142,21 @@ pub fn probe_at(places: &[(Kind, String)], key: Option<&str>) -> Vec<Found> {
     out
 }
 
-/// A server someone named (one on another machine): what answers there, of any kind.
-pub fn probe_url(url: &str, key: Option<&str>) -> Option<Found> {
+/// A server someone named (one on another machine): what answers there, of any kind. The key
+/// saved in `cfg` goes along only when `url` is `cfg`'s own server (#1792).
+pub fn probe_url(url: &str, cfg: &crate::config::SearchConfig) -> Option<Found> {
+    probe_url_with(url, key_for(url, cfg).as_deref())
+}
+
+/// The key `cfg` saves for its server, when `url` is that server: the same scheme, host and
+/// port. Any other address, a mistyped one or one on plain http for an https server, gets none.
+pub fn key_for(url: &str, cfg: &crate::config::SearchConfig) -> Option<String> {
+    let origin = |u: &str| url::Url::parse(u.trim()).ok().map(|u| u.origin()).filter(|o| o.is_tuple());
+    let same = origin(url).is_some_and(|o| Some(o) == origin(&cfg.meaning_url));
+    same.then(|| crate::meaning::key_of(cfg)).flatten()
+}
+
+fn probe_url_with(url: &str, key: Option<&str>) -> Option<Found> {
     let url = url.trim().trim_end_matches('/');
     let base = url.trim_end_matches("/v1").trim_end_matches("/api");
     let places = [
@@ -161,8 +174,7 @@ pub fn ask_found(cfg: &crate::config::SearchConfig) -> Option<Found> {
     if cfg.ask_url.is_empty() {
         return None;
     }
-    let view = crate::meaning::chat_view(cfg);
-    probe_url(&cfg.ask_url, crate::meaning::key_of(&view).as_deref())
+    probe_url(&cfg.ask_url, &crate::meaning::chat_view(cfg))
 }
 
 /// How long a server that answered is given to list or try its models.
@@ -2326,9 +2338,29 @@ mod tests {
             "tried both ways: it makes vectors only"
         );
         assert_eq!(
-            probe_url(&format!("{lmstudio}/v1/"), None).map(|f| f.kind),
+            probe_url_with(&format!("{lmstudio}/v1/"), None).map(|f| f.kind),
             Some(Kind::LmStudio)
         );
+    }
+
+    /// The saved key goes only to the saved server: another address typed in the setup, or the
+    /// same one on another scheme, is asked without it (#1792).
+    #[test]
+    fn the_saved_key_goes_only_to_its_own_server() {
+        // Answers only a request that carries the key.
+        let server = fake(vec![("Bearer sk-1792", r#"{"models":[]}"#)]);
+        unsafe { std::env::set_var("COXSWAIN_TEST_KEY_1792", "sk-1792") };
+        let cfg = |url: &str| crate::config::SearchConfig {
+            meaning_url: url.into(),
+            meaning_key_env: "COXSWAIN_TEST_KEY_1792".into(),
+            ..Default::default()
+        };
+        assert!(probe_url(&server, &cfg(&format!("{server}/v1/"))).is_some(), "its own server gets it");
+        assert!(probe_url(&server, &cfg("http://127.0.0.1:9")).is_none(), "another port does not");
+        assert!(probe_url(&server, &cfg("http://192.168.1.20:11434")).is_none(), "nor another host");
+        assert!(probe_url(&server, &cfg(&server.replace("http:", "https:"))).is_none(), "nor plain http for https");
+        assert!(probe_url(&server, &cfg("")).is_none(), "nor any with no server saved");
+        assert_eq!(key_for("localhost:11434", &cfg("localhost:11434")), None, "no scheme: no key");
     }
 
     /// With no server on the machine (nothing listens, or something listens and never answers)
@@ -2350,7 +2382,7 @@ mod tests {
         // Given up by the quick agent: sooner than the slow one would have. The time is waiting
         // on a socket, not work, so a slow machine adds little to it.
         assert!(start.elapsed() < SLOW_ANSWER, "{:?}", start.elapsed());
-        assert!(probe_url(&silent, None).is_none());
+        assert!(probe_url_with(&silent, None).is_none());
         drop(mute);
     }
 
