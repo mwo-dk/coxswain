@@ -794,22 +794,38 @@ fn slot() -> std::sync::MutexGuard<'static, Option<Loaded>> {
     })
 }
 
-fn load(m: &Model, device: Device) -> Result<Loaded, String> {
+fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     let dir = m
         .folder()
         .filter(|_| m.installed())
-        .ok_or_else(|| crate::t!("ask.builtin_missing", "model" => m.name))?;
+        .ok_or_else(|| Fail::Said(crate::t!("ask.builtin_missing", "model" => m.name)))?;
     let (gguf, tokenizer) = m.files();
-    let mut file = std::fs::File::open(dir.join(&gguf)).map_err(|e| e.to_string())?;
-    let content = crate::chat_hub::read_header(&mut file, crate::chat_hub::HEAD_MOST).map_err(|e| e.said(&gguf))?;
+    let mut file = std::fs::File::open(dir.join(&gguf)).map_err(|e| Fail::Said(e.to_string()))?;
+    let len = file.metadata().map_err(|e| Fail::Said(e.to_string()))?.len();
+    let content = crate::chat_hub::read_header(&mut file, crate::chat_hub::HEAD_MOST, len).map_err(|e| Fail::Said(e.said(&gguf)))?;
     let text = |k: &str| content.metadata.get(k).and_then(|v| v.to_string().ok()).cloned();
     let number = |k: &str| content.metadata.get(k).and_then(|v| v.to_u32().ok());
     let arch = text("general.architecture").unwrap_or_default();
     if !crate::chat_hub::ARCHITECTURES.contains(&arch.as_str()) {
-        return Err(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", ")));
+        return Err(Fail::Said(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", "))));
     }
     let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
+    // The tokenizer and the template first: what is wrong with them is said before the weights
+    // are read, which takes long.
+    let tokenizer = tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| Fail::Said(e.to_string()))?;
+    let word = |id: Option<u32>| id.and_then(|i| tokenizer.id_to_token(i)).unwrap_or_default();
+    let format = match own {
+        Some(source) => {
+            // A template that cannot run on a question and an answer before it is said, not
+            // replaced by ChatML, which such a model does not know.
+            let (bos, eos) = (word(bos_id), word(eos_id));
+            let turn = [("Q".to_string(), "A".to_string())];
+            template(&source, &bos, &eos, "S", &turn, "Q", m.hybrid).map_err(|why| Fail::Said(template_failed(m, why)))?;
+            Format::Template { source, bos, eos }
+        }
+        None => Format::ChatMl,
+    };
     // candle makes a table of every position the header allows: as many as this app uses.
     let mut content = content;
     let key = format!("{arch}.context_length");
@@ -820,21 +836,8 @@ fn load(m: &Model, device: Device) -> Result<Loaded, String> {
     // The header's sizes were checked in `read_header`; should candle still panic on a file,
     // it is refused rather than the app ended.
     let weights = crate::chat_hub::caught(|| Weights::read(&arch, content, &mut file, &device))
-        .ok_or_else(|| crate::chat_hub::Unsafe::Bad("candle could not build the model".into()).said(&gguf))?
-        .map_err(|e| e.to_string())?;
-    let tokenizer = tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| e.to_string())?;
-    let word = |id: Option<u32>| id.and_then(|i| tokenizer.id_to_token(i)).unwrap_or_default();
-    let format = match own {
-        Some(source) => {
-            // A template that cannot run on a question and an answer before it is said, not
-            // replaced by ChatML, which such a model does not know.
-            let (bos, eos) = (word(bos_id), word(eos_id));
-            let turn = [("Q".to_string(), "A".to_string())];
-            template(&source, &bos, &eos, "S", &turn, "Q", m.hybrid).map_err(|why| crate::t!("ask.hub_template", "file" => gguf.as_str(), "why" => why))?;
-            Format::Template { source, bos, eos }
-        }
-        None => Format::ChatMl,
-    };
+        .ok_or_else(|| Fail::Said(could_not_build(m)))?
+        .map_err(|e| Fail::Run(e.to_string()))?;
     let mut ends: Vec<u32> = ["<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|eom_id|>", "<end_of_turn>", "<|end|>", "<|user|>"]
         .iter()
         .filter_map(|t| tokenizer.token_to_id(t))
@@ -887,8 +890,8 @@ pub fn ask(
 /// stop. For work that is no question about the user's files: the guide translated (`manual`).
 pub fn instruct(m: &Model, cpu_only: bool, system: &str, user: &str, piece: impl FnMut(&str) -> bool) -> Result<(), String> {
     run(m, cpu_only, piece, |l, piece| {
-        let p = l.format.write(system, &[], user, m.hybrid).map_err(|why| template_failed(m, why))?;
-        generate(l, &p, ANSWER, false, piece)
+        let p = l.format.write(system, &[], user, m.hybrid).map_err(|why| Fail::Said(template_failed(m, why)))?;
+        Ok(generate(l, &p, ANSWER, false, piece)?)
     })
 }
 
@@ -898,7 +901,7 @@ fn run(
     m: &Model,
     cpu_only: bool,
     mut piece: impl FnMut(&str) -> bool,
-    work: impl Fn(&mut Loaded, &mut dyn FnMut(&str) -> bool) -> Result<(), String>,
+    work: impl Fn(&mut Loaded, &mut dyn FnMut(&str) -> bool) -> Result<(), Fail>,
 ) -> Result<(), String> {
     let mut slot = slot();
     if slot.as_ref().is_none_or(|l| l.id != m.id) {
@@ -908,13 +911,12 @@ fn run(
         if !piece("") {
             return Ok(());
         }
-        *slot = Some(load(m, device(cpu_only)).or_else(|e| {
-            if cpu_only {
-                Err(e)
-            } else {
-                load(m, Device::Cpu)
-            }
-        })?);
+        // A GPU that fails to load the model: the CPU tries, unless what failed is in its files.
+        *slot = Some(match load(m, device(cpu_only)) {
+            Err(Fail::Run(_)) if !cpu_only => load(m, Device::Cpu),
+            l => l,
+        }
+        .map_err(Fail::text)?);
         held(slot.as_ref());
         if first {
             let _ = std::thread::Builder::new()
@@ -922,26 +924,66 @@ fn run(
                 .spawn(let_go);
         }
     }
+    // candle's code runs on what the file says: a panic in it is caught, the model let go.
+    let guarded = |loaded: &mut Loaded, piece: &mut dyn FnMut(&str) -> bool| crate::chat_hub::caught(|| work(loaded, piece)).unwrap_or(Err(Fail::Panic));
     let loaded = slot.as_mut().unwrap();
     let mut said = false;
-    let done = work(loaded, &mut |t: &str| {
+    let done = guarded(loaded, &mut |t: &str| {
         said |= !t.is_empty();
         piece(t)
     });
-    // A GPU that fails before a word was said: the CPU tries.
+    // A GPU that fails before a word was said: the CPU tries. Not for a template or a panic,
+    // which the CPU would meet as well.
     let done = match done {
-        Err(_) if !said && !loaded.device.is_cpu() => {
-            *loaded = load(m, Device::Cpu)?;
-            held(Some(loaded));
-            work(loaded, &mut piece)
-        }
+        Err(Fail::Run(_)) if !said && !loaded.device.is_cpu() => match load(m, Device::Cpu) {
+            Ok(l) => {
+                *loaded = l;
+                held(Some(loaded));
+                guarded(loaded, &mut piece)
+            }
+            Err(e) => Err(e),
+        },
         d => d,
     };
+    if matches!(done, Err(Fail::Panic)) {
+        *slot = None;
+        held(None);
+        return Err(could_not_build(m));
+    }
     loaded.used = Instant::now();
     if let Some(dir) = m.folder() {
         crate::models::used(&dir);
     }
-    done
+    done.map_err(Fail::text)
+}
+
+/// Why the built-in model could not answer: something in its files that the CPU would meet
+/// as well (`Said`), a failure the CPU may not have (`Run`), or a panic in candle's code.
+enum Fail {
+    Said(String),
+    Run(String),
+    Panic,
+}
+
+impl From<String> for Fail {
+    fn from(why: String) -> Fail {
+        Fail::Run(why)
+    }
+}
+
+impl Fail {
+    fn text(self) -> String {
+        match self {
+            Fail::Said(t) | Fail::Run(t) => t,
+            // Only `run` sees a panic, and says it itself.
+            Fail::Panic => String::new(),
+        }
+    }
+}
+
+/// What the user is told when candle panics on `m`'s file.
+fn could_not_build(m: &Model) -> String {
+    crate::chat_hub::Unsafe::Bad("candle could not build the model".into()).said(&m.files().0)
 }
 
 /// Lets the model go once it has not been asked for `IDLE`; ends with it.
@@ -965,7 +1007,7 @@ fn answer(
     question: &str,
     sources: &[(PathBuf, String)],
     piece: &mut dyn FnMut(&str) -> bool,
-) -> Result<(), String> {
+) -> Result<(), Fail> {
     let tok = &l.tokenizer;
     let count = |s: &str| tok.encode(s, false).map_or(usize::MAX, |e| e.len());
     let think = think && m.hybrid && !l.device.is_cpu();
@@ -979,8 +1021,8 @@ fn answer(
         m.context(l.device.is_cpu()).saturating_sub(room).max(ANSWER),
         count,
     )
-    .map_err(|why| template_failed(m, why))?;
-    generate(l, &text, room, think, piece)
+    .map_err(|why| Fail::Said(template_failed(m, why)))?;
+    Ok(generate(l, &text, room, think, piece)?)
 }
 
 /// What the user is told when `m`'s own template fails on a question: the file and why.
@@ -1332,7 +1374,7 @@ mod tests {
     }
 
     /// A model's own template, when it writes ChatML, writes what the suggestions' ChatML
-    /// writes, thinking off included; a template that cannot run falls back to ChatML.
+    /// writes, thinking off included; a template that cannot run is said, never replaced.
     #[test]
     fn a_models_own_template_writes_its_turns() {
         let earlier = vec![("Old?".to_string(), "Yes [1].".to_string())];
@@ -1401,6 +1443,15 @@ mod tests {
         .unwrap();
         assert!(pieces > 1, "it wrote");
         assert_eq!(loaded().map(|(id, _)| id).as_deref(), Some("org/tiny-GGUF/tiny-F32.gguf"));
+        // What fails in the model's files is said as it is, and the model stays loaded.
+        assert_eq!(run(&m, true, |_| true, |_, _| Err(Fail::Said("its template".into()))), Err("its template".to_string()));
+        assert!(loaded().is_some());
+        // A panic in candle's code is caught: the model is let go, and that is said.
+        let err = run(&m, true, |_| true, |_, _| -> Result<(), Fail> { panic!("crafted") }).unwrap_err();
+        assert!(err.contains("candle could not build the model") && err.contains("tiny-F32.gguf"), "{err}");
+        assert!(loaded().is_none());
+        // It loads again for the next question.
+        ask(&m, true, false, &[], "what ?", &sources, |_| false).unwrap();
         unload();
         std::fs::remove_dir_all(&models).unwrap();
     }
