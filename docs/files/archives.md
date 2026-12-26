@@ -196,6 +196,14 @@ through an installed 7-Zip instead, read-only, like a disk image
   checks the disk has room for its data, or for its whole size on a disk that keeps no holes
   (FAT, exFAT), and otherwise refuses with *… does not fit here: it needs … on the
   disk, and … is free*, writing nothing, so a small tar that claims a huge file cannot fill a disk.
+- **An xz that asks for too much memory:** a `.tar.xz`, a packed cpio or an RPM whose xz blocks
+  (or plain lzma header) ask for more than 256 MB of memory to unpack (`xz -9` asks for 64 MB)
+  is not read: the status line says *Unpacking this needs more than the 256 MB of memory
+  Coxswain gives it: it may be made to fill the memory*. A 7z's blocks are held to the same
+  256 MB. Use `xz -d` to unpack one made with a larger dictionary on purpose.
+- **A 7z whose list of contents gives a part twice** (each folder's sizes or checksums, the
+  files' empty ones, their names or times) is not read by Coxswain's own reader: 7-Zip writes
+  each once, and a crafted list repeating one could take hours to read through.
 - **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
   number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
   the file's end, data that is not what the map says, more than 262,144 pieces), does not open:
