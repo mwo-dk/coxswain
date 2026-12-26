@@ -106,7 +106,7 @@ pub fn plist_xml(_: &Path) -> Res<String> {
 pub fn plist_xml(path: &Path) -> Res<String> {
     let max = crate::viewers::MAX_WHOLE;
     let data = whole(path)?;
-    if !binary_plist_fits(&data, max) {
+    if !binary_plist_fits(&data, max) || !text_plist_fits(&data) {
         return Err(t!("render.too_large"));
     }
     let v = plist::Value::from_reader(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
@@ -117,6 +117,88 @@ pub fn plist_xml(path: &Path) -> Res<String> {
         return Err(t!("render.too_large"));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Whether an XML or ASCII property list nests no deeper than `binary_plist_fits` lets a
+/// binary one. The `plist` crate builds any depth without recursion, but drops the tree by
+/// recursion, also when it stops at a fault: 200,000 nested arrays, 3 MB of XML, overflow the
+/// stack and end the app. The text is read here as both forms, the way the crate reads each
+/// (it tries XML first, then ASCII), and the deepest point either reaches counts.
+#[cfg(feature = "data")]
+fn text_plist_fits(d: &[u8]) -> bool {
+    const DEPTH: usize = 512;
+    if d.starts_with(b"bplist00") {
+        return true;
+    }
+    // XML: the crate's own reader, set as the crate sets it; it stops where the crate stops.
+    let mut xml = quick_xml::Reader::from_reader(d);
+    let config = xml.config_mut();
+    config.trim_text(false);
+    config.check_end_names = true;
+    config.expand_empty_elements = true;
+    let (mut depth, mut buffer) = (0usize, vec![]);
+    loop {
+        match xml.read_event_into(&mut buffer) {
+            Ok(quick_xml::events::Event::Start(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => {
+                depth += 1;
+                if depth > DEPTH {
+                    return false;
+                }
+            }
+            Ok(quick_xml::events::Event::End(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => depth = depth.saturating_sub(1),
+            Ok(quick_xml::events::Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+        buffer.clear();
+    }
+    // ASCII: `(` and `{` open, `)` and `}` close, outside quoted strings, comments and the
+    // strings without quotes (which end at a delimiter, and may hold `/` and quotes).
+    let (mut depth, mut i) = (0usize, 0);
+    let ends = |c: u8| matches!(c, b' ' | b'(' | b')' | b'{' | b'}' | b'\r' | b'\n' | b'\t' | b';' | b',' | b'=');
+    while let Some(&c) = d.get(i) {
+        i += 1;
+        match c {
+            b'(' | b'{' => {
+                depth += 1;
+                if depth > DEPTH {
+                    return false;
+                }
+            }
+            b')' | b'}' => depth = depth.saturating_sub(1),
+            b',' | b';' | b'=' | b' ' | b'\r' | b'\t' | b'\n' => {}
+            b'"' | b'\'' => loop {
+                match d.get(i) {
+                    None => break,
+                    Some(&b'\\') => i += 2,
+                    Some(&q) => {
+                        i += 1;
+                        if q == c {
+                            break;
+                        }
+                    }
+                }
+            },
+            b'/' if d.get(i) == Some(&b'/') => i = d[i..].iter().position(|&c| c == b'\n').map_or(d.len(), |p| i + p),
+            // As the crate reads it: a `*` and the character after it are taken together, so
+            // `**/` does not end the comment.
+            b'/' if d.get(i) == Some(&b'*') => {
+                let mut latest = b' ';
+                loop {
+                    if latest == b'*' {
+                        let Some(&c) = d.get(i) else { break };
+                        i += 1;
+                        if c == b'/' {
+                            break;
+                        }
+                    }
+                    let Some(&c) = d.get(i) else { break };
+                    (latest, i) = (c, i + 1);
+                }
+            }
+            _ => i = d[i..].iter().position(|&c| ends(c)).map_or(d.len(), |p| i + p),
+        }
+    }
+    true
 }
 
 /// Whether a binary property list stays within `max` once built as a tree. Its objects are
@@ -791,6 +873,47 @@ mod tests {
         plist::Value::Dictionary(dict).to_file_binary(d.join("i.plist")).unwrap();
         let xml = plist_xml(&d.join("i.plist")).unwrap();
         assert!(xml.contains("<key>Name</key>") && xml.contains("<string>Coxswain</string>"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// 200,000 nested arrays, as XML and as ASCII, are refused before the crate builds them:
+    /// on a thread with a small stack, dropping such a tree overflows it, also when the crate
+    /// stops at a fault after the last close but one. 512 levels still show.
+    #[test]
+    #[cfg(feature = "data")]
+    fn a_deeply_nested_property_list_is_refused() {
+        let d = std::env::temp_dir().join(format!("coxswain-plist-deep-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let xml = |body: String| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">{body}</plist>");
+        let n = 200_000;
+        let refused = [
+            xml(format!("{}{}", "<array>".repeat(n), "</array>".repeat(n))),
+            // A fault before the outermost close: the crate drops what it built.
+            xml(format!("{}{}", "<array>".repeat(n), "</array>".repeat(n - 1))),
+            // Closes the crate does not see: in a comment, a quoted value, CDATA.
+            xml(format!("{}{}", "<array><!-- </array> -->".repeat(n), "</array>".repeat(n))),
+            xml(format!("{}{}", "<x:array a='</array>'>".repeat(n), "</x:array>".repeat(n))),
+            format!("{}{}", "(".repeat(n), ")".repeat(n)),
+            format!("{}{}", "( \")\" /* ) */ a/b ".repeat(n), ")".repeat(n)),
+            // The crate's comment goes on past `**/`.
+            format!("{}{}", "( /* **/ ) */ ".repeat(n), ")".repeat(n)),
+        ];
+        let shown = [xml(format!("{}{}", "<array>".repeat(512), "</array>".repeat(512))), format!("{}{}", "(".repeat(512), ")".repeat(512))];
+        let files: Vec<_> = refused.iter().chain(&shown).enumerate().map(|(i, text)| {
+            let f = d.join(format!("{i}.plist"));
+            std::fs::write(&f, text).unwrap();
+            f
+        }).collect();
+        let got = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || files.iter().map(|f| plist_xml(f).map(|x| x.matches("<array").count())).collect::<Vec<_>>())
+            .unwrap()
+            .join()
+            .expect("no stack overflow");
+        for (i, g) in got[..refused.len()].iter().enumerate() {
+            assert_eq!(g, &Err(t!("render.too_large")), "case {i}");
+        }
+        assert_eq!(got[refused.len()..], [Ok(512), Ok(512)], "512 levels of XML and of ASCII still show");
         std::fs::remove_dir_all(d).unwrap();
     }
 
