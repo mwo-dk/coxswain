@@ -435,10 +435,11 @@ fn memory(arch: &str, z: &Sizes, widest: i128) -> Option<i128> {
     Some(tables * positions * width + z.blocks * cache + prompt)
 }
 
-/// The most values candle may allocate for a model besides its weights: 2^31, 8 GB of floats.
-/// Gemma 3 12B asks for 1.6 billion (a table for each of its 48 layers); a hostile file asked
-/// for 32 billion.
-const MOST_MEMORY: i128 = 1 << 31;
+/// The most values candle may allocate for a model besides its weights: 2^32, 16 GB of floats.
+/// It only stops headers no model has: whether a model fits is the machine's memory's to say
+/// (`fits_memory`). Gemma 3 12B asks for 2.1 billion (a table for each of its 48 layers, and
+/// the prompt); a hostile file asked for 32 billion.
+const MOST_MEMORY: i128 = 1 << 32;
 
 /// Whether every tensor candle reads has the shape the header's sizes allow: a bias or a norm
 /// one row (candle adds a bias to every row of its matrix's output, so `[4096, 1, 1, 1]` would
@@ -1340,10 +1341,11 @@ pub(crate) mod tests {
             assert!(why.contains(says), "{key}: {why}");
         }
         // Every field in range, what candle allocates from them together past the budget:
-        // Qwen3's cache on the CPU (4096 positions by 128 heads by 512, for each of 5 layers);
-        // Gemma 3's table of 131,072 positions by 512 for each of 64 layers.
+        // Qwen3's cache on the CPU (4096 positions by 128 heads by 512, for each of 9 layers);
+        // Gemma 3's table of 131,072 positions by 512 for each of 64 layers, 2^32, and the
+        // prompt beside it: just over.
         let over: [&[(&str, V)]; 2] = [
-            &[("qwen3.attention.head_count", V::U32(128)), ("qwen3.attention.head_count_kv", V::U32(128)), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.embedding_length", V::U32(64)), ("qwen3.block_count", V::U32(5))],
+            &[("qwen3.attention.head_count", V::U32(128)), ("qwen3.attention.head_count_kv", V::U32(128)), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.embedding_length", V::U32(64)), ("qwen3.block_count", V::U32(9))],
             &[("general.architecture", V::String("gemma3".into())), ("qwen3.attention.key_length", V::U32(512)), ("qwen3.block_count", V::U32(64))],
         ];
         for fields in over {
@@ -1359,6 +1361,11 @@ pub(crate) mod tests {
             let z = Sizes { blocks, context, heads: kv * 4, kv, width, embedding: kv * 4 * width, feed_forward: 0, rope: 0, experts: 0 };
             assert!(memory(arch, &z, widest).unwrap() < MOST_MEMORY, "{arch}");
         }
+        // The ceiling itself: 2^32 values pass, one prompt's worth more does not.
+        let z = Sizes { blocks: 64, context: 0, heads: 8, kv: 8, width: 512, embedding: 4096, feed_forward: 0, rope: 0, experts: 0 };
+        assert_eq!(memory("gemma3", &z, 0), Some(MOST_MEMORY));
+        let z = Sizes { context: 1, ..z };
+        assert!(memory("gemma3", &z, 1).unwrap() > MOST_MEMORY);
         // A context of any length is taken, since the model is given only the app's.
         let mut long = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
         long.metadata.insert("qwen3.context_length".into(), V::U32(u32::MAX));
