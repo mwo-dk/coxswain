@@ -944,7 +944,13 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
             (Some(e), !gone)
         })?;
         let f = files.into_iter().find(|f| f.name == NAME).ok_or((None, false))?;
-        Ok((base.to_string(), rev, f))
+        // A gated repository may list its files and still refuse them without a login: asked
+        // for one byte now, not after the weights are downloaded.
+        match probe(hub, base, &rev, &f.name) {
+            Ok(true) => Ok((base.to_string(), rev, f)),
+            Ok(false) => Err((None, false)),
+            Err(e) => Err((Some(e), true)),
+        }
     };
     let why = match from_base() {
         Ok(found) => return Ok(Some(found)),
@@ -958,6 +964,18 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
             let why: Vec<String> = why.into_iter().chain([format!("its own: {own}")]).collect();
             Err(format!("{said} ({})", why.join("; ")))
         }
+    }
+}
+
+/// Whether `file` of `repo` can be downloaded: `false` for a login or a file not there, a fault
+/// of the network or the server said.
+fn probe(hub: &str, repo: &str, revision: &str, file: &str) -> Result<bool, String> {
+    let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
+    let res = agent(hub).get(&url).header("Range", "bytes=0-0").call().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    match res.status().as_u16() {
+        401 | 403 | 404 => Ok(false),
+        s if s >= 400 => Err(crate::meaning::fetch_failed(hub, format!("HTTP {s}")).to_string()),
+        _ => Ok(true),
     }
 }
 

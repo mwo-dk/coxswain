@@ -117,13 +117,13 @@ fn make(c: &gguf_file::Content) -> Result<Tokenizer, String> {
     let mut vocab: HashMap<String, u32> = HashMap::with_capacity(n);
     for (i, t) in tokens.iter().enumerate() {
         if vocab.insert(t.clone(), i as u32).is_some() {
-            return Err(format!("the token {t:?} twice"));
+            return Err(format!("the token {:?} twice", cut(t)));
         }
     }
     let mut tok = match kind {
         "gpt2" => byte_level(m, text("tokenizer.ggml.pre"), &vocab)?,
         "llama" => sentence_piece(m, &tokens, &types, &vocab, unknown)?,
-        other => return Err(format!("a tokenizer of the kind {other:?}")),
+        other => return Err(format!("a tokenizer of the kind {:?}", cut(other))),
     };
     // The marks of a chat (`<|im_start|>`, `<start_of_turn>`) are found in text as one token.
     let mut marked = Vec::new();
@@ -140,7 +140,7 @@ fn make(c: &gguf_file::Content) -> Result<Tokenizer, String> {
         marked.push(AddedToken::from(t.as_str(), special).normalized(false));
     }
     // One call: the automaton that finds them in text is built once.
-    tok.add_tokens(marked);
+    tok.add_tokens(marked).map_err(|e| e.to_string())?;
     // Every token still has the id the file gave it: an added token never moves one.
     if tok.get_vocab_size(true) != n || tokens.iter().enumerate().any(|(i, t)| tok.token_to_id(t) != Some(i as u32)) {
         return Err("the tokens do not keep their numbers".into());
@@ -164,7 +164,7 @@ fn strings(v: Option<&Value>) -> Result<Vec<String>, String> {
 /// A byte-level BPE (GPT-2, Llama 3, Qwen): `merges` as "left right" lines, each side and the
 /// result a token.
 fn byte_level(m: &HashMap<String, Value>, pre_name: Option<&str>, vocab: &HashMap<String, u32>) -> Result<Tokenizer, String> {
-    let pre = pre_name.and_then(pre).ok_or_else(|| format!("a pre-tokenizer {pre_name:?}, which is not read"))?;
+    let pre = pre_name.and_then(pre).ok_or_else(|| format!("a pre-tokenizer {:?}, which is not read", pre_name.map(cut)))?;
     let lines = strings(Some(m.get("tokenizer.ggml.merges").ok_or("the file has no merges")?))?;
     if lines.len() > MOST_MERGES {
         return Err(format!("{} merges", lines.len()));
@@ -172,9 +172,9 @@ fn byte_level(m: &HashMap<String, Value>, pre_name: Option<&str>, vocab: &HashMa
     let mut merges = Vec::with_capacity(lines.len());
     for line in &lines {
         // A token has no space (a space is `Ġ` here), so the first one divides the pair.
-        let (a, b) = line.split_once(' ').filter(|(a, b)| !a.is_empty() && !b.is_empty()).ok_or_else(|| format!("the merge {line:?} is no pair"))?;
+        let (a, b) = line.split_once(' ').filter(|(a, b)| !a.is_empty() && !b.is_empty()).ok_or_else(|| format!("the merge {:?} is no pair", cut(line)))?;
         if !vocab.contains_key(a) || !vocab.contains_key(b) || !vocab.contains_key(&format!("{a}{b}")) {
-            return Err(format!("the merge {line:?} names a token that is not there"));
+            return Err(format!("the merge {:?} names a token that is not there", cut(line)));
         }
         merges.push((a.to_string(), b.to_string()));
     }
@@ -569,4 +569,13 @@ mod tests {
         ];
         refused(e, "marked tokens");
     }
+}
+
+/// The start of a text from the file, for a message: a header's text may be megabytes long.
+fn cut(s: &str) -> &str {
+    let mut end = s.len().min(80);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
