@@ -410,6 +410,23 @@ fn changes(dir: &std::path::Path) -> String {
         out += &format!(";procargs:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROCARGS2, parent])));
         eprintln!("escape: proc done");
         out += &format!(";proc:{}", said(other(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, parent])));
+        // Whether its parent's environment holds anything: in the sandbox its parent is a
+        // helper started with none (#1745).
+        eprintln!("escape: parentenv done");
+        out += &format!(";parentenv:{}", match args_of(parent) {
+            Ok(a) => if environment(&a).is_empty() { "no".to_string() } else { "yes".to_string() },
+            Err(e) => said(Err(e)),
+        });
+        // Its own environment: none at all, not even the helper's shell's variables (#1745).
+        eprintln!("escape: env done");
+        out += &format!(";env:{}", if std::env::vars_os().next().is_some() { "yes" } else { "no" });
+        // Every process's arguments and environment it can read, searched for the dummy secret
+        // the test puts in a `*_env` variable of Coxswain's, and for the test's marker of the
+        // process it runs in, which is no secret and must be found (#1745): each "yes" found,
+        // "no" not found in any of those it read, "unread" when it could read none.
+        eprintln!("escape: secret done");
+        let (marker, secret) = found_anywhere();
+        out += &format!(";marker:{marker};secret:{secret}");
         // What a program needs, which the sandbox must allow: a name's number looked up (Go's
         // `syscall.Sysctl`, through `sysctl.name2oid`), and `uname` (the host's name in it).
         let mut mib = [0 as libc::c_int; 4];
@@ -427,6 +444,94 @@ fn changes(dir: &std::path::Path) -> String {
         out += &format!(";bootargs:{}", said(os(unsafe { libc::sysctlbyname(c"kern.bootargs".as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) })));
     }
     out
+}
+
+/// The dummy secret of the test that no program may read (#1745): the value of a `*_env`
+/// variable Coxswain was started with.
+#[cfg(target_os = "macos")]
+const DUMMY_SECRET: &[u8] = b"coxswain-dummy-secret-1745";
+/// A variable of the same test's process that is no secret, which the search must find: it
+/// proves the search read that process.
+#[cfg(target_os = "macos")]
+const MARKER: &[u8] = b"COXSWAIN_TEST_INNER_1745=1";
+
+/// `pid`'s arguments and environment as the kernel answers them (`kern.procargs2`).
+#[cfg(target_os = "macos")]
+fn args_of(pid: libc::pid_t) -> std::io::Result<Vec<u8>> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut len = 0;
+    // SAFETY: no buffer, then one of our own and its length.
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut buf = vec![0u8; len];
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    buf.truncate(len);
+    Ok(buf)
+}
+
+/// The environment's strings in `kern.procargs2`'s answer: after the count of arguments, the
+/// program's path, the padding and the arguments, up to the first empty string.
+#[cfg(target_os = "macos")]
+fn environment(a: &[u8]) -> Vec<&[u8]> {
+    let Some(argc) = a.get(..4).map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]])) else { return Vec::new() };
+    let rest = &a[4..];
+    let path_end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+    let rest = &rest[path_end..];
+    let start = rest.iter().position(|&b| b != 0).unwrap_or(rest.len());
+    let mut parts = rest[start..].split(|&b| b == 0).skip(argc.max(0) as usize);
+    let mut env = Vec::new();
+    for p in parts.by_ref() {
+        if p.is_empty() {
+            break;
+        }
+        if p.contains(&b'=') {
+            env.push(p);
+        }
+    }
+    env
+}
+
+/// Whether `MARKER` and `DUMMY_SECRET` are in any process's arguments or environment it can
+/// read, each "yes", "no" or "unread". The
+/// processes are listed as a program in the sandbox can (`kern.proc.all`): `struct kinfo_proc`
+/// entries of 648 bytes, each with its PID at byte 40 (`kp_proc.p_pid`), which the libc crate
+/// does not declare for macOS; and by `proc_listallpids` besides.
+#[cfg(target_os = "macos")]
+fn found_anywhere() -> (&'static str, &'static str) {
+    const ENTRY: usize = 648;
+    const PID_AT: usize = 40;
+    let mut pids: Vec<libc::pid_t> = Vec::new();
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0];
+    let mut len = 0;
+    // SAFETY: no buffer, then one of our own (with room for more processes) and its length.
+    if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } == 0 {
+        len += 64 * ENTRY;
+        let mut buf = vec![0u8; len];
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } == 0 && len % ENTRY == 0 {
+            pids.extend(buf[..len].chunks_exact(ENTRY).map(|e| libc::pid_t::from_ne_bytes([e[PID_AT], e[PID_AT + 1], e[PID_AT + 2], e[PID_AT + 3]])));
+        }
+    }
+    let mut all = vec![0 as libc::pid_t; 8192];
+    // SAFETY: a buffer of our own and its size in bytes.
+    let n = unsafe { libc::proc_listallpids(all.as_mut_ptr().cast(), std::mem::size_of_val(&all[..]) as libc::c_int) };
+    if n > 0 {
+        pids.extend(all.iter().take(n as usize));
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    let (mut read, mut marker, mut secret) = (0, false, false);
+    let has = |a: &[u8], what: &[u8]| a.windows(what.len()).any(|w| w == what);
+    for pid in pids.into_iter().filter(|p| *p > 0) {
+        let Ok(a) = args_of(pid) else { continue };
+        read += 1;
+        marker |= has(&a, MARKER);
+        secret |= has(&a, DUMMY_SECRET);
+    }
+    let said = |b: bool| if read == 0 { "unread" } else if b { "yes" } else { "no" };
+    (said(marker), said(secret))
 }
 
 /// `exec` (of `sh -c 'exit 0'`) tried in a child, so that the process itself stays when it

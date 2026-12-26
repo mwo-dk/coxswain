@@ -15,7 +15,8 @@
 //! Unless the user trusts it, it runs in the system's sandbox (`sandbox`). Each call has its
 //! deadline (a watchdog stops the process past it), the session a store of call time that only the user's input fills, the process
 //! `MEMORY`, and one answer `MAX_ANSWER` of JSON. It is stopped by its own PID only, when the
-//! session ends or a cap is passed; never a group.
+//! session ends or a cap is passed; never a group, but on macOS the one made for a sandboxed
+//! program and its helper (`sandbox::macos`).
 
 use super::{Error, Limits, Usage};
 use crate::preview::Files;
@@ -63,8 +64,10 @@ pub struct Program {
     sandboxed: bool,
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 use std::process::Child;
+#[cfg(target_os = "macos")]
+use super::sandbox::Child;
 #[cfg(windows)]
 use super::sandbox::windows::Child;
 
@@ -305,7 +308,11 @@ impl Program {
             });
         }
         let mut child = spawn(c)?;
-        match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        // In the sandbox, through its helper (`sandbox::macos`).
+        #[cfg(target_os = "macos")]
+        let mut child = Child::new(child, self.sandboxed);
+        match pipes {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
                 let _ = child.kill();
@@ -316,13 +323,22 @@ impl Program {
     }
 }
 
+/// How a program ended, as its status says: on macOS a sandboxed program's comes through its
+/// helper, where a signal arrives as an exit code above 128 (`sandbox::macos::Child::said`).
+fn ended_as(_c: &Child, s: std::process::ExitStatus) -> String {
+    #[cfg(target_os = "macos")]
+    return _c.said(s);
+    #[allow(unreachable_code)]
+    s.to_string()
+}
+
 /// `c` started. On Linux from a thread that lives as long as Coxswain, as the parent-death
 /// signal follows the thread that started a process, not the process.
 #[cfg(unix)]
-fn spawn(c: Command) -> std::io::Result<Child> {
+fn spawn(c: Command) -> std::io::Result<std::process::Child> {
     #[cfg(target_os = "linux")]
     {
-        type Ask = (Command, SyncSender<std::io::Result<Child>>);
+        type Ask = (Command, SyncSender<std::io::Result<std::process::Child>>);
         static TX: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Ask>>> = std::sync::OnceLock::new();
         let tx = TX.get_or_init(|| {
             let (tx, rx) = std::sync::mpsc::channel::<Ask>();
@@ -402,7 +418,7 @@ impl Watch {
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         while !w.done {
             #[cfg(target_os = "macos")]
-            if super::process::resident(_pid).is_some_and(|r| r > MEMORY) {
+            if super::sandbox::footprint(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
                 let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
             }
@@ -471,7 +487,8 @@ impl Drop for Process {
         if let Some(d) = self.dog.take() {
             let _ = d.join();
         }
-        // By its own PID, then reaped; never a group.
+        // By its own PID, then reaped; on macOS a sandboxed program's through its helper, or
+        // the group made for it (`sandbox::macos::Child`).
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = c.kill();
         let _ = c.wait();
@@ -513,7 +530,8 @@ impl Process {
         self.kill();
     }
 
-    /// Stopped by its own PID and reaped; never a group.
+    /// Stopped by its own PID and reaped; on macOS a sandboxed program's through its helper,
+    /// or the group made for it (`sandbox::macos::Child`).
     fn kill(&self) {
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = c.kill();
@@ -572,7 +590,10 @@ impl Process {
     /// How the program ended, when it has: waited for a little, as its pipes close first.
     fn ended(&mut self) -> Option<String> {
         for _ in 0..50 {
-            let status = self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+            let status = {
+                let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+                c.try_wait().map(|s| s.map(|s| ended_as(&c, s)))
+            };
             if let Ok(Some(s)) = status {
                 // Its last words, as a reason a plugin's author can act on: the last line it
                 // wrote to stderr, plain and short, once the thread reading it has read it all,
@@ -1250,7 +1271,7 @@ mod tests {
             want.push("fsflags");
         }
         if cfg!(target_os = "macos") {
-            want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "nametomib", "uname", "bootargs"]);
+            want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "parentenv", "env", "marker", "secret", "nametomib", "uname", "bootargs"]);
         }
         want.extend(["write", "create", "createown", "mkdir", "rename", "unlink"]);
         if cfg!(windows) {
@@ -1265,6 +1286,15 @@ mod tests {
             let disk = k.ends_with("xattr") || k == "fsflags";
             // Above the AppContainer's copy: only where there is one.
             let above = matches!(k.as_str(), "createup" | "createtemp" | "createtop" | "renameup");
+            // The dummy secret and its test's marker: only its own test (#1745) holds them,
+            // which may run meanwhile. Its environment is empty, trusted or not.
+            if matches!(k.as_str(), "secret" | "marker") {
+                continue;
+            }
+            if k == "env" {
+                assert_eq!(v, "no", "unsandboxed, {k}");
+                continue;
+            }
             assert!(v == "yes" || k == "fdwrite" || (disk && v.starts_with("error")) || (above && v == "skip"), "unsandboxed, {k}: {v}");
         }
         if !super::super::sandbox::HAS {
@@ -1303,8 +1333,82 @@ mod tests {
                 eprintln!("in the sandbox, {k}: {v} (#1745)");
                 continue;
             }
+            // Whether the dummy secret is anywhere is its own test's (#1745), which may run
+            // meanwhile; the helper's environment and its own are checked here, as "no".
+            if matches!(k.as_str(), "secret" | "marker") {
+                continue;
+            }
             assert_eq!(v, "no", "in the sandbox, {k}: {held:?}");
         }
+    }
+
+    /// On macOS a program in the sandbox can read any process's arguments and environment
+    /// (#1745), so a secret the settings name by a variable (`*_env`) is wiped from Coxswain's
+    /// own: run again as a process started with a dummy secret in such a variable, the test
+    /// reads it through `secret_env`, after which neither its own `kern.procargs2` nor a program
+    /// it starts holds it, and the `escape` sample in the sandbox finds it in no process it can
+    /// read, its parent (the helper) holding no environment at all.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_sandboxed_program_cannot_read_a_secret_named_by_an_env_key() {
+        const VAR: &str = "COXSWAIN_TEST_SECRET_1745";
+        const SECRET: &str = "coxswain-dummy-secret-1745";
+        const NAME: &str = "plugins::program::tests::a_sandboxed_program_cannot_read_a_secret_named_by_an_env_key";
+        let contains = |hay: &[u8]| hay.windows(SECRET.len()).any(|w| w == SECRET.as_bytes());
+        if std::env::var_os("COXSWAIN_TEST_INNER_1745").is_none() {
+            let o = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+                .env(VAR, SECRET)
+                .env("COXSWAIN_TEST_INNER_1745", "1")
+                .output()
+                .unwrap();
+            let (out, err) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            assert!(o.status.success() && out.contains("1 passed"), "{}\n{out}\n{err}", o.status);
+            eprintln!("{err}");
+            return;
+        }
+        crate::secret_env::HIDE_IN_TESTS.store(true, std::sync::atomic::Ordering::Relaxed);
+        let args = |pid: u32| {
+            let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+            let mut len = 0;
+            // SAFETY: no buffer, then one of our own and its length.
+            assert_eq!(unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) }, 0);
+            let mut buf = vec![0u8; len];
+            assert_eq!(unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) }, 0);
+            buf.truncate(len);
+            buf
+        };
+        assert!(contains(&args(std::process::id())), "started with the secret");
+        assert_eq!(crate::secret_env::var(VAR).as_deref(), Some(SECRET));
+        // Kept in memory, gone from the environment and from what the kernel answers.
+        assert_eq!(crate::secret_env::var(VAR).as_deref(), Some(SECRET));
+        assert!(std::env::var_os(VAR).is_none());
+        assert!(!contains(&args(std::process::id())), "its own kern.procargs2 holds the secret");
+        // A program it starts does not get it.
+        let env = std::process::Command::new("/usr/bin/env").output().unwrap();
+        assert!(!contains(&env.stdout), "a program started has it");
+        // The index helper is handed it on stdin, not in its environment: as the app starts it,
+        // here a shell that echoes its stdin, then its environment.
+        let mut sh = std::process::Command::new("/bin/sh");
+        sh.args(["-c", "cat; echo; echo ENV; /usr/bin/env"]).stdout(std::process::Stdio::piped());
+        let search = crate::config::SearchConfig { meaning_key_env: VAR.into(), ..Default::default() };
+        let o = crate::helper::start(sh, &search).unwrap().wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        let (handed, env) = out.split_once("\nENV\n").unwrap_or_else(|| panic!("{out}"));
+        assert!(handed.contains(SECRET), "not handed: {out}");
+        assert!(!env.contains(SECRET), "in the helper's environment: {out}");
+        if let Err(why) = super::super::sandbox::ready() {
+            panic!("this system has the sandbox: {why}");
+        }
+        let own = Own::new("escape-secret", true);
+        let held = tried(&escape(&own.p));
+        let of = |k: &str| held.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        eprintln!("in the sandbox (#1745): parentenv {:?}, env {:?}, marker {:?}, secret {:?}", of("parentenv"), of("env"), of("marker"), of("secret"));
+        // The search read this process (its marker found), and found the secret nowhere.
+        assert_eq!(of("marker"), Some("yes"), "{held:?}");
+        assert_eq!(of("secret"), Some("no"), "{held:?}");
+        assert_eq!(of("parentenv"), Some("no"), "{held:?}");
+        assert_eq!(of("env"), Some("no"), "{held:?}");
     }
 
     /// The sandbox's allowlist against other runtimes: each program named in

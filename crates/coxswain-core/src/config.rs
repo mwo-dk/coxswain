@@ -2330,12 +2330,15 @@ impl Config {
     /// Load the user config, falling back to defaults when the file does not exist. A mistake
     /// in it costs only the setting it is in (`lenient`); only a file that cannot be read at
     /// all is an error.
+    /// The variables it names for secrets are read then (`secret_env`).
     pub fn load() -> Result<Config, String> {
-        match Config::path().map(std::fs::read_to_string) {
-            Some(Ok(text)) => Ok(Config::lenient(&text)),
-            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("config: {e}")),
-            _ => Ok(Config { glyphs_unset: true, ..Config::default() }),
-        }
+        let c = match Config::path().map(std::fs::read_to_string) {
+            Some(Ok(text)) => Config::lenient(&text),
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("config: {e}")),
+            _ => Config { glyphs_unset: true, ..Config::default() },
+        };
+        crate::secret_env::read_named(&c);
+        Ok(c)
     }
 
     /// The search settings, for the helper above all: as the user set them even when the file
@@ -2343,7 +2346,9 @@ impl Config {
     /// and the archives turned off, and read them again once the mistake is fixed.
     pub fn load_search() -> SearchConfig {
         let text = Config::path().and_then(|p| std::fs::read_to_string(p).ok());
-        Config::lenient(text.as_deref().unwrap_or_default()).search
+        let search = Config::lenient(text.as_deref().unwrap_or_default()).search;
+        crate::secret_env::read_search(&search);
+        search
     }
 
     /// `text` (a config.toml) read as far as it can be: each setting with a mistake (bad

@@ -419,7 +419,9 @@ WASI 0.2 gives. CI runs every plugin test on both engines.
   AppContainer in a one-process job on Windows ([The sandbox](programs.md#the-sandbox)). There a
   program reads its own folder and the system's libraries, but not your files, and makes no
   connection and starts no program. It can still see what those libraries hold, and on macOS
-  the details (not the contents) of any file. On OpenBSD, NetBSD and illumos there is no sandbox: a
+  the details (not the contents) of any file and the command lines and environment other
+  programs started with; Coxswain wipes the keys its settings name by a variable from its own
+  ([The sandbox](programs.md#the-sandbox)). On OpenBSD, NetBSD and illumos there is no sandbox: a
   program runs only once you trust it. A trusted program runs without one, with your rights. Either way Coxswain
   holds it to its deadlines, memory and answer caps, and checks its answers as a WebAssembly
   plugin's.
