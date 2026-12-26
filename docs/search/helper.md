@@ -69,8 +69,9 @@ Nothing of its own while it works. Signs of it:
   two random tokens are in a file only you can read (`index.addr` in the cache folder): a
   connection without the first token is dropped, and the helper answers with the second, so an
   app never takes another program on that port for its helper. A connection has 5 seconds in
-  all to bring the token, and at most 16 may wait at once without it: more are closed as they
-  come, so another program cannot tie the helper up. An app dials only while a helper
+  all to bring the token, and at most 16 may wait at once without it: for one more, the one
+  waiting longest is closed. An app brings the token at once, so another program can neither use
+  up the helper's files nor keep an app out by holding connections open. An app dials only while a helper
   holds `index.lock` beside it, and a helper removes the `index.addr` a helper that was killed left
   behind as it starts.
 - **Versions.** A helper steps down only for a newer app. An older app, still open after an
@@ -167,9 +168,10 @@ window is open. Otherwise reading happens only while an app runs and ten minutes
 #### Can another user on the machine search my files through it?
 
 No. The port is on loopback only, and a connection must bring the token, which is in a file only
-you can read. A program that connects without it is dropped after 5 seconds at most, and the
-helper lets only 16 such connections wait at once, so none can use up its files or keep it
-running. The other way round, a program of theirs that listens on the port cannot pose as
+you can read. A program that connects without it is dropped after 5 seconds at most, and when
+16 such connections wait, the oldest is closed for a new one, so none can use up the helper's
+files, keep it running, or keep your apps out. The helper cannot tell which user a loopback
+connection comes from; the token is what keeps other users out. The other way round, a program of theirs that listens on the port cannot pose as
 your helper: an app dials only while your helper runs, and takes only an answer that brings the
 second token from that file. Before 2.37.1 an app dialled the port of an address a killed helper
 had left behind, whatever listened there.
