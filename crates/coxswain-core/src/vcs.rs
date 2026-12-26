@@ -140,6 +140,10 @@ pub(crate) fn jj_root(dir: &Path) -> Option<PathBuf> {
         .then(|| root.to_path_buf())
 }
 
+/// The most of a one-line state file (`.jj/repo`, `git_target`, `.hg/branch`) read
+/// (`fs::read_small`): a pipe or a device planted there is never waited on or read to its end.
+const STATE_BYTES: u64 = 4096;
+
 /// Where a Jujutsu repository without a `.git` of its own keeps its commits: a git store
 /// below `.jj` (`git_target` names it). git reads the commits from there, for the history's
 /// folders; `None` where git finds its own.
@@ -147,12 +151,12 @@ pub(crate) fn jj_store(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let root = jj_root(dir).filter(|r| !r.join(".git").exists())?;
     let dot = root.join(".jj");
     // A second workspace's `repo` is a file naming the first one's.
-    let repo = match std::fs::read_to_string(dot.join("repo")) {
+    let repo = match crate::fs::read_small(&dot.join("repo"), STATE_BYTES) {
         Ok(to) => dot.join(to.trim()),
         Err(_) => dot.join("repo"),
     };
     let store = repo.join("store");
-    let target = std::fs::read_to_string(store.join("git_target")).ok()?;
+    let target = crate::fs::read_small(&store.join("git_target"), STATE_BYTES).ok()?;
     Some((store.join(target.trim()), root))
 }
 
@@ -249,9 +253,11 @@ pub(crate) fn jj_here(dir: &Path) -> bool {
 pub(crate) fn jj_config_inside(dir: &Path) -> bool {
     let Some(root) = jj_root(dir) else { return false };
     let dot = root.join(".jj");
-    let repo = match std::fs::read_to_string(dot.join("repo")) {
+    let repo = match crate::fs::read_small(&dot.join("repo"), STATE_BYTES) {
         Ok(to) => dot.join(to.trim()),
-        Err(_) => dot.join("repo"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound || dot.join("repo").is_dir() => dot.join("repo"),
+        // Neither a folder nor a small file naming one (a pipe, a device): jj is not run there.
+        Err(_) => return true,
     };
     // A link counts too: it may lead to a config file anywhere (made by whoever made the
     // repository), and jj would follow it.
@@ -655,8 +661,15 @@ fn hg_operation(dot: &Path) -> Option<&'static str> {
 /// (`[extensions]` such as largefiles, `[encode]`, `[decode]`): Coxswain never reads that
 /// config, so it leaves writing files to hg itself.
 pub(crate) fn hg_writes_files_safely(root: &Path) -> io::Result<()> {
-    let cfg = std::fs::read_to_string(root.join(".hg/hgrc")).unwrap_or_default();
-    let requires = std::fs::read_to_string(root.join(".hg/requires")).unwrap_or_default();
+    // A file that is there but cannot be read (a pipe, a device, too large) counts as asking.
+    let read = |name: &str| match crate::fs::read_small(&root.join(".hg").join(name), 1 << 20) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    };
+    let (Some(cfg), Some(requires)) = (read("hgrc"), read("requires")) else {
+        return Err(io::Error::other(crate::t!("vcs.hg_has_filters")));
+    };
     let own = cfg.lines().any(|l| l.trim_start().starts_with("%include"))
         || requires.lines().any(|l| matches!(l.trim(), "largefiles" | "lfs"))
         || root.join(".hg/sharedpath").exists()
@@ -695,10 +708,10 @@ impl Vcs for Hg {
         let s = &mut st.summary;
         s.system = "hg";
         // The working folder's branch (`default` when the file is missing), or its bookmark.
-        let branch = std::fs::read_to_string(dot.join("branch"))
+        let branch = crate::fs::read_small(&dot.join("branch"), STATE_BYTES)
             .map(|b| b.trim().to_string())
             .unwrap_or_default();
-        let bookmark = std::fs::read_to_string(dot.join("bookmarks.current"))
+        let bookmark = crate::fs::read_small(&dot.join("bookmarks.current"), STATE_BYTES)
             .map(|b| b.trim().to_string())
             .unwrap_or_default();
         s.branch = match (bookmark.is_empty(), branch.is_empty()) {
@@ -763,7 +776,7 @@ impl Vcs for Hg {
             c.args(["branches", "-T", &format!("{{branch}}\\x1f{{active}}{tail}")]);
             c
         })?;
-        let here = std::fs::read_to_string(root.join(".hg/branch"))
+        let here = crate::fs::read_small(&root.join(".hg/branch"), STATE_BYTES)
             .map(|b| b.trim().to_string())
             .unwrap_or_else(|_| "default".into());
         Ok(parse_hg_branches(
@@ -1139,6 +1152,57 @@ mod tests {
         assert!(!jj_config_inside(&w));
         std::fs::remove_file(repo.join("config-id")).unwrap();
         assert!(jj_config_inside(&w));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A pipe or a link to an endless device as `.jj/repo`, `git_target` or one of
+    /// Mercurial's files: answered at once, never waited on or read to its end. A Jujutsu
+    /// repository whose `repo` cannot be read is not given to jj, and Mercurial is left to
+    /// write files where its config cannot be read.
+    #[cfg(unix)]
+    #[test]
+    fn vcs_planted_state_files_never_hang() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-vcs-planted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let fifo = |p: &Path| {
+            let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        };
+        let answers = |f: Box<dyn FnOnce() + Send>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                f();
+                let _ = tx.send(());
+            });
+            rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).is_ok()
+        };
+        for endless in [false, true] {
+            let plant = |p: &Path| {
+                if endless {
+                    std::os::unix::fs::symlink("/dev/zero", p).unwrap();
+                } else {
+                    fifo(p);
+                }
+            };
+            let jj = d.join(format!("jj-{endless}"));
+            std::fs::create_dir_all(jj.join(".jj")).unwrap();
+            plant(&jj.join(".jj/repo"));
+            let j = jj.clone();
+            assert!(answers(Box::new(move || {
+                assert!(jj_config_inside(&j) && jj_store(&j).is_none());
+            })), "jj repo, endless: {endless}");
+            let target = d.join(format!("target-{endless}"));
+            std::fs::create_dir_all(target.join(".jj/repo/store")).unwrap();
+            plant(&target.join(".jj/repo/store/git_target"));
+            let t = target.clone();
+            assert!(answers(Box::new(move || assert!(jj_store(&t).is_none()))), "git_target, endless: {endless}");
+            for name in ["hgrc", "requires"] {
+                let hg = d.join(format!("hg-{name}-{endless}"));
+                std::fs::create_dir_all(hg.join(".hg")).unwrap();
+                plant(&hg.join(".hg").join(name));
+                assert!(answers(Box::new(move || assert!(hg_writes_files_safely(&hg).is_err()))), "{name}, endless: {endless}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

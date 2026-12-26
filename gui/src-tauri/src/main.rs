@@ -2273,7 +2273,21 @@ fn undo_next(ctx: tauri::State<Ctx>) -> (u64, Option<String>) {
 
 /// The opener is watched for a moment, so "no application" comes back as an error.
 #[tauri::command]
-async fn open_path(path: PathBuf) -> Res<()> {
+async fn open_path(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<()> {
+    // A picker opens web and mail links, never a file: that would start a program on it.
+    if ctx.pick.is_some() && !is_link(&path) {
+        return Err(coxswain_core::t!("pick.refused"));
+    }
+    open_default(path).await
+}
+
+/// A web or mail address, not a file.
+fn is_link(path: &Path) -> bool {
+    let s = path.to_string_lossy().to_ascii_lowercase();
+    ["https://", "http://", "mailto:"].iter().any(|p| s.starts_with(p))
+}
+
+async fn open_default(path: PathBuf) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || bfs::open_default(&path).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
 }
 
@@ -2281,14 +2295,14 @@ async fn open_path(path: PathBuf) -> Res<()> {
 /// sent from here: the browser opens a page the user fills in and submits, or not.
 #[tauri::command]
 async fn suggest_translation(language: String) -> Res<()> {
-    open_path(PathBuf::from(coxswain_core::i18n::suggest_url(coxswain_core::i18n::resolve(&language)))).await
+    open_default(PathBuf::from(coxswain_core::i18n::suggest_url(coxswain_core::i18n::resolve(&language)))).await
 }
 
 /// `editor` from the config, else the desktop default. An editor that is not there fails at
 /// once, and the shell's word for it is the error.
 #[tauri::command]
 async fn edit_path(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<()> {
-    let Some(ed) = ctx.cfg().editor.clone() else { return open_path(path).await };
+    let Some(ed) = ctx.cfg().editor.clone() else { return open_default(path).await };
     let mut line = coxswain_core::tools::Line::default();
     line.cmd = format!("{ed} {}", line.word(&path.to_string_lossy()));
     tauri::async_runtime::spawn_blocking(move || coxswain_core::tools::spawn_watched(line.command(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
@@ -2458,8 +2472,9 @@ const PICK_REFUSES: &[&str] = &[
     "copy", "rename", "delete", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
     "open_keys", "open_config_at", "scripts_folder", "run_command", "run_script", "add_user_command", "extract", "pack", "set_flags", "set_permissions", "paste", "start_drag", "set_tags", "set_note",
     "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
-    "chess_engine_set", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
+    "chess_engine_set", "chess_engine_test", "chess_engine_config", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
     "save_settings", "set_preview_tool", "disk_clear", "models_action", "index_action", "meaning_action", "chat_action", "index_service", "meaning_pull", "pull_image", "image_update", "remove_image", "clear_preview_cache", "suggest_translation",
+    "preview_with", "bin_close_way", "bin_finder", "find_read_too", "plugin_install", "plugin_remove", "plugin_trust", "plugin_choose", "plugin_part", "plugin_text",
 ];
 
 /// The password of the locked archive `path` is in (or is), kept in memory for this run.
@@ -3130,7 +3145,7 @@ async fn open_config_at(line: usize, ctx: tauri::State<'_, Ctx>) -> Res<()> {
 
 /// `path` in `editor` at `line`, or with the desktop's default when no editor is set.
 async fn edit_at(path: PathBuf, line: usize, editor: Option<String>) -> Res<()> {
-    let Some(ed) = editor else { return open_path(path).await };
+    let Some(ed) = editor else { return open_default(path).await };
     let line = coxswain_core::config::edit_command(&ed, &path, line);
     tauri::async_runtime::spawn_blocking(move || coxswain_core::tools::spawn_watched(line.command(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
 }
@@ -3702,15 +3717,59 @@ mod tests {
         assert_eq!(all.map(|s| s.kind), Some(git::Kind::Ignored), "in an ignored folder, everything is");
     }
 
-    /// Every command pick mode refuses is one the page can call: a name mistyped there would
-    /// let its command through.
+    /// The page's commands pick mode lets through: they read, show, count or keep something in
+    /// memory (a hint counted, a tab's marks), and change no file, start no program on one and
+    /// write no setting. `open_path` opens only web and mail links in pick mode.
+    const PICK_ALLOWS: &[&str] = &[
+        "preview_decide",
+        "get_config", "action_menu", "hint", "enter_on", "hint_once", "action_ran", "hints_reset", "notices", "dismiss_notice", "show_tip_again", "find_away", "hit_place",
+        "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
+        "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
+        "git_facts", "git_last", "history_graph", "history_server", "history_allow", "history_forget", "branch_name", "git_tools", "terminals", "git_config", "places", "disks",
+        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "setup_probe", "setup_probe_url", "setup_try",
+        "setup_speed", "meaning_bench", "resolve_path", "folder_to_add", "delete_plan", "bin_open_way", "dir_sizes", "dir_size_known", "rename_plan", "rename_shown",
+        "rename_typed", "replace_plan", "replace_progress", "replace_stop", "attrs_plan", "attrs_progress", "attrs_stop", "sync_check", "sync_plan", "sync_progress", "sync_stop",
+        "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "folders_open", "folders_close", "folders_state",
+        "folders_states", "folders_diff_only", "folders_ahead", "tip_next", "tip_latest", "tips_silenced", "plain_error", "viewer_detect", "module_notice", "git_blame",
+        "git_line_history", "git_lines_cancel", "git_lines_here", "read_text", "code_language", "scripts", "check_update", "archive_password", "archive_has_password",
+        "archive_peek", "archive_beside", "inside_forget", "media_from_memory", "sealed_open", "sealed_beside", "sealed_close", "page_scripts", "page_scripts_stop",
+        "page_scripts_running", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop", "sealed_check_plugin_pages",
+        "sealed_check_keys", "sealed_check", "sealed_check_done", "sealed_check_titles", "sealed_check_page_windows", "sealed_check_ipc", "storage_place", "properties", "clip_set",
+        "drop_keys", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
+        "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts",
+        "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
+        "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
+        "viruses_stop", "viruses_facts", "media_thumbnail", "media_plan", "media_progress", "media_stop", "export_plan", "export_progress", "export_stop", "drawio_xml",
+        "drawio_thumbnail", "gpx_map", "dupes_scan", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
+        "space_toward", "space_gone", "space_close", "search_status", "search_level", "guide_seen", "nerd_font", "copy_text", "features", "settings_find", "open_docs",
+        "manual_open", "manual_contents", "manual_page", "manual_follow", "manual_search", "manual_translator", "manual_cached", "manual_translate", "manual_translate_stop",
+        "models_list", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "split_sizes",
+        "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
+    ];
+
     #[test]
-    fn pick_mode_refuses_real_commands() {
+    fn a_picker_opens_only_web_and_mail_links() {
+        for yes in ["https://x", "HTTP://x", "mailto:a@b"] {
+            assert!(is_link(Path::new(yes)), "{yes}");
+        }
+        for no in ["/tmp/https://x", "file:///etc/passwd", "ftp://x", "relative.txt", " https://x"] {
+            assert!(!is_link(Path::new(no)), "{no}");
+        }
+    }
+
+    /// Every command the page can call is either refused in pick mode or named here as one that
+    /// changes nothing, so a new command cannot slip through by being forgotten; and every name
+    /// in either list is a command, so a mistyped one cannot let its command through.
+    #[test]
+    fn pick_mode_knows_every_command() {
         let src = include_str!("main.rs");
-        let list = &src[src.find("generate_handler![").unwrap()..];
+        let list = &src[src.find("generate_handler![").unwrap() + "generate_handler![".len()..];
         let list = &list[..list.find("]))").unwrap()];
-        let names: std::collections::HashSet<&str> = list.split([',', ' ', '\n', '[']).map(|n| n.rsplit("::").next().unwrap_or(n).trim()).collect();
-        for c in PICK_REFUSES {
+        let names: std::collections::HashSet<&str> = list.split(',').map(|n| n.rsplit(']').next().unwrap_or(n).trim().rsplit("::").next().unwrap_or(n).trim()).filter(|n| !n.is_empty()).collect();
+        for c in names.iter() {
+            assert!(PICK_REFUSES.contains(c) != PICK_ALLOWS.contains(c), "{c}: name it in PICK_REFUSES if it writes files, runs a program on them or writes settings, else in PICK_ALLOWS (once, in one of them)");
+        }
+        for c in PICK_REFUSES.iter().chain(PICK_ALLOWS) {
             assert!(names.contains(c), "{c} is not a command");
         }
     }

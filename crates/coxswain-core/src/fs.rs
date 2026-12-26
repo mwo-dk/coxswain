@@ -52,6 +52,19 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// The text of the small file at `path` (a state file a repository or a working copy keeps),
+/// read through `open_regular`: a FIFO or a device is an error at once, never a wait, and a
+/// file longer than `cap` bytes is an error (`InvalidData`) after `cap` and one more are read,
+/// never read to its end. Text that is not UTF-8 is an error too, as with `read_to_string`.
+pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
+    let mut buf = Vec::new();
+    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    if buf.len() as u64 > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+    }
+    String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }
@@ -260,6 +273,13 @@ pub fn list_with_archive(
     list_inner(dir, show_hidden, false)
 }
 
+/// `list`, but an entry of a folder on disk that cannot be looked at (no search permission on
+/// the folder, a disk that dropped out after its names were read) fails the whole listing
+/// instead of being left out: for Compare folders, where a folder read in part is not the same.
+pub fn list_strict(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
+    list_full(dir, show_hidden, false, true).map(|(entries, _)| entries)
+}
+
 /// `list_with_archive` as a panel holds it: an entry's path is left out (empty) where it is
 /// `dir` joined with its name, as it is for nearly all, so a folder of millions holds each name
 /// once and not its whole path too. `Entry::path_in` gives it back.
@@ -277,7 +297,7 @@ fn lean(dir: &Path, entries: &mut [Entry]) {
 }
 
 fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
-    let (mut all, inside) = list_full(dir, show_hidden, lean_paths)?;
+    let (mut all, inside) = list_full(dir, show_hidden, lean_paths, false)?;
     if lean_paths {
         lean(dir, &mut all);
     }
@@ -285,8 +305,9 @@ fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Ve
 }
 
 /// `lean_paths`: the two that can be millions (a folder on disk, one in an archive) leave the
-/// paths out as they are made, so they are never all held at once.
-fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+/// paths out as they are made, so they are never all held at once. `strict`: an entry that
+/// cannot be looked at fails the listing rather than being skipped.
+fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool, strict: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     if !dir.is_dir()
         && let Some(at) = crate::history::split(dir)
     {
@@ -342,7 +363,11 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
         // Entries can vanish between readdir and stat; skip them.
         // A name that is not UTF-8 is shown changed: its own path is kept, joined it would be another.
         let lossless = lean_paths && de.file_name().to_str().is_some();
-        if let Ok(mut e) = Entry::from_path(de.path(), name, de.metadata())
+        let e = Entry::from_path(de.path(), name, de.metadata());
+        if strict && let Err(err) = e {
+            return Err(err);
+        }
+        if let Ok(mut e) = e
             && (show_hidden || !e.hidden)
         {
             if lossless {
@@ -5037,6 +5062,25 @@ mod tests {
         fs::remove_dir(&there).unwrap();
         super::put(&folder, &there).unwrap();
         assert!(there.is_dir() && !folder.exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A small file is read whole; one past the cap, a pipe, a folder or an endless device is
+    /// an error at once.
+    #[cfg(unix)]
+    #[test]
+    fn fs_read_small_reads_only_small_plain_files() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tmp("small");
+        fs::write(d.join("four"), "four").unwrap();
+        assert_eq!(read_small(&d.join("four"), 4).unwrap(), "four");
+        assert_eq!(read_small(&d.join("four"), 3).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let pipe = std::ffi::CString::new(d.join("pipe").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        assert!(read_small(&d.join("pipe"), 4).is_err());
+        assert!(read_small(&d, 4).is_err());
+        assert!(read_small(Path::new("/dev/zero"), 4).is_err());
+        assert_eq!(read_small(&d.join("none"), 4).unwrap_err().kind(), io::ErrorKind::NotFound);
         fs::remove_dir_all(d).unwrap();
     }
 

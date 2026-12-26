@@ -201,7 +201,7 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
                     })?;
                 }
                 let container = crate::images::name("ocr");
-                let mut c = crate::images::sealed(rt, path, &container, dir, Some(&scratch.0));
+                let mut c = crate::images::sealed(rt, path, &container, dir, Some(&scratch.0))?;
                 // The image's entry point is ocrmypdf.
                 c.args(["-w", "/src", image.as_str(), "--skip-text", "-l", &langs, &format!("/src/{name}"), "/out/out.pdf"]);
                 (c, Some((path.clone(), container)))

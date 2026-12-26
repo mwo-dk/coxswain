@@ -57,6 +57,11 @@ const MAX_PROGRAM: usize = 256 * 1024;
 /// The most widths of characters written out for all the fonts of a document. A run of them is
 /// a few bytes in the file, however long it says it is.
 const MAX_WIDTHS: usize = 1 << 18;
+/// The most entries of encodings written out for all the fonts of a document, counted as
+/// `copied` counts them. One encoding of a few hundred thousand names, which every font of a
+/// page names, is a few bytes more in the file for each font and a copy of it all in each. A
+/// font's own encoding is a few hundred entries: this is thousands of fonts.
+const MAX_DIFFERENCES: usize = 1 << 21;
 /// What lopdf builds of a file takes far more room than the file: 120 bytes for every number,
 /// name or string of an object, five times that for a list, and five times for every operator
 /// of a page's content. So what it is given is weighed first, in things of 120 bytes. The
@@ -1233,6 +1238,7 @@ impl Calm {
                 plain: HashMap::new(),
                 applied: HashSet::new(),
                 widths: MAX_WIDTHS,
+                differences: MAX_DIFFERENCES,
                 until,
             },
             mended: HashSet::new(),
@@ -2105,6 +2111,8 @@ struct Mending {
     applied: HashSet<ObjectId>,
     /// How many widths of characters may still be written out.
     widths: usize,
+    /// How many entries of encodings may still be written out.
+    differences: usize,
     until: Instant,
 }
 
@@ -2143,6 +2151,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
         plain,
         applied,
         widths,
+        differences,
         until,
     } = mending;
     let until = *until;
@@ -2219,8 +2228,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
             .map(|e| {
                 held(doc, e, b"Differences")
                     .and_then(|o| o.as_array().ok())
-                    .cloned()
-                    .unwrap_or_default()
+                    .map_or(&[][..], Vec::as_slice)
             });
         if let Some(own) = own {
             let base = name(dict, b"BaseFont").unwrap_or_default();
@@ -2233,7 +2241,25 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
                 (true, true) => Some(SYMBOL),
                 _ => None,
             };
-            if let Some(built_in) = built_in {
+            // Written out within what is left for all the fonts. Past it, this font and every
+            // one after it are left as they are, so no font after counts its entries again.
+            let written = built_in
+                .map(|b| {
+                    let mut n = b.split(' ').count();
+                    for entry in own {
+                        if n > *differences {
+                            break;
+                        }
+                        n += copied(entry);
+                    }
+                    n
+                })
+                .filter(|&n| n <= *differences);
+            if built_in.is_some() && written.is_none() {
+                *differences = 0;
+            }
+            if let (Some(built_in), Some(written)) = (built_in, written) {
+                *differences -= written;
                 let mut all: Vec<Object> = built_in
                     .split(' ')
                     .map(|word| {
@@ -2243,7 +2269,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
                         )
                     })
                     .collect();
-                all.extend(own);
+                all.extend(own.iter().cloned());
                 let mut encoding = Dictionary::new();
                 encoding.set("Differences", all);
                 dict.set("Encoding", encoding);
@@ -2264,6 +2290,17 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
         if let Some(written) = written {
             dict.set("W", written);
         }
+    }
+}
+
+/// What a copy of an entry of an encoding costs: one for a code or a name, and one more for
+/// every 120 bytes of a name or string, the entries of a list or a dictionary in it each.
+fn copied(object: &Object) -> usize {
+    match object {
+        Object::Name(bytes) | Object::String(bytes, _) => 1 + bytes.len() / 120,
+        Object::Array(items) => 5 + items.iter().map(copied).sum::<usize>(),
+        Object::Dictionary(dict) => 2 + dict.iter().map(|(key, item)| 1 + key.len() / 120 + copied(item)).sum::<usize>(),
+        _ => 1,
     }
 }
 
@@ -4594,6 +4631,45 @@ mod tests {
             read("differences", &file).as_deref(),
             Some("first that’s – fine\nαβγ")
         );
+    }
+
+    #[test]
+    fn pdf_an_encoding_every_font_names_is_copied_within_a_budget() {
+        // One encoding of differences from no base, which every font of the page names: each
+        // font gets the standard names and a copy of it all, until the room for all is used.
+        // The standard names and codes, and the font's own entries, the first of them its code.
+        let per_font = |entries: usize| STANDARD.split(' ').count() + entries;
+        let fonts_written = |names: &str, fonts: usize| {
+            let encoding = format!("<< /Differences [1 {names}] >>");
+            let mut more = vec![encoding.into_bytes()];
+            more.extend((0..fonts).map(|_| b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding 4 0 R >>".to_vec()));
+            let names: String = (0..fonts).map(|n| format!("/G{n} {} 0 R ", 5 + n)).collect();
+            let mut doc = Document::load_mem(&document(&format!("/Font << {names}>>"), &more, &[stream("", b"BT /G0 12 Tf (a) Tj ET")])).unwrap();
+            let page = doc.page_iter().next().unwrap();
+            let mut calm = Calm::new(&doc, Instant::now() + TIME);
+            calm.ready(&mut doc, page, false).unwrap();
+            let written: Vec<Vec<Object>> = (0..fonts)
+                .filter_map(|n| match doc.get_dictionary((5 + n as u32, 0)).unwrap().get(b"Encoding") {
+                    Ok(Object::Dictionary(e)) => Some(e.get(b"Differences").unwrap().as_array().unwrap().clone()),
+                    _ => None,
+                })
+                .collect();
+            (written, MAX_DIFFERENCES - calm.mending.differences)
+        };
+        let (small, used) = fonts_written("/a /b /c", 3);
+        let standard = STANDARD.split(' ').map(|w| w.strip_prefix('/').map_or_else(|| Object::Integer(w.parse().unwrap()), |n| Object::Name(n.into())));
+        let expected: Vec<Object> = standard.chain([Object::Integer(1), Object::Name(b"a".to_vec()), Object::Name(b"b".to_vec()), Object::Name(b"c".to_vec())]).collect();
+        assert_eq!((small.len(), used), (3, 3 * per_font(4)), "a few small fonts: each one mended");
+        assert!(small.iter().all(|d| *d == expected), "the standard names, then the font's own, as before");
+        // As many as fit, the rest left as they are; a list inside costs what it holds.
+        for names in ["/a ".repeat(200_000), format!("[{}]", "/a ".repeat(200_000))] {
+            let cost = per_font(1) + if names.starts_with('[') { 5 + 200_000 } else { 200_000 };
+            let fit = MAX_DIFFERENCES / cost;
+            assert!(fit < 20);
+            let (written, used) = fonts_written(&names, 20);
+            // The font that did not fit closed the room for every font after it.
+            assert_eq!((written.len(), used), (fit, MAX_DIFFERENCES));
+        }
     }
 
     #[test]
