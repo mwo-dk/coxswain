@@ -1,0 +1,1 @@
+| **Game files with out-of-range move numbers or counts no longer upset the board.** A chess, shogi or xiangqi position whose move counter, file run or pieces in hand go past what fits is refused or held at the top, instead of wrapping round (bragd-gamefiles 0.3.1, bragd-boards 0.2.1). | [Chess games](previews/chess.md#files-it-reads) |
