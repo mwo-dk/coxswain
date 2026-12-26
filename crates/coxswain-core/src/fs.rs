@@ -4331,7 +4331,7 @@ mod tests {
         struct Open(PathBuf);
         impl Drop for Open {
             fn drop(&mut self) {
-                for p in ["private/ro", "shared/private/ro", "merge/private/ro", "across/ro", "moved/ro", "moved-root/m/ro", "team/private/ro"] {
+                for p in ["private/ro", "shared/private/ro", "merge/private/ro", "across/ro", "moved-root/m/ro", "team/private/ro"] {
                     let _ = std::fs::set_permissions(self.0.join(p), std::fs::Permissions::from_mode(0o755));
                 }
             }
@@ -4359,7 +4359,7 @@ mod tests {
             assert_eq!([mode(to), mode(&to.join("inner")), mode(&to.join("ro")), mode(&to.join("drop"))], [0o700, 0o750, 0o555, 0o1777], "{}", to.display());
             assert_eq!([mode(&to.join("a.txt")), mode(&to.join("inner/b.txt"))], [0o644, 0o600]);
             for p in ["ro", "inner", ""] {
-                assert_eq!(std::fs::metadata(to.join(p)).unwrap().modified().unwrap(), old, "{p}");
+                assert_eq!(std::fs::metadata(to.join(p)).unwrap().modified().unwrap(), old, "{p} in {}", to.display());
             }
             assert_eq!(std::fs::read_to_string(to.join("ro/c.txt")).unwrap(), "c");
         };
@@ -4393,7 +4393,6 @@ mod tests {
         // A move across disks: private while it is filled, its own mode once whole.
         let across = super::copy(&src, &d.join("across")).unwrap();
         check(&across);
-        let moved = d.join("moved");
         INTO.set((d.join("moved-root"), vec![]));
         std::fs::create_dir(d.join("moved-root")).unwrap();
         let moved_in = d.join("moved-root/m");
@@ -4405,8 +4404,9 @@ mod tests {
         super::ACROSS.set(false);
         r.unwrap();
         assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
-        std::fs::rename(&moved_in, &moved).unwrap();
-        check(&moved);
+        // Looked at where the move put it: renamed into another folder, a folder gets a new
+        // date on UFS (its `..` is written again), whoever renames it.
+        check(&moved_in);
     }
 
     /// A move across disks cut short leaves the folders it made, with what went over, this
