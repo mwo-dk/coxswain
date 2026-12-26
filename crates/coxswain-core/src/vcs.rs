@@ -158,12 +158,23 @@ pub(crate) fn jj_store(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// git pointed at the store `jj_store` finds for `dir`, when it has one.
 pub(crate) fn use_store(c: &mut Command, dir: &Path) {
-    if let Some((store, root)) = jj_store(dir) {
-        // A store naming a FIFO or a device (`git::readable`): no repository, git fails at once.
-        let none = Path::new(if cfg!(windows) { "NUL" } else { "/dev/null" });
-        let store = if crate::git::readable(&store) { store.as_path() } else { none };
-        c.env("GIT_DIR", store).env("GIT_WORK_TREE", root);
+    if let Some(env) = store_env(dir) {
+        set_store(c, &env);
     }
+}
+
+/// The `GIT_DIR` and `GIT_WORK_TREE` `use_store` gives git for `dir`, worked out once for a
+/// filter check and the command after it (`history::git`).
+pub(crate) fn store_env(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (store, root) = jj_store(dir)?;
+    // A store naming a FIFO or a device (`git::readable`): no repository, git fails at once.
+    let none = PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" });
+    Some((if crate::git::readable(&store) { store } else { none }, root))
+}
+
+/// `c` given the store `store_env` found.
+pub(crate) fn set_store(c: &mut Command, (git_dir, work_tree): &(PathBuf, PathBuf)) {
+    c.env("GIT_DIR", git_dir).env("GIT_WORK_TREE", work_tree);
 }
 
 struct Git;
